@@ -35,7 +35,9 @@ before each replan (#832):
   from the document, or of another type now), and one left without elements
   is removed, with the dependencies on it (``target_ids`` cannot be empty);
 - every open obligation whose targets include one of the step's elements
-  depends on the step's open obligation for that element, and only on those:
+  depends on the step's open or critically exhausted obligation for that
+  element, including when discovered after exhaustion. Satisfied producers
+  need no new edges; existing justified edges remain as history. In both cases,
   an edge to an obligation of the step, open or closed, that no longer
   shares an element with it (the step lost the element, or the obligation
   was retargeted) is dropped. Only this rule makes edges to the step's
@@ -79,7 +81,7 @@ targets.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from acessilia_core.i18n import t
@@ -131,11 +133,11 @@ class DocumentStep:
     #: The elements that need the step, in document order: the ones an
     #: uncovered element joins the step with.
     pending: Callable[[ProcessingManifest], list[str]]
-    #: Obligation kinds that wait for the step's open obligations whatever
+    #: Obligation kinds that wait for the step's required obligations whatever
     #: their targets: the step's result is evidence they read across the
     #: document, not on their own elements (M4b: the formula conversions read
-    #: the variables the prose's inline math marks). A minimal, declared
-    #: dependency; declaring predecessors between steps in general is #865.
+    #: the variables the prose's inline math marks). These information waits
+    #: apply to ordinary obligations; document steps declare ``predecessors``.
     waiting_kinds: frozenset[str] = frozenset()
     #: The pending elements whose earlier result the run invalidated: a
     #: satisfied obligation of the step no longer covers them, so they join
@@ -153,7 +155,13 @@ class DocumentStep:
     predecessors: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "predecessors", tuple(self.predecessors))
+        message = "Document step predecessors must be a collection of non-empty strings"
+        if isinstance(self.predecessors, str) or not isinstance(self.predecessors, Iterable):
+            raise ValueError(message)
+        predecessors = tuple(self.predecessors)
+        if any(not isinstance(kind, str) or not kind.strip() for kind in predecessors):
+            raise ValueError(message)
+        object.__setattr__(self, "predecessors", predecessors)
 
 
 def _pictures_pending(manifest: ProcessingManifest) -> list[str]:
@@ -214,7 +222,7 @@ FORMULA_RECOGNITION = DocumentStep(
 #: The document's formula region classification (M4a): the formulas without
 #: LaTeX in a source that can be rendered, not decided yet, and not turned
 #: into a formula by the descriptions (``formulas_needing_classification``). It shares the formulas with the
-#: formula LaTeX, which comes after it in ``DOCUMENT_STEPS``, so their
+#: formula LaTeX, whose step declares classification as a predecessor, so
 #: recognition waits for it, as before planning until 0.3.18. A drawing it
 #: describes becomes a picture, which it no longer applies to.
 FORMULA_CLASSIFICATION = DocumentStep(
@@ -287,8 +295,14 @@ def reconcile_document_step(
 
     Idempotent. Returns the obligation of the newest elements, or the first
     one when nothing changed; ``None`` when the step has none.
+
+    ``step`` must match its registered declaration. Both incoming and outgoing
+    managed edges are reconciled against the obligations that already exist;
+    this call does not create obligations for other steps.
     """
     _validate_document_steps(DOCUMENT_STEPS)
+    if step not in DOCUMENT_STEPS:
+        raise ValueError(f"Document step must match its registered declaration: {step.kind}")
     _drop_lost(manifest, step)
     own = [item for item in manifest.obligations if item.kind == step.kind]
     renewed = step.renewed(manifest) if step.renewed is not None else set()
@@ -298,9 +312,10 @@ def reconcile_document_step(
     }
     new = [element_id for element_id in step.pending(manifest) if element_id not in covered]
     target = _cover(manifest, step, own, new, replan) if new else (own[0] if own else None)
-    if not step.critical:
-        _release_exhausted(manifest, step)
     _reconcile_edges(manifest, step)
+    for producer in DOCUMENT_STEPS:
+        if producer.kind != step.kind:
+            _reconcile_edges(manifest, producer, dependent_kind=step.kind)
     manifest.summary.obligation_count = len(manifest.obligations)
     return target
 
@@ -309,10 +324,10 @@ def reconcile_document_steps(manifest: ProcessingManifest, *, replan: bool = Fal
     """:func:`reconcile_document_step` for every step of ``DOCUMENT_STEPS``.
 
     The edges are reconciled once more after every step's obligations exist:
-    a step's pass links the obligations that exist then, so when a declared
-    dependent shares an element (M4), its obligation, created in its own
-    pass, would otherwise wait for the next reconciliation to depend on the
-    earlier one, and the first plan could run them in either order."""
+    every step can change its covered targets, so this final pass settles the
+    graph against all final target sets before planning. Individual calls also
+    reconcile their incoming edges against already existing predecessors.
+    """
     for step in DOCUMENT_STEPS:
         reconcile_document_step(manifest, step, replan=replan)
     for step in DOCUMENT_STEPS:
@@ -386,8 +401,10 @@ def _obligation_id(step: DocumentStep, index: int) -> str:
     return f"{step.obligation_id}-{index + 1}"
 
 
-def _reconcile_edges(manifest: ProcessingManifest, step: DocumentStep) -> None:
-    """Each open obligation depends on the step's open obligations for its
+def _reconcile_edges(
+    manifest: ProcessingManifest, step: DocumentStep, *, dependent_kind: str | None = None
+) -> None:
+    """Each open obligation depends on the step's required obligations for its
     elements, and on no edge to the step whose element it no longer shares.
 
     An edge to an obligation of the step that no longer shares an element
@@ -399,27 +416,32 @@ def _reconcile_edges(manifest: ProcessingManifest, step: DocumentStep) -> None:
     require a declared predecessor, rather than an earlier registry position.
     An edge to an
     exhausted obligation of a non-critical step goes even while the element
-    stays (``_release_exhausted``, run before this rule, which never adds
-    one back: it links open obligations only).
+    stays. Failed critical producers also block consumers discovered later;
+    satisfied producers need no new edge. ``dependent_kind`` limits incoming
+    reconciliation for the single-step API.
     """
+    if not step.critical:
+        _release_exhausted(manifest, step)
     steps = {item.kind: item for item in DOCUMENT_STEPS}
     own = {item.id: set(item.target_ids) for item in manifest.obligations if item.kind == step.kind}
-    open_own = {
+    required = {
         item.id: set(item.target_ids)
         for item in manifest.obligations
-        if item.kind == step.kind and item.status not in CLOSED_STATUSES
+        if item.kind == step.kind
+        and (item.status not in CLOSED_STATUSES or (step.critical and item.status == "failed"))
     }
     for item in manifest.obligations:
         if item.kind == step.kind or item.status in CLOSED_STATUSES:
             continue
-        item.dependencies = _step_dependencies(item, step, own, open_own, steps)
+        if dependent_kind is None or item.kind == dependent_kind:
+            item.dependencies = _step_dependencies(item, step, own, required, steps)
 
 
 def _step_dependencies(
     item: Obligation,
     step: DocumentStep,
     own: dict[str, set[str]],
-    open_own: dict[str, set[str]],
+    required: dict[str, set[str]],
     steps: dict[str, DocumentStep],
 ) -> list[str]:
     dependent = steps.get(item.kind)
@@ -434,7 +456,7 @@ def _step_dependencies(
         if dependency not in own or waits or own[dependency] & targets
     ]
     needed = [
-        obligation for obligation, elements in open_own.items()
+        obligation for obligation, elements in required.items()
         if (waits or elements & targets) and obligation not in kept
     ]
     return kept + needed

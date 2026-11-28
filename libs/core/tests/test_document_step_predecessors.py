@@ -9,6 +9,8 @@ from pddl_support import build_element, build_manifest, build_obligation
 
 from acessilia_core.manifest.models import validate_obligation_graph
 from acessilia_core.pipeline import document_obligations as steps
+from acessilia_core.pipeline.obligations import _replannable_obligation_ids
+from acessilia_core.planning.planner_agent import PlannerAgent
 
 
 def _manifest():
@@ -198,6 +200,12 @@ def test_predecessor_declarations_snapshot_caller_collections():
     assert dependent.predecessors == ("first",)
 
 
+@pytest.mark.parametrize("declaration", ["first", ("",), (" ",), (1,)])
+def test_predecessor_declarations_reject_invalid_identifier_types(declaration):
+    with pytest.raises(ValueError, match="predecessors must be a collection of non-empty strings"):
+        _step("second", predecessors=declaration)
+
+
 def test_current_registry_declares_exact_existing_causal_pairs():
     declarations = {
         step.kind: step.predecessors
@@ -209,6 +217,94 @@ def test_current_registry_declares_exact_existing_causal_pairs():
         "mark-inline-math": ("describe-images", "enrich-tables"),
     }
     steps._validate_document_steps(steps.DOCUMENT_STEPS)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_direct_calls_materialize_declared_edges_in_either_call_order(monkeypatch, reverse):
+    first, second = _step("first"), _step("second", predecessors=("first",))
+    registry = (first, second)
+    monkeypatch.setattr(steps, "DOCUMENT_STEPS", registry)
+    manifest = _manifest()
+    for step in registry[::-1] if reverse else registry:
+        steps.reconcile_document_step(manifest, step)
+    dependent = next(item for item in manifest.obligations if item.kind == "second")
+    assert dependent.dependencies == ["obligation-first"]
+    validate_obligation_graph(manifest)
+    before = manifest.model_dump()
+    steps.reconcile_document_step(manifest, second)
+    assert manifest.model_dump() == before
+
+
+@pytest.mark.parametrize("declaration", [("first",), ("missing",), ("second",)])
+def test_direct_calls_reject_unregistered_or_divergent_steps_before_mutation(
+    monkeypatch, declaration
+):
+    first, second = _step("first"), _step("second")
+    monkeypatch.setattr(steps, "DOCUMENT_STEPS", (first, second))
+    manifest = _manifest()
+    before = manifest.model_dump()
+    with pytest.raises(ValueError, match="registered declaration"):
+        steps.reconcile_document_step(
+            manifest, replace(second, predecessors=declaration)
+        )
+    with pytest.raises(ValueError, match="registered declaration"):
+        steps.reconcile_document_step(manifest, _step("unregistered"))
+    assert manifest.model_dump() == before
+
+
+def test_direct_reconciliation_removes_a_previously_declared_incoming_edge(monkeypatch):
+    first, second = _step("first"), _step("second", predecessors=("first",))
+    monkeypatch.setattr(steps, "DOCUMENT_STEPS", (first, second))
+    manifest = _manifest()
+    steps.reconcile_document_steps(manifest)
+    changed = replace(second, predecessors=())
+    monkeypatch.setattr(steps, "DOCUMENT_STEPS", (first, changed))
+    steps.reconcile_document_step(manifest, changed)
+    assert manifest.obligations[1].dependencies == []
+    validate_obligation_graph(manifest)
+
+
+@pytest.mark.parametrize("critical", [False, True])
+@pytest.mark.parametrize("status", ["failed", "satisfied"])
+@pytest.mark.parametrize("scope", ["declared", "target", "document"])
+def test_late_consumers_obey_closed_predecessor_policy(
+    monkeypatch, critical, status, scope
+):
+    first = replace(
+        _step("first", waiting_kinds=frozenset({"normalize-formula"})),
+        critical=critical,
+    )
+    second = _step(
+        "second", predecessors=("first",), targets=("p",) if scope == "declared" else ()
+    )
+    monkeypatch.setattr(steps, "DOCUMENT_STEPS", (first, second))
+    manifest = _manifest()
+    predecessor = steps.reconcile_document_step(manifest, first)
+    predecessor.status = status
+    if scope == "declared":
+        dependent = steps.reconcile_document_step(manifest, second, replan=True)
+        assert dependent.dependencies == (
+            [predecessor.id] if critical and status == "failed" else []
+        )
+    else:
+        dependent = build_obligation(
+            "normalize-formula" if scope == "document" else "normalize-text",
+            ["q"] if scope == "document" else ["p"],
+            ["latex-normalizer"] if scope == "document" else ["norm-fix"],
+        )
+        dependent.selected = True
+        manifest.obligations.append(dependent)
+    steps.reconcile_document_steps(manifest, replan=True)
+    blocked = critical and status == "failed"
+    assert dependent.dependencies == ([predecessor.id] if blocked else [])
+    roots = _replannable_obligation_ids(manifest)
+    assert (dependent.id in roots) is not blocked
+    _, plan = PlannerAgent().plan(manifest, selected_roots=roots)
+    assert (dependent.id in {step.obligation_id for step in plan.steps}) is not blocked
+    validate_obligation_graph(manifest)
+    before = manifest.model_dump()
+    steps.reconcile_document_steps(manifest, replan=True)
+    assert manifest.model_dump() == before
 
 
 @pytest.mark.parametrize("critical", [False, True])

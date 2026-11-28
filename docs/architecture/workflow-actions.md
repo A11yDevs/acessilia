@@ -513,8 +513,12 @@ relationships (#865). An edge requires both a declaration on the dependent and
 shared targets. `DOCUMENT_STEPS` is the reconciliation order and checks that a
 declared predecessor appears earlier; registration order alone and a shared
 vision breaker never create edges. Duplicate kinds/predecessors and unknown,
-forward, self or cyclic declarations fail before any manifest mutation. The
-second edge pass remains necessary so the first plan sees all declared pairs.
+forward, self or cyclic declarations fail before any manifest mutation.
+`predecessors` snapshots a collection of non-empty string identifiers; a bare
+string or invalid identifier is rejected. The individual API accepts only a
+step matching its registered declaration and reconciles both its incoming and
+outgoing edges against existing obligations. It does not create other steps'
+obligations. The full API retains a final edge pass over all final target sets.
 
 | Consumer | Predecessor / information source | Scope | Exhaustion policy |
 |---|---|---|---|
@@ -534,6 +538,15 @@ their historical graph. `critical` still controls exhaustion for the producer's
 managed outgoing edges in both scopes, rather than adding a new per-edge or
 manifest-dependent policy. In particular, the descriptions' delivery-dependent
 criticality is not redesigned here.
+
+A critical producer in `failed` blocks new consumers too, regardless of whether
+they are discovered before or after its exhaustion (#967). The edge excludes
+the consumer from replannable roots through the existing failed-dependency rule.
+A failed non-critical producer adds no new edge and releases existing open
+consumers; a satisfied producer needs no new edge. Closed consumers retain
+their historical edges. These rules apply to declared shared-target pairs,
+ordinary shared-target obligations and ordinary document-scope information
+waits. They do not introduce a new evidence override or delivery policy.
 
 This is a declaration of the existing Python coordination contract, preparing
 safe batching (#948) and causal-domain work (#934); it does not yet move these

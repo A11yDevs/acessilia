@@ -532,8 +532,12 @@ compartilhados. `DOCUMENT_STEPS` é a ordem de reconciliação e verifica que o
 predecessor declarado venha antes; a posição no registro e o breaker de visão
 compartilhado, sozinhos, nunca criam arestas. Kinds/predecessores duplicados e
 declarações desconhecidas, futuras, próprias ou cíclicas falham antes de qualquer
-mutação do manifesto. A segunda passagem de arestas permanece necessária para
-que o primeiro plano já veja os pares declarados.
+mutação do manifesto. `predecessors` copia uma coleção de identificadores string
+não vazios; uma string isolada ou identificador inválido é recusado. A API
+individual aceita somente um passo correspondente à declaração registrada e
+reconcilia suas arestas de entrada e saída com as obrigações existentes. Ela não
+cria obrigações de outros passos. A API completa mantém uma passagem final de
+arestas sobre os conjuntos finais de alvos.
 
 | Consumidor | Predecessor / fonte de informação | Escopo | Política de esgotamento |
 |---|---|---|---|
@@ -553,6 +557,16 @@ preservam seu grafo histórico. `critical` ainda controla o esgotamento das ares
 geridas de saída do produtor nos dois escopos, sem nova política por aresta ou
 condicional ao manifesto. A criticidade das descrições para entrega, em
 particular, não é redesenhada aqui.
+
+Um produtor crítico em `failed` também bloqueia consumidores novos,
+independentemente de serem descobertos antes ou depois do esgotamento (#967).
+A aresta exclui o consumidor das raízes replanejáveis pela regra existente de
+dependência com falha. Um produtor não crítico com falha não adiciona aresta nova
+e libera consumidores abertos existentes; um produtor satisfeito não exige
+aresta nova. Consumidores fechados preservam suas arestas históricas. As regras
+valem para pares declarados por alvo comum, obrigações ordinárias por alvo comum
+e esperas de informação ordinárias de escopo de documento. Elas não introduzem
+nova exceção por evidência nem política de entrega.
 
 Esta declaração do contrato atual de coordenação Python prepara o batching
 seguro (#948) e o trabalho de domínio causal (#934); as relações ainda não foram
