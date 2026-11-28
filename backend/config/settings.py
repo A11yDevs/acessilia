@@ -173,7 +173,9 @@ class Settings:
     # and for a local Ollama (whose server queues anything beyond its own
     # parallelism). The formula recognition stage shares the bound because its
     # fallback is the same vision model. Jobs at once multiply this bound, so
-    # MODEL_CALL_MAX_PENDING must cover the product (#590).
+    # MODEL_CALL_MAX_PENDING must cover the product (#590) under sequential
+    # enrichment (ADR-0021/#831): one stage bound applies per job at a time, and
+    # cancellation overlap can temporarily admit one extra job.
     vision_concurrency: int = field(
         default_factory=lambda: int(os.getenv("VISION_CONCURRENCY", "2"))
     )
