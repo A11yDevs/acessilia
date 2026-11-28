@@ -93,6 +93,7 @@ from acessilia_core.i18n.log_messages import (
     MSG_OBLIGATION_TABLE_ENRICHMENT,
 )
 from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
+from acessilia_core.manifest.detectors.text import TEXT_NORMALIZATION_ELEMENT_TYPES
 from acessilia_core.manifest.models import (
     ManifestElement,
     Obligation,
@@ -328,6 +329,12 @@ def reconcile_document_steps(manifest: ProcessingManifest, *, replan: bool = Fal
     graph against all final target sets before planning. Individual calls also
     reconcile their incoming edges against already existing predecessors.
     """
+    _validate_document_steps(DOCUMENT_STEPS)
+    _drop_lost_targets(
+        manifest, "normalize-text",
+        lambda element: element.type in TEXT_NORMALIZATION_ELEMENT_TYPES and bool(element.text),
+        preserve_closed=True,
+    )
     for step in DOCUMENT_STEPS:
         reconcile_document_step(manifest, step, replan=replan)
     for step in DOCUMENT_STEPS:
@@ -336,13 +343,24 @@ def reconcile_document_steps(manifest: ProcessingManifest, *, replan: bool = Fal
 
 def _drop_lost(manifest: ProcessingManifest, step: DocumentStep) -> None:
     """Every obligation of ``step`` keeps only the elements it still applies to; empty ones go."""
+    _drop_lost_targets(manifest, step.kind, step.applies)
+
+
+def _drop_lost_targets(
+    manifest: ProcessingManifest,
+    kind: str,
+    applies: Callable[[ManifestElement], bool],
+    *,
+    preserve_closed: bool = False,
+) -> None:
+    """Prune inapplicable cohort targets without adding any new work."""
     by_id = {element.id: element for element in manifest.elements}
     emptied: set[str] = set()
     for item in manifest.obligations:
-        if item.kind == step.kind:
+        if item.kind == kind and not (preserve_closed and item.status in CLOSED_STATUSES):
             item.target_ids = [
                 target for target in item.target_ids
-                if target in by_id and step.applies(by_id[target])
+                if target in by_id and applies(by_id[target])
             ]
             if not item.target_ids:
                 emptied.add(item.id)

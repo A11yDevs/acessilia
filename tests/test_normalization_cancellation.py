@@ -56,7 +56,7 @@ async def test_cancel_after_last_remote_response_can_finish_checkpoint_but_never
         nonlocal calls
         result = await original_normalize(client, *args, **kwargs)
         calls += 1
-        if calls == 2:
+        if calls == 1:
             arrived.set()
             assert release.wait(15)
         return result
@@ -96,13 +96,12 @@ async def test_cancel_after_last_remote_response_can_finish_checkpoint_but_never
     queue.start_worker()
     try:
         await wait_until(arrived.is_set)
-        # Response received, observations not yet accepted. Only the preceding
-        # obligation is committed; there is no partial second obligation.
+        # The page response arrived but no target in the cohort was accepted.
         elements = {
             item["id"]: item
             for item in checkpoints.load("execution")["manifest"]["elements"]
         }
-        assert elements["p1"]["metadata"]["norm_fixed"] is True
+        assert elements["p1"]["metadata"]["norm_fixed"] is False
         assert elements["p2"]["metadata"]["norm_fixed"] is False
         assert len(operation_registry.active(task_id)) == 1
         operation_registry.cancel_task(task_id)
@@ -111,7 +110,7 @@ async def test_cancel_after_last_remote_response_can_finish_checkpoint_but_never
         assert not finished.is_set() and source.exists()
         release.set()
         await wait_until(lambda: task_id not in queue._active_tasks)
-        assert finished.is_set() and calls == 2
+        assert finished.is_set() and calls == 1
         assert not operation_registry.active(task_id)
         # run_blocking joins a running thread: it may commit the entire final
         # step before cancellation propagates. No rollback is promised.

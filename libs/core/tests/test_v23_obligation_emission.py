@@ -135,13 +135,13 @@ def test_v23_obligations_require_concrete_signals_and_cover_catalog():
     assert all(item.target_ids for item in obligations)
 
 
-def test_v23_obligations_do_not_emit_without_a_trigger():
+def test_clean_prose_still_plans_remote_normalization_assessment():
     observations, obligations = inspect_document_needs(
         [_element("element-clean", "paragraph", "Clean text.", 1, 1)]
     )
 
-    assert observations == []
-    assert obligations == []
+    assert [item.kind for item in observations] == ["normalize-text-detected"]
+    assert [item.kind for item in obligations] == ["normalize-text"]
 
 
 def test_toolbox_manifest_needs_are_derived_by_the_core(
@@ -415,7 +415,7 @@ def test_skeleton_order_is_planned_only_when_secondary_extraction_is_recorded(
     assert single_obligation.admissible_methods == ["xycut-order", "human-review"]
     assert "skeleton-order" not in single_obligation.method_costs
     plan, _ = build_orchestrator()._build_plan(single_manifest)
-    assert [step.method for step in plan.steps if step.method] == ["xycut-order"]
+    assert [step.method for step in plan.steps if step.method] == ["norm-fix", "xycut-order"]
 
     dual_manifest = _reading_order_manifest(
         tmp_path, secondary_path=tmp_path / "secondary.json"

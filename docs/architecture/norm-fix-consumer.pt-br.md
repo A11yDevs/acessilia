@@ -16,17 +16,20 @@ arquivos, conforme a [ADR-0032 aceita](../adr/0032-toolbox-runtime-library-place
 O Core seleciona os alvos da obrigação existente em ordem de leitura, decide o
 aceite e atualiza seus metadados. O SDK captura/codifica DTOs delimitados, usa o
 transporte público autenticado e valida observações. Só a Toolbox produz o
-resultado aceito pelo método `norm-fix`. O detector ainda prevê mudanças
-localmente e o wrapper legado de fusão ainda expõe uma ferramenta local;
-remover esse cálculo continua como dívida de migração (#948). `text.postprocess@1` permanece separado, com semântica
+resultado aceito pelo método `norm-fix`. Desde o Core 0.3.35 (#948), o detector
+planeja avaliação por coorte de página sem previsão local. A
+[ADR-0033](../adr/0033-page-normalization-goals.pt-br.md) e a
+[qualificação com planos reais](normalization-granularity.pt-br.md) registram
+decisão, cobertura de upgrade e custo com texto limpo. A ferramenta local do
+wrapper de fusão permanece dívida separada da #804. `text.postprocess@1` permanece separado, com semântica
 diferente de marcadores/deduplicação.
 
 Alvos vazios/nulos ficam intactos e não exigem requisição. Alvos ausentes, falha
 sem texto, contagem de não vazios processados, resultado de uma passagem e
 `norm_fixed=true` apenas nos alterados seguem o handler original. Demais metadados
 são preservados. O handler não tem fallback computacional local. Seu import
-computacional e entrada em `LOCAL_METHODS` foram removidos; imports existentes no
-detector e wrapper legado de fusão continuam inventariados como dívida de migração.
+computacional e entrada em `LOCAL_METHODS` foram removidos; o import do algoritmo
+no detector também foi retirado. O wrapper de fusão segue inventariado como dívida.
 
 `TOOLBOX_TEXT_NORMALIZE_PROVIDER` tem padrão `docstruct-text` e participa da
 identidade de processamento/checkpoint. O gate exige capacidade versionada e
@@ -43,11 +46,12 @@ Domínio/descrição PDDL distribuídos ficam congelados para preservar hashes d
 planos salvos. A descrição da implementação local de normalização é histórica;
 este relatório descreve o handler remoto atual. O hash do domínio sozinho não
 garante compatibilidade dos checkpoints (veja a política de upgrade abaixo).
-A granularidade existente é preservada: o detector atual emite uma
-obrigação por elemento afetado. Uma obrigação com vários alvos usa lotes
-delimitados; obrigações independentes não são unidas nem antecipadas. A
-[#948](https://github.com/A11yDevs/acessilia/issues/948) avalia essa decisão restante
-de planejamento/desempenho e a retirada da predição local.
+O Core 0.3.35 emite uma meta ordinária por coorte de página fornecida, incluindo
+prosa limpa. Checkpoints aceitos por elemento mantêm o escopo original;
+obrigações planejadas independentes não são unidas nem antecipadas. Lotes técnicos
+continuam delimitados e o aceite é atômico por obrigação. As medições abaixo
+descrevem o consumidor inicial de 0.3.31; a qualificação vinculada mede os planos
+reais do novo detector padrão.
 
 ## Vinculação, aceite atômico e recuperação
 

@@ -262,6 +262,21 @@
       }
     },
     {
+      "id": "observation-normalize-text-000001-000004",
+      "kind": "normalize-text-detected",
+      "severity": "warning",
+      "message": "Prose text requires remote normalization assessment.",
+      "target_ids": [
+        "element-000001",
+        "element-000004"
+      ],
+      "evidence": {
+        "scope": "page",
+        "page_number": 1,
+        "elements": 2
+      }
+    },
+    {
       "id": "observation-normalize-formula-000005",
       "kind": "normalize-formula-detected",
       "severity": "warning",
@@ -339,6 +354,27 @@
       "rationale": "The formula must carry an accessible mathematical representation plus verbalization."
     },
     {
+      "id": "obligation-normalize-text-000001-000004",
+      "kind": "normalize-text",
+      "status": "candidate",
+      "selected": false,
+      "target_ids": [
+        "element-000001",
+        "element-000004"
+      ],
+      "dependencies": [],
+      "admissible_methods": [
+        "norm-fix",
+        "human-review"
+      ],
+      "method_costs": {
+        "norm-fix": 5,
+        "human-review": 100
+      },
+      "attempts": [],
+      "rationale": "Prose text requires remote normalization assessment."
+    },
+    {
       "id": "obligation-normalize-formula-000005",
       "kind": "normalize-formula",
       "status": "candidate",
@@ -365,8 +401,8 @@
   "summary": {
     "page_count": 1,
     "element_count": 5,
-    "observation_count": 4,
-    "obligation_count": 4,
+    "observation_count": 5,
+    "obligation_count": 5,
     "element_types": {
       "formula": 1,
       "paragraph": 2,

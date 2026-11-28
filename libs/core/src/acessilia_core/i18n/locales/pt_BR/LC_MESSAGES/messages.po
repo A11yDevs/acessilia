@@ -19,6 +19,9 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
+msgid "Prose text requires remote normalization assessment."
+msgstr "O texto em prosa exige avaliação remota de normalização."
+
 #, python-brace-format
 msgid "math.convert unavailable ({reason}): formulas kept without MathML"
 msgstr "math.convert indisponível ({reason}): fórmulas mantidas sem MathML"

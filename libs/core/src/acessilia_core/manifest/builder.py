@@ -186,7 +186,7 @@ V23_OBLIGATION_BY_KIND = {
         ["line-number-extractor", "human-review"],
     ),
     "normalize-text": (
-        "Texto exige limpezas determinísticas (ligaduras, hífen, NBSP).",
+        "Prose text requires remote normalization assessment.",
         ["norm-fix", "human-review"],
     ),
     "repair-legacy-unicode": (

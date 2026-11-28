@@ -130,7 +130,11 @@ def _with_summary(payload: dict) -> dict:
 
 def _example_manifest() -> dict:
     """docstruct's shared example document, inside a core manifest."""
-    return _with_summary({**_golden(), **example_document()})
+    payload = {**_golden(), **example_document(), "observations": [], "obligations": []}
+    # Replacing the whole document cannot retain another document's target refs.
+    payload["summary"]["observation_count"] = 0
+    payload["summary"]["obligation_count"] = 0
+    return _with_summary(payload)
 
 
 #: The two documents the shared cases are applied to: a golden manifest and

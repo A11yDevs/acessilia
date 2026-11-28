@@ -556,6 +556,7 @@ CATALOG_CREATION_DATE: datetime = datetime(
 #: Canonical English msgids surfaced to end users at runtime; every id must carry a non-blank pt_BR translation in
 #: TRANSLATIONS before catalogs are allowed to be written out, per the module's completeness-validation contract.
 MESSAGES: tuple[str, ...] = (
+    "Prose text requires remote normalization assessment.",
     MSG_MATHML_UNAVAILABLE,
     MSG_SPEECH_UNAVAILABLE,
     MSG_MATHML_REJECTED,
@@ -1267,6 +1268,7 @@ HANDLER_PLURAL_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
 #: msgid -> localized text mappings per non-default locale; every id in MESSAGES must appear for each such locale.
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "pt_BR": {
+        "Prose text requires remote normalization assessment.": "O texto em prosa exige avaliação remota de normalização.",
         **HANDLER_SINGLE_TRANSLATIONS,
         MSG_MATHML_UNAVAILABLE: 'math.convert indisponível ({reason}): fórmulas mantidas sem MathML',
         MSG_SPEECH_UNAVAILABLE: 'math.verbalize indisponível ({reason}): fórmulas mantidas sem texto falado',

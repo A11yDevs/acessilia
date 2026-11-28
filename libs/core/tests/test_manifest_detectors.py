@@ -89,10 +89,11 @@ def test_detect_text_and_formula_normalizations_emits_both_in_order() -> None:
     assert candidates[0].targets == [formula]
     assert candidates[0].evidence["before"] == r"\( x + 1 \)"
     assert candidates[0].evidence["after"] != candidates[0].evidence["before"]
-    assert candidates[1].targets == [prose]
+    assert candidates[1].targets == [prose, clean]
     assert candidates[1].evidence == {
-        "before": "ef\ufb01cient\u00a0text",
-        "after": "efficient text",
+        "scope": "page",
+        "page_number": 1,
+        "elements": 2,
     }
 
 

@@ -8,7 +8,6 @@ from acessilia_core.manifest.detectors.types import NeedCandidate
 from acessilia_core.manifest.models import ManifestElement
 from docstruct.tables.ast import raw_rows_from_table_ast as _rows_from_table_ast
 from docstruct.text.latex import normalize_latex
-from docstruct.text.norm_fix import norm_fix
 from docstruct.text.unicode_repair import detect_legacy_unicode
 
 TEXT_NORMALIZATION_ELEMENT_TYPES = frozenset(
@@ -58,7 +57,16 @@ def unicode_repair_text(element: ManifestElement) -> str:
 def detect_text_and_formula_normalizations(
     elements: list[ManifestElement],
 ) -> list[NeedCandidate]:
-    """Emit formula-LaTeX and prose-text normalization needs in element order."""
+    """Plan one prose assessment per page, without predicting remote results.
+
+    Each supplied nonempty prose target belongs to exactly one page cohort.
+    Later discoveries form new cohorts over the supplied new elements only;
+    they do not reopen an earlier cohort. Formula detection is unchanged.
+    """
+    pages: dict[int | None, list[ManifestElement]] = {}
+    for element in elements:
+        if element.text and element.type in TEXT_NORMALIZATION_ELEMENT_TYPES:
+            pages.setdefault(element.page_number, []).append(element)
     candidates: list[NeedCandidate] = []
     for element in elements:
         text = element.text or ""
@@ -75,13 +83,17 @@ def detect_text_and_formula_normalizations(
                     )
                 )
         elif element.type in TEXT_NORMALIZATION_ELEMENT_TYPES:
-            normalized = norm_fix(text)
-            if normalized != text:
+            targets = pages.pop(element.page_number, [])
+            if targets:
                 candidates.append(
                     NeedCandidate(
                         "normalize-text",
-                        [element],
-                        {"before": text, "after": normalized},
+                        targets,
+                        {
+                            "scope": "page",
+                            "page_number": element.page_number,
+                            "elements": len(targets),
+                        },
                     )
                 )
     return candidates

@@ -574,6 +574,18 @@ transferidas ao PDDL. O bundle/hashes do domínio publicado e os checkpoints de
 planos aceitos permanecem iguais. Mudar só esta regra não exige regravar
 harness/referências se a saída canônica histórica permanecer equivalente.
 
+**Normalização de prosa por página (#948).** Desde o Core 0.3.35,
+`normalize-text` é uma meta ordinária multialvo de avaliação da prosa não vazia
+fornecida de uma página, incluindo texto limpo. Não é `DocumentStep`: a regra
+ordinária por alvos fornece todos os pré-requisitos comuns, sem novas esperas
+globais entre passos coletivos. Só a coorte selecionada é executada. Conteúdo
+restaurado forma coorte separada; coortes abertas perdem alvos inaplicáveis antes
+do replanejamento e o histórico fechado é mantido. O handler remoto inalterado
+aceita atomicamente todos os lotes técnicos delimitados. Planos antigos aceitos
+por elemento mantêm ids e escopo. A [decisão e qualificação](normalization-granularity.pt-br.md)
+registram contagens, fronteiras de falha/seleção, testes de upgrade e o custo de
+avaliar texto limpo.
+
 **O plano decide os alvos.** O método descreve os alvos da sua obrigação
 que ainda são descritíveis e não estão descritos, sejam quais forem os
 candidatos quando ele roda (um visual substituto continua alvo depois que

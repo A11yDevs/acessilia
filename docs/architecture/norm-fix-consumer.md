@@ -17,16 +17,19 @@ The Core selects the existing obligation's targets in reading order, decides
 acceptance and updates its metadata. The SDK snapshots/encodes bounded DTOs,
 uses the public authenticated executor transport and validates observations.
 Only the Toolbox produces the accepted result of the `norm-fix` method.
-The detector still predicts changes locally and the legacy fusion wrapper
-still exposes a local tool; removing that computation is migration debt (#948). `text.postprocess@1`
+Since Core 0.3.35 (#948), the detector plans page-cohort assessment without
+local prediction; [ADR-0033](../adr/0033-page-normalization-goals.md) and the
+[real-plan qualification](normalization-granularity.md) record the decision,
+upgrade coverage and clean-text cost. The legacy fusion wrapper's local tool
+remains separate #804 debt. `text.postprocess@1`
 remains a separate contract with different marker/deduplication semantics.
 
 Empty/null targets remain unchanged and require no request. Missing targets,
 no-text failure, nonempty processed counts, one-pass output and `norm_fixed=true`
 only on changed targets match the original handler. Other metadata is preserved.
 The handler contains no local algorithm fallback. Its pinned computational import
-and `LOCAL_METHODS` entry are removed; the existing detector and legacy fusion
-wrapper imports remain explicitly inventoried migration debt.
+and `LOCAL_METHODS` entry are removed; the detector's algorithm import is now
+removed too. The legacy fusion wrapper remains inventoried migration debt.
 
 `TOOLBOX_TEXT_NORMALIZE_PROVIDER` defaults to `docstruct-text` and enters the
 processing/checkpoint identity. The availability gate requires the versioned
@@ -42,11 +45,13 @@ existing Toolbox configuration. No new queue, image or service is required.
 The shipped PDDL domain/description remain frozen so saved-plan hashes stay
 valid. Their description of the local normalization implementation is historical;
 this living report describes the remote handler. Domain hashes alone do not
-establish checkpoint compatibility (see the upgrade policy below). Existing obligation granularity is preserved: the default detector
-currently emits one normalization obligation per affected element. A multi-target
-obligation uses bounded batches; independent obligations are not merged or
-prefetched. [#948](https://github.com/A11yDevs/acessilia/issues/948) evaluates that
-remaining planning/performance decision and removal of local prediction.
+establish checkpoint compatibility (see the upgrade policy below). Core 0.3.35
+emits one ordinary normalization goal per supplied page cohort, including clean
+prose. Existing accepted per-element checkpoints retain their original scope;
+independent planned obligations are not merged or prefetched. Technical batches
+remain bounded and acceptance is atomic per obligation. The measurements below
+describe the initial 0.3.31 consumer; the linked qualification measures the new
+default detector's real plans.
 
 ## Binding, atomic acceptance and recovery
 

@@ -649,9 +649,6 @@
     "files": {
       "libs/core/src/acessilia_core/agents/fusion_agent.py": [
         "norm_fix"
-      ],
-      "libs/core/src/acessilia_core/manifest/detectors/text.py": [
-        "norm_fix"
       ]
     }
   },
