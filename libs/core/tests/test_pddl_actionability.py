@@ -659,10 +659,6 @@ class TestEveryHandlerIsCallable:
             "describe-image",
             [_element("el-1", "picture", metadata={"region_crop": "x"})],
         ),
-        "latex-normalizer": (
-            "normalize-formula",
-            [_element("el-1", "formula", text="$  x  +  y  $")],
-        ),
         "mathml": (
             "verbalize-formula",
             [_element("el-1", "formula", text="$x + y$")],

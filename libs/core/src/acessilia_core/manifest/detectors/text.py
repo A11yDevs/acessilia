@@ -66,7 +66,8 @@ def detect_text_and_formula_normalizations(
 
     Each supplied nonempty prose target belongs to exactly one page cohort.
     Later discoveries form new cohorts over the supplied new elements only;
-    they do not reopen an earlier cohort. Formula detection is unchanged.
+    they do not reopen an earlier cohort. A delimited formula is recorded as an
+    observation only; its conversions strip the delimiters (#804).
     """
     pages: dict[int | None, list[ManifestElement]] = {}
     for element in elements:
@@ -87,6 +88,9 @@ def detect_text_and_formula_normalizations(
                         "normalize-formula",
                         [element],
                         {"before": text, "after": normalized},
+                        # Evidence only (#804): the conversions strip the
+                        # delimiters themselves, so nothing is planned.
+                        emit_obligation=False,
                     )
                 )
         elif element.type in TEXT_NORMALIZATION_ELEMENT_TYPES:

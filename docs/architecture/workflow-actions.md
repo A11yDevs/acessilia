@@ -293,7 +293,7 @@ the manifest. **The enrichment migration needs no domain change.**
      candidate it reclassifies, and before the formula LaTeX of a candidate it
      keeps or leaves unclassified. Any obligation its reconciliation creates
      comes after it too;
-   - formula LaTeX comes before `verbalize-formula` and `normalize-formula`;
+   - formula LaTeX comes before `verbalize-formula`;
    - the table structure comes before the table's inline math.
 
    No element-level data dependency was found between prose inline math and
@@ -318,8 +318,8 @@ the manifest. **The enrichment migration needs no domain change.**
    **M3 (core 0.3.15).** The formula LaTeX now runs inside the plan, after
    prose inline math, which reads other elements, and in no order with the
    pictures and the tables, which take other elements (formulas are never
-   described, and never tables). `verbalize-formula` and
-   `normalize-formula` depend on it, as do the page obligations of a page
+   described, and never tables). `verbalize-formula` depends on it, as do
+   the page obligations of a page
    with a formula: the order before planning.
 
    What M3 restores for a formula found during the plan (#846) is what the
@@ -357,7 +357,7 @@ the manifest. **The enrichment migration needs no domain change.**
 
    **M4b (core 0.3.20).** The prose's inline math runs inside the plan, as
    the document's `mark-inline-math` obligation. The formula conversions
-   (`verbalize-formula`, `normalize-formula`) read the variables its marks
+   (`verbalize-formula`) read the variables its marks
    give, so they wait for it although they share no element: the step
    declares them as `waiting_kinds`, an explicit document-scope information
    dependency alongside its shared-target `predecessors` (#865). It shares a paragraph with the
@@ -390,8 +390,8 @@ the manifest. **The enrichment migration needs no domain change.**
      `_check_unsatisfied` judges what was found as for any run: a critical
      obligation fails the job, a refinement leaves a warning.
 
-   When the step drops a conversion, the `verbalize-formula` or
-   `normalize-formula` obligation stays `satisfied`: the step's method ran
+   When the step drops a conversion, the `verbalize-formula` obligation
+   stays `satisfied`: the step's method ran
    and its evidence holds. The canonical build regenerates `mathml` and
    `verbalization` from the final manifest (`_enrich_math_blocks`, with the
    run's math enricher: the same Toolbox conversions, and the variables of
@@ -525,7 +525,7 @@ obligations. The full API retains a final edge pass over all final target sets.
 | `recognize-formulas` | `classify-formula-regions` | shared targets | dependency remains mandatory |
 | `mark-inline-math` | `describe-images` | shared targets | dependency remains mandatory under the existing step policy |
 | `mark-inline-math` | `enrich-tables` | shared targets | dependency remains mandatory |
-| `verbalize-formula`, `normalize-formula` | `mark-inline-math` | document (`waiting_kinds`) | may degrade: `critical=False` releases exhausted edges |
+| `verbalize-formula` | `mark-inline-math` | document (`waiting_kinds`) | may degrade: `critical=False` releases exhausted edges |
 
 These declarations preserve the current real workflows. Independent document
 steps can overlap targets without acquiring a dependency; the historical

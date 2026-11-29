@@ -2,6 +2,20 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.37 — aposentadoria do `latex-normalizer` local (#804)
+
+O método `latex-normalizer` e o seu handler foram removidos em vez de migrados
+para a Toolbox: ele só guardava o LaTeX da fórmula sem delimitadores em
+`metadata.latex_normalized`, que nada lia, e `mathml` e `latex-verbalizer` já
+removem os delimitadores da própria entrada. O detector continua registrando
+`normalize-formula-detected`, mas `normalize-formula` não planeja obrigação.
+Checkpoints antigos de manifesto e de enriquecimento descartam as suas
+obrigações `normalize-formula` antes do planejamento, e um checkpoint de plano
+que ainda tenha uma planeja de novo. `LOCAL_METHODS` perde um método
+transitório. O domínio PDDL e a descrição fixados, o SDK e a Toolbox não mudam;
+a descrição v2.4 ainda lista o método aposentado até a próxima versão do
+domínio.
+
 ## 0.3.36 — sinais de admissão para dimensionar o runner e a fila (#829)
 
 O serviço agora pode dimensionar `QUEUE_MAX_CONCURRENT`, `MODEL_CALL_WORKERS`

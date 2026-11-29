@@ -46,8 +46,8 @@ before each replan (#832):
   exhausted one would block its dependents from being replanned at all.
 
   It is a rule on targets, not a list of kinds: besides the element's own
-  obligations (``linearize-table``, ``describe-image``, ``verbalize-formula``
-  and ``normalize-formula``), it orders the page
+  obligations (``linearize-table``, ``describe-image`` and
+  ``verbalize-formula``), it orders the page
   obligations (``refine-reading-order``, ``fuse-providers``,
   ``adjudicate-page``) of a page with such an element, whose targets are the
   page's elements. That is the order of the releases where the step ran
@@ -99,6 +99,7 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
 )
 from acessilia_core.manifest.normalization import reconcile_normalization_targets
+from acessilia_core.manifest.retired import retire_obligations
 from acessilia_core.pipeline.enrichment.formulas import (
     formulas_to_classify,
     formulas_to_recognize,
@@ -206,8 +207,8 @@ PICTURE_DESCRIPTION = DocumentStep(
 #: The document's formula LaTeX (M3, #846): the formulas with an equation
 #: label to separate or, in a source that can be rendered, without LaTeX and
 #: not recognized yet. A formula the descriptions find while the plan runs
-#: gets one on the replan, so its ``verbalize-formula`` and
-#: ``normalize-formula`` wait for its recognition, as before planning until
+#: gets one on the replan, so its ``verbalize-formula`` waits for its
+#: recognition, as before planning until
 #: 0.3.14. A formula the recognition reads as a picture becomes one, which the
 #: step no longer applies to.
 FORMULA_RECOGNITION = DocumentStep(
@@ -248,7 +249,7 @@ INLINE_MATH = DocumentStep(
     rationale=MSG_OBLIGATION_INLINE_MATH,
     applies=lambda element: element.type in {"paragraph", "list_item", "caption", "footnote", "table"},
     pending=inline_math_pending,
-    waiting_kinds=frozenset({"verbalize-formula", "normalize-formula"}),
+    waiting_kinds=frozenset({"verbalize-formula"}),
     renewed=inline_math_renewed,
     critical=False,
     predecessors=("describe-images", "enrich-tables"),
@@ -327,9 +328,11 @@ def reconcile_document_steps(manifest: ProcessingManifest, *, replan: bool = Fal
     The edges are reconciled once more after every step's obligations exist:
     every step can change its covered targets, so this final pass settles the
     graph against all final target sets before planning. Individual calls also
-    reconcile their incoming edges against already existing predecessors.
+    reconcile their incoming edges against already existing predecessors. An
+    older manifest first loses its obligations of retired kinds (#804).
     """
     _validate_document_steps(DOCUMENT_STEPS)
+    retire_obligations(manifest)
     reconcile_normalization_targets(manifest)
     for step in DOCUMENT_STEPS:
         reconcile_document_step(manifest, step, replan=replan)

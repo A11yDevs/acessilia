@@ -6,8 +6,8 @@ Until 0.3.14 the orchestrator read the formulas' LaTeX before planning.
 (``docs/architecture/workflow-actions.md``): ``_enrich_formula_latex``
 separates the equation labels of the obligation's formulas, then reads the
 LaTeX of the ones without it, ``math.recognize`` first and the vision model as
-the fallback, with its concurrency. The formulas' ``verbalize-formula`` and
-``normalize-formula`` depend on it, so they work on the recognized LaTeX.
+the fallback, with its concurrency. The formulas' ``verbalize-formula``
+depends on it, so it works on the recognized LaTeX.
 
 A formula the descriptions find while the plan runs (a picture the vision
 model reads as a formula) gets the step on the replan, through the

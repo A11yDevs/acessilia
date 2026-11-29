@@ -46,6 +46,7 @@ from acessilia_core.manifest.models import (
     validate_delivered_manifest,
     validate_obligation_graph,
 )
+from acessilia_core.manifest.retired import plans_retired_kinds, retire_obligations
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_core.pipeline.checkpointing import (
     RunCheckpoints,
@@ -498,6 +499,8 @@ class PddlAccessibilityOrchestrator:
             # configuration is re-applied so a changed default is still visible.
             manifest.extractor.configuration["region_inspection_mode"] = ctx.effective_mode
             manifest.extractor.configuration.update(media_configuration)
+            # Saved before a kind was retired, it may still plan one (#804).
+            retire_obligations(manifest)
             ctx.checkpoints.accept(PHASE_ENRICHED)
             return manifest
         await self._enrich_before_planning(manifest, media_inspection, ctx.checkpoints)
@@ -514,7 +517,7 @@ class PddlAccessibilityOrchestrator:
     ) -> _PlanningState:
         """The nominal plan and what it was built under, from the checkpoint or a new plan."""
         plan_state = ctx.checkpoints.load(PHASE_PLAN)
-        if plan_state is not None:
+        if plan_state is not None and not plans_retired_kinds(plan_state):
             availability = toolbox_gate.AvailabilityDecision.from_metadata(
                 plan_state.get("availability") or {}, ctx.config.toolbox
             )

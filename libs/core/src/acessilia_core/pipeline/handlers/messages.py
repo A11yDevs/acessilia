@@ -195,14 +195,6 @@ MSG_VERBALIZATION_GENERATED_PARTIAL = (
     "Verbalization generated for {done}/{total} formula",
     "Verbalization generated for {done}/{total} formulas",
 )
-MSG_LATEX_NORMALIZED = (
-    "LaTeX normalized in {count} formula",
-    "LaTeX normalized in {count} formulas",
-)
-MSG_LATEX_NORMALIZED_PARTIAL = (
-    "LaTeX normalized in {done}/{total} formula",
-    "LaTeX normalized in {done}/{total} formulas",
-)
 
 MSG_JUDGE_RENDER_FAILED = "Page {page_number} could not be rendered: {error}"
 MSG_JUDGE_REFUSED = "VLM judge refused the call: {error_type}: {error}"
@@ -240,8 +232,6 @@ MSG_TABLES: tuple[tuple[str, str], ...] = (
     MSG_MATHML_GENERATED_PARTIAL,
     MSG_VERBALIZATION_GENERATED,
     MSG_VERBALIZATION_GENERATED_PARTIAL,
-    MSG_LATEX_NORMALIZED,
-    MSG_LATEX_NORMALIZED_PARTIAL,
 )
 
 #: Every single-form msgid this module exports, for the catalog generator.

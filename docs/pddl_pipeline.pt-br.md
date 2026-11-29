@@ -364,7 +364,10 @@ O domínio v2.3 adiciona as obrigações correspondentes (`adjudicate-page`,
 `fuse-providers`, `refine-reading-order`, `normalize-formula`,
 `rescue-omitted-block`, `guard-repetition`, `join-tail-blocks`,
 `select-table-source`, `chunk-verse`, `extract-line-numbers`,
-`normalize-text`, `repair-legacy-unicode`). A estrutura PDDL não muda: cada uma é um símbolo comum de
+`normalize-text`, `repair-legacy-unicode`). Desde o Core 0.3.37 (#804),
+`normalize-formula` é só observação: as conversões de fórmula removem os
+delimitadores, então nenhuma obrigação desse tipo é planejada e manifestos
+antigos descartam as suas antes do planejamento. A estrutura PDDL não muda: cada uma é um símbolo comum de
 `obligationkind` com `supports`/`admissible`/`execution-cost` próprios. Métodos
 determinísticos custam 5–15; os que consomem modelo custam 40–60, então o
 planner só recorre a eles quando o caminho determinístico não está disponível.

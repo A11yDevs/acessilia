@@ -361,7 +361,7 @@ def _invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
     ``metadata["mathml"]`` and ``metadata["verbalization"]`` when present, so
     keeping them would ship a conversion made with the old variables; dropping
     them makes the build redo every formula with the final manifest. The LaTeX
-    and ``latex_normalized`` stay.
+    stays.
     """
     for element in manifest.elements:
         if element.type == "formula" and (element.text or "").strip():

@@ -2,6 +2,20 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.37 — retire the local `latex-normalizer` (#804)
+
+The `latex-normalizer` method and its handler are removed instead of migrated
+to the Toolbox: it only stored the formula LaTeX without delimiters in
+`metadata.latex_normalized`, which nothing read, and `mathml` and
+`latex-verbalizer` already strip the delimiters from their own input. The
+detector still records `normalize-formula-detected`, but `normalize-formula`
+plans no obligation. Older manifest and enrichment checkpoints drop their
+`normalize-formula` obligations before planning, and a plan checkpoint that
+still holds one plans again. `LOCAL_METHODS` shrinks by one transitional
+method. The pinned PDDL domain and description, SDK and Toolbox are unchanged;
+the v2.4 description still lists the retired method until the next domain
+version.
+
 ## 0.3.36 — admission signals for sizing the runner and the queue (#829)
 
 The service can now size `QUEUE_MAX_CONCURRENT`, `MODEL_CALL_WORKERS` and

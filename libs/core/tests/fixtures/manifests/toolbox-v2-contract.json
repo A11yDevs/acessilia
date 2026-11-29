@@ -280,7 +280,7 @@
       "id": "observation-normalize-formula-000005",
       "kind": "normalize-formula-detected",
       "severity": "warning",
-      "message": "Fórmula exige normalização de delimitadores e símbolos.",
+      "message": "Fórmula traz delimitadores e espaços que a conversão remove.",
       "target_ids": [
         "element-000005"
       ],
@@ -373,28 +373,6 @@
       },
       "attempts": [],
       "rationale": "Prose text requires remote normalization assessment."
-    },
-    {
-      "id": "obligation-normalize-formula-000005",
-      "kind": "normalize-formula",
-      "status": "candidate",
-      "selected": false,
-      "target_ids": [
-        "element-000005"
-      ],
-      "dependencies": [],
-      "admissible_methods": [
-        "latex-normalizer",
-        "mathml",
-        "human-review"
-      ],
-      "method_costs": {
-        "latex-normalizer": 10,
-        "mathml": 10,
-        "human-review": 100
-      },
-      "attempts": [],
-      "rationale": "Fórmula exige normalização de delimitadores e símbolos."
     }
   ],
   "artifacts": [],
@@ -402,7 +380,7 @@
     "page_count": 1,
     "element_count": 5,
     "observation_count": 5,
-    "obligation_count": 5,
+    "obligation_count": 4,
     "element_types": {
       "formula": 1,
       "paragraph": 2,

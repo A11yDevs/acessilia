@@ -391,7 +391,7 @@ def _formula_manifest(text, kind="verbalize-formula"):
 
 
 def _failing_formula_methods(orchestrator):
-    for method in ("mathml", "latex-verbalizer", "latex-normalizer"):
+    for method in ("mathml", "latex-verbalizer"):
         orchestrator.executor.registry.register(method, _failing)
 
 
@@ -421,10 +421,11 @@ async def test_an_unverbalized_formula_keeps_its_latex_and_does_not_fail_the_job
 
 
 @pytest.mark.asyncio
-async def test_an_unnormalized_formula_keeps_its_latex_and_does_not_fail_the_job(
+async def test_a_legacy_normalize_formula_is_retired_before_planning(
     monkeypatch, tmp_path
 ):
-    """`normalize-formula` is the same degradation: the element keeps its text."""
+    """A manifest saved before #804 still holds `normalize-formula` with the
+    retired `latex-normalizer`: it is removed, not planned nor reported."""
     orchestrator = _orchestrator(max_replans=2)
     _failing_formula_methods(orchestrator)
 
@@ -435,27 +436,20 @@ async def test_an_unnormalized_formula_keeps_its_latex_and_does_not_fail_the_job
         tmp_path,
     )
 
-    assert _open_ids(payload) == ["o-formula"]
-    assert any(
+    assert _open_ids(payload) == []
+    assert not any(
         "normalize-formula" in warning for warning in payload["technical_warnings"]
     )
-    summary = payload["canonical_metadata"]["pddl_unsatisfied_summary"]
-    assert f"normalize-formula ({t(STAGE_PAGE).format(page=26)})" in summary
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["verbalize-formula", "normalize-formula"])
-async def test_a_formula_with_no_readable_content_still_fails(
-    monkeypatch, tmp_path, kind
-):
+async def test_a_formula_with_no_readable_content_still_fails(monkeypatch, tmp_path):
     """With no LaTeX, MathML or speech there is nothing to deliver."""
     orchestrator = _orchestrator(max_replans=2)
     _failing_formula_methods(orchestrator)
 
-    with pytest.raises(RuntimeError, match=kind):
-        await _run(
-            orchestrator, _formula_manifest(None, kind=kind), monkeypatch, tmp_path
-        )
+    with pytest.raises(RuntimeError, match="verbalize-formula"):
+        await _run(orchestrator, _formula_manifest(None), monkeypatch, tmp_path)
 
 
 @pytest.mark.asyncio

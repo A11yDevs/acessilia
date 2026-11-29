@@ -180,7 +180,6 @@ LOCAL_ROLES = ("transitional", "validation", "symbolic")
 #: complete by ``tests/test_toolbox_availability_gate.py``.
 LOCAL_METHODS: dict[str, tuple[str, str]] = {
     "deterministic-heading-repair": ("transitional", "docstruct heading repair"),
-    "latex-normalizer": ("transitional", "delimiter and symbol normalization"),
     "line-number-extractor": ("transitional", "deterministic text rule"),
     "pandoc-code": ("transitional", "docstruct code reflow, in place"),
     "rep-guard": ("transitional", "deterministic text rule"),

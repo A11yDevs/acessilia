@@ -19,7 +19,7 @@ classified formula is saved into the execution checkpoint (#836).
 **The step changes obligations.** A drawing it describes becomes a picture:
 its formula obligations are replaced by a ``describe-image``. A region the
 model cannot tell goes to human review: its ``verbalize-formula`` keeps only
-``human-review`` and its ``normalize-formula`` is dropped. The executor skips
+``human-review``. The executor skips
 the changed steps and replans (M0).
 
 **What the result means.** ``success`` and ``validated`` say that the step

@@ -642,7 +642,8 @@ def test_the_transitional_methods_only_shrink() -> None:
 
 def test_every_obligation_can_escalate_to_human_review() -> None:
     """Why ruling a method out never leaves an obligation unplannable: every
-    kind admits ``human-review``, last."""
+    kind admits ``human-review``, last. An observation-only kind (no method,
+    such as ``normalize-formula`` since #804) never becomes an obligation."""
     from acessilia_core.manifest.builder import (
         OBLIGATION_BY_TYPE,
         V23_OBLIGATION_BY_KIND,
@@ -650,7 +651,7 @@ def test_every_obligation_can_escalate_to_human_review() -> None:
 
     admissible = [methods for _, _, methods in OBLIGATION_BY_TYPE.values()]
     admissible += [methods for _, methods in V23_OBLIGATION_BY_KIND.values()]
-    assert all(methods[-1] == "human-review" for methods in admissible)
+    assert all(methods[-1] == "human-review" for methods in admissible if methods)
 
 
 @pytest.mark.parametrize(
@@ -676,7 +677,6 @@ def test_the_formula_methods_need_the_math_transform_provider(method, capability
     ("kind", "methods", "fallback"),
     [
         ("verbalize-formula", ["mathml", "latex-verbalizer", "human-review"], "human-review"),
-        ("normalize-formula", ["latex-normalizer", "mathml", "human-review"], "latex-normalizer"),
     ],
 )
 def test_enforce_without_the_math_provider_plans_the_fallback(kind, methods, fallback) -> None:

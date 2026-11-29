@@ -300,8 +300,7 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      ela reclassifica como imagem, e antes do LaTeX de um candidato que ela
      mantém ou deixa sem classificação. Toda obrigação que sua reconciliação
      cria também vem depois dela;
-   - o LaTeX da fórmula vem antes de `verbalize-formula` e
-     `normalize-formula`;
+   - o LaTeX da fórmula vem antes de `verbalize-formula`;
    - a estrutura da tabela vem antes da matemática inline da tabela.
 
    Não se encontrou dependência de dados por elemento entre a matemática
@@ -327,8 +326,8 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
    **M3 (core 0.3.15).** O LaTeX das fórmulas agora roda dentro do plano,
    depois da matemática inline da prosa, que lê outros elementos, e sem
    ordem com as imagens e as tabelas, que pegam outros elementos (fórmulas
-   nunca são descritas, nem são tabelas). `verbalize-formula` e
-   `normalize-formula` dependem dele, assim como as obrigações de página de
+   nunca são descritas, nem são tabelas). `verbalize-formula` depende dele,
+   assim como as obrigações de página de
    uma página com fórmula: a ordem de antes do planejamento.
 
    O que o M3 restaura para uma fórmula encontrada durante o plano (#846) é
@@ -368,7 +367,7 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
 
    **M4b (core 0.3.20).** A matemática inline da prosa roda dentro do plano,
    como a obrigação do documento `mark-inline-math`. As conversões de fórmula
-   (`verbalize-formula`, `normalize-formula`) leem as variáveis que suas
+   (`verbalize-formula`) leem as variáveis que suas
    marcas dão, então esperam por ela embora não compartilhem elemento: o
    passo as declara como `waiting_kinds`, uma dependência explícita de informação
    de escopo de documento, junto aos seus `predecessors` por alvo comum (#865). Ela compartilha um parágrafo com as
@@ -402,8 +401,8 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      qualquer execução: uma obrigação crítica falha o job, um refinamento
      deixa um aviso.
 
-   Quando o passo descarta uma conversão, a obrigação `verbalize-formula` ou
-   `normalize-formula` continua `satisfied`: o método dela rodou e a sua
+   Quando o passo descarta uma conversão, a obrigação `verbalize-formula`
+   continua `satisfied`: o método dela rodou e a sua
    evidência vale. A construção canônica regenera `mathml` e `verbalization`
    a partir do manifesto final (`_enrich_math_blocks`, com o enriquecedor
    matemático da execução: as mesmas conversões do Toolbox, e as variáveis
@@ -544,7 +543,7 @@ arestas sobre os conjuntos finais de alvos.
 | `recognize-formulas` | `classify-formula-regions` | alvos compartilhados | dependência continua obrigatória |
 | `mark-inline-math` | `describe-images` | alvos compartilhados | dependência continua obrigatória pela política existente do passo |
 | `mark-inline-math` | `enrich-tables` | alvos compartilhados | dependência continua obrigatória |
-| `verbalize-formula`, `normalize-formula` | `mark-inline-math` | documento (`waiting_kinds`) | admite degradação: `critical=False` libera arestas esgotadas |
+| `verbalize-formula` | `mark-inline-math` | documento (`waiting_kinds`) | admite degradação: `critical=False` libera arestas esgotadas |
 
 Essas declarações preservam os fluxos reais atuais. Passos independentes podem
 compartilhar alvos sem ganhar dependência; a sobreposição sintética histórica

@@ -25,7 +25,7 @@ from acessilia_core.pipeline.handlers.content import (
     _handle_pandoc_table_method,
     _handle_vision_description_method,
 )
-from acessilia_core.pipeline.handlers.formula import _handle_latex_normalizer_method
+from acessilia_core.pipeline.handlers.formula import _handle_mathml_method
 from acessilia_core.pipeline.handlers.messages import (
     MSG_BLOCK_COUNT,
     MSG_CODE_NORMALIZED,
@@ -117,9 +117,9 @@ def _formula_success(count: int) -> tuple[list, object]:
         for index in range(1, count + 1)
     ]
     obligation = _obligation(
-        "normalize-formula",
+        "verbalize-formula",
         [element.id for element in elements],
-        ["latex-normalizer"],
+        ["mathml"],
     )
     return elements, obligation
 
@@ -347,26 +347,14 @@ class TestHandlerMessagesFollowTheLocale:
         )
         assert result.message == expected
 
-    def test_math_success_uses_the_count_plural(self, locale) -> None:
-        elements, obligation = _formula_success(2)
-        manifest = _manifest(elements, [obligation])
-
-        result = _handle_latex_normalizer_method(manifest, "o-1")
-
-        expected = (
-            "LaTeX normalized in 2 formulas"
-            if locale == "en_US"
-            else "LaTeX normalizado em 2 fórmulas"
-        )
-        assert result.message == expected
-
     def test_math_without_a_formula_is_localized(self, locale) -> None:
         manifest = _manifest(
             [_element("el-1", "paragraph", text="texto")],
-            [_obligation("normalize-formula", ["el-1"], ["latex-normalizer"])],
+            [_obligation("verbalize-formula", ["el-1"], ["mathml"])],
         )
 
-        result = _handle_latex_normalizer_method(manifest, "o-1")
+        # Answered before the Toolbox is reached, so no configuration is read.
+        result = _handle_mathml_method(manifest, "o-1", config=None)
 
         expected = (
             "No formula found for the obligation"
@@ -375,27 +363,7 @@ class TestHandlerMessagesFollowTheLocale:
         )
         assert result.message == expected
 
-    def test_math_partial_result_uses_done_over_total(self, locale) -> None:
-        manifest = _manifest(
-            [
-                _element("el-1", "formula", text="$ x + y $"),
-                _element("el-2", "formula", text="   "),
-            ],
-            [_obligation("normalize-formula", ["el-1", "el-2"], ["latex-normalizer"])],
-        )
-
-        result = _handle_latex_normalizer_method(manifest, "o-1")
-
-        expected = (
-            "LaTeX normalized in 1/2 formulas"
-            if locale == "en_US"
-            else "LaTeX normalizado em 1/2 fórmulas"
-        )
-        assert result.message == expected
-
-
     def test_math_controlled_error_is_localized(self, locale, monkeypatch) -> None:
-        from acessilia_core.pipeline.handlers.formula import _handle_mathml_method
         from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
         from acessilia_sdk.toolbox import ToolboxProviderUnavailable
 
@@ -437,11 +405,6 @@ class TestThePersistedMessageIsLocalized:
                 _table_success,
                 "Table structures validated for 2 tables",
                 "Estruturas tabulares validadas para 2 tabelas",
-            ),
-            (
-                _formula_success,
-                "LaTeX normalized in 2 formulas",
-                "LaTeX normalizado em 2 fórmulas",
             ),
         ],
     )
