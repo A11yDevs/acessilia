@@ -24,10 +24,11 @@ captions. Eligibility is observed type/text/page information; only the Toolbox
 assesses and normalizes content. A clean result is a successful observation.
 Unknown page numbers form one cohort. No texts are concatenated.
 
-The semantic unit is the **page cohort at discovery**, identified by its ordered
-target ids using the existing bounded suffix. Restored elements create a new
-cohort over that supplied subset only. They never reopen or join an earlier
-committed cohort. The technical partition is separate: SDK count/byte limits
+The semantic unit is the **page cohort at discovery**, with targets ordered by
+`(reading_order, id)`. The bounded id suffix describes creation membership;
+the id is an immutable logical identity, not a binding to current coverage.
+Restored elements create a new cohort over the uncovered part of that supplied
+subset only. They never reopen or join an earlier committed cohort. The technical partition is separate: SDK count/byte limits
 can require several RPCs for one obligation.
 
 The planner selects the cohort as a goal. The executor handles only selected
@@ -36,15 +37,33 @@ new `DocumentStep` registrations: the existing shared-target rule supplies the
 union of document-step prerequisites, including prerequisites that can mutate
 input. No future action is prefetched across a predecessor. Before replanning,
 remove inapplicable targets from open normalization cohorts and remove empty
-cohorts and dangling edges; closed history stays intact.
+cohorts, paired observations and dangling edges. Pruning synchronizes both
+target lists and the observation count without renaming a selected goal. Closed
+history keeps existing targets even after reclassification; structural removal
+prunes nonexistent references and drops an empty cohort/observation.
 
 One cohort is one acceptance/failure boundary. The existing handler snapshots
 its input, validates every batch and rechecks context before applying any
-result. A later-batch failure applies no prefix. Counts/messages cover all
-nonempty assessed targets, including no-ops; `norm_fixed` remains set only on
-changed elements. Normalization remains a non-critical refinement. Technical
+result. A later-batch failure applies no prefix. One invalid/oversized target
+refuses the entire cohort before dispatch; an invalid observation or definitive later-batch failure leaves every target
+unchanged. Counts/messages distinguish nonempty assessed targets from changes;
+`norm_fixed` remains set only on changed elements. Normalization remains a non-critical refinement. Technical
 retries retain immutable original input and journal identities; they do not
-normalize an accepted result a second time.
+normalize an accepted result a second time. Even clean pages require the
+normalization provider. Unavailability follows existing non-critical failure
+policy: human-review/degradation warning and non-cacheable delivery, without
+local fallback or availability-based omission of goals.
+
+Coverage deduplication considers targets across open cohorts and the exact text
+revision recorded after acceptance, including clean results. The paired
+`normalize-text-detected` observation stores hashes of attempted input and
+assessed output; these are coordination evidence, not RPC fingerprints or a
+local prediction. The observation kind now means assessment eligibility, not a
+proven textual defect. `norm_fixed` alone cannot establish coverage. Rediscovery
+over [B, C] after accepted [A, B] assesses C only; a genuinely changed B gets a
+fresh cohort id without reopening history. A failed cohort covers its attempted
+input until that input changes. Legacy closed cohorts without revision evidence
+retain conservative coverage, preventing a second pass over unproven output.
 
 This versions the default goal granularity, not the manifest wire schema or
 capability. Old `normalize-text` obligations already allow multiple targets.

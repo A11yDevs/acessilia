@@ -14,6 +14,11 @@ TEXT_NORMALIZATION_ELEMENT_TYPES = frozenset(
     {"paragraph", "heading", "title", "list_item", "caption"}
 )
 
+
+def is_prose_target(element: ManifestElement) -> bool:
+    """The shared eligibility rule for page assessment and active-cohort pruning."""
+    return element.type in TEXT_NORMALIZATION_ELEMENT_TYPES and bool(element.text)
+
 #: Element types whose text the Unicode repair may rewrite. Tables carry their
 #: content in the cell AST and are read through ``unicode_repair_text``.
 UNICODE_REPAIR_ELEMENT_TYPES = frozenset(
@@ -65,8 +70,10 @@ def detect_text_and_formula_normalizations(
     """
     pages: dict[int | None, list[ManifestElement]] = {}
     for element in elements:
-        if element.text and element.type in TEXT_NORMALIZATION_ELEMENT_TYPES:
+        if is_prose_target(element):
             pages.setdefault(element.page_number, []).append(element)
+    for targets in pages.values():
+        targets.sort(key=lambda element: (element.reading_order, element.id))
     candidates: list[NeedCandidate] = []
     for element in elements:
         text = element.text or ""
@@ -83,6 +90,7 @@ def detect_text_and_formula_normalizations(
                     )
                 )
         elif element.type in TEXT_NORMALIZATION_ELEMENT_TYPES:
+            # Emit once, at the page's first prose occurrence; targets are canonical.
             targets = pages.pop(element.page_number, [])
             if targets:
                 candidates.append(

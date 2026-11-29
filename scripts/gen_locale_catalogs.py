@@ -1208,8 +1208,8 @@ HANDLER_PLURAL_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
         "Código normalizado em {done}/{total} blocos",
     ),
     handler_messages.MSG_NORMALIZE_APPLIED: (
-        "Normalização determinística aplicada em {count} elemento",
-        "Normalização determinística aplicada em {count} elementos",
+        "Normalização avaliada em {count} elemento; alterações: {changed}",
+        "Normalização avaliada em {count} elementos; alterações: {changed}",
     ),
     handler_messages.MSG_UNICODE_REPAIR_APPLIED: (
         "Reparo Unicode aplicado em {done}/{total} elemento; {review} para revisão",

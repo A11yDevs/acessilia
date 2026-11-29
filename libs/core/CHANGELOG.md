@@ -13,6 +13,13 @@ Toolbox and PDDL hashes stay unchanged. [ADR-0033](../../docs/adr/0033-page-norm
 records the semantic-unit decision; [qualification](../../docs/architecture/normalization-granularity.md)
 reports real-plan gains and the explicit cost for clean/mixed pages.
 
+Review corrections (#970–#972): synchronize paired observations during pruning,
+keep logical goal ids stable, and deduplicate overlapping discoveries by assessed
+text revision. Clean assessments are covered without `norm_fixed`; changed
+input can create a fresh cohort. Messages distinguish assessed/changed counts.
+Permanent whole-cohort failures preserve all targets and deliver non-cacheable
+degradation warnings.
+
 ## 0.3.34 — explicit document-step predecessors (#865)
 
 Document steps declare their shared-target causal predecessors. Registration

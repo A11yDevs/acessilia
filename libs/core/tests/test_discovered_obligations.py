@@ -267,7 +267,10 @@ async def test_a_restored_block_is_repaired_in_the_same_job(monkeypatch, tmp_pat
     async def noop(*args, **kwargs):
         return None
 
+    normalization_targets = []
+
     async def unchanged_observations(batches, *args, **kwargs):
+        normalization_targets.extend([[target.id for target in batch.targets] for batch in batches])
         return tuple(
             TextObservation(target.id, target.text, target_fingerprint(target), True, False)
             for batch in batches for target in batch.targets
@@ -291,6 +294,7 @@ async def test_a_restored_block_is_repaired_in_the_same_job(monkeypatch, tmp_pat
     # The restored block reached the document, with its dotless i repaired.
     assert "capital moved to Bras" in payload["text"]
     assert "\u0131" not in payload["text"]
+    assert normalization_targets == [["element-rescued-p1-d-2"]]
 
 
 @pytest.mark.asyncio

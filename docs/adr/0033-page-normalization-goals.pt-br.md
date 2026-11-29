@@ -25,9 +25,10 @@ tipo/texto/página; somente a Toolbox avalia e normaliza o conteúdo. Um resulta
 limpo é uma observação bem-sucedida. Páginas desconhecidas formam uma coorte.
 Os textos não são concatenados.
 
-A unidade semântica é a **coorte da página na descoberta**, identificada pelos
-ids ordenados de seus alvos com o sufixo limitado existente. Elementos
-restaurados criam uma coorte apenas sobre esse subconjunto fornecido. Nunca
+A unidade semântica é a **coorte da página na descoberta**, com alvos ordenados
+por `(reading_order, id)`. O sufixo limitado descreve os membros na criação; o
+id é uma identidade lógica imutável, não um vínculo à cobertura atual. Elementos
+restaurados criam uma coorte apenas sobre a parte ainda não coberta desse subconjunto fornecido. Nunca
 reabrem nem entram em coorte já confirmada. A partição técnica é separada:
 limites de quantidade/bytes do SDK podem exigir várias RPCs por obrigação.
 
@@ -37,16 +38,37 @@ novos registros `DocumentStep`: a regra existente por alvo comum fornece a
 união dos pré-requisitos de passos de documento, inclusive os que podem alterar
 a entrada. Não há antecipação de ação futura através de predecessor. Antes do
 replanejamento, remover alvos inaplicáveis das coortes abertas de normalização
-e remover coortes vazias e referências a elas; o histórico fechado é preservado.
+e remover coortes vazias, observações pareadas e referências a elas. A poda
+sincroniza as duas listas de alvos e a contagem da observação sem renomear uma
+meta selecionada. O histórico fechado mantém alvos existentes mesmo após
+reclassificação; remoções estruturais eliminam referências inexistentes e
+coortes/observações que ficarem vazias.
 
 Uma coorte é uma fronteira de aceite/falha. O handler existente copia sua
 entrada, valida todos os lotes e confere novamente o contexto antes de aplicar
-resultados. Falha em lote posterior não aplica prefixo algum. Contagens/mensagens
-cobrem todos os alvos não vazios avaliados, inclusive sem alteração;
+resultados. Falha em lote posterior não aplica prefixo algum. Um alvo inválido
+ou acima do limite recusa toda a coorte antes do despacho; observação inválida
+ou falha definitiva posterior deixa todos os alvos inalterados. Contagens e
+mensagens distinguem alvos não vazios avaliados de alterações;
 `norm_fixed` continua marcado somente nos elementos alterados. Normalização
 permanece um refinamento não crítico. Retries técnicos mantêm a entrada original
 imutável e as identidades do journal; não normalizam novamente um resultado
-aceito.
+aceito. Mesmo páginas limpas dependem do provider de normalização. Sua
+indisponibilidade segue a política não crítica existente: revisão humana/aviso
+de degradação e entrega não armazenável em cache, sem fallback local nem
+omissão de metas por disponibilidade.
+
+A deduplicação considera alvos de coortes abertas e a revisão exata do texto
+registrada após o aceite, inclusive resultados limpos. A observação pareada
+`normalize-text-detected` armazena hashes da entrada tentada e da saída avaliada;
+são evidências de coordenação, não fingerprints RPC nem previsão local. Esse
+tipo de observação passa a significar elegibilidade para avaliação, não defeito
+textual comprovado. `norm_fixed` sozinho não determina cobertura. Redescobrir
+[B, C] após aceitar [A, B] avalia somente C; B legitimamente alterado recebe uma
+nova identidade de coorte sem reabrir o histórico. Uma coorte com falha cobre
+sua entrada tentada até ela mudar. Coortes antigas fechadas sem evidência de
+revisão mantêm cobertura conservadora, impedindo uma segunda passagem sobre
+saída sem proveniência suficiente.
 
 Isso versiona a granularidade padrão das metas, sem mudar o schema do manifesto
 ou a capacidade. Obrigações antigas `normalize-text` já aceitam vários alvos.

@@ -888,7 +888,8 @@
     "Isolated worker RSS includes Python and imported libraries; it is not incremental allocation.",
     "Storage totals aggregate all runs; retention and remote journaling remain #956/#958.",
     "no_cache bypasses Toolbox cache lookup but cacheable results are still published; warm_cache was already warm.",
-    "Cache sample was taken after the main benchmark and before the extra resume qualification."
+    "Cache sample was taken after the main benchmark and before the extra resume qualification.",
+    "Measurements describe the original reviewed consumer_ref; subsequent cohort lifecycle review fixes are correctness-qualified separately, not remeasured here."
   ],
   "core_base_ref": "0dc033a4d5d5a8d410b79faf7d1b0081bd310f43",
   "toolbox_source_ref": "ddfad29ae187883b7323d9252d9a20faf5527d90",
@@ -915,5 +916,6 @@
     "journal_ids_stable": true,
     "first_batch_original_outcome_joined": true,
     "remote_execution_cache": false
-  }
+  },
+  "consumer_ref": "bd2af16b6711b2e5b0074a2c538ed9b85de3132a"
 }

@@ -13,6 +13,13 @@ encolhe; SDK, Toolbox e hashes PDDL ficam iguais. A [ADR-0033](../../docs/adr/00
 registra a decisão da unidade semântica; a [qualificação](../../docs/architecture/normalization-granularity.pt-br.md)
 relata ganhos com planos reais e o custo explícito para páginas limpas/mistas.
 
+Correções da revisão (#970–#972): sincronizar observações pareadas durante a
+poda, manter ids lógicos das metas e deduplicar descobertas sobrepostas pela
+revisão do texto avaliado. Avaliações limpas ficam cobertas sem `norm_fixed`;
+entrada alterada pode criar nova coorte. Mensagens distinguem avaliados de
+alterados. Falhas definitivas da coorte preservam todos os alvos e produzem
+avisos de degradação com entrega não armazenável em cache.
+
 ## 0.3.34 — predecessores explícitos entre passos de documento (#865)
 
 Passos de documento declaram seus predecessores causais por alvos comuns. A

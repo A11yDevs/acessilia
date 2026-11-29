@@ -14,6 +14,7 @@ from acessilia_core.manifest.models import (
     Obligation,
     ProcessingManifest,
 )
+from acessilia_core.manifest.normalization import record_normalization_revisions
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
     _target_elements,
@@ -166,6 +167,7 @@ def _handle_norm_fix_method(
             success=False, validated=False, message=t(MSG_NORMALIZE_NO_TEXT)
         )
     try:
+        record_normalization_revisions(manifest, obligation_id, before.elements)
         batches = normalization_batches(targets)
         observations = run_sync(
             _observe(batches, _scope(before, config, ports), config=config, ports=ports)
@@ -189,8 +191,13 @@ def _handle_norm_fix_method(
         if item is not None and item.changed:
             element.text = item.text
             element.metadata["norm_fixed"] = True
+    record_normalization_revisions(
+        manifest, obligation_id, tuple(_target_elements(manifest, obligation_id)), accepted=True
+    )
     return MethodResult(
         success=True,
         validated=True,
-        message=n(*MSG_NORMALIZE_APPLIED, len(targets)).format(count=len(targets)),
+        message=n(*MSG_NORMALIZE_APPLIED, len(targets)).format(
+            count=len(targets), changed=sum(item.changed for item in observations)
+        ),
     )

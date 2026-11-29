@@ -42,10 +42,7 @@ from acessilia_core.pipeline.handlers.common import (  # noqa: E402
     _missing_obligation,
     _target_elements,
 )
-from acessilia_core.pipeline.handlers.messages import (  # noqa: E402
-    MSG_NORMALIZE_APPLIED,
-    MSG_NORMALIZE_NO_TEXT,
-)
+from acessilia_core.pipeline.handlers.messages import MSG_NORMALIZE_NO_TEXT  # noqa: E402
 from acessilia_core.pipeline.handlers.text_normalization import _handle_norm_fix_method  # noqa: E402
 from acessilia_core.ports import PHASE_EXECUTION, RunPorts  # noqa: E402
 from acessilia_sdk.toolbox.text_normalization import MAX_PAYLOAD_BYTES  # noqa: E402
@@ -114,7 +111,10 @@ def historical_handler(ref):
         "norm_fix": norm_fix,
         "_target_elements": _target_elements,
         "_missing_obligation": _missing_obligation,
-        "MSG_NORMALIZE_APPLIED": MSG_NORMALIZE_APPLIED,
+        "MSG_NORMALIZE_APPLIED": (
+            "Deterministic normalization applied to {count} element",
+            "Deterministic normalization applied to {count} elements",
+        ),
         "MSG_NORMALIZE_NO_TEXT": MSG_NORMALIZE_NO_TEXT,
     }
     exec(
@@ -161,7 +161,8 @@ def run_one(mode, texts, config, legacy):
         result = _handle_norm_fix_method(
             manifest, "o-1", config=config, ports=RunPorts.none()
         )
-        assert result == expected_result, (result, expected_result)
+        # Review of #969 intentionally distinguishes assessed/changed counts.
+        assert result.model_dump(exclude={"message"}) == expected_result.model_dump(exclude={"message"})
     elapsed = (time.perf_counter() - started) * 1000
     assert result.success and result.validated, result.message
     assert manifest.elements == expected.elements

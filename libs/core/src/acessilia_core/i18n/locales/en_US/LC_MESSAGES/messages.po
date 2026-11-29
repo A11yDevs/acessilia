@@ -2666,10 +2666,10 @@ msgstr[0] "Code normalized in {done}/{total} block"
 msgstr[1] "Code normalized in {done}/{total} blocks"
 
 #, python-brace-format
-msgid "Deterministic normalization applied to {count} element"
-msgid_plural "Deterministic normalization applied to {count} elements"
-msgstr[0] "Deterministic normalization applied to {count} element"
-msgstr[1] "Deterministic normalization applied to {count} elements"
+msgid "Normalization assessed {count} element; {changed} changed"
+msgid_plural "Normalization assessed {count} elements; {changed} changed"
+msgstr[0] "Normalization assessed {count} element; {changed} changed"
+msgstr[1] "Normalization assessed {count} elements; {changed} changed"
 
 #, python-brace-format
 msgid "Unicode repair applied to {done}/{total} element; {review} for review"

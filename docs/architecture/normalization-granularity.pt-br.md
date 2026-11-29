@@ -4,8 +4,9 @@ Inglês, versão normativa: [English version](normalization-granularity.md).
 
 A [ADR-0033](../adr/0033-page-normalization-goals.pt-br.md) escolhe coortes por
 página no Core 0.3.35. O detector planeja avaliação de toda a prosa não vazia
-fornecida por página, sem executar `norm_fix`. Handler remoto, SDK 0.7.1,
+fornecida por página, sem executar `norm_fix`. O protocolo de aceite remoto limitado, SDK 0.7.1,
 `document.text.normalize@1`, Docstruct 0.5.8 e provider 1.0.0 permanecem iguais.
+As correções da revisão acrescentam evidências de coordenação, não um algoritmo.
 O wrapper legado de fusão continua como dívida separada.
 
 ## Escopo e aceite
@@ -21,18 +22,31 @@ Uma meta `normalize-text` representa a coorte fornecida da página, incluindo
 alvos limpos. Selecioná-la seleciona essa coorte; outra página não é antecipada.
 A regra existente de alvos das obrigações ordinárias reúne os pré-requisitos
 compartilhados de passos de documento antes do planejamento. Descobertas sobre
-conteúdo restaurado criam coorte apenas desse subconjunto, sem reabrir conteúdo
-processado. Antes do replanejamento, uma coorte aberta perde alvos removidos,
+conteúdo restaurado criam coorte apenas com seus alvos ainda não cobertos, sem
+reabrir conteúdo processado. Alvos seguem `(reading_order, id)`; ids das metas
+são identidades imutáveis de criação. A poda sincroniza a observação pareada e
+sua contagem. Cobertura aberta e revisões da saída aceita impedem avaliação
+duplicada em descobertas parcialmente sobrepostas, inclusive resultados limpos.
+Texto alterado pode receber nova identidade; coortes antigas fechadas sem
+evidência de revisão mantêm cobertura conservadora. Hashes de revisão são
+evidências de coordenação, não fingerprints RPC. `normalize-text-detected`
+significa elegibilidade, não erro comprovado. Antes do replanejamento, uma coorte aberta perde alvos removidos,
 reclassificados ou vazios; uma vazia e as dependências dela são removidas.
-O histórico fechado é preservado.
+O histórico fechado preserva referências existentes; remoções estruturais
+eliminam alvos inexistentes e descartam coortes vazias.
 
 A fronteira semântica de falha/aceite é a coorte. Requisições técnicas continuam
 limitadas a **256 alvos / 1.048.576 bytes UTF-8 serializados**. O handler existente
 prepara as requisições, valida todas as observações e confere o contexto atual
 antes de aplicar a coorte inteira. Falha posterior não aplica prefixo algum.
-Contagens/mensagens descrevem todos os alvos não vazios avaliados; texto sem
-alteração é sucesso e não ganha `norm_fixed`. Demais metadados e o algoritmo
-de uma passagem são preservados. Normalização permanece não crítica.
+Contagens e mensagens distinguem alvos não vazios avaliados de alterações.
+Texto sem alteração é sucesso e não ganha `norm_fixed`. Demais metadados dos
+elementos e o algoritmo de uma passagem são preservados. Normalização permanece
+não crítica. Um único alvo inválido/acima do limite recusa todos antes do
+despacho. Observação permanentemente inválida ou falha no segundo lote não
+aplica prefixo; coortes com falha produzem avisos de degradação e entrega não
+armazenável em cache. Mesmo página limpa agora depende do provider remoto; sua
+indisponibilidade segue a mesma política, sem omitir a meta.
 
 Checkpoints antigos aceitos mantêm metas por elemento/multialvo, ids,
 dependências, tentativas e resultados confirmados. Não são reagrupados
@@ -50,7 +64,11 @@ O [driver](../../scripts/bench/normalization_plans.py) executa detector,
 planejador e executor por HTTP autenticado real contra uma Toolbox isolada.
 O detector antigo é compilado do Core imutável `0dc033a4` (0.3.34), como oráculo
 do benchmark, nunca fallback de runtime. As duas políticas usam o mesmo handler
-remoto. O checkout da Toolbox está limpo em
+remoto do commit originalmente revisado `bd2af16b6711b2e5b0074a2c538ed9b85de3132a`.
+O artefato vincula essa revisão consumidora aos hashes das fontes. As correções
+posteriores de ciclo de vida são qualificadas por regressões de correção, sem
+nova medição nessa amostra histórica. A comparação isola políticas de detector
+no mesmo consumidor, não duas releases completas. O checkout da Toolbox está limpo em
 `ddfad29ae187883b7323d9252d9a20faf5527d90`. Armazenamento em filesystem e Redis
 8.6.1 são reais. Entradas, versões, hashes das fontes, as três execuções, bytes,
 CPU, pico de RSS e linhas de journal estão no
@@ -106,9 +124,14 @@ política. Mudanças de retenção continuam em #956/#958.
   conteúdo restaurado exclui alvos antigos já concluídos.
 - A sondagem HTTP real existente confirma separadamente atomicidade, reidratação
   de arquivos, ids do journal SQLite estáveis após reinício e reunião com o
-  resultado original do primeiro lote sem consulta de cache. Ela usa o handler
-  multialvo inalterado; os testes completos cobrem detector/plano. O artefato
+  resultado original do primeiro lote sem consulta de cache. Ela usa o mesmo protocolo
+  de aceite multialvo; os testes completos cobrem detector/plano. O artefato
   bruto preserva os dois escopos de evidência.
+- Reclassificação real do alvo central, remoção estrutural efetiva, descoberta
+  invertida/sobreposta, saída que não é ponto fixo e entradas alteradas têm
+  regressões de ciclo de vida com validação de grafo/JSON. Exemplos de reparo
+  Unicode e junção de cauda produzem texto idêntico nas duas ordens de operação;
+  é evidência limitada, não prova de comutatividade universal (#934).
 - Cancelamento após a resposta final ainda espera o worker, pode confirmar o
   passo inteiro e nunca publica o job cancelado. A política existente é mantida;
   não promete desfazer gravações remotas.

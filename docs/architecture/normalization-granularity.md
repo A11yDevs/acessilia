@@ -4,9 +4,9 @@ Brazilian Portuguese: [português brasileiro](normalization-granularity.pt-br.md
 
 [ADR-0033](../adr/0033-page-normalization-goals.md) chooses page cohorts for
 Core 0.3.35. The detector now plans assessment for all supplied nonempty prose
-on each page, without running `norm_fix`. The existing remote handler, SDK
+on each page, without running `norm_fix`. The bounded remote acceptance protocol, SDK
 0.7.1, `document.text.normalize@1`, Docstruct 0.5.8 and provider 1.0.0 remain
-unchanged. The legacy fusion wrapper is still separate migration debt.
+unchanged. Review fixes add coordination evidence, not an algorithm. The legacy fusion wrapper is still separate migration debt.
 
 ## Scope and acceptance
 
@@ -20,17 +20,30 @@ One `normalize-text` goal represents the supplied page cohort, including clean
 targets. Selecting it selects that cohort; another page is not prefetched.
 Existing ordinary-obligation target rules collect all shared document-step
 prerequisites before planning. Discovery over restored content creates a cohort
-over that subset only, without reopening previously processed content. An open
+over its uncovered targets only, without reopening previously processed content.
+Targets are ordered by `(reading_order, id)`; goal ids remain immutable creation
+identities. Pruning synchronizes the paired observation and its count. Open
+coverage and accepted output revisions prevent duplicate assessment across
+partially overlapping discoveries, including clean results. Changed text may
+receive a fresh identity; old closed cohorts without revision evidence retain
+conservative coverage. Revision hashes are coordination evidence, not RPC
+fingerprints. `normalize-text-detected` means eligibility, not a proven error. An open
 cohort loses removed/retyped/empty targets before replanning; an empty one and
-dependencies on it are removed. Closed history is retained.
+dependencies on it are removed. Closed history retains existing references;
+structural removals prune nonexistent targets and drop empty cohorts.
 
 The semantic failure/acceptance boundary is one cohort. Technical requests
-still obey **256 targets / 1,048,576 serialized UTF-8 bytes**. The unchanged
+still obey **256 targets / 1,048,576 serialized UTF-8 bytes**. The
 handler prepares requests, validates every observation and checks the current
 context before applying the whole cohort. No successful prefix is applied if
 a later batch fails. Counts/messages describe all nonempty assessed targets;
-unchanged text is success and does not acquire `norm_fixed`. Other metadata
-and the one-pass algorithm are preserved. Normalization remains non-critical.
+messages distinguish assessed and changed counts. Unchanged text is success
+and does not acquire `norm_fixed`. Other element metadata
+and the one-pass algorithm are preserved. Normalization remains non-critical. A single invalid/oversized target refuses
+all targets before dispatch. A permanently invalid observation or second-batch
+failure applies no prefix; failed cohorts produce degradation warnings and
+non-cacheable delivery. Even a clean page now requires the remote provider;
+unavailability follows the same failure policy, without omitting its goal.
 
 Old accepted checkpoints keep their existing per-element/multi-target goals,
 ids, dependencies, attempts and committed results. They are not silently
@@ -48,7 +61,11 @@ The [driver](../../scripts/bench/normalization_plans.py) runs the detector,
 planner and executor through real authenticated HTTP to an isolated Toolbox.
 The old detector is compiled from immutable Core `0dc033a4` (0.3.34); it is a
 benchmark oracle, never a runtime fallback. Both policies use the same remote
-handler. The Toolbox checkout is clean at `ddfad29ae187883b7323d9252d9a20faf5527d90`.
+handler from original reviewed commit `bd2af16b6711b2e5b0074a2c538ed9b85de3132a`.
+The artifact binds that consumer ref and its source hashes. Subsequent cohort
+lifecycle review fixes are qualified by correctness regressions, not remeasured
+in this historical timing sample. This is a detector-policy comparison on one
+consumer, not a comparison of two complete releases. The Toolbox checkout is clean at `ddfad29ae187883b7323d9252d9a20faf5527d90`.
 Filesystem storage and Redis 8.6.1 are real. Raw inputs, versions, source hashes,
 all three runs, bytes, CPU, peak RSS and journal rows are in the shared
 [measurement artifact](normalization-granularity-measurements.json).
@@ -104,8 +121,13 @@ changes remain #956/#958.
 - The existing real-HTTP resume probe separately confirms atomicity, file
   rehydration, SQLite journal ids stable across restart, and joining the first
   batch's original outcome with cache lookup bypassed. That probe uses the
-  unchanged multi-target handler; full pipeline tests supply detector/plan
+  same multi-target acceptance protocol; full pipeline tests supply detector/plan
   coverage. The raw artifact preserves both scopes of evidence.
+- Real reclassification of the middle target, actual structural removal,
+  reversed/overlapping discovery, non-fixed-point output, and changed inputs
+  have lifecycle regressions with graph/JSON validation. Representative Unicode
+  repair and tail-join examples yield identical text in both operation orders;
+  this is bounded evidence, not proof of universal commutativity (#934).
 - Cancellation after the final cohort response still waits for the worker,
   may commit the whole step, and never publishes the cancelled job. This
   preserves the existing policy; it does not promise rollback of remote writes.

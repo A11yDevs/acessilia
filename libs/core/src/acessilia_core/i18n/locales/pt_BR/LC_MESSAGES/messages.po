@@ -2707,10 +2707,10 @@ msgstr[0] "Código normalizado em {done}/{total} bloco"
 msgstr[1] "Código normalizado em {done}/{total} blocos"
 
 #, python-brace-format
-msgid "Deterministic normalization applied to {count} element"
-msgid_plural "Deterministic normalization applied to {count} elements"
-msgstr[0] "Normalização determinística aplicada em {count} elemento"
-msgstr[1] "Normalização determinística aplicada em {count} elementos"
+msgid "Normalization assessed {count} element; {changed} changed"
+msgid_plural "Normalization assessed {count} elements; {changed} changed"
+msgstr[0] "Normalização avaliada em {count} elemento; alterações: {changed}"
+msgstr[1] "Normalização avaliada em {count} elementos; alterações: {changed}"
 
 #, python-brace-format
 msgid "Unicode repair applied to {done}/{total} element; {review} for review"

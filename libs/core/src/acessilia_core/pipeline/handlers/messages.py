@@ -75,8 +75,8 @@ MSG_NORMALIZE_NO_TEXT = "No text eligible for normalization"
 MSG_NORMALIZE_FAILED = "Text normalization failed ({reason}); no targets were updated"
 MSG_NORMALIZE_STALE = "Text normalization response is stale; no targets were updated"
 MSG_NORMALIZE_APPLIED = (
-    "Deterministic normalization applied to {count} element",
-    "Deterministic normalization applied to {count} elements",
+    "Normalization assessed {count} element; {changed} changed",
+    "Normalization assessed {count} elements; {changed} changed",
 )
 
 MSG_UNICODE_REPAIR_NO_TEXT = "No text eligible for Unicode repair"
