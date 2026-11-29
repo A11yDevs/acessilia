@@ -22,8 +22,10 @@ revision it was produced for, without persisting a new manifest field. The
 safety net keeps a result only when its recorded revision is the final one:
 a value written before a later content change in the same handler is stale,
 and a value whose write was not recorded is dropped conservatively when the
-content changed. New elements are not in the snapshot; a handler that copies
-or derives one must invalidate explicitly (verse splitting does).
+content changed. Elements outside the snapshot are still checked for keys the
+handler recorded; their unrecorded keys remain outside this guarantee, so a
+handler that copies or derives one must invalidate explicitly (verse
+splitting does).
 """
 
 from __future__ import annotations
@@ -190,27 +192,41 @@ def invalidate_changed_results(
     """Drop the derived state a step left behind on elements whose content changed.
 
     The executor's safety net for a handler that rewrites content without
-    calling :func:`invalidate_derived_results`. Only a key recorded by
-    :func:`record_derived` for the element's final revision is kept; a key
-    written before a later content change in the same step is stale, and an
-    unrecorded key is dropped conservatively. Identity or value equality alone
-    is not evidence of validity. Returns the ids whose derived state changed.
+    calling :func:`invalidate_derived_results`. Each key is checked against
+    the revision it was recorded for, even when the element had no derived key
+    before the step or the content returns to its initial revision:
+
+    - a key recorded for the final revision is kept;
+    - a key recorded for another revision is stale and dropped;
+    - an unrecorded key on an element in the snapshot is dropped when the
+      revision changed, and kept when it did not;
+    - an unrecorded key on an element outside the snapshot is outside this
+      guarantee and stays (the handler's explicit invalidation covers it).
+
+    Identity or value equality alone is not evidence of validity. Returns the
+    ids whose derived state changed.
     """
     writes = _DERIVED_WRITES.get() or {}
+    relevant = set(before) | {element_id for element_id, _key in writes}
     changed: set[str] = set()
     for element in manifest.elements:
+        if element.id not in relevant:
+            continue
         previous = before.get(element.id)
-        if previous is None:
-            continue
         revision = content_revision(element)
-        if revision == previous.revision:
-            continue
         for key in DERIVED_CONTENT_KEYS:
             if key not in element.metadata:
                 continue
-            if writes.get((element.id, key)) == revision:
+            written = writes.get((element.id, key))
+            if written is not None:
+                if written != revision and _drop_derived_key(element, key):
+                    changed.add(element.id)
                 continue
-            if _drop_derived_key(element, key):
+            if (
+                previous is not None
+                and revision != previous.revision
+                and _drop_derived_key(element, key)
+            ):
                 changed.add(element.id)
     return changed
 

@@ -136,6 +136,84 @@ def test_snapshot_dropping_a_table_mark_flags_it_for_re_marking() -> None:
     assert table.metadata["inline_math_stale"] is True
 
 
+def test_first_result_on_an_element_outside_the_snapshot_follows_its_revision() -> None:
+    table = _table("start")
+    manifest = build_manifest([table], [])
+    before = snapshot_derived_results(manifest)
+    assert "t1" not in before
+
+    with derived_write_log():
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "intermediate"
+        table.metadata["inline_math_detection"] = {"marked": 1, "unmatched": 0}
+        record_derived(table, "inline_math_detection")
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "final"
+
+        assert invalidate_changed_results(manifest, before) == {"t1"}
+    assert "inline_math_detection" not in table.metadata
+    assert table.metadata["inline_math_stale"] is True
+
+
+def test_first_result_on_an_element_outside_the_snapshot_is_kept_for_final_revision() -> None:
+    table = _table("start")
+    manifest = build_manifest([table], [])
+    before = snapshot_derived_results(manifest)
+
+    with derived_write_log():
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "final"
+        table.metadata["inline_math_detection"] = {"marked": 1, "unmatched": 0}
+        record_derived(table, "inline_math_detection")
+
+        assert invalidate_changed_results(manifest, before) == set()
+    assert table.metadata["inline_math_detection"] == {"marked": 1, "unmatched": 0}
+    assert "inline_math_stale" not in table.metadata
+
+
+def test_intermediate_result_is_dropped_when_content_returns_to_its_initial_revision() -> None:
+    table = _table("A", marked=True)
+    manifest = build_manifest([table], [])
+    before = snapshot_derived_results(manifest)
+
+    with derived_write_log():
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "B"
+        table.metadata["inline_math_detection"] = {"marked": 2, "unmatched": 0}
+        record_derived(table, "inline_math_detection")
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "A"
+
+        assert invalidate_changed_results(manifest, before) == {"t1"}
+    assert "inline_math_detection" not in table.metadata
+    assert table.metadata["inline_math_stale"] is True
+
+
+def test_result_rewritten_for_the_initial_revision_is_kept() -> None:
+    table = _table("A", marked=True)
+    manifest = build_manifest([table], [])
+    before = snapshot_derived_results(manifest)
+
+    with derived_write_log():
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "B"
+        table.metadata["inline_math_detection"] = {"marked": 2, "unmatched": 0}
+        record_derived(table, "inline_math_detection")
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "A"
+        table.metadata["inline_math_detection"] = {"marked": 1, "unmatched": 0}
+        record_derived(table, "inline_math_detection")
+
+        assert invalidate_changed_results(manifest, before) == set()
+    assert table.metadata["inline_math_detection"] == {"marked": 1, "unmatched": 0}
+    assert "inline_math_stale" not in table.metadata
+
+
+def test_inherited_result_survives_a_round_trip_to_the_initial_revision() -> None:
+    table = _table("A", marked=True)
+    manifest = build_manifest([table], [])
+    before = snapshot_derived_results(manifest)
+
+    table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "B"
+    table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "A"
+
+    assert invalidate_changed_results(manifest, before) == set()
+    assert table.metadata["inline_math_detection"] == {"marked": 1, "unmatched": 0}
+
+
 def test_snapshot_keeps_a_result_recorded_for_the_final_revision() -> None:
     table = _table("before", marked=True)
     manifest = build_manifest([table], [])
