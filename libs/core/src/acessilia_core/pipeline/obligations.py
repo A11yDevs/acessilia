@@ -109,8 +109,10 @@ def _formula_has_readable_content(
     ``math.verbalize`` is unavailable or rejects the input, so the document
     keeps the content. That is a degradation, not a lost document. A formula
     with neither LaTeX, MathML nor a verbalization has nothing to deliver, so
-    its obligation stays critical. A legacy ``latex_normalized`` was the same
-    stripped LaTeX and is no longer read (#804).
+    its obligation stays critical. A legacy ``latex_normalized`` is not read
+    (#804): it only passes through to the canonical block metadata and no
+    renderer shows it, so a formula whose only content is that field has
+    nothing to deliver either.
     """
     targets = _formula_elements_for_obligation(manifest, obligation.id)
     return bool(targets) and all(

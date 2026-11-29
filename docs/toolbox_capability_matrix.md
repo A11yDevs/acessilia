@@ -150,6 +150,10 @@ gap.
 
 ### State after the fix
 
+> Historical snapshot of that fix. The current local methods are
+> `LOCAL_METHODS` in `planning/toolbox_gate.py`; `latex-normalizer` was retired
+> in core 0.3.37 (#804).
+
 - **Every admissible method is accounted for.** Each one now resolves to a
   registered handler or is reported to the planner as unavailable;
   `libs/core/tests/test_pddl_actionability.py` fails on any method that is neither.

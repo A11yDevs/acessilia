@@ -6,8 +6,8 @@ stages, plans with the PDDL planner and executes the plan with the method
 registry, planning again while the execution report asks for it (up to
 ``max_replans`` after a failed step, ``max_discovery_replans`` after a run
 that changed the obligations); ``pipeline/progress.py`` reports each step to
-the job, and ``_log_availability`` the Toolbox's availability decision. The
-stages, the handlers and the page judge live in the modules of
+the job, and ``toolbox_gate.log_decision`` the Toolbox's availability
+decision. The stages, the handlers and the page judge live in the modules of
 ``libs/core/src/acessilia_core/pipeline``; the module was moved verbatim from
 ``backend/agents/pddl_orchestrator.py`` (#402, phase 3, step 6).
 """
@@ -46,7 +46,7 @@ from acessilia_core.manifest.models import (
     validate_delivered_manifest,
     validate_obligation_graph,
 )
-from acessilia_core.manifest.retired import plans_retired_kinds, retire_obligations
+from acessilia_core.manifest.retired import retire_obligations
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_core.pipeline.checkpointing import (
     RunCheckpoints,
@@ -77,6 +77,11 @@ from acessilia_core.pipeline.preflight import (
     _is_presentation,
 )
 from acessilia_core.pipeline.progress import _plan_progress, _thread_status
+from acessilia_core.pipeline.retired_checkpoints import (
+    PlanSeed,
+    migrate_plan_checkpoint,
+    resumed_without_retired,
+)
 from acessilia_core.planning import toolbox_gate
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.engine import (
@@ -517,7 +522,12 @@ class PddlAccessibilityOrchestrator:
     ) -> _PlanningState:
         """The nominal plan and what it was built under, from the checkpoint or a new plan."""
         plan_state = ctx.checkpoints.load(PHASE_PLAN)
-        if plan_state is not None and not plans_retired_kinds(plan_state):
+        seed: PlanSeed | None = None
+        if plan_state is not None:
+            saved = ProcessingManifest.model_validate(plan_state["manifest"])
+            # A plan with a retired kind is migrated, not reused (#804).
+            seed = migrate_plan_checkpoint(plan_state, saved, ctx.config.toolbox)
+        if plan_state is not None and seed is None:
             availability = toolbox_gate.AvailabilityDecision.from_metadata(
                 plan_state.get("availability") or {}, ctx.config.toolbox
             )
@@ -537,7 +547,7 @@ class PddlAccessibilityOrchestrator:
                     if plan_state.get("comparison")
                     else None
                 ),
-                planning_manifest=ProcessingManifest.model_validate(plan_state["manifest"]),
+                planning_manifest=saved,
                 availability=availability,
                 gated=list(plan_state.get("gated") or []),
                 replans=int(plan_state.get("replans") or 0),
@@ -549,23 +559,24 @@ class PddlAccessibilityOrchestrator:
             return planning
         if ctx.status_callback:
             await ctx.status_callback(t(STAGE_GENERATING_PDDL_PLAN))
-        # One catalogue snapshot per document, so the first plan and every
-        # replan see the same Toolbox.
-        availability = await toolbox_gate.decide(manifest, ctx.config)
-        _log_availability(availability)
-        gated = availability.unavailable_methods
+        if seed is None:
+            # One catalogue snapshot per document, so the first plan and every
+            # replan see the same Toolbox.
+            availability = await toolbox_gate.decide(manifest, ctx.config)
+            toolbox_gate.log_decision(availability)
+            seed = PlanSeed(manifest, availability, availability.unavailable_methods)
         plan, comparison = await run_blocking(
-            self._build_plan, manifest, extra_unavailable=gated,
-            catalogue=availability.catalogue_facts(),
+            self._build_plan, seed.manifest, extra_unavailable=seed.gated,
+            selected_roots=seed.roots, catalogue=seed.availability.catalogue_facts(),
         )
-        await ctx.checkpoints.save_plan(plan, comparison, manifest, availability, gated, 0)
+        await ctx.checkpoints.save_plan(
+            plan, comparison, seed.manifest, seed.availability, seed.gated, seed.replans,
+            discoveries=seed.discoveries, admission_deferred_ids=seed.admission_deferred_ids,
+        )
         return _PlanningState(
-            plan=plan,
-            comparison=comparison,
-            planning_manifest=manifest,
-            availability=availability,
-            gated=gated,
-            replans=0,
+            plan=plan, comparison=comparison, planning_manifest=seed.manifest,
+            availability=seed.availability, gated=seed.gated, replans=seed.replans,
+            discoveries=seed.discoveries, admission_deferred_ids=seed.admission_deferred_ids,
         )
 
     async def _run_plan(
@@ -584,7 +595,9 @@ class PddlAccessibilityOrchestrator:
         if execution_state is not None:
             resume = ExecutionResume(
                 # The progress of the step that was running, when there is one (#836).
-                manifest=ProcessingManifest.model_validate(resumed_manifest(execution_state, plan)),
+                manifest=resumed_without_retired(
+                    ProcessingManifest.model_validate(resumed_manifest(execution_state, plan))
+                ),
                 results=[
                     ExecutionStepResult.model_validate(item)
                     for item in execution_state.get("results") or []
@@ -874,27 +887,3 @@ class PddlAccessibilityOrchestrator:
             for method in obligation.admissible_methods
         }
         return sorted(requested - registered)
-
-
-def _log_availability(availability: toolbox_gate.AvailabilityDecision) -> None:
-    if availability.degraded:
-        # Optional calls (#848): the methods stay in the plan, and run
-        # degraded if the document makes the call.
-        logger.warning(
-            "Toolbox gate (catalogue {}): methods that may run degraded — {}",
-            availability.catalog_revision or "unavailable",
-            "; ".join(f"{method}: {', '.join(reasons)}" for method, reasons in availability.degraded.items()),
-        )
-    if not availability.blocked:
-        return
-    blocked = "; ".join(
-        f"{method}: {', '.join(reasons)}"
-        for method, reasons in availability.blocked.items()
-    )
-    # The gate only reports: the snapshot's facts already reached the problem,
-    # so the planner chooses among the methods it marks runnable.
-    logger.warning(
-        "Toolbox gate (catalogue {}): methods the catalogue rules out — {}",
-        availability.catalog_revision or "unavailable",
-        blocked,
-    )

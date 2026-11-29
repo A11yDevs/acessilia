@@ -1,4 +1,4 @@
-"""Formula handlers: MathML, spoken text and normalized LaTeX for formula obligations.
+"""Formula handlers: MathML and spoken text for formula obligations.
 
 ``mathml`` and ``latex-verbalizer`` convert and speak each target formula
 through the Toolbox (``toolbox_convert_latex`` and ``toolbox_verbalize_latex``,
@@ -10,7 +10,7 @@ recognizer may space out (``\\operatorname{D o m}``), so the speech applies the
 operator instead of reading a product of letters (#546). Moved verbatim from
 the PDDL orchestrator once ADR-0017 was accepted (#402, phase 3, step 6).
 ``latex-normalizer`` was retired in Core 0.3.37 (#804): its stripped LaTeX had
-no reader, and both conversions strip the delimiters from their own input.
+no consumer, and both conversions strip the delimiters from their own input.
 """
 
 from __future__ import annotations

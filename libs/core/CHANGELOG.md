@@ -6,13 +6,24 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 The `latex-normalizer` method and its handler are removed instead of migrated
 to the Toolbox: it only stored the formula LaTeX without delimiters in
-`metadata.latex_normalized`, which nothing read, and `mathml` and
-`latex-verbalizer` already strip the delimiters from their own input. The
-detector still records `normalize-formula-detected`, but `normalize-formula`
-plans no obligation. Older manifest and enrichment checkpoints drop their
-`normalize-formula` obligations before planning, and a plan checkpoint that
-still holds one plans again. `LOCAL_METHODS` shrinks by one transitional
-method. The pinned PDDL domain and description, SDK and Toolbox are unchanged;
+`metadata.latex_normalized`, which no renderer, SDK or Toolbox code read, and
+`mathml` and `latex-verbalizer` already strip the delimiters from their own
+input. The detector still records `normalize-formula-detected`, but
+`normalize-formula` plans no obligation.
+- Output change: a delimited formula's canonical block no longer carries
+  `metadata.latex_normalized`, which only passed through to it. Text, MathML,
+  verbalization and the Toolbox calls are unchanged, with the conversions
+  available or not (`tests/test_retired_checkpoint_upgrade.py`).
+- Older manifest and enrichment checkpoints drop their `normalize-formula`
+  obligations before planning. A plan checkpoint that still holds one is
+  migrated, not reused: the job plans again from that checkpoint's manifest
+  over the saved plan's selection, keeping and saving `replans`,
+  `discoveries` and the admission deferrals. Its execution resumes only if the
+  new plan is the same plan; otherwise the work of the saved plan runs again
+  from its start (`pipeline/retired_checkpoints.py`).
+- An execution checkpoint that resumes loses its retired obligations too.
+- `LOCAL_METHODS` and the transitional baseline shrink by one method.
+- `_log_availability` moved to `toolbox_gate.log_decision`. The pinned PDDL domain and description, SDK and Toolbox are unchanged;
 the v2.4 description still lists the retired method until the next domain
 version.
 

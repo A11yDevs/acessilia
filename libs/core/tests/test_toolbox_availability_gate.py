@@ -583,9 +583,10 @@ async def test_a_resumed_observe_plan_keeps_its_assumed_facts(monkeypatch) -> No
 
 #: The transitional methods when #801 classified them. The set only shrinks
 #: (ADR-0028, #804): a new local document method fails here unless this baseline
-#: is edited in review, with the reason.
+#: is edited in review, with the reason. A retired method leaves it, so it
+#: cannot come back unreviewed (``latex-normalizer``, #804).
 TRANSITIONAL_BASELINE = frozenset({
-    "deterministic-heading-repair", "latex-normalizer", "line-number-extractor",
+    "deterministic-heading-repair", "line-number-extractor",
     "pandoc-code", "rep-guard", "tailjoin", "tailjoin-positioned", "unicode-repair",
     "verse-chunker", "xycut-order", "agreement-rule", "rescue-omitted", "skeleton-order",
     "table-smart-fusion",

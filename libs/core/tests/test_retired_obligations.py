@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from pddl_support import build_element, build_manifest, build_obligation
+from core_config_support import default_core_config
+from pddl_support import NOW, build_element, build_manifest, build_obligation
 
 from acessilia_core.manifest.builder import (
     DEFAULT_METHOD_COSTS,
@@ -14,11 +15,17 @@ from acessilia_core.manifest.detectors.types import NeedCandidate, materialize_n
 from acessilia_core.manifest.models import ProcessingManifest, validate_obligation_graph
 from acessilia_core.manifest.retired import (
     RETIRED_OBLIGATION_KINDS,
-    plans_retired_kinds,
     retire_obligations,
+    retired_kinds,
 )
 from acessilia_core.pipeline.document_obligations import reconcile_document_steps
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
+from acessilia_core.pipeline.obligations import _formula_has_readable_content
+from acessilia_core.pipeline.retired_checkpoints import (
+    migrate_plan_checkpoint,
+    resumed_without_retired,
+)
+from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
 from acessilia_core.planning.toolbox_gate import LOCAL_METHODS
 
 
@@ -105,11 +112,91 @@ def test_an_observation_only_kind_refuses_to_plan() -> None:
         )
 
 
-def test_a_plan_checkpoint_with_a_retired_kind_is_not_reused() -> None:
-    legacy = {"manifest": _legacy_manifest().model_dump(mode="json")}
-    current = _legacy_manifest()
-    retire_obligations(current)
+def test_retired_kinds_names_what_a_manifest_still_holds() -> None:
+    manifest = _legacy_manifest()
+    assert retired_kinds(manifest) == ["normalize-formula"]
+    retire_obligations(manifest)
+    assert retired_kinds(manifest) == []
 
-    assert plans_retired_kinds(legacy) is True
-    assert plans_retired_kinds({"manifest": current.model_dump(mode="json")}) is False
-    assert plans_retired_kinds({}) is False
+
+def test_a_legacy_formula_whose_only_content_is_latex_normalized_is_not_readable() -> None:
+    """#977 review, 2.6: no renderer shows ``latex_normalized``,
+    so a formula with only that field keeps ``verbalize-formula`` critical."""
+    formula = build_element("f1", "formula", text="")
+    formula.metadata["latex_normalized"] = "x + y"
+    verbalize = build_obligation("verbalize-formula", ["f1"], ["mathml", "human-review"])
+    manifest = build_manifest([formula], [verbalize])
+
+    assert not _formula_has_readable_content(verbalize, manifest)
+
+
+def _plan_state(manifest: ProcessingManifest, selected: list[str], **recovery) -> dict:
+    plan = NominalPlan(
+        plan_id="plan-legacy",
+        generated_at=NOW,
+        manifest_id=manifest.manifest_id,
+        manifest_revision=1,
+        manifest_sha256="a" * 64,
+        planner="heuristic",
+        domain=DomainIdentity(
+            name="acessilia", version="2.4", domain_sha256="b" * 64, description_sha256="c" * 64
+        ),
+        problem_name="prob-1",
+        problem_sha256="d" * 64,
+        selected_obligations=selected,
+        expected_total_cost=0,
+        steps=[PlanStep(index=0, action="complete-job")],
+    )
+    return {
+        "plan": plan.model_dump(mode="json", by_alias=True),
+        "manifest": manifest.model_dump(mode="json"),
+        "availability": {"mode": "enforce"},
+        "previous_signature": "signature-before-the-removal",
+        **recovery,
+    }
+
+
+def _migrate(state: dict):
+    saved = ProcessingManifest.model_validate(state["manifest"])
+    return migrate_plan_checkpoint(state, saved, default_core_config().toolbox)
+
+
+def test_a_plan_checkpoint_without_retired_kinds_is_not_migrated() -> None:
+    manifest = _legacy_manifest()
+    retire_obligations(manifest)
+
+    assert _migrate(_plan_state(manifest, ["guard-p1"])) is None
+
+
+@pytest.mark.parametrize(("replans", "discoveries"), [(1, 1), (3, 5)], ids=["partial", "spent"])
+def test_a_migrated_plan_keeps_its_recovery_budgets(replans, discoveries) -> None:
+    """#977 review, 2.2: the migration spends no budget and grants none."""
+    state = _plan_state(
+        _legacy_manifest(),
+        ["normalize-f1", "guard-p1"],
+        replans=replans,
+        discoveries=discoveries,
+        admission_deferred_ids=["guard-p1", "normalize-f1"],
+        gated=["latex-normalizer", "rep-guard"],
+    )
+
+    seed = _migrate(state)
+
+    assert seed is not None
+    assert (seed.replans, seed.discoveries) == (replans, discoveries)
+    assert seed.admission_deferred_ids == ("guard-p1",)
+    # Only the work the saved plan had admitted, without the retired one.
+    assert seed.roots == ["guard-p1"]
+    assert seed.gated == ["rep-guard"]
+    assert [item.id for item in seed.manifest.obligations] == ["guard-p1"]
+    assert seed.manifest.obligations[0].dependencies == []
+    assert seed.availability.mode == "enforce"
+
+
+def test_a_resumed_execution_manifest_loses_its_retired_obligations() -> None:
+    manifest = _legacy_manifest("satisfied")
+
+    resumed = resumed_without_retired(manifest)
+
+    assert retired_kinds(resumed) == []
+    validate_obligation_graph(resumed)

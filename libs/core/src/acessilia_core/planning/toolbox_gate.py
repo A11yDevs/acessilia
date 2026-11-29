@@ -595,5 +595,31 @@ __all__ = [
     "capability_ref",
     "evaluate",
     "gate_mode",
+    "log_decision",
     "requested_methods",
 ]
+
+
+def log_decision(availability: AvailabilityDecision) -> None:
+    """Log the methods a decision marks degraded or rules out."""
+    if availability.degraded:
+        # Optional calls (#848): the methods stay in the plan, and run
+        # degraded if the document makes the call.
+        logger.warning(
+            "Toolbox gate (catalogue {}): methods that may run degraded — {}",
+            availability.catalog_revision or "unavailable",
+            "; ".join(f"{method}: {', '.join(reasons)}" for method, reasons in availability.degraded.items()),
+        )
+    if not availability.blocked:
+        return
+    blocked = "; ".join(
+        f"{method}: {', '.join(reasons)}"
+        for method, reasons in availability.blocked.items()
+    )
+    # The gate only reports: the snapshot's facts already reached the problem,
+    # so the planner chooses among the methods it marks runnable.
+    logger.warning(
+        "Toolbox gate (catalogue {}): methods the catalogue rules out — {}",
+        availability.catalog_revision or "unavailable",
+        blocked,
+    )

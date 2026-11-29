@@ -126,13 +126,29 @@ sendo a proposta #914.
 
 São famílias lógicas de execução, não nomes de novos serviços. As entradas
 abaixo são **candidatas à migração**, não capacidades recém-registradas. O
-Core ainda tem 20 métodos transitórios e dois de validação em
+Core ainda tem 18 métodos transitórios e dois de validação em
 [`LOCAL_METHODS`](../../libs/core/src/acessilia_core/planning/toolbox_gate.py).
+
+Um método transitório sai do Core de uma de três formas (#804):
+
+- **Aposentar** quando seu resultado não tem leitor e outra obrigação já
+  atende à necessidade, como o `latex-normalizer` (core 0.3.37). Seu detector
+  pode manter a observação como evidência. Manifestos e checkpoints salvos
+  perdem as obrigações aposentadas antes do planejamento, e um plano salvo com
+  elas é migrado com seus orçamentos de recuperação preservados
+  ([`retired_checkpoints.py`](../../libs/core/src/acessilia_core/pipeline/retired_checkpoints.py)).
+- **Incorporar** a outra capacidade quando só prepara a entrada dessa
+  capacidade; nenhuma RPC é criada só para produzir evidência.
+- **Migrar** para uma capacidade da Toolbox quando seu resultado é lido e a
+  computação é trabalho de documento, conforme a ADR-0028.
+
+A política de compatibilidade das obrigações aposentadas (progresso,
+orçamentos, histórico, versionamento da política) é acompanhada na #979, com a #955.
 
 | Trabalho no Core/SDK | Família de execução e biblioteca adequadas | Estado do contrato e responsabilidade do Core |
 |---|---|---|
 | `norm-fix` | Processo leve existente → nova função do runtime → `docstruct.text.norm_fix`. | Primeira fatia [#929](https://github.com/A11yDevs/acessilia/issues/929). Novo contrato versionado de normalização; Core seleciona alvos e aplica observações validadas. |
-| `unicode-repair`, `rep-guard`, `line-number-extractor`, `verse-chunker`, `pandoc-code`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | Funções CPU de texto/estrutura da Docstruct, agrupadas somente quando o contrato permitir. | Auditar `code.normalize@1`/`text.postprocess@1` em busca de primitivas reutilizáveis; nenhum contrato equivalente de lote foi demonstrado. Preservar contexto/evidências e manter decisões de elegibilidade/aceite no Core. O `latex-normalizer` foi aposentado no Core 0.3.37 (#804) em vez de migrado: sua saída não tinha leitor. |
+| `unicode-repair`, `rep-guard`, `line-number-extractor`, `verse-chunker`, `pandoc-code`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | Funções CPU de texto/estrutura da Docstruct, agrupadas somente quando o contrato permitir. | Auditar `code.normalize@1`/`text.postprocess@1` em busca de primitivas reutilizáveis; nenhum contrato equivalente de lote foi demonstrado. Preservar contexto/evidências e manter decisões de elegibilidade/aceite no Core. O `latex-normalizer` foi aposentado no Core 0.3.37 (#804) em vez de migrado: sua saída não tinha consumidor. |
 | `xycut-order`, `skeleton-order` | Funções CPU de layout (`docstruct.fusion.xycut`, `skeleton`). | Ids estáveis, boxes, ordem de origem e ordem resultante exigem contrato explícito. Core escolhe qual evidência/obrigação atender. |
 | `agreement-rule`, `rescue-omitted`, `table-smart-fusion`; composição de fusão do SDK | Fusão/runtime CPU mais providers de extração existentes. | Reutilizar primitivas estruturais; definir resultados de fusão/roteamento/proveniência e semântica de falhas parciais. Core mantém política de qualidade e seleção de alternativas. |
 | `table-enrichment`, validação `pandoc-table` | Reconhecedores/VLM existentes mais normalização CPU de AST. | Reutilizar o trabalho da capacidade de tabelas, incluindo [Toolbox #170](https://github.com/A11yDevs/acessilia-toolbox/issues/170). Tabela extraída e tabela reconhecida válida não são intercambiáveis sem verificações de contrato. |
