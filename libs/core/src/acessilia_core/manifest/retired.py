@@ -1,4 +1,4 @@
-"""Obligation kinds the Core no longer plans, removed from older manifests (#804, #986).
+"""Obligation kinds the Core no longer plans, removed from older manifests (#804, #986, #993).
 
 A kind is retired when its methods add nothing a delivered document needs: the
 result has no consumer, or another step already did the work. Its detector
@@ -16,6 +16,11 @@ then records the observation only.
   loop only the merge had was not there, so it failed and, being critical,
   failed the job; a repetition a reference justifies was cut to one copy. The
   observation keeps the fusion's ``tokens_cut`` as evidence about the merge.
+- ``preserve-code-semantics`` (#993, Core 0.3.42), an element-type kind, was
+  served by ``pandoc-code``, which normalized code text that the payload
+  builder normalizes again with the same idempotent function. On an empty or
+  whitespace-only block it failed and, the kind being critical, failed the
+  job. The ``code-requires-processing`` observation stays.
 
 A manifest saved before a retirement (a manifest, enrichment, plan or
 execution checkpoint from an older Core) can still hold such obligations, open
@@ -40,6 +45,7 @@ from acessilia_core.manifest.models import ProcessingManifest
 RETIRED_OBLIGATION_KINDS: dict[str, str] = {
     "normalize-formula": "#804",
     "guard-repetition": "#986",
+    "preserve-code-semantics": "#993",
 }
 
 

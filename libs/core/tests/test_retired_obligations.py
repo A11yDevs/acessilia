@@ -1,4 +1,4 @@
-"""Retired obligation kinds leave older manifests before planning (#804, #986).
+"""Retired obligation kinds leave older manifests before planning (#804, #986, #993).
 
 The generic retirement and checkpoint migration are exercised for every
 retired kind; the kind-specific checks follow them.
@@ -12,7 +12,10 @@ from pddl_support import NOW, build_element, build_manifest, build_obligation
 
 from acessilia_core.manifest.builder import (
     DEFAULT_METHOD_COSTS,
+    OBLIGATION_BY_TYPE,
+    TYPE_BOUND_V23_KINDS,
     V23_OBLIGATION_BY_KIND,
+    _derive_processing_needs,
     inspect_document_needs,
 )
 from acessilia_core.manifest.detectors.types import NeedCandidate, materialize_needs
@@ -20,6 +23,10 @@ from acessilia_core.manifest.models import (
     Observation,
     ProcessingManifest,
     validate_obligation_graph,
+)
+from acessilia_core.manifest.reconciliation import (
+    build_element_obligation,
+    reconcile_reclassified_element,
 )
 from acessilia_core.manifest.retired import (
     RETIRED_OBLIGATION_KINDS,
@@ -46,8 +53,16 @@ RETIRED = {
         "paragraph", "5 fim", ["rep-guard", "human-review"],
         ("repetition_guard", {"tokens_cut": 9}),
     ),
+    # Wrote no metadata of its own; any unrelated metadata must survive.
+    "preserve-code-semantics": (
+        "code", "\t\t", ["pandoc-code", "human-review"], ("keep", 1),
+    ),
 }
-RETIRED_METHODS = {"latex-normalizer": "normalize-formula", "rep-guard": "guard-repetition"}
+RETIRED_METHODS = {
+    "latex-normalizer": "normalize-formula",
+    "rep-guard": "guard-repetition",
+    "pandoc-code": "preserve-code-semantics",
+}
 retired = pytest.mark.parametrize("kind", sorted(RETIRED))
 
 
@@ -147,7 +162,9 @@ def test_the_retired_method_is_gone_from_every_catalogue(method, kind) -> None:
     assert method not in METHOD_HANDLERS
     assert method not in DEFAULT_METHOD_COSTS
     assert method not in LOCAL_METHODS
-    assert V23_OBLIGATION_BY_KIND[kind][1] == []
+    specs = {kind: methods for kind, _, methods in OBLIGATION_BY_TYPE.values()}
+    specs.update((name, methods) for name, (_, methods) in V23_OBLIGATION_BY_KIND.items())
+    assert specs[kind] == []
 
 
 def test_a_delimited_formula_is_observed_but_not_planned() -> None:
@@ -263,3 +280,39 @@ def test_a_resumed_execution_manifest_loses_its_retired_obligations(kind) -> Non
 
     assert retired_kinds(resumed) == []
     validate_obligation_graph(resumed)
+
+
+def test_a_code_block_is_observed_but_not_planned() -> None:
+    """#993: the payload builder normalizes every code block, so the code
+    observation stays and no ``preserve-code-semantics`` is planned."""
+    code = build_element("c1", "code", text="public class A { int x; }")
+
+    observations, obligations = _derive_processing_needs([code])
+
+    assert [item.kind for item in observations] == ["code-requires-processing"]
+    assert obligations == []
+
+
+def test_reclassifying_a_picture_as_code_plans_nothing_and_drops_its_edges() -> None:
+    """#993: a picture read as code loses ``describe-image``; the code kind
+    is observation only, so no obligation replaces it and edges on the
+    removed one are dropped instead of pointing at a missing id."""
+    element = build_element("x1", "picture", text="")
+    describe = build_element_obligation(
+        element, kind="describe-image", methods=["vision-description", "human-review"],
+        method_costs=DEFAULT_METHOD_COSTS, rationale="picture",
+    )
+    tail = build_obligation("join-tail-blocks", ["x1"], ["tailjoin", "human-review"])
+    tail.dependencies = [describe.id]
+    manifest = build_manifest([element], [describe, tail])
+    element.type = "code"
+
+    reconcile_reclassified_element(
+        manifest, element, previous_type="picture", obligation_by_type=OBLIGATION_BY_TYPE,
+        type_bound_v23_kinds=TYPE_BOUND_V23_KINDS, method_costs=DEFAULT_METHOD_COSTS,
+    )
+
+    assert [item.kind for item in manifest.obligations] == ["join-tail-blocks"]
+    assert manifest.obligations[0].dependencies == []
+    assert [item.kind for item in manifest.observations] == ["code-requires-processing"]
+    validate_obligation_graph(manifest)

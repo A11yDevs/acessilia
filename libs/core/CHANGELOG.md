@@ -2,6 +2,31 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.42 — retire `pandoc-code`: an empty code block no longer fails the job (#993)
+
+Every `code` element got a `preserve-code-semantics` obligation served only by
+the local `pandoc-code`. The method normalized the code text in the manifest,
+which the payload builder already does for every code block with the same
+`normalize_code_text` (`_build_code_fields`). That function is idempotent, so
+the method never changed the delivered text. On an empty or whitespace-only
+block it failed, escalated to human review and, the kind being critical,
+failed the whole job.
+- `preserve-code-semantics` is now observation-only: the
+  `code-requires-processing` observation stays, its message describes the
+  export's normalization, and no obligation is planned.
+- Element-type kinds may now be observation-only. `_derive_processing_needs`
+  plans no obligation for an empty method list. When an element is
+  reclassified into such a type, no obligation replaces the removed one, and
+  edges on the removed obligation are dropped.
+- `pandoc-code`, its handler, cost, messages and translations are removed.
+  `LOCAL_METHODS` loses one transitional entry, and its transitional subset and
+  the transitional baseline go down to 16 methods.
+- Older manifests and checkpoints drop their `preserve-code-semantics`
+  obligations, in any status, through the 0.3.37 migration.
+- The payload builder still calls Docstruct `code_reflow`. That is #735 debt in
+  the export, not a planned method. Delivered code text is unchanged.
+- The pinned PDDL domain and description, SDK and Toolbox are unchanged.
+
 ## 0.3.41 — the #809 follow-ups: enforce-path tests and the frozen descriptions (#936, #937, #939)
 
 - The core suite now plans a new document under `enforce` through `decide()`

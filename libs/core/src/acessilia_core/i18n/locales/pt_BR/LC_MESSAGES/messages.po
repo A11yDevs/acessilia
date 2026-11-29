@@ -739,8 +739,10 @@ msgid ""
 "verbalization."
 msgstr "A fórmula deve possuir representação matemática acessível e verbalização."
 
-msgid "The code block must preserve indentation, language and literal reading."
-msgstr "O bloco de código deve preservar indentação, linguagem e leitura literal."
+msgid "Code block: the export normalizes its line breaks and indentation."
+msgstr ""
+"Bloco de código: a exportação normaliza suas quebras de linha e "
+"indentação."
 
 msgid "Unrecognized elements require structural inspection."
 msgstr "O elemento não classificado requer inspeção estrutural."
@@ -2344,9 +2346,6 @@ msgstr "Nenhuma tabela encontrada para a obrigação"
 msgid "Table without tabular structure: {ids}"
 msgstr "Tabela sem estrutura tabular: {ids}"
 
-msgid "No code block found for the obligation"
-msgstr "Nenhum bloco de código encontrado para a obrigação"
-
 msgid "No text eligible for normalization"
 msgstr "Nenhum texto elegível para normalização"
 
@@ -2690,18 +2689,6 @@ msgid "Table structure validated for {count} table"
 msgid_plural "Table structures validated for {count} tables"
 msgstr[0] "Estrutura tabular validada para {count} tabela"
 msgstr[1] "Estruturas tabulares validadas para {count} tabelas"
-
-#, python-brace-format
-msgid "Code normalized in {count} block"
-msgid_plural "Code normalized in {count} blocks"
-msgstr[0] "Código normalizado em {count} bloco"
-msgstr[1] "Código normalizado em {count} blocos"
-
-#, python-brace-format
-msgid "Code normalized in {done}/{total} block"
-msgid_plural "Code normalized in {done}/{total} blocks"
-msgstr[0] "Código normalizado em {done}/{total} bloco"
-msgstr[1] "Código normalizado em {done}/{total} blocos"
 
 #, python-brace-format
 msgid "Normalization assessed {count} element; {changed} changed"

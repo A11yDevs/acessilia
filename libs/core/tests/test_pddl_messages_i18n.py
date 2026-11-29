@@ -21,14 +21,12 @@ from pddl_support import (
 from acessilia_core.blocking import run_blocking
 from acessilia_core.i18n import n, reset_request_locale, set_request_locale
 from acessilia_core.pipeline.handlers.content import (
-    _handle_pandoc_code_method,
     _handle_pandoc_table_method,
     _handle_vision_description_method,
 )
 from acessilia_core.pipeline.handlers.formula import _handle_mathml_method
 from acessilia_core.pipeline.handlers.messages import (
     MSG_BLOCK_COUNT,
-    MSG_CODE_NORMALIZED,
     MSG_TABLES_ENRICHED,
     MSG_VISION_VALIDATED,
 )
@@ -70,19 +68,6 @@ def locale(request):
 
 def _table(text: str = "Value") -> dict:
     return {"body": [{"cells": [{"text": text}]}]}
-
-
-def _code_success(count: int) -> tuple[list, object]:
-    elements = [
-        _element(f"el-{index}", "code", text=f"def  f{index}( ):\n  return {index}")
-        for index in range(1, count + 1)
-    ]
-    obligation = _obligation(
-        "preserve-code-semantics",
-        [element.id for element in elements],
-        ["pandoc-code"],
-    )
-    return elements, obligation
 
 
 def _image_success(count: int) -> tuple[list, object]:
@@ -137,17 +122,6 @@ class TestPluralForms:
                 (
                     "Descrição validada para {count} imagem",
                     "Descrições validadas para {count} imagens",
-                ),
-            ),
-            (
-                MSG_CODE_NORMALIZED,
-                (
-                    "Code normalized in {count} block",
-                    "Code normalized in {count} blocks",
-                ),
-                (
-                    "Código normalizado em {count} bloco",
-                    "Código normalizado em {count} blocos",
                 ),
             ),
             (
@@ -265,52 +239,6 @@ class TestHandlerMessagesFollowTheLocale:
         )
         assert result.message == expected
 
-    def test_code_without_a_target_is_localized(self, locale) -> None:
-        manifest = _manifest(
-            [_element("el-1", "paragraph", text="texto")],
-            [_obligation("preserve-code-semantics", ["el-1"], ["pandoc-code"])],
-        )
-
-        result = _handle_pandoc_code_method(manifest, "o-1")
-
-        expected = (
-            "No code block found for the obligation"
-            if locale == "en_US"
-            else "Nenhum bloco de código encontrado para a obrigação"
-        )
-        assert result.message == expected
-
-    def test_code_success_uses_the_count_plural(self, locale) -> None:
-        elements, obligation = _code_success(1)
-        manifest = _manifest(elements, [obligation])
-
-        result = _handle_pandoc_code_method(manifest, "o-1")
-
-        expected = (
-            "Code normalized in 1 block"
-            if locale == "en_US"
-            else "Código normalizado em 1 bloco"
-        )
-        assert result.message == expected
-
-    def test_code_partial_result_uses_done_over_total(self, locale) -> None:
-        manifest = _manifest(
-            [
-                _element("el-1", "code", text="def  f( ):\n  return 1"),
-                _element("el-2", "code", text=""),
-            ],
-            [_obligation("preserve-code-semantics", ["el-1", "el-2"], ["pandoc-code"])],
-        )
-
-        result = _handle_pandoc_code_method(manifest, "o-1")
-
-        expected = (
-            "Code normalized in 1/2 blocks"
-            if locale == "en_US"
-            else "Código normalizado em 1/2 blocos"
-        )
-        assert result.message == expected
-
     def test_line_numbers_flex_numbers_and_source_blocks_independently(
         self, locale
     ) -> None:
@@ -421,19 +349,19 @@ class TestThePersistedMessageIsLocalized:
         assert updated.obligations[0].attempts[-1].message == expected
 
     def test_a_successful_attempt_keeps_the_localized_message(self, locale) -> None:
-        elements, obligation = _code_success(1)
+        elements, obligation = _image_success(1)
         manifest = _manifest(elements, [obligation])
 
         updated, report = self._execute(manifest)
 
         expected = (
-            "Code normalized in 1 block"
+            "Picture description validated for 1 picture"
             if locale == "en_US"
-            else "Código normalizado em 1 bloco"
+            else "Descrição validada para 1 imagem"
         )
         assert report.status == "completed"
         assert updated.obligations[0].attempts[-1].message == expected
-        executed = [step for step in report.steps if step.method == "pandoc-code"]
+        executed = [step for step in report.steps if step.method == "vision-description"]
         assert [step.message for step in executed] == [expected]
 
     def test_an_open_obligation_publishes_the_localized_last_message(
@@ -441,42 +369,42 @@ class TestThePersistedMessageIsLocalized:
     ) -> None:
         manifest = _manifest(
             [_element("el-1", "paragraph", text="texto")],
-            [_obligation("preserve-code-semantics", ["el-1"], ["pandoc-code"])],
+            [_obligation("describe-image", ["el-1"], ["vision-description"])],
         )
 
         updated, report = self._execute(manifest)
 
         expected = (
-            "No code block found for the obligation"
+            "No picture found for the obligation"
             if locale == "en_US"
-            else "Nenhum bloco de código encontrado para a obrigação"
+            else "Nenhuma imagem encontrada para a obrigação"
         )
         assert updated.obligations[0].status == "failed"
         assert updated.obligations[0].attempts[-1].message == expected
         assert _unsatisfied_obligations(updated)[0]["last_message"] == expected
 
     def test_run_blocking_keeps_the_request_locale(self) -> None:
-        elements, obligation = _code_success(1)
+        elements, obligation = _image_success(1)
         manifest = _manifest(elements, [obligation])
 
         async def run():
             token = set_request_locale("pt_BR")
             try:
                 return await run_blocking(
-                    _handle_pandoc_code_method, manifest, "o-1"
+                    _handle_vision_description_method, manifest, "o-1"
                 )
             finally:
                 reset_request_locale(token)
 
         result = asyncio.run(run())
 
-        assert result.message == "Código normalizado em 1 bloco"
+        assert result.message == "Descrição validada para 1 imagem"
 
     def test_the_plan_structure_is_the_same_in_both_locales(self) -> None:
         def structure(locale: str):
             token = set_request_locale(locale)
             try:
-                elements, obligation = _code_success(2)
+                elements, obligation = _image_success(2)
                 manifest = _manifest(elements, [obligation])
                 updated, report = self._execute(manifest)
             finally:

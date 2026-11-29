@@ -61,16 +61,6 @@ MSG_TABLE_VALIDATED = (
     "Table structures validated for {count} tables",
 )
 
-MSG_CODE_NO_CODE = "No code block found for the obligation"
-MSG_CODE_NORMALIZED = (
-    "Code normalized in {count} block",
-    "Code normalized in {count} blocks",
-)
-MSG_CODE_NORMALIZED_PARTIAL = (
-    "Code normalized in {done}/{total} block",
-    "Code normalized in {done}/{total} blocks",
-)
-
 MSG_NORMALIZE_NO_TEXT = "No text eligible for normalization"
 MSG_NORMALIZE_FAILED = "Text normalization failed ({reason}); no targets were updated"
 MSG_NORMALIZE_STALE = "Text normalization response is stale; no targets were updated"
@@ -212,8 +202,6 @@ MSG_TABLES: tuple[tuple[str, str], ...] = (
     MSG_FORMULAS_RECOGNIZED,
     MSG_TABLES_ENRICHED,
     MSG_TABLE_VALIDATED,
-    MSG_CODE_NORMALIZED,
-    MSG_CODE_NORMALIZED_PARTIAL,
     MSG_NORMALIZE_APPLIED,
     MSG_UNICODE_REPAIR_APPLIED,
     MSG_LINE_NUMBERS_EXTRACTED,
@@ -234,7 +222,6 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_VISION_UNDESCRIBED,
     MSG_TABLE_NO_TABLE,
     MSG_TABLE_NO_STRUCTURE,
-    MSG_CODE_NO_CODE,
     MSG_NORMALIZE_NO_TEXT,
     MSG_NORMALIZE_FAILED,
     MSG_NORMALIZE_STALE,

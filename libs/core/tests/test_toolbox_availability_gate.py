@@ -843,10 +843,11 @@ async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_th
 #: The transitional methods when #801 classified them. The set only shrinks
 #: (ADR-0028, #804): a new local document method fails here unless this baseline
 #: is edited in review, with the reason. A retired method leaves it, so it
-#: cannot come back unreviewed (``latex-normalizer``, #804; ``rep-guard``, #986).
+#: cannot come back unreviewed (``latex-normalizer``, #804; ``rep-guard``, #986;
+#: ``pandoc-code``, #993).
 TRANSITIONAL_BASELINE = frozenset({
     "deterministic-heading-repair", "line-number-extractor",
-    "pandoc-code", "tailjoin", "tailjoin-positioned", "unicode-repair",
+    "tailjoin", "tailjoin-positioned", "unicode-repair",
     "verse-chunker", "xycut-order", "agreement-rule", "rescue-omitted", "skeleton-order",
     "table-smart-fusion",
     # #640 M2: the table enrichment that ran before planning, now a method of

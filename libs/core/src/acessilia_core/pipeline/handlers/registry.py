@@ -25,7 +25,6 @@ from acessilia_core.config import CoreConfig
 from acessilia_core.execution.executor import MethodHandler, MethodRegistry
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.pipeline.handlers.content import (
-    _handle_pandoc_code_method,
     _handle_pandoc_table_method,
     _handle_vision_description_method,
 )
@@ -94,7 +93,6 @@ METHOD_HANDLERS: dict[str, Callable[..., MethodResult]] = {
     # The document's prose inline math, a planned action since #640 (M4b).
     "inline-math-marker": _handle_inline_math_marker_method,
     "pandoc-table": _handle_pandoc_table_method,
-    "pandoc-code": _handle_pandoc_code_method,
     "pymupdf-region": _handle_pymupdf_region_method,
     "vision-page-inspection": _handle_vision_page_inspection_method,
     "norm-fix": _handle_norm_fix_method,

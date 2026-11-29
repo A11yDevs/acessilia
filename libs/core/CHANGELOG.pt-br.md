@@ -2,6 +2,33 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.42 — aposentadoria do `pandoc-code`: um bloco de código vazio não derruba mais o job (#993)
+
+Todo elemento `code` ganhava uma obrigação `preserve-code-semantics`, atendida
+só pelo `pandoc-code` local. O método normalizava o texto do código no
+manifesto, o que o construtor do payload já faz para todo bloco de código com
+o mesmo `normalize_code_text` (`_build_code_fields`). Essa função é
+idempotente, então o método nunca mudava o texto entregue. Num bloco vazio ou
+só com espaços ele falhava, escalava para revisão humana e, como o kind é
+crítico, derrubava o job inteiro.
+- `preserve-code-semantics` agora é só observação: a observação
+  `code-requires-processing` permanece, sua mensagem descreve a normalização
+  da exportação, e nenhuma obrigação é planejada.
+- Kinds por tipo de elemento agora podem ser só observação.
+  `_derive_processing_needs` não planeja obrigação para uma lista de métodos
+  vazia. Quando um elemento é reclassificado para um desses tipos, nenhuma
+  obrigação substitui a removida, e as arestas sobre a obrigação removida são
+  descartadas.
+- O `pandoc-code`, seu handler, custo, mensagens e traduções foram removidos.
+  `LOCAL_METHODS` perde uma entrada transitória, e o subconjunto transitório e
+  a baseline de métodos transitórios ficam com 16 métodos.
+- Manifestos e checkpoints antigos descartam suas obrigações
+  `preserve-code-semantics`, em qualquer status, pela migração da 0.3.37.
+- O construtor do payload continua chamando o `code_reflow` da Docstruct. Isso
+  é dívida da #735 na exportação, não um método planejado. O texto de código
+  entregue não muda.
+- O domínio PDDL e a descrição fixados, o SDK e a Toolbox não mudam.
+
 ## 0.3.41 — os follow-ups da #809: testes do caminho enforce e as descrições congeladas (#936, #937, #939)
 
 - A suíte do Core agora planeja um documento novo sob `enforce` por `decide()`

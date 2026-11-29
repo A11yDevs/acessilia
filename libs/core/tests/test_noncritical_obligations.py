@@ -465,6 +465,22 @@ async def test_a_page_the_fusion_guarded_no_longer_fails_the_job(monkeypatch, tm
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["", "\t\t"], ids=["empty", "whitespace"])
+async def test_an_empty_code_block_no_longer_fails_the_job(monkeypatch, tmp_path, text):
+    """#993: a saved ``preserve-code-semantics`` on an empty code block is
+    retired; ``pandoc-code`` used to fail on it and fail the whole job."""
+    code = build_element("c1", "code", text=text, reading_order=1)
+    preserve = build_obligation("preserve-code-semantics", ["c1"], ["pandoc-code", "human-review"])
+
+    payload = await _run(
+        _orchestrator(max_replans=2), build_manifest([code], [preserve]), monkeypatch, tmp_path
+    )
+
+    assert _open_ids(payload) == []
+    assert not any("preserve-code-semantics" in item for item in payload["technical_warnings"])
+
+
+@pytest.mark.asyncio
 async def test_a_formula_with_no_readable_content_still_fails(monkeypatch, tmp_path):
     """With no LaTeX, MathML or speech there is nothing to deliver."""
     orchestrator = _orchestrator(max_replans=2)

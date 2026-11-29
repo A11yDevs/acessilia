@@ -77,10 +77,13 @@ OBLIGATION_BY_TYPE = {
         MSG_OBLIGATION_FORMULA,
         ["mathml", "latex-verbalizer", "human-review"],
     ),
+    # Observation only since Core 0.3.42 (#993): the payload builder
+    # normalizes every code block (``_build_code_fields``), so no method is
+    # planned for it.
     "code": (
         "preserve-code-semantics",
         MSG_OBLIGATION_CODE,
-        ["pandoc-code", "human-review"],
+        [],
     ),
     "unknown": (
         "review-structure",
@@ -94,7 +97,6 @@ DEFAULT_METHOD_COSTS = {
     "pandoc-table": 15,
     "mathml": 10,
     "latex-verbalizer": 20,
-    "pandoc-code": 10,
     "pymupdf-region": 30,
     "vision-page-inspection": 25,
     "deterministic-heading-repair": 5,
@@ -657,6 +659,9 @@ def _derive_processing_needs(
         observations.append(
             build_element_observation(element, kind=kind, rationale=rationale)
         )
+        if not methods:
+            # Observation only: another step does the work (#993).
+            continue
         obligations.append(
             build_element_obligation(
                 element,

@@ -152,7 +152,8 @@ saudável; desligá-lo pulava a execução em vez de expor a lacuna.
 
 > Retrato histórico dessa correção. Os métodos locais atuais estão em
 > `LOCAL_METHODS`, em `planning/toolbox_gate.py`; o `latex-normalizer` foi
-> aposentado no core 0.3.37 (#804), e o `rep-guard` no core 0.3.39 (#986).
+> aposentado no core 0.3.37 (#804), o `rep-guard` no core 0.3.39 (#986) e o
+> `pandoc-code` no core 0.3.42 (#993).
 
 - **Todo método admissível está contabilizado.** Cada um resolve para um handler
   registrado ou é reportado ao planejador como indisponível;

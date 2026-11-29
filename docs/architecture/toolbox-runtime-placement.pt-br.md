@@ -126,7 +126,7 @@ sendo a proposta #914.
 
 São famílias lógicas de execução, não nomes de novos serviços. As entradas
 abaixo são **candidatas à migração**, não capacidades recém-registradas. O
-Core ainda tem 17 métodos transitórios e dois de validação em
+Core ainda tem 16 métodos transitórios e dois de validação em
 [`LOCAL_METHODS`](../../libs/core/src/acessilia_core/planning/toolbox_gate.py).
 
 Um método transitório passa por uma auditoria antes de qualquer contrato
@@ -136,7 +136,7 @@ esteja correto: o `rep-guard` foi reproduzido exatamente, e estava errado.
 | Destino | Quando |
 |---|---|
 | **Aposentar** | Seu resultado não tem consumidor: `latex-normalizer` (core 0.3.37, #804). |
-| **Remover duplicação** | Outro passo já faz o trabalho, com as entradas de que precisa, sobre os dados efetivamente usados: `rep-guard`, cujo guarda a fusão executa com os textos de referência (core 0.3.39, #986). |
+| **Remover duplicação** | Outro passo já faz o trabalho, com as entradas de que precisa, sobre os dados efetivamente usados: `rep-guard`, cujo guarda a fusão executa com os textos de referência (core 0.3.39, #986); `pandoc-code`, cuja normalização o construtor do payload aplica a todo bloco de código (core 0.3.42, #993). |
 | **Incorporar** | Só prepara a entrada de uma capacidade maior; nenhuma RPC existe só para produzir evidência. |
 | **Migrar** | Tem finalidade própria, entradas suficientes e um contrato bem definido: `norm-fix` (#929). |
 | **Manter no Core** | É planejamento, decisão ou aceite semântico, não computação. |
@@ -166,7 +166,7 @@ orçamentos, histórico, versionamento da política) é acompanhada na #979, com
 | Trabalho no Core/SDK | Família de execução e biblioteca adequadas | Estado do contrato e responsabilidade do Core |
 |---|---|---|
 | `norm-fix` | Processo leve existente → nova função do runtime → `docstruct.text.norm_fix`. | Primeira fatia [#929](https://github.com/A11yDevs/acessilia/issues/929). Novo contrato versionado de normalização; Core seleciona alvos e aplica observações validadas. |
-| `unicode-repair`, `line-number-extractor`, `verse-chunker`, `pandoc-code`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | Funções CPU de texto/estrutura da Docstruct, agrupadas somente quando o contrato permitir. | Auditar `code.normalize@1`/`text.postprocess@1` em busca de primitivas reutilizáveis; nenhum contrato equivalente de lote foi demonstrado. Preservar contexto/evidências e manter decisões de elegibilidade/aceite no Core. O `latex-normalizer` foi aposentado no Core 0.3.37 (#804) em vez de migrado: sua saída não tinha consumidor. O `rep-guard` foi aposentado no Core 0.3.39 (#986): sem os textos de referência que o guarda da fusão usa, guardar de novo o texto entregue derrubava o job ou cortava repetição legítima. |
+| `unicode-repair`, `line-number-extractor`, `verse-chunker`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | Funções CPU de texto/estrutura da Docstruct, agrupadas somente quando o contrato permitir. | Auditar `code.normalize@1`/`text.postprocess@1` em busca de primitivas reutilizáveis; nenhum contrato equivalente de lote foi demonstrado. Preservar contexto/evidências e manter decisões de elegibilidade/aceite no Core. O `latex-normalizer` foi aposentado no Core 0.3.37 (#804) em vez de migrado: sua saída não tinha consumidor. O `rep-guard` foi aposentado no Core 0.3.39 (#986): sem os textos de referência que o guarda da fusão usa, guardar de novo o texto entregue derrubava o job ou cortava repetição legítima. O `pandoc-code` foi aposentado no Core 0.3.42 (#993): o construtor do payload já normaliza todo bloco de código com a mesma função idempotente, e o método derrubava o job num bloco vazio. |
 | `xycut-order`, `skeleton-order` | Funções CPU de layout (`docstruct.fusion.xycut`, `skeleton`). | Ids estáveis, boxes, ordem de origem e ordem resultante exigem contrato explícito. Core escolhe qual evidência/obrigação atender. |
 | `agreement-rule`, `rescue-omitted`, `table-smart-fusion`; composição de fusão do SDK | Fusão/runtime CPU mais providers de extração existentes. | Reutilizar primitivas estruturais; definir resultados de fusão/roteamento/proveniência e semântica de falhas parciais. Core mantém política de qualidade e seleção de alternativas. |
 | `table-enrichment`, validação `pandoc-table` | Reconhecedores/VLM existentes mais normalização CPU de AST. | Reutilizar o trabalho da capacidade de tabelas, incluindo [Toolbox #170](https://github.com/A11yDevs/acessilia-toolbox/issues/170). Tabela extraída e tabela reconhecida válida não são intercambiáveis sem verificações de contrato. |

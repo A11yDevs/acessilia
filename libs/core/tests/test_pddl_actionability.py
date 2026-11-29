@@ -48,7 +48,6 @@ from acessilia_core.pipeline.handlers import (
     text as text_handlers,
 )
 from acessilia_core.pipeline.handlers.content import (
-    _handle_pandoc_code_method,
     _handle_pandoc_table_method,
     _handle_vision_description_method,
 )
@@ -103,7 +102,7 @@ class TestRegistryCoverage:
         names = set(executor.registry.names())
 
         assert "vision-description" in names
-        assert "pandoc-code" in names
+        assert "pandoc-table" in names
         assert "human-review" in names
 
     def test_the_registry_is_the_method_table(self) -> None:
@@ -143,7 +142,6 @@ class TestRegistryWiring:
     MOVED = {
         "vision-description": content_handlers._handle_vision_description_method,
         "pandoc-table": content_handlers._handle_pandoc_table_method,
-        "pandoc-code": content_handlers._handle_pandoc_code_method,
         "norm-fix": text_handlers._handle_norm_fix_method,
         "unicode-repair": text_handlers._handle_unicode_repair_method,
         "line-number-extractor": text_handlers._handle_extract_line_numbers_method,
@@ -334,28 +332,6 @@ class TestPandocTableValidates:
         assert _handle_pandoc_table_method(manifest, "o-1").success is True
 
 
-class TestPandocCodeNormalizes:
-    def test_normalizes_the_target_in_place(self) -> None:
-        element = _element("el-1", "code", text="def  f( ):\n  return 1")
-        manifest = _manifest(
-            [element],
-            [_obligation("preserve-code-semantics", ["el-1"], ["pandoc-code"])],
-        )
-
-        result = _handle_pandoc_code_method(manifest, "o-1")
-
-        assert result.success is True
-        assert element.text != "def  f( ):\n  return 1"
-
-    def test_fails_when_the_target_is_not_code(self) -> None:
-        manifest = _manifest(
-            [_element("el-1", "paragraph", text="texto")],
-            [_obligation("preserve-code-semantics", ["el-1"], ["pandoc-code"])],
-        )
-
-        assert _handle_pandoc_code_method(manifest, "o-1").success is False
-
-
 class TestHumanReviewIsTerminalEscalation:
     def test_reports_escalation_instead_of_success(self) -> None:
         """`human-review` must not claim an automated method satisfied the obligation."""
@@ -422,7 +398,6 @@ class TestRealExecutionReachesAMethod:
         [
             ("linearize-table", "table", "pandoc-table", {"table_ast": {"body": [{"cells": [{"text": "Value"}]}]}}),
             ("describe-image", "picture", "vision-description", {"text": "Uma foto."}),
-            ("preserve-code-semantics", "code", "pandoc-code", {}),
         ],
     )
     def test_plan_step_executes_without_a_missing_handler(
@@ -617,10 +592,6 @@ class TestEveryHandlerIsCallable:
         "inline-math-marker": (
             "mark-inline-math",
             [_element("el-1", "paragraph", text="s ( t ) = t 3")],
-        ),
-        "pandoc-code": (
-            "preserve-code-semantics",
-            [_element("el-1", "code", text="def  f( ):\n  return  1")],
         ),
         "pymupdf-region": (
             "describe-image",

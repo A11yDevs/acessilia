@@ -215,7 +215,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.tables.garble` | algoritmo | `table_garble_reason` | `pipeline/enrichment/tables` |
 | `docstruct.tables.structured` | algoritmo | `normalize_strict_table_ast`, `table_ast_from_structured_rows`, `table_ast_has_structured_content` | `agents/output_schemas`, `pipeline/elements` |
 | `docstruct.tables.text_rows` | algoritmo | `rows_from_visual_table_text` | `pipeline/enrichment/tables` |
-| `docstruct.text.code_reflow` | algoritmo | `normalize_code_text` | `pipeline/elements`, `pipeline/handlers/content` |
+| `docstruct.text.code_reflow` | algoritmo | `normalize_code_text` | `pipeline/elements` (os blocos de código do payload; `pipeline/handlers/content` deixou de importá-lo quando o `pandoc-code` foi aposentado, #993) |
 | `docstruct.text.equations` | algoritmo | `preserve_equation_number`, `split_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` |
 | `docstruct.text.implicit_products` | algoritmo | `implicit_product_variables`, `mark_implicit_products` | `pipeline/handlers/formula` |
 | `docstruct.text.inline_math` | algoritmo | `Placement`, `assign_runs_to_cells`, `detect_inline_math_by_page`, `splice_inline_math`, `top_left_box` | `pipeline/enrichment/inline_math` |

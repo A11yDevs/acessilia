@@ -536,9 +536,6 @@
     "files": {
       "libs/core/src/acessilia_core/pipeline/elements.py": [
         "normalize_code_text"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/content.py": [
-        "normalize_code_text"
       ]
     }
   },
