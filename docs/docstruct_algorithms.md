@@ -450,8 +450,27 @@ behavior change with no accessibility benefit.
   unchanged. The strict-gate acceptance corpus
   (`tests/fixtures/export_schema_gate`) has a rows-only table
   (`numeric-table-rows`), but no table with blank rows, so all 68
-  TXT/HTML/DOCX/PDF-UA baseline outcomes are unchanged;
+  TXT/HTML/DOCX/PDF/UA baseline outcomes are unchanged;
   `libs/core/tests/test_export_schema_gate.py` continues to compare them.
+
+### 7.4 Benchmark Markdown keeps the parsed table sections (#838)
+
+`docstruct.export.markdown.render_table` keeps provider HTML verbatim; for a
+canonical AST it serializes each section as it is: `header` becomes `<thead>`,
+`body` becomes `<tbody>` and `footer` becomes `<tfoot>`. It does not call
+`split_header_and_body`, so a canonical table with only body rows stays
+body-only in benchmark Markdown. The accessible exporters do call it and may
+promote a non-blank first body row to a legacy column header when the table has
+no explicit header, at least two body rows, no row-header column and no explicit
+row scope on the first row.
+
+The divergence is intentional. Benchmark Markdown is a prediction format scored
+against the parsed structure, not a delivered accessible artifact; promoting a
+header would change the prediction and therefore the score. HTML, TXT, DOCX
+and PDF/UA are the accessible outputs, and they share the legacy inference.
+`libs/docstruct/tests/test_markdown_export.py` pins both sides of the
+divergence, so it cannot change silently. The user-facing summary is in
+[bench.md](bench.md).
 
 ## 8. Related documentation
 
