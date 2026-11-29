@@ -286,8 +286,9 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      seguinte. Mudanças do conteúdo dos elementos sob o mesmo tipo não tornam
      um passo obsoleto, mas invalidam os resultados derivados desse conteúdo:
      um handler que reescreve texto ou a AST de uma tabela descarta a marca de
-     matemática inline, o MathML, a fala e o LaTeX normalizado do elemento
-     quando a revisão do conteúdo mudou, e os mantém quando não mudou (#840).
+     matemática inline, o MathML e a fala (e um LaTeX normalizado legado de um
+     checkpoint antigo) do elemento quando a revisão do conteúdo mudou, e os
+     mantém quando não mudou (#840).
    - O contador de descobertas fica no checkpoint de plano, e os pulos derivam
      dos manifestos do plano e do checkpoint, então uma retomada não precisa
      de mais nada (6).
@@ -303,8 +304,7 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      ela reclassifica como imagem, e antes do LaTeX de um candidato que ela
      mantém ou deixa sem classificação. Toda obrigação que sua reconciliação
      cria também vem depois dela;
-   - o LaTeX da fórmula vem antes de `verbalize-formula` e
-     `normalize-formula`;
+   - o LaTeX da fórmula vem antes de `verbalize-formula`;
    - a estrutura da tabela vem antes da matemática inline da tabela.
 
    Não se encontrou dependência de dados por elemento entre a matemática
@@ -330,8 +330,8 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
    **M3 (core 0.3.15).** O LaTeX das fórmulas agora roda dentro do plano,
    depois da matemática inline da prosa, que lê outros elementos, e sem
    ordem com as imagens e as tabelas, que pegam outros elementos (fórmulas
-   nunca são descritas, nem são tabelas). `verbalize-formula` e
-   `normalize-formula` dependem dele, assim como as obrigações de página de
+   nunca são descritas, nem são tabelas). `verbalize-formula` depende dele,
+   assim como as obrigações de página de
    uma página com fórmula: a ordem de antes do planejamento.
 
    O que o M3 restaura para uma fórmula encontrada durante o plano (#846) é
@@ -371,7 +371,7 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
 
    **M4b (core 0.3.20).** A matemática inline da prosa roda dentro do plano,
    como a obrigação do documento `mark-inline-math`. As conversões de fórmula
-   (`verbalize-formula`, `normalize-formula`) leem as variáveis que suas
+   (`verbalize-formula`) leem as variáveis que suas
    marcas dão, então esperam por ela embora não compartilhem elemento: o
    passo as declara como `waiting_kinds`, uma dependência explícita de informação
    de escopo de documento, junto aos seus `predecessors` por alvo comum (#865). Ela compartilha um parágrafo com as
@@ -405,8 +405,8 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      qualquer execução: uma obrigação crítica falha o job, um refinamento
      deixa um aviso.
 
-   Quando o passo descarta uma conversão, a obrigação `verbalize-formula` ou
-   `normalize-formula` continua `satisfied`: o método dela rodou e a sua
+   Quando o passo descarta uma conversão, a obrigação `verbalize-formula`
+   continua `satisfied`: o método dela rodou e a sua
    evidência vale. A construção canônica regenera `mathml` e `verbalization`
    a partir do manifesto final (`_enrich_math_blocks`, com o enriquecedor
    matemático da execução: as mesmas conversões do Toolbox, e as variáveis
@@ -514,9 +514,9 @@ todos:
 | Passo | Tipo e método | Alvos | Sai dos alvos | Dependem dela |
 |---|---|---|---|---|
 | Enriquecimento de tabelas (M2, 0.3.12) | `enrich-tables`, `table-enrichment` | todas as tabelas | um elemento que deixou de ser tabela | `linearize-table`, `select-table-source` e as obrigações de página de uma página com tabela |
-| Matemática inline da prosa (M4b, 0.3.20) | `mark-inline-math`, `inline-math-marker` | num PDF, a prosa (parágrafos, itens de lista, legendas, notas de rodapé) com caixas e texto que nenhuma detecção marcou, e as tabelas cujas marcas ficaram obsoletas (`inline_math_stale`) | um elemento que deixou de ser prosa ou tabela | as obrigações de página de uma página com esse elemento e, quais forem seus alvos, `verbalize-formula` e `normalize-formula` (`waiting_kinds`) |
-| Classificação de regiões de fórmula (M4a, 0.3.19) | `classify-formula-regions`, `formula-region-classifier` | numa fonte que pode ser renderizada, as fórmulas sem marcação LaTeX que nenhuma classificação decidiu, menos uma que as descrições transformaram em fórmula | um elemento que deixou de ser fórmula (um desenho que ela descreveu é imagem) | `recognize-formulas` (eles compartilham a fórmula), `verbalize-formula`, `normalize-formula` e as obrigações de página de uma página com fórmula |
-| LaTeX das fórmulas (M3, 0.3.15) | `recognize-formulas`, `formula-recognizer` | as fórmulas com um rótulo de equação a separar e, numa fonte que pode ser renderizada, as sem LaTeX que nenhum reconhecimento registrou | um elemento que deixou de ser fórmula (o reconhecimento o leu como imagem) | `verbalize-formula`, `normalize-formula` e as obrigações de página de uma página com fórmula |
+| Matemática inline da prosa (M4b, 0.3.20) | `mark-inline-math`, `inline-math-marker` | num PDF, a prosa (parágrafos, itens de lista, legendas, notas de rodapé) com caixas e texto que nenhuma detecção marcou, e as tabelas cujas marcas ficaram obsoletas (`inline_math_stale`) | um elemento que deixou de ser prosa ou tabela | as obrigações de página de uma página com esse elemento e, quais forem seus alvos, `verbalize-formula` (`waiting_kinds`) |
+| Classificação de regiões de fórmula (M4a, 0.3.19) | `classify-formula-regions`, `formula-region-classifier` | numa fonte que pode ser renderizada, as fórmulas sem marcação LaTeX que nenhuma classificação decidiu, menos uma que as descrições transformaram em fórmula | um elemento que deixou de ser fórmula (um desenho que ela descreveu é imagem) | `recognize-formulas` (eles compartilham a fórmula), `verbalize-formula` e as obrigações de página de uma página com fórmula |
+| LaTeX das fórmulas (M3, 0.3.15) | `recognize-formulas`, `formula-recognizer` | as fórmulas com um rótulo de equação a separar e, numa fonte que pode ser renderizada, as sem LaTeX que nenhum reconhecimento registrou | um elemento que deixou de ser fórmula (o reconhecimento o leu como imagem) | `verbalize-formula` e as obrigações de página de uma página com fórmula |
 | Descrições de imagens (M1, 0.3.14) | `describe-images`, `picture-description` | as imagens ainda não descritas; sem imagens, num documento majoritariamente visual, seus visuais substitutos, ou o primeiro elemento de um documento de uma página; nunca uma fórmula nem uma tabela | um elemento que virou fórmula ou tabela | `describe-image` e as obrigações de página de uma página com imagem |
 
 Um manifesto com todas as imagens descritas (um checkpoint de enriquecimento
@@ -547,7 +547,7 @@ arestas sobre os conjuntos finais de alvos.
 | `recognize-formulas` | `classify-formula-regions` | alvos compartilhados | dependência continua obrigatória |
 | `mark-inline-math` | `describe-images` | alvos compartilhados | dependência continua obrigatória pela política existente do passo |
 | `mark-inline-math` | `enrich-tables` | alvos compartilhados | dependência continua obrigatória |
-| `verbalize-formula`, `normalize-formula` | `mark-inline-math` | documento (`waiting_kinds`) | admite degradação: `critical=False` libera arestas esgotadas |
+| `verbalize-formula` | `mark-inline-math` | documento (`waiting_kinds`) | admite degradação: `critical=False` libera arestas esgotadas |
 
 Essas declarações preservam os fluxos reais atuais. Passos independentes podem
 compartilhar alvos sem ganhar dependência; a sobreposição sintética histórica
@@ -694,9 +694,9 @@ passos são independentes.
 | M2 (feito, core 0.3.12) | Estrutura das tabelas e matemática inline das tabelas | `enrich-tables`, uma por documento com tabelas, método `table-enrichment`; `linearize-table` e `select-table-source` dependem dela. Depois da #170, o método chama `table.recognize`, cujos providers competem (`docling-table`, `mineru-table`, o VLM) | `transitional` (`DataAgent`) | opcionais (#848): `pdf.render` para uma tabela lida de novo e `document.text.spans` para as marcas se degradam por tabela, então nunca o excluem | não |
 | M0 (feito, core 0.3.13) | Preparação do executor | O executor pula, e registra como `skipped` com o motivo, o passo de uma obrigação que esta execução removeu ou substituiu, e o de uma que agora espera uma obrigação aberta que o plano não executa antes dele. O `complete-job` é pulado enquanto toda obrigação aberta foi encontrada ou adiada; uma que o plano executou e deixou aberta é falha. O orquestrador replaneja depois de uma execução assim com um limite próprio (`max_discovery_replans`), separado de `max_replans`, e para quando um replanejamento partiria do mesmo estado de planejamento. O passo de uma obrigação mudada sob o mesmo id também é pulado. As obrigações do documento são reconciliadas antes de cada replanejamento, e o enriquecimento de tabelas se restringe aos seus alvos | — | — | — |
 | M1 (feito, core 0.3.14) | Descrições de imagens | `describe-images`, uma por documento com imagens a descrever (ou com os visuais substitutos de um documento majoritariamente visual), método `picture-description`, que roda o passo com seu paralelismo e sua passada de retry; `describe-image` mantém o `vision-description`, que confere o resultado, e depende dela. A imagem injetada e a primeira anotação de posse ficam antes do planejamento | `transitional` (`VisionAgent`) | opcional (#848): `pdf.render` para o recorte de uma imagem degrada para `crop_unavailable` | sim: uma descrição pode retipar uma imagem como fórmula, o que remove seu `describe-image` e acrescenta `verbalize-formula` |
-| M3 (feito, core 0.3.15) | LaTeX das fórmulas | `recognize-formulas`, uma por documento com fórmulas a reconhecer ou rótulos de equação a separar, método `formula-recognizer`, que roda o passo com seu paralelismo; `verbalize-formula` e `normalize-formula` dependem dela. Uma obrigação do documento, como no M1 e no M2, não uma por fórmula como proposto antes: o passo compartilha um breaker, uma sondagem do `math.recognize` por obrigação e seu paralelismo no documento inteiro | `transitional` (`VisionAgent`, a alternativa) | opcionais (#848): o `math.recognize` degrada para a alternativa de visão e o `pdf.render` por fórmula, então nunca o excluem | sim: a alternativa pode ler uma fórmula como imagem, o que troca suas obrigações de fórmula por `describe-image`; e uma fórmula que as descrições encontram ganha o passo no replanejamento |
-| M4a (feito, core 0.3.19) | Regiões de fórmula | `classify-formula-regions`, uma por documento com regiões de fórmula a conferir, método `formula-region-classifier`, que roda o passo com seu paralelismo; `recognize-formulas` depende dela nas fórmulas que compartilham. Do documento, como M1–M3, não uma por região como proposto antes (`classify-formula-region`) | `transitional` (`VisionAgent`) | opcional (#848): `pdf.render` para o recorte de uma região | sim: um desenho vira imagem descrita (as obrigações de fórmula trocadas por `describe-image`), e uma região incerta vai para revisão humana (`verbalize-formula` fica só com `human-review`, `normalize-formula` é retirada) |
-| M4b (feito, core 0.3.20) | Matemática inline da prosa | `mark-inline-math`, uma por PDF com prosa a marcar, método `inline-math-marker`; `verbalize-formula` e `normalize-formula` esperam por ela (`waiting_kinds`). Substitui a passada pós-execução da #599: um bloco que o plano acrescenta a ganha num replanejamento, que uma execução concluída agora faz para esse trabalho | `transitional` (a detecção roda no core, `docstruct`) | opcional (#848): `document.text.spans` | sim: um bloco que o plano acrescenta, e uma tabela adotada do provedor secundário, ganham o passo no replanejamento |
+| M3 (feito, core 0.3.15) | LaTeX das fórmulas | `recognize-formulas`, uma por documento com fórmulas a reconhecer ou rótulos de equação a separar, método `formula-recognizer`, que roda o passo com seu paralelismo; `verbalize-formula` e `normalize-formula` dependem dela (`normalize-formula` é só observação desde o core 0.3.37, #804). Uma obrigação do documento, como no M1 e no M2, não uma por fórmula como proposto antes: o passo compartilha um breaker, uma sondagem do `math.recognize` por obrigação e seu paralelismo no documento inteiro | `transitional` (`VisionAgent`, a alternativa) | opcionais (#848): o `math.recognize` degrada para a alternativa de visão e o `pdf.render` por fórmula, então nunca o excluem | sim: a alternativa pode ler uma fórmula como imagem, o que troca suas obrigações de fórmula por `describe-image`; e uma fórmula que as descrições encontram ganha o passo no replanejamento |
+| M4a (feito, core 0.3.19) | Regiões de fórmula | `classify-formula-regions`, uma por documento com regiões de fórmula a conferir, método `formula-region-classifier`, que roda o passo com seu paralelismo; `recognize-formulas` depende dela nas fórmulas que compartilham. Do documento, como M1–M3, não uma por região como proposto antes (`classify-formula-region`) | `transitional` (`VisionAgent`) | opcional (#848): `pdf.render` para o recorte de uma região | sim: um desenho vira imagem descrita (as obrigações de fórmula trocadas por `describe-image`), e uma região incerta vai para revisão humana (`verbalize-formula` fica só com `human-review`, `normalize-formula` é retirada; desde o core 0.3.37 ela nunca é planejada, #804) |
+| M4b (feito, core 0.3.20) | Matemática inline da prosa | `mark-inline-math`, uma por PDF com prosa a marcar, método `inline-math-marker`; `verbalize-formula` e `normalize-formula` esperam por ela (`waiting_kinds`; só `verbalize-formula` desde o core 0.3.37, #804). Substitui a passada pós-execução da #599: um bloco que o plano acrescenta a ganha num replanejamento, que uma execução concluída agora faz para esse trabalho | `transitional` (a detecção roda no core, `docstruct`) | opcional (#848): `document.text.spans` | sim: um bloco que o plano acrescenta, e uma tabela adotada do provedor secundário, ganham o passo no replanejamento |
 | — | Bootstrap | Mantido e documentado como a baseline 0.3.0 | — | — | — |
 
 O M2 veio primeiro porque não muda nenhuma obrigação enquanto o plano roda. O

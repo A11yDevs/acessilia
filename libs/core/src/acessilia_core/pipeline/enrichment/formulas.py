@@ -163,9 +163,9 @@ def _escalate_unresolved_formula(
 ) -> None:
     """Hand a region the model could not classify to a person, not to the math path.
 
-    Its ``verbalize-formula`` goes to ``human-review``; ``normalize-formula``
-    is dropped, since normalizing LaTeX the model could not tell is a formula
-    would treat it as one.
+    Its ``verbalize-formula`` goes to ``human-review``. Any obligation bound to
+    the formula type (``TYPE_BOUND_V23_KINDS``; none is planned since
+    ``normalize-formula`` became observation-only, #804) is dropped.
     """
     retained = []
     for obligation in manifest.obligations:
@@ -488,7 +488,7 @@ class _FormulaEnrichment:
     tells them apart. ``math.recognize`` (PP-FormulaNet) runs first; the vision
     model is the fallback, so a Toolbox outage degrades gracefully instead of
     leaving formulas without content. Recognition runs before the formula's
-    ``verbalize-formula`` and ``normalize-formula``, which depend on its
+    ``verbalize-formula``, which depends on its
     ``recognize-formulas`` obligation (#640, M3), so ``mathml`` and
     ``latex-verbalizer`` work on real LaTeX.
 

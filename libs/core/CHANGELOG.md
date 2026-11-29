@@ -2,17 +2,42 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.37 — content changes invalidate derived element results (#840)
+## 0.3.38 — content changes invalidate derived element results (#840)
 
-An element's inline-math mark, MathML, speech and normalized LaTeX now follow
-the content they were computed from. A handler that rewrites the text or table
-AST drops those keys when the revision changed and keeps them when it did not;
-an unchanged element therefore makes no new Toolbox or model call. The shared
-notification lives in `acessilia_core.manifest.derived`, and the executor also
-applies it at each step boundary, so a handler that forgets it cannot leave a
-stale result. Formula conversions keep their document-variable invalidation,
-and a table adopted from the secondary provider is still flagged for the
-inline-math step.
+An element's inline-math mark, MathML and speech now follow the content they
+were computed from; a legacy `latex_normalized` from an older checkpoint is
+dropped the same way. A handler that rewrites the text or table AST drops those
+keys when the revision changed and keeps them when it did not; an unchanged
+element therefore makes no new Toolbox or model call. The shared notification
+lives in `acessilia_core.manifest.derived`, and the executor also applies it at
+each step boundary, so a handler that forgets it cannot leave a stale result.
+Formula conversions keep their document-variable invalidation, and a table
+adopted from the secondary provider is still flagged for the inline-math step.
+
+## 0.3.37 — retire the local `latex-normalizer` (#804)
+
+The `latex-normalizer` method and its handler are removed instead of migrated
+to the Toolbox: it only stored the formula LaTeX without delimiters in
+`metadata.latex_normalized`, which no renderer, SDK or Toolbox code read, and
+`mathml` and `latex-verbalizer` already strip the delimiters from their own
+input. The detector still records `normalize-formula-detected`, but
+`normalize-formula` plans no obligation.
+- Output change: a delimited formula's canonical block no longer carries
+  `metadata.latex_normalized`, which only passed through to it. Text, MathML,
+  verbalization and the Toolbox calls are unchanged, with the conversions
+  available or not (`tests/test_retired_checkpoint_upgrade.py`).
+- Older manifest and enrichment checkpoints drop their `normalize-formula`
+  obligations before planning. A plan checkpoint that still holds one is
+  migrated, not reused: the job plans again from that checkpoint's manifest
+  over the saved plan's selection, keeping and saving `replans`,
+  `discoveries` and the admission deferrals. Its execution resumes only if the
+  new plan is the same plan; otherwise the work of the saved plan runs again
+  from its start (`pipeline/retired_checkpoints.py`).
+- An execution checkpoint that resumes loses its retired obligations too.
+- `LOCAL_METHODS` and the transitional baseline shrink by one method.
+- `_log_availability` moved to `toolbox_gate.log_decision`. The pinned PDDL domain and description, SDK and Toolbox are unchanged;
+the v2.4 description still lists the retired method until the next domain
+version.
 
 ## 0.3.36 — admission signals for sizing the runner and the queue (#829)
 

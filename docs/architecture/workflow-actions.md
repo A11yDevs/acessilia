@@ -278,8 +278,9 @@ the manifest. **The enrichment migration needs no domain change.**
      Changes of the elements' content under the same type do not make a step
      stale, but they invalidate the results derived from that content: a
      handler that rewrites text or a table AST drops the element's inline-math
-     mark, MathML, speech and normalized LaTeX when the content revision
-     changed, and keeps them when it did not (#840).
+     mark, MathML and speech (and a legacy normalized LaTeX from an older
+     checkpoint) when the content revision changed, and keeps them when it did
+     not (#840).
    - The discovery count is in the plan checkpoint, and the skips derive from
      the plan's and the checkpoint's manifests, so a resume needs nothing
      else (6).
@@ -296,7 +297,7 @@ the manifest. **The enrichment migration needs no domain change.**
      candidate it reclassifies, and before the formula LaTeX of a candidate it
      keeps or leaves unclassified. Any obligation its reconciliation creates
      comes after it too;
-   - formula LaTeX comes before `verbalize-formula` and `normalize-formula`;
+   - formula LaTeX comes before `verbalize-formula`;
    - the table structure comes before the table's inline math.
 
    No element-level data dependency was found between prose inline math and
@@ -321,8 +322,8 @@ the manifest. **The enrichment migration needs no domain change.**
    **M3 (core 0.3.15).** The formula LaTeX now runs inside the plan, after
    prose inline math, which reads other elements, and in no order with the
    pictures and the tables, which take other elements (formulas are never
-   described, and never tables). `verbalize-formula` and
-   `normalize-formula` depend on it, as do the page obligations of a page
+   described, and never tables). `verbalize-formula` depends on it, as do
+   the page obligations of a page
    with a formula: the order before planning.
 
    What M3 restores for a formula found during the plan (#846) is what the
@@ -360,7 +361,7 @@ the manifest. **The enrichment migration needs no domain change.**
 
    **M4b (core 0.3.20).** The prose's inline math runs inside the plan, as
    the document's `mark-inline-math` obligation. The formula conversions
-   (`verbalize-formula`, `normalize-formula`) read the variables its marks
+   (`verbalize-formula`) read the variables its marks
    give, so they wait for it although they share no element: the step
    declares them as `waiting_kinds`, an explicit document-scope information
    dependency alongside its shared-target `predecessors` (#865). It shares a paragraph with the
@@ -393,8 +394,8 @@ the manifest. **The enrichment migration needs no domain change.**
      `_check_unsatisfied` judges what was found as for any run: a critical
      obligation fails the job, a refinement leaves a warning.
 
-   When the step drops a conversion, the `verbalize-formula` or
-   `normalize-formula` obligation stays `satisfied`: the step's method ran
+   When the step drops a conversion, the `verbalize-formula` obligation
+   stays `satisfied`: the step's method ran
    and its evidence holds. The canonical build regenerates `mathml` and
    `verbalization` from the final manifest (`_enrich_math_blocks`, with the
    run's math enricher: the same Toolbox conversions, and the variables of
@@ -497,9 +498,9 @@ all of them:
 | Step | Kind and method | Targets | Dropped from its targets | Depends on it |
 |---|---|---|---|---|
 | Table enrichment (M2, 0.3.12) | `enrich-tables`, `table-enrichment` | every table | an element no longer a table | `linearize-table`, `select-table-source`, and the page obligations of a page with a table |
-| Prose inline math (M4b, 0.3.20) | `mark-inline-math`, `inline-math-marker` | in a PDF, the prose (paragraphs, list items, captions, footnotes) with boxes and text that no detection has marked, and the tables whose marks went stale (`inline_math_stale`) | an element no longer prose or a table | the page obligations of a page with such an element, and, whatever their targets, `verbalize-formula` and `normalize-formula` (`waiting_kinds`) |
-| Formula region classification (M4a, 0.3.19) | `classify-formula-regions`, `formula-region-classifier` | in a source that can be rendered, the formulas without LaTeX markup that no classification has decided, except one the descriptions turned into a formula | an element no longer a formula (a drawing it described is a picture) | `recognize-formulas` (they share the formula), `verbalize-formula`, `normalize-formula`, and the page obligations of a page with a formula |
-| Formula LaTeX (M3, 0.3.15) | `recognize-formulas`, `formula-recognizer` | the formulas with an equation label to separate and, in a source that can be rendered, the ones without LaTeX that no recognition has recorded | an element no longer a formula (the recognition read it as a picture) | `verbalize-formula`, `normalize-formula`, and the page obligations of a page with a formula |
+| Prose inline math (M4b, 0.3.20) | `mark-inline-math`, `inline-math-marker` | in a PDF, the prose (paragraphs, list items, captions, footnotes) with boxes and text that no detection has marked, and the tables whose marks went stale (`inline_math_stale`) | an element no longer prose or a table | the page obligations of a page with such an element, and, whatever their targets, `verbalize-formula` (`waiting_kinds`) |
+| Formula region classification (M4a, 0.3.19) | `classify-formula-regions`, `formula-region-classifier` | in a source that can be rendered, the formulas without LaTeX markup that no classification has decided, except one the descriptions turned into a formula | an element no longer a formula (a drawing it described is a picture) | `recognize-formulas` (they share the formula), `verbalize-formula`, and the page obligations of a page with a formula |
+| Formula LaTeX (M3, 0.3.15) | `recognize-formulas`, `formula-recognizer` | the formulas with an equation label to separate and, in a source that can be rendered, the ones without LaTeX that no recognition has recorded | an element no longer a formula (the recognition read it as a picture) | `verbalize-formula` and the page obligations of a page with a formula |
 | Picture descriptions (M1, 0.3.14) | `describe-images`, `picture-description` | the pictures not described yet; without pictures, in a mostly visual document, its placeholder visuals, or the first element of a one-page one; never a formula or a table | an element that became a formula or a table | `describe-image`, and the page obligations of a page with a picture |
 
 A manifest whose pictures are all described (an enrichment checkpoint from
@@ -528,7 +529,7 @@ obligations. The full API retains a final edge pass over all final target sets.
 | `recognize-formulas` | `classify-formula-regions` | shared targets | dependency remains mandatory |
 | `mark-inline-math` | `describe-images` | shared targets | dependency remains mandatory under the existing step policy |
 | `mark-inline-math` | `enrich-tables` | shared targets | dependency remains mandatory |
-| `verbalize-formula`, `normalize-formula` | `mark-inline-math` | document (`waiting_kinds`) | may degrade: `critical=False` releases exhausted edges |
+| `verbalize-formula` | `mark-inline-math` | document (`waiting_kinds`) | may degrade: `critical=False` releases exhausted edges |
 
 These declarations preserve the current real workflows. Independent document
 steps can overlap targets without acquiring a dependency; the historical
@@ -671,9 +672,9 @@ are independent.
 | M2 (done, core 0.3.12) | Table structures and table inline math | `enrich-tables`, one per document with tables, method `table-enrichment`; `linearize-table` and `select-table-source` depend on it. After #170 the method calls `table.recognize`, whose providers compete (`docling-table`, `mineru-table`, the VLM) | `transitional` (`DataAgent`) | optional (#848): `pdf.render` for a table read again and `document.text.spans` for the marks degrade per table, so they never rule it out | no |
 | M0 (done, core 0.3.13) | Executor preparation | The executor skips, and records as `skipped` with the reason, the step of an obligation this execution removed or replaced, and of one that now waits for an open obligation the plan does not run before it. `complete-job` is skipped while every open obligation was found or deferred; one the plan ran and left open is a failure. A step whose obligation changed under its id is skipped too. The orchestrator replans after such a run with its own bound (`max_discovery_replans`), apart from `max_replans`, and stops when a replan would start from the same planning state. Document-level obligations are reconciled before each replan, and the table enrichment keeps to its targets | — | — | — |
 | M1 (done, core 0.3.14) | Picture descriptions | `describe-images`, one per document with pictures to describe (or with the placeholder visuals of a mostly visual document), method `picture-description`, running the step with its concurrency and retry pass; `describe-image` keeps `vision-description`, which checks the result, and depends on it. The injected picture and the first ownership annotation stay before planning | `transitional` (`VisionAgent`) | optional (#848): `pdf.render` for a picture's crop degrades to `crop_unavailable` | yes: a description can retype a picture as a formula, which removes its `describe-image` and adds `verbalize-formula` |
-| M3 (done, core 0.3.15) | Formula LaTeX | `recognize-formulas`, one per document with formulas to recognize or equation labels to separate, method `formula-recognizer`, running the step with its concurrency; `verbalize-formula` and `normalize-formula` depend on it. A document-level obligation, like M1 and M2, not one per formula as first proposed: the step shares one breaker, one `math.recognize` probe per obligation and its concurrency across the document | `transitional` (`VisionAgent`, the fallback) | optional (#848): `math.recognize` degrades to the vision fallback and `pdf.render` per formula, so they never rule it out | yes: the fallback can read a formula as a picture, which replaces its formula obligations with `describe-image`; and a formula the descriptions find gets the step on the replan |
-| M4a (done, core 0.3.19) | Formula regions | `classify-formula-regions`, one per document with formula regions to check, method `formula-region-classifier`, running the step with its concurrency; `recognize-formulas` depends on it for the formulas they share. Document-level, like M1–M3, not one per region as first proposed (`classify-formula-region`) | `transitional` (`VisionAgent`) | optional (#848): `pdf.render` for a region's crop | yes: a drawing becomes a described picture (its formula obligations replaced by `describe-image`), and an uncertain region goes to human review (`verbalize-formula` keeps only `human-review`, `normalize-formula` is dropped) |
-| M4b (done, core 0.3.20) | Prose inline math | `mark-inline-math`, one per PDF with prose to mark, method `inline-math-marker`; `verbalize-formula` and `normalize-formula` wait for it (`waiting_kinds`). Replaces the pass after execution of #599: a block the plan adds gets it on a replan, which a completed run now makes for such work | `transitional` (the detection runs in the core, `docstruct`) | optional (#848): `document.text.spans` | yes: a block the plan adds, and a table adopted from the secondary provider, get the step on the replan |
+| M3 (done, core 0.3.15) | Formula LaTeX | `recognize-formulas`, one per document with formulas to recognize or equation labels to separate, method `formula-recognizer`, running the step with its concurrency; `verbalize-formula` and `normalize-formula` depend on it (`normalize-formula` is observation only since core 0.3.37, #804). A document-level obligation, like M1 and M2, not one per formula as first proposed: the step shares one breaker, one `math.recognize` probe per obligation and its concurrency across the document | `transitional` (`VisionAgent`, the fallback) | optional (#848): `math.recognize` degrades to the vision fallback and `pdf.render` per formula, so they never rule it out | yes: the fallback can read a formula as a picture, which replaces its formula obligations with `describe-image`; and a formula the descriptions find gets the step on the replan |
+| M4a (done, core 0.3.19) | Formula regions | `classify-formula-regions`, one per document with formula regions to check, method `formula-region-classifier`, running the step with its concurrency; `recognize-formulas` depends on it for the formulas they share. Document-level, like M1–M3, not one per region as first proposed (`classify-formula-region`) | `transitional` (`VisionAgent`) | optional (#848): `pdf.render` for a region's crop | yes: a drawing becomes a described picture (its formula obligations replaced by `describe-image`), and an uncertain region goes to human review (`verbalize-formula` keeps only `human-review`, `normalize-formula` is dropped; since core 0.3.37 it is never planned, #804) |
+| M4b (done, core 0.3.20) | Prose inline math | `mark-inline-math`, one per PDF with prose to mark, method `inline-math-marker`; `verbalize-formula` and `normalize-formula` wait for it (`waiting_kinds`; only `verbalize-formula` since core 0.3.37, #804). Replaces the pass after execution of #599: a block the plan adds gets it on a replan, which a completed run now makes for such work | `transitional` (the detection runs in the core, `docstruct`) | optional (#848): `document.text.spans` | yes: a block the plan adds, and a table adopted from the secondary provider, get the step on the replan |
 | — | Bootstrap | Kept and documented as the 0.3.0 baseline | — | — | — |
 
 M2 came first because it changes no obligation while the plan runs. M1 was

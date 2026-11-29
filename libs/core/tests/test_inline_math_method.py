@@ -99,9 +99,10 @@ def test_prose_with_nothing_to_mark_gets_no_obligation(case) -> None:
 
 
 def test_the_formula_conversions_wait_for_the_inline_math() -> None:
-    """``verbalize-formula`` and ``normalize-formula`` depend on it although
-    they share no element; another obligation does not. Reconciled twice,
-    the graph is the same DAG, and the plan marks first."""
+    """``verbalize-formula`` depends on it although they share no element;
+    another obligation does not. A legacy ``normalize-formula`` is retired
+    (#804) instead of waiting. Reconciled twice, the graph is the same DAG,
+    and the plan marks first."""
     manifest = _manifest()
     normalize = build_obligation("normalize-formula", ["f1"], ["latex-normalizer", "human-review"])
     normalize.id = "normalize-f1"
@@ -119,7 +120,7 @@ def test_the_formula_conversions_wait_for_the_inline_math() -> None:
     validate_obligation_graph(manifest)
     marking = "obligation-mark-inline-math"
     assert marking in _by_id(manifest, "verbalize-f1").dependencies
-    assert marking in _by_id(manifest, "normalize-f1").dependencies
+    assert all(item.id != "normalize-f1" for item in manifest.obligations)
     assert _by_id(manifest, "review-p1").dependencies == [marking]  # it shares p1
     _, plan = PlannerAgent().plan(manifest)
     order = [step.obligation_id for step in plan.steps if step.method]

@@ -29,6 +29,8 @@ from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 
 #: Metadata computed from an element's content. A handler that changes the
 #: text or table AST drops these when the revision differs.
+#: ``latex_normalized`` is no longer produced since #804; it stays in the set
+#: so a legacy checkpoint cannot keep it after its content changes.
 DERIVED_CONTENT_KEYS = frozenset(
     {
         "inline_math_detection",

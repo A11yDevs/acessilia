@@ -10,7 +10,7 @@ whose marks went stale when the secondary provider's cells were adopted. A
 block the plan adds (a ``rescue-omitted`` paragraph) gets its marks on the
 replan, through the reconciliation, so the pass after execution is gone.
 
-The formula conversions (``verbalize-formula``, ``normalize-formula``) wait
+The formula conversions (``verbalize-formula``) wait
 for this step whatever their targets: they mark implicit products with the
 variables the prose's inline math gives. When the step marks a block after
 some of them already ran (a replan for an added block), it drops their
@@ -50,7 +50,7 @@ from acessilia_core.ports import RunPorts
 from acessilia_sdk.runtime import run_sync
 
 #: The formula obligations whose conversions read the prose's variables.
-_CONVERSIONS = frozenset({"verbalize-formula", "normalize-formula"})
+_CONVERSIONS = frozenset({"verbalize-formula"})
 
 
 async def _mark(

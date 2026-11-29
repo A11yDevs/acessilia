@@ -2,18 +2,45 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
-## 0.3.37 — mudanças de conteúdo invalidam resultados derivados (#840)
+## 0.3.38 — mudanças de conteúdo invalidam resultados derivados (#840)
 
-A marca de matemática inline, o MathML, a fala e o LaTeX normalizado de um
-elemento agora acompanham o conteúdo de onde foram calculados. Um handler que
-reescreve o texto ou a AST da tabela descarta essas chaves quando a revisão
-mudou e as mantém quando não mudou; um elemento inalterado, portanto, não gera
-nova chamada à Toolbox ou ao modelo. A notificação compartilhada fica em
+A marca de matemática inline, o MathML e a fala de um elemento agora acompanham
+o conteúdo de onde foram calculados; um `latex_normalized` legado de um
+checkpoint antigo é descartado da mesma forma. Um handler que reescreve o texto
+ou a AST da tabela descarta essas chaves quando a revisão mudou e as mantém
+quando não mudou; um elemento inalterado, portanto, não gera nova chamada à
+Toolbox ou ao modelo. A notificação compartilhada fica em
 `acessilia_core.manifest.derived`, e o executor também a aplica na fronteira de
 cada passo, para que um handler que se esqueça dela não deixe um resultado
 obsoleto. As conversões de fórmula mantêm a invalidação pelas variáveis do
 documento, e uma tabela adotada do provedor secundário continua marcada para o
 passo de matemática inline.
+
+## 0.3.37 — aposentadoria do `latex-normalizer` local (#804)
+
+O método `latex-normalizer` e o seu handler foram removidos em vez de migrados
+para a Toolbox: ele só guardava o LaTeX da fórmula sem delimitadores em
+`metadata.latex_normalized`, que nenhum renderizador nem código do SDK ou da
+Toolbox lia, e `mathml` e `latex-verbalizer` já removem os delimitadores da
+própria entrada. O detector continua registrando `normalize-formula-detected`,
+mas `normalize-formula` não planeja obrigação.
+- Mudança na saída: o bloco canônico de uma fórmula delimitada não traz mais
+  `metadata.latex_normalized`, que só passava até ele. Texto, MathML,
+  verbalização e chamadas à Toolbox não mudam, com as conversões disponíveis
+  ou não (`tests/test_retired_checkpoint_upgrade.py`).
+- Checkpoints antigos de manifesto e de enriquecimento descartam as suas
+  obrigações `normalize-formula` antes do planejamento. Um checkpoint de plano
+  que ainda tenha uma é migrado, não reutilizado: o job planeja de novo a
+  partir do manifesto desse checkpoint, sobre a seleção do plano salvo,
+  preservando e gravando `replans`, `discoveries` e os adiamentos por
+  admissão. Sua execução só é retomada se o novo plano for o mesmo plano; caso
+  contrário, o trabalho do plano salvo roda de novo desde o início
+  (`pipeline/retired_checkpoints.py`).
+- Um checkpoint de execução retomado também perde as obrigações aposentadas.
+- `LOCAL_METHODS` e a baseline de métodos transitórios perdem um método.
+- `_log_availability` passou para `toolbox_gate.log_decision`. O domínio PDDL e a descrição fixados, o SDK e a Toolbox não mudam;
+a descrição v2.4 ainda lista o método aposentado até a próxima versão do
+domínio.
 
 ## 0.3.36 — sinais de admissão para dimensionar o runner e a fila (#829)
 

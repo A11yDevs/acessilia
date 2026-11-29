@@ -94,10 +94,9 @@ _MIN_CONTAINED_TEXT = 8
 
 #: v2.3 needs that a block has on its own. The others (reading order, verse,
 #: line numbers, tail join) describe a whole page: derived over the restored
-#: blocks alone they would judge a page made only of them.
-_ELEMENT_V23_KINDS = frozenset(
-    {"normalize-text", "normalize-formula", "repair-legacy-unicode"}
-)
+#: blocks alone they would judge a page made only of them. ``normalize-formula``
+#: is observation only since #804, and a restored block is never a formula.
+_ELEMENT_V23_KINDS = frozenset({"normalize-text", "repair-legacy-unicode"})
 
 #: Base needs that depend on the document's heading sequence, which a restored
 #: heading changes, rather than on one element.

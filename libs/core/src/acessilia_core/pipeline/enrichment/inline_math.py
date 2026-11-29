@@ -364,7 +364,7 @@ def _invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
     canonical build reuses ``metadata["mathml"]`` and ``metadata["verbalization"]``
     when present, so keeping them would ship a conversion made with the old
     variables; dropping them makes the build redo every formula with the final
-    manifest. The LaTeX and ``latex_normalized`` stay. The key set lives in
+    manifest. The LaTeX stays. The key set lives in
     :mod:`acessilia_core.manifest.derived` (#840).
     """
     _invalidate_conversions(manifest)

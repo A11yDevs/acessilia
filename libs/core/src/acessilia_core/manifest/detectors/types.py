@@ -107,6 +107,9 @@ def materialize_needs(
         )
         if not candidate.emit_obligation:
             continue
+        if not methods:
+            # An observation-only kind (no admissible method) never plans.
+            raise ValueError(f"{candidate.kind} has no admissible method to plan")
         obligations.append(
             Obligation(
                 id=f"obligation-{candidate.kind}-{suffix}",

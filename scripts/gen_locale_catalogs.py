@@ -1255,14 +1255,6 @@ HANDLER_PLURAL_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
         "Verbalização gerada para {done}/{total} fórmula",
         "Verbalização gerada para {done}/{total} fórmulas",
     ),
-    handler_messages.MSG_LATEX_NORMALIZED: (
-        "LaTeX normalizado em {count} fórmula",
-        "LaTeX normalizado em {count} fórmulas",
-    ),
-    handler_messages.MSG_LATEX_NORMALIZED_PARTIAL: (
-        "LaTeX normalizado em {done}/{total} fórmula",
-        "LaTeX normalizado em {done}/{total} fórmulas",
-    ),
 }
 
 #: msgid -> localized text mappings per non-default locale; every id in MESSAGES must appear for each such locale.

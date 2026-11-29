@@ -30,7 +30,6 @@ from acessilia_core.pipeline.handlers.content import (
     _handle_vision_description_method,
 )
 from acessilia_core.pipeline.handlers.formula import (
-    _handle_latex_normalizer_method,
     _handle_latex_verbalizer_method,
     _handle_mathml_method,
 )
@@ -99,7 +98,6 @@ METHOD_HANDLERS: dict[str, Callable[..., MethodResult]] = {
     "pandoc-code": _handle_pandoc_code_method,
     "pymupdf-region": _handle_pymupdf_region_method,
     "vision-page-inspection": _handle_vision_page_inspection_method,
-    "latex-normalizer": _handle_latex_normalizer_method,
     "norm-fix": _handle_norm_fix_method,
     "unicode-repair": _handle_unicode_repair_method,
     "rep-guard": _handle_repetition_guard_method,
