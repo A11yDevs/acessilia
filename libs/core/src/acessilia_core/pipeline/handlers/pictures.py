@@ -52,7 +52,11 @@ from acessilia_core.pipeline.enrichment.pictures import (
     _enrich_picture_descriptions,
     is_describable,
 )
-from acessilia_core.pipeline.handlers.common import run_status, step_checkpoint
+from acessilia_core.pipeline.handlers.common import (
+    record_deferred_step,
+    run_status,
+    step_checkpoint,
+)
 from acessilia_core.pipeline.handlers.messages import (
     MSG_PICTURES_DESCRIBED,
     MSG_VISION_NO_PICTURE,
@@ -120,6 +124,9 @@ def _handle_picture_description_method(
     described = outcomes.pop("described", 0)
     formulas = outcomes.pop("formula", 0)
     rejected = outcomes.get("admission_rejected", 0)
+    record_deferred_step(
+        ports, method="picture-description", kind="pictures", targets=rejected
+    )
     return MethodResult(
         # Admission pressure means the step could not ask the model for those
         # pictures: the method is deferred, not counted as tried, so the replan

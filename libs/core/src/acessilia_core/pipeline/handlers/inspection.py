@@ -31,6 +31,7 @@ from acessilia_core.manifest.models import Artifact, ManifestElement, Processing
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
     _target_elements,
+    record_deferred_step,
     write_atomic_artifact,
 )
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_render
@@ -331,6 +332,9 @@ def _handle_pymupdf_region_method(
     except ModelCallClosed:
         raise
     except ModelCallRejected as exc:
+        record_deferred_step(
+            ports, method="pymupdf-region", kind="inspection", targets=len(elements)
+        )
         return MethodResult(
             success=False,
             validated=False,
@@ -531,6 +535,9 @@ def _handle_vision_page_inspection_method(
     except ModelCallClosed:
         raise
     except ModelCallRejected as exc:
+        record_deferred_step(
+            ports, method="vision-page-inspection", kind="inspection", targets=len(elements)
+        )
         return MethodResult(
             success=False,
             validated=False,

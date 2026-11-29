@@ -21,9 +21,26 @@ from acessilia_core.agents.fusion_agent import FusionAgent
 from acessilia_core.blocking import run_blocking
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
+from acessilia_core.logger import logger
 from acessilia_core.manifest.models import Artifact, ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.handlers.messages import MSG_HANDLER_OBLIGATION_NOT_FOUND
 from acessilia_core.ports import RunPorts
+
+
+def record_deferred_step(
+    ports: RunPorts, *, method: str, kind: str, targets: int
+) -> None:
+    """Report one admission-deferred step when it has at least one target (#829).
+
+    Kept here so the document-wide handlers stay within the complexity budget
+    and report the same shape; the observer is a no-op outside the service.
+    """
+    if targets <= 0:
+        return
+    try:
+        ports.admission.record_deferred_step(method=method, kind=kind, targets=targets)
+    except Exception:  # noqa: BLE001 - metrics are best effort, never a run failure
+        logger.opt(exception=True).debug("admission metrics observer failed; ignored")
 
 
 def run_status(ports: RunPorts) -> Callable[[str], Coroutine[Any, Any, None]] | None:

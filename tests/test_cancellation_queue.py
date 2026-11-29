@@ -102,6 +102,10 @@ async def test_cancelled_extraction_advances_queue_and_reports_wait(isolated_run
         assert not manager.obter("long").get("download_url")
         assert job_store.load_record("long")["status"]["status"] == "cancelled"
         assert not queue.protected_file_paths()
+        stats = queue.stats()
+        assert stats["completed"] == 1
+        assert stats["cancelled"] == 1
+        assert stats["interrupted"] == 0
     finally:
         release.set()
         await stop_queue(queue)

@@ -133,7 +133,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
     monkeypatch.setattr(settings, "toolbox_pdf_ua_enabled", False)
     executor = JobExecutor()
     try:
-        await executor.run(
+        outcome = await executor.run(
             ApiJob(
                 task_id=task_id,
                 file_path=stored,
@@ -141,6 +141,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
                 output_dir=tmp_path / "output" / task_id,
             )
         )
+        assert outcome == "done"
         assert seen["display_filename"] == UPLOADED
         assert manager.obter(task_id)["status"] == "done"
     finally:

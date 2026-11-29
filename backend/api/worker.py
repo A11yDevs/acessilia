@@ -76,6 +76,7 @@ from backend.services.email_service import (
 )
 from backend.services.filenames import output_stem
 from backend.services.history_service import finalizar_conversao, registrar_conversao
+from backend.services.job_outcomes import JobOutcome
 from backend.services.job_store import (
     load_record,
     pending_records,
@@ -574,7 +575,7 @@ class JobExecutor:
 
         return status_callback
 
-    async def run(self, job: ApiJob) -> None:
+    async def run(self, job: ApiJob) -> JobOutcome:
         task_id = job.task_id
         started_at = time.time()
         out_dir: Path | None = None
@@ -798,12 +799,13 @@ class JobExecutor:
             logger.info(
                 t(LOG_JOB_COMPLETED).format(task_id=task_id, source=job.source)
             )
+            return "done"
 
-        except (TaskCancelledError, asyncio.CancelledError):
+        except (TaskCancelledError, asyncio.CancelledError) as error:
             if result_published:
                 state_manager.atualizar(task_id, email_delivery="unknown" if job.email else None)
-                return
-            if shutdown.shutting_down():
+                return "done"
+            if isinstance(error, asyncio.CancelledError) and shutdown.shutting_down():
                 # The queue worker stops the callback on a normal restart. Keep
                 # the durable record, upload and checkpoints so the next startup
                 # resumes the job instead of losing it (#407).
@@ -827,49 +829,19 @@ class JobExecutor:
                 status="cancelled",
                 tempo_segundos=time.time() - started_at,
             )
+            return "cancelled"
         except Exception as e:
-            logger.exception(t(LOG_JOB_EXECUTOR_ERROR).format(task_id=task_id))
             if result_published:
                 state_manager.atualizar(task_id, email_delivery="unknown" if job.email else None)
-                return
-            if out_dir is not None:
-                _remove_output_dir(out_dir)
-            await self._finish_attempt(
-                task_id,
-                attempt_id,
-                state="failed",
+                return "done"
+            return await self._finish_failed_run(
+                task_id=task_id,
+                job=job,
+                started_at=started_at,
+                out_dir=out_dir,
+                attempt_id=attempt_id,
                 outcome=outcome,
-                error_type=type(e).__name__,
-            )
-            task = state_manager.obter(task_id)
-            if task is not None and task.get("status") == "error" and task.get("erros"):
-                # process() already recorded the error with the stage it failed in.
-                error = task["erros"][-1]
-            else:
-                error = state_manager.errar(task_id, str(e) or type(e).__name__)
-            state_manager.atualizar(task_id, etapa=t(STAGE_PROCESSING_FAILURE))
-            # Persist the terminal state before notifying: a crash between the
-            # send and the save would leave the job "processing", and restart
-            # recovery would e-mail the user a second time.
-            await _persist_status(task_id)
-            if job.email:
-                sent = await _notify_failure(
-                    task_id,
-                    email=job.email,
-                    filename=job.filename,
-                    error=error,
-                )
-                state_manager.atualizar(
-                    task_id, email_delivery="sent" if sent else "failed"
-                )
-                await _persist_status(task_id)
-            # The notification must not depend on the history write: a locked
-            # history database used to suppress the failure e-mail entirely.
-            await _finalize_history(
-                task_id,
-                status="error",
-                erro=error,
-                tempo_segundos=time.time() - started_at,
+                failure=e,
             )
         finally:
             if not preserve_for_resume:
@@ -884,6 +856,61 @@ class JobExecutor:
                     except OSError:
                         pass
 
+    async def _finish_failed_run(
+        self,
+        *,
+        task_id: str,
+        job: ApiJob,
+        started_at: float,
+        out_dir: Path | None,
+        attempt_id: str | None,
+        outcome: RunOutcome,
+        failure: Exception,
+    ) -> JobOutcome:
+        """Record and notify a failed run, returning the queue's ``error``."""
+        logger.exception(t(LOG_JOB_EXECUTOR_ERROR).format(task_id=task_id))
+        if out_dir is not None:
+            _remove_output_dir(out_dir)
+        await self._finish_attempt(
+            task_id,
+            attempt_id,
+            state="failed",
+            outcome=outcome,
+            error_type=type(failure).__name__,
+        )
+        task = state_manager.obter(task_id)
+        if task is not None and task.get("status") == "error" and task.get("erros"):
+            # process() already recorded the error with the stage it failed in.
+            error = task["erros"][-1]
+        else:
+            error = state_manager.errar(
+                task_id, str(failure) or type(failure).__name__
+            )
+        state_manager.atualizar(task_id, etapa=t(STAGE_PROCESSING_FAILURE))
+        # Persist the terminal state before notifying: a crash between the
+        # send and the save would leave the job "processing", and restart
+        # recovery would e-mail the user a second time.
+        await _persist_status(task_id)
+        if job.email:
+            sent = await _notify_failure(
+                task_id,
+                email=job.email,
+                filename=job.filename,
+                error=error,
+            )
+            state_manager.atualizar(
+                task_id, email_delivery="sent" if sent else "failed"
+            )
+            await _persist_status(task_id)
+        # The notification must not depend on the history write: a locked
+        # history database used to suppress the failure e-mail entirely.
+        await _finalize_history(
+            task_id,
+            status="error",
+            erro=error,
+            tempo_segundos=time.time() - started_at,
+        )
+        return "error"
 
 
 def _build_zip_package(zip_path: Path, out_paths: list[Path]) -> None:

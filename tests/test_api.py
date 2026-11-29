@@ -124,6 +124,30 @@ def test_health(client):
     assert "queue_size" in body
 
 
+def test_metrics_requires_the_observability_token(client, monkeypatch):
+    monkeypatch.setattr(settings, "observability_api_token", "secret")
+
+    assert client.get("/api/v1/metrics").status_code == 401
+
+    resp = client.get("/api/v1/metrics", headers={"Authorization": "Bearer secret"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body) == {"model_calls", "admission", "queue", "capacity"}
+    assert body["model_calls"]["workers"] >= 1
+    assert body["model_calls"]["max_pending"] >= 0
+    assert "uptime_seconds" in body["model_calls"]
+    assert "rejected_capacity" in body["model_calls"]
+    assert "rejected_closed" in body["model_calls"]
+    assert "admission_retries" in body["admission"]
+    assert "degraded_targets" in body["admission"]
+    assert "queued" in body["queue"]
+    assert "max_concurrent" in body["queue"]
+    assert "cancelled_queued" in body["queue"]
+    assert "interrupted" in body["queue"]
+    assert body["capacity"]["vision_concurrency"] >= 1
+    assert body["capacity"]["queue_max_concurrent"] == body["queue"]["max_concurrent"]
+
+
 def _write_staging_status(last_check: str) -> None:
     digest = "sha256:" + "d" * 64
     (settings.data_dir / "staging-status.json").write_text(
@@ -1130,7 +1154,7 @@ async def test_job_executor_preserves_cancellation_before_process(
     monkeypatch.setattr("backend.api.worker.registrar_conversao", ignore_history)
     monkeypatch.setattr("backend.api.worker.finalizar_conversao", ignore_history)
 
-    await JobExecutor().run(
+    outcome = await JobExecutor().run(
         ApiJob(
             task_id=task_id,
             file_path=input_path,
@@ -1139,6 +1163,7 @@ async def test_job_executor_preserves_cancellation_before_process(
         )
     )
 
+    assert outcome == "cancelled"
     task = state_manager.obter(task_id)
     assert task is not None
     assert task["status"] == "cancelled"

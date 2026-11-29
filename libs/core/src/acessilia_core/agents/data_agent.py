@@ -24,6 +24,7 @@ from acessilia_core.agents.model_call_policy import (
     model_call_deadline,
 )
 from acessilia_core.agents.model_calls import (
+    AdmissionRetryTracker,
     ModelCallClosed,
     ModelCallRejected,
     ModelCallRunner,
@@ -124,9 +125,10 @@ class DataAgent:
                     images=[Image(content=image_bytes)],
                 )
 
+            admission = AdmissionRetryTracker(self.model_calls, kind="data")
             for attempt in range(ADMISSION_RETRIES + 1):
                 try:
-                    response = await self.model_calls.run(
+                    response = await admission.run(
                         _run_data, timeout=model_call_deadline(timeout_seconds),
                         label=f"DataAgent/{classification}/page-{page_num}",
                     )

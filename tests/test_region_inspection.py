@@ -355,15 +355,34 @@ def test_a_region_inspection_admission_rejection_fails_the_method_with_its_reaso
     inspection, monkeypatch
 ):
     """The typed rejection must reach the failed method, not become a generic None."""
+    from dataclasses import replace
+
     manifest, _, vision = inspection
+    second = _element("u-2", "unknown", text="Another unrecognized region")
+    second.provenance = [Provenance(page_number=2, bbox=BoundingBox(
+        left=10, top=20, right=90, bottom=70, coord_origin="TOPLEFT",
+    ))]
+    manifest.elements.append(second)
+    manifest.obligations[0].target_ids.append(second.id)
 
     async def reject(self, **_kwargs):
         raise ModelCallRejected("model-call execution capacity is full")
 
     monkeypatch.setattr(vision, "describe_region", reject)
 
+    class Sink:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str, int]] = []
+
+        def record_deferred_step(self, *, method: str, kind: str, targets: int) -> None:
+            self.calls.append((method, kind, targets))
+
+    sink = Sink()
     result = inspection_handlers._handle_pymupdf_region_method(
-        manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        manifest,
+        "o-1",
+        config=core_config(),
+        ports=replace(RunPorts.none(), admission=sink),
     )
 
     assert result.success is False and result.validated is False
@@ -372,6 +391,7 @@ def test_a_region_inspection_admission_rejection_fails_the_method_with_its_reaso
     assert "ModelCallRejected" in result.message
     assert "capacity is full" in result.message
     assert manifest.elements[0].type == "unknown"
+    assert sink.calls == [("pymupdf-region", "inspection", 2)]
 
 
 @pytest.mark.parametrize("enabled", [True, False])

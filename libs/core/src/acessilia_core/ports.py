@@ -98,6 +98,26 @@ class RemoteOperations(Protocol):
         """Mark the call finished."""
 
 
+class AdmissionObserver(Protocol):
+    """Receives the admission signals the hosting service aggregates (#829).
+
+    The core reports *what happened* (a method step was deferred by local
+    capacity, with how many targets); the service owns the process counters
+    and their export. An implementation must be thread-safe: handlers run on
+    the executor's worker thread, under ``run_blocking``/``run_sync``.
+    """
+
+    def record_deferred_step(self, *, method: str, kind: str, targets: int) -> None:
+        """Record one method step deferred by a local admission rejection."""
+
+
+class NoAdmissionObserver:
+    """An observer that records nothing, for a run outside the service."""
+
+    def record_deferred_step(self, *, method: str, kind: str, targets: int) -> None:
+        return None
+
+
 class NoRegionCache:
     """A region cache that stores nothing: every region is described again."""
 
@@ -190,6 +210,9 @@ class RunPorts:
     services: RunServices = field(default_factory=RunServices)
     #: What the run reused or produced; the service reads it after the run.
     outcome: RunOutcome = field(default_factory=RunOutcome)
+    #: Where the methods report admission deferrals (#829); a service-owned
+    #: counter sink, or a no-op outside a service.
+    admission: AdmissionObserver = field(default_factory=NoAdmissionObserver)
 
     @classmethod
     def none(cls) -> RunPorts:
@@ -210,7 +233,9 @@ __all__ = [
     "PHASE_MANIFEST",
     "PHASE_MEDIA",
     "PHASE_PLAN",
+    "AdmissionObserver",
     "JobCheckpoints",
+    "NoAdmissionObserver",
     "NoRegionCache",
     "NormalizationOperationSlot",
     "OperationKind",

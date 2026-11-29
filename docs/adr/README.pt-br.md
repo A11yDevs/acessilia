@@ -49,6 +49,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0031](0031-job-goals-and-plan-selection.pt-br.md) | Metas do job sobrevivem à seleção de um plano | Aceita |
 | [0032](0032-toolbox-runtime-library-placement.pt-br.md) | Operações da Toolbox usam bibliotecas locais em famílias de implantação | Aceita |
 | [0033](0033-page-normalization-goals.pt-br.md) | Planejar normalização de prosa como coortes por página | Aceita |
+| [0034](0034-model-call-admission-metrics.pt-br.md) | Métricas de admissão de chamadas de modelo pertencem ao serviço | Aceita |
 
 ## Processo
 

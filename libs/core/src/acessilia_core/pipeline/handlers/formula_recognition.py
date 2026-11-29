@@ -58,7 +58,11 @@ from acessilia_core.i18n.stage_messages import STAGE_ENRICHING_FORMULAS
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import run_breaker
 from acessilia_core.pipeline.enrichment.formulas import _enrich_formula_latex
-from acessilia_core.pipeline.handlers.common import run_status, step_checkpoint
+from acessilia_core.pipeline.handlers.common import (
+    record_deferred_step,
+    run_status,
+    step_checkpoint,
+)
 from acessilia_core.pipeline.handlers.messages import (
     MSG_FORMULAS_RECOGNIZED,
     MSG_MATH_NO_FORMULA,
@@ -139,6 +143,9 @@ def _handle_formula_recognizer_method(
     outcomes.pop("unchanged", None)
     recognized = {method: outcomes.pop(method) for method in ("math.recognize", "vision") if method in outcomes}
     rejected = outcomes.get("admission_rejected", 0)
+    record_deferred_step(
+        ports, method="formula-recognizer", kind="formulas", targets=rejected
+    )
     return MethodResult(
         # The formulas the local runner rejected were not read: keep the
         # method available and let the replan retry it (#828).

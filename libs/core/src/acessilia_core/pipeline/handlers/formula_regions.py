@@ -43,7 +43,11 @@ from acessilia_core.i18n.stage_messages import STAGE_CLASSIFYING_FORMULA_REGIONS
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import run_breaker
 from acessilia_core.pipeline.enrichment.formulas import _classify_formula_regions
-from acessilia_core.pipeline.handlers.common import run_status, step_checkpoint
+from acessilia_core.pipeline.handlers.common import (
+    record_deferred_step,
+    run_status,
+    step_checkpoint,
+)
 from acessilia_core.pipeline.handlers.messages import (
     MSG_FORMULA_REGIONS_CLASSIFIED,
     MSG_MATH_NO_FORMULA,
@@ -112,6 +116,9 @@ def _handle_formula_region_classifier_method(
     outcomes = Counter(_outcome(element) for element in formulas if element.id not in already)
     math, pictures, unresolved = (outcomes.pop(key, 0) for key in ("math", "picture", "unresolved"))
     rejected = outcomes.get("admission_rejected", 0)
+    record_deferred_step(
+        ports, method="formula-region-classifier", kind="formulas", targets=rejected
+    )
     return MethodResult(
         # Local capacity pressure left those regions undecided without asking
         # the model: the replan retries the method instead of treating them as
