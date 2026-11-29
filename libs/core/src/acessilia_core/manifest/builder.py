@@ -104,7 +104,6 @@ DEFAULT_METHOD_COSTS = {
     "agreement-rule": 5,
     "xycut-order": 10,
     "skeleton-order": 5,
-    "rep-guard": 5,
     "tailjoin": 5,
     "tailjoin-positioned": 5,
     "verse-chunker": 5,
@@ -168,9 +167,12 @@ V23_OBLIGATION_BY_KIND = {
         "Bloco presente em um provider foi omitido na fusão.",
         ["rescue-omitted", "human-review"],
     ),
+    # Observation only since Core 0.3.39 (#986): the fusion already guards
+    # the merged blocks with the primary and secondary texts as references,
+    # so the tokens it cut are recorded as evidence and nothing is planned.
     "guard-repetition": (
         "Saída degenerada por repetição precisa ser cortada.",
-        ["rep-guard", "human-review"],
+        [],
     ),
     "join-tail-blocks": (
         "Blocos curtos finais (cabeçalho/rodapé/número) devem ser unidos.",

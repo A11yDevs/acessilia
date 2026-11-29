@@ -36,8 +36,8 @@ def _legacy_manifest(status: str = "candidate") -> ProcessingManifest:
     legacy = build_obligation("normalize-formula", ["f1"], ["latex-normalizer", "mathml", "human-review"])
     legacy.id = "normalize-f1"
     legacy.status = status
-    other = build_obligation("guard-repetition", ["p1"], ["rep-guard", "human-review"])
-    other.id = "guard-p1"
+    other = build_obligation("join-tail-blocks", ["p1"], ["tailjoin", "human-review"])
+    other.id = "tail-p1"
     other.dependencies = ["normalize-f1"]
     return build_manifest([formula, paragraph], [legacy, other])
 
@@ -49,7 +49,7 @@ def test_retire_removes_every_status_and_its_edges(status) -> None:
     removed = retire_obligations(manifest)
 
     assert removed == ["normalize-f1"]
-    assert [item.id for item in manifest.obligations] == ["guard-p1"]
+    assert [item.id for item in manifest.obligations] == ["tail-p1"]
     assert manifest.obligations[0].dependencies == []
     assert manifest.summary.obligation_count == 1
     validate_obligation_graph(manifest)
@@ -165,7 +165,7 @@ def test_a_plan_checkpoint_without_retired_kinds_is_not_migrated() -> None:
     manifest = _legacy_manifest()
     retire_obligations(manifest)
 
-    assert _migrate(_plan_state(manifest, ["guard-p1"])) is None
+    assert _migrate(_plan_state(manifest, ["tail-p1"])) is None
 
 
 @pytest.mark.parametrize(("replans", "discoveries"), [(1, 1), (3, 5)], ids=["partial", "spent"])
@@ -173,22 +173,22 @@ def test_a_migrated_plan_keeps_its_recovery_budgets(replans, discoveries) -> Non
     """#977 review, 2.2: the migration spends no budget and grants none."""
     state = _plan_state(
         _legacy_manifest(),
-        ["normalize-f1", "guard-p1"],
+        ["normalize-f1", "tail-p1"],
         replans=replans,
         discoveries=discoveries,
-        admission_deferred_ids=["guard-p1", "normalize-f1"],
-        gated=["latex-normalizer", "rep-guard"],
+        admission_deferred_ids=["tail-p1", "normalize-f1"],
+        gated=["latex-normalizer", "tailjoin"],
     )
 
     seed = _migrate(state)
 
     assert seed is not None
     assert (seed.replans, seed.discoveries) == (replans, discoveries)
-    assert seed.admission_deferred_ids == ("guard-p1",)
+    assert seed.admission_deferred_ids == ("tail-p1",)
     # Only the work the saved plan had admitted, without the retired one.
-    assert seed.roots == ["guard-p1"]
-    assert seed.gated == ["rep-guard"]
-    assert [item.id for item in seed.manifest.obligations] == ["guard-p1"]
+    assert seed.roots == ["tail-p1"]
+    assert seed.gated == ["tailjoin"]
+    assert [item.id for item in seed.manifest.obligations] == ["tail-p1"]
     assert seed.manifest.obligations[0].dependencies == []
     assert seed.availability.mode == "enforce"
 
@@ -200,3 +200,27 @@ def test_a_resumed_execution_manifest_loses_its_retired_obligations() -> None:
 
     assert retired_kinds(resumed) == []
     validate_obligation_graph(resumed)
+
+
+def test_a_legacy_guard_repetition_is_retired_with_its_edges() -> None:
+    """#986: the fusion already guarded the text, so a saved
+    ``guard-repetition`` is removed in every status, and its evidence stays."""
+    paragraph = build_element("p1", "paragraph", text="5 fim")
+    guard = build_obligation("guard-repetition", ["p1"], ["rep-guard", "human-review"])
+    guard.id = "guard-p1"
+    tail = build_obligation("join-tail-blocks", ["p1"], ["tailjoin", "human-review"])
+    tail.dependencies = ["guard-p1"]
+    manifest = build_manifest([paragraph], [guard, tail])
+
+    assert retired_kinds(manifest) == ["guard-repetition"]
+    assert retire_obligations(manifest) == ["guard-p1"]
+    assert [item.kind for item in manifest.obligations] == ["join-tail-blocks"]
+    assert manifest.obligations[0].dependencies == []
+    validate_obligation_graph(manifest)
+
+
+def test_the_retired_repetition_guard_is_gone_from_every_catalogue() -> None:
+    assert "rep-guard" not in METHOD_HANDLERS
+    assert "rep-guard" not in DEFAULT_METHOD_COSTS
+    assert "rep-guard" not in LOCAL_METHODS
+    assert V23_OBLIGATION_BY_KIND["guard-repetition"][1] == []

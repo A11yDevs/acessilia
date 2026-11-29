@@ -2,6 +2,27 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.39 — aposentadoria do `rep-guard`: a fusão dupla não falha mais numa página guardada (#986)
+
+No modo de fusão dupla, uma página cuja fusão cortou um laço de repetição
+ganhava uma obrigação `guard-repetition`, e o `rep-guard` executava de novo o
+guarda de repetição sobre o texto fundido, sem os textos de referência que a
+fusão usou. O laço em geral já tinha sumido, então o método falhava, escalava
+para revisão humana e, como `guard-repetition` é crítica, derrubava o job
+inteiro. Quando uma referência justificava uma repetição, o método a cortava.
+- `guard-repetition` agora é só observação: `guard-repetition-detected` guarda
+  o `tokens_cut` da fusão, e nenhuma obrigação é planejada.
+- O `rep-guard`, seu handler, custo, mensagens e traduções foram removidos;
+  `LOCAL_METHODS` e a baseline de métodos transitórios ficam com 17 métodos.
+- Manifestos e checkpoints antigos descartam suas obrigações `guard-repetition`,
+  em qualquer status, pela migração da 0.3.37 (`manifest/retired.py`,
+  `pipeline/retired_checkpoints.py`); um plano salvo com uma é migrado com os
+  orçamentos de recuperação preservados.
+- O `document.text.guard_repetition@1` da Toolbox
+  (A11yDevs/acessilia-toolbox#186) reproduz o `rep-guard`, inclusive a falta de
+  referências, e fica sem consumidor. A #981 foi substituída.
+- O domínio PDDL e a descrição fixados, o SDK e a Toolbox não mudam.
+
 ## 0.3.38 — mudanças de conteúdo invalidam resultados derivados (#840)
 
 A marca de matemática inline, o MathML e a fala de um elemento agora acompanham

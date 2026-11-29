@@ -86,10 +86,10 @@ def test_declared_pair_still_requires_shared_targets_even_with_waiting_kind(
 
 
 def test_regular_obligations_keep_target_and_global_wait_dependencies(monkeypatch):
-    first = _step("first", waiting_kinds=frozenset({"guard-repetition"}))
+    first = _step("first", waiting_kinds=frozenset({"join-tail-blocks"}))
     monkeypatch.setattr(steps, "DOCUMENT_STEPS", (first,))
     same = build_obligation("normalize-text", ["p"], ["norm-fix"])
-    other = build_obligation("guard-repetition", ["q"], ["rep-guard"])
+    other = build_obligation("join-tail-blocks", ["q"], ["tailjoin"])
     other.id = "other-goal"
     manifest = _manifest()
     manifest.obligations = [same, other]
@@ -271,7 +271,7 @@ def test_late_consumers_obey_closed_predecessor_policy(
     monkeypatch, critical, status, scope
 ):
     first = replace(
-        _step("first", waiting_kinds=frozenset({"guard-repetition"})),
+        _step("first", waiting_kinds=frozenset({"join-tail-blocks"})),
         critical=critical,
     )
     second = _step(
@@ -288,9 +288,9 @@ def test_late_consumers_obey_closed_predecessor_policy(
         )
     else:
         dependent = build_obligation(
-            "guard-repetition" if scope == "document" else "normalize-text",
+            "join-tail-blocks" if scope == "document" else "normalize-text",
             ["q"] if scope == "document" else ["p"],
-            ["rep-guard"] if scope == "document" else ["norm-fix"],
+            ["tailjoin"] if scope == "document" else ["norm-fix"],
         )
         dependent.selected = True
         manifest.obligations.append(dependent)
@@ -312,13 +312,13 @@ def test_exhausted_predecessor_policy_is_preserved_for_both_dependency_scopes(
     monkeypatch, critical
 ):
     first = replace(
-        _step("first", waiting_kinds=frozenset({"guard-repetition"})),
+        _step("first", waiting_kinds=frozenset({"join-tail-blocks"})),
         critical=critical,
     )
     second = _step("second", predecessors=("first",))
     monkeypatch.setattr(steps, "DOCUMENT_STEPS", (first, second))
     manifest = _manifest()
-    global_goal = build_obligation("guard-repetition", ["q"], ["rep-guard"])
+    global_goal = build_obligation("join-tail-blocks", ["q"], ["tailjoin"])
     manifest.obligations.append(global_goal)
     steps.reconcile_document_steps(manifest)
     predecessor = next(item for item in manifest.obligations if item.kind == "first")

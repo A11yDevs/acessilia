@@ -126,6 +126,9 @@ def detect_page_fusion_needs(
                 "guard-repetition",
                 targets,
                 {"page_number": page_number, "tokens_cut": cut_count},
+                # Evidence only (#986): the fusion already cut the loop, with
+                # the reference texts a later guard would not have.
+                emit_obligation=False,
             )
         )
     return candidates

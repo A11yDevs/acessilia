@@ -122,7 +122,6 @@ def test_v23_obligations_require_concrete_signals_and_cover_catalog():
         "fuse-providers",
         "refine-reading-order",
         "rescue-omitted-block",
-        "guard-repetition",
         "join-tail-blocks",
         "select-table-source",
         "chunk-verse",
@@ -130,9 +129,10 @@ def test_v23_obligations_require_concrete_signals_and_cover_catalog():
         "normalize-text",
     }
     assert {item.kind for item in obligations} == expected
-    # ``normalize-formula`` is observed without an obligation (#804).
+    # ``normalize-formula`` (#804) and ``guard-repetition`` (#986) are
+    # observed without an obligation.
     assert {item.kind for item in observations} == {
-        f"{kind}-detected" for kind in expected | {"normalize-formula"}
+        f"{kind}-detected" for kind in expected | {"normalize-formula", "guard-repetition"}
     }
     assert all(item.target_ids for item in obligations)
 

@@ -45,7 +45,7 @@
     "libs/core/tests/test_noncritical_obligations.py": 1,
     "libs/core/tests/test_order_adjudication_agent.py": 1,
     "libs/core/tests/test_pandoc_ast_builder.py": 2,
-    "libs/core/tests/test_pddl_actionability.py": 7,
+    "libs/core/tests/test_pddl_actionability.py": 5,
     "libs/core/tests/test_pipeline_fusion.py": 9,
     "libs/core/tests/test_pipeline_validation.py": 2,
     "libs/core/tests/test_processing_manifest.py": 1,

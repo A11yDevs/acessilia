@@ -2,6 +2,27 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.39 — retire `rep-guard`: dual fusion no longer fails on a guarded page (#986)
+
+In dual fusion mode, a page whose fusion cut a repetition loop got a
+`guard-repetition` obligation, and `rep-guard` ran the repetition guard again
+on the fused text without the reference texts the fusion had used. The loop was
+usually already gone, so the method failed, escalated to human review and,
+`guard-repetition` being critical, failed the whole job. When a reference
+justified a repetition, the method cut it instead.
+- `guard-repetition` is now observation-only: `guard-repetition-detected` keeps
+  the fusion's `tokens_cut`, and no obligation is planned.
+- `rep-guard`, its handler, cost, messages and translations are removed;
+  `LOCAL_METHODS` and the transitional baseline shrink to 17 methods.
+- Older manifests and checkpoints drop their `guard-repetition` obligations, in
+  any status, through the 0.3.37 migration (`manifest/retired.py`,
+  `pipeline/retired_checkpoints.py`); a saved plan with one is migrated with
+  its recovery budgets kept.
+- The Toolbox `document.text.guard_repetition@1` (A11yDevs/acessilia-toolbox#186)
+  reproduces `rep-guard`, missing references included, and gets no consumer.
+  #981 is superseded.
+- The pinned PDDL domain and description, SDK and Toolbox are unchanged.
+
 ## 0.3.38 — content changes invalidate derived element results (#840)
 
 An element's inline-math mark, MathML and speech now follow the content they

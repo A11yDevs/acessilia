@@ -1,21 +1,28 @@
-"""Obligation kinds the Core no longer plans, removed from older manifests (#804).
+"""Obligation kinds the Core no longer plans, removed from older manifests (#804, #986).
 
-A kind is retired when the result its methods produced has no consumer and
-the need is already met by another obligation. ``normalize-formula`` stored a
-formula's LaTeX without delimiters (``metadata.latex_normalized``) through the
-local ``latex-normalizer`` method; it only passed through to the canonical
-block metadata, no renderer, SDK or Toolbox code read it, and the formula
-conversions (``verbalize-formula``) strip the delimiters from their own
-input. Its detector now records the observation only.
+A kind is retired when its methods add nothing a delivered document needs: the
+result has no consumer, or another step already did the work. Its detector
+then records the observation only.
 
-A manifest saved before the retirement (a manifest, enrichment, plan or
-execution checkpoint from Core 0.3.36 or older) can still hold such
-obligations, open or closed. They are removed before planning or resuming,
-closed ones included: their method is no longer registered or in the
-catalogue, so the planner would reject them, and their only output had no
-consumer. Dependency edges on them are dropped. Their observations stay as
-evidence, and so does any ``latex_normalized`` they wrote. How a plan or
-execution checkpoint is migrated is in
+- ``normalize-formula`` (#804, Core 0.3.37) stored a formula's LaTeX without
+  delimiters (``metadata.latex_normalized``) through the local
+  ``latex-normalizer`` method. It only passed through to the canonical block
+  metadata, no renderer, SDK or Toolbox code read it, and the formula
+  conversions (``verbalize-formula``) strip the delimiters from their own
+  input.
+- ``guard-repetition`` (#986, Core 0.3.39) re-ran the repetition guard through
+  ``rep-guard`` on text the fusion had already guarded, with the reference
+  texts the method did not have. It usually found nothing, so it failed and,
+  being critical, failed the job; when a reference justified a repetition, it
+  cut it. The observation keeps the fusion's ``tokens_cut``.
+
+A manifest saved before a retirement (a manifest, enrichment, plan or
+execution checkpoint from an older Core) can still hold such obligations, open
+or closed. They are removed before planning or resuming, closed ones included:
+their method is no longer registered or in the catalogue, so the planner would
+reject them. Dependency edges on them are dropped. Their observations stay as
+evidence, and so does any metadata they wrote (``latex_normalized``,
+``repetition_guard``). How a plan or execution checkpoint is migrated is in
 :mod:`acessilia_core.pipeline.retired_checkpoints`.
 
 The PDDL domain and its description stay byte for byte as pinned
@@ -31,6 +38,7 @@ from acessilia_core.manifest.models import ProcessingManifest
 #: Retired obligation kind -> the issue that retired it.
 RETIRED_OBLIGATION_KINDS: dict[str, str] = {
     "normalize-formula": "#804",
+    "guard-repetition": "#986",
 }
 
 

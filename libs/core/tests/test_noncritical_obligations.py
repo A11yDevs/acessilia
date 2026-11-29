@@ -11,7 +11,12 @@ from types import SimpleNamespace
 
 import pytest
 from core_config_support import core_config
-from pddl_support import build_element, build_manifest, build_orchestrator
+from pddl_support import (
+    build_element,
+    build_manifest,
+    build_obligation,
+    build_orchestrator,
+)
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.execution.messages import EXE_COMPLETED_OBLIGATIONS_UNSATISFIED
@@ -440,6 +445,23 @@ async def test_a_legacy_normalize_formula_is_retired_before_planning(
     assert not any(
         "normalize-formula" in warning for warning in payload["technical_warnings"]
     )
+
+
+@pytest.mark.asyncio
+async def test_a_page_the_fusion_guarded_no_longer_fails_the_job(monkeypatch, tmp_path):
+    """#986: the fusion already cut the loop (``"5 fim"`` is what it leaves),
+    so a saved ``guard-repetition`` is retired instead of re-guarding the text
+    without references, failing and taking the whole job with it."""
+    paragraph = build_element("p1", "paragraph", text="5 fim", reading_order=1)
+    guard = build_obligation("guard-repetition", ["p1"], ["rep-guard", "human-review"])
+
+    payload = await _run(
+        _orchestrator(max_replans=2), build_manifest([paragraph], [guard]), monkeypatch, tmp_path
+    )
+
+    assert _open_ids(payload) == []
+    assert "5 fim" in payload["text"]
+    assert not any("guard-repetition" in warning for warning in payload["technical_warnings"])
 
 
 @pytest.mark.asyncio
