@@ -2,6 +2,20 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.38 — content changes invalidate derived element results (#840)
+
+An element's inline-math mark, MathML and speech now follow the content they
+were computed from; a legacy `latex_normalized` from an older checkpoint is
+dropped the same way. A handler that rewrites the text or table AST drops those
+keys when the revision changed and keeps them when it did not; an unchanged
+element therefore makes no new Toolbox or model call. The shared notification
+lives in `acessilia_core.manifest.derived`, and the executor also applies it at
+each step boundary, so a handler that forgets it cannot leave a stale result.
+Formula conversions keep their document-variable invalidation. A prose element
+or table whose inline-math mark any handler invalidates is flagged
+`inline_math_stale`; reconciliation then creates a new `mark-inline-math`
+obligation when a satisfied one covered its previous revision.
+
 ## 0.3.37 — retire the local `latex-normalizer` (#804)
 
 The `latex-normalizer` method and its handler are removed instead of migrated

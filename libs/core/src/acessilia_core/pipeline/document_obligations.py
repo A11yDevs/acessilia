@@ -143,9 +143,9 @@ class DocumentStep:
     waiting_kinds: frozenset[str] = frozenset()
     #: The pending elements whose earlier result the run invalidated: a
     #: satisfied obligation of the step no longer covers them, so they join
-    #: a new one (M4b: a table whose inline math marks went stale after the
-    #: step marked it). An open or exhausted obligation still covers them,
-    #: so a degraded attempt is not reopened forever.
+    #: a new one (M4b: prose or a table whose inline math marks went stale
+    #: after the step marked it). An open or exhausted obligation still covers
+    #: them, so a degraded attempt is not reopened forever.
     renewed: Callable[[ProcessingManifest], set[str]] | None = None
     #: Whether the step's result is needed to deliver: with ``False``, an
     #: exhausted obligation of the step is a degradation, and the obligations
@@ -237,8 +237,8 @@ FORMULA_CLASSIFICATION = DocumentStep(
 )
 
 #: The document's prose inline math (M4b): in a PDF, the prose elements no
-#: detection has marked yet and the tables whose marks went stale. A block
-#: the plan adds gets it on the replan, which replaced the pass after
+#: detection has marked yet and the prose or tables whose marks went stale. A
+#: block the plan adds gets it on the replan, which replaced the pass after
 #: execution of #599. The formula conversions wait for it whatever their
 #: targets (``waiting_kinds``): they mark implicit products with the
 #: variables the prose's inline math gives, as before planning until 0.3.19.

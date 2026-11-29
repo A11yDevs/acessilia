@@ -33,6 +33,7 @@ from acessilia_core.i18n.log_messages import (
 )
 from acessilia_core.i18n.stage_messages import STAGE_RECOGNIZING_TABLE
 from acessilia_core.logger import logger
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment.common import (
@@ -352,6 +353,7 @@ def _fold_table_reading(
     describes the latest review (reason, outcome, attempts), so a table
     replaced more than once pairs the first AST with the last verdict.
     """
+    before = content_revision(element)
     element.metadata.pop("table_read_failure", None)
     rows = table_output.table_rows()
     table_ast = table_output.table_ast()
@@ -385,6 +387,7 @@ def _fold_table_reading(
     # reading with none must clear the list, not keep the replaced AST's.
     element.metadata["data_warnings"] = list(table_output.warnings)
     element.text = ""
+    invalidate_derived_results(element, before=before)
     if element.page_number is None and page_number >= 1:
         element.page_number = page_number
 
@@ -481,10 +484,12 @@ def _backfill_table_from_existing_text(element: ManifestElement) -> bool:
     if table_ast is None:
         return False
 
+    before = content_revision(element)
     element.metadata["table_ast"] = table_ast
     element.metadata["table_linearization_hint"] = "text-heuristic"
     element.metadata["table_row_count"] = len(rows)
     element.metadata["table_column_count"] = max((len(row) for row in rows), default=0)
     element.metadata["table_has_header"] = bool(rows and len(rows[0]) >= 2)
     element.text = ""
+    invalidate_derived_results(element, before=before)
     return True

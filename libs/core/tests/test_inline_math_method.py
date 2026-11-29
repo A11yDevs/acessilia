@@ -24,6 +24,7 @@ from test_inline_math_marking import (
 )
 
 from acessilia_core.i18n import n
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import validate_obligation_graph
 from acessilia_core.pipeline.document_obligations import (
     INLINE_MATH,
@@ -327,9 +328,11 @@ def test_a_table_stale_again_after_its_marks_joins_a_new_obligation(monkeypatch)
     manifest, table, first = _stale_table(monkeypatch)
     _mark(manifest, first.id)
     first.status = "satisfied"
-    table.metadata.pop("inline_math_detection", None)
+    before = content_revision(table)
     table.metadata["table_ast"] = {"body": [{"cells": [{"text": "inicial ´ e s 0 ∈ R , h = 0"}]}]}
-    table.metadata["inline_math_stale"] = True
+    invalidate_derived_results(table, before=before)
+    assert "inline_math_detection" not in table.metadata
+    assert table.metadata["inline_math_stale"] is True
 
     assert _document_work_found(manifest)
     second = _by_id(manifest, "obligation-mark-inline-math-2")
@@ -343,6 +346,41 @@ def test_a_table_stale_again_after_its_marks_joins_a_new_obligation(monkeypatch)
     assert "inline_math_stale" not in table.metadata
     assert table.metadata["table_ast"]["body"][0]["cells"][0]["text"] == MARKED
     assert not _document_work_found(manifest)
+
+
+def test_prose_stale_after_a_satisfied_obligation_joins_a_new_one() -> None:
+    """A paragraph whose mark a later handler invalidated is renewed even
+    when a satisfied obligation of the step covered its previous revision."""
+    manifest = _manifest()
+    first = reconcile_document_step(manifest, INLINE_MATH)
+    paragraph = _by_id(manifest, "p1")
+    paragraph.metadata["inline_math_detection"] = {"marked": 1, "unmatched": 0}
+    first.status = "satisfied"
+    before = content_revision(paragraph)
+    paragraph.text = "s ( t ) = t 3"
+    invalidate_derived_results(paragraph, before=before)
+
+    assert paragraph.metadata["inline_math_stale"] is True
+    assert _document_work_found(manifest)
+    second = _by_id(manifest, "obligation-mark-inline-math-2")
+    assert second.target_ids == ["p1"] and second.selected is True
+    once = manifest.model_dump()
+    reconcile_document_steps(manifest, replan=True)
+    assert manifest.model_dump() == once
+
+
+def test_stale_prose_an_exhausted_obligation_covers_is_not_reopened() -> None:
+    manifest = _manifest()
+    first = reconcile_document_step(manifest, INLINE_MATH)
+    paragraph = _by_id(manifest, "p1")
+    paragraph.metadata["inline_math_detection"] = {"marked": 1, "unmatched": 0}
+    first.status = "failed"
+    before = content_revision(paragraph)
+    paragraph.text = "s ( t ) = t 3"
+    invalidate_derived_results(paragraph, before=before)
+    reconcile_document_steps(manifest, replan=True)
+
+    assert [item.id for item in manifest.obligations if item.kind == INLINE_MATH.kind] == [first.id]
 
 
 def test_a_stale_table_an_exhausted_obligation_covers_is_not_reopened(monkeypatch) -> None:

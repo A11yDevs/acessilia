@@ -49,6 +49,10 @@ from acessilia_core.execution.models import (
 )
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
+from acessilia_core.manifest.derived import (
+    run_with_derived_writes,
+    snapshot_derived_results,
+)
 from acessilia_core.manifest.models import (
     AttemptStatus,
     Obligation,
@@ -667,8 +671,13 @@ class ExecutorAgent:
             raise RuntimeError(t(EXE_NO_HANDLER_REGISTERED).format(method=method))
         attempt_started = datetime.now(timezone.utc)
         known = {item.id for item in state.manifest.obligations}
+        derived = snapshot_derived_results(state.manifest)
         try:
-            result = handler(state.manifest, obligation.id)
+            result = run_with_derived_writes(
+                state.manifest,
+                derived,
+                lambda: handler(state.manifest, obligation.id),
+            )
         except Exception as exc:
             if isinstance(exc, ModelCallRejected) and not isinstance(exc, ModelCallClosed):
                 # The model call never reached the provider: local admission

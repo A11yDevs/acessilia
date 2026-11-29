@@ -2,6 +2,21 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.38 — mudanças de conteúdo invalidam resultados derivados (#840)
+
+A marca de matemática inline, o MathML e a fala de um elemento agora acompanham
+o conteúdo de onde foram calculados; um `latex_normalized` legado de um
+checkpoint antigo é descartado da mesma forma. Um handler que reescreve o texto
+ou a AST da tabela descarta essas chaves quando a revisão mudou e as mantém
+quando não mudou; um elemento inalterado, portanto, não gera nova chamada à
+Toolbox ou ao modelo. A notificação compartilhada fica em
+`acessilia_core.manifest.derived`, e o executor também a aplica na fronteira de
+cada passo, para que um handler que se esqueça dela não deixe um resultado
+obsoleto. As conversões de fórmula mantêm a invalidação pelas variáveis do documento.
+Um elemento de prosa ou uma tabela cuja marca de matemática inline qualquer
+handler invalide fica `inline_math_stale`; a reconciliação então cria uma nova
+obrigação `mark-inline-math` quando uma satisfeita cobria a revisão anterior.
+
 ## 0.3.37 — aposentadoria do `latex-normalizer` local (#804)
 
 O método `latex-normalizer` e o seu handler foram removidos em vez de migrados

@@ -16,6 +16,7 @@ from typing import Any
 
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _element_bbox
 from acessilia_core.pipeline.handlers.common import (
@@ -82,8 +83,10 @@ def _handle_repetition_guard_method(
         cut = int(result["tokens_cut"])
         if not cut:
             continue
+        before = content_revision(element)
         element.text = result["text"]
         element.metadata["repetition_guard"] = {"tokens_cut": cut}
+        invalidate_derived_results(element, before=before)
         cut_total += cut
 
     if not cut_total:
@@ -163,9 +166,11 @@ def _handle_extract_line_numbers_method(
         ]
         if not numbers or not isinstance(source, dict) or not source.get("verse_nums"):
             continue
+        before = content_revision(element)
         element.text = str(source.get("md") or "")
         element.metadata["line_numbers"] = numbers
         element.metadata["verse_nums"] = True
+        invalidate_derived_results(element, before=before)
         extracted += len(numbers)
         changed += 1
 
@@ -216,25 +221,27 @@ def _split_verse_element(
         )
         source_provenance = provenance[index] if index < len(provenance) else []
         if index == 0:
+            before = content_revision(element)
             element.text = chunk
             element.metadata = metadata
             element.provenance = source_provenance
+            invalidate_derived_results(element, before=before)
             parts.append(element)
             continue
         metadata["split_from"] = element.id
-        parts.append(
-            element.model_copy(
-                deep=True,
-                update={
-                    "id": unique_element_id(
-                        f"{element.id}-verse-{index}", known_ids
-                    ),
-                    "text": chunk,
-                    "provenance": source_provenance,
-                    "metadata": metadata,
-                },
-            )
+        part = element.model_copy(
+            deep=True,
+            update={
+                "id": unique_element_id(
+                    f"{element.id}-verse-{index}", known_ids
+                ),
+                "text": chunk,
+                "provenance": source_provenance,
+                "metadata": metadata,
+            },
         )
+        invalidate_derived_results(part)
+        parts.append(part)
     return parts
 
 
@@ -400,8 +407,10 @@ def _apply_tailjoin_plans(
     for plan in plans:
         tail = [plan.survivor, *plan.removed]
         provenance = joined_provenance(tail, plan.joined_text)
+        before = content_revision(plan.survivor)
         plan.survivor.text = plan.joined_text
         plan.survivor.provenance = provenance
+        invalidate_derived_results(plan.survivor, before=before)
         plan.survivor.metadata["tailjoined"] = True
         plan.survivor.metadata["tailjoin_sources"] = sorted(
             element.id for element in plan.removed

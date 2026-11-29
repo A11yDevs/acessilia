@@ -283,8 +283,17 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      custa um replanejamento). Uma divisão ou junção ainda pode tornar o passo
      obsoleto por outro motivo (tipos, método, dependências). Os ids são
      únicos num manifesto; um liberado por uma remoção pode voltar num plano
-     seguinte. Mudanças do conteúdo dos elementos sob o mesmo tipo não são
-     comparadas (revisões de elementos são a #840).
+     seguinte. Mudanças do conteúdo dos elementos sob o mesmo tipo não tornam
+     um passo obsoleto, mas invalidam os resultados derivados desse conteúdo:
+     um handler que reescreve texto ou a AST de uma tabela descarta a marca de
+     matemática inline, o MathML e a fala (e um LaTeX normalizado legado de um
+     checkpoint antigo) do elemento quando a revisão do conteúdo mudou, e os
+     mantém quando não mudou (#840). Um elemento de prosa ou uma tabela cuja
+     marca é descartada fica `inline_math_stale`; uma obrigação
+     `mark-inline-math` satisfeita deixa de cobri-lo, e a reconciliação cria
+     uma nova obrigação para a revisão atual. Uma tentativa esgotada continua
+     cobrindo o elemento, então uma marca que falhou não é reaberta para
+     sempre.
    - O contador de descobertas fica no checkpoint de plano, e os pulos derivam
      dos manifestos do plano e do checkpoint, então uma retomada não precisa
      de mais nada (6).

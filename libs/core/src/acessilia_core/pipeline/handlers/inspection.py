@@ -27,6 +27,7 @@ from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.config import CoreConfig, ModelConfig, ToolboxConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.manifest.builder import is_unstructured_page_placeholder
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import Artifact, ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
@@ -266,6 +267,7 @@ def _persist_region_inspection(
         data_dir=data_dir,
     )
     replacement = item.element.model_copy(deep=True)
+    before = content_revision(replacement)
     replacement.metadata.update(
         original_type=item.element.type,
         vision_description_complete=True,
@@ -294,6 +296,7 @@ def _persist_region_inspection(
         )
     replacement.raw_label = replacement.type
     replacement.page_number = item.page_number
+    invalidate_derived_results(replacement, before=before)
     return replacement, [crop, record]
 
 
@@ -449,6 +452,7 @@ def _persist_page_inspection(
         data_dir=data_dir,
     )
     replacement = item.element.model_copy(deep=True)
+    before = content_revision(replacement)
     replacement.metadata.update(
         page_inspection=record.id,
         vision_language=item.output.language,
@@ -470,6 +474,7 @@ def _persist_page_inspection(
         # The page is now described; a previous failure is no longer true (#680).
         replacement.metadata.pop("vision_failure_reason", None)
         replacement.metadata.pop("vision_failure_detail", None)
+    invalidate_derived_results(replacement, before=before)
     return replacement, [page_image, record], is_blank
 
 

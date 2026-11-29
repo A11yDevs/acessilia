@@ -21,6 +21,11 @@ from typing import Any
 
 from acessilia_core.config import DocumentConfig, ToolboxConfig
 from acessilia_core.logger import logger
+from acessilia_core.manifest.derived import (
+    INLINE_MATH_CONTENT_TYPES,
+    invalidate_formula_conversions as _invalidate_conversions,
+    record_derived,
+)
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _OVERLAY_HOST_TOLERANCE, _bbox
 from acessilia_core.pipeline.toolbox import _source_artifact_id
@@ -37,7 +42,7 @@ from docstruct.text.inline_math import (
 from docstruct.text.negation_overlay import is_detached_overlay
 
 #: Element types whose text the exporters render as prose with inline math.
-_INLINE_MATH_ELEMENT_TYPES = frozenset({"paragraph", "list_item", "caption", "footnote"})
+_INLINE_MATH_ELEMENT_TYPES = INLINE_MATH_CONTENT_TYPES - {"table"}
 
 
 class _TextSpanReader:
@@ -182,10 +187,10 @@ def _splice_prose_element(
         "marked": len(result.marked),
         "unmatched": len(result.unmatched),
     }
-    if not result.marked:
-        return
-    element.text = result.text
-    _claim_run_negations(overlays, element, result.marked, spans, heights)
+    if result.marked:
+        element.text = result.text
+        _claim_run_negations(overlays, element, result.marked, spans, heights)
+    record_derived(element, "inline_math_detection")
 
 
 def _table_text_cells(table: ManifestElement) -> list[dict[str, Any]]:
@@ -230,6 +235,7 @@ def _splice_table_element(
         "marked": len(marked),
         "unmatched": len(unmatched),
     }
+    record_derived(table, "inline_math_detection")
     _claim_run_negations(overlays, table, marked, spans, heights)
 
 
@@ -337,6 +343,9 @@ async def _mark_table_inline_math(
         _splice_table_element(
             table, spans=spans, heights=heights, overlays=overlays, counts=counts
         )
+        # The table has just been (re-)marked; a stale flag from the content
+        # change that brought it here no longer applies.
+        table.metadata.pop("inline_math_stale", None)
     if counts["elements"]:
         logger.info("Inline math of table cells from the text layer's fonts: {}", counts)
     return counts
@@ -357,16 +366,14 @@ def _invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
     The ``mathml`` and ``latex-verbalizer`` handlers mark implicit products
     with the variables the manifest had when they ran. A block added during the
     plan can carry variable evidence they never saw, either already written as
-    ``$…$`` or marked by the inline math step on the replan (#640, M4b). The canonical build reuses
-    ``metadata["mathml"]`` and ``metadata["verbalization"]`` when present, so
-    keeping them would ship a conversion made with the old variables; dropping
-    them makes the build redo every formula with the final manifest. The LaTeX
-    stays.
+    ``$…$`` or marked by the inline math step on the replan (#640, M4b). The
+    canonical build reuses ``metadata["mathml"]`` and ``metadata["verbalization"]``
+    when present, so keeping them would ship a conversion made with the old
+    variables; dropping them makes the build redo every formula with the final
+    manifest. The LaTeX stays. The key set lives in
+    :mod:`acessilia_core.manifest.derived` (#840).
     """
-    for element in manifest.elements:
-        if element.type == "formula" and (element.text or "").strip():
-            element.metadata.pop("mathml", None)
-            element.metadata.pop("verbalization", None)
+    _invalidate_conversions(manifest)
 
 
 def inline_math_pending(manifest: ProcessingManifest) -> list[str]:
@@ -398,19 +405,24 @@ def inline_math_pending(manifest: ProcessingManifest) -> list[str]:
 
 
 def inline_math_renewed(manifest: ProcessingManifest) -> set[str]:
-    """The tables whose inline math marks went stale (``inline_math_stale``):
-    the select-table-source step adopted the secondary provider's cells after
-    they were marked.
+    """The elements whose inline math marks went stale (``inline_math_stale``).
 
-    The step clears the flag when it marks a table, so a flagged table that a
-    satisfied obligation of the step covers was adopted again after it: its
-    earlier marks no longer hold, and it joins a new obligation
-    (``DocumentStep.renewed``)."""
+    A table adopted from the secondary provider, or any prose element whose
+    mark a later handler invalidated, belongs here. The step clears the flag
+    when it marks the element, so a flagged element that a satisfied obligation
+    of the step covers was changed after it: its earlier marks no longer hold,
+    and it joins a new obligation (``DocumentStep.renewed``). An exhausted
+    obligation still covers it, so a failed attempt cannot reopen forever.
+    """
     if manifest.source.media_type != "application/pdf":
         return set()
     return {
         element.id for element in manifest.elements
-        if element.metadata.get("inline_math_stale") and _is_table_inline_math_candidate(element)
+        if element.metadata.get("inline_math_stale")
+        and (
+            _is_prose_inline_math_candidate(element)
+            or _is_table_inline_math_candidate(element)
+        )
     }
 
 

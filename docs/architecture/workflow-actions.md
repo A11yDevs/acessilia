@@ -275,8 +275,16 @@ the manifest. **The enrichment migration needs no domain change.**
      replan). A split or a join can still make the step stale for another
      reason (types, method, dependencies). Ids are unique in a manifest; one
      freed by a removal may come back in a later plan.
-     Changes of the elements' content under the same type are not compared
-     (element revisions are #840).
+     Changes of the elements' content under the same type do not make a step
+     stale, but they invalidate the results derived from that content: a
+     handler that rewrites text or a table AST drops the element's inline-math
+     mark, MathML and speech (and a legacy normalized LaTeX from an older
+     checkpoint) when the content revision changed, and keeps them when it did
+     not (#840). A prose element or table whose mark is dropped is flagged
+     `inline_math_stale`; a satisfied `mark-inline-math` obligation no longer
+     covers it, so reconciliation creates a new obligation for the current
+     revision. An exhausted attempt still covers it, so a failed mark is not
+     reopened forever.
    - The discovery count is in the plan checkpoint, and the skips derive from
      the plan's and the checkpoint's manifests, so a resume needs nothing
      else (6).
