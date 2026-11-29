@@ -2,6 +2,26 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.39 — the degradation report names only the calls the document makes (#859)
+
+The optional-call report (`degraded_methods`, next to `optional`) is now
+filtered by the document when the gate has its manifest. A method is listed
+only when the document will make the missing call:
+- `picture-description` crops a page only when a picture has one; a DOCX or
+  HTML picture carries its own bytes (`_extract_picture_bytes` returns before
+  rendering), so a DOCX reports nothing;
+- `formula-recognizer` and `formula-region-classifier` skip a source that
+  cannot be rendered and reuse a saved `region_crop`, so a DOCX formula is
+  not reported;
+- `table-enrichment` crops a table only when it is read from an image, and
+  reads `document.text.spans` only in a PDF with `INLINE_MATH_DETECTION=fonts`;
+- `inline-math-marker` reads the spans only in a PDF with the detection on.
+- `evaluate` without a manifest keeps the per-method report: it has no
+  document to filter by. `decide` always passes the manifest.
+- The log says "will run degraded" again, and the pinning test
+  `test_the_report_is_per_method_not_per_document` is replaced by the DOCX,
+  PDF and text-layer tests.
+
 ## 0.3.38 — content changes invalidate derived element results (#840)
 
 An element's inline-math mark, MathML and speech now follow the content they

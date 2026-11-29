@@ -2,6 +2,26 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.39 — o relatório de degradação nomeia só as chamadas que o documento faz (#859)
+
+O relatório de chamadas opcionais (`degraded_methods`, ao lado de `optional`)
+agora é filtrado pelo documento quando o gate tem o manifesto. Um método só é
+listado quando o documento fará a chamada ausente:
+- `picture-description` recorta uma página só quando uma imagem tem uma; uma
+  imagem de DOCX ou HTML traz os próprios bytes (`_extract_picture_bytes`
+  retorna antes de renderizar), então um DOCX não informa nada;
+- `formula-recognizer` e `formula-region-classifier` pulam uma fonte que não
+  pode ser renderizada e reutilizam um `region_crop` salvo, então uma fórmula
+  de DOCX não é informada;
+- `table-enrichment` recorta uma tabela só quando ela é lida de uma imagem, e
+  lê `document.text.spans` só num PDF com `INLINE_MATH_DETECTION=fonts`;
+- `inline-math-marker` lê os spans só num PDF com a detecção ligada.
+- `evaluate` sem manifesto mantém o relatório por método: não há documento
+  para filtrar. `decide` sempre passa o manifesto.
+- O log volta a dizer "will run degraded", e o teste de fixação
+  `test_the_report_is_per_method_not_per_document` é substituído pelos testes
+  de DOCX, PDF e camada de texto.
+
 ## 0.3.38 — mudanças de conteúdo invalidam resultados derivados (#840)
 
 A marca de matemática inline, o MathML e a fala de um elemento agora acompanham

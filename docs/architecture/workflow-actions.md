@@ -441,8 +441,10 @@ the manifest. **The enrichment migration needs no domain change.**
    in `METHOD_OPTIONAL_CAPABILITIES` when missing one only degrades it per
    element (#848). The gate reports a missing optional call as
    `degraded_methods` in the availability metadata and in the log, and
-   never rules the method out; its role in `LOCAL_METHODS` (where the
-   implementation lives) is a separate dimension.
+   never rules the method out. The report is per document: a call the
+   document will not make (a DOCX picture carries its bytes; a DOCX formula
+   is not rendered) is not listed (#859). Its role in `LOCAL_METHODS` (where
+   the implementation lives) is a separate dimension.
 7. **Resume stays idempotent.** A step today skips the objects it already
    finished. As a method, the same record makes a re-executed plan step cheap,
    and the execution checkpoint records which steps ran.
