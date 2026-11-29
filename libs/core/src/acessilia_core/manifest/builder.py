@@ -167,11 +167,14 @@ V23_OBLIGATION_BY_KIND = {
         "Bloco presente em um provider foi omitido na fusão.",
         ["rescue-omitted", "human-review"],
     ),
-    # Observation only since Core 0.3.39 (#986): the fusion already guards
-    # the merged blocks with the primary and secondary texts as references,
-    # so the tokens it cut are recorded as evidence and nothing is planned.
+    # Observation only since Core 0.3.39 (#986): the fusion guards its merged
+    # blocks with the providers' page texts as references and records the
+    # tokens it cut. That merge is an intermediate representation: a
+    # structured document keeps the primary (or routed) extraction, so the
+    # evidence describes the merge, not the delivered text, and no
+    # reference-less guard is planned on the latter.
     "guard-repetition": (
-        "Saída degenerada por repetição precisa ser cortada.",
+        "O processamento intermediário da fusão removeu tokens repetidos.",
         [],
     ),
     "join-tail-blocks": (

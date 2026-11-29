@@ -3,8 +3,8 @@
 Unicode and negation-overlay repair, normalization, line numbers, verse
 chunking, tail joins and the heading hierarchy. Normalization delegates to the
 remote handler; the other handlers remain transitional. The repetition guard
-(``rep-guard``) was retired in Core 0.3.39 (#986): the fusion already guards
-the merged blocks, with the reference texts it needs.
+(``rep-guard``) was retired in Core 0.3.39 (#986): without the reference
+texts the fusion's guard uses, it failed the job or cut legitimate repetition.
 Moved from the PDDL orchestrator (#402, phase 3,
 step 6); ``handlers/registry.py``'s ``METHOD_HANDLERS`` registers them.
 """

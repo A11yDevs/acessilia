@@ -354,9 +354,9 @@ The domain v2.3 adds the matching obligation kinds (`adjudicate-page`,
 `normalize-formula` is observation-only: the formula conversions strip the
 delimiters, so no obligation of that kind is planned and older manifests drop
 theirs before planning. Since Core 0.3.39 (#986), `guard-repetition` is
-observation-only too: the fusion already guards the merged blocks with the
-reference texts, and re-guarding them without references failed the job or
-cut legitimate repetition. The PDDL structure is unchanged: each is an ordinary
+observation-only too: its count describes the fusion's intermediate merge,
+guarded against the providers' own texts, and re-guarding the delivered text
+without references failed the job or cut legitimate repetition. The PDDL structure is unchanged: each is an ordinary
 `obligationkind` symbol with its own `supports`/`admissible`/`execution-cost`.
 Deterministic methods cost 5–15; model-consuming methods cost 40–60, so the
 planner only reaches for them when the deterministic path is unavailable.

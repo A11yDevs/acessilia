@@ -1,4 +1,8 @@
-"""Retired obligation kinds leave older manifests before planning (#804)."""
+"""Retired obligation kinds leave older manifests before planning (#804, #986).
+
+The generic retirement and checkpoint migration are exercised for every
+retired kind; the kind-specific checks follow them.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +16,11 @@ from acessilia_core.manifest.builder import (
     inspect_document_needs,
 )
 from acessilia_core.manifest.detectors.types import NeedCandidate, materialize_needs
-from acessilia_core.manifest.models import ProcessingManifest, validate_obligation_graph
+from acessilia_core.manifest.models import (
+    Observation,
+    ProcessingManifest,
+    validate_obligation_graph,
+)
 from acessilia_core.manifest.retired import (
     RETIRED_OBLIGATION_KINDS,
     retire_obligations,
@@ -28,46 +36,75 @@ from acessilia_core.pipeline.retired_checkpoints import (
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
 from acessilia_core.planning.toolbox_gate import LOCAL_METHODS
 
+#: Retired kind -> (target type, legacy text, legacy methods, metadata it wrote).
+RETIRED = {
+    "normalize-formula": (
+        "formula", "$ x + y $", ["latex-normalizer", "mathml", "human-review"],
+        ("latex_normalized", "x + y"),
+    ),
+    "guard-repetition": (
+        "paragraph", "5 fim", ["rep-guard", "human-review"],
+        ("repetition_guard", {"tokens_cut": 9}),
+    ),
+}
+RETIRED_METHODS = {"latex-normalizer": "normalize-formula", "rep-guard": "guard-repetition"}
+retired = pytest.mark.parametrize("kind", sorted(RETIRED))
 
-def _legacy_manifest(status: str = "candidate") -> ProcessingManifest:
-    """A Core 0.3.36 manifest: a delimited formula with ``normalize-formula``."""
-    formula = build_element("f1", "formula", text="$ x + y $")
+
+def _legacy_manifest(status: str = "candidate", kind: str = "normalize-formula") -> ProcessingManifest:
+    """An older Core's manifest: a ``kind`` obligation in ``status``, its
+    observation and metadata, and a live obligation that depends on it."""
+    element_type, text, methods, (key, value) = RETIRED[kind]
+    target = build_element("t1", element_type, text=text)
+    target.metadata[key] = value
     paragraph = build_element("p1", "paragraph", text="Text.", reading_order=2)
-    legacy = build_obligation("normalize-formula", ["f1"], ["latex-normalizer", "mathml", "human-review"])
-    legacy.id = "normalize-f1"
+    legacy = build_obligation(kind, ["t1"], methods)
+    legacy.id = "legacy-t1"
     legacy.status = status
     other = build_obligation("join-tail-blocks", ["p1"], ["tailjoin", "human-review"])
     other.id = "tail-p1"
-    other.dependencies = ["normalize-f1"]
-    return build_manifest([formula, paragraph], [legacy, other])
+    other.dependencies = ["legacy-t1"]
+    manifest = build_manifest([target, paragraph], [legacy, other])
+    manifest.observations = [
+        Observation(
+            id="observation-t1", kind=f"{kind}-detected", severity="info",
+            message="evidence", target_ids=["t1"], evidence={"before": text},
+        )
+    ]
+    manifest.summary.observation_count = len(manifest.observations)
+    return manifest
 
 
+@retired
 @pytest.mark.parametrize("status", ["candidate", "satisfied", "failed"])
-def test_retire_removes_every_status_and_its_edges(status) -> None:
-    manifest = _legacy_manifest(status)
+def test_retire_removes_every_status_and_its_edges(status, kind) -> None:
+    manifest = _legacy_manifest(status, kind)
 
     removed = retire_obligations(manifest)
 
-    assert removed == ["normalize-f1"]
+    assert removed == ["legacy-t1"]
     assert [item.id for item in manifest.obligations] == ["tail-p1"]
     assert manifest.obligations[0].dependencies == []
     assert manifest.summary.obligation_count == 1
     validate_obligation_graph(manifest)
 
 
-def test_retire_keeps_observations_and_written_metadata() -> None:
-    manifest = _legacy_manifest()
-    manifest.elements[0].metadata["latex_normalized"] = "x + y"
+@retired
+def test_retire_keeps_observations_text_and_written_metadata(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
+    _, text, _, (key, value) = RETIRED[kind]
     observations = list(manifest.observations)
 
     retire_obligations(manifest)
 
     assert manifest.observations == observations
-    assert manifest.elements[0].metadata["latex_normalized"] == "x + y"
+    assert manifest.elements[0].text == text
+    assert manifest.elements[0].metadata[key] == value
 
 
-def test_retire_is_a_no_op_without_retired_kinds() -> None:
-    manifest = _legacy_manifest()
+@retired
+def test_retire_is_a_no_op_without_retired_kinds(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
     retire_obligations(manifest)
     before = manifest.model_dump()
 
@@ -75,21 +112,42 @@ def test_retire_is_a_no_op_without_retired_kinds() -> None:
     assert manifest.model_dump() == before
 
 
-def test_the_reconciliation_retires_before_planning() -> None:
-    manifest = _legacy_manifest()
+@retired
+def test_the_reconciliation_retires_before_planning_and_is_idempotent(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
 
+    reconcile_document_steps(manifest)
+    once = manifest.model_dump()
     reconcile_document_steps(manifest)
 
     assert all(item.kind not in RETIRED_OBLIGATION_KINDS for item in manifest.obligations)
+    assert manifest.model_dump() == once
     validate_obligation_graph(manifest)
 
 
-def test_the_retired_method_is_gone_from_every_catalogue() -> None:
-    assert "latex-normalizer" not in METHOD_HANDLERS
-    assert "latex-normalizer" not in DEFAULT_METHOD_COSTS
-    assert "latex-normalizer" not in LOCAL_METHODS
-    for kind in RETIRED_OBLIGATION_KINDS:
-        assert V23_OBLIGATION_BY_KIND[kind][1] == []
+def test_both_retired_kinds_leave_one_manifest_together() -> None:
+    manifest = _legacy_manifest(kind="normalize-formula")
+    guard = build_obligation("guard-repetition", ["p1"], RETIRED["guard-repetition"][2])
+    guard.id = "legacy-p1"
+    guard.status = "failed"
+    manifest.obligations[1].dependencies.append("legacy-p1")
+    manifest.obligations.append(guard)
+
+    assert retired_kinds(manifest) == ["guard-repetition", "normalize-formula"]
+    assert retire_obligations(manifest) == ["legacy-t1", "legacy-p1"]
+    assert [item.id for item in manifest.obligations] == ["tail-p1"]
+    assert manifest.obligations[0].dependencies == []
+    assert manifest.summary.obligation_count == 1
+    validate_obligation_graph(manifest)
+
+
+@pytest.mark.parametrize(("method", "kind"), sorted(RETIRED_METHODS.items()))
+def test_the_retired_method_is_gone_from_every_catalogue(method, kind) -> None:
+    assert RETIRED_OBLIGATION_KINDS.keys() == RETIRED.keys()
+    assert method not in METHOD_HANDLERS
+    assert method not in DEFAULT_METHOD_COSTS
+    assert method not in LOCAL_METHODS
+    assert V23_OBLIGATION_BY_KIND[kind][1] == []
 
 
 def test_a_delimited_formula_is_observed_but_not_planned() -> None:
@@ -112,9 +170,10 @@ def test_an_observation_only_kind_refuses_to_plan() -> None:
         )
 
 
-def test_retired_kinds_names_what_a_manifest_still_holds() -> None:
-    manifest = _legacy_manifest()
-    assert retired_kinds(manifest) == ["normalize-formula"]
+@retired
+def test_retired_kinds_names_what_a_manifest_still_holds(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
+    assert retired_kinds(manifest) == [kind]
     retire_obligations(manifest)
     assert retired_kinds(manifest) == []
 
@@ -161,23 +220,26 @@ def _migrate(state: dict):
     return migrate_plan_checkpoint(state, saved, default_core_config().toolbox)
 
 
-def test_a_plan_checkpoint_without_retired_kinds_is_not_migrated() -> None:
-    manifest = _legacy_manifest()
+@retired
+def test_a_plan_checkpoint_without_retired_kinds_is_not_migrated(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
     retire_obligations(manifest)
 
     assert _migrate(_plan_state(manifest, ["tail-p1"])) is None
 
 
+@retired
 @pytest.mark.parametrize(("replans", "discoveries"), [(1, 1), (3, 5)], ids=["partial", "spent"])
-def test_a_migrated_plan_keeps_its_recovery_budgets(replans, discoveries) -> None:
+def test_a_migrated_plan_keeps_its_recovery_budgets(replans, discoveries, kind) -> None:
     """#977 review, 2.2: the migration spends no budget and grants none."""
+    method = RETIRED[kind][2][0]
     state = _plan_state(
-        _legacy_manifest(),
-        ["normalize-f1", "tail-p1"],
+        _legacy_manifest(kind=kind),
+        ["legacy-t1", "tail-p1"],
         replans=replans,
         discoveries=discoveries,
-        admission_deferred_ids=["tail-p1", "normalize-f1"],
-        gated=["latex-normalizer", "tailjoin"],
+        admission_deferred_ids=["tail-p1", "legacy-t1"],
+        gated=[method, "tailjoin"],
     )
 
     seed = _migrate(state)
@@ -193,34 +255,11 @@ def test_a_migrated_plan_keeps_its_recovery_budgets(replans, discoveries) -> Non
     assert seed.availability.mode == "enforce"
 
 
-def test_a_resumed_execution_manifest_loses_its_retired_obligations() -> None:
-    manifest = _legacy_manifest("satisfied")
+@retired
+def test_a_resumed_execution_manifest_loses_its_retired_obligations(kind) -> None:
+    manifest = _legacy_manifest("satisfied", kind)
 
     resumed = resumed_without_retired(manifest)
 
     assert retired_kinds(resumed) == []
     validate_obligation_graph(resumed)
-
-
-def test_a_legacy_guard_repetition_is_retired_with_its_edges() -> None:
-    """#986: the fusion already guarded the text, so a saved
-    ``guard-repetition`` is removed in every status, and its evidence stays."""
-    paragraph = build_element("p1", "paragraph", text="5 fim")
-    guard = build_obligation("guard-repetition", ["p1"], ["rep-guard", "human-review"])
-    guard.id = "guard-p1"
-    tail = build_obligation("join-tail-blocks", ["p1"], ["tailjoin", "human-review"])
-    tail.dependencies = ["guard-p1"]
-    manifest = build_manifest([paragraph], [guard, tail])
-
-    assert retired_kinds(manifest) == ["guard-repetition"]
-    assert retire_obligations(manifest) == ["guard-p1"]
-    assert [item.kind for item in manifest.obligations] == ["join-tail-blocks"]
-    assert manifest.obligations[0].dependencies == []
-    validate_obligation_graph(manifest)
-
-
-def test_the_retired_repetition_guard_is_gone_from_every_catalogue() -> None:
-    assert "rep-guard" not in METHOD_HANDLERS
-    assert "rep-guard" not in DEFAULT_METHOD_COSTS
-    assert "rep-guard" not in LOCAL_METHODS
-    assert V23_OBLIGATION_BY_KIND["guard-repetition"][1] == []

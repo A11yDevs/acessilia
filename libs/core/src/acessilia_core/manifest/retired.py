@@ -10,11 +10,12 @@ then records the observation only.
   metadata, no renderer, SDK or Toolbox code read it, and the formula
   conversions (``verbalize-formula``) strip the delimiters from their own
   input.
-- ``guard-repetition`` (#986, Core 0.3.39) re-ran the repetition guard through
-  ``rep-guard`` on text the fusion had already guarded, with the reference
-  texts the method did not have. It usually found nothing, so it failed and,
-  being critical, failed the job; when a reference justified a repetition, it
-  cut it. The observation keeps the fusion's ``tokens_cut``.
+- ``guard-repetition`` (#986, Core 0.3.39) came from the tokens the fusion
+  cut in its intermediate merge, guarded against the providers' own texts.
+  ``rep-guard`` then guarded the delivered text again, without references: a
+  loop only the merge had was not there, so it failed and, being critical,
+  failed the job; a repetition a reference justifies was cut to one copy. The
+  observation keeps the fusion's ``tokens_cut`` as evidence about the merge.
 
 A manifest saved before a retirement (a manifest, enrichment, plan or
 execution checkpoint from an older Core) can still hold such obligations, open
