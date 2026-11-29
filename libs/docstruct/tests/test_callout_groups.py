@@ -18,6 +18,8 @@ from docstruct.regions.grouping import (
 CASES = json.loads(
     (Path(__file__).parent / "fixtures" / "callout-characterization.json").read_text()
 )
+# Frozen Toolbox d53e334 characterization: "note" is its only vocabulary
+# trigger. A future case using another known title must inject that title too.
 TITLES = frozenset({"note"})
 
 
@@ -113,6 +115,19 @@ def test_duplicate_ids_fail() -> None:
     items = items_for(CASES[0])
     with pytest.raises(ValueError, match="IDs must be unique"):
         find_callout_groups([items[0], items[0]])
+
+
+def test_known_groups_precede_earlier_automatic_groups_on_each_page() -> None:
+    items = items_for(next(case for case in CASES if case["name"] == "indent-8"))
+    items += [
+        CalloutItem("known", "paragraph", "Note", 6, 1, (0, 500, 400, 512)),
+        CalloutItem("body", "paragraph", "Body.", 7, 1, (0, 520, 400, 532)),
+    ]
+    groups = find_callout_groups(items, known_titles=TITLES)
+    assert [(g.kind, g.element_ids) for g in groups] == [
+        ("known", ("known", "body")),
+        ("auto", ("element-000003", "element-000004", "element-000005")),
+    ]
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
