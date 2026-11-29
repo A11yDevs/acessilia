@@ -113,3 +113,25 @@ def test_duplicate_ids_fail() -> None:
     items = items_for(CASES[0])
     with pytest.raises(ValueError, match="IDs must be unique"):
         find_callout_groups([items[0], items[0]])
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+@pytest.mark.parametrize("field", [
+    "min_indent_px", "min_indent_ratio", "max_vertical_gap",
+    "min_overlap_ratio", "min_uppercase_ratio",
+])
+def test_nonfinite_options_are_rejected(field: str, value: float) -> None:
+    with pytest.raises(ValueError, match="finite"):
+        find_callout_groups([], options=replace(CalloutGroupingOptions(), **{field: value}))
+
+
+@pytest.mark.parametrize("box", [
+    (0, float("nan"), 100, 100), (0, 0, float("inf"), 100),
+    (0, 100, 100, 0), (0, 0, 0, 100), (0, 0, 100, 0),
+])
+def test_unusable_boxes_block_known_groups_without_mutating_input(box: tuple) -> None:
+    items = items_for(next(case for case in CASES if case["name"] == "heading-demotion"))
+    items[1] = replace(items[1], bbox=box)
+    original = copy.deepcopy(items)
+    assert not find_callout_groups(items, known_titles=TITLES)
+    assert items == original

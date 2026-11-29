@@ -8,9 +8,10 @@ document-specific constants live in the lib).
 """
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from docstruct.types import Region
@@ -93,19 +94,34 @@ def find_callout_groups(
     titles = frozenset(_normalize_text_key(title) for title in known_titles)
     if len({item.id for item in items}) != len(items):
         raise ValueError("callout item IDs must be unique")
-    if options.min_group_size < 2:
+    if type(options.min_group_size) is not int or options.min_group_size < 2:
         raise ValueError("min_group_size must be at least two")
+    if not all(math.isfinite(value) for value in (
+        options.min_indent_px, options.min_indent_ratio, options.max_vertical_gap,
+        options.min_overlap_ratio, options.min_uppercase_ratio,
+    )):
+        raise ValueError("callout options must be finite")
     if min(options.min_indent_px, options.min_indent_ratio, options.max_vertical_gap) < 0:
         raise ValueError("callout distances must be non-negative")
     if not 0 <= options.min_overlap_ratio <= 1 or not 0 <= options.min_uppercase_ratio <= 1:
         raise ValueError("callout ratios must lie between zero and one")
-    if options.max_title_length < 1:
+    if type(options.max_title_length) is not int or options.max_title_length < 1:
         raise ValueError("max_title_length must be positive")
 
     pages: dict[int, list[CalloutItem]] = {}
     for item in items:
-        if item.page_number is not None:
-            pages.setdefault(item.page_number, []).append(item)
+        page_number = item.page_number
+        if page_number is not None:
+            # Invalid geometry blocks inference at that position, as missing
+            # geometry does; retain the item so known-title groups cannot leap
+            # across it. This does not mutate the caller's immutable inputs.
+            if item.bbox is not None:
+                left, top, right, bottom = item.bbox
+                if not all(math.isfinite(value) for value in item.bbox) or (
+                    right <= left or bottom <= top
+                ):
+                    item = replace(item, bbox=None)
+            pages.setdefault(page_number, []).append(item)
     result: list[CalloutGroup] = []
     for page_number in sorted(pages):
         ordered = sorted(pages[page_number], key=lambda item: item.reading_order)

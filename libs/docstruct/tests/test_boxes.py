@@ -35,6 +35,32 @@ def test_top_down_mirrors_bottom_left_boxes():
     assert UNKNOWN_UP.top_down() == (60, -720, 300, -640)
 
 
+def test_top_left_uses_one_page_frame_and_preserves_source() -> None:
+    assert TOP_LEFT.top_left() == BOTTOM_LEFT.top_left(800) == (60, 80, 300, 160)
+    assert BOTTOM_LEFT.top == 720
+    assert BOTTOM_LEFT.coord_origin == "BOTTOMLEFT"
+
+
+@pytest.mark.parametrize("height", [None, 0, -1, float("nan"), float("inf")])
+def test_top_left_requires_a_usable_bottom_left_page_height(height: float | None) -> None:
+    assert BOTTOM_LEFT.top_left(height) is None
+
+
+@pytest.mark.parametrize("box", [
+    UNKNOWN_UP, UNKNOWN_DOWN,
+    OrientedBox(0, 0, 1, 1, None),
+    OrientedBox(0, float("nan"), 100, 100, "TOPLEFT"),
+    OrientedBox(0, 0, float("inf"), 100, "TOPLEFT"),
+    OrientedBox(100, 0, 0, 100, "TOPLEFT"),
+    OrientedBox(0, 100, 100, 0, "TOPLEFT"),
+    OrientedBox(0, 0, 0, 100, "TOPLEFT"),
+    OrientedBox(0, 0, 100, 0, "TOPLEFT"),
+    OrientedBox(0, 0, 100, 100, "BOTTOMLEFT"),
+])
+def test_top_left_declines_unknown_or_invalid_boxes(box: OrientedBox) -> None:
+    assert box.top_left(800) is None
+
+
 def test_top_down_keeps_the_vertical_order_of_boxes():
     higher = OrientedBox(0, 700, 10, 690, "BOTTOMLEFT").top_down()
     lower = OrientedBox(0, 100, 10, 90, "BOTTOMLEFT").top_down()
