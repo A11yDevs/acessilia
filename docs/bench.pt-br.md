@@ -25,15 +25,18 @@ benchmark sobre as predições.
 ### Cabeçalhos de tabela no markdown de benchmark
 
 `docstruct.export.markdown` é um formato de predição do benchmark, não uma
-saída acessível. Ele renderiza cada seção da tabela exatamente como a AST
-canônica a carrega: `header` vira `<thead>` e `body` vira `<tbody>`, então uma
-tabela só com linhas de corpo continua só com corpo. Os exportadores acessíveis
-(HTML, TXT e a AST Pandoc por trás de DOCX/PDF-UA) também chamam
-`split_header_and_body`, que promove a primeira linha de corpo não vazia a
-cabeçalho legado quando a tabela não tem cabeçalho explícito. O markdown de
-benchmark deliberadamente não faz essa inferência: ele é pontuado contra a
+saída acessível. Ele mantém o HTML do provider sem alteração; caso contrário,
+renderiza cada seção da tabela exatamente como a AST canônica a carrega:
+`header` vira `<thead>`, `body` vira `<tbody>` e `footer` vira `<tfoot>`, então
+uma tabela só com linhas de corpo continua só com corpo. Os exportadores
+acessíveis (HTML, TXT e a AST Pandoc por trás de DOCX/PDF/UA) também chamam
+`split_header_and_body`, que pode promover a primeira linha de corpo não vazia
+a cabeçalho legado quando a tabela não tem cabeçalho explícito, tem ao menos
+duas linhas de corpo, não tem coluna de cabeçalho de linha e a primeira linha
+não tem escopo de linha explícito. O markdown de benchmark deliberadamente não
+faz essa inferência: ele é pontuado contra a
 estrutura extraída, e um cabeçalho sintetizado mudaria o que é pontuado. Se o
-markdown for entregue como artefato acessível, use HTML, TXT, DOCX ou PDF-UA
+markdown for entregue como artefato acessível, use HTML, TXT, DOCX ou PDF/UA
 (ou aplique a inferência antes). `libs/docstruct/tests/test_markdown_export.py`
 fixa os dois comportamentos.
 

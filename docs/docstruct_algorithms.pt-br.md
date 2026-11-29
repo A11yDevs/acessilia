@@ -471,17 +471,20 @@ mudança visível de comportamento sem ganho de acessibilidade.
   TXT/HTML/Markdown/Pandoc não mudam. O corpus de aceitação do gate estrito
   (`tests/fixtures/export_schema_gate`) tem uma tabela só de linhas
   (`numeric-table-rows`), mas nenhuma tabela com linhas vazias, então os 68
-  resultados de linha de base TXT/HTML/DOCX/PDF-UA não mudam;
+  resultados de linha de base TXT/HTML/DOCX/PDF/UA não mudam;
   `libs/core/tests/test_export_schema_gate.py` continua comparando-os.
 
 ### 7.4 O Markdown de benchmark mantém as seções da tabela extraídas (#838)
 
-`docstruct.export.markdown.render_table` serializa cada seção da AST como ela
-está: `header` vira `<thead>` e `body` vira `<tbody>`. Ele não chama
+`docstruct.export.markdown.render_table` mantém o HTML do provider sem
+alteração; para uma AST canônica, serializa cada seção como ela está: `header`
+vira `<thead>`, `body` vira `<tbody>` e `footer` vira `<tfoot>`. Ele não chama
 `split_header_and_body`, então uma tabela canônica só com linhas de corpo
 continua só com corpo no Markdown de benchmark. Os exportadores acessíveis
 chamam a função e podem promover a primeira linha de corpo não vazia a
-cabeçalho de coluna legado.
+cabeçalho de coluna legado quando a tabela não tem cabeçalho explícito, tem ao
+menos duas linhas de corpo, não tem coluna de cabeçalho de linha e a primeira
+linha não tem escopo de linha explícito.
 
 A divergência é intencional. O Markdown de benchmark é um formato de predição
 pontuado contra a estrutura extraída, não um artefato acessível entregue;

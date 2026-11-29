@@ -24,15 +24,18 @@ number you report, run the benchmark's official evaluator on the predictions.
 ### Table headers in benchmark markdown
 
 `docstruct.export.markdown` is a benchmark prediction format, not an accessible
-output. It renders each table section exactly as the canonical table AST carries
-it: `header` becomes `<thead>` and `body` becomes `<tbody>`, so a table with only
+output. It keeps provider HTML verbatim; otherwise it renders each table section
+exactly as the canonical table AST carries it: `header` becomes `<thead>`,
+`body` becomes `<tbody>` and `footer` becomes `<tfoot>`, so a table with only
 body rows stays body-only. The accessible exporters (HTML, TXT and the Pandoc
-AST behind DOCX/PDF-UA) additionally call `split_header_and_body`, which
-promotes a non-blank first body row to a legacy header when the table has no
-explicit header. Benchmark markdown deliberately does not run that inference:
-the markdown is scored against the parsed structure, and a synthesized header
-would change what is scored. If markdown is ever delivered as an accessible
-artifact, use HTML, TXT, DOCX or PDF-UA instead (or apply the inference first).
+AST behind DOCX/PDF/UA) additionally call `split_header_and_body`, which may
+promote a non-blank first body row to a legacy header when the table has no
+explicit header, at least two body rows, no row-header column and no explicit
+row scope on the first row. Benchmark markdown deliberately does not run that
+inference: the markdown is scored
+against the parsed structure, and a synthesized header would change what is
+scored. If markdown is ever delivered as an accessible artifact, use HTML, TXT,
+DOCX or PDF/UA instead (or apply the inference first).
 `libs/docstruct/tests/test_markdown_export.py` pins the two behaviours.
 
 ## Workflow

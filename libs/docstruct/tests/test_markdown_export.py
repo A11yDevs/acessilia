@@ -64,10 +64,11 @@ def test_table_ast_spans_and_header_scopes():
 def test_benchmark_markdown_keeps_the_table_sections_as_parsed():
     """#838: benchmark Markdown is not an accessible export.
 
-    The accessible exporters promote a non-blank first body row to a legacy
-    header when the table has no explicit header. Benchmark Markdown keeps the
-    AST's sections so the prediction matches the structure it is scored
-    against; the divergence is deliberate and pinned here.
+    The accessible exporters may promote a non-blank first body row to a legacy
+    header when the table has no explicit header, at least two body rows, no
+    row-header column and no explicit row scope on the first row. Benchmark
+    Markdown keeps the AST's sections so the prediction matches the structure
+    it is scored against; the divergence is deliberate and pinned here.
     """
     document = _doc({
         "type": "table",
@@ -94,8 +95,8 @@ def test_benchmark_markdown_keeps_the_table_sections_as_parsed():
         block for block in build_pandoc_ast(document)["blocks"]
         if block["t"] == "Table"
     )
-    assert len(pandoc_table["c"][3][1]) == 1
-    assert len(pandoc_table["c"][4][0][3]) == 1
+    assert len(pandoc_table["c"][3][1]) == 1  # promoted header row
+    assert len(pandoc_table["c"][4][0][3]) == 1  # one body row remains
 
 
 def test_bare_latex_strips_one_delimiter_pair_only():
