@@ -16,9 +16,11 @@ from acessilia_core.execution.models import MethodResult
 from acessilia_core.hashing import json_sha256
 from acessilia_core.manifest.derived import (
     content_revision,
+    derived_write_log,
     invalidate_changed_results,
     invalidate_derived_results,
     invalidate_formula_conversions,
+    record_derived,
     snapshot_derived_results,
 )
 from acessilia_core.manifest.models import Obligation
@@ -134,19 +136,39 @@ def test_snapshot_dropping_a_table_mark_flags_it_for_re_marking() -> None:
     assert table.metadata["inline_math_stale"] is True
 
 
-def test_snapshot_keeps_a_reassigned_equal_value() -> None:
+def test_snapshot_keeps_a_result_recorded_for_the_final_revision() -> None:
     table = _table("before", marked=True)
     manifest = build_manifest([table], [])
     before = snapshot_derived_results(manifest)
 
-    table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "after"
-    table.metadata["inline_math_detection"] = dict(
-        table.metadata["inline_math_detection"]
-    )
+    with derived_write_log():
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "after"
+        table.metadata["inline_math_detection"] = dict(
+            table.metadata["inline_math_detection"]
+        )
+        record_derived(table, "inline_math_detection")
 
-    assert invalidate_changed_results(manifest, before) == set()
+        assert invalidate_changed_results(manifest, before) == set()
     assert table.metadata["inline_math_detection"] == {"marked": 1, "unmatched": 0}
     assert "inline_math_stale" not in table.metadata
+
+
+def test_snapshot_drops_a_result_recorded_before_a_later_content_change() -> None:
+    table = _table("before", marked=True)
+    manifest = build_manifest([table], [])
+    before = snapshot_derived_results(manifest)
+
+    with derived_write_log():
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "intermediate"
+        table.metadata["inline_math_detection"] = dict(
+            table.metadata["inline_math_detection"]
+        )
+        record_derived(table, "inline_math_detection")
+        table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "final"
+
+        assert invalidate_changed_results(manifest, before) == {"t1"}
+    assert "inline_math_detection" not in table.metadata
+    assert table.metadata["inline_math_stale"] is True
 
 
 def test_adopting_identical_content_keeps_the_mark_and_does_not_flag_stale() -> None:
@@ -286,3 +308,32 @@ def test_executor_drops_stale_results_a_handler_forgot_to_invalidate() -> None:
     assert updated.elements[0].text == "after"
     assert "inline_math_detection" not in updated.elements[0].metadata
     assert "mathml" not in updated.elements[0].metadata
+
+
+def test_executor_keeps_a_result_recorded_for_the_final_revision() -> None:
+    element = build_element(
+        "p1",
+        "paragraph",
+        text="before",
+        metadata={"mathml": "<math/>"},
+    )
+    obligation = build_obligation("normalize-text", ["p1"], ["rewrite"])
+    obligation.selected = True
+    manifest = build_manifest([element], [obligation])
+    manifest.status = "planned"
+
+    def rewrite(current, _obligation_id):
+        current.elements[0].text = "after"
+        current.elements[0].metadata["mathml"] = "<math/>"
+        record_derived(current.elements[0], "mathml")
+        return MethodResult(success=True, validated=True)
+
+    registry = MethodRegistry()
+    registry.register("rewrite", rewrite)
+    executor = ExecutorAgent(registry=registry, domain=DomainBundle.load())
+
+    updated, _report = executor.execute(
+        _single_step_plan(executor, manifest, obligation), manifest
+    )
+
+    assert updated.elements[0].metadata["mathml"] == "<math/>"

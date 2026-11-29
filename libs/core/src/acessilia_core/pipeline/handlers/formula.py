@@ -20,6 +20,7 @@ from acessilia_core.execution.models import MethodResult
 from acessilia_core.formula_tools import label_spoken_formula
 from acessilia_core.i18n import n, t
 from acessilia_core.logger import logger
+from acessilia_core.manifest.derived import record_derived
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.elements import _element_to_block, _text_kept_by_picture
 from acessilia_core.pipeline.handlers import messages as step_messages
@@ -92,6 +93,7 @@ def _handle_mathml_method(
             )
         if mathml:
             element.metadata["mathml"] = mathml
+            record_derived(element, "mathml")
             converted += 1
     if converted == len(elements):
         return MethodResult(
@@ -142,6 +144,7 @@ def _handle_latex_verbalizer_method(
             )
         if spoken:
             element.metadata["verbalization"] = spoken
+            record_derived(element, "verbalization")
             verbalized += 1
     if verbalized == len(elements):
         return MethodResult(

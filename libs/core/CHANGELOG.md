@@ -11,9 +11,10 @@ keys when the revision changed and keeps them when it did not; an unchanged
 element therefore makes no new Toolbox or model call. The shared notification
 lives in `acessilia_core.manifest.derived`, and the executor also applies it at
 each step boundary, so a handler that forgets it cannot leave a stale result.
-Formula conversions keep their document-variable invalidation. A table adopted
-from the secondary provider, or whose mark any other handler invalidates, is
-flagged `inline_math_stale` so the inline-math step re-marks it.
+Formula conversions keep their document-variable invalidation. A prose element
+or table whose inline-math mark any handler invalidates is flagged
+`inline_math_stale`; reconciliation then creates a new `mark-inline-math`
+obligation when a satisfied one covered its previous revision.
 
 ## 0.3.37 — retire the local `latex-normalizer` (#804)
 

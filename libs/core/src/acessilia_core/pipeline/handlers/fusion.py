@@ -127,8 +127,10 @@ def _adopt_secondary_table(
         if key.startswith("table_"):
             element.metadata[key] = value
     # The inline math marked Docling's cells; the adopted cells are new, so the
-    # mark is stale: the table is flagged, and the inline math step marks it
-    # again on the replan (#640, M4b; the pass after execution until 0.3.19).
+    # generic invalidation drops the mark and the table is flagged for the
+    # inline math step on the replan (#640, M4b; the pass after execution until
+    # 0.3.19). Adoption keeps its stronger signal even when the primary table
+    # had never been marked, so the new cells are read.
     # The element keeps the primary's boxes, the table's region on the page;
     # assign_runs_to_cells only gives a run to a cell whose text holds it, so a
     # run that the adopted text does not carry is left out. A detached-slash

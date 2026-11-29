@@ -9,19 +9,30 @@ keeps its results, so a handler that rewrote nothing does not force another
 Toolbox or model call.
 
 The revision is local and cheap: a hash of the element's text and table AST,
-not a new persisted field or a remote identity. Handlers that need to know
-whether they changed content call :func:`invalidate_derived_results` with the
-revision captured before the rewrite. The executor also applies it at each
-step boundary, so a handler that forgets the notification cannot leave a stale
-result behind.
+not a new persisted field or a remote identity. It covers those two content
+dependencies only; geometry, page, language and the document's mathematical
+context are not in it. Handlers that need to know whether they changed content
+call :func:`invalidate_derived_results` with the revision captured before the
+rewrite. The executor also applies it at each step boundary, so a handler that
+forgets the notification cannot leave a stale result behind.
+
+A handler that produces a derived result during the executor's step records it
+with :func:`record_derived`; the transient write log ties the key to the
+revision it was produced for, without persisting a new manifest field. The
+safety net keeps a result only when its recorded revision is the final one:
+a value written before a later content change in the same handler is stale,
+and a value whose write was not recorded is dropped conservatively when the
+content changed. New elements are not in the snapshot; a handler that copies
+or derives one must invalidate explicitly (verse splitting does).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
-from copy import deepcopy
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,18 +56,58 @@ DERIVED_CONTENT_KEYS = frozenset(
 #: text is the same, so these are invalidated separately from content.
 FORMULA_CONVERSION_KEYS = frozenset({"mathml", "verbalization"})
 
+#: Element types whose inline math the ``mark-inline-math`` step can renew.
+INLINE_MATH_CONTENT_TYPES = frozenset(
+    {"paragraph", "list_item", "caption", "footnote", "table"}
+)
+
+#: Per step: ``(element id, derived key) -> content revision it was written for``.
+#: A ContextVar keeps the log transient and local to the executor's thread.
+_DERIVED_WRITES: ContextVar[dict[tuple[str, str], str] | None] = ContextVar(
+    "derived_writes", default=None
+)
+
+
+@contextmanager
+def derived_write_log() -> Iterator[dict[tuple[str, str], str]]:
+    """Collect the derived keys handlers produce during one execution step."""
+    log: dict[tuple[str, str], str] = {}
+    token = _DERIVED_WRITES.set(log)
+    try:
+        yield log
+    finally:
+        _DERIVED_WRITES.reset(token)
+
+
+def record_derived(element: ManifestElement, key: str) -> None:
+    """Tie a derived key to the content revision it was produced for.
+
+    Handlers call this after writing a derived value. Outside the executor's
+    :func:`derived_write_log` it is a no-op, so direct handler calls and tests
+    keep working; the explicit invalidation still handles their content
+    changes.
+    """
+    log = _DERIVED_WRITES.get()
+    if log is not None:
+        log[(element.id, key)] = content_revision(element)
+
 
 def _drop_derived_key(element: ManifestElement, key: str) -> bool:
-    """Remove one derived key; a table whose mark goes stale is re-queued.
+    """Remove one derived key; an inline-math mark that goes stale is re-queued.
 
-    The inline math step only revisits tables flagged ``inline_math_stale``
-    (``inline_math_pending`` does not include every unmarked table), so a mark
-    dropped by any handler must set the flag or the table is never re-marked.
+    ``inline_math_pending`` includes every unmarked prose candidate, but only
+    stale tables; any element whose mark is dropped must set
+    ``inline_math_stale`` so the reconciliation can renew it and the step can
+    re-mark it. Exhausted obligations still cover the element, so this cannot
+    reopen a failed attempt forever.
     """
     if key not in element.metadata:
         return False
     del element.metadata[key]
-    if key == "inline_math_detection" and element.type == "table":
+    if (
+        key == "inline_math_detection"
+        and element.type in INLINE_MATH_CONTENT_TYPES
+    ):
         element.metadata["inline_math_stale"] = True
     return True
 
@@ -67,6 +118,12 @@ def content_revision(element: ManifestElement) -> str:
     Text is what prose, formulas and code carry. A table's content lives in
     ``metadata["table_ast"]`` (caption, cells and spans), so it joins the hash;
     metadata that describes the source rather than the content is left out.
+    Geometry, page, language and document context are not covered: this is a
+    content revision, not a universal validity proof.
+
+    It does not reuse :func:`acessilia_core.hashing.json_sha256`: that helper
+    is the stable manifest/plan identity and must not change, while this
+    transient hash accepts provider AST values through ``default=str``.
     """
     payload: dict[str, Any] = {
         "text": element.text,
@@ -98,47 +155,31 @@ def invalidate_derived_results(
     changed = before is None or content_revision(element) != before
     if not changed:
         return False
-    for key in DERIVED_CONTENT_KEYS if keys is None else keys:
+    requested = tuple(DERIVED_CONTENT_KEYS if keys is None else keys)
+    for key in requested:
         _drop_derived_key(element, key)
     return True
 
 
 @dataclass(frozen=True)
 class DerivedSnapshot:
-    """The content revision and derived values of one element before a step.
-
-    ``values`` keeps the original objects so the safety net can tell an
-    untouched key (same object) from one the handler reassigned. ``copies``
-    keeps deep copies so an in-place mutation is not mistaken for an untouched
-    value.
-    """
+    """The content revision of one element before a step."""
 
     revision: str
-    values: Mapping[str, Any]
-    copies: Mapping[str, Any]
 
 
 def snapshot_derived_results(
     manifest: ProcessingManifest,
 ) -> dict[str, DerivedSnapshot]:
-    """Capture the derived state of every element that carries any, before a step.
+    """Capture the revision of every element that carries derived metadata.
 
-    Only elements with derived metadata are hashed and copied: an unchanged
-    element therefore costs one comparison, not another Toolbox or model call.
+    Only those elements are hashed: an unchanged element therefore costs one
+    comparison, not another Toolbox or model call.
     """
     snapshot: dict[str, DerivedSnapshot] = {}
     for element in manifest.elements:
-        values = {
-            key: element.metadata[key]
-            for key in DERIVED_CONTENT_KEYS
-            if key in element.metadata
-        }
-        if values:
-            snapshot[element.id] = DerivedSnapshot(
-                content_revision(element),
-                values,
-                {key: deepcopy(value) for key, value in values.items()},
-            )
+        if any(key in element.metadata for key in DERIVED_CONTENT_KEYS):
+            snapshot[element.id] = DerivedSnapshot(content_revision(element))
     return snapshot
 
 
@@ -149,23 +190,42 @@ def invalidate_changed_results(
     """Drop the derived state a step left behind on elements whose content changed.
 
     The executor's safety net for a handler that rewrites content without
-    calling :func:`invalidate_derived_results`. A key the handler reassigned or
-    mutated during the step is kept; only a value that is still the original
-    object and still equal to its pre-step copy is stale, so the handler's own
-    fresh work is not thrown away. Returns the ids whose derived state changed.
+    calling :func:`invalidate_derived_results`. Only a key recorded by
+    :func:`record_derived` for the element's final revision is kept; a key
+    written before a later content change in the same step is stale, and an
+    unrecorded key is dropped conservatively. Identity or value equality alone
+    is not evidence of validity. Returns the ids whose derived state changed.
     """
+    writes = _DERIVED_WRITES.get() or {}
     changed: set[str] = set()
     for element in manifest.elements:
         previous = before.get(element.id)
-        if previous is None or content_revision(element) == previous.revision:
+        if previous is None:
             continue
-        for key, original in previous.values.items():
-            if key not in element.metadata or element.metadata[key] is not original:
+        revision = content_revision(element)
+        if revision == previous.revision:
+            continue
+        for key in DERIVED_CONTENT_KEYS:
+            if key not in element.metadata:
                 continue
-            if element.metadata[key] == previous.copies[key]:
-                if _drop_derived_key(element, key):
-                    changed.add(element.id)
+            if writes.get((element.id, key)) == revision:
+                continue
+            if _drop_derived_key(element, key):
+                changed.add(element.id)
     return changed
+
+
+def run_with_derived_writes(
+    manifest: ProcessingManifest,
+    before: Mapping[str, DerivedSnapshot],
+    call: Callable[[], Any],
+) -> Any:
+    """Run one handler inside the write log and invalidate its stale results."""
+    with derived_write_log():
+        try:
+            return call()
+        finally:
+            invalidate_changed_results(manifest, before)
 
 
 def invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
@@ -176,7 +236,9 @@ def invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
     carry variable evidence they never saw; the canonical build reuses
     ``metadata["mathml"]`` and ``metadata["verbalization"]`` when present, so
     keeping them would ship a conversion made with the old variables. The LaTeX
-    stays; a legacy ``latex_normalized`` stays too.
+    stays; a legacy ``latex_normalized`` stays too. The policy is global
+    because the variables are document-wide; a deterministic context revision
+    for the formula step is a later refinement.
     """
     for element in manifest.elements:
         if element.type != "formula" or not (element.text or "").strip():
@@ -187,10 +249,14 @@ def invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
 __all__ = [
     "DERIVED_CONTENT_KEYS",
     "FORMULA_CONVERSION_KEYS",
+    "INLINE_MATH_CONTENT_TYPES",
     "DerivedSnapshot",
     "content_revision",
+    "derived_write_log",
     "invalidate_changed_results",
     "invalidate_derived_results",
     "invalidate_formula_conversions",
+    "record_derived",
+    "run_with_derived_writes",
     "snapshot_derived_results",
 ]

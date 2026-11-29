@@ -280,7 +280,11 @@ the manifest. **The enrichment migration needs no domain change.**
      handler that rewrites text or a table AST drops the element's inline-math
      mark, MathML and speech (and a legacy normalized LaTeX from an older
      checkpoint) when the content revision changed, and keeps them when it did
-     not (#840).
+     not (#840). A prose element or table whose mark is dropped is flagged
+     `inline_math_stale`; a satisfied `mark-inline-math` obligation no longer
+     covers it, so reconciliation creates a new obligation for the current
+     revision. An exhausted attempt still covers it, so a failed mark is not
+     reopened forever.
    - The discovery count is in the plan checkpoint, and the skips derive from
      the plan's and the checkpoint's manifests, so a resume needs nothing
      else (6).

@@ -13,9 +13,9 @@ Toolbox ou ao modelo. A notificação compartilhada fica em
 `acessilia_core.manifest.derived`, e o executor também a aplica na fronteira de
 cada passo, para que um handler que se esqueça dela não deixe um resultado
 obsoleto. As conversões de fórmula mantêm a invalidação pelas variáveis do documento.
-Uma tabela adotada do provedor secundário, ou cuja marca qualquer outro
-handler invalide, fica `inline_math_stale` para o passo de matemática inline
-marcá-la de novo.
+Um elemento de prosa ou uma tabela cuja marca de matemática inline qualquer
+handler invalide fica `inline_math_stale`; a reconciliação então cria uma nova
+obrigação `mark-inline-math` quando uma satisfeita cobria a revisão anterior.
 
 ## 0.3.37 — aposentadoria do `latex-normalizer` local (#804)
 

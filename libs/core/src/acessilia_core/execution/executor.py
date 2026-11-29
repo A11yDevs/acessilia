@@ -50,7 +50,7 @@ from acessilia_core.execution.models import (
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import (
-    invalidate_changed_results,
+    run_with_derived_writes,
     snapshot_derived_results,
 )
 from acessilia_core.manifest.models import (
@@ -673,7 +673,11 @@ class ExecutorAgent:
         known = {item.id for item in state.manifest.obligations}
         derived = snapshot_derived_results(state.manifest)
         try:
-            result = handler(state.manifest, obligation.id)
+            result = run_with_derived_writes(
+                state.manifest,
+                derived,
+                lambda: handler(state.manifest, obligation.id),
+            )
         except Exception as exc:
             if isinstance(exc, ModelCallRejected) and not isinstance(exc, ModelCallClosed):
                 # The model call never reached the provider: local admission
@@ -696,10 +700,6 @@ class ExecutorAgent:
             )
             self._mark_obligation_failed(obligation, state)
             raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
-        finally:
-            # A handler that rewrote content without notifying still cannot
-            # keep derived results of the old content (#840).
-            invalidate_changed_results(state.manifest, derived)
 
         produced_ids = [artifact.id for artifact in result.artifacts]
         artifact_ids.extend(produced_ids)
