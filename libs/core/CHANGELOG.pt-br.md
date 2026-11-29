@@ -2,6 +2,49 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.39 — aposentadoria do `rep-guard`: a fusão dupla não falha mais numa página guardada (#986)
+
+No modo de fusão dupla, a fusão guarda os blocos mesclados contra laços de
+repetição usando os textos de página dos dois providers como referência e
+registra os tokens cortados. Essa mesclagem é uma representação intermediária:
+um documento estruturado mantém a extração primária (ou roteada por página), e
+só um manifesto apenas de texto adota a mesclagem guardada por meio de
+`dual-provider-fusion`. A contagem gerava uma obrigação `guard-repetition` cujo
+único método, o `rep-guard`, guardava de novo o texto entregue **sem
+referências**. Como as referências são os próprios textos dos providers, a
+fusão só corta um laço criado pela própria mesclagem, que não está no texto
+entregue. Assim, o `rep-guard` não achava nada, falhava, escalava para revisão
+humana e, como o kind é crítico, derrubava o job; ou achava uma repetição que a
+fusão manteve porque uma referência a mostra, e a cortava para uma cópia.
+- `guard-repetition` agora é só observação. `guard-repetition-detected` guarda
+  o `tokens_cut` da fusão, redigido como evidência sobre a mesclagem
+  intermediária, não sobre o texto entregue, e nenhuma obrigação é planejada.
+- O `rep-guard`, seu handler, custo, mensagens e traduções foram removidos.
+  `LOCAL_METHODS` perde uma entrada transitória, e o subconjunto transitório e
+  a baseline de métodos transitórios ficam com 17 métodos.
+- Manifestos e checkpoints antigos descartam suas obrigações `guard-repetition`,
+  em qualquer status, pela migração da 0.3.37 (`manifest/retired.py`,
+  `pipeline/retired_checkpoints.py`). Um plano salvo com uma é migrado, com os
+  orçamentos de recuperação preservados.
+- Não é restaurado: um documento ou checkpoint em que o `rep-guard` já cortou
+  uma repetição legítima mantém esse texto (`metadata.repetition_guard` só
+  registra a contagem). Documentos em cache não são reprocessados
+  automaticamente; incremente `PROCESSING_MODEL_REVISION`, ou reenvie o
+  documento afetado, para extraí-lo de novo. A política geral para mudanças de
+  comportamento do Core e caches é a #955.
+- Laços presentes no próprio texto de um provider nunca são cortados no modo
+  dual, porque esse texto é a referência deles (#992). Isso não muda aqui, e o
+  `rep-guard` só chegava a esse caso por coincidência.
+- O `document.text.guard_repetition@1` da Toolbox
+  (A11yDevs/acessilia-toolbox#186) reproduz o `rep-guard`, inclusive a falta de
+  referências, e fica sem consumidor (A11yDevs/acessilia-toolbox#194). A #981
+  foi substituída.
+- `tests/test_dual_repetition_guard.py` executa a extração dual real, com e sem
+  roteamento de páginas, simulando só a saída do `merge_blocks`. Um laço só da
+  mesclagem é registrado e o job entrega; uma repetição que uma referência
+  justifica é entregue inteira.
+- O domínio PDDL e a descrição fixados, o SDK e a Toolbox não mudam.
+
 ## 0.3.38 — mudanças de conteúdo invalidam resultados derivados (#840)
 
 A marca de matemática inline, o MathML e a fala de um elemento agora acompanham

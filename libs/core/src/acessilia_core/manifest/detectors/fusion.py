@@ -126,6 +126,11 @@ def detect_page_fusion_needs(
                 "guard-repetition",
                 targets,
                 {"page_number": page_number, "tokens_cut": cut_count},
+                # Evidence only (#986): the count describes the fusion's
+                # intermediate merge, guarded with the providers' texts as
+                # references; a later guard on the delivered text, without
+                # them, failed or cut legitimate repetition.
+                emit_obligation=False,
             )
         )
     return candidates

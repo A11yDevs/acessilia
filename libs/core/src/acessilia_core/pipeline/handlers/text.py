@@ -1,8 +1,10 @@
 """Deterministic handlers that repair text in place.
 
-Unicode and negation-overlay repair, normalization, the repetition guard, line
-numbers, verse chunking, tail joins and the heading hierarchy. Normalization
-delegates to the remote handler; the other handlers remain transitional.
+Unicode and negation-overlay repair, normalization, line numbers, verse
+chunking, tail joins and the heading hierarchy. Normalization delegates to the
+remote handler; the other handlers remain transitional. The repetition guard
+(``rep-guard``) was retired in Core 0.3.39 (#986): without the reference
+texts the fusion's guard uses, it failed the job or cut legitimate repetition.
 Moved from the PDDL orchestrator (#402, phase 3,
 step 6); ``handlers/registry.py``'s ``METHOD_HANDLERS`` registers them.
 """
@@ -30,8 +32,6 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_HEADING_REPAIRED,
     MSG_LINE_NUMBERS_EXTRACTED,
     MSG_LINE_NUMBERS_NONE,
-    MSG_REPETITION_NONE,
-    MSG_REPETITION_REMOVED,
     MSG_TAILJOIN_JOINED,
     MSG_TAILJOIN_MISMATCH,
     MSG_TAILJOIN_NONE,
@@ -60,48 +60,11 @@ __all__ = [
     "_handle_deterministic_heading_repair_method",
     "_handle_extract_line_numbers_method",
     "_handle_norm_fix_method",
-    "_handle_repetition_guard_method",
     "_handle_tailjoin_method",
     "_handle_unicode_repair_method",
     "_reattach_negation_overlays",
     "_repair_table_cells",
 ]
-
-
-def _handle_repetition_guard_method(
-    manifest: ProcessingManifest, obligation_id: str
-) -> MethodResult:
-    """Remove repeated token loops from the obligation's current page text."""
-    elements = _target_elements(manifest, obligation_id)
-    if not elements:
-        return _missing_obligation(obligation_id)
-
-    fusion_agent = _fusion_agent()
-    cut_total = 0
-    for element in elements:
-        result = fusion_agent.process_guard_repetition(element.text or "")
-        cut = int(result["tokens_cut"])
-        if not cut:
-            continue
-        before = content_revision(element)
-        element.text = result["text"]
-        element.metadata["repetition_guard"] = {"tokens_cut": cut}
-        invalidate_derived_results(element, before=before)
-        cut_total += cut
-
-    if not cut_total:
-        return MethodResult(
-            success=False,
-            validated=False,
-            message=t(MSG_REPETITION_NONE),
-        )
-    return MethodResult(
-        success=True,
-        validated=True,
-        message=n(*MSG_REPETITION_REMOVED, cut_total).format(
-            count=cut_total
-        ),
-    )
 
 
 def _element_blocks(

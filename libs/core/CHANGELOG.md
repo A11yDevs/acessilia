@@ -2,6 +2,47 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.39 — retire `rep-guard`: dual fusion no longer fails on a guarded page (#986)
+
+In dual fusion mode, the fusion guards its merged blocks against repetition
+loops with the two providers' page texts as references and records the tokens
+it cut. That merge is an intermediate representation: a structured document
+keeps the primary (or page-routed) extraction, and only a text-only manifest
+adopts the guarded merge through `dual-provider-fusion`. The count produced a
+`guard-repetition` obligation whose only method, `rep-guard`, guarded the
+delivered text again **without references**. Since the references are the
+providers' own texts, the fusion only cuts a loop the merge itself creates,
+which is not in the delivered text. So `rep-guard` found nothing, failed,
+escalated to human review and, the kind being critical, failed the job; or it
+found a repetition the fusion had kept because a reference shows it, and cut
+it to one copy.
+- `guard-repetition` is now observation-only. `guard-repetition-detected` keeps
+  the fusion's `tokens_cut`, worded as evidence about the intermediate merge,
+  not about the delivered text, and no obligation is planned.
+- `rep-guard`, its handler, cost, messages and translations are removed.
+  `LOCAL_METHODS` loses one transitional entry, and its transitional subset and
+  the transitional baseline go down to 17 methods.
+- Older manifests and checkpoints drop their `guard-repetition` obligations, in
+  any status, through the 0.3.37 migration (`manifest/retired.py`,
+  `pipeline/retired_checkpoints.py`). A saved plan with one is migrated, with
+  its recovery budgets kept.
+- Not restored: a document or checkpoint where `rep-guard` already cut a
+  legitimate repetition keeps that text (`metadata.repetition_guard` records
+  only the count). Cached documents are not reprocessed automatically; bump
+  `PROCESSING_MODEL_REVISION`, or re-submit the affected document, to extract it
+  again. The general policy for Core behaviour changes and caches is #955.
+- Loops present in a provider's own text are never cut in dual mode, because
+  that text is their reference (#992). This is unchanged here, and `rep-guard` only
+  reached it by coincidence.
+- The Toolbox `document.text.guard_repetition@1` (A11yDevs/acessilia-toolbox#186)
+  reproduces `rep-guard`, missing references included, and gets no consumer
+  (A11yDevs/acessilia-toolbox#194). #981 is superseded.
+- `tests/test_dual_repetition_guard.py` runs the real dual extraction, page
+  routing on and off, with only the output of `merge_blocks` simulated. A
+  merge-only loop is recorded and the job delivers; a repetition a reference
+  justifies is delivered whole.
+- The pinned PDDL domain and description, SDK and Toolbox are unchanged.
+
 ## 0.3.38 — content changes invalidate derived element results (#840)
 
 An element's inline-math mark, MathML and speech now follow the content they

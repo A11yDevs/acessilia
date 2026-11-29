@@ -335,7 +335,8 @@ class TestV23Costs:
         from acessilia_core.planning.domain_bundle import V23_OBLIGATION_KINDS
 
         assert set(V23_OBLIGATION_KINDS) == set(V23_OBLIGATION_BY_KIND)
-        observation_only = {"normalize-formula"}  # #804: no obligation, no method
+        # No obligation, no method: #804 and #986.
+        observation_only = {"normalize-formula", "guard-repetition"}
         for kind, (_, methods) in V23_OBLIGATION_BY_KIND.items():
             assert bool(methods) is (kind not in observation_only), kind
             for method in methods:
@@ -346,7 +347,7 @@ class TestV23Costs:
 
         deterministic = (
             "agreement-rule", "xycut-order", "skeleton-order",
-            "rep-guard", "tailjoin", "tailjoin-positioned", "verse-chunker",
+            "tailjoin", "tailjoin-positioned", "verse-chunker",
             "line-number-extractor", "norm-fix",
         )
         model_based = ("vlm-pairwise-judge", "table-specialist", "dual-provider-fusion")

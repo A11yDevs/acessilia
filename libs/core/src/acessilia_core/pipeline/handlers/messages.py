@@ -85,12 +85,6 @@ MSG_UNICODE_REPAIR_APPLIED = (
     "Unicode repair applied to {done}/{total} elements; {review} for review",
 )
 
-MSG_REPETITION_NONE = "No degenerate repetition found in the targets"
-MSG_REPETITION_REMOVED = (
-    "Repetition guard removed {count} token",
-    "Repetition guard removed {count} tokens",
-)
-
 MSG_LINE_NUMBERS_NONE = "No marginal line number found"
 MSG_LINE_NUMBERS_EXTRACTED = (
     "{count} marginal line number extracted from {blocks}",
@@ -222,7 +216,6 @@ MSG_TABLES: tuple[tuple[str, str], ...] = (
     MSG_CODE_NORMALIZED_PARTIAL,
     MSG_NORMALIZE_APPLIED,
     MSG_UNICODE_REPAIR_APPLIED,
-    MSG_REPETITION_REMOVED,
     MSG_LINE_NUMBERS_EXTRACTED,
     MSG_VERSE_SPLIT,
     MSG_BLOCK_COUNT,
@@ -246,7 +239,6 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_NORMALIZE_FAILED,
     MSG_NORMALIZE_STALE,
     MSG_UNICODE_REPAIR_NO_TEXT,
-    MSG_REPETITION_NONE,
     MSG_LINE_NUMBERS_NONE,
     MSG_VERSE_NONE,
     MSG_TAILJOIN_NONE,
