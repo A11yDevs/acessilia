@@ -59,6 +59,29 @@ class OrientedBox:
             return (self.left, -self.top, self.right, -self.bottom)
         return (self.left, self.top, self.right, self.bottom)
 
+    def top_left(self, height: float | None = None) -> BBox | None:
+        """A valid finite box in a common page frame, without guessing origin.
+
+        Unlike ``top_down``, this method also supports comparisons between
+        mixed origins on a page. BOTTOMLEFT needs the matching positive finite
+        page height; TOPLEFT does not. UNKNOWN, non-finite coordinates and
+        reversed or zero-area boxes return ``None`` for conservative callers.
+        Coordinates and height must use the same units. The source is immutable.
+        """
+        box = (self.left, self.top, self.right, self.bottom)
+        if not all(math.isfinite(value) for value in box):
+            return None
+        if self.coord_origin == "BOTTOMLEFT":
+            if height is None or not math.isfinite(height) or height <= 0:
+                return None
+            box = (self.left, height - self.top, self.right, height - self.bottom)
+        elif self.coord_origin != "TOPLEFT":
+            return None
+        left, top, right, bottom = box
+        if not all(math.isfinite(value) for value in box) or right <= left or bottom <= top:
+            return None
+        return box
+
     def page_fractions(self, width: float | None, height: float | None) -> BBox | None:
         """``(x0, y0, x1, y1)`` as fractions of the page, top-left origin.
 
