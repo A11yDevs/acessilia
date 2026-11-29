@@ -592,6 +592,16 @@ def test_bhs_start_removes_its_temp_dir_when_the_worktree_fails(server, tmp_path
     bin_dir = tmp_path / "bin"
     real_git = shutil.which("git")
     assert real_git is not None
+    toolbox_repo = tmp_path / "toolbox.git"
+    subprocess.run(
+        [real_git, "clone", "--quiet", "--bare", str(server["origin"]), str(toolbox_repo)],
+        check=True, env=server["env"],
+    )
+    subprocess.run(
+        [real_git, "--git-dir", str(toolbox_repo), "branch", "release/0.3.0", "develop"],
+        check=True, env=server["env"],
+    )
+    toolbox_lookup = tmp_path / "toolbox-lookup"
     git_temp = tmp_path / "git-temp"
     git_temp.mkdir()
     launcher = real_git
@@ -605,15 +615,28 @@ def test_bhs_start_removes_its_temp_dir_when_the_worktree_fails(server, tmp_path
         cached_launcher.chmod(0o755)
         launcher = str(cached_launcher)
     attempted_worktree = tmp_path / "attempted-worktree"
+    attempted_partial = tmp_path / "attempted-partial"
     (bin_dir / "git").write_text(
         """#!/usr/bin/env bash
+if [ "$1" = "ls-remote" ]; then
+  # BHS uses: git ls-remote --exit-code --heads|--tags <remote> <ref>.
+  case "$4" in
+    origin) ;;
+    "$OPS_TEST_TOOLBOX_REPO") printf '%s\\n' "$@" > "$OPS_TEST_TOOLBOX_LOOKUP" ;;
+    *) printf 'Unexpected remote: %s\\n' "$4" >&2; exit 1 ;;
+  esac
+fi
 if [ "$1 $2" = "worktree add" ]; then
-  printf '%s\\n' "${@: -2:1}" > "$OPS_TEST_WORKTREE"
-  mkdir -p "${@: -2:1}/partial-checkout"
+  # ops.sh calls: git worktree add --quiet --detach <path> origin/develop.
+  worktree="${@: -2:1}"
+  printf '%s\\n' "$worktree" > "$OPS_TEST_WORKTREE"
+  if mkdir -p "$worktree/partial-checkout"; then
+    printf '%s\\n' "$worktree/partial-checkout" > "$OPS_TEST_PARTIAL"
+  fi
   exit 1
 fi
 # Keep Git/xcrun's own cache separate from the BHS scratch space under test.
-TMPDIR="$OPS_TEST_GIT_TMPDIR" exec "$OPS_TEST_GIT_LAUNCHER" "$@"
+TMPDIR="${OPS_TEST_GIT_TMPDIR:?}" exec "$OPS_TEST_GIT_LAUNCHER" "$@"
 """
     )
     (bin_dir / "git").chmod(0o755)
@@ -622,15 +645,26 @@ TMPDIR="$OPS_TEST_GIT_TMPDIR" exec "$OPS_TEST_GIT_LAUNCHER" "$@"
 
     result = server["run"](
         "bhs", "start", "0.3.0", check=False, TMPDIR=str(temp),
-        OPS_TOOLBOX_REPO=str(server["origin"]),
+        OPS_TOOLBOX_REPO=str(toolbox_repo),
+        OPS_TEST_TOOLBOX_REPO=str(toolbox_repo), OPS_TEST_TOOLBOX_LOOKUP=str(toolbox_lookup),
         OPS_TEST_REAL_GIT=real_git, OPS_TEST_GIT_LAUNCHER=launcher,
         OPS_TEST_GIT_TMPDIR=str(git_temp), OPS_TEST_WORKTREE=str(attempted_worktree),
+        OPS_TEST_PARTIAL=str(attempted_partial),
     )
 
     assert result.returncode != 0
+    assert toolbox_lookup.is_file(), result.stderr
+    assert toolbox_lookup.read_text().splitlines() == [
+        "ls-remote", "--exit-code", "--heads", str(toolbox_repo), "release/0.3.0",
+    ]
+    assert "The Toolbox has no release/0.3.0 yet" not in result.stdout
     worktree = Path(attempted_worktree.read_text().strip())
     assert worktree.parent == temp
     assert worktree.name.startswith("bhs-worktree.")
+    assert attempted_partial.is_file()
+    partial = Path(attempted_partial.read_text().strip())
+    assert partial == worktree / "partial-checkout"
+    assert not partial.exists()
     assert not worktree.exists()
     assert list(temp.iterdir()) == []
     if launcher_cache:
