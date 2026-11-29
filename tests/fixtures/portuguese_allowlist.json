@@ -146,7 +146,7 @@
     "tests/test_i18n.py": 3,
     "tests/test_page_limit.py": 1,
     "tests/test_pddl_orchestrator.py": 16,
-    "tests/test_pddl_planning.py": 8,
+    "tests/test_pddl_planning.py": 7,
     "tests/test_pdf_ua_export.py": 5,
     "tests/test_provider_choice_methods.py": 10,
     "tests/test_service_engine.py": 1,

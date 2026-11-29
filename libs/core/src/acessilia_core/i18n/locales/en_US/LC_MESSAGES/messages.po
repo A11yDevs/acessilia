@@ -2737,15 +2737,3 @@ msgid_plural "Verbalization generated for {done}/{total} formulas"
 msgstr[0] "Verbalization generated for {done}/{total} formula"
 msgstr[1] "Verbalization generated for {done}/{total} formulas"
 
-#, python-brace-format
-msgid "LaTeX normalized in {count} formula"
-msgid_plural "LaTeX normalized in {count} formulas"
-msgstr[0] "LaTeX normalized in {count} formula"
-msgstr[1] "LaTeX normalized in {count} formulas"
-
-#, python-brace-format
-msgid "LaTeX normalized in {done}/{total} formula"
-msgid_plural "LaTeX normalized in {done}/{total} formulas"
-msgstr[0] "LaTeX normalized in {done}/{total} formula"
-msgstr[1] "LaTeX normalized in {done}/{total} formulas"
-

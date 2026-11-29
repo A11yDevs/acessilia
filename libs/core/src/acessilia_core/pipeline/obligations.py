@@ -108,13 +108,15 @@ def _formula_has_readable_content(
     LaTeX: the canonical builder and the renderers fall back to it when
     ``math.verbalize`` is unavailable or rejects the input, so the document
     keeps the content. That is a degradation, not a lost document. A formula
-    with neither LaTeX, a normalized LaTeX, MathML nor a verbalization has
-    nothing to deliver, so its obligation stays critical.
+    with neither LaTeX, MathML nor a verbalization has nothing to deliver, so
+    its obligation stays critical. A legacy ``latex_normalized`` is not read
+    (#804): it only passes through to the canonical block metadata and no
+    renderer shows it, so a formula whose only content is that field has
+    nothing to deliver either.
     """
     targets = _formula_elements_for_obligation(manifest, obligation.id)
     return bool(targets) and all(
         bool(normalize_latex(element.text or ""))
-        or bool(str(element.metadata.get("latex_normalized") or "").strip())
         or bool(str(element.metadata.get("mathml") or "").strip())
         or bool(str(element.metadata.get("verbalization") or "").strip())
         for element in targets
@@ -135,8 +137,8 @@ def _blocks_delivery(obligation: Obligation, manifest: ProcessingManifest) -> bo
     the model: it is left for human review with the generic alt text instead
     of failing the document.
 
-    ``verbalize-formula`` and ``normalize-formula`` are non-critical while the
-    target formulas keep their LaTeX: without MathML or spoken text the exported
+    ``verbalize-formula`` is non-critical while the target formulas keep their
+    LaTeX: without MathML or spoken text the exported
     document still shows the formula source, and the result e-mail names the
     page. With no readable content at all there is nothing to deliver, so the
     obligation fails the job.
@@ -148,7 +150,7 @@ def _blocks_delivery(obligation: Obligation, manifest: ProcessingManifest) -> bo
             other.kind == "describe-image" and other.status == "satisfied"
             for other in manifest.obligations
         )
-    if obligation.kind in {"verbalize-formula", "normalize-formula"}:
+    if obligation.kind == "verbalize-formula":
         return not _formula_has_readable_content(obligation, manifest)
     return obligation.kind not in NON_CRITICAL_OBLIGATION_KINDS
 

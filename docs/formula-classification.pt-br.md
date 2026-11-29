@@ -23,12 +23,11 @@ pelo agente de dados permanece intacto.
   O recorte lido pelo modelo vira a imagem (`metadata.src`), então a exportação
   mostra o desenho descrito. Reconcilia suas obrigações usando
   `reconcile_reclassified_element_processing_needs`, que também remove as
-  necessidades exclusivas de fórmula (`normalize-formula`). A etapa de imagens
+  observações exclusivas de fórmula (`normalize-formula-detected`). A etapa de imagens
   ignora essa descrição já concluída, evitando uma segunda solicitação visual.
 - **Indefinido** (o modelo marca `classification_uncertain`): preserva o
   conteúdo e a região originais, registra metadados, não executa reconhecimento
-  matemático, restringe `verbalize-formula` à revisão humana e remove
-  `normalize-formula`. Essa escalada explícita pode impedir a conclusão
+  matemático e restringe `verbalize-formula` à revisão humana. Essa escalada explícita pode impedir a conclusão
   automática do job; ela não confirma que a região seja matemática.
 - **Não classificado** (sem resposta: provedor bloqueado, recorte indisponível,
   falha da chamada visual): não é evidência contra matemática, então a região

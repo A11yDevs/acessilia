@@ -450,4 +450,5 @@ def test_builder_inspect_document_needs_materializes_with_default_catalog() -> N
     formula = _element("el-1", "formula", text=r"\( x^2 \)")
     obs, obls = builder.inspect_document_needs([formula])
     assert [o.kind for o in obs] == ["normalize-formula-detected"]
-    assert [o.kind for o in obls] == ["normalize-formula"]
+    # Observation only since #804: the conversions strip the delimiters.
+    assert obls == []

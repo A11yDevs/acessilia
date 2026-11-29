@@ -104,7 +104,6 @@ DEFAULT_METHOD_COSTS = {
     "agreement-rule": 5,
     "xycut-order": 10,
     "skeleton-order": 5,
-    "latex-normalizer": 10,
     "rep-guard": 5,
     "tailjoin": 5,
     "tailjoin-positioned": 5,
@@ -140,7 +139,7 @@ DEFAULT_METHOD_COSTS = {
 # kind -> (rationale, métodos admissíveis)
 #: v2.3 needs the builder emits only for an element of this type, on its own
 #: text: once the element is another type they no longer apply, and their
-#: methods (``latex-normalizer`` filters formulas) would find no target.
+#: observations would describe text the element no longer has.
 TYPE_BOUND_V23_KINDS: dict[str, frozenset[str]] = {
     "formula": frozenset({"normalize-formula"}),
 }
@@ -158,9 +157,12 @@ V23_OBLIGATION_BY_KIND = {
         "Ordem de leitura precisa seguir as colunas da página.",
         ["xycut-order", "skeleton-order", "human-review"],
     ),
+    # Observation only since Core 0.3.37 (#804): the formula conversions
+    # (``verbalize-formula``) already strip the delimiters from their input,
+    # so the detector records the evidence and no obligation is planned.
     "normalize-formula": (
-        "Fórmula exige normalização de delimitadores e símbolos.",
-        ["latex-normalizer", "mathml", "human-review"],
+        "Fórmula traz delimitadores e espaços que a conversão remove.",
+        [],
     ),
     "rescue-omitted-block": (
         "Bloco presente em um provider foi omitido na fusão.",

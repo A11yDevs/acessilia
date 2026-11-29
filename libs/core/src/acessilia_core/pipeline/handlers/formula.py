@@ -1,4 +1,4 @@
-"""Formula handlers: MathML, spoken text and normalized LaTeX for formula obligations.
+"""Formula handlers: MathML and spoken text for formula obligations.
 
 ``mathml`` and ``latex-verbalizer`` convert and speak each target formula
 through the Toolbox (``toolbox_convert_latex`` and ``toolbox_verbalize_latex``,
@@ -7,9 +7,10 @@ the method explicitly so the executor can try another one or replan. Both mark
 implicit products with the variables the whole document uses, as the canonical
 build does, and normalize the few named operators whose printed name a
 recognizer may space out (``\\operatorname{D o m}``), so the speech applies the
-operator instead of reading a product of letters (#546). ``latex-normalizer``
-normalizes the LaTeX in place. Moved verbatim from the PDDL orchestrator once
-ADR-0017 was accepted (#402, phase 3, step 6).
+operator instead of reading a product of letters (#546). Moved verbatim from
+the PDDL orchestrator once ADR-0017 was accepted (#402, phase 3, step 6).
+``latex-normalizer`` was retired in Core 0.3.37 (#804): its stripped LaTeX had
+no consumer, and both conversions strip the delimiters from their own input.
 """
 
 from __future__ import annotations
@@ -22,7 +23,6 @@ from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.elements import _element_to_block, _text_kept_by_picture
 from acessilia_core.pipeline.handlers import messages as step_messages
-from acessilia_core.pipeline.handlers.common import _target_elements
 from acessilia_core.pipeline.obligations import _formula_elements_for_obligation
 from acessilia_core.toolbox.toolbox_math_tools import (
     MSG_MATHML_UNAVAILABLE,
@@ -156,42 +156,5 @@ def _handle_latex_verbalizer_method(
         validated=False,
         message=n(*step_messages.MSG_VERBALIZATION_GENERATED_PARTIAL, len(elements)).format(
             done=verbalized, total=len(elements)
-        ),
-    )
-
-
-def _handle_latex_normalizer_method(
-    manifest: ProcessingManifest, obligation_id: str
-) -> MethodResult:
-    """Normalize the LaTeX of every formula target in place."""
-    elements = [
-        el
-        for el in _target_elements(manifest, obligation_id)
-        if el.type == "formula"
-    ]
-    if not elements:
-        return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
-
-    normalized = 0
-    for element in elements:
-        cleaned = normalize_latex(element.text or "")
-        if not cleaned:
-            continue
-        element.metadata["latex_normalized"] = cleaned
-        normalized += 1
-
-    if normalized != len(elements):
-        return MethodResult(
-            success=False,
-            validated=False,
-            message=n(*step_messages.MSG_LATEX_NORMALIZED_PARTIAL, len(elements)).format(
-                done=normalized, total=len(elements)
-            ),
-        )
-    return MethodResult(
-        success=True,
-        validated=True,
-        message=n(*step_messages.MSG_LATEX_NORMALIZED, normalized).format(
-            count=normalized
         ),
     )

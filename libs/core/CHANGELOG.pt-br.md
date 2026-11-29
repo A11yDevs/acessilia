@@ -2,6 +2,32 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.37 — aposentadoria do `latex-normalizer` local (#804)
+
+O método `latex-normalizer` e o seu handler foram removidos em vez de migrados
+para a Toolbox: ele só guardava o LaTeX da fórmula sem delimitadores em
+`metadata.latex_normalized`, que nenhum renderizador nem código do SDK ou da
+Toolbox lia, e `mathml` e `latex-verbalizer` já removem os delimitadores da
+própria entrada. O detector continua registrando `normalize-formula-detected`,
+mas `normalize-formula` não planeja obrigação.
+- Mudança na saída: o bloco canônico de uma fórmula delimitada não traz mais
+  `metadata.latex_normalized`, que só passava até ele. Texto, MathML,
+  verbalização e chamadas à Toolbox não mudam, com as conversões disponíveis
+  ou não (`tests/test_retired_checkpoint_upgrade.py`).
+- Checkpoints antigos de manifesto e de enriquecimento descartam as suas
+  obrigações `normalize-formula` antes do planejamento. Um checkpoint de plano
+  que ainda tenha uma é migrado, não reutilizado: o job planeja de novo a
+  partir do manifesto desse checkpoint, sobre a seleção do plano salvo,
+  preservando e gravando `replans`, `discoveries` e os adiamentos por
+  admissão. Sua execução só é retomada se o novo plano for o mesmo plano; caso
+  contrário, o trabalho do plano salvo roda de novo desde o início
+  (`pipeline/retired_checkpoints.py`).
+- Um checkpoint de execução retomado também perde as obrigações aposentadas.
+- `LOCAL_METHODS` e a baseline de métodos transitórios perdem um método.
+- `_log_availability` passou para `toolbox_gate.log_decision`. O domínio PDDL e a descrição fixados, o SDK e a Toolbox não mudam;
+a descrição v2.4 ainda lista o método aposentado até a próxima versão do
+domínio.
+
 ## 0.3.36 — sinais de admissão para dimensionar o runner e a fila (#829)
 
 O serviço agora pode dimensionar `QUEUE_MAX_CONCURRENT`, `MODEL_CALL_WORKERS`

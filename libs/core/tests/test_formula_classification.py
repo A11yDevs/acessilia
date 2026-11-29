@@ -190,7 +190,8 @@ async def test_a_reclassified_drawing_leaves_no_formula_obligation_behind(monkey
     observations, obligations = inspect_document_needs(manifest.elements)
     manifest.observations.extend(observations)
     manifest.obligations.extend(obligations)
-    assert {o.kind for o in manifest.obligations} == {"verbalize-formula", "normalize-formula"}
+    assert {o.kind for o in manifest.obligations} == {"verbalize-formula"}
+    assert [o.kind for o in manifest.observations if o.kind.startswith("normalize-formula")]
     install_vision(monkeypatch, VisionOutput(
         kind="description", description="A drawn sodium chloride lattice.",
         language="en", confidence=0.8,

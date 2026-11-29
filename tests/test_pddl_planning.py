@@ -335,8 +335,9 @@ class TestV23Costs:
         from acessilia_core.planning.domain_bundle import V23_OBLIGATION_KINDS
 
         assert set(V23_OBLIGATION_KINDS) == set(V23_OBLIGATION_BY_KIND)
+        observation_only = {"normalize-formula"}  # #804: no obligation, no method
         for kind, (_, methods) in V23_OBLIGATION_BY_KIND.items():
-            assert methods, f"{kind} sem métodos"
+            assert bool(methods) is (kind not in observation_only), kind
             for method in methods:
                 assert method in DEFAULT_METHOD_COSTS, f"{kind}: {method} sem custo"
 
@@ -344,7 +345,7 @@ class TestV23Costs:
         from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS as C
 
         deterministic = (
-            "agreement-rule", "xycut-order", "skeleton-order", "latex-normalizer",
+            "agreement-rule", "xycut-order", "skeleton-order",
             "rep-guard", "tailjoin", "tailjoin-positioned", "verse-chunker",
             "line-number-extractor", "norm-fix",
         )
