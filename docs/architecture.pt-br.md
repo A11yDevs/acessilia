@@ -126,7 +126,11 @@ transitórios. `run_blocking`, cache e extração estrutural mantêm seus execut
 e políticas de cancelamento atuais. Logs localizados registram saturação,
 expiração do prazo, abandono, tempo de fila e duração da execução. `snapshot()`
 expõe reservas de workers ativas, chamadas pendentes/abandonadas, rejeições e
-expirações para observabilidade (#385), sem registrar imagens ou prompts.
+expirações; o `GET /api/v1/metrics` autenticado publica esse snapshot com a
+capacidade, retries/recuperações de admissão, objetos adiados/degradados e a
+profundidade da fila de jobs para operadores e benchmarks (#829,
+[ADR-0034](adr/0034-model-call-admission-metrics.pt-br.md)), sem registrar
+imagens ou prompts.
 
 Uma chamada expirada/cancelada já em execução retém sua reserva, thread,
 conexão e Agent/cliente até o provider terminar. O resultado tardio é descartado.

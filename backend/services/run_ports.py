@@ -6,6 +6,7 @@ from acessilia_core.ports import RunOutcome, RunPorts
 from backend.config.settings import settings
 from backend.services.cache import ContentCache
 from backend.services.job_checkpoint import FileJobCheckpoints
+from backend.services.model_call_metrics import model_call_metrics
 from backend.services.operation_registry import JobOperations
 
 
@@ -34,6 +35,7 @@ def service_run_ports(
         checkpoints=FileJobCheckpoints(task_id, checkpoint_options()) if task_id else None,
         operations=JobOperations(task_id) if task_id else None,
         outcome=outcome or RunOutcome(),
+        admission=model_call_metrics,
     )
 
 

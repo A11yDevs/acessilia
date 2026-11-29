@@ -36,6 +36,7 @@ from backend.config.settings import Settings, settings
 from backend.services import shutdown
 from backend.services.cache import drop_cache, get_cached, set_cache
 from backend.services.history_service import finalizar_conversao, registrar_conversao
+from backend.services.model_call_metrics import record_payload_metadata
 from backend.services.model_calls import get_model_calls
 from backend.services.operation_registry import operation_registry
 from backend.services.run_ports import service_run_ports
@@ -383,8 +384,7 @@ async def process(
         if isinstance(resultado, dict):
             raw_text = resultado["text"]
             payload_metadata = resultado.get("canonical_metadata")
-            if isinstance(payload_metadata, dict):
-                canonical_metadata = payload_metadata
+            canonical_metadata = record_payload_metadata(payload_metadata)
             payload_warnings = resultado.get("technical_warnings")
             if isinstance(payload_warnings, list):
                 technical_warnings = [str(item) for item in payload_warnings]

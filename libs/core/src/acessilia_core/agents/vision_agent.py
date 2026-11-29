@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from acessilia_core.agents.ai_client import active_model_name, get_agno_model
 
 from acessilia_core.agents.model_call_policy import ADMISSION_RETRIES, ADMISSION_RETRY_SECONDS, model_call_deadline  # isort: skip
-from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected, ModelCallRunner, current_model_calls  # isort: skip
+from acessilia_core.agents.model_calls import AdmissionRetryTracker, ModelCallClosed, ModelCallRejected, ModelCallRunner, current_model_calls  # isort: skip
 from acessilia_core.agents.output_schemas import (
     PAGE_INSPECTION_INSTRUCTION,
     VISION_SCHEMA_INSTRUCTION,
@@ -374,6 +374,7 @@ class _VisionRetryRunner(Generic[OutputModel]):
         self.timeout_retries = 0
         self.context_retries = 0
         self.admission_retries = 0
+        self._admission = AdmissionRetryTracker(model_calls, kind="vision")
 
     async def _retry_after_context_overflow(self, error: BaseException) -> bool:
         if (
@@ -438,7 +439,7 @@ class _VisionRetryRunner(Generic[OutputModel]):
             agent.run, input=attempt_prompt, images=[Image(content=self.image_bytes)]
         )
         try:
-            response = await self.model_calls.run(
+            response = await self._admission.run(
                 run,
                 timeout=model_call_deadline(self.models.model_call_timeout_seconds),
                 label=f"VisionAgent/{self.label}/page-{self.page_num}",

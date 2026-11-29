@@ -44,6 +44,7 @@ from acessilia_core.i18n.log_messages import (
     MSG_MODEL_CALL_FULL,
 )
 from acessilia_core.logger import logger
+from backend.services.model_call_metrics import model_call_metrics
 
 T = TypeVar("T")
 
@@ -79,17 +80,37 @@ class ModelCallExecutor:
         self._active: dict[int, _Call] = {}
         self._pending: OrderedDict[int, _Call] = OrderedDict()
         self._closed = False
-        self._rejections = 0
+        self._started_at = time.monotonic()
+        self._submitted = 0
+        self._admitted = 0
+        self._completed = 0
+        self._failed = 0
+        self._rejected_capacity = 0
+        self._rejected_closed = 0
         self._expirations = 0
 
-    def snapshot(self) -> dict[str, int | bool]:
+    def snapshot(self) -> dict[str, int | bool | float]:
         with self._lock:
             return {
                 "active": len(self._active), "pending": len(self._pending),
                 "abandoned": sum(c.abandoned for c in self._active.values()),
-                "rejections": self._rejections, "expirations": self._expirations,
+                "rejections": self._rejected_capacity + self._rejected_closed,
+                "expirations": self._expirations,
                 "closed": self._closed,
+                "workers": self.limits.workers,
+                "max_pending": self.limits.max_pending,
+                "uptime_seconds": round(time.monotonic() - self._started_at, 3),
+                "submitted": self._submitted,
+                "admitted": self._admitted,
+                "completed": self._completed,
+                "failed": self._failed,
+                "rejected_capacity": self._rejected_capacity,
+                "rejected_closed": self._rejected_closed,
             }
+
+    def record_admission_retry(self, *, kind: str, recovered: bool = False) -> None:
+        """Count a retry, or its recovery, after a local rejection (#829)."""
+        model_call_metrics.record_admission_retry(kind=kind, recovered=recovered)
 
     def _log(self, message: str, label: str, *, warning: bool = False, **fields: Any):
         values: dict[str, Any] = self.snapshot()
@@ -106,20 +127,25 @@ class ModelCallExecutor:
         rejected = None
         closed = False
         with self._lock:
+            self._submitted += 1
             if self._closed:
-                self._rejections += 1
+                # Lifecycle, not capacity pressure: a deploy or shutdown must
+                # not inflate the admission-rejection signal (#829).
+                self._rejected_closed += 1
                 rejected = MSG_MODEL_CALL_CLOSED
                 closed = True
             elif (
                 len(self._active) >= self.limits.workers
                 and len(self._pending) >= self.limits.max_pending
             ):
-                self._rejections += 1
+                self._rejected_capacity += 1
                 rejected = MSG_MODEL_CALL_FULL
             elif len(self._active) < self.limits.workers:
                 self._dispatch(entry)
+                self._admitted += 1
             else:
                 self._pending[id(entry)] = entry
+                self._admitted += 1
         if rejected is not None:
             self._log(LOG_MODEL_CALL_REJECTED, label, warning=True)
             error = ModelCallClosed if closed else ModelCallRejected
@@ -200,8 +226,10 @@ class ModelCallExecutor:
                 if completed and not entry.result.done():
                     if failure is not None:
                         entry.result.set_exception(failure)
+                        self._failed += 1
                     else:
                         entry.result.set_result(value)
+                        self._completed += 1
             self._log(LOG_MODEL_CALL_STATE, entry.label, event="finished",
                       queue_wait=(entry.started or time.monotonic()) - entry.submitted,
                       execution=time.monotonic() - entry.started if entry.started else 0)
@@ -271,6 +299,38 @@ def get_model_calls() -> ModelCallExecutor:
             from backend.config.settings import settings
             _owner = ModelCallExecutor(ModelCallLimits(settings.model_call_workers, settings.model_call_max_pending))
         return _owner
+
+
+def current_model_calls_owner() -> ModelCallExecutor | None:
+    """The current owner, without creating or replacing it (#829 review)."""
+    with _owner_lock:
+        return _owner
+
+
+def model_call_snapshot() -> dict[str, int | bool | float]:
+    """A read-only owner snapshot; zeros when the process has no owner yet."""
+    owner = current_model_calls_owner()
+    if owner is not None:
+        return owner.snapshot()
+    from backend.config.settings import settings
+
+    return {
+        "active": 0,
+        "pending": 0,
+        "abandoned": 0,
+        "rejections": 0,
+        "expirations": 0,
+        "closed": True,
+        "workers": settings.model_call_workers,
+        "max_pending": settings.model_call_max_pending,
+        "uptime_seconds": 0.0,
+        "submitted": 0,
+        "admitted": 0,
+        "completed": 0,
+        "failed": 0,
+        "rejected_capacity": 0,
+        "rejected_closed": 0,
+    }
 
 
 def shutdown_model_calls():

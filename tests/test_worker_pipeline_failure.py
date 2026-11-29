@@ -40,7 +40,7 @@ async def test_job_executor_does_not_export_pipeline_failure(tmp_path, monkeypat
         {"task_id": task_id, "status": "queued"},
     )
 
-    await JobExecutor().run(
+    outcome = await JobExecutor().run(
         ApiJob(
             task_id=task_id,
             file_path=input_path,
@@ -49,6 +49,7 @@ async def test_job_executor_does_not_export_pipeline_failure(tmp_path, monkeypat
         )
     )
 
+    assert outcome == "error"
     task = state_manager.obter(task_id)
     assert task is not None
     assert task["status"] == "error"

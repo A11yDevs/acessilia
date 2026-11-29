@@ -49,7 +49,11 @@ from acessilia_core.pipeline.enrichment.tables import (
     _enrich_table_structures,
     _tables_to_read,
 )
-from acessilia_core.pipeline.handlers.common import run_status, step_checkpoint
+from acessilia_core.pipeline.handlers.common import (
+    record_deferred_step,
+    run_status,
+    step_checkpoint,
+)
 from acessilia_core.pipeline.handlers.messages import (
     MSG_TABLE_NO_TABLE,
     MSG_TABLES_ENRICHED,
@@ -134,6 +138,9 @@ def _handle_table_enrichment_method(
     outcomes = Counter(_outcome(by_id[element_id]) for element_id in needing_ids)
     structured = outcomes.pop("read", 0) + outcomes.pop("from_text", 0)
     rejected = outcomes.get("admission_rejected", 0)
+    record_deferred_step(
+        ports, method="table-enrichment", kind="tables", targets=rejected
+    )
     return MethodResult(
         # A table the local runner rejected was never read: defer the method
         # so the replan retries it without spending the method or the table

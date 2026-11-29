@@ -2,6 +2,24 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.36 — admission signals for sizing the runner and the queue (#829)
+
+The service can now size `QUEUE_MAX_CONCURRENT`, `MODEL_CALL_WORKERS` and
+`MODEL_CALL_MAX_PENDING` from production counters instead of log inspection.
+- `RunPorts.admission` carries an optional `AdmissionObserver`; the picture,
+  table, formula-classification, formula-recognition and inspection methods
+  report one deferred step with the number of targets when local admission
+  rejects them. A run outside the service keeps the no-op observer.
+- `_VisionRetryRunner` and `DataAgent` report an admission retry and its
+  recovery through an optional method on the model-call runner. A runner that
+  does not implement it is unaffected.
+- The signals are reporting only: admission sizing, retries, caching, the
+  PDDL domain and the Core–Toolbox contracts do not change. The service owns
+  the process counters and the authenticated `GET /api/v1/metrics` surface
+  ([ADR-0034](../../docs/adr/0034-model-call-admission-metrics.md)).
+- The new `RunPorts` field has a default, so existing callers and tests keep
+  working without changes.
+
 ## 0.3.35 — planned page normalization without local prediction (#948)
 
 The detector emits one `normalize-text` assessment goal per supplied page cohort,

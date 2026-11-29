@@ -2,6 +2,25 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.36 — sinais de admissão para dimensionar o runner e a fila (#829)
+
+O serviço agora pode dimensionar `QUEUE_MAX_CONCURRENT`, `MODEL_CALL_WORKERS`
+e `MODEL_CALL_MAX_PENDING` a partir de contadores de produção, em vez de
+inspecionar logs.
+- `RunPorts.admission` carrega um `AdmissionObserver` opcional; os métodos de
+  imagens, tabelas, classificação de regiões de fórmula, reconhecimento de
+  fórmulas e inspeção reportam um passo adiado com o número de alvos quando a
+  admissão local os rejeita. Um run fora do serviço mantém o observer no-op.
+- `_VisionRetryRunner` e `DataAgent` reportam um retry de admissão e sua
+  recuperação por um método opcional do runner de chamadas. Um runner que não
+  o implementa não é afetado.
+- Os sinais são apenas de reporte: dimensionamento de admissão, retries, cache,
+  domínio PDDL e contratos Core–Toolbox não mudam. O serviço é dono dos
+  contadores de processo e da superfície autenticada `GET /api/v1/metrics`
+  ([ADR-0034](../../docs/adr/0034-model-call-admission-metrics.pt-br.md)).
+- O novo campo de `RunPorts` tem default, então chamadores e testes existentes
+  continuam funcionando sem alteração.
+
 ## 0.3.35 — normalização por página planejada sem previsão local (#948)
 
 O detector emite uma meta de avaliação `normalize-text` por coorte de página

@@ -88,3 +88,71 @@ class HealthResponse(BaseModel):
     #: then false, since nothing confirms the running image is still the latest.
     update_check_stale: bool = False
     up_to_date: bool = False
+
+
+class ModelCallSnapshot(BaseModel):
+    #: Instantaneous occupancy; the counters below are monotonic per process.
+    active: int
+    pending: int
+    abandoned: int
+    rejections: int
+    expirations: int
+    closed: bool
+    workers: int
+    max_pending: int
+    submitted: int
+    admitted: int
+    completed: int
+    failed: int
+    #: Seconds since this executor owner started counting. A reset identifies
+    #: a new owner generation; the endpoint never creates one just to read.
+    uptime_seconds: float
+    #: Capacity pressure separated from shutdown, so a deploy does not look
+    #: like an admission problem (#829).
+    rejected_capacity: int
+    rejected_closed: int
+
+
+class AdmissionMetricsSnapshot(BaseModel):
+    #: Seconds since the process started counting, not a wall-clock timestamp.
+    uptime_seconds: float
+    admission_retries: int
+    admission_retry_recovered: int
+    retries_by_kind: dict[str, int]
+    recovered_by_kind: dict[str, int]
+    deferred_steps: int
+    deferred_targets: int
+    deferred_by_method: dict[str, int]
+    deferred_by_kind: dict[str, int]
+    degraded_targets: int
+    degraded_by_kind: dict[str, int]
+    degraded_by_reason: dict[str, int]
+
+
+class QueueSnapshot(BaseModel):
+    queued: int
+    active: int
+    started: int
+    processing: int
+    max_concurrent: int
+    completed: int
+    failed: int
+    cancelled: int
+    cancelled_queued: int
+    interrupted: int
+    wait_seconds_total: float
+    run_seconds_total: float
+
+
+class MetricsCapacity(BaseModel):
+    model_call_workers: int
+    model_call_max_pending: int
+    queue_max_concurrent: int
+    vision_concurrency: int
+
+
+class MetricsResponse(BaseModel):
+    model_calls: ModelCallSnapshot
+    admission: AdmissionMetricsSnapshot
+    queue: QueueSnapshot
+    capacity: MetricsCapacity

@@ -47,12 +47,27 @@ class RejectingRunner:
         self.rejections = rejections
         self.error = error
         self.calls = 0
+        self.retries = 0
+        self.recovered = 0
 
     async def run(self, call, *, timeout, label):
         self.calls += 1
         if self.calls <= self.rejections:
             raise self.error("model-call execution capacity is full")
         return SimpleNamespace(content="answer")
+
+    def record_admission_retry(self, *, kind: str, recovered: bool = False) -> None:
+        if recovered:
+            self.recovered += 1
+        else:
+            self.retries += 1
+
+
+class FailingMetricsRunner(RejectingRunner):
+    """A runner whose optional metrics method fails; the call must still work."""
+
+    def record_admission_retry(self, *, kind: str, recovered: bool = False) -> None:
+        raise RuntimeError("metrics store is down")
 
 
 @pytest.fixture(autouse=True)
@@ -84,6 +99,23 @@ async def test_the_vision_agent_retries_a_rejection_once_without_spending_an_ans
 
     assert await agent.describe_region(b"image", "embedded_image") is _DESCRIPTION
     assert runner.calls == 2
+    assert runner.retries == 1
+    assert runner.recovered == 1
+
+
+@pytest.mark.asyncio
+async def test_a_metrics_failure_does_not_change_the_vision_retry(monkeypatch):
+    runner = FailingMetricsRunner(rejections=1)
+    monkeypatch.setattr(vision_agent, "validate_structured_run", lambda *_a, **_k: _DESCRIPTION)
+    agent = vision_agent.VisionAgent(
+        region_cache=None,
+        toolbox=toolbox_config(),
+        models=model_config(),
+        model_calls=runner,
+    )
+
+    assert await agent.describe_region(b"image", "embedded_image") is _DESCRIPTION
+    assert runner.calls == 2
 
 
 @pytest.mark.asyncio
@@ -100,6 +132,8 @@ async def test_the_vision_agent_raises_the_rejection_after_its_one_retry(monkeyp
     with pytest.raises(ModelCallRejected):
         await agent.describe_region(b"image", "embedded_image")
     assert runner.calls == 2
+    assert runner.retries == 1
+    assert runner.recovered == 0
 
 
 @pytest.mark.asyncio
@@ -112,6 +146,8 @@ async def test_the_data_agent_retries_a_rejection_once(monkeypatch):
 
     assert await agent.process_region(b"image", "table") is _TABLE
     assert runner.calls == 2
+    assert runner.retries == 1
+    assert runner.recovered == 1
 
 
 @pytest.mark.asyncio
@@ -125,6 +161,8 @@ async def test_the_data_agent_raises_the_rejection_instead_of_degrading_to_none(
     with pytest.raises(ModelCallRejected):
         await agent.process_region(b"image", "table")
     assert runner.calls == 2
+    assert runner.retries == 1
+    assert runner.recovered == 0
 
 
 @pytest.mark.asyncio

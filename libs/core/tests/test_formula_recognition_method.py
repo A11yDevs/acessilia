@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -490,3 +491,66 @@ def test_the_method_leaves_the_formulas_as_the_step_before_planning_did(monkeypa
     assert [element.model_dump() for element in inside.elements] == [
         element.model_dump() for element in before.elements
     ]
+
+
+def test_the_method_reports_the_admission_deferred_targets(monkeypatch) -> None:
+    """The service counts the objects a local rejection left for the replan (#829)."""
+    from acessilia_core.pipeline.handlers import formula_recognition as handler_module
+
+    manifest = _formulas_manifest(("f-one", ""), ("f-two", ""))
+    obligation = reconcile_document_step(manifest, FORMULA_RECOGNITION)
+
+    async def rejected(*_args, **_kwargs):
+        for element in manifest.elements:
+            if element.type == "formula":
+                element.metadata["formula_recognition_failure"] = "admission_rejected"
+
+    monkeypatch.setattr(handler_module, "_recognize_formulas", rejected)
+
+    class Sink:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str, int]] = []
+
+        def record_deferred_step(self, *, method: str, kind: str, targets: int) -> None:
+            self.calls.append((method, kind, targets))
+
+    sink = Sink()
+    result = handler_module._handle_formula_recognizer_method(
+        manifest,
+        obligation.id,
+        config=CONFIG,
+        ports=replace(RunPorts.none(), admission=sink),
+    )
+
+    assert result.failure_kind == "admission_rejected"
+    assert sink.calls == [("formula-recognizer", "formulas", 2)]
+
+
+def test_a_failing_admission_observer_does_not_change_the_deferred_result(monkeypatch) -> None:
+    """The metrics sink is best effort; a failure must not alter the method (#829 review)."""
+    from acessilia_core.pipeline.handlers import formula_recognition as handler_module
+
+    manifest = _formulas_manifest(("f-one", ""))
+    obligation = reconcile_document_step(manifest, FORMULA_RECOGNITION)
+
+    async def rejected(*_args, **_kwargs):
+        for element in manifest.elements:
+            if element.type == "formula":
+                element.metadata["formula_recognition_failure"] = "admission_rejected"
+
+    monkeypatch.setattr(handler_module, "_recognize_formulas", rejected)
+
+    class Sink:
+        def record_deferred_step(self, *, method: str, kind: str, targets: int) -> None:
+            raise RuntimeError("metrics store is down")
+
+    result = handler_module._handle_formula_recognizer_method(
+        manifest,
+        obligation.id,
+        config=CONFIG,
+        ports=replace(RunPorts.none(), admission=Sink()),
+    )
+
+    assert result.failure_kind == "admission_rejected"
+    assert result.success is False
+    assert manifest.elements[-1].metadata["formula_recognition_failure"] == "admission_rejected"

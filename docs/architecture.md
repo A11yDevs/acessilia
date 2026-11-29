@@ -120,8 +120,11 @@ region/page handlers preserve that context through their transient-loop bridge.
 `run_blocking`, cache I/O and structural extraction keep their existing executor
 and cancellation policies. Localized logs record saturation, deadline expiry,
 abandonment, queue wait and execution duration. `snapshot()` exposes active
-worker reservations, pending/abandoned calls, rejections and deadline expirations
-for observability (#385), without logging image/prompt content.
+worker reservations, pending/abandoned calls, rejections and deadline
+expirations; the authenticated `GET /api/v1/metrics` publishes it with the
+capacity, admission retries/recoveries, deferred/degraded objects and the job
+queue depth for operators and benchmarks (#829, [ADR-0034](adr/0034-model-call-admission-metrics.md)),
+without logging image/prompt content.
 
 An expired/cancelled running call still retains its reservation, thread,
 connection and per-call Agent/model client until the provider finishes. Its late
