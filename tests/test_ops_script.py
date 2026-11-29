@@ -587,23 +587,54 @@ def test_bhs_start_cuts_the_release_with_the_version_bump(server, tmp_path):
     assert "already exists" in again.stderr
 
 
-def test_bhs_start_removes_its_temp_dir_when_the_worktree_fails(server, tmp_path):
+@pytest.mark.parametrize("launcher_cache", [False, True], ids=["native-git", "launcher-cache"])
+def test_bhs_start_removes_its_temp_dir_when_the_worktree_fails(server, tmp_path, launcher_cache):
     bin_dir = tmp_path / "bin"
     real_git = shutil.which("git")
+    assert real_git is not None
+    git_temp = tmp_path / "git-temp"
+    git_temp.mkdir()
+    launcher = real_git
+    if launcher_cache:
+        # Exercise the macOS developer-tool cache behavior on Linux too.
+        cached_launcher = tmp_path / "cached-git"
+        cached_launcher.write_text(
+            '#!/usr/bin/env bash\nprintf cache > "$TMPDIR/simulated-launcher-cache"\n'
+            'exec "$OPS_TEST_REAL_GIT" "$@"\n'
+        )
+        cached_launcher.chmod(0o755)
+        launcher = str(cached_launcher)
+    attempted_worktree = tmp_path / "attempted-worktree"
     (bin_dir / "git").write_text(
-        f"""#!/usr/bin/env bash
-[ "$1 $2" = "worktree add" ] && exit 1
-exec {real_git} "$@"
+        """#!/usr/bin/env bash
+if [ "$1 $2" = "worktree add" ]; then
+  printf '%s\\n' "${@: -2:1}" > "$OPS_TEST_WORKTREE"
+  mkdir -p "${@: -2:1}/partial-checkout"
+  exit 1
+fi
+# Keep Git/xcrun's own cache separate from the BHS scratch space under test.
+TMPDIR="$OPS_TEST_GIT_TMPDIR" exec "$OPS_TEST_GIT_LAUNCHER" "$@"
 """
     )
     (bin_dir / "git").chmod(0o755)
     temp = tmp_path / "temp"
     temp.mkdir()
 
-    result = server["run"]("bhs", "start", "0.3.0", check=False, TMPDIR=str(temp))
+    result = server["run"](
+        "bhs", "start", "0.3.0", check=False, TMPDIR=str(temp),
+        OPS_TOOLBOX_REPO=str(server["origin"]),
+        OPS_TEST_REAL_GIT=real_git, OPS_TEST_GIT_LAUNCHER=launcher,
+        OPS_TEST_GIT_TMPDIR=str(git_temp), OPS_TEST_WORKTREE=str(attempted_worktree),
+    )
 
     assert result.returncode != 0
+    worktree = Path(attempted_worktree.read_text().strip())
+    assert worktree.parent == temp
+    assert worktree.name.startswith("bhs-worktree.")
+    assert not worktree.exists()
     assert list(temp.iterdir()) == []
+    if launcher_cache:
+        assert (git_temp / "simulated-launcher-cache").read_text() == "cache"
 
 
 def test_bhs_rejects_an_invalid_version(server):
