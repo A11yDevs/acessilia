@@ -190,10 +190,10 @@ def _handle_norm_fix_method(
     for element in _target_elements(manifest, obligation_id):
         item = by_id.get(element.id)
         if item is not None and item.changed:
-            before = content_revision(element)
+            content_before = content_revision(element)
             element.text = item.text
             element.metadata["norm_fixed"] = True
-            invalidate_derived_results(element, before=before)
+            invalidate_derived_results(element, before=content_before)
     record_normalization_revisions(
         manifest, obligation_id, tuple(_target_elements(manifest, obligation_id)), accepted=True
     )

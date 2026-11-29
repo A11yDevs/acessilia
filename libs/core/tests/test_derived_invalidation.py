@@ -27,6 +27,7 @@ from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
 
 SPACING_CALCULO = "C\u00b4 alculo"
+CALCULO = "C\u00e1lculo"
 
 
 def _table(text: str, *, marked: bool = False):
@@ -61,7 +62,7 @@ def test_content_revision_tracks_text_and_table_ast() -> None:
 
 
 def test_unchanged_content_keeps_derived_results() -> None:
-    table = _table("Cálculo", marked=True)
+    table = _table(CALCULO, marked=True)
     table.metadata["mathml"] = "<math/>"
     before = content_revision(table)
 
@@ -121,7 +122,7 @@ def test_snapshot_drops_only_stale_results_of_changed_elements() -> None:
 
 
 def test_changed_table_cells_drop_the_inline_math_mark() -> None:
-    table = _table("Cálculo", marked=True)
+    table = _table(CALCULO, marked=True)
     before = content_revision(table)
 
     table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "Calculo"
@@ -138,7 +139,7 @@ def test_unicode_repair_drops_the_mark_of_a_table_it_rewrote() -> None:
     result = text_handlers._handle_unicode_repair_method(manifest, obligation.id)
 
     assert result.success is True
-    assert table.metadata["table_ast"]["body"][0]["cells"][0]["text"] == "Cálculo"
+    assert table.metadata["table_ast"]["body"][0]["cells"][0]["text"] == CALCULO
     assert "inline_math_detection" not in table.metadata
 
 
@@ -165,9 +166,9 @@ def test_formula_variable_change_drops_conversions_but_not_normalization() -> No
 @pytest.mark.parametrize("element_type", ["paragraph", "table"])
 def test_invalidation_is_idempotent_when_content_does_not_change(element_type: str) -> None:
     element = (
-        _table("Cálculo", marked=True)
+        _table(CALCULO, marked=True)
         if element_type == "table"
-        else build_element("p1", "paragraph", text="Cálculo", metadata={"mathml": "<math/>"})
+        else build_element("p1", "paragraph", text=CALCULO, metadata={"mathml": "<math/>"})
     )
     before = content_revision(element)
 

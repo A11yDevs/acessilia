@@ -871,16 +871,12 @@ def _record_formula_recognition(
     """Fold a formula's recognition into it, or record why there is none; True when filled.
 
     :class:`_FormulaEnrichment` documents ``metadata["formula_recognition"]``.
-    A recognized LaTeX replaces the text the earlier conversions were made
-    from, so their MathML and speech are dropped (#840).
     """
     before = content_revision(element)
     if gate.rejected:
-        logger.info(
-            t(LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES).format(
-                element_id=element.id, page=page_number, rejected=gate.rejected,
-            )
-        )
+        logger.info(t(LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES).format(
+            element_id=element.id, page=page_number, rejected=gate.rejected,
+        ))
     if not latex:
         if gate.rejected:
             element.metadata["formula_recognition"] = {
