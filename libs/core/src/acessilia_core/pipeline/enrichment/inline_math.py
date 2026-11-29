@@ -340,6 +340,9 @@ async def _mark_table_inline_math(
         _splice_table_element(
             table, spans=spans, heights=heights, overlays=overlays, counts=counts
         )
+        # The table has just been (re-)marked; a stale flag from the content
+        # change that brought it here no longer applies.
+        table.metadata.pop("inline_math_stale", None)
     if counts["elements"]:
         logger.info("Inline math of table cells from the text layer's fonts: {}", counts)
     return counts

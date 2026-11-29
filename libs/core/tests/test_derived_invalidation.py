@@ -23,6 +23,7 @@ from acessilia_core.manifest.derived import (
 )
 from acessilia_core.manifest.models import Obligation
 from acessilia_core.pipeline.handlers import text as text_handlers
+from acessilia_core.pipeline.handlers.fusion import _adopt_secondary_table
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
 
@@ -121,6 +122,48 @@ def test_snapshot_drops_only_stale_results_of_changed_elements() -> None:
     assert unchanged.metadata["inline_math_detection"] == {"marked": 0}
 
 
+def test_snapshot_dropping_a_table_mark_flags_it_for_re_marking() -> None:
+    table = _table("before", marked=True)
+    manifest = build_manifest([table], [])
+    before = snapshot_derived_results(manifest)
+
+    table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "after"
+
+    assert invalidate_changed_results(manifest, before) == {"t1"}
+    assert "inline_math_detection" not in table.metadata
+    assert table.metadata["inline_math_stale"] is True
+
+
+def test_snapshot_keeps_a_reassigned_equal_value() -> None:
+    table = _table("before", marked=True)
+    manifest = build_manifest([table], [])
+    before = snapshot_derived_results(manifest)
+
+    table.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "after"
+    table.metadata["inline_math_detection"] = dict(
+        table.metadata["inline_math_detection"]
+    )
+
+    assert invalidate_changed_results(manifest, before) == set()
+    assert table.metadata["inline_math_detection"] == {"marked": 1, "unmatched": 0}
+    assert "inline_math_stale" not in table.metadata
+
+
+def test_adopting_identical_content_keeps_the_mark_and_does_not_flag_stale() -> None:
+    table = _table("same", marked=True)
+
+    _adopt_secondary_table(
+        table,
+        {
+            "text": "",
+            "metadata": {"table_ast": {"body": [{"cells": [{"text": "same"}]}]}},
+        },
+    )
+
+    assert table.metadata["inline_math_detection"] == {"marked": 1, "unmatched": 0}
+    assert "inline_math_stale" not in table.metadata
+
+
 def test_changed_table_cells_drop_the_inline_math_mark() -> None:
     table = _table(CALCULO, marked=True)
     before = content_revision(table)
@@ -141,6 +184,7 @@ def test_unicode_repair_drops_the_mark_of_a_table_it_rewrote() -> None:
     assert result.success is True
     assert table.metadata["table_ast"]["body"][0]["cells"][0]["text"] == CALCULO
     assert "inline_math_detection" not in table.metadata
+    assert table.metadata["inline_math_stale"] is True
 
 
 def test_formula_variable_change_drops_conversions_but_not_normalization() -> None:

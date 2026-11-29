@@ -46,6 +46,21 @@ DERIVED_CONTENT_KEYS = frozenset(
 FORMULA_CONVERSION_KEYS = frozenset({"mathml", "verbalization"})
 
 
+def _drop_derived_key(element: ManifestElement, key: str) -> bool:
+    """Remove one derived key; a table whose mark goes stale is re-queued.
+
+    The inline math step only revisits tables flagged ``inline_math_stale``
+    (``inline_math_pending`` does not include every unmarked table), so a mark
+    dropped by any handler must set the flag or the table is never re-marked.
+    """
+    if key not in element.metadata:
+        return False
+    del element.metadata[key]
+    if key == "inline_math_detection" and element.type == "table":
+        element.metadata["inline_math_stale"] = True
+    return True
+
+
 def content_revision(element: ManifestElement) -> str:
     """A stable hash of the content derived results are computed from.
 
@@ -84,16 +99,23 @@ def invalidate_derived_results(
     if not changed:
         return False
     for key in DERIVED_CONTENT_KEYS if keys is None else keys:
-        element.metadata.pop(key, None)
+        _drop_derived_key(element, key)
     return True
 
 
 @dataclass(frozen=True)
 class DerivedSnapshot:
-    """The content revision and derived values of one element before a step."""
+    """The content revision and derived values of one element before a step.
+
+    ``values`` keeps the original objects so the safety net can tell an
+    untouched key (same object) from one the handler reassigned. ``copies``
+    keeps deep copies so an in-place mutation is not mistaken for an untouched
+    value.
+    """
 
     revision: str
     values: Mapping[str, Any]
+    copies: Mapping[str, Any]
 
 
 def snapshot_derived_results(
@@ -107,13 +129,15 @@ def snapshot_derived_results(
     snapshot: dict[str, DerivedSnapshot] = {}
     for element in manifest.elements:
         values = {
-            key: deepcopy(element.metadata[key])
+            key: element.metadata[key]
             for key in DERIVED_CONTENT_KEYS
             if key in element.metadata
         }
         if values:
             snapshot[element.id] = DerivedSnapshot(
-                content_revision(element), values
+                content_revision(element),
+                values,
+                {key: deepcopy(value) for key, value in values.items()},
             )
     return snapshot
 
@@ -125,20 +149,22 @@ def invalidate_changed_results(
     """Drop the derived state a step left behind on elements whose content changed.
 
     The executor's safety net for a handler that rewrites content without
-    calling :func:`invalidate_derived_results`. A key the handler recalculated
-    during the step is kept: only a value that is still the one captured before
-    the step is stale, so the handler's own fresh work is not thrown away.
-    Returns the ids whose derived state changed.
+    calling :func:`invalidate_derived_results`. A key the handler reassigned or
+    mutated during the step is kept; only a value that is still the original
+    object and still equal to its pre-step copy is stale, so the handler's own
+    fresh work is not thrown away. Returns the ids whose derived state changed.
     """
     changed: set[str] = set()
     for element in manifest.elements:
         previous = before.get(element.id)
         if previous is None or content_revision(element) == previous.revision:
             continue
-        for key, value in previous.values.items():
-            if key in element.metadata and element.metadata[key] == value:
-                del element.metadata[key]
-                changed.add(element.id)
+        for key, original in previous.values.items():
+            if key not in element.metadata or element.metadata[key] is not original:
+                continue
+            if element.metadata[key] == previous.copies[key]:
+                if _drop_derived_key(element, key):
+                    changed.add(element.id)
     return changed
 
 
@@ -150,7 +176,7 @@ def invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
     carry variable evidence they never saw; the canonical build reuses
     ``metadata["mathml"]`` and ``metadata["verbalization"]`` when present, so
     keeping them would ship a conversion made with the old variables. The LaTeX
-    and ``latex_normalized`` stay.
+    stays; a legacy ``latex_normalized`` stays too.
     """
     for element in manifest.elements:
         if element.type != "formula" or not (element.text or "").strip():

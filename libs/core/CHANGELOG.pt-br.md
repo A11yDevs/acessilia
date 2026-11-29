@@ -12,9 +12,10 @@ quando não mudou; um elemento inalterado, portanto, não gera nova chamada à
 Toolbox ou ao modelo. A notificação compartilhada fica em
 `acessilia_core.manifest.derived`, e o executor também a aplica na fronteira de
 cada passo, para que um handler que se esqueça dela não deixe um resultado
-obsoleto. As conversões de fórmula mantêm a invalidação pelas variáveis do
-documento, e uma tabela adotada do provedor secundário continua marcada para o
-passo de matemática inline.
+obsoleto. As conversões de fórmula mantêm a invalidação pelas variáveis do documento.
+Uma tabela adotada do provedor secundário, ou cuja marca qualquer outro
+handler invalide, fica `inline_math_stale` para o passo de matemática inline
+marcá-la de novo.
 
 ## 0.3.37 — aposentadoria do `latex-normalizer` local (#804)
 
