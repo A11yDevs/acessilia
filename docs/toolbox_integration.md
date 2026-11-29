@@ -336,7 +336,8 @@ listed; the text layer's spans are only read in a PDF with
 `INLINE_MATH_DETECTION=fonts`; a table is only cropped when it is read from
 an image and not parsed from its own text. `optional` is the same per-document
 list, so a method that makes no call appears with an empty list, and
-`document_filtered` says the report was filtered. Each step owns the predicate
+`document_filtered: true` says the report was filtered (the key is absent when
+it was not). Each step owns the predicate
 that answers "will this document make the call" (`pictures_need_crop`,
 `tables_for_enrichment`, `formula_recognition_calls`,
 `formula_regions_need_render`, `inline_math_reads_spans`,

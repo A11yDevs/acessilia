@@ -353,7 +353,8 @@ class AvailabilityDecision:
     degraded: dict[str, list[str]] = field(default_factory=dict)
     #: Whether the optional-call report was filtered by the document (#859).
     #: ``False`` for a decision built without a manifest: its report is per
-    #: method, so ``degraded`` names calls the document may not make.
+    #: method, so ``degraded`` names calls the document may not make. Only
+    #: serialized when true, so a per-method checkpoint keeps its old metadata.
     document_filtered: bool = False
 
     @property
@@ -407,7 +408,7 @@ class AvailabilityDecision:
         )
 
     def to_metadata(self) -> dict[str, Any]:
-        return {
+        metadata = {
             "mode": self.mode,
             "catalog_revision": self.catalog_revision,
             "catalog_error": self.catalog_error,
@@ -419,8 +420,12 @@ class AvailabilityDecision:
             "assumed_runnable_methods": self.assumed_runnable,
             "optional": {method: [list(pair) for pair in pairs] for method, pairs in self.optional.items()},
             "degraded_methods": self.degraded,
-            "document_filtered": self.document_filtered,
         }
+        # Kept out when false, so a per-method decision keeps the metadata it
+        # delivered before #859; absent means not filtered.
+        if self.document_filtered:
+            metadata["document_filtered"] = True
+        return metadata
 
     @classmethod
     def from_metadata(cls, metadata: dict[str, Any], toolbox: ToolboxConfig) -> AvailabilityDecision:

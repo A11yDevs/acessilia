@@ -22,10 +22,10 @@ only when the document will make the missing call:
 - `inline-math-marker` reads the spans only in a PDF with the detection on and
   prose or a stale table to mark.
 - `optional` is the same per-document list, so a method that makes no call
-  appears with an empty list; `document_filtered` records that the report was
-  filtered. `evaluate` without a manifest keeps the per-method report, sets
-  `document_filtered` false and logs "may run degraded"; `decide` always
-  passes the manifest and logs "will run degraded".
+  appears with an empty list; `document_filtered: true` records that the report
+  was filtered (the key is absent otherwise). `evaluate` without a manifest
+  keeps the per-method report, omits the key and logs "may run degraded";
+  `decide` always passes the manifest and logs "will run degraded".
 - Each step owns the predicate behind its optional calls
   (`pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
   `formula_regions_need_render`, `inline_math_reads_spans`,

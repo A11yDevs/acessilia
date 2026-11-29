@@ -30,9 +30,9 @@ For each production job in the window:
      assumed (`observe`);
    - `optional` and `degraded_methods`: the optional calls the document will
      make and the snapshot lacks. `optional` is filtered by the document, so a
-     method that makes no call appears with an empty list; `document_filtered`
-     says the report was filtered (false for a decision built without a
-     manifest, whose report is per method).
+     method that makes no call appears with an empty list; `document_filtered:
+     true` says the report was filtered (the key is absent for a decision
+     built without a manifest, whose report is per method).
 3. **The endpoints in use.** `TOOLBOX_BASE_URL`, `TOOLBOX_BASE_URLS` and the
    provider settings, without the API key. Record whether the deployment uses
    one endpoint (normally the load balancer) or independent secondary

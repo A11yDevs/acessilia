@@ -31,9 +31,9 @@ Para cada job de produção na janela:
      eram presumidos (`observe`);
    - `optional` e `degraded_methods`: as chamadas opcionais que o documento
      fará e que o snapshot não tem. `optional` é filtrado pelo documento, então
-     um método sem chamada aparece com lista vazia; `document_filtered` diz que
-     o relatório foi filtrado (falso para uma decisão sem manifesto, cujo
-     relatório é por método).
+     um método sem chamada aparece com lista vazia; `document_filtered: true`
+     diz que o relatório foi filtrado (a chave fica ausente para uma decisão
+     sem manifesto, cujo relatório é por método).
 3. **Os endpoints em uso.** `TOOLBOX_BASE_URL`, `TOOLBOX_BASE_URLS` e as
    configurações de provider, sem a chave de API. Registre se o deploy usa um
    endpoint (normalmente o balanceador) ou deploys secundários independentes.

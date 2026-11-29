@@ -337,7 +337,8 @@ então nenhuma das duas é listada; os spans da camada de texto só são lidos n
 PDF com `INLINE_MATH_DETECTION=fonts`; uma tabela só é recortada quando é
 lida de uma imagem e não é montada a partir do próprio texto. `optional` é a
 mesma lista por documento, então um método sem chamada aparece com lista
-vazia, e `document_filtered` diz que o relatório foi filtrado. Cada passo é
+vazia, e `document_filtered: true` diz que o relatório foi filtrado (a chave
+fica ausente quando não foi). Cada passo é
 dono do predicado que responde "este documento fará a chamada"
 (`pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
 `formula_regions_need_render`, `inline_math_reads_spans`,

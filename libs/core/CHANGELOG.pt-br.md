@@ -22,10 +22,10 @@ listado quando o documento fará a chamada ausente:
 - `inline-math-marker` lê os spans só num PDF com a detecção ligada e prosa ou
   tabela obsoleta a marcar.
 - `optional` é a mesma lista por documento, então um método sem chamada
-  aparece com lista vazia; `document_filtered` registra que o relatório foi
-  filtrado. `evaluate` sem manifesto mantém o relatório por método, com
-  `document_filtered` falso e o log dizendo "may run degraded"; `decide` sempre
-  passa o manifesto e diz "will run degraded".
+  aparece com lista vazia; `document_filtered: true` registra que o relatório
+  foi filtrado (a chave fica ausente caso contrário). `evaluate` sem manifesto
+  mantém o relatório por método, omite a chave e diz "may run degraded";
+  `decide` sempre passa o manifesto e diz "will run degraded".
 - Cada passo é dono do predicado por trás das suas chamadas opcionais
   (`pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
   `formula_regions_need_render`, `inline_math_reads_spans`,
