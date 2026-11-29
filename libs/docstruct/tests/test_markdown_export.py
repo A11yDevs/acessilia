@@ -1,4 +1,7 @@
+from docstruct.export.html import document_to_html
 from docstruct.export.markdown import bare_latex, document_to_markdown, render_table
+from docstruct.export.pandoc_ast import build_pandoc_ast
+from docstruct.export.txt import document_to_txt_lines
 
 
 def _doc(*blocks, title="", section_title="", children=()):
@@ -56,6 +59,43 @@ def test_table_ast_spans_and_header_scopes():
         '<thead><tr><th scope="col">Mês</th><th colspan="2" scope="col">Valor</th></tr></thead>'
         '<tbody><tr><th scope="row">Jan</th><td rowspan="2">&lt;1&gt;</td></tr></tbody></table>'
     )
+
+
+def test_benchmark_markdown_keeps_the_table_sections_as_parsed():
+    """#838: benchmark Markdown is not an accessible export.
+
+    The accessible exporters promote a non-blank first body row to a legacy
+    header when the table has no explicit header. Benchmark Markdown keeps the
+    AST's sections so the prediction matches the structure it is scored
+    against; the divergence is deliberate and pinned here.
+    """
+    document = _doc({
+        "type": "table",
+        "table_ast": {
+            "body": [
+                {"cells": [{"text": "h1"}, {"text": "h2"}]},
+                {"cells": [{"text": "a"}, {"text": "b"}]},
+            ],
+        },
+    })
+
+    markdown = document_to_markdown(document)
+    assert markdown == (
+        "<table><tbody>"
+        "<tr><td>h1</td><td>h2</td></tr>"
+        "<tr><td>a</td><td>b</td></tr>"
+        "</tbody></table>\n"
+    )
+    assert "<thead>" not in markdown
+
+    assert "<thead>" in document_to_html(document, profile="html")
+    assert document_to_txt_lines(document) == ["Row 1: h1: a; h2: b"]
+    pandoc_table = next(
+        block for block in build_pandoc_ast(document)["blocks"]
+        if block["t"] == "Table"
+    )
+    assert len(pandoc_table["c"][3][1]) == 1
+    assert len(pandoc_table["c"][4][0][3]) == 1
 
 
 def test_bare_latex_strips_one_delimiter_pair_only():

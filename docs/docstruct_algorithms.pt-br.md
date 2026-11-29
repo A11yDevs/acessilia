@@ -474,6 +474,23 @@ mudança visível de comportamento sem ganho de acessibilidade.
   resultados de linha de base TXT/HTML/DOCX/PDF-UA não mudam;
   `libs/core/tests/test_export_schema_gate.py` continua comparando-os.
 
+### 7.4 O Markdown de benchmark mantém as seções da tabela extraídas (#838)
+
+`docstruct.export.markdown.render_table` serializa cada seção da AST como ela
+está: `header` vira `<thead>` e `body` vira `<tbody>`. Ele não chama
+`split_header_and_body`, então uma tabela canônica só com linhas de corpo
+continua só com corpo no Markdown de benchmark. Os exportadores acessíveis
+chamam a função e podem promover a primeira linha de corpo não vazia a
+cabeçalho de coluna legado.
+
+A divergência é intencional. O Markdown de benchmark é um formato de predição
+pontuado contra a estrutura extraída, não um artefato acessível entregue;
+promover um cabeçalho mudaria a predição e, portanto, a pontuação. HTML, TXT,
+DOCX e PDF/UA são as saídas acessíveis, e compartilham a inferência legada.
+`libs/docstruct/tests/test_markdown_export.py` fixa os dois lados da
+divergência, para que ela não mude em silêncio. O resumo para quem usa o
+benchmark está em [bench.pt-br.md](bench.pt-br.md).
+
 ## 8. Documentação relacionada
 
 - [libs/docstruct/README.md](../libs/docstruct/README.md) — API pública.
