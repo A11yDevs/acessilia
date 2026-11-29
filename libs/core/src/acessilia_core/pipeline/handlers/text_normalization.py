@@ -9,6 +9,7 @@ from acessilia_core.config import CoreConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
 from acessilia_core.logger import logger
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import (
     ManifestElement,
     Obligation,
@@ -189,8 +190,10 @@ def _handle_norm_fix_method(
     for element in _target_elements(manifest, obligation_id):
         item = by_id.get(element.id)
         if item is not None and item.changed:
+            before = content_revision(element)
             element.text = item.text
             element.metadata["norm_fixed"] = True
+            invalidate_derived_results(element, before=before)
     record_normalization_revisions(
         manifest, obligation_id, tuple(_target_elements(manifest, obligation_id)), accepted=True
     )

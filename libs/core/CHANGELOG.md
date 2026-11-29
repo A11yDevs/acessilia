@@ -2,6 +2,18 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.37 — content changes invalidate derived element results (#840)
+
+An element's inline-math mark, MathML, speech and normalized LaTeX now follow
+the content they were computed from. A handler that rewrites the text or table
+AST drops those keys when the revision changed and keeps them when it did not;
+an unchanged element therefore makes no new Toolbox or model call. The shared
+notification lives in `acessilia_core.manifest.derived`, and the executor also
+applies it at each step boundary, so a handler that forgets it cannot leave a
+stale result. Formula conversions keep their document-variable invalidation,
+and a table adopted from the secondary provider is still flagged for the
+inline-math step.
+
 ## 0.3.36 — admission signals for sizing the runner and the queue (#829)
 
 The service can now size `QUEUE_MAX_CONCURRENT`, `MODEL_CALL_WORKERS` and

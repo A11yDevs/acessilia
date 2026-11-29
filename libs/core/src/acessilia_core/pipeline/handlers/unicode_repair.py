@@ -13,6 +13,7 @@ from typing import Any
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
 from acessilia_core.logger import logger
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.detectors import unicode_repair_text
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _OVERLAY_HOST_TOLERANCE, _bbox
@@ -122,8 +123,13 @@ def _compose_in_host(
     ``compose_in_text`` otherwise); a formula whose text is already LaTeX is
     not touched (``host-is-latex``).
     """
+    before = content_revision(host)
     if host.type == "table":
-        return compose_in_grid(host.metadata.get("table_ast"), x_fraction, y_fraction)
+        outcome = compose_in_grid(
+            host.metadata.get("table_ast"), x_fraction, y_fraction
+        )
+        invalidate_derived_results(host, before=before)
+        return outcome
     if host.type == "formula" and has_latex_markup(host.text):
         return "host-is-latex"
     outcome, text = compose_in_text(
@@ -131,6 +137,7 @@ def _compose_in_host(
     )
     if text is not None:
         host.text = text
+    invalidate_derived_results(host, before=before)
     return outcome
 
 
@@ -280,6 +287,7 @@ def _apply_unicode_repair_to_element(
     detection: Detection,
     allow_standalone: bool,
 ) -> tuple[bool, bool]:
+    before = content_revision(element)
     # A word-internal spacing accent (``C´ alculo``) is legacy extraction
     # evidence. Standalone accents (separated from their word) are only
     # included when the document has enough of the word-internal shape;
@@ -304,6 +312,7 @@ def _apply_unicode_repair_to_element(
             "needs_review": needs_review,
             "confidence": None,
         }
+        invalidate_derived_results(element, before=before)
         return edited, needs_review
 
     original = element.text or ""
@@ -318,6 +327,7 @@ def _apply_unicode_repair_to_element(
         "needs_review": decision.needs_review,
         "confidence": decision.confidence,
     }
+    invalidate_derived_results(element, before=before)
     return edited, decision.needs_review
 
 

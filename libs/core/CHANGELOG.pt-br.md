@@ -2,6 +2,19 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.37 — mudanças de conteúdo invalidam resultados derivados (#840)
+
+A marca de matemática inline, o MathML, a fala e o LaTeX normalizado de um
+elemento agora acompanham o conteúdo de onde foram calculados. Um handler que
+reescreve o texto ou a AST da tabela descarta essas chaves quando a revisão
+mudou e as mantém quando não mudou; um elemento inalterado, portanto, não gera
+nova chamada à Toolbox ou ao modelo. A notificação compartilhada fica em
+`acessilia_core.manifest.derived`, e o executor também a aplica na fronteira de
+cada passo, para que um handler que se esqueça dela não deixe um resultado
+obsoleto. As conversões de fórmula mantêm a invalidação pelas variáveis do
+documento, e uma tabela adotada do provedor secundário continua marcada para o
+passo de matemática inline.
+
 ## 0.3.36 — sinais de admissão para dimensionar o runner e a fila (#829)
 
 O serviço agora pode dimensionar `QUEUE_MAX_CONCURRENT`, `MODEL_CALL_WORKERS`

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.handlers.common import _target_elements
@@ -158,7 +159,9 @@ def _handle_pandoc_code_method(
         text = normalize_code_text(element.text or "")
         if not text:
             continue
+        before = content_revision(element)
         element.text = text
+        invalidate_derived_results(element, before=before)
         normalized += 1
 
     if normalized != len(elements):

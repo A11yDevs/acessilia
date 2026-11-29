@@ -53,6 +53,7 @@ from acessilia_core.manifest.builder import (
     reconcile_reclassified_element_processing_needs,
     separate_equation_number,
 )
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
@@ -870,7 +871,10 @@ def _record_formula_recognition(
     """Fold a formula's recognition into it, or record why there is none; True when filled.
 
     :class:`_FormulaEnrichment` documents ``metadata["formula_recognition"]``.
+    A recognized LaTeX replaces the text the earlier conversions were made
+    from, so their MathML and speech are dropped (#840).
     """
+    before = content_revision(element)
     if gate.rejected:
         logger.info(
             t(LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES).format(
@@ -895,4 +899,5 @@ def _record_formula_recognition(
         recognition["rejected"] = gate.rejected
     element.text = preserve_equation_number(latex, element.metadata)
     element.metadata["formula_recognition"] = recognition
+    invalidate_derived_results(element, before=before)
     return True

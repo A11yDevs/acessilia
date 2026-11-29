@@ -21,6 +21,9 @@ from typing import Any
 
 from acessilia_core.config import DocumentConfig, ToolboxConfig
 from acessilia_core.logger import logger
+from acessilia_core.manifest.derived import (
+    invalidate_formula_conversions as _invalidate_conversions,
+)
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _OVERLAY_HOST_TOLERANCE, _bbox
 from acessilia_core.pipeline.toolbox import _source_artifact_id
@@ -357,16 +360,14 @@ def _invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
     The ``mathml`` and ``latex-verbalizer`` handlers mark implicit products
     with the variables the manifest had when they ran. A block added during the
     plan can carry variable evidence they never saw, either already written as
-    ``$…$`` or marked by the inline math step on the replan (#640, M4b). The canonical build reuses
-    ``metadata["mathml"]`` and ``metadata["verbalization"]`` when present, so
-    keeping them would ship a conversion made with the old variables; dropping
-    them makes the build redo every formula with the final manifest. The LaTeX
-    and ``latex_normalized`` stay.
+    ``$…$`` or marked by the inline math step on the replan (#640, M4b). The
+    canonical build reuses ``metadata["mathml"]`` and ``metadata["verbalization"]``
+    when present, so keeping them would ship a conversion made with the old
+    variables; dropping them makes the build redo every formula with the final
+    manifest. The LaTeX and ``latex_normalized`` stay. The key set lives in
+    :mod:`acessilia_core.manifest.derived` (#840).
     """
-    for element in manifest.elements:
-        if element.type == "formula" and (element.text or "").strip():
-            element.metadata.pop("mathml", None)
-            element.metadata.pop("verbalization", None)
+    _invalidate_conversions(manifest)
 
 
 def inline_math_pending(manifest: ProcessingManifest) -> list[str]:

@@ -49,6 +49,10 @@ from acessilia_core.execution.models import (
 )
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
+from acessilia_core.manifest.derived import (
+    invalidate_changed_results,
+    snapshot_derived_results,
+)
 from acessilia_core.manifest.models import (
     AttemptStatus,
     Obligation,
@@ -667,6 +671,7 @@ class ExecutorAgent:
             raise RuntimeError(t(EXE_NO_HANDLER_REGISTERED).format(method=method))
         attempt_started = datetime.now(timezone.utc)
         known = {item.id for item in state.manifest.obligations}
+        derived = snapshot_derived_results(state.manifest)
         try:
             result = handler(state.manifest, obligation.id)
         except Exception as exc:
@@ -691,6 +696,10 @@ class ExecutorAgent:
             )
             self._mark_obligation_failed(obligation, state)
             raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
+        finally:
+            # A handler that rewrote content without notifying still cannot
+            # keep derived results of the old content (#840).
+            invalidate_changed_results(state.manifest, derived)
 
         produced_ids = [artifact.id for artifact in result.artifacts]
         artifact_ids.extend(produced_ids)

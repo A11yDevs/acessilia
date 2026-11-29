@@ -28,6 +28,7 @@ from typing import Any
 from acessilia_core.config import CoreConfig, ToolboxConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import (
     Artifact,
     ManifestElement,
@@ -113,11 +114,18 @@ def _decide_table_source(
 def _adopt_secondary_table(
     element: ManifestElement, chosen: dict[str, Any]
 ) -> None:
+    before = content_revision(element)
     # Docling's table_* keys (AST, row/column counts, header) describe
     # the table being replaced; the output prefers table_ast over the
     # text, so a stale AST would hide the adopted MinerU text.
     for key in [k for k in element.metadata if k.startswith("table_")]:
         del element.metadata[key]
+    if chosen.get("text"):
+        element.text = chosen["text"]
+    chosen_meta = chosen.get("metadata") or {}
+    for key, value in chosen_meta.items():
+        if key.startswith("table_"):
+            element.metadata[key] = value
     # The inline math marked Docling's cells; the adopted cells are new, so the
     # mark is stale: the table is flagged, and the inline math step marks it
     # again on the replan (#640, M4b; the pass after execution until 0.3.19).
@@ -126,14 +134,8 @@ def _adopt_secondary_table(
     # run that the adopted text does not carry is left out. A detached-slash
     # claim stays: it is about the source's overlay, and keeping it keeps the
     # bar out of the payload.
-    element.metadata.pop("inline_math_detection", None)
-    element.metadata["inline_math_stale"] = True
-    if chosen.get("text"):
-        element.text = chosen["text"]
-    chosen_meta = chosen.get("metadata") or {}
-    for key, value in chosen_meta.items():
-        if key.startswith("table_"):
-            element.metadata[key] = value
+    if invalidate_derived_results(element, before=before):
+        element.metadata["inline_math_stale"] = True
 
 
 def _handle_table_smart_fusion_method(
@@ -574,8 +576,10 @@ def _build_fused_page_elements(
         reading_order = start_order + len(page_result)
         if index < len(originals):
             element = originals[index].model_copy(deep=True)
+            before = content_revision(element)
             element.text = raw["text"]
             element.page_number = page_number
+            invalidate_derived_results(element, before=before)
         else:
             identifier = hashlib.sha256(
                 json.dumps([manifest.manifest_id, page_number, index, raw["text"]]).encode()
