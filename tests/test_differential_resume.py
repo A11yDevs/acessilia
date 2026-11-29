@@ -148,12 +148,13 @@ def test_an_interruption_beside_another_failure_is_not_accepted() -> None:
 
 
 def test_normalization_resume_keeps_a_committed_one_pass_result(tmp_path, job_checkpoints):
-    """A second normalization failure cannot make the first step normalize twice."""
+    """A 0.3.34 per-element plan remains resumable after the page-cohort upgrade."""
     spec = build_cases.CASES["text-normalization"]
     case = _case(tmp_path, "normalization-resume", spec)
-    whole = run_case(case)
     store = {}
-    _dies(case, checkpoints=job_checkpoints(), interrupt=("document.text.normalize", 2), toolbox_store=store)
+    with patch("acessilia_core.manifest.detectors.detect_text_and_formula_normalizations", _legacy_normalization_needs):
+        whole = run_case(case)
+        _dies(case, checkpoints=job_checkpoints(), interrupt=("document.text.normalize", 2), toolbox_store=store)
     state = job_checkpoints().load("execution")
     assert state is not None and "step_progress" not in state
     elements = {item["id"]: item for item in state["manifest"]["elements"]}
@@ -165,6 +166,41 @@ def test_normalization_resume_keeps_a_committed_one_pass_result(tmp_path, job_ch
     assert whole["unhandled"] == resumed["unhandled"] == []
     assert whole["calls"].get("document.text.normalize") == 2
     assert resumed["calls"].get("document.text.normalize") == 1
+
+
+def _legacy_normalization_needs(elements):
+    """Frozen 0.3.34 prose-detector oracle (0dc033a4), only for upgrade fixtures."""
+    from acessilia_core.manifest.detectors.types import NeedCandidate
+    from docstruct.text.norm_fix import norm_fix
+
+    return [
+        NeedCandidate("normalize-text", [element], {"before": element.text, "after": norm_fix(element.text)})
+        for element in elements
+        if element.text and element.type in {"paragraph", "heading", "title", "list_item", "caption"}
+        and norm_fix(element.text) != element.text
+    ]
+
+
+def test_page_normalization_batches_the_real_detector_plan(tmp_path):
+    case = _case(tmp_path, "normalization-page", build_cases.CASES["text-normalization"])
+    result = run_case(case)
+    assert result["unhandled"] == []
+    assert result["calls"].get("document.text.normalize") == 1
+
+
+def test_multibatch_page_resume_never_applies_a_successful_prefix(tmp_path, job_checkpoints):
+    spec = {"description": "A page larger than one technical batch.", "elements": [
+        E(f"p{i}", "paragraph", "ﬁ " + PROSE, 60, 200, i + 1, norm_fixed=False)
+        for i in range(257)
+    ]}
+    case = _case(tmp_path, "normalization-multibatch", spec)
+    whole = run_case(case)
+    _dies(case, checkpoints=job_checkpoints(), interrupt=("document.text.normalize", 2))
+    state = job_checkpoints().load("execution")
+    assert all(not item["metadata"].get("norm_fixed") for item in state["manifest"]["elements"])
+    resumed = run_case(case, checkpoints=job_checkpoints())
+    assert resumed["canonical"] == whole["canonical"]
+    assert resumed["calls"].get("document.text.normalize") == 2
 
 
 def _case(tmp_path: Path, name: str, spec: dict[str, Any]) -> Path:
@@ -255,7 +291,9 @@ def test_normalizer_upgrade_invalidates_legacy_identity_and_restarts_from_source
     legacy_providers = run_identity.PROCESSING_PROVIDERS - {"toolbox_text_normalize_provider"}
     # Emulate the 0.3.29 identity, which had no normalization provider. Keep a
     # committed, non-fixed-point first step and an interrupted second one.
-    with patch.object(run_identity, "PROCESSING_PROVIDERS", legacy_providers):
+    with patch.object(run_identity, "PROCESSING_PROVIDERS", legacy_providers), patch(
+        "acessilia_core.manifest.detectors.detect_text_and_formula_normalizations", _legacy_normalization_needs
+    ):
         _dies(case, checkpoints=job_checkpoints(), interrupt=("document.text.normalize", 2))
     state = job_checkpoints().load("execution")
     first = next(item for item in state["manifest"]["elements"] if item["id"] == "p1")
@@ -266,4 +304,4 @@ def test_normalizer_upgrade_invalidates_legacy_identity_and_restarts_from_source
     # The media identity changed too: no old processed manifest is input to
     # another normalization pass. Fresh extraction supplies original text.
     assert resumed["calls"].get("document.structure.extract") == 1
-    assert resumed["calls"].get("document.text.normalize") == 2
+    assert resumed["calls"].get("document.text.normalize") == 1

@@ -48,6 +48,7 @@ ones here instead of restating them.
 | [0030](0030-providers-compete-per-capability.md) | Providers compete per capability; the structure suites stay structural | Proposed |
 | [0031](0031-job-goals-and-plan-selection.md) | Job goals outlive the selection of a plan | Accepted |
 | [0032](0032-toolbox-runtime-library-placement.md) | Toolbox operations use local libraries within deployment families | Accepted |
+| [0033](0033-page-normalization-goals.md) | Plan prose normalization as page cohorts | Accepted |
 
 ## Process
 

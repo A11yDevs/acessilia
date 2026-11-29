@@ -2,6 +2,24 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.35 — planned page normalization without local prediction (#948)
+
+The detector emits one `normalize-text` assessment goal per supplied page cohort,
+including clean prose, and no longer runs the local algorithm. Existing remote
+multi-target acceptance supplies bounded batches and atomic page-level failure.
+Selected pages, new discoveries, retargeting, old per-element checkpoints and
+one-pass results have regressions. Core's detector import pin shrinks; SDK,
+Toolbox and PDDL hashes stay unchanged. [ADR-0033](../../docs/adr/0033-page-normalization-goals.md)
+records the semantic-unit decision; [qualification](../../docs/architecture/normalization-granularity.md)
+reports real-plan gains and the explicit cost for clean/mixed pages.
+
+Review corrections (#970–#972): synchronize paired observations during pruning,
+keep logical goal ids stable, and deduplicate overlapping discoveries by assessed
+text revision. Clean assessments are covered without `norm_fixed`; changed
+input can create a fresh cohort. Messages distinguish assessed/changed counts.
+Permanent whole-cohort failures preserve all targets and deliver non-cacheable
+degradation warnings.
+
 ## 0.3.34 — explicit document-step predecessors (#865)
 
 Document steps declare their shared-target causal predecessors. Registration

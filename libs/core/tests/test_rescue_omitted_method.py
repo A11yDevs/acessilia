@@ -516,7 +516,7 @@ def test_a_restored_block_gets_its_legacy_unicode_repaired(tmp_path, mode, expec
         assert repairs[0].target_ids == ["element-rescued-p1-d-2"]
 
 
-def test_page_level_needs_are_not_derived_over_the_restored_blocks(tmp_path):
+def test_layout_needs_are_not_derived_over_the_restored_blocks(tmp_path):
     """Two restored blocks out of XY order would be a reading-order need."""
     elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
     replaced = {1: [
@@ -529,7 +529,9 @@ def test_page_level_needs_are_not_derived_over_the_restored_blocks(tmp_path):
     assert _rescue(manifest).success
 
     assert len(manifest.elements) == 3
-    assert _new_obligations(manifest) == []
+    [goal] = _new_obligations(manifest)
+    assert goal.kind == "normalize-text"
+    assert goal.target_ids == ["element-rescued-p1-d-1", "element-rescued-p1-d-2"]
 
 
 def test_a_restored_heading_that_skips_a_level_gets_its_repair(tmp_path):
@@ -539,7 +541,7 @@ def test_a_restored_heading_that_skips_a_level_gets_its_repair(tmp_path):
 
     assert _rescue(manifest).success
 
-    [obligation] = _new_obligations(manifest)
+    [obligation] = [item for item in _new_obligations(manifest) if item.kind == "repair-heading-hierarchy"]
     assert obligation.kind == "repair-heading-hierarchy"
     assert obligation.target_ids == ["element-rescued-p1-d-2"]
 
@@ -553,7 +555,9 @@ def test_an_obligation_an_enrichment_removed_does_not_come_back(tmp_path):
 
     assert _rescue(manifest).success
 
-    assert _new_obligations(manifest) == []
+    [goal] = _new_obligations(manifest)
+    assert goal.kind == "normalize-text"
+    assert goal.target_ids == ["element-rescued-p1-d-2"]
 
 
 def test_an_existing_obligation_and_its_attempts_are_kept(tmp_path):

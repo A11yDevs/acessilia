@@ -1,0 +1,921 @@
+{
+  "schema": 1,
+  "core": "0.3.35",
+  "legacy_ref": "0dc033a4d5d5a8d410b79faf7d1b0081bd310f43",
+  "platform": "macOS-15.7.9-x86_64-i386-64bit",
+  "python": "3.12.13",
+  "synthetic_request_delay_ms": 5,
+  "iterations": 3,
+  "before": {
+    "server": {
+      "cpu_ms": 4000.0,
+      "rss_bytes": 100675584
+    },
+    "storage": {
+      "files": 2,
+      "bytes": 14875
+    }
+  },
+  "profiles": [
+    {
+      "policy": "legacy",
+      "case": "dense",
+      "runs": [
+        {
+          "latency_ms": 2635.8107960004418,
+          "cpu_ms": 1595.322,
+          "planning_ms": 12.161732000095071,
+          "goals": 64,
+          "plan_steps": 66,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 2441.368671001328,
+          "cpu_ms": 1485.521,
+          "planning_ms": 9.36804699995264,
+          "goals": 64,
+          "plan_steps": 66,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 2407.549879000726,
+          "cpu_ms": 1502.1369999999995,
+          "planning_ms": 9.106322000661748,
+          "goals": 64,
+          "plan_steps": 66,
+          "selected_targets": 64
+        }
+      ],
+      "latency_median_ms": 2441.368671001328,
+      "core_isolated_peak_rss_bytes": 82694144,
+      "requests": 192,
+      "journal_rows": 192,
+      "journal_bytes": 61440,
+      "request_body_bytes": 111108,
+      "response_body_bytes": 271812,
+      "cache_hits": 0,
+      "max_request_body_bytes": 579,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "page",
+      "case": "dense",
+      "runs": [
+        {
+          "latency_ms": 183.68348399962997,
+          "cpu_ms": 162.79599999999994,
+          "planning_ms": 5.49392699940654,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 56.20614100007515,
+          "cpu_ms": 41.30000000000011,
+          "planning_ms": 2.973095000925241,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 55.70842300039658,
+          "cpu_ms": 40.03899999999994,
+          "planning_ms": 2.6300900008209283,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 64
+        }
+      ],
+      "latency_median_ms": 56.20614100007515,
+      "core_isolated_peak_rss_bytes": 74690560,
+      "requests": 3,
+      "journal_rows": 3,
+      "journal_bytes": 12288,
+      "request_body_bytes": 19632,
+      "response_body_bytes": 45213,
+      "cache_hits": 0,
+      "max_request_body_bytes": 6544,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "legacy",
+      "case": "mixed",
+      "runs": [
+        {
+          "latency_ms": 182.1724310011632,
+          "cpu_ms": 164.76400000000012,
+          "planning_ms": 6.914491999850725,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 1
+        },
+        {
+          "latency_ms": 45.42666999986977,
+          "cpu_ms": 33.40200000000016,
+          "planning_ms": 2.9298509998625377,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 1
+        },
+        {
+          "latency_ms": 43.89300700131571,
+          "cpu_ms": 32.101000000000155,
+          "planning_ms": 3.03996399998141,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 1
+        }
+      ],
+      "latency_median_ms": 45.42666999986977,
+      "core_isolated_peak_rss_bytes": 74608640,
+      "requests": 3,
+      "journal_rows": 3,
+      "journal_bytes": 12288,
+      "request_body_bytes": 1731,
+      "response_body_bytes": 4242,
+      "cache_hits": 0,
+      "max_request_body_bytes": 577,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "page",
+      "case": "mixed",
+      "runs": [
+        {
+          "latency_ms": 182.76717200023995,
+          "cpu_ms": 160.76299999999998,
+          "planning_ms": 5.501167999682366,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 52.4527309989935,
+          "cpu_ms": 38.09299999999993,
+          "planning_ms": 2.810721000059857,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 53.02544799997122,
+          "cpu_ms": 38.77699999999984,
+          "planning_ms": 2.855417000318994,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 64
+        }
+      ],
+      "latency_median_ms": 53.02544799997122,
+      "core_isolated_peak_rss_bytes": 74711040,
+      "requests": 3,
+      "journal_rows": 3,
+      "journal_bytes": 12288,
+      "request_body_bytes": 19632,
+      "response_body_bytes": 46155,
+      "cache_hits": 0,
+      "max_request_body_bytes": 6544,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "legacy",
+      "case": "clean",
+      "runs": [
+        {
+          "latency_ms": 69.43060999947193,
+          "cpu_ms": 68.3260000000001,
+          "planning_ms": 6.260565000047791,
+          "goals": 0,
+          "plan_steps": 2,
+          "selected_targets": 0
+        },
+        {
+          "latency_ms": 9.647220000260859,
+          "cpu_ms": 9.459000000000106,
+          "planning_ms": 2.885581001464743,
+          "goals": 0,
+          "plan_steps": 2,
+          "selected_targets": 0
+        },
+        {
+          "latency_ms": 8.525883000402246,
+          "cpu_ms": 8.446999999999871,
+          "planning_ms": 2.599150000605732,
+          "goals": 0,
+          "plan_steps": 2,
+          "selected_targets": 0
+        }
+      ],
+      "latency_median_ms": 9.647220000260859,
+      "core_isolated_peak_rss_bytes": 67829760,
+      "requests": 0,
+      "journal_rows": 0,
+      "journal_bytes": 0,
+      "request_body_bytes": 0,
+      "response_body_bytes": 0,
+      "cache_hits": 0,
+      "max_request_body_bytes": 0,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "page",
+      "case": "clean",
+      "runs": [
+        {
+          "latency_ms": 181.65892199976952,
+          "cpu_ms": 159.76599999999985,
+          "planning_ms": 4.83889499992074,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 50.98099599854322,
+          "cpu_ms": 36.68599999999999,
+          "planning_ms": 3.2529410000279313,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 54.075302001365344,
+          "cpu_ms": 38.16900000000012,
+          "planning_ms": 2.7755969986174023,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 64
+        }
+      ],
+      "latency_median_ms": 54.075302001365344,
+      "core_isolated_peak_rss_bytes": 74682368,
+      "requests": 3,
+      "journal_rows": 3,
+      "journal_bytes": 12288,
+      "request_body_bytes": 19632,
+      "response_body_bytes": 46170,
+      "cache_hits": 0,
+      "max_request_body_bytes": 6544,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "legacy",
+      "case": "four-pages",
+      "runs": [
+        {
+          "latency_ms": 2453.098852000039,
+          "cpu_ms": 1520.362,
+          "planning_ms": 12.677771999733523,
+          "goals": 64,
+          "plan_steps": 66,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 2317.033849998552,
+          "cpu_ms": 1421.0159999999998,
+          "planning_ms": 9.130770000410848,
+          "goals": 64,
+          "plan_steps": 66,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 2268.4612939992803,
+          "cpu_ms": 1464.3420000000003,
+          "planning_ms": 8.799025999906007,
+          "goals": 64,
+          "plan_steps": 66,
+          "selected_targets": 64
+        }
+      ],
+      "latency_median_ms": 2317.033849998552,
+      "core_isolated_peak_rss_bytes": 82300928,
+      "requests": 192,
+      "journal_rows": 192,
+      "journal_bytes": 61440,
+      "request_body_bytes": 111108,
+      "response_body_bytes": 271812,
+      "cache_hits": 0,
+      "max_request_body_bytes": 579,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "page",
+      "case": "four-pages",
+      "runs": [
+        {
+          "latency_ms": 265.7106879996718,
+          "cpu_ms": 210.01200000000009,
+          "planning_ms": 5.237682998995297,
+          "goals": 4,
+          "plan_steps": 6,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 148.65623200057598,
+          "cpu_ms": 99.61800000000021,
+          "planning_ms": 3.0469520006590756,
+          "goals": 4,
+          "plan_steps": 6,
+          "selected_targets": 64
+        },
+        {
+          "latency_ms": 150.70607300003758,
+          "cpu_ms": 101.29799999999989,
+          "planning_ms": 3.28161099969293,
+          "goals": 4,
+          "plan_steps": 6,
+          "selected_targets": 64
+        }
+      ],
+      "latency_median_ms": 150.70607300003758,
+      "core_isolated_peak_rss_bytes": 76177408,
+      "requests": 12,
+      "journal_rows": 12,
+      "journal_bytes": 12288,
+      "request_body_bytes": 23988,
+      "response_body_bytes": 56028,
+      "cache_hits": 0,
+      "max_request_body_bytes": 2004,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "legacy",
+      "case": "count-limit",
+      "runs": [
+        {
+          "latency_ms": 9621.504878999986,
+          "cpu_ms": 5890.43,
+          "planning_ms": 43.768827001258614,
+          "goals": 257,
+          "plan_steps": 259,
+          "selected_targets": 257
+        },
+        {
+          "latency_ms": 9218.77153999958,
+          "cpu_ms": 5748.259,
+          "planning_ms": 51.904338999520405,
+          "goals": 257,
+          "plan_steps": 259,
+          "selected_targets": 257
+        },
+        {
+          "latency_ms": 9450.401184998555,
+          "cpu_ms": 5855.172999999999,
+          "planning_ms": 43.55359200053499,
+          "goals": 257,
+          "plan_steps": 259,
+          "selected_targets": 257
+        }
+      ],
+      "latency_median_ms": 9450.401184998555,
+      "core_isolated_peak_rss_bytes": 88948736,
+      "requests": 771,
+      "journal_rows": 771,
+      "journal_bytes": 204800,
+      "request_body_bytes": 447291,
+      "response_body_bytes": 1092618,
+      "cache_hits": 0,
+      "max_request_body_bytes": 581,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "page",
+      "case": "count-limit",
+      "runs": [
+        {
+          "latency_ms": 227.39664900109346,
+          "cpu_ms": 187.71899999999997,
+          "planning_ms": 6.353991999276332,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 257
+        },
+        {
+          "latency_ms": 109.49382400031027,
+          "cpu_ms": 76.62499999999994,
+          "planning_ms": 4.691871999966679,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 257
+        },
+        {
+          "latency_ms": 109.09458400055883,
+          "cpu_ms": 76.24800000000009,
+          "planning_ms": 4.51332100055879,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 257
+        }
+      ],
+      "latency_median_ms": 109.49382400031027,
+      "core_isolated_peak_rss_bytes": 77238272,
+      "requests": 6,
+      "journal_rows": 6,
+      "journal_bytes": 12288,
+      "request_body_bytes": 77031,
+      "response_body_bytes": 175401,
+      "cache_hits": 0,
+      "max_request_body_bytes": 25096,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "legacy",
+      "case": "byte-limit",
+      "runs": [
+        {
+          "latency_ms": 524.3247250000422,
+          "cpu_ms": 353.31899999999996,
+          "planning_ms": 34.76935899925593,
+          "goals": 2,
+          "plan_steps": 4,
+          "selected_targets": 2
+        },
+        {
+          "latency_ms": 334.61259700015944,
+          "cpu_ms": 223.91700000000014,
+          "planning_ms": 31.27746799873421,
+          "goals": 2,
+          "plan_steps": 4,
+          "selected_targets": 2
+        },
+        {
+          "latency_ms": 330.7250380003097,
+          "cpu_ms": 221.62300000000013,
+          "planning_ms": 33.24754099958227,
+          "goals": 2,
+          "plan_steps": 4,
+          "selected_targets": 2
+        }
+      ],
+      "latency_median_ms": 334.61259700015944,
+      "core_isolated_peak_rss_bytes": 103337984,
+      "requests": 6,
+      "journal_rows": 6,
+      "journal_bytes": 12288,
+      "request_body_bytes": 3148494,
+      "response_body_bytes": 3153540,
+      "cache_hits": 0,
+      "max_request_body_bytes": 524749,
+      "one_pass_text_parity": true
+    },
+    {
+      "policy": "page",
+      "case": "byte-limit",
+      "runs": [
+        {
+          "latency_ms": 342.59680600007414,
+          "cpu_ms": 236.85500000000005,
+          "planning_ms": 14.231642000595457,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 2
+        },
+        {
+          "latency_ms": 225.33461999955762,
+          "cpu_ms": 125.50799999999995,
+          "planning_ms": 12.077375999069773,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 2
+        },
+        {
+          "latency_ms": 283.8714270001219,
+          "cpu_ms": 135.84399999999985,
+          "planning_ms": 12.124987000788678,
+          "goals": 1,
+          "plan_steps": 3,
+          "selected_targets": 2
+        }
+      ],
+      "latency_median_ms": 283.8714270001219,
+      "core_isolated_peak_rss_bytes": 95744000,
+      "requests": 3,
+      "journal_rows": 3,
+      "journal_bytes": 12288,
+      "request_body_bytes": 3147042,
+      "response_body_bytes": 3149934,
+      "cache_hits": 0,
+      "max_request_body_bytes": 1049014,
+      "one_pass_text_parity": true
+    }
+  ],
+  "concurrent": [
+    {
+      "policy": "legacy",
+      "jobs": [
+        {
+          "policy": "legacy",
+          "case": "dense",
+          "runs": [
+            {
+              "latency_ms": 2837.126296999486,
+              "cpu_ms": 1536.019,
+              "planning_ms": 13.690001998838852,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 2643.656006999663,
+              "cpu_ms": 1442.8609999999996,
+              "planning_ms": 9.089169998333091,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 2795.650720001504,
+              "cpu_ms": 1470.262,
+              "planning_ms": 8.746964998863405,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            }
+          ],
+          "latency_median_ms": 2795.650720001504,
+          "core_isolated_peak_rss_bytes": 80920576,
+          "requests": 192,
+          "journal_rows": 192,
+          "journal_bytes": 61440,
+          "request_body_bytes": 111108,
+          "response_body_bytes": 271814,
+          "cache_hits": 0,
+          "max_request_body_bytes": 579,
+          "one_pass_text_parity": true
+        },
+        {
+          "policy": "legacy",
+          "case": "dense",
+          "runs": [
+            {
+              "latency_ms": 3008.5834069996054,
+              "cpu_ms": 1551.4720000000002,
+              "planning_ms": 12.967327000296791,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 2738.306322999051,
+              "cpu_ms": 1435.272,
+              "planning_ms": 11.29372800096462,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 2776.587340000333,
+              "cpu_ms": 1493.3959999999997,
+              "planning_ms": 9.426231001270935,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            }
+          ],
+          "latency_median_ms": 2776.587340000333,
+          "core_isolated_peak_rss_bytes": 81653760,
+          "requests": 192,
+          "journal_rows": 192,
+          "journal_bytes": 61440,
+          "request_body_bytes": 111108,
+          "response_body_bytes": 271812,
+          "cache_hits": 0,
+          "max_request_body_bytes": 579,
+          "one_pass_text_parity": true
+        },
+        {
+          "policy": "legacy",
+          "case": "dense",
+          "runs": [
+            {
+              "latency_ms": 3008.5084370002733,
+              "cpu_ms": 1543.124,
+              "planning_ms": 13.55939200038847,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 2781.105269001273,
+              "cpu_ms": 1441.7450000000001,
+              "planning_ms": 11.255057999733253,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 2856.982135999715,
+              "cpu_ms": 1500.5320000000006,
+              "planning_ms": 8.987534001789754,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            }
+          ],
+          "latency_median_ms": 2856.982135999715,
+          "core_isolated_peak_rss_bytes": 81444864,
+          "requests": 192,
+          "journal_rows": 192,
+          "journal_bytes": 61440,
+          "request_body_bytes": 111108,
+          "response_body_bytes": 271812,
+          "cache_hits": 0,
+          "max_request_body_bytes": 579,
+          "one_pass_text_parity": true
+        },
+        {
+          "policy": "legacy",
+          "case": "dense",
+          "runs": [
+            {
+              "latency_ms": 3008.759177000684,
+              "cpu_ms": 1540.252,
+              "planning_ms": 13.14321999961976,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 2781.035800000609,
+              "cpu_ms": 1433.846,
+              "planning_ms": 11.297491000732407,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 2856.9996589994844,
+              "cpu_ms": 1498.087,
+              "planning_ms": 8.957202000601683,
+              "goals": 64,
+              "plan_steps": 66,
+              "selected_targets": 64
+            }
+          ],
+          "latency_median_ms": 2856.9996589994844,
+          "core_isolated_peak_rss_bytes": 81530880,
+          "requests": 192,
+          "journal_rows": 192,
+          "journal_bytes": 61440,
+          "request_body_bytes": 111108,
+          "response_body_bytes": 271812,
+          "cache_hits": 0,
+          "max_request_body_bytes": 579,
+          "one_pass_text_parity": true
+        }
+      ],
+      "wall_ms": 10319.471206001253
+    },
+    {
+      "policy": "page",
+      "jobs": [
+        {
+          "policy": "page",
+          "case": "dense",
+          "runs": [
+            {
+              "latency_ms": 205.57937800003856,
+              "cpu_ms": 166.64999999999998,
+              "planning_ms": 5.430683000668068,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 124.29483599953528,
+              "cpu_ms": 40.40599999999994,
+              "planning_ms": 3.0670380001538433,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 70.52534899958118,
+              "cpu_ms": 40.61999999999988,
+              "planning_ms": 3.1438450005225604,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            }
+          ],
+          "latency_median_ms": 124.29483599953528,
+          "core_isolated_peak_rss_bytes": 75153408,
+          "requests": 3,
+          "journal_rows": 3,
+          "journal_bytes": 12288,
+          "request_body_bytes": 19632,
+          "response_body_bytes": 45213,
+          "cache_hits": 0,
+          "max_request_body_bytes": 6544,
+          "one_pass_text_parity": true
+        },
+        {
+          "policy": "page",
+          "case": "dense",
+          "runs": [
+            {
+              "latency_ms": 208.85234300112643,
+              "cpu_ms": 168.05899999999997,
+              "planning_ms": 5.5752139996911865,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 123.79849799981457,
+              "cpu_ms": 41.39599999999999,
+              "planning_ms": 3.1936680006765528,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 73.31549300033657,
+              "cpu_ms": 40.31600000000002,
+              "planning_ms": 2.961467998829903,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            }
+          ],
+          "latency_median_ms": 123.79849799981457,
+          "core_isolated_peak_rss_bytes": 74444800,
+          "requests": 3,
+          "journal_rows": 3,
+          "journal_bytes": 12288,
+          "request_body_bytes": 19632,
+          "response_body_bytes": 45213,
+          "cache_hits": 0,
+          "max_request_body_bytes": 6544,
+          "one_pass_text_parity": true
+        },
+        {
+          "policy": "page",
+          "case": "dense",
+          "runs": [
+            {
+              "latency_ms": 204.75495699975,
+              "cpu_ms": 168.03900000000004,
+              "planning_ms": 6.259327001316706,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 120.87732100007997,
+              "cpu_ms": 39.530000000000065,
+              "planning_ms": 3.014492000147584,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 74.10610400074802,
+              "cpu_ms": 41.070000000000164,
+              "planning_ms": 3.0184259994712193,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            }
+          ],
+          "latency_median_ms": 120.87732100007997,
+          "core_isolated_peak_rss_bytes": 75026432,
+          "requests": 3,
+          "journal_rows": 3,
+          "journal_bytes": 12288,
+          "request_body_bytes": 19632,
+          "response_body_bytes": 45213,
+          "cache_hits": 0,
+          "max_request_body_bytes": 6544,
+          "one_pass_text_parity": true
+        },
+        {
+          "policy": "page",
+          "case": "dense",
+          "runs": [
+            {
+              "latency_ms": 208.53467900087708,
+              "cpu_ms": 165.78699999999992,
+              "planning_ms": 5.823090999911074,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 123.29017400043085,
+              "cpu_ms": 40.96299999999986,
+              "planning_ms": 3.0180659996403847,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            },
+            {
+              "latency_ms": 71.7833350008732,
+              "cpu_ms": 40.39900000000007,
+              "planning_ms": 3.1480060006288113,
+              "goals": 1,
+              "plan_steps": 3,
+              "selected_targets": 64
+            }
+          ],
+          "latency_median_ms": 123.29017400043085,
+          "core_isolated_peak_rss_bytes": 74842112,
+          "requests": 3,
+          "journal_rows": 3,
+          "journal_bytes": 12288,
+          "request_body_bytes": 19632,
+          "response_body_bytes": 45213,
+          "cache_hits": 0,
+          "max_request_body_bytes": 6544,
+          "one_pass_text_parity": true
+        }
+      ],
+      "wall_ms": 2005.7170529998984
+    }
+  ],
+  "warm_cache": {
+    "policy": "page",
+    "case": "dense",
+    "runs": [
+      {
+        "latency_ms": 171.56829700070375,
+        "cpu_ms": 155.0339999999999,
+        "planning_ms": 5.416664000222227,
+        "goals": 1,
+        "plan_steps": 3,
+        "selected_targets": 64
+      },
+      {
+        "latency_ms": 46.461431000352604,
+        "cpu_ms": 36.37599999999996,
+        "planning_ms": 2.541052999731619,
+        "goals": 1,
+        "plan_steps": 3,
+        "selected_targets": 64
+      },
+      {
+        "latency_ms": 48.005265000028885,
+        "cpu_ms": 37.56000000000004,
+        "planning_ms": 2.846314000635175,
+        "goals": 1,
+        "plan_steps": 3,
+        "selected_targets": 64
+      }
+    ],
+    "latency_median_ms": 48.005265000028885,
+    "core_isolated_peak_rss_bytes": 74723328,
+    "requests": 3,
+    "journal_rows": 3,
+    "journal_bytes": 12288,
+    "request_body_bytes": 19353,
+    "response_body_bytes": 45210,
+    "cache_hits": 3,
+    "max_request_body_bytes": 6451,
+    "one_pass_text_parity": true
+  },
+  "after": {
+    "server": {
+      "cpu_ms": 15500.0,
+      "rss_bytes": 102891520
+    },
+    "storage": {
+      "files": 536,
+      "bytes": 2370614
+    }
+  },
+  "limitations": [
+    "Loopback qualification, not production latency.",
+    "Timing covers detector, planner, executor and normalization HTTP; extraction/export excluded.",
+    "Isolated worker RSS includes Python and imported libraries; it is not incremental allocation.",
+    "Storage totals aggregate all runs; retention and remote journaling remain #956/#958.",
+    "no_cache bypasses Toolbox cache lookup but cacheable results are still published; warm_cache was already warm.",
+    "Cache sample was taken after the main benchmark and before the extra resume qualification.",
+    "Measurements describe the original reviewed consumer_ref; subsequent cohort lifecycle review fixes are correctness-qualified separately, not remeasured here."
+  ],
+  "core_base_ref": "0dc033a4d5d5a8d410b79faf7d1b0081bd310f43",
+  "toolbox_source_ref": "ddfad29ae187883b7323d9252d9a20faf5527d90",
+  "provider": "docstruct-text@1.0.0",
+  "docstruct": "0.5.8",
+  "redis": "8.6.1",
+  "cache_lookup_bypassed_in_profiles": true,
+  "cache_sample_after_benchmark": {
+    "keys": 268,
+    "used_memory_bytes": 3714048,
+    "used_memory_peak_bytes": 5725088,
+    "used_memory_rss_bytes": 11161600,
+    "initial_memory_not_sampled": true
+  },
+  "source_sha256": {
+    "scripts/bench/normalization_plans.py": "c6186ef16086cc8a0e73f63c3d3911b8d23f9c3af34924c8b73a7103afd8f0dc",
+    "libs/core/src/acessilia_core/manifest/detectors/text.py": "f74bbf701cb569f151e176d062c004c6145377d9c1e5435fe6dc2f2d65e019df",
+    "libs/core/src/acessilia_core/pipeline/document_obligations.py": "38b1598b4547fbc36119f37bb3a8761340f7a873346891bb1c4f1b0bc3f4d21f",
+    "libs/core/src/acessilia_core/pipeline/handlers/text_normalization.py": "3fdfba9bb3a4e70b120674c11333a674e8f3bd16474f49d66935a4dd6b7207a2"
+  },
+  "http_checkpoint_resume": {
+    "atomic": true,
+    "rehydrated": true,
+    "journal_ids_stable": true,
+    "first_batch_original_outcome_joined": true,
+    "remote_execution_cache": false
+  },
+  "consumer_ref": "bd2af16b6711b2e5b0074a2c538ed9b85de3132a"
+}

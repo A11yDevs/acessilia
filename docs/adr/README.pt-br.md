@@ -48,6 +48,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0030](0030-providers-compete-per-capability.pt-br.md) | Providers competem por capacidade; as suítes de estrutura ficam estruturais | Proposta |
 | [0031](0031-job-goals-and-plan-selection.pt-br.md) | Metas do job sobrevivem à seleção de um plano | Aceita |
 | [0032](0032-toolbox-runtime-library-placement.pt-br.md) | Operações da Toolbox usam bibliotecas locais em famílias de implantação | Aceita |
+| [0033](0033-page-normalization-goals.pt-br.md) | Planejar normalização de prosa como coortes por página | Aceita |
 
 ## Processo
 

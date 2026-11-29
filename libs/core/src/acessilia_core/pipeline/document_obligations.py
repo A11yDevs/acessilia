@@ -98,6 +98,7 @@ from acessilia_core.manifest.models import (
     Obligation,
     ProcessingManifest,
 )
+from acessilia_core.manifest.normalization import reconcile_normalization_targets
 from acessilia_core.pipeline.enrichment.formulas import (
     formulas_to_classify,
     formulas_to_recognize,
@@ -328,6 +329,8 @@ def reconcile_document_steps(manifest: ProcessingManifest, *, replan: bool = Fal
     graph against all final target sets before planning. Individual calls also
     reconcile their incoming edges against already existing predecessors.
     """
+    _validate_document_steps(DOCUMENT_STEPS)
+    reconcile_normalization_targets(manifest)
     for step in DOCUMENT_STEPS:
         reconcile_document_step(manifest, step, replan=replan)
     for step in DOCUMENT_STEPS:

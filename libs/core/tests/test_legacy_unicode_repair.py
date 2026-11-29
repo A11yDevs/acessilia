@@ -51,8 +51,8 @@ class TestManifestEmission:
             legacy_unicode_repair="off",
         )
 
-        assert observations == []
-        assert obligations == []
+        assert [item.kind for item in observations] == ["normalize-text-detected"]
+        assert _kinds(obligations) == {"normalize-text"}
 
     def test_detect_emits_an_observation_without_an_obligation(self, monkeypatch):
         observations, obligations = inspect_document_needs(
@@ -61,10 +61,11 @@ class TestManifestEmission:
         )
 
         assert [item.kind for item in observations] == [
-            "repair-legacy-unicode-detected"
+            "normalize-text-detected", "repair-legacy-unicode-detected"
         ]
-        assert obligations == []
-        assert observations[0].evidence["dotless"] == 1
+        assert _kinds(obligations) == {"normalize-text"}
+        unicode = next(item for item in observations if item.kind == "repair-legacy-unicode-detected")
+        assert unicode.evidence["dotless"] == 1
 
     def test_repair_emits_the_deterministic_obligation(self, monkeypatch):
         observations, obligations = inspect_document_needs(
@@ -72,12 +73,13 @@ class TestManifestEmission:
             legacy_unicode_repair="repair",
         )
 
-        assert len(obligations) == 1
-        obligation = obligations[0]
+        assert _kinds(obligations) == {"normalize-text", "repair-legacy-unicode"}
+        obligation = next(item for item in obligations if item.kind == "repair-legacy-unicode")
         assert obligation.kind == "repair-legacy-unicode"
         assert obligation.admissible_methods == ["unicode-repair", "human-review"]
         assert obligation.method_costs["unicode-repair"] == 5
-        assert observations[0].evidence["combining_marks"] == 1
+        unicode = next(item for item in observations if item.kind == "repair-legacy-unicode-detected")
+        assert unicode.evidence["combining_marks"] == 1
 
     def test_repair_does_not_change_the_text_while_deriving(self, monkeypatch):
         element = _element(BRASILIA)
@@ -91,12 +93,13 @@ class TestManifestEmission:
         observations, obligations = inspect_document_needs([element], legacy_unicode_repair="repair")
 
         assert "repair-legacy-unicode" in _kinds(obligations)
-        assert observations[0].evidence["spacing_diacritics"] == 1
-        assert observations[0].evidence["spacing_word_internal"] == 1
+        unicode = next(item for item in observations if item.kind == "repair-legacy-unicode-detected")
+        assert unicode.evidence["spacing_diacritics"] == 1
+        assert unicode.evidence["spacing_word_internal"] == 1
 
         manifest = build_manifest([element], obligations)
         result = text_handlers._handle_unicode_repair_method(
-            manifest, obligations[0].id
+            manifest, next(item.id for item in obligations if item.kind == "repair-legacy-unicode")
         )
         assert result.success is True
         assert element.text == "C\u00e1lculo"
@@ -107,8 +110,8 @@ class TestManifestEmission:
             legacy_unicode_repair="banana",
         )
 
-        assert observations == []
-        assert obligations == []
+        assert [item.kind for item in observations] == ["normalize-text-detected"]
+        assert _kinds(obligations) == {"normalize-text"}
 
     def test_formula_is_not_a_target(self, monkeypatch):
         observations, obligations = inspect_document_needs(

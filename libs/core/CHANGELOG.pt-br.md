@@ -2,6 +2,24 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.35 — normalização por página planejada sem previsão local (#948)
+
+O detector emite uma meta de avaliação `normalize-text` por coorte de página
+fornecida, incluindo prosa limpa, e deixa de executar o algoritmo local. O aceite
+remoto multialvo existente oferece lotes limitados e falha atômica por página.
+Há regressões para seleção, descobertas, redirecionamento, checkpoints antigos
+por elemento e resultados de uma passagem. A permissão de import do detector
+encolhe; SDK, Toolbox e hashes PDDL ficam iguais. A [ADR-0033](../../docs/adr/0033-page-normalization-goals.pt-br.md)
+registra a decisão da unidade semântica; a [qualificação](../../docs/architecture/normalization-granularity.pt-br.md)
+relata ganhos com planos reais e o custo explícito para páginas limpas/mistas.
+
+Correções da revisão (#970–#972): sincronizar observações pareadas durante a
+poda, manter ids lógicos das metas e deduplicar descobertas sobrepostas pela
+revisão do texto avaliado. Avaliações limpas ficam cobertas sem `norm_fixed`;
+entrada alterada pode criar nova coorte. Mensagens distinguem avaliados de
+alterados. Falhas definitivas da coorte preservam todos os alvos e produzem
+avisos de degradação com entrega não armazenável em cache.
+
 ## 0.3.34 — predecessores explícitos entre passos de documento (#865)
 
 Passos de documento declaram seus predecessores causais por alvos comuns. A

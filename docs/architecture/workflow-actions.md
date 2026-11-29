@@ -554,6 +554,17 @@ relations into PDDL. The shipped domain bundle/hashes and accepted plan
 checkpoints remain unchanged. No harness/reference regeneration is needed when
 only this rule changes and the historical canonical output remains equal.
 
+**Page prose normalization (#948).** Since Core 0.3.35, `normalize-text` is an
+ordinary multi-target assessment goal over supplied nonempty prose on one page,
+including clean text. It is not a `DocumentStep`: the existing ordinary-target
+rule supplies all shared prerequisites, without adding collective global waits.
+Only the selected cohort is executed. Restored content forms a separate cohort;
+open cohorts lose inapplicable targets before replanning and closed history is
+kept. The unchanged remote handler accepts all bounded technical batches
+atomically. Old accepted per-element plans keep their ids and scope. The
+[decision and qualification](normalization-granularity.md) record counts,
+failure/selection boundaries, upgrade tests and the cost of assessing clean text.
+
 **The plan decides the targets.** The method describes its obligation's
 targets that are still describable and not described, whatever the
 candidates are when it runs (a placeholder visual stays a target after a

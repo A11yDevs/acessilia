@@ -275,14 +275,92 @@
       "metadata": {}
     }
   ],
-  "observations": [],
-  "obligations": [],
+  "observations": [
+    {
+      "id": "observation-normalize-text-000003-000001",
+      "kind": "normalize-text-detected",
+      "severity": "warning",
+      "message": "Prose text requires remote normalization assessment.",
+      "target_ids": [
+        "element-000003",
+        "element-000001"
+      ],
+      "evidence": {
+        "scope": "page",
+        "page_number": 1,
+        "elements": 2
+      }
+    },
+    {
+      "id": "observation-normalize-text-000005-000007-000004-000006",
+      "kind": "normalize-text-detected",
+      "severity": "warning",
+      "message": "Prose text requires remote normalization assessment.",
+      "target_ids": [
+        "element-000005",
+        "element-000007",
+        "element-000004",
+        "element-000006"
+      ],
+      "evidence": {
+        "scope": "page",
+        "page_number": 2,
+        "elements": 4
+      }
+    }
+  ],
+  "obligations": [
+    {
+      "id": "obligation-normalize-text-000003-000001",
+      "kind": "normalize-text",
+      "status": "candidate",
+      "selected": false,
+      "target_ids": [
+        "element-000003",
+        "element-000001"
+      ],
+      "dependencies": [],
+      "admissible_methods": [
+        "norm-fix",
+        "human-review"
+      ],
+      "method_costs": {
+        "norm-fix": 5,
+        "human-review": 100
+      },
+      "attempts": [],
+      "rationale": "Prose text requires remote normalization assessment."
+    },
+    {
+      "id": "obligation-normalize-text-000005-000007-000004-000006",
+      "kind": "normalize-text",
+      "status": "candidate",
+      "selected": false,
+      "target_ids": [
+        "element-000005",
+        "element-000007",
+        "element-000004",
+        "element-000006"
+      ],
+      "dependencies": [],
+      "admissible_methods": [
+        "norm-fix",
+        "human-review"
+      ],
+      "method_costs": {
+        "norm-fix": 5,
+        "human-review": 100
+      },
+      "attempts": [],
+      "rationale": "Prose text requires remote normalization assessment."
+    }
+  ],
   "artifacts": [],
   "summary": {
     "page_count": 2,
     "element_count": 8,
-    "observation_count": 0,
-    "obligation_count": 0,
+    "observation_count": 2,
+    "obligation_count": 2,
     "element_types": {
       "heading": 1,
       "page_footer": 1,

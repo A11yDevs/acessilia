@@ -32,6 +32,7 @@ from acessilia_core.manifest.models import (
     Observation,
     ProcessingManifest,
 )
+from acessilia_core.manifest.normalization import uncovered_normalization_needs
 from acessilia_core.manifest.reconciliation import (
     build_element_obligation,
     build_element_observation,
@@ -186,7 +187,7 @@ V23_OBLIGATION_BY_KIND = {
         ["line-number-extractor", "human-review"],
     ),
     "normalize-text": (
-        "Texto exige limpezas determinísticas (ligaduras, hífen, NBSP).",
+        "Prose text requires remote normalization assessment.",
         ["norm-fix", "human-review"],
     ),
     "repair-legacy-unicode": (
@@ -702,6 +703,7 @@ def _append_processing_needs(
     observations: list[Observation],
     obligations: list[Obligation],
 ) -> None:
+    observations, obligations = uncovered_normalization_needs(manifest, observations, obligations)
     existing_observations = {item.id for item in manifest.observations}
     existing_obligations = {item.id for item in manifest.obligations}
     existing_pairs = {
@@ -712,7 +714,7 @@ def _append_processing_needs(
     )
     for item in obligations:
         pair = (item.kind, tuple(item.target_ids))
-        if item.id not in existing_obligations and pair not in existing_pairs:
+        if item.id not in existing_obligations and (pair not in existing_pairs or item.kind == "normalize-text"):
             manifest.obligations.append(item)
             existing_pairs.add(pair)
     manifest.summary.observation_count = len(manifest.observations)

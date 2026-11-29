@@ -242,8 +242,13 @@ async def test_a_restored_block_is_repaired_in_the_same_job(monkeypatch, tmp_pat
     from acessilia_core.pipeline.handlers import (
         pictures as picture_method,
         tables as table_method,
+        text_normalization,
     )
     from acessilia_core.ports import RunPorts
+    from acessilia_sdk.toolbox.text_normalization import (
+        TextObservation,
+        target_fingerprint,
+    )
 
     legacy = "The capital moved to Bras\u0131\u0301lia in the sixties."
     body = "The first paragraph of the body text."
@@ -262,6 +267,18 @@ async def test_a_restored_block_is_repaired_in_the_same_job(monkeypatch, tmp_pat
     async def noop(*args, **kwargs):
         return None
 
+    normalization_targets = []
+
+    async def unchanged_observations(batches, *args, **kwargs):
+        normalization_targets.extend([[target.id for target in batch.targets] for batch in batches])
+        return tuple(
+            TextObservation(target.id, target.text, target_fingerprint(target), True, False)
+            for batch in batches for target in batch.targets
+        )
+
+    # This test isolates Unicode repair; prose assessment reports no change.
+    monkeypatch.setattr(text_normalization, "_observe", unchanged_observations)
+
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", noop)
     monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
     # The tables are read inside the plan, by ``table-enrichment`` (#640, M2).
@@ -277,6 +294,7 @@ async def test_a_restored_block_is_repaired_in_the_same_job(monkeypatch, tmp_pat
     # The restored block reached the document, with its dotless i repaired.
     assert "capital moved to Bras" in payload["text"]
     assert "\u0131" not in payload["text"]
+    assert normalization_targets == [["element-rescued-p1-d-2"]]
 
 
 @pytest.mark.asyncio
