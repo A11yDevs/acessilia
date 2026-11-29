@@ -71,6 +71,46 @@ from docstruct.text.latex import (
 )
 
 
+def _formula_crop_page(element: ManifestElement) -> int:
+    """The page ``_formula_recognition_crop`` renders for ``element``, or 0.
+
+    A formula has no single-page fallback: a whole page is not a formula crop."""
+    provenance = element.provenance[0] if element.provenance else None
+    return (
+        provenance.page_number if provenance is not None else (element.page_number or 0)
+    )
+
+
+def _region_crop_path(element: ManifestElement) -> Path | None:
+    saved = element.metadata.get("region_crop")
+    return Path(saved) if isinstance(saved, str) and saved else None
+
+
+def _region_crop_is_readable(element: ManifestElement) -> bool:
+    path = _region_crop_path(element)
+    if path is None:
+        return False
+    try:
+        path.read_bytes()
+    except OSError:
+        return False
+    return True
+
+
+def formula_crop_plan(element: ManifestElement) -> tuple[bool, bool]:
+    """``(will recognize, will render)`` for one formula's crop step.
+
+    A readable saved ``region_crop`` is reused, so only recognition happens; a
+    page below 1 has nothing to crop, so neither happens. An unreadable saved
+    crop falls through to a render, as ``_formula_recognition_crop`` does
+    (#859)."""
+    if _region_crop_is_readable(element):
+        return True, False
+    if _formula_crop_page(element) >= 1:
+        return True, True
+    return False, False
+
+
 def _formula_recognition_crop(
     source_file: Path,
     element: ManifestElement,
@@ -89,15 +129,13 @@ def _formula_recognition_crop(
     its text normalizes to empty). Everything else is the SDK's
     ``crop_formula_region`` on the element's provenance box (ADR-0017).
     """
+    page_number = _formula_crop_page(element)
     provenance = element.provenance[0] if element.provenance else None
-    page_number = (
-        provenance.page_number if provenance is not None else (element.page_number or 0)
-    )
 
-    saved = element.metadata.get("region_crop")
-    if isinstance(saved, str) and saved:
+    saved = _region_crop_path(element)
+    if saved is not None:
         try:
-            return Path(saved).read_bytes(), page_number
+            return saved.read_bytes(), page_number
         except OSError:
             logger.warning("Formula crop unreadable for {}: {}", element.id, saved)
 
@@ -325,6 +363,17 @@ def formulas_to_classify(manifest: ProcessingManifest) -> list[str]:
     return [element.id for element in formulas_needing_classification(manifest)]
 
 
+def formula_regions_need_render(manifest: ProcessingManifest) -> bool:
+    """Whether the region classification will crop at least one region (#859).
+
+    A readable saved ``region_crop`` is reused and a region with no page has
+    nothing to crop, as in ``formula_crop_plan``."""
+    return any(
+        formula_crop_plan(element)[1]
+        for element in formulas_needing_classification(manifest)
+    )
+
+
 def _separate_equation_numbers(
     manifest: ProcessingManifest, targets: frozenset[str] | None = None
 ) -> int:
@@ -387,6 +436,19 @@ def formulas_to_recognize(manifest: ProcessingManifest) -> list[str]:
         for element in (*formulas_needing_number_separation(manifest), *formulas_needing_recognition(manifest))
     }
     return [element.id for element in manifest.elements if element.id in work]
+
+
+def formula_recognition_calls(manifest: ProcessingManifest) -> tuple[bool, bool]:
+    """``(will recognize, will render)`` for the formulas needing a reading (#859).
+
+    A formula without a page and without a readable saved crop is left
+    ``no_page`` by the step, so it makes neither call."""
+    recognize = render = False
+    for element in formulas_needing_recognition(manifest):
+        element_recognize, element_render = formula_crop_plan(element)
+        recognize |= element_recognize
+        render |= element_render
+    return recognize, render
 
 
 def _formulas_needing_latex(manifest: ProcessingManifest) -> list[ManifestElement]:

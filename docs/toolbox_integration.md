@@ -293,6 +293,12 @@ result. Do not add a local implementation behind it (see 2.3).
   ] if manifest is None or manifest.source.media_type == "application/pdf" else [],
   ```
 
+  Put the predicate next to the step in `pipeline/enrichment/` (as
+  `pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
+  `formula_regions_need_render`, `inline_math_reads_spans` and
+  `table_enrichment_reads_spans` do) and call it from both the step and the
+  gate, so the two never disagree on what the document will call (#859).
+
   The availability gate then checks it against the live catalogue before each
   document is planned (see below).
 
@@ -328,8 +334,15 @@ under `degraded_methods` (next to `optional`) in
 picture carries its bytes and a DOCX formula is not rendered, so neither is
 listed; the text layer's spans are only read in a PDF with
 `INLINE_MATH_DETECTION=fonts`; a table is only cropped when it is read from
-an image. `evaluate` without a manifest has no document to filter by and
-reports every optional call.
+an image and not parsed from its own text. `optional` is the same per-document
+list, so a method that makes no call appears with an empty list, and
+`document_filtered` says the report was filtered. Each step owns the predicate
+that answers "will this document make the call" (`pictures_need_crop`,
+`tables_for_enrichment`, `formula_recognition_calls`,
+`formula_regions_need_render`, `inline_math_reads_spans`,
+`table_enrichment_reads_spans`), so the gate and the step share one source of
+truth. `evaluate` without a manifest has no document to filter by and reports
+every optional call, with `document_filtered` false and the log saying *may*.
 
 The snapshot is read from the capability clients' primary endpoint: the first
 of `TOOLBOX_BASE_URLS`, else `TOOLBOX_BASE_URL`. Every capability call goes

@@ -293,6 +293,12 @@ falha da tool. Não acrescente uma implementação local por trás dele (veja 2.
   ] if manifest is None or manifest.source.media_type == "application/pdf" else [],
   ```
 
+  Coloque o predicado ao lado do passo em `pipeline/enrichment/` (como
+  `pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
+  `formula_regions_need_render`, `inline_math_reads_spans` e
+  `table_enrichment_reads_spans` fazem) e chame-o tanto do passo quanto do
+  gate, para que os dois nunca discordem sobre o que o documento fará (#859).
+
   O gate de disponibilidade passa a conferi-la contra o catálogo vivo antes de
   cada documento ser planejado (veja abaixo).
 
@@ -329,8 +335,16 @@ registrada, com os motivos, em `degraded_methods` (ao lado de `optional`) em
 imagem de DOCX traz os próprios bytes e uma fórmula de DOCX não é renderizada,
 então nenhuma das duas é listada; os spans da camada de texto só são lidos num
 PDF com `INLINE_MATH_DETECTION=fonts`; uma tabela só é recortada quando é
-lida de uma imagem. `evaluate` sem manifesto não tem documento para filtrar e
-informa toda chamada opcional.
+lida de uma imagem e não é montada a partir do próprio texto. `optional` é a
+mesma lista por documento, então um método sem chamada aparece com lista
+vazia, e `document_filtered` diz que o relatório foi filtrado. Cada passo é
+dono do predicado que responde "este documento fará a chamada"
+(`pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
+`formula_regions_need_render`, `inline_math_reads_spans`,
+`table_enrichment_reads_spans`), então o gate e o passo compartilham uma única
+fonte de verdade. `evaluate` sem manifesto não tem documento para filtrar e
+informa toda chamada opcional, com `document_filtered` falso e o log dizendo
+*pode*.
 
 O snapshot é lido do endpoint primário dos clientes de capacidade: o primeiro
 de `TOOLBOX_BASE_URLS`, ou então `TOOLBOX_BASE_URL`. Toda chamada de capacidade
