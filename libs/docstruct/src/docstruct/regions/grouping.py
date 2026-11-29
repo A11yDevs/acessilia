@@ -9,7 +9,9 @@ document-specific constants live in the lib).
 from __future__ import annotations
 
 import re
-from typing import Any
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from docstruct.types import Region
 
@@ -30,6 +32,188 @@ CALLOUT_MIN_INDENT_RATIO = 0.015
 CALLOUT_MAX_WIDTH_RATIO = 0.9
 CALLOUT_MAX_VERTICAL_GAP = 28.0
 ENABLE_PYMUPDF_CALLOUT_MERGE = False
+
+
+
+@dataclass(frozen=True)
+class CalloutItem:
+    """Structural input for grouping without merging or mutating elements.
+
+    Coordinates must share a top-left origin within each page. ``grouped``
+    protects groups supplied by a provider. IDs must be unique.
+    """
+
+    id: str
+    type: str
+    text: str
+    reading_order: int
+    page_number: int | None
+    bbox: tuple[float, float, float, float] | None
+    enumerated: bool = False
+    grouped: bool = False
+
+
+@dataclass(frozen=True)
+class CalloutGroupingOptions:
+    """Geometry and title thresholds of the non-merging grouping profile."""
+
+    min_group_size: int = 3
+    min_indent_px: float = 8.0
+    min_indent_ratio: float = 0.015
+    max_vertical_gap: float = 28.0
+    min_overlap_ratio: float = 0.55
+    max_title_length: int = 95
+    min_uppercase_ratio: float = 0.55
+
+
+@dataclass(frozen=True)
+class CalloutGroup:
+    """Member IDs in reading order, with the title first."""
+
+    element_ids: tuple[str, ...]
+    kind: Literal["known", "auto"]
+
+
+def find_callout_groups(
+    items: Sequence[CalloutItem],
+    *,
+    known_titles: frozenset[str] = frozenset(),
+    options: CalloutGroupingOptions = CalloutGroupingOptions(),
+) -> list[CalloutGroup]:
+    """Find page-local callouts, preserving source elements and reading order.
+
+    Known titles open groups with at least two members. Otherwise, a group
+    needs an indented title and ``min_group_size`` members. Lists only join
+    groups opened by a heading, known title or mostly uppercase title.
+    This profile preserves the Toolbox normalizer's grouping semantics; the
+    older ``_merge_callout_groups`` profile still merges visual regions.
+    No titles are built into the library. Whitespace and case are normalized
+    in both the configuration and the input.
+    """
+    titles = frozenset(_normalize_text_key(title) for title in known_titles)
+    if len({item.id for item in items}) != len(items):
+        raise ValueError("callout item IDs must be unique")
+    if options.min_group_size < 2:
+        raise ValueError("min_group_size must be at least two")
+    if min(options.min_indent_px, options.min_indent_ratio, options.max_vertical_gap) < 0:
+        raise ValueError("callout distances must be non-negative")
+    if not 0 <= options.min_overlap_ratio <= 1 or not 0 <= options.min_uppercase_ratio <= 1:
+        raise ValueError("callout ratios must lie between zero and one")
+    if options.max_title_length < 1:
+        raise ValueError("max_title_length must be positive")
+
+    pages: dict[int, list[CalloutItem]] = {}
+    for item in items:
+        if item.page_number is not None:
+            pages.setdefault(item.page_number, []).append(item)
+    result: list[CalloutGroup] = []
+    for page_number in sorted(pages):
+        ordered = sorted(pages[page_number], key=lambda item: item.reading_order)
+        used = {item.id for item in ordered if item.grouped}
+
+        def same_cluster(previous: CalloutItem, current: CalloutItem) -> bool:
+            return (
+                previous.bbox is not None and current.bbox is not None
+                and _callout_boxes_match(
+                    previous.bbox, current.bbox,
+                    max_vertical_gap=options.max_vertical_gap,
+                    min_overlap_ratio=options.min_overlap_ratio,
+                )
+            )
+
+        def known(item: CalloutItem) -> bool:
+            return _is_known_callout_title(item.text, titles)
+
+        def title_candidate(item: CalloutItem, *, strong: bool = False) -> bool:
+            if item.type == "heading":
+                return True
+            if item.type != "paragraph":
+                return False
+            text = item.text.strip()
+            if known(item):
+                return True
+            if not text or len(text) > options.max_title_length:
+                return False
+            letters = [char for char in text if char.isalpha()]
+            uppercase = sum(char.isupper() for char in letters) / len(letters) if letters else 0.0
+            return uppercase >= options.min_uppercase_ratio or (
+                not strong and text.endswith(("?", ":"))
+            )
+
+        def add(group: list[CalloutItem], kind: Literal["known", "auto"]) -> None:
+            result.append(CalloutGroup(tuple(item.id for item in group), kind))
+            used.update(item.id for item in group)
+
+        for index, title in enumerate(ordered):
+            if title.id in used or not known(title) or title.bbox is None:
+                continue
+            group = [title]
+            for candidate in ordered[index + 1:]:
+                if candidate.id in used:
+                    continue
+                if candidate.type in {"heading", "title"} and not known(candidate):
+                    break
+                if not same_cluster(group[-1], candidate):
+                    break
+                group.append(candidate)
+            if len(group) >= 2:
+                add(group, "known")
+
+        text_like = [
+            item for item in ordered
+            if item.type in {"heading", "paragraph", "list_item", "group", "unknown"}
+            and item.bbox is not None and item.text.strip() and item.id not in used
+        ]
+        if len(text_like) < options.min_group_size:
+            continue
+        left, right = _text_band([item.bbox for item in text_like if item.bbox is not None])
+        if right <= left:
+            continue
+        indent = max(options.min_indent_px, (right - left) * options.min_indent_ratio)
+        candidates = [
+            item for item in text_like if item.bbox is not None and item.bbox[0] >= left + indent
+        ]
+        current: list[CalloutItem] = []
+
+        def finish() -> None:
+            if len(current) >= options.min_group_size and title_candidate(current[0]):
+                add(current, "auto")
+
+        for candidate in candidates:
+            is_list = candidate.type == "list_item" or candidate.enumerated
+            if current and same_cluster(current[-1], candidate) and (
+                not is_list or title_candidate(current[0], strong=True)
+            ):
+                current.append(candidate)
+            else:
+                finish()
+                current = [] if is_list else [candidate]
+        finish()
+    return result
+
+
+def _text_band(boxes: Sequence[tuple[float, float, float, float]]) -> tuple[float, float]:
+    if not boxes:
+        return (0.0, 0.0)
+    max_width = max(box[2] - box[0] for box in boxes)
+    reference = [box for box in boxes if box[2] - box[0] >= max_width * 0.75] or boxes
+    return min(box[0] for box in reference), max(box[2] for box in reference)
+
+
+def _callout_boxes_match(
+    previous: tuple[float, float, float, float],
+    current: tuple[float, float, float, float],
+    *,
+    max_vertical_gap: float = CALLOUT_MAX_VERTICAL_GAP,
+    min_overlap_ratio: float = 0.55,
+) -> bool:
+    prev_left, _, prev_right, prev_bottom = previous
+    curr_left, curr_top, curr_right, _ = current
+    if curr_top - prev_bottom > max_vertical_gap:
+        return False
+    overlap = max(0.0, min(prev_right, curr_right) - max(prev_left, curr_left))
+    min_width = max(1.0, min(prev_right - prev_left, curr_right - curr_left))
+    return overlap / min_width >= min_overlap_ratio
 
 
 def _starts_with_list_marker(text: str) -> bool:
@@ -156,31 +340,11 @@ def _merge_callout_groups(
 
 
 def _estimate_main_text_band(regions: list[Region]) -> tuple[float, float]:
-    widths = [(region.bbox[0], region.bbox[2], region.bbox[2] - region.bbox[0]) for region in regions]
-    if not widths:
-        return (0.0, 0.0)
-    max_width = max(width for _, _, width in widths)
-    references = [
-        (left, right)
-        for left, right, width in widths
-        if width >= max_width * 0.75
-    ]
-    if not references:
-        references = [(left, right) for left, right, _ in widths]
-    return (min(left for left, _ in references), max(right for _, right in references))
-
+    return _text_band([region.bbox for region in regions])
 
 
 def _is_same_callout_cluster(previous: Region, current: Region) -> bool:
-    prev_left, _, prev_right, prev_bottom = previous.bbox
-    curr_left, curr_top, curr_right, _ = current.bbox
-    if curr_top - prev_bottom > CALLOUT_MAX_VERTICAL_GAP:
-        return False
-    overlap_left = max(prev_left, curr_left)
-    overlap_right = min(prev_right, curr_right)
-    overlap = max(0.0, overlap_right - overlap_left)
-    min_width = max(1.0, min(prev_right - prev_left, curr_right - curr_left))
-    return (overlap / min_width) >= 0.55
+    return _callout_boxes_match(previous.bbox, current.bbox)
 
 
 
