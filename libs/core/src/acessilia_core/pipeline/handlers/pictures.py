@@ -15,8 +15,9 @@ capability (#804, the target architecture of #735).
 
 The breaker, the region cache and the progress reporter are the run's
 (``RunPorts``), the ones the enrichment before planning uses, so a provider
-outage and a progress message count for the whole document. The mode is the
-one the run recorded in the manifest (``region_inspection_mode``).
+outage and a progress message count for the whole document. The mode and the
+two media facts the second ownership annotation reads are the ones the
+manifest recorded (``region_inspection_mode`` and ``media_facts``, #847).
 
 **The step changes obligations.** A picture the model reads as a formula
 becomes a formula: its ``describe-image`` is replaced by the formula's
@@ -46,7 +47,11 @@ from acessilia_core.config import CoreConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
 from acessilia_core.i18n.stage_messages import STAGE_ENRICHING_IMAGE_DESCRIPTIONS
-from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.manifest.models import (
+    ManifestElement,
+    MediaFacts,
+    ProcessingManifest,
+)
 from acessilia_core.pipeline.enrichment.common import run_breaker
 from acessilia_core.pipeline.enrichment.pictures import (
     _enrich_picture_descriptions,
@@ -87,7 +92,7 @@ async def _describe_pictures(
         toolbox=config.toolbox,
         models=config.models,
         region_cache=region_cache_for(ports, config.vision),
-        media_inspection=ports.services.media_inspection,
+        media_facts=MediaFacts.from_configuration(manifest.extractor.configuration),
         status_callback=status,
         breaker=run_breaker(ports, config.vision),
         targets=targets,

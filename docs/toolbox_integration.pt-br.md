@@ -435,8 +435,12 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   exceção, não só `ToolboxError`) não derruba o job: o processamento segue sem
   ele, registra um aviso no log e grava o resultado em
   `manifest.extractor.configuration` (`media_inspection`: `toolbox`, `disabled`,
-  `source_missing` ou `failed`, mais `media_inspection_error` com a causa). O
-  status e a causa também chegam ao documento em
+  `source_missing` ou `failed`, mais `media_inspection_error` com a causa, e os
+  `media_facts` derivados: `document_artifact`, `scene_artifact` e a
+  `artifact_nature` de uma página de documento). A inspeção bruta fica no
+  checkpoint de mídia; o manifesto registra só os fatos derivados que o método
+  planejado de imagens lê (#847), não a inspeção bruta. O status e a causa
+  também chegam ao documento em
   `canonical_metadata.pddl_media_inspection` (`{"status": ..., "error": ...,
   "document_genre": ..., "genre_signals": [...]}`).
 

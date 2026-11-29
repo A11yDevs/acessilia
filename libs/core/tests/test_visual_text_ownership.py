@@ -1005,6 +1005,62 @@ def test_labels_inside_a_document_page_image_stay_in_the_flow(nature: str) -> No
     ]
 
 
+@pytest.mark.parametrize("nature", ["scanned_page", "paginated_document"])
+@pytest.mark.parametrize("recorded", ["derived", "legacy"])
+def test_an_injected_picture_keeps_its_document_nature_in_the_payload(
+    nature: str, recorded: str
+) -> None:
+    """#847: a new injected picture records the derived nature; a checkpoint
+    from before it records the raw inspection. Both keep the page as a document."""
+    picture_metadata: dict = {"injected_picture": True}
+    if recorded == "legacy":
+        picture_metadata["media_inspection"] = {
+            "is_image": True,
+            "artifact_nature": nature,
+        }
+    else:
+        picture_metadata["artifact_nature"] = nature
+    elements = _scanned_form(picture_metadata)
+    manifest = build_manifest(elements, [])
+    manifest.language = "en"
+    manifest.pages[0].width, manifest.pages[0].height = WIDTH, HEIGHT
+
+    [page] = _manifest_pages_to_payload(manifest)
+
+    assert _block_texts(page) == [
+        "Scanned registration form.",
+        "NOME COMPLETO",
+        "DATE OF BIRTH",
+        "CPF",
+        "I declare that the information above is true.",
+    ]
+
+
+def test_the_injected_picture_records_the_derived_nature_not_the_inspection() -> None:
+    """#847: the manifest keeps the fact, not the whole media inspection."""
+    manifest = build_manifest(
+        [build_element("p", "paragraph", text="A page with enough words to read as text.")],
+        [],
+    )
+
+    picture_stage._inject_full_page_picture(
+        manifest,
+        {
+            "is_image": True,
+            "requires_visual_inspection": True,
+            "artifact_nature": "scanned_page",
+            "page_count": 1,
+            "dimensions": {"width": 800, "height": 600},
+        },
+    )
+
+    picture = next(element for element in manifest.elements if element.type == "picture")
+    assert picture.metadata == {
+        "injected_picture": True,
+        "artifact_nature": "scanned_page",
+    }
+
+
 @pytest.mark.asyncio
 async def test_enrichment_records_the_document_nature_so_the_payload_keeps_form_labels() -> None:
     """The payload has no media inspection: the nature stamped on pictures keeps its decision aligned."""
@@ -1041,7 +1097,9 @@ def test_a_second_annotation_pass_clears_decisions_that_no_longer_hold() -> None
     manifest, _picture_id = _photo_manifest(["FAVELA VIVE", "PAZ NO MUNDO"])
     standalone = {"is_image": True, "requires_visual_inspection": True}
     picture_stage._inject_full_page_picture(manifest, standalone)
-    picture_stage._annotate_visual_text_ownership(manifest, standalone)
+    picture_stage._annotate_visual_text_ownership(
+        manifest, picture_stage.media_facts_from_inspection(standalone)
+    )
     picture = manifest.elements[-1]
     assert picture.metadata["scene_text"] == ["FAVELA VIVE", "PAZ NO MUNDO"]
     assert manifest.elements[0].metadata["visual_text_ownership"]["role"] == "scene_text"
@@ -1057,7 +1115,9 @@ def test_a_second_annotation_pass_clears_decisions_that_no_longer_hold() -> None
     manifest.pages[0].element_ids.insert(0, prose.id)
     picture.text = "A colorful art installation photographed at night."
     picture.metadata["vision_description_complete"] = True
-    picture_stage._annotate_visual_text_ownership(manifest, standalone)
+    picture_stage._annotate_visual_text_ownership(
+        manifest, picture_stage.media_facts_from_inspection(standalone)
+    )
 
     assert all("visual_text_ownership" not in el.metadata for el in manifest.elements)
     assert "scene_text" not in picture.metadata

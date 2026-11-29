@@ -62,7 +62,7 @@ What the steps share is not uniform:
 | Region cache | 1, 2, 4 | from `RunPorts` (`region_cache_for`) |
 | Text-span reader (`_TextSpanReader`) | 3, 6 | the run's, `RunPorts.services` (`run_text_spans`), shared by the `inline-math-marker` and `table-enrichment` methods; it keeps no manifest |
 | Progress messages | 1–6 | `RunServices.progress`, inside the plan: each method announces its step |
-| Media inspection | 2 | a bootstrap output; inside the plan, `RunServices.media_inspection`, set by the orchestrator when it loads or makes the inspection |
+| Media inspection | 2 | a bootstrap output; the manifest records the two derived facts (`media_facts`) that `picture-description` reads inside the plan (#847) |
 | Source file | all | the run context; the manifest records its digest |
 
 Until core 0.3.19, steps 3 and 6 also ran once after execution, before the
@@ -419,13 +419,14 @@ the manifest. **The enrichment migration needs no domain change.**
    `pymupdf-region` does. The two parts of step 2 that read the media
    inspection, the full-page picture injection and the ownership annotation,
    derive from bootstrap facts and create objects, so they **stay in the
-   bootstrap**. The picture method (M1) annotates the ownership again after
-   it retypes elements, as the step did, so it reads the inspection the
-   orchestrator gives the run's services (`RunServices.media_inspection`);
-   the planner never reads it. Recording the two facts it needs in the
-   manifest instead, typed, is #847. Inside the plan the method does not
-   inject the full-page picture again: that structural part stays the
-   bootstrap's.
+   bootstrap**. The picture method (M1) annotates the ownership again after it
+   retypes elements, as the step did, so it reads the two facts the bootstrap
+   records in the manifest (`extractor.configuration["media_facts"]`): whether
+   the source is a document page, with its `artifact_nature`, and whether it is
+   a standalone image whose text is scene text. The planner never reads them,
+   and the raw inspection stays in the media checkpoint, out of the run's
+   services (#847). Inside the plan the method does not inject the full-page
+   picture again: that structural part stays the bootstrap's.
 5. **Handlers are synchronous.** `MethodHandler` is
    `(manifest, obligation_id) -> MethodResult`; the steps are asynchronous. A
    migrated handler calls them through `acessilia_sdk.runtime.run_sync`, as

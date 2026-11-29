@@ -599,7 +599,7 @@ def _picture_has_usable_description(element: ManifestElement) -> bool:
 def _resolve_manifest_ownership(
     manifest: ProcessingManifest,
 ) -> dict[str, TextOwnership]:
-    """Compute visual-text ownership across ``manifest`` using boxes and recorded annotations."""
+    """Compute visual-text ownership; a legacy injected picture keeps the raw inspection."""
     boxes = {
         element.id: box
         for element in manifest.elements
@@ -609,6 +609,7 @@ def _resolve_manifest_ownership(
         el.type == "picture"
         and bool(el.metadata.get("injected_picture"))
         and not is_document_artifact(el.metadata.get("media_inspection"))
+        and not is_document_artifact(el.metadata)
         for el in manifest.elements
     )
     ownership = analyze_visual_text_ownership(

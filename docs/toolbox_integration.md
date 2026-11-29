@@ -433,8 +433,12 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   exception, not only `ToolboxError`) does not fail the job: the run continues
   without it, logs a warning and records the outcome in
   `manifest.extractor.configuration` (`media_inspection`: `toolbox`, `disabled`,
-  `source_missing` or `failed`, plus `media_inspection_error` with the cause).
-  The status and the cause also reach the document as
+  `source_missing` or `failed`, plus `media_inspection_error` with the cause,
+  and the derived `media_facts`: `document_artifact`, `scene_artifact` and the
+  `artifact_nature` of a document page). The raw inspection stays in the media
+  checkpoint; the manifest records only the derived facts the planned picture
+  method reads (#847), not the raw inspection. The status and the cause also
+  reach the document as
   `canonical_metadata.pddl_media_inspection` (`{"status": ..., "error": ...,
   "document_genre": ..., "genre_signals": [...]}`).
 

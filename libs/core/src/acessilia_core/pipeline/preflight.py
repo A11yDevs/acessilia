@@ -11,6 +11,7 @@ orchestrator (#402, phase 3, step 6). The limit comes from the run's
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import LOG_MEDIA_INSPECT_FAILED
 from acessilia_core.i18n.stage_messages import STAGE_DOCUMENT_TOO_MANY_PAGES
 from acessilia_core.logger import logger
-from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.models import MediaFacts, ProcessingManifest
 from acessilia_core.toolbox.media_inspect import inspect_source_media
 
 
@@ -70,6 +71,21 @@ def _check_page_limit_before_extraction(
 def _check_page_limit(manifest: ProcessingManifest, document: DocumentConfig) -> None:
     """Authoritative limit after extraction, including formats without preflight."""
     _check_page_count(len(manifest.pages), document)
+
+
+def _with_media_facts(
+    configuration: Mapping[str, Any],
+    facts: MediaFacts,
+) -> dict[str, Any]:
+    """The media configuration with the facts the planned methods read (#847).
+
+    Only two facts cross into the manifest: whether the source is a document
+    page and whether it is a standalone scene image. The raw inspection stays
+    in the media checkpoint, where the bootstrap and the preflight limit use it.
+    """
+    updated = dict(configuration)
+    updated.update(facts.to_configuration())
+    return updated
 
 
 async def _inspect_media(

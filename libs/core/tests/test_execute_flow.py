@@ -141,7 +141,8 @@ async def test_the_pictures_are_described_inside_the_plan_with_the_run_breaker_a
     """#640, M1: a document with pictures gets a ``describe-images``
     obligation; its ``picture-description`` method describes them inside the
     plan, before their ``describe-image`` is validated, with the run's
-    breaker, the mode the run recorded and the media inspection."""
+    breaker, the mode the run recorded and the media facts the manifest
+    records (#847)."""
     config = core_config(vision={"breaker_threshold": 7})
     picture = build_element("p", "picture", text="")
     describe_image = build_obligation("describe-image", ["p"], ["vision-description", "human-review"])
@@ -159,7 +160,8 @@ async def test_the_pictures_are_described_inside_the_plan_with_the_run_breaker_a
     assert describe["vision"] is config.vision
     assert describe["mode"] == "avancado"
     assert describe["targets"] == frozenset({"p"})
-    assert "media_inspection" in describe
+    facts = describe["media_facts"]
+    assert (facts.document_artifact, facts.scene_artifact) == (False, False)
     enrichment = next(item for item in manifest.obligations if item.kind == "describe-images")
     assert enrichment.target_ids == ["p"]
     assert enrichment.id in describe_image.dependencies
