@@ -438,13 +438,16 @@ behavior change with no accessibility benefit.
 ### 7.3 How it is verified
 
 - `libs/docstruct/tests/test_table_ast_from_rows.py` checks the contract above,
-  including that `normalize_table_ast` and the canonical builder return the same
-  AST as the public function for the same rows, that a blank first row is not
-  promoted to a legacy header, and that the exporters agree on it.
-- `libs/core/tests/test_table_ast_from_rows_parity.py` checks the core's frozen
-  reference over random rows (including blank rows), the whitespace-only table
-  the payload builder passes, and that `docstruct.canonical` has no private
-  builder left.
+  including the randomized differential over the frozen reference, that
+  `normalize_table_ast` and the canonical builder return the same AST as the
+  public function for the same rows, that a blank first row is not promoted to
+  a legacy header, that the exporters agree on it, and that
+  `docstruct.canonical` keeps no private builder.
+- `libs/core/tests/test_table_ast_from_rows_integration.py` checks only the
+  core's integrations (#841): canonical parity at `build_canonical_document`,
+  the backfill rows against the frozen reference, the whitespace-only table the
+  payload builder passes, and the agreement between enrichment selection and
+  validation.
 - Export characterization: the export snapshots' table is defined by
   `table_ast`, not built from rows, so its TXT/HTML/Markdown/Pandoc bytes are
   unchanged. The strict-gate acceptance corpus

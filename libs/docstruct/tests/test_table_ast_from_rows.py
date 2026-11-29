@@ -9,11 +9,12 @@ and is left out; the table is ``None`` only when no row with a cell remains.
 
 from __future__ import annotations
 
+import random
 from typing import Any
 
 import pytest
 
-from docstruct.canonical import sanitize_canonical_document
+import docstruct.canonical as canonical
 from docstruct.export.html import document_to_html
 from docstruct.export.markdown import document_to_markdown
 from docstruct.export.pandoc_ast import build_pandoc_ast
@@ -28,6 +29,31 @@ from docstruct.tables.ast import (
 
 def _cells(ast: dict) -> list[list[str]]:
     return [[cell["text"] for cell in row["cells"]] for row in ast["body"]]
+
+
+def _reference(rows: list[Any]) -> dict[str, Any] | None:
+    """The #601 contract, frozen: stripped cells, blank rows kept, no row dropped.
+
+    It deliberately skips a row that is not a list. ``table_ast_from_rows``
+    reads one when it is a ``{"cells": [...]}`` row (#600 review); that
+    asymmetry is pinned below because no core caller passes such a row.
+    """
+    body: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, list):
+            continue
+        cells = [{"text": str(cell).strip()} for cell in row]
+        if cells:
+            body.append({"cells": cells})
+    return {"body": body} if body else None
+
+
+def _random_rows(generator: random.Random) -> list[list[str]]:
+    words = ["", " ", "a", " b ", "c d", "1", "\t", "x|y"]
+    return [
+        [generator.choice(words) for _ in range(generator.randint(0, 4))]
+        for _ in range(generator.randint(0, 5))
+    ]
 
 
 def test_a_blank_row_stays_in_the_grid() -> None:
@@ -60,6 +86,19 @@ def test_a_blank_cell_keeps_its_column() -> None:
     assert _cells(ast) == [["", "value"]]
 
 
+def test_the_builder_reads_every_row_like_the_frozen_contract() -> None:
+    """Randomized differential over the contract, moved from the core (#841)."""
+    generator = random.Random(601)
+    blank_rows = 0
+    for _ in range(20000):
+        rows = _random_rows(generator)
+        blank_rows += sum(
+            1 for row in rows if row and not any(str(cell).strip() for cell in row)
+        )
+        assert table_ast_from_rows(rows) == _reference(rows), rows
+    assert blank_rows > 1000, blank_rows
+
+
 def test_cells_are_stripped() -> None:
     ast = table_ast_from_rows([[" a ", "\tb\t"]])
 
@@ -76,6 +115,16 @@ def test_a_row_without_cells_is_left_out() -> None:
     ast = table_ast_from_rows([["x"], [], ["y"]])
 
     assert _cells(ast) == [["x"], ["y"]]
+
+
+def test_a_row_that_is_not_a_list_is_read_when_it_carries_cells() -> None:
+    """Moved from the core (#841): outside its inputs, but part of the contract."""
+    rows = [["x"], {"cells": [{"text": "y"}]}]
+
+    assert _reference(rows) == {"body": [{"cells": [{"text": "x"}]}]}
+    assert table_ast_from_rows(rows) == {
+        "body": [{"cells": [{"text": "x"}]}, {"cells": [{"text": "y"}]}]
+    }
 
 
 def test_no_row_with_a_cell_means_none() -> None:
@@ -114,6 +163,12 @@ def test_a_blank_first_row_is_not_promoted_to_a_header() -> None:
 
 
 def test_the_canonical_path_uses_the_same_builder() -> None:
+    """Kept in both layers on purpose (#841).
+
+    Here it pins the docstruct sanitizer entry point. The core keeps the same
+    assertion against ``build_canonical_document``, the entry point its pipeline
+    consumes, so each layer guards the path it owns.
+    """
     rows = [["h1", "h2"], ["", ""], ["a", "b"]]
     document = {
         "sections": [
@@ -126,10 +181,15 @@ def test_the_canonical_path_uses_the_same_builder() -> None:
         ]
     }
 
-    table = sanitize_canonical_document(document)["sections"][0]["blocks"][0]
+    table = canonical.sanitize_canonical_document(document)["sections"][0]["blocks"][0]
 
     assert table["table_ast"] == table_ast_from_rows(rows)
     assert table["rows"] == rows
+
+
+def test_the_canonical_module_has_no_private_builder() -> None:
+    """The P7 guard from the core, moved here (#601, #841): one implementation."""
+    assert not hasattr(canonical, "_table_ast_from_rows")
 
 
 def test_the_canonical_path_keeps_the_block_caption() -> None:
@@ -146,7 +206,7 @@ def test_the_canonical_path_keeps_the_block_caption() -> None:
         ]
     }
 
-    table = sanitize_canonical_document(document)["sections"][0]["blocks"][0]
+    table = canonical.sanitize_canonical_document(document)["sections"][0]["blocks"][0]
 
     assert table["table_ast"] == table_ast_from_rows([["a"]], caption="T")
     assert table["table_ast"]["caption"] == "T"
@@ -165,7 +225,7 @@ def test_canonical_table_with_only_empty_rows_has_no_ast() -> None:
         ]
     }
 
-    table = sanitize_canonical_document(document)["sections"][0]["blocks"][0]
+    table = canonical.sanitize_canonical_document(document)["sections"][0]["blocks"][0]
 
     assert table["rows"] == [[], []]
     assert "table_ast" not in table
