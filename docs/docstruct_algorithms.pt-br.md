@@ -459,13 +459,16 @@ mudança visível de comportamento sem ganho de acessibilidade.
 ### 7.3 Como isso é verificado
 
 - `libs/docstruct/tests/test_table_ast_from_rows.py` verifica o contrato acima,
-  incluindo que `normalize_table_ast` e o construtor canônico retornam a mesma
-  AST que a função pública para as mesmas linhas, que uma primeira linha vazia
-  não é promovida a cabeçalho legado e que os exportadores concordam nisso.
-- `libs/core/tests/test_table_ast_from_rows_parity.py` verifica a referência
-  congelada do core sobre linhas aleatórias (incluindo linhas vazias), a tabela
-  só com espaços que o construtor de payload passa, e que `docstruct.canonical`
-  não tem mais construtor privado.
+  incluindo o diferencial aleatório sobre a referência congelada, que
+  `normalize_table_ast` e o construtor canônico retornam a mesma AST que a
+  função pública para as mesmas linhas, que uma primeira linha vazia não é
+  promovida a cabeçalho legado, que os exportadores concordam nisso e que
+  `docstruct.canonical` não mantém construtor privado.
+- `libs/core/tests/test_table_ast_from_rows_integration.py` verifica apenas as
+  integrações do core (#841): a paridade canônica no wrapper
+  `build_canonical_document` do core, as linhas do backfill contra a referência
+  congelada, a tabela só com espaços que o construtor de payload passa, e a
+  concordância entre a seleção para enriquecimento e a validação.
 - Caracterização da exportação: a tabela dos snapshots de exportação é definida
   por `table_ast`, não construída a partir de linhas, então seus bytes de
   TXT/HTML/Markdown/Pandoc não mudam. O corpus de aceitação do gate estrito
