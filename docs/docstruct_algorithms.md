@@ -444,10 +444,10 @@ behavior change with no accessibility benefit.
   a legacy header, that the exporters agree on it, and that
   `docstruct.canonical` keeps no private builder.
 - `libs/core/tests/test_table_ast_from_rows_integration.py` checks only the
-  core's integrations (#841): canonical parity at `build_canonical_document`,
-  the backfill rows against the frozen reference, the whitespace-only table the
-  payload builder passes, and the agreement between enrichment selection and
-  validation.
+  core's integrations (#841): canonical parity at the core's
+  `build_canonical_document` wrapper, the backfill rows against the frozen
+  reference, the whitespace-only table the payload builder passes, and the
+  agreement between enrichment selection and validation.
 - Export characterization: the export snapshots' table is defined by
   `table_ast`, not built from rows, so its TXT/HTML/Markdown/Pandoc bytes are
   unchanged. The strict-gate acceptance corpus

@@ -9,8 +9,9 @@ the cases that need the core:
 - the payload builder's whitespace-only table, which reaches export through
   the canonical builder;
 - the table backfill, whose rows come from ``rows_from_visual_table_text``;
-- canonical parity at ``build_canonical_document``, the entry point the
-  pipeline consumes (the sanitizer entry point is pinned in docstruct);
+- canonical parity at the core's ``build_canonical_document`` wrapper, the
+  entry point the pipeline consumes (the sanitizer entry point is pinned in
+  docstruct);
 - the agreement between enrichment selection and validation on blank cells
   (#834).
 
@@ -30,6 +31,9 @@ from pddl_support import build_element, build_manifest, build_obligation
 
 import docstruct.canonical as canonical
 from acessilia_core.manifest.models import ManifestElement
+from acessilia_core.pipeline.canonical_builder import (
+    build_canonical_document as build_core_canonical_document,
+)
 from acessilia_core.pipeline.elements import (
     _element_to_block,
     _table_element_has_structured_content,
@@ -39,6 +43,7 @@ from acessilia_core.pipeline.enrichment.tables import (
     _tables_to_read,
 )
 from acessilia_core.pipeline.handlers.content import _handle_pandoc_table_method
+from docstruct.canonical import MathEnricher
 from docstruct.export.html import document_to_html
 from docstruct.export.txt import document_to_txt_lines
 from docstruct.tables.ast import table_ast_from_rows
@@ -52,7 +57,8 @@ def _reference(rows: list[list[str]]) -> dict[str, Any] | None:
     a row with no cell is left out, and no row with a cell means ``None``. The
     builder's own randomized differential lives in docstruct (#841); this copy
     is kept here so the core's integration does not import another suite's
-    tests.
+    tests. Keep it in sync with the docstruct copy in
+    ``libs/docstruct/tests/test_table_ast_from_rows.py``.
     """
     body: list[dict[str, Any]] = []
     for row in rows:
@@ -72,14 +78,15 @@ def _table(text: str, metadata: dict | None = None) -> ManifestElement:
 
 
 def test_canonical_and_the_public_function_build_the_same_ast() -> None:
-    """Core-side parity: the full builder the pipeline consumes (#841).
+    """Core-side parity: the wrapper the pipeline consumes (#841).
 
     The docstruct suite pins the same assertion at
-    ``sanitize_canonical_document``; this one pins ``build_canonical_document``,
-    so each layer guards the entry point it owns instead of trusting the other.
+    ``sanitize_canonical_document``; this one pins the core's
+    ``build_canonical_document`` wrapper, so the path the pipeline actually
+    calls is exercised here and the docstruct sanitizer path is guarded there.
     """
     rows = [["h1", "h2"], ["", ""], ["a", "b"]]
-    document = canonical.build_canonical_document(
+    document = build_core_canonical_document(
         {
             "pages": [
                 {
@@ -89,6 +96,7 @@ def test_canonical_and_the_public_function_build_the_same_ast() -> None:
                 }
             ]
         },
+        math_enricher=MathEnricher(),
         id_factory=lambda: "d",
     )
     table = document["sections"][0]["blocks"][0]
@@ -121,6 +129,7 @@ def test_the_backfill_rows_never_meet_the_difference() -> None:
         assert element.metadata["table_ast"] == _reference(rows), text
         assert element.metadata["table_row_count"] == len(rows), text
         assert element.metadata["table_column_count"] == max(len(row) for row in rows), text
+        assert element.metadata["table_has_header"] is True, text
         assert element.metadata["table_linearization_hint"] == "text-heuristic", text
         assert element.text == ""
 
@@ -178,7 +187,7 @@ def _exported(block: dict) -> tuple[dict, str, str]:
         [None, {"table_ast": {"body": []}}, {"table_rows": [["p", "q"]]}],
     )),
 )
-def test_a_whitespace_table_keeps_its_blank_cell_and_exports_the_same(
+def test_a_whitespace_table_keeps_its_blank_cell_and_exports_it(
     text: str, metadata: dict | None
 ) -> None:
     """The payload builder gives the block the AST the canonical path builds."""

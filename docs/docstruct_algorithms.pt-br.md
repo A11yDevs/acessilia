@@ -465,10 +465,10 @@ mudança visível de comportamento sem ganho de acessibilidade.
   promovida a cabeçalho legado, que os exportadores concordam nisso e que
   `docstruct.canonical` não mantém construtor privado.
 - `libs/core/tests/test_table_ast_from_rows_integration.py` verifica apenas as
-  integrações do core (#841): a paridade canônica em `build_canonical_document`,
-  as linhas do backfill contra a referência congelada, a tabela só com espaços
-  que o construtor de payload passa, e a concordância entre a seleção para
-  enriquecimento e a validação.
+  integrações do core (#841): a paridade canônica no wrapper
+  `build_canonical_document` do core, as linhas do backfill contra a referência
+  congelada, a tabela só com espaços que o construtor de payload passa, e a
+  concordância entre a seleção para enriquecimento e a validação.
 - Caracterização da exportação: a tabela dos snapshots de exportação é definida
   por `table_ast`, não construída a partir de linhas, então seus bytes de
   TXT/HTML/Markdown/Pandoc não mudam. O corpus de aceitação do gate estrito

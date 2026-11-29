@@ -32,11 +32,13 @@ def _cells(ast: dict) -> list[list[str]]:
 
 
 def _reference(rows: list[Any]) -> dict[str, Any] | None:
-    """The #601 contract, frozen: stripped cells, blank rows kept, no row dropped.
+    """The #601 contract, frozen: stripped cells, blank cells and rows kept.
 
     It deliberately skips a row that is not a list. ``table_ast_from_rows``
     reads one when it is a ``{"cells": [...]}`` row (#600 review); that
     asymmetry is pinned below because no core caller passes such a row.
+    Keep it in sync with the core copy in
+    ``libs/core/tests/test_table_ast_from_rows_integration.py``.
     """
     body: list[dict[str, Any]] = []
     for row in rows:
@@ -57,9 +59,16 @@ def _random_rows(generator: random.Random) -> list[list[str]]:
 
 
 def test_a_blank_row_stays_in_the_grid() -> None:
+    """The exact AST, not only the cell texts, so no key grows on a blank row."""
     ast = table_ast_from_rows([["h1", "h2"], ["", " "], ["a", "b"]])
 
-    assert _cells(ast) == [["h1", "h2"], ["", ""], ["a", "b"]]
+    assert ast == {
+        "body": [
+            {"cells": [{"text": "h1"}, {"text": "h2"}]},
+            {"cells": [{"text": ""}, {"text": ""}]},
+            {"cells": [{"text": "a"}, {"text": "b"}]},
+        ]
+    }
 
 
 @pytest.mark.parametrize(
@@ -166,8 +175,8 @@ def test_the_canonical_path_uses_the_same_builder() -> None:
     """Kept in both layers on purpose (#841).
 
     Here it pins the docstruct sanitizer entry point. The core keeps the same
-    assertion against ``build_canonical_document``, the entry point its pipeline
-    consumes, so each layer guards the path it owns.
+    assertion against its own ``build_canonical_document`` wrapper, the entry
+    point its pipeline consumes, so each layer guards the path it owns.
     """
     rows = [["h1", "h2"], ["", ""], ["a", "b"]]
     document = {
