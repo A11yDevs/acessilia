@@ -56,7 +56,10 @@ from acessilia_core.pipeline.checkpointing import (
     resumed_manifest,
 )
 from acessilia_core.pipeline.document_obligations import reconcile_document_steps
-from acessilia_core.pipeline.enrichment.pictures import _prepare_pictures
+from acessilia_core.pipeline.enrichment.pictures import (
+    _prepare_pictures,
+    media_facts_from_inspection,
+)
 from acessilia_core.pipeline.handlers.registry import bind_run, build_method_registry
 from acessilia_core.pipeline.obligations import (
     _blocks_delivery,
@@ -75,6 +78,7 @@ from acessilia_core.pipeline.preflight import (
     _check_page_limit_before_extraction,
     _inspect_media,
     _is_presentation,
+    _with_media_facts,
 )
 from acessilia_core.pipeline.progress import _plan_progress, _thread_status
 from acessilia_core.pipeline.retired_checkpoints import (
@@ -374,7 +378,7 @@ class PddlAccessibilityOrchestrator:
         manifest = await self._load_or_enrich_manifest(
             ctx, manifest, media_inspection, media_configuration
         )
-        planning = await self._load_or_build_plan(ctx, manifest)
+        planning = await self._load_or_build_plan(ctx, manifest, media_configuration)
 
         execution_state = load_execution_state(ctx.checkpoints, planning.plan)
         if status_callback and execution_state is None:
@@ -433,30 +437,24 @@ class PddlAccessibilityOrchestrator:
             return payload
         return payload["text"]
 
-    async def _load_or_inspect_media(
-        self, ctx: _RunContext
-    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-        """The media inspection and configuration, from the checkpoint or a new run.
-
-        The inspection is also given to the run's services, for the
-        ``picture-description`` method (#640, M1).
-        """
+    async def _load_or_inspect_media(self, ctx: _RunContext) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """The inspection and configuration; the manifest keeps only the derived facts (#847)."""
         media_state = ctx.checkpoints.load(PHASE_MEDIA)
         if media_state is not None:
-            configuration = dict(media_state.get("configuration") or {})
-            ctx.ports.services.media_inspection = media_state.get("inspection")
+            inspection = media_state.get("inspection")
+            configuration = _with_media_facts(media_state.get("configuration") or {}, media_facts_from_inspection(inspection))
             ctx.checkpoints.accept(PHASE_MEDIA)
-            return media_state.get("inspection"), configuration
+            return inspection, configuration
         # media.inspect runs first: a slide deck is extracted and structured
         # slide by slide, which has to be decided before extraction.
         media_inspection, media_configuration = await _inspect_media(
             ctx.source_path, ctx.config.toolbox
         )
+        media_configuration = _with_media_facts(media_configuration, media_facts_from_inspection(media_inspection))
         await ctx.checkpoints.save(
             PHASE_MEDIA,
             lambda: {"inspection": media_inspection, "configuration": media_configuration},
         )
-        ctx.ports.services.media_inspection = media_inspection
         return media_inspection, media_configuration
 
     async def _load_or_extract_manifest(
@@ -518,13 +516,18 @@ class PddlAccessibilityOrchestrator:
         return manifest
 
     async def _load_or_build_plan(
-        self, ctx: _RunContext, manifest: ProcessingManifest
+        self,
+        ctx: _RunContext,
+        manifest: ProcessingManifest,
+        media_configuration: dict[str, Any] | None = None,
     ) -> _PlanningState:
         """The nominal plan and what it was built under, from the checkpoint or a new plan."""
         plan_state = ctx.checkpoints.load(PHASE_PLAN)
         seed: PlanSeed | None = None
         if plan_state is not None:
             saved = ProcessingManifest.model_validate(plan_state["manifest"])
+            if media_configuration is not None:
+                saved.extractor.configuration.update(media_configuration)
             # A plan with a retired kind is migrated, not reused (#804).
             seed = migrate_plan_checkpoint(plan_state, saved, ctx.config.toolbox)
         if plan_state is not None and seed is None:
@@ -593,11 +596,12 @@ class PddlAccessibilityOrchestrator:
         """Execute ``plan``, continuing from ``execution_state`` when it exists."""
         resume = None
         if execution_state is not None:
+            resumed = resumed_without_retired(ProcessingManifest.model_validate(resumed_manifest(execution_state, plan)))
+            # A checkpoint from before #847 gets the facts the plan's manifest records.
+            if (facts := planning_manifest.extractor.configuration.get("media_facts")) is not None:
+                resumed.extractor.configuration["media_facts"] = dict(facts)
             resume = ExecutionResume(
-                # The progress of the step that was running, when there is one (#836).
-                manifest=resumed_without_retired(
-                    ProcessingManifest.model_validate(resumed_manifest(execution_state, plan))
-                ),
+                manifest=resumed,
                 results=[
                     ExecutionStepResult.model_validate(item)
                     for item in execution_state.get("results") or []

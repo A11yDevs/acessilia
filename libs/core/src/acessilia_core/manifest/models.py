@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, Literal
 
@@ -122,6 +122,51 @@ class ExtractorRun(StrictModel):
     def validate_interval(self) -> ExtractorRun:
         _check_comparable(self.started_at, self.completed_at)
         return self
+
+
+class MediaFacts(StrictModel):
+    """The media facts a planned method needs, derived during the bootstrap (#847).
+
+    The picture method annotates the text ownership again after it retypes
+    elements. That annotation needs only two facts about the source: whether
+    it is a document page (``document_artifact``, with its ``artifact_nature``)
+    and whether it is a standalone image whose text is scene text
+    (``scene_artifact``). They are recorded in
+    ``ExtractorRun.configuration["media_facts"]`` so the method reads them from
+    the manifest and resumes with the same annotation from any checkpoint
+    phase, without the raw ``media.inspect`` response (ADR-0029, #751).
+    """
+
+    document_artifact: bool = False
+    scene_artifact: bool = False
+    artifact_nature: str | None = None
+
+    @model_validator(mode="after")
+    def validate_facts(self) -> MediaFacts:
+        if self.document_artifact and not self.artifact_nature:
+            raise ValueError("A document artifact needs its artifact nature")
+        if self.document_artifact and self.scene_artifact:
+            raise ValueError("A media artifact cannot be both a document page and a scene")
+        return self
+
+    @classmethod
+    def from_configuration(cls, configuration: Mapping[str, Any] | None) -> MediaFacts:
+        """The facts recorded in ``extractor.configuration`` (#847).
+
+        A checkpoint from before the facts were recorded has no entry and gets
+        the all-false default, as a run with no usable inspection did. A field
+        a future core adds is ignored, so an older core can still resume; a
+        malformed entry falls back to the default instead of failing a step.
+        """
+        raw = (configuration or {}).get("media_facts")
+        if not isinstance(raw, Mapping):
+            return cls()
+        known = {name: raw[name] for name in cls.model_fields if name in raw}
+        return cls.model_validate(known)
+
+    def to_configuration(self) -> dict[str, Any]:
+        """The entry ``extractor.configuration`` records for these facts."""
+        return {"media_facts": self.model_dump(mode="json", exclude_none=True)}
 
 
 class PageDescriptor(StrictModel):
