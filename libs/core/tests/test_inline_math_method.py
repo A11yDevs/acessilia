@@ -261,6 +261,36 @@ def test_currency_is_not_inline_math_evidence() -> None:
     assert _carries_inline_math(prose)
 
 
+def test_a_currency_only_target_does_not_invalidate_a_conversion(spans) -> None:
+    """The gate reads the span, not the ``$`` character: a no-box target with
+    only currency leaves the conversion it would otherwise drop intact."""
+    manifest = _manifest()
+    formula = _by_id(manifest, "f1")
+    formula.text = "h(12+h)"
+    formula.metadata.update({"mathml": "<math/>", "verbalization": "h de doze mais h"})
+    record_conversion(formula, "mathml", formula.metadata["mathml"], frozenset())
+    record_conversion(
+        formula, "verbalization", formula.metadata["verbalization"], frozenset()
+    )
+    verbalize = _verbalize("f1")
+    verbalize.status = "satisfied"
+    manifest.obligations.append(verbalize)
+    money = build_element("p-money", "paragraph", text="Custa R$ 10,00")
+    evidence = build_element("p-evidence", "paragraph", text="seja $h \\neq 0$")
+    manifest.elements.extend([money, evidence])
+    marking = build_obligation(
+        "mark-inline-math", ["p-money"], ["inline-math-marker", "human-review"]
+    )
+    marking.id = "mark-money"
+    manifest.obligations.append(marking)
+
+    result = _mark(manifest, marking.id)
+
+    assert result.success is True
+    assert formula.metadata["mathml"] == "<math/>"
+    assert formula.metadata["verbalization"] == "h de doze mais h"
+
+
 def test_a_table_whose_marks_went_stale_is_marked_again(monkeypatch) -> None:
     """``select-table-source`` adopted the secondary's cells after the table
     enrichment marked the primary's: the table is flagged, the inline math

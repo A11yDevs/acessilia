@@ -406,7 +406,9 @@ the manifest. **The enrichment migration needs no domain change.**
    later step corrected (the recorded digest no longer matches). The evidence
    is read from the spans `docstruct.text.math_spans` recognizes, not from the
    bare `$` character, so Portuguese currency (`R$ 10,00`) is not variable
-   evidence. The `verbalize-formula` obligation
+   evidence. The payload builder repeats the selective invalidation against
+   the final manifest before projecting the document, so evidence a later
+   planned step adds is weighed too. The `verbalize-formula` obligation
    stays `satisfied`: the step's method ran
    and its evidence holds. The canonical build regenerates only what was
    dropped, from the final manifest (`_enrich_math_blocks`, with the

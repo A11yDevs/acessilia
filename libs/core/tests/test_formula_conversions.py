@@ -8,14 +8,19 @@ result.
 
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
+
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.formula_conversions import (
+    carries_inline_math,
     document_variables,
     invalidate_affected_conversions,
     record_conversion,
 )
+from acessilia_core.pipeline.payload import build_pddl_structured_payload
 
 
 def _manifest(*, formula: str, evidence: str = "") -> ProcessingManifest:
@@ -82,7 +87,8 @@ def test_an_externally_corrected_result_is_preserved_per_key() -> None:
 
     assert "mathml" not in formula.metadata
     assert formula.metadata["verbalization"] == "revisado por uma pessoa"
-    assert "verbalization" in formula.metadata["formula_conversion"]
+    # The corrected value is no longer the core's; its stale provenance goes.
+    assert "formula_conversion" not in formula.metadata
 
 
 def test_a_legacy_normalized_latex_is_left_alone() -> None:
@@ -94,3 +100,66 @@ def test_a_legacy_normalized_latex_is_left_alone() -> None:
     invalidate_affected_conversions(manifest)
 
     assert formula.metadata["latex_normalized"] == "h(12+h)"
+
+
+def test_each_key_keeps_the_variables_it_used() -> None:
+    """``mathml`` and ``verbalization`` can be produced at different times:
+    each result is compared with the variables of its own provenance."""
+    manifest = _manifest(formula="h(12+h)", evidence="seja $h \\neq 0$")
+    formula = manifest.elements[0]
+    formula.metadata.update({"mathml": "<math/>", "verbalization": "fala antiga"})
+    record_conversion(formula, "mathml", "<math/>", frozenset())
+    record_conversion(formula, "verbalization", "fala antiga", frozenset({"h"}))
+
+    invalidate_affected_conversions(manifest)
+
+    assert "mathml" not in formula.metadata
+    assert formula.metadata["verbalization"] == "fala antiga"
+    assert formula.metadata["formula_conversion"]["verbalization"]["variables"] == ["h"]
+
+
+def test_provenance_survives_a_checkpoint_round_trip() -> None:
+    manifest = _manifest(formula="h(12+h)", evidence="seja $h \\neq 0$")
+    _converted(manifest.elements[0])
+    restored = ProcessingManifest.model_validate(manifest.model_dump(mode="json"))
+
+    invalidate_affected_conversions(restored)
+
+    formula = restored.elements[0]
+    assert "mathml" not in formula.metadata
+    assert "verbalization" not in formula.metadata
+    assert "formula_conversion" not in formula.metadata
+
+
+def test_the_payload_projects_the_final_variables() -> None:
+    """Evidence a later step adds after the inline math still invalidates the
+    conversion: the payload is the projection against the final manifest."""
+    manifest = _manifest(formula="g(12+g)")
+    formula = manifest.elements[0]
+    _converted(formula)
+    manifest.elements.append(
+        build_element("f2", "formula", text="g = 7", reading_order=2)
+    )
+
+    build_pddl_structured_payload(
+        file_path=Path("/tmp/doc.pdf"),
+        manifest=manifest,
+        plan=SimpleNamespace(
+            plan_id="p", planner="internal", expected_total_cost=0
+        ),
+        planner_backend="internal",
+        execution_report=SimpleNamespace(
+            status="completed", execution_id="e"
+        ),
+        comparison=None,
+    )
+
+    assert "mathml" not in formula.metadata
+    assert "verbalization" not in formula.metadata
+    assert "formula_conversion" not in formula.metadata
+
+
+def test_a_table_without_an_ast_still_carries_text_evidence() -> None:
+    table = build_element("t1", "table", text="seja $h \\neq 0$")
+
+    assert carries_inline_math(table) is True

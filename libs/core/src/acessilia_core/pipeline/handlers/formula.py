@@ -116,9 +116,16 @@ def _prose_texts(element: ManifestElement) -> list[str]:
     if element.type != "table":
         return [element.text or ""]
     table_ast = element.metadata.get("table_ast")
-    if not isinstance(table_ast, dict):
-        return []
-    return block_prose({"type": "table", "table_ast": table_ast})
+    texts = (
+        block_prose({"type": "table", "table_ast": table_ast})
+        if isinstance(table_ast, dict)
+        else []
+    )
+    if element.text:
+        # A table without a parsed AST can still carry prose in its text; the
+        # old check read it, and the evidence must not disappear (#871 review).
+        texts.append(element.text)
+    return texts
 
 
 def carries_inline_math(element: ManifestElement) -> bool:

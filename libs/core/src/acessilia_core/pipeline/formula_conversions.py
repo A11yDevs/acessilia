@@ -44,20 +44,34 @@ from acessilia_core.pipeline.handlers.formula import (
 )
 
 
-def _affected_by(
-    element: ManifestElement,
-    context: dict[str, object],
-    key: str,
-    variables: frozenset[str],
-) -> bool:
+def _recorded_variables(context: dict[str, object], key: str) -> frozenset[str] | None:
     entry = context.get(key)
     if not isinstance(entry, dict):
-        return False
+        return None
     previous = entry.get("variables")
     if not isinstance(previous, list):
+        return None
+    return frozenset(str(item) for item in previous)
+
+
+def _affected_by(
+    element: ManifestElement,
+    old: frozenset[str] | None,
+    variables: frozenset[str],
+    marked: dict[frozenset[str], str],
+) -> bool:
+    """Whether the old and the final variables change the sent LaTeX.
+
+    ``marked`` caches the marked LaTeX per variable set: both conversion keys
+    usually share it, and the formula is normalized once instead of once per
+    key.
+    """
+    if old is None or old == variables:
         return False
-    old = frozenset(str(item) for item in previous)
-    return old != variables and marked_latex(element, old) != marked_latex(element, variables)
+    for item in (old, variables):
+        if item not in marked:
+            marked[item] = marked_latex(element, item)
+    return marked[old] != marked[variables]
 
 
 def _still_this_core(context: dict[str, object], key: str, value: object) -> bool:
@@ -80,6 +94,9 @@ def invalidate_affected_conversions(manifest: ProcessingManifest) -> None:
     The canonical build regenerates what is dropped from the final manifest
     (ADR-0036).
     """
+    if not getattr(manifest, "elements", None):
+        # The payload tests build a partial manifest for an unrelated branch.
+        return
     variables = document_variables(manifest)
     for element in manifest.elements:
         if element.type != "formula" or not (element.text or "").strip():
@@ -87,13 +104,19 @@ def invalidate_affected_conversions(manifest: ProcessingManifest) -> None:
         context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
         if not isinstance(context, dict):
             continue
+        marked: dict[frozenset[str], str] = {}
         for key in FORMULA_CONVERSION_KEYS:
             if key not in element.metadata:
+                context.pop(key, None)
                 continue
-            if not _affected_by(element, context, key, variables):
+            old = _recorded_variables(context, key)
+            if not _affected_by(element, old, variables, marked):
                 continue
             if not _still_this_core(context, key, element.metadata[key]):
-                continue  # corrected outside this core: keep it
+                # Corrected outside this core: keep the value, and forget the
+                # provenance that would still claim it as the core's own.
+                context.pop(key, None)
+                continue
             del element.metadata[key]
             context.pop(key, None)
         if not any(key in context for key in FORMULA_CONVERSION_KEYS):

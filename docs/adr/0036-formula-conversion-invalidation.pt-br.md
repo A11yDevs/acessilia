@@ -2,7 +2,7 @@
 
 - **Status:** Aceito
 - **Data:** 2026-11-29
-- **Componentes:** core, docstruct
+- **Componentes:** core
 - **Issues:** #871, #640, #867, #840
 
 Inglês, versão normativa: [English version](0036-formula-conversion-invalidation.md)
@@ -34,9 +34,11 @@ variáveis finais do documento.
 
 1. **A regeneração continua uma projeção fora do plano.** Uma nova marca de
    matemática inline não reabre `verbalize-formula`; a obrigação continua
-   `satisfied` porque seu método rodou e sua evidência vale. O que o passo não
-   pode garantir é descartado, e a construção canônica o recalcula a partir do
-   manifesto final.
+   `satisfied` porque seu método rodou e sua evidência vale. O construtor do
+   payload roda a invalidação seletiva mais uma vez contra o manifesto final
+   antes de projetar o documento, então evidência que um passo planejado
+   posterior acrescenta também é pesada. O que não pode ser garantido é
+   descartado, e a construção canônica o recalcula a partir do manifesto final.
 2. **A invalidação é seletiva.** Uma conversão só é descartada quando as
    variáveis do manifesto final mudam o LaTeX que a conversão enviou
    (`mark_implicit_products` da fórmula normalizada). Uma fórmula que nenhuma
@@ -69,9 +71,9 @@ variáveis finais do documento.
   obsoleta. Conversões posteriores registram o suficiente para decidir.
 - A política vive em
   `acessilia_core/pipeline/formula_conversions.py`; a construção canônica não
-  muda. `tests/test_formula_conversions.py` e
-  `tests/test_inline_math_method.py` cobrem os casos afetado, não afetado,
-  fornecido pelo extrator, corrigido externamente e moeda.
+  muda. `libs/core/tests/test_formula_conversions.py` e
+  `libs/core/tests/test_inline_math_method.py` cobrem os casos afetado, não
+  afetado, fornecido pelo extrator, corrigido externamente, checkpoint e moeda.
 - Reabrir obrigações continua sendo a opção quando um passo precisa de seus
   providers, falhas e validação no plano. Isso é acompanhado pela pesquisa de
   manutenção de verdade (#619, #852), não por esta decisão.

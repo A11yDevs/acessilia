@@ -418,7 +418,10 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
    a que um passo posterior corrigiu (o digest registrado não confere mais). A
    evidência é lida dos trechos que `docstruct.text.math_spans` reconhece, não
    do caractere `$` isolado, então a moeda brasileira (`R$ 10,00`) não é
-   evidência de variável. A obrigação `verbalize-formula`
+   evidência de variável. O construtor do payload repete a invalidação
+   seletiva contra o manifesto final antes de projetar o documento, então
+   evidência que um passo planejado posterior acrescenta também é pesada. A
+   obrigação `verbalize-formula`
    continua `satisfied`: o método dela rodou e a sua
    evidência vale. A construção canônica regenera só o que foi descartado, a
    partir do manifesto final (`_enrich_math_blocks`, com o enriquecedor

@@ -13,9 +13,11 @@ variáveis mudam; este core registra as variáveis e um digest de cada resultado
 que escreve em `metadata.formula_conversion`. O passo também pesa um bloco
 pelos trechos de matemática inline que `docstruct.text.math_spans` reconhece,
 em vez do caractere `$`, então moeda (`R$ 10,00`) não é evidência de variável.
-A obrigação `verbalize-formula` continua satisfeita e a construção canônica
-regenera só o que foi descartado, como projeção do manifesto final
-(ADR-0036).
+O construtor do payload repete a invalidação seletiva contra o manifesto final
+antes de projetar, então evidência que um passo planejado posterior acrescenta
+também é pesada. A obrigação `verbalize-formula` continua satisfeita e a
+construção canônica regenera só o que foi descartado, como projeção do
+manifesto final (ADR-0036).
 
 ## 0.3.42 — aposentadoria do `pandoc-code`: um bloco de código vazio não derruba mais o job (#993)
 
@@ -111,7 +113,6 @@ listado quando o documento fará a chamada ausente:
   substituído pelos testes de DOCX, PDF e camada de texto, com casos para a
   ordem ler-depois-marcar das tabelas, o backfill de texto, a página e o
   recorte salvo das fórmulas e a redação sem manifesto.
-
 ## 0.3.39 — aposentadoria do `rep-guard`: a fusão dupla não falha mais numa página guardada (#986)
 
 No modo de fusão dupla, a fusão guarda os blocos mesclados contra laços de
@@ -360,29 +361,6 @@ em toda execução. `TOOLBOX_AVAILABILITY_GATE` aceita `enforce` (o padrão) ou
 - A chave do cache de processamento sobe para `v15`, para resultados gravados
   pela 0.3.28 sob `observe` não serem reproduzidos pelo TTL.
 
-## 0.3.28 — o contrato de falha combinada da extração dual fica explícito (#700)
-
-Quando os dois providers falhavam com falhas de provider, o core já levantava
-`ToolboxUnavailable` com as duas causas, mas a mensagem vinha do SDK e sempre
-dizia `No Toolbox endpoint available` — errado quando uma causa não era
-exclusivamente timeout ou indisponibilidade (uma violação de contrato, um erro
-HTTP não mapeado como 500, ou uma recusa de capacidade/catálogo). A release do
-SDK que carrega #700 escolhe a redação genérica
-`No Toolbox provider completed the request` para essas causas; esta release do
-core documenta e fixa o contrato de falha combinada que usa essa redação. A
-mensagem não afirma que o provider executou a capacidade; as causas tipadas
-mantêm essa distinção.
-- O contrato de falha combinada ficou documentado para as falhas permanentes:
-  um primário permanente (mídia não suportada, entrada inválida, autenticação)
-  falha antes de o secundário ser tentado; um secundário permanente com o
-  primário falho é levantado como o próprio erro tipado, com a falha do
-  primário como causa; nos demais casos o `ToolboxUnavailable` carrega as duas.
-- Testes fixam as duas ordens mistas (violação de contrato e timeout em
-  qualquer direção, além de um HTTP 500 não mapeado contra um timeout) no mesmo
-  tipo/mensagem de erro, o caso de violação de contrato nos dois providers, a
-  redação inalterada para falhas apenas de conectividade e os três tipos
-  permanentes do secundário.
-
 ## 0.3.27 — metas do job sobrevivem a planos que atendem apenas parte delas (#883)
 
 A flag `selected` de uma obrigação mantém seu significado de meta do job
@@ -408,6 +386,29 @@ abertas. O orquestrador deixa de restaurar metas depois da execução.
 - Testes cobrem planos parciais, avisos e cache na entrega adiada, execução
   posterior, metas removidas e retomada de checkpoints atuais e antigos.
 - Decisão de contrato: [ADR-0031](../../docs/adr/0031-job-goals-and-plan-selection.pt-br.md).
+
+## 0.3.28 — o contrato de falha combinada da extração dual fica explícito (#700)
+
+Quando os dois providers falhavam com falhas de provider, o core já levantava
+`ToolboxUnavailable` com as duas causas, mas a mensagem vinha do SDK e sempre
+dizia `No Toolbox endpoint available` — errado quando uma causa não era
+exclusivamente timeout ou indisponibilidade (uma violação de contrato, um erro
+HTTP não mapeado como 500, ou uma recusa de capacidade/catálogo). A release do
+SDK que carrega #700 escolhe a redação genérica
+`No Toolbox provider completed the request` para essas causas; esta release do
+core documenta e fixa o contrato de falha combinada que usa essa redação. A
+mensagem não afirma que o provider executou a capacidade; as causas tipadas
+mantêm essa distinção.
+- O contrato de falha combinada ficou documentado para as falhas permanentes:
+  um primário permanente (mídia não suportada, entrada inválida, autenticação)
+  falha antes de o secundário ser tentado; um secundário permanente com o
+  primário falho é levantado como o próprio erro tipado, com a falha do
+  primário como causa; nos demais casos o `ToolboxUnavailable` carrega as duas.
+- Testes fixam as duas ordens mistas (violação de contrato e timeout em
+  qualquer direção, além de um HTTP 500 não mapeado contra um timeout) no mesmo
+  tipo/mensagem de erro, o caso de violação de contrato nos dois providers, a
+  redação inalterada para falhas apenas de conectividade e os três tipos
+  permanentes do secundário.
 
 ## 0.3.26 — a violação de contrato é falha de provider no modo dual (#699)
 

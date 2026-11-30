@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-29
-- **Components:** core, docstruct
+- **Components:** core
 - **Issues:** #871, #640, #867, #840
 
 ## Context
@@ -32,9 +32,11 @@ of the formula and the final document variables.
 
 1. **The regeneration stays a projection outside the plan.** A new inline-math
    mark does not reopen `verbalize-formula`; the obligation stays `satisfied`
-   because its method ran and its evidence holds. What the step cannot vouch
-   for is dropped, and the canonical build recomputes it from the final
-   manifest.
+   because its method ran and its evidence holds. The payload builder runs the
+   selective invalidation once more against the final manifest before it
+   projects the document, so evidence a later planned step adds is weighed
+   too. What cannot be vouched for is dropped, and the canonical build
+   recomputes it from the final manifest.
 2. **Invalidation is selective.** A conversion is dropped only when the
    variables of the final manifest change the LaTeX the conversion sent
    (`mark_implicit_products` of the normalized formula). A formula no new
@@ -67,9 +69,9 @@ of the formula and the final document variables.
   stale. Later conversions record enough to decide.
 - The policy lives in
   `acessilia_core/pipeline/formula_conversions.py`; the canonical build is
-  unchanged. `tests/test_formula_conversions.py` and
-  `tests/test_inline_math_method.py` cover the affected, unaffected,
-  extractor-provided, externally corrected and currency cases.
+  unchanged. `libs/core/tests/test_formula_conversions.py` and
+  `libs/core/tests/test_inline_math_method.py` cover the affected, unaffected,
+  extractor-provided, externally corrected, checkpoint and currency cases.
 - Reopening obligations remains the option when a step needs its providers,
   failures and validation in the plan. That is tracked by the truth-maintenance
   research (#619, #852), not by this decision.
