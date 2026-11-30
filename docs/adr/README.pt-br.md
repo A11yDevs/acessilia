@@ -50,6 +50,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0032](0032-toolbox-runtime-library-placement.pt-br.md) | Operações da Toolbox usam bibliotecas locais em famílias de implantação | Aceita |
 | [0033](0033-page-normalization-goals.pt-br.md) | Planejar normalização de prosa como coortes por página | Aceita |
 | [0034](0034-model-call-admission-metrics.pt-br.md) | Métricas de admissão de chamadas de modelo pertencem ao serviço | Aceita |
+| [0035](0035-cancellation-publication-boundary.pt-br.md) | O cancelamento consolida um resultado lógico sem desfazer a publicação | Aceita; emenda [0019](0019-operation-identifiers-and-cancellation.pt-br.md) |
 
 ## Processo
 

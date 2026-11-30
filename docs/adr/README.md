@@ -50,6 +50,7 @@ ones here instead of restating them.
 | [0032](0032-toolbox-runtime-library-placement.md) | Toolbox operations use local libraries within deployment families | Accepted |
 | [0033](0033-page-normalization-goals.md) | Plan prose normalization as page cohorts | Accepted |
 | [0034](0034-model-call-admission-metrics.md) | Model-call admission metrics are owned by the service | Accepted |
+| [0035](0035-cancellation-publication-boundary.md) | Cancellation commits a logical outcome without rolling back publication | Accepted; amends [0019](0019-operation-identifiers-and-cancellation.md) |
 
 ## Process
 

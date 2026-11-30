@@ -2,6 +2,14 @@
 
 Status: Aceita
 
+- **Emendada por:** [ADR-0035](0035-cancellation-publication-boundary.pt-br.md).
+
+A ADR-0035 substitui as garantias de publicação/cancelamento na seção de estados
+da Toolbox e nas consequências correspondentes, incluindo a proibição categórica
+de armazenamento/cache. Sua garantia lógica e suas definições de estados
+terminais são vigentes; a redação original abaixo permanece como histórico.
+Identificadores, autenticação e responsabilidade pelas operações não mudam.
+
 ## Contexto
 
 Um job pode executar várias chamadas remotas à Toolbox: um upload de

@@ -2,6 +2,14 @@
 
 Status: Accepted
 
+- **Amended by:** [ADR-0035](0035-cancellation-publication-boundary.md).
+
+ADR-0035 replaces the publication/cancellation guarantees in Toolbox states and
+the corresponding consequences, including the categorical prohibition on
+storage/cache. Its logical guarantee and terminal-state definitions are current;
+the original wording below remains as history. Identifiers, authentication and
+operation ownership are unchanged.
+
 ## Context
 
 A job may run several remote Toolbox calls: an artifact upload, a primary
