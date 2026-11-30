@@ -23,8 +23,8 @@ def test_payload_math_variables_match_the_canonical_math_context() -> None:
 
 def test_payload_math_variables_ignore_text_outside_the_pages() -> None:
     payload = {
-        "text": "fora da projeção: $g = 7$",
-        "pages": [{"blocks": [{"type": "paragraph", "text": "sem matemática"}]}],
+        "text": "outside the projection: $g = 7$",
+        "pages": [{"blocks": [{"type": "paragraph", "text": "no math"}]}],
     }
 
     assert payload_math_variables(payload) == frozenset()
