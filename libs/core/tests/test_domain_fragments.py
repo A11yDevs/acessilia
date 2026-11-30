@@ -140,6 +140,12 @@ def test_a_fragment_cannot_be_changed_after_it_was_validated():
     assert hash(fragment) == hash(_convert())
 
 
+def test_a_read_only_mapping_is_accepted_as_a_document():
+    from types import MappingProxyType
+
+    assert DomainFragment.from_document(MappingProxyType(_document("math-convert-1"))) == _convert()
+
+
 def test_a_fragment_is_built_from_canonical_content_only():
     canonical = _convert().canonical
     assert DomainFragment(canonical).sha256 == _convert().sha256

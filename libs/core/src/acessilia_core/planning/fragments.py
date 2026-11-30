@@ -138,9 +138,11 @@ class DomainFragment:
 
     @classmethod
     def from_document(cls, document: Mapping[str, Any]) -> DomainFragment:
-        """Validate ``document`` against the schema and read its actions."""
-        canonical = canonical_json(document)
-        return cls(canonical)
+        """Validate ``document`` against the schema and read its actions.
+
+        Any mapping is accepted, a read-only one included; JSON serializes dicts.
+        """
+        return cls(canonical_json(dict(document)))
 
     @classmethod
     def load(cls, path: Path) -> DomainFragment:
