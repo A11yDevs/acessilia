@@ -2,6 +2,16 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.45 — recusar qualquer escala inteira positiva de downscale (#864)
+
+`plan_downscale` retorna `None` para qualquer inteiro positivo antes de
+convertê-lo para float: um inteiro é sempre pelo menos 1, então nunca reduz o
+maior lado. Isso elimina o `OverflowError` de `math.isfinite` e de
+`int(longest * scale)` para valores como `10**400` e `1e306`, enquanto escalas
+não positivas e não finitas continuam levantando o `ValueError` documentado. O
+`vision_payload.downscale_image` do core recusa o render em vez de deixar o
+erro escapar.
+
 ## 0.3.44 — fragmentos de domínio curados e sua composição (#640)
 
 O core lê documentos `planning/domain-fragment@1` (ADR-0038): um fragmento

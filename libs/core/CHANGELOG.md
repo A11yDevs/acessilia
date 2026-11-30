@@ -2,6 +2,16 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.45 — decline any positive integer downscale scale (#864)
+
+`plan_downscale` returns `None` for any positive integer before converting it
+to a float: an integer is always at least 1, so it can never shrink the longest
+side. This removes the `OverflowError` from `math.isfinite` and from
+`int(longest * scale)` for values such as `10**400` and `1e306`, while
+non-positive and non-finite scales keep raising the documented `ValueError`.
+The core's `vision_payload.downscale_image` therefore declines the render
+instead of letting the error escape.
+
 ## 0.3.44 — curated domain fragments and their composition (#640)
 
 The core reads `planning/domain-fragment@1` documents (ADR-0038): a curated,
