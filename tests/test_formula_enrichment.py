@@ -629,6 +629,7 @@ def test_plan_and_canonical_use_the_same_variable_sources(toolbox_math, kind, ha
         _element_to_block,
         _text_kept_by_picture,
     )
+    from acessilia_core.pipeline.formula_conversions import document_variables
     from docstruct.canonical import _math_sources
     from docstruct.text.implicit_products import implicit_product_variables
 
@@ -665,7 +666,7 @@ def test_plan_and_canonical_use_the_same_variable_sources(toolbox_math, kind, ha
                       for kept in _text_kept_by_picture(element))
     expected = frozenset() if kind in {'described_picture', 'code'} else frozenset({'h'})
     assert implicit_product_variables(_math_sources([{'blocks': blocks}])) == expected
-    assert formula_handlers._implicit_product_variables(manifest) == expected
+    assert document_variables(manifest) == expected
     assert manifest == before
     assert getattr(formula_handlers, handler)(manifest, 'o-f', config=core_config()).success
     assert toolbox_math[capability] == ['h' + (IT if expected else '') + '(1+h)']

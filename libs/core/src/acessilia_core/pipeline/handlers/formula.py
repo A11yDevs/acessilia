@@ -15,16 +15,22 @@ no consumer, and both conversions strip the delimiters from their own input.
 
 from __future__ import annotations
 
+import hashlib
+from typing import Any
+
 from acessilia_core.config import CoreConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.formula_tools import label_spoken_formula
 from acessilia_core.i18n import n, t
 from acessilia_core.logger import logger
-from acessilia_core.manifest.derived import record_derived
-from acessilia_core.manifest.models import ProcessingManifest
-from acessilia_core.pipeline.elements import _element_to_block, _text_kept_by_picture
+from acessilia_core.manifest.derived import FORMULA_CONVERSION_CONTEXT, record_derived
+from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.elements import (
+    _element_to_block,
+    _formula_elements_for_obligation,
+    _text_kept_by_picture,
+)
 from acessilia_core.pipeline.handlers import messages as step_messages
-from acessilia_core.pipeline.obligations import _formula_elements_for_obligation
 from acessilia_core.toolbox.toolbox_math_tools import (
     MSG_MATHML_UNAVAILABLE,
     MSG_SPEECH_UNAVAILABLE,
@@ -44,7 +50,7 @@ from docstruct.text.named_operators import (
 )
 
 
-def _implicit_product_variables(manifest: ProcessingManifest) -> frozenset[str]:
+def document_variables(manifest: ProcessingManifest) -> frozenset[str]:
     """The letters the document uses as variables, from all its formulas.
 
     Read from every formula element and every inline span of the manifest, the
@@ -65,6 +71,66 @@ def _implicit_product_variables(manifest: ProcessingManifest) -> frozenset[str]:
     return implicit_product_variables(sources)
 
 
+def marked_latex(element: ManifestElement, variables: frozenset[str]) -> str:
+    """The LaTeX the conversion sends for ``element`` under ``variables``.
+
+    The handlers and the invalidation share it, so the comparison of the old
+    and the new variables reads exactly what the conversion sent.
+    """
+    return mark_implicit_products(
+        normalize_named_operators(normalize_latex(element.text or "")), variables
+    )
+
+
+def conversion_digest(value: Any) -> str:
+    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()
+
+
+def record_conversion(
+    element: ManifestElement, key: str, value: Any, variables: frozenset[str]
+) -> None:
+    """Record which variables a conversion used, and what it produced (#871).
+
+    ``key`` is one of :data:`acessilia_core.manifest.derived.FORMULA_CONVERSION_KEYS`.
+    The digest lets the invalidation preserve a result a later step corrected:
+    the value no longer matches what this core wrote, so the core must not
+    decide it is stale.
+    """
+    context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
+    if not isinstance(context, dict):
+        context = {}
+    context[key] = {
+        "variables": sorted(variables),
+        "sha256": conversion_digest(value),
+    }
+    element.metadata[FORMULA_CONVERSION_CONTEXT] = context
+    record_derived(element, FORMULA_CONVERSION_CONTEXT)
+
+
+def _prose_texts(element: ManifestElement) -> list[str]:
+    """The strings of ``element`` that can carry an inline ``$…$`` span.
+
+    A table's prose is its caption and each cell, as the exporters read it;
+    its ``text`` is empty. Every other element's prose is its text.
+    """
+    if element.type != "table":
+        return [element.text or ""]
+    table_ast = element.metadata.get("table_ast")
+    if not isinstance(table_ast, dict):
+        return []
+    return block_prose({"type": "table", "table_ast": table_ast})
+
+
+def carries_inline_math(element: ManifestElement) -> bool:
+    """Whether a block already carries an inline math span (#871).
+
+    The spans are the ones ``docstruct.text.math_spans`` recognizes, not the
+    bare ``$`` character: Portuguese currency (``R$ 10,00``) has the delimiter
+    but is not variable evidence.
+    """
+    return any(inline_math_sources(text) for text in _prose_texts(element))
+
+
 def _handle_mathml_method(
     manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
 ) -> MethodResult:
@@ -77,11 +143,9 @@ def _handle_mathml_method(
     if not elements:
         return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
     converted = 0
-    variables = _implicit_product_variables(manifest)
+    variables = document_variables(manifest)
     for element in elements:
-        latex = mark_implicit_products(
-            normalize_named_operators(normalize_latex(element.text or "")), variables
-        )
+        latex = marked_latex(element, variables)
         try:
             mathml = toolbox_convert_latex(latex, toolbox=config.toolbox) if latex else ""
         except MathCapabilityUnavailable as exc:
@@ -93,6 +157,7 @@ def _handle_mathml_method(
             )
         if mathml:
             element.metadata["mathml"] = mathml
+            record_conversion(element, "mathml", mathml, variables)
             record_derived(element, "mathml")
             converted += 1
     if converted == len(elements):
@@ -122,11 +187,9 @@ def _handle_latex_verbalizer_method(
     if not elements:
         return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
     verbalized = 0
-    variables = _implicit_product_variables(manifest)
+    variables = document_variables(manifest)
     for element in elements:
-        latex = mark_implicit_products(
-            normalize_named_operators(normalize_latex(element.text or "")), variables
-        )
+        latex = marked_latex(element, variables)
         try:
             spoken = (
                 label_spoken_formula(
@@ -144,6 +207,7 @@ def _handle_latex_verbalizer_method(
             )
         if spoken:
             element.metadata["verbalization"] = spoken
+            record_conversion(element, "verbalization", spoken, variables)
             record_derived(element, "verbalization")
             verbalized += 1
     if verbalized == len(elements):

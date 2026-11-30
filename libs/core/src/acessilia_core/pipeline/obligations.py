@@ -15,11 +15,7 @@ from acessilia_core.execution.messages import EXE_COMPLETED_OBLIGATIONS_UNSATISF
 from acessilia_core.execution.models import ExecutionStepResult
 from acessilia_core.i18n import t
 from acessilia_core.i18n.stage_messages import STAGE_PAGE_UNKNOWN
-from acessilia_core.manifest.models import (
-    ManifestElement,
-    Obligation,
-    ProcessingManifest,
-)
+from acessilia_core.manifest.models import Obligation, ProcessingManifest
 from acessilia_core.pipeline.document_obligations import (
     CLOSED_STATUSES,
     DOCUMENT_STEPS,
@@ -27,6 +23,7 @@ from acessilia_core.pipeline.document_obligations import (
     reconcile_document_step,
     reconcile_document_steps,
 )
+from acessilia_core.pipeline.elements import _formula_elements_for_obligation
 from acessilia_core.pipeline.page_labels import _pages_label
 from docstruct.text.latex import bare_latex as normalize_latex
 
@@ -49,20 +46,6 @@ def add_table_enrichment_obligation(
     """Cover every table of the document with an ``enrich-tables`` obligation,
     and reconcile the existing ones (``document_obligations``)."""
     return reconcile_document_step(manifest, TABLE_ENRICHMENT, replan=replan)
-
-
-def _formula_elements_for_obligation(
-    manifest: ProcessingManifest, obligation_id: str
-) -> list[ManifestElement]:
-    obligation = next(
-        (o for o in manifest.obligations if o.id == obligation_id), None
-    )
-    if obligation is None:
-        return []
-    targets = set(obligation.target_ids)
-    return [
-        el for el in manifest.elements if el.id in targets and el.type == "formula"
-    ]
 
 
 #: Obligation kinds that only refine content the extraction already delivered.

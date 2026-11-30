@@ -31,6 +31,8 @@ from acessilia_core.pipeline.document_obligations import (
     reconcile_document_step,
     reconcile_document_steps,
 )
+from acessilia_core.pipeline.enrichment.inline_math import _carries_inline_math
+from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_core.pipeline.handlers.messages import MSG_INLINE_MATH_MARKED
 from acessilia_core.pipeline.handlers.registry import build_method_registry
 from acessilia_core.pipeline.obligations import _document_work_found, _reopen
@@ -156,14 +158,20 @@ def test_with_the_detection_off_the_method_changes_nothing(spans) -> None:
 
 
 @pytest.mark.parametrize("converted", [False, True])
-def test_marks_after_a_conversion_invalidate_it(spans, converted) -> None:
+def test_marks_after_a_conversion_invalidate_the_affected_result(spans, converted) -> None:
     """The marks give variables the formula conversions read: when a
-    conversion already ran (a replan for an added block), it is dropped so
-    the canonical build redoes it; before any conversion ran (the first
-    plan), nothing is dropped, so a conversion the extractor gave stays."""
+    conversion already ran (a replan for an added block) and the new
+    variable changes the marked LaTeX, it is dropped so the canonical build
+    redoes it; before any conversion ran (the first plan), nothing is
+    dropped."""
     manifest = _manifest()
     formula = _by_id(manifest, "f1")
-    formula.metadata.update({"mathml": "<math/>", "verbalization": "x igual a 1"})
+    formula.text = "h(12+h)"
+    formula.metadata.update({"mathml": "<math/>", "verbalization": "h de doze mais h"})
+    record_conversion(formula, "mathml", formula.metadata["mathml"], frozenset())
+    record_conversion(
+        formula, "verbalization", formula.metadata["verbalization"], frozenset()
+    )
     verbalize = _verbalize("f1")
     verbalize.status = "satisfied" if converted else "candidate"
     manifest.obligations.append(verbalize)
@@ -174,6 +182,83 @@ def test_marks_after_a_conversion_invalidate_it(spans, converted) -> None:
 
     assert ("mathml" in formula.metadata) is not converted
     assert ("verbalization" in formula.metadata) is not converted
+
+
+def test_a_conversion_no_new_variable_affects_is_preserved(spans) -> None:
+    """``x = 1`` marks no implicit product for the prose's ``h``: its
+    conversion did not become stale, so the canonical build must not redo it
+    (#871)."""
+    manifest = _manifest()
+    formula = _by_id(manifest, "f1")  # "x = 1"
+    formula.metadata.update({"mathml": "<math/>", "verbalization": "x igual a 1"})
+    record_conversion(formula, "mathml", formula.metadata["mathml"], frozenset())
+    record_conversion(
+        formula, "verbalization", formula.metadata["verbalization"], frozenset()
+    )
+    verbalize = _verbalize("f1")
+    verbalize.status = "satisfied"
+    manifest.obligations.append(verbalize)
+    manifest.summary.obligation_count = len(manifest.obligations)
+    marking = reconcile_document_step(manifest, INLINE_MATH)
+
+    _mark(manifest, marking.id)
+
+    assert formula.metadata["mathml"] == "<math/>"
+    assert formula.metadata["verbalization"] == "x igual a 1"
+
+
+def test_a_conversion_the_extractor_provided_is_preserved(spans) -> None:
+    """A conversion without this core's provenance came from the extractor:
+    the new variables are not evidence that it is stale, even when they change
+    the marked LaTeX (#871)."""
+    manifest = _manifest()
+    formula = _by_id(manifest, "f1")
+    formula.text = "h(12+h)"
+    formula.metadata.update({"mathml": "<math/>", "verbalization": "h de doze mais h"})
+    verbalize = _verbalize("f1")
+    verbalize.status = "satisfied"
+    manifest.obligations.append(verbalize)
+    manifest.summary.obligation_count = len(manifest.obligations)
+    marking = reconcile_document_step(manifest, INLINE_MATH)
+
+    _mark(manifest, marking.id)
+
+    assert formula.metadata["mathml"] == "<math/>"
+    assert formula.metadata["verbalization"] == "h de doze mais h"
+
+
+def test_a_conversion_corrected_after_it_ran_is_preserved(spans) -> None:
+    """The digest records what this core wrote: a value a later step changed
+    is not the core's to declare stale (#871)."""
+    manifest = _manifest()
+    formula = _by_id(manifest, "f1")
+    formula.text = "h(12+h)"
+    formula.metadata.update({"mathml": "<math/>", "verbalization": "h de doze mais h"})
+    record_conversion(formula, "mathml", formula.metadata["mathml"], frozenset())
+    record_conversion(
+        formula, "verbalization", formula.metadata["verbalization"], frozenset()
+    )
+    formula.metadata["verbalization"] = "revisado por uma pessoa"
+    verbalize = _verbalize("f1")
+    verbalize.status = "satisfied"
+    manifest.obligations.append(verbalize)
+    manifest.summary.obligation_count = len(manifest.obligations)
+    marking = reconcile_document_step(manifest, INLINE_MATH)
+
+    _mark(manifest, marking.id)
+
+    assert "mathml" not in formula.metadata  # still the core's result
+    assert formula.metadata["verbalization"] == "revisado por uma pessoa"
+
+
+def test_currency_is_not_inline_math_evidence() -> None:
+    """``R$ 10,00`` has the ``$`` character but no inline math span: it must
+    not make the step weigh a block as variable evidence (#871)."""
+    currency = build_element("p-money", "paragraph", text="Custa R$ 10,00")
+    prose = build_element("p-formula", "paragraph", text="seja $h \\neq 0$")
+
+    assert not _carries_inline_math(currency)
+    assert _carries_inline_math(prose)
 
 
 def test_a_table_whose_marks_went_stale_is_marked_again(monkeypatch) -> None:
@@ -406,7 +491,12 @@ def test_a_block_without_boxes_that_carries_inline_math_is_weighed(spans, conver
     for element in manifest.elements:
         element.metadata["inline_math_detection"] = {"marked": 0, "unmatched": 0}
     formula = _by_id(manifest, "f1")
-    formula.metadata.update({"mathml": "<math/>", "verbalization": "x igual a 1"})
+    formula.text = "h(12+h)"
+    formula.metadata.update({"mathml": "<math/>", "verbalization": "h de doze mais h"})
+    record_conversion(formula, "mathml", formula.metadata["mathml"], frozenset())
+    record_conversion(
+        formula, "verbalization", formula.metadata["verbalization"], frozenset()
+    )
     verbalize = _verbalize("f1")
     verbalize.status = "satisfied" if converted else "candidate"
     manifest.obligations.append(verbalize)

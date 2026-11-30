@@ -40,16 +40,23 @@ from typing import Any
 
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 
+#: The provenance of a formula conversion (#871): the variables it used and
+#: the digest of what it produced, per result key.
+FORMULA_CONVERSION_CONTEXT = "formula_conversion"
+
 #: Metadata computed from an element's content. A handler that changes the
 #: text or table AST drops these when the revision differs.
 #: ``latex_normalized`` is no longer produced since #804; it stays in the set
-#: so a legacy checkpoint cannot keep it after its content changes.
+#: so a legacy checkpoint cannot keep it after its content changes. The
+#: formula conversions' provenance describes the content they were computed
+#: from, so it goes with them.
 DERIVED_CONTENT_KEYS = frozenset(
     {
         "inline_math_detection",
         "mathml",
         "verbalization",
         "latex_normalized",
+        FORMULA_CONVERSION_CONTEXT,
     }
 )
 
@@ -244,26 +251,9 @@ def run_with_derived_writes(
             invalidate_changed_results(manifest, before)
 
 
-def invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
-    """Drop formula conversions a new inline-math mark can contradict.
-
-    ``mathml`` and ``latex-verbalizer`` mark implicit products with the
-    variables the manifest had when they ran. A block added during the plan can
-    carry variable evidence they never saw; the canonical build reuses
-    ``metadata["mathml"]`` and ``metadata["verbalization"]`` when present, so
-    keeping them would ship a conversion made with the old variables. The LaTeX
-    stays; a legacy ``latex_normalized`` stays too. The policy is global
-    because the variables are document-wide; a deterministic context revision
-    for the formula step is a later refinement.
-    """
-    for element in manifest.elements:
-        if element.type != "formula" or not (element.text or "").strip():
-            continue
-        invalidate_derived_results(element, keys=FORMULA_CONVERSION_KEYS)
-
-
 __all__ = [
     "DERIVED_CONTENT_KEYS",
+    "FORMULA_CONVERSION_CONTEXT",
     "FORMULA_CONVERSION_KEYS",
     "INLINE_MATH_CONTENT_TYPES",
     "DerivedSnapshot",
@@ -271,7 +261,6 @@ __all__ = [
     "derived_write_log",
     "invalidate_changed_results",
     "invalidate_derived_results",
-    "invalidate_formula_conversions",
     "record_derived",
     "run_with_derived_writes",
     "snapshot_derived_results",

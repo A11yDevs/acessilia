@@ -2,6 +2,20 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.43 — selective invalidation and provenance for formula conversions (#871)
+
+A new inline-math mark no longer drops `mathml` and `verbalization` from every
+formula: the step compares the implicit products under the variables each
+conversion used with the document's final variables and invalidates only the
+ones whose marked LaTeX changes. A conversion the extractor provided, or one a
+later step corrected, is preserved even when the variables change; this core
+records the variables and a digest of each result it writes in
+`metadata.formula_conversion`. The step also weighs a block by the inline math
+spans `docstruct.text.math_spans` recognizes instead of the `$` character, so
+currency (`R$ 10,00`) is not variable evidence. The `verbalize-formula`
+obligation stays satisfied and the canonical build regenerates only what was
+dropped, as a projection of the final manifest (ADR-0036).
+
 ## 0.3.42 — retire `pandoc-code`: an empty code block no longer fails the job (#993)
 
 Every `code` element got a `preserve-code-semantics` obligation served only by
@@ -91,6 +105,7 @@ only when the document will make the missing call:
   replaced by the DOCX, PDF and text-layer tests, with cases for the table
   read-then-mark order, the text backfill, the formula page/saved crop and the
   manifest-less wording.
+
 ## 0.3.39 — retire `rep-guard`: dual fusion no longer fails on a guarded page (#986)
 
 In dual fusion mode, the fusion guards its merged blocks against repetition
@@ -330,6 +345,27 @@ every run. `TOOLBOX_AVAILABILITY_GATE` accepts `enforce` (the default) or
 - The processing cache key is bumped to `v15`, so results cached by 0.3.28
   under `observe` are not replayed for the TTL.
 
+## 0.3.28 — the combined dual-extraction failure contract is explicit (#700)
+
+When both providers failed with provider failures, the core already raised
+`ToolboxUnavailable` with both causes, but the message came from the SDK and
+always said `No Toolbox endpoint available` — wrong when a cause was not
+exclusively a timeout or unavailability (a contract violation, an unmapped HTTP
+error such as 500, or a capability/catalog rejection). The SDK release that
+carries #700 selects the generic `No Toolbox provider completed the request`
+for those causes; this core release documents and tests the combined-failure
+contract that uses that wording. The message does not assert that the provider
+executed the capability; the typed causes keep that distinction.
+- The core extractor documents the permanent-failure contract: a permanent
+  primary (unsupported media, invalid input, authentication) fails before the
+  secondary is attempted; a permanent secondary with a failed primary is raised
+  as its own typed error, with the primary's failure as its cause; otherwise
+  `ToolboxUnavailable` carries both.
+- Tests pin the two mixed orders (contract violation and timeout in either
+  direction, plus an unmapped HTTP 500 against a timeout) to the same error
+  type/message, the both-contract case, the unchanged wording for connectivity-
+  only failures, and the three permanent secondary types.
+
 ## 0.3.27 — job goals survive plans that serve only part of them (#883)
 
 An obligation's `selected` flag now keeps its meaning as a job goal throughout
@@ -354,27 +390,6 @@ longer restores goals after a run.
 - Tests cover partial plans, deferred delivery warnings and caching, later
   execution, removed goals, and resumption of current and old checkpoints.
 - Contract decision: [ADR-0031](../../docs/adr/0031-job-goals-and-plan-selection.md).
-
-## 0.3.28 — the combined dual-extraction failure contract is explicit (#700)
-
-When both providers failed with provider failures, the core already raised
-`ToolboxUnavailable` with both causes, but the message came from the SDK and
-always said `No Toolbox endpoint available` — wrong when a cause was not
-exclusively a timeout or unavailability (a contract violation, an unmapped HTTP
-error such as 500, or a capability/catalog rejection). The SDK release that
-carries #700 selects the generic `No Toolbox provider completed the request`
-for those causes; this core release documents and tests the combined-failure
-contract that uses that wording. The message does not assert that the provider
-executed the capability; the typed causes keep that distinction.
-- The core extractor documents the permanent-failure contract: a permanent
-  primary (unsupported media, invalid input, authentication) fails before the
-  secondary is attempted; a permanent secondary with a failed primary is raised
-  as its own typed error, with the primary's failure as its cause; otherwise
-  `ToolboxUnavailable` carries both.
-- Tests pin the two mixed orders (contract violation and timeout in either
-  direction, plus an unmapped HTTP 500 against a timeout) to the same error
-  type/message, the both-contract case, the unchanged wording for connectivity-
-  only failures, and the three permanent secondary types.
 
 ## 0.3.26 — a contract violation is a provider failure in dual mode (#699)
 

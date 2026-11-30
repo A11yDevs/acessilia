@@ -13,9 +13,12 @@ replan, through the reconciliation, so the pass after execution is gone.
 The formula conversions (``verbalize-formula``) wait
 for this step whatever their targets: they mark implicit products with the
 variables the prose's inline math gives. When the step marks a block after
-some of them already ran (a replan for an added block), it drops their
-conversions, so the canonical build redoes them with the final variables
-(``_invalidate_formula_conversions``), as the pass after execution did.
+some of them already ran (a replan for an added block), it drops the
+conversions whose marked LaTeX the new variables change, so the canonical
+build redoes them with the final variables
+(``_invalidate_formula_conversions``), as the pass after execution did. A
+conversion no new variable affects, one the extractor provided or one a later
+step corrected keeps its result (#871).
 
 The detection reads the Toolbox's ``document.text.spans`` (an optional call,
 #848) through the run's text-span reader (``RunServices``), shared with the
