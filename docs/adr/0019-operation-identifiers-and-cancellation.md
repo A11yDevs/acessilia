@@ -63,7 +63,7 @@ The Toolbox keeps a process-local registry while an operation is running:
 |---|---|
 | `running` | The request owns the provider execution or is waiting for it. |
 | `cancel_requested` | A cancel request matched the operation. This is an acknowledgement, not proof that a provider stopped computing. |
-| `cancelled` | The request observed the cancel request before publishing a result. No result is stored, cached or returned. |
+| `cancelled` | Cancellation won the terminal transition before a successful response. No successful operation result is retained or returned; already-started storage/cache writes may remain as described below. |
 | `finished` | The request completed before a cancel request was observed. |
 | `failed` | The request failed before a cancel request was observed. |
 
@@ -87,10 +87,36 @@ retained and the retry joins it instead of running the provider twice (#406).
 
 For an interruptible provider, cancellation closes or aborts the upstream
 request. An in-process provider may only check a cooperative flag. Work that
-cannot be interrupted is allowed to finish, but its result is discarded and
-never stored, cached, published or returned. The execution slot is released
-when the thread actually ends, not when the cancel endpoint returns; the
-response therefore distinguishes `cancel_requested` from `cancelled`.
+cannot be interrupted is allowed to finish. Once cancellation is observed, no
+further result publication is started and the result is withheld. The execution
+slot is released when the thread actually ends, not when the cancel endpoint
+returns; the response therefore distinguishes `cancel_requested` from `cancelled`.
+
+#### Artifact and cache publication boundary
+
+The terminal transition under the operation-registry lock decides the owner's
+response and matching retries. If cancellation wins, both receive
+`409 operation_cancelled` and no successful operation result is retained. If
+success commits first, a later cancel request leaves that outcome intact.
+
+Artifact writes, cache writes and the terminal transition are not one
+transaction. A cancellation flag does not interrupt or roll back a write already
+in progress. The Toolbox checks before publication, between output artifacts
+and after publication/cache calls, suppressing subsequent writes when it observes
+the flag. This does not remove the race between a check and the next write.
+
+Completed/in-flight artifact objects or cache values may therefore remain after
+the operation becomes cancelled. They are not deleted automatically: content
+and cache keys can be shared by other operations, including objects that existed
+before the cancelled request. Existing reads and normal cache reuse remain
+valid; a cache entry does not prove that a named operation committed success.
+The registry never retains a partial artifact list as a cancelled success.
+
+This clarifies the earlier categorical storage/cache wording in this ADR;
+it does not introduce a distributed transaction, durable journal, new state or
+new API field. The detailed publication windows and regressions belong to the
+Toolbox: [artifact publication and cancellation](https://github.com/A11yDevs/acessilia-toolbox/blob/develop/docs/operation-identity.md#artifact-publication-and-cancellation),
+tracked by [Toolbox #184](https://github.com/A11yDevs/acessilia-toolbox/issues/184).
 
 ### Core behaviour
 
