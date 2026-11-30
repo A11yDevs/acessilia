@@ -55,6 +55,7 @@ from acessilia_core.manifest.builder import (
 )
 from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.enrichment.common import element_crop_page
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
 from acessilia_core.ports import RegionCache
@@ -69,16 +70,6 @@ from docstruct.text.latex import (
     has_latex_markup,
     latex_text_agreement,
 )
-
-
-def _formula_crop_page(element: ManifestElement) -> int:
-    """The page ``_formula_recognition_crop`` renders for ``element``, or 0.
-
-    A formula has no single-page fallback: a whole page is not a formula crop."""
-    provenance = element.provenance[0] if element.provenance else None
-    return (
-        provenance.page_number if provenance is not None else (element.page_number or 0)
-    )
 
 
 def _region_crop_path(element: ManifestElement) -> Path | None:
@@ -106,7 +97,7 @@ def formula_crop_plan(element: ManifestElement) -> tuple[bool, bool]:
     (#859)."""
     if _region_crop_is_readable(element):
         return True, False
-    if _formula_crop_page(element) >= 1:
+    if element_crop_page(element, element.page_number) >= 1:
         return True, True
     return False, False
 
@@ -129,7 +120,7 @@ def _formula_recognition_crop(
     its text normalizes to empty). Everything else is the SDK's
     ``crop_formula_region`` on the element's provenance box (ADR-0017).
     """
-    page_number = _formula_crop_page(element)
+    page_number = element_crop_page(element, element.page_number)
     provenance = element.provenance[0] if element.provenance else None
 
     saved = _region_crop_path(element)

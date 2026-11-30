@@ -39,6 +39,8 @@ from acessilia_core.pipeline.elements import _table_element_has_structured_conte
 from acessilia_core.pipeline.enrichment.common import (
     _extract_picture_bytes,
     _retry_failed,
+    element_crop_page,
+    fallback_page_number,
     should_retry_vision_failure,
 )
 from acessilia_core.pipeline.page_labels import _pages_label
@@ -241,29 +243,6 @@ def _tables_to_read(
     return table_elements, garbled
 
 
-def _fallback_page_number(
-    manifest: ProcessingManifest, element: ManifestElement
-) -> int | None:
-    """The page the step uses when the table has no provenance box."""
-    if element.page_number is None and len(manifest.pages) == 1:
-        return manifest.pages[0].page_number
-    return element.page_number
-
-
-def _table_crop_page(manifest: ProcessingManifest, element: ManifestElement) -> int:
-    """The page the step would crop for ``element``, or ``0``.
-
-    The first provenance box's page, else the element's page or the document's
-    single page, as ``_extract_picture_bytes`` resolves it."""
-    provenance = element.provenance[0] if element.provenance else None
-    page = (
-        provenance.page_number
-        if provenance is not None
-        else _fallback_page_number(manifest, element)
-    )
-    return page or 0
-
-
 def tables_for_enrichment(
     manifest: ProcessingManifest, *, visual_review: bool
 ) -> tuple[list[ManifestElement], list[ManifestElement]]:
@@ -280,7 +259,7 @@ def tables_for_enrichment(
     to_crop = [
         element
         for element in tables
-        if _table_crop_page(manifest, element) >= 1
+        if element_crop_page(element, fallback_page_number(manifest, element)) >= 1
         and (element.id in garbled or not table_will_backfill(element))
     ]
     return tables, to_crop

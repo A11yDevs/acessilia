@@ -53,6 +53,8 @@ from acessilia_core.pipeline.elements import _element_bbox
 from acessilia_core.pipeline.enrichment.common import (
     _extract_picture_bytes,
     _retry_failed,
+    element_crop_page,
+    fallback_page_number,
     should_retry_vision_failure,
 )
 from acessilia_core.pipeline.page_labels import _pages_label
@@ -153,15 +155,6 @@ def _record_vision_failure(
         element.metadata.pop("vision_failure_detail", None)
 
 
-def _fallback_page_number(
-    manifest: ProcessingManifest, element: ManifestElement
-) -> int | None:
-    """The page the step uses when the element has no provenance box."""
-    if element.page_number is None and len(manifest.pages) == 1:
-        return manifest.pages[0].page_number
-    return element.page_number
-
-
 class _PictureEnrichment:
     """The state ``_enrich_picture_descriptions`` shares across one document's pictures.
 
@@ -230,10 +223,10 @@ class _PictureEnrichment:
 
     async def _describe(self, position: int, element: ManifestElement) -> bool:
         """Describe one picture and fold the answer into it; True when enriched."""
-        fallback_page_number = _fallback_page_number(self.manifest, element)
+        fallback_page = fallback_page_number(self.manifest, element)
 
         async with self.slots:
-            await self._report_progress(position, fallback_page_number)
+            await self._report_progress(position, fallback_page)
             if self.breaker.open:
                 _record_vision_failure(element, "model_failed", self.breaker.skip_detail())
                 return False
@@ -241,7 +234,7 @@ class _PictureEnrichment:
                 _extract_picture_bytes,
                 self.source_file,
                 element,
-                fallback_page_number,
+                fallback_page,
                 _source_artifact_id(self.manifest),
                 self.manifest.source.media_type,
                 toolbox=self.toolbox,
@@ -420,20 +413,6 @@ def description_candidates(manifest: ProcessingManifest) -> list[ManifestElement
     ][:1]
 
 
-def _picture_crop_page(manifest: ProcessingManifest, element: ManifestElement) -> int:
-    """The page the description step would crop for ``element``, or ``0``.
-
-    The first provenance box's page, else the element's page or the document's
-    single page, as ``_extract_picture_bytes`` resolves it."""
-    provenance = element.provenance[0] if element.provenance else None
-    page = (
-        provenance.page_number
-        if provenance is not None
-        else _fallback_page_number(manifest, element)
-    )
-    return page or 0
-
-
 def pictures_need_crop(manifest: ProcessingManifest) -> bool:
     """Whether the description step will render a page for a picture.
 
@@ -444,7 +423,7 @@ def pictures_need_crop(manifest: ProcessingManifest) -> bool:
     if manifest.source.media_type not in RENDER_MEDIA_TYPES:
         return False
     return any(
-        _picture_crop_page(manifest, element) >= 1
+        element_crop_page(element, fallback_page_number(manifest, element)) >= 1
         for element in description_candidates(manifest)
         if not element.metadata.get("vision_description_complete")
     )
