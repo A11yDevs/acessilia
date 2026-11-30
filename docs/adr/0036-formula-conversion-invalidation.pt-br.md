@@ -4,6 +4,7 @@
 - **Data:** 2026-11-29
 - **Componentes:** core, docstruct
 - **Issues:** #871, #640, #867, #840
+- **Emenda proposta:** [ADR-0037](0037-causal-planning-profile.pt-br.md) (Proposta; prospectiva e só para o perfil causal: a regeneração passa a ser ações planejadas). Esta ADR vale como está escrita para o perfil 2.4.
 
 Inglês, versão normativa: [English version](0036-formula-conversion-invalidation.md)
 

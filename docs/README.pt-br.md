@@ -45,6 +45,7 @@ O sistema opera com o motor de pipeline `pddl` (o fluxo manifest → plan → ex
 29. [Experimento de CI: baseline, paralelo e seleção em observação](testing/ci-experiment.pt-br.md) — a primeira comparação de tempo de parede e job-minutes antes e depois da #762, com a decisão de manter a suíte completa como gate. (English: [English version](testing/ci-experiment.md))
 30. [Localização do runtime da Toolbox e primeiras fatias de migração](architecture/toolbox-runtime-placement.pt-br.md) — o inventário de fontes, as fronteiras de bibliotecas/implantação e os critérios de migração operacional da ADR-0032 (#913). (English: [English version](architecture/toolbox-runtime-placement.md))
 31. [Consumidor remoto de normalização](architecture/norm-fix-consumer.pt-br.md) — invariantes dos lotes, aceite, retomada, upgrade e medições da #929. (English: [English version](architecture/norm-fix-consumer.md))
+32. [Inventário causal e baseline do planejamento](architecture/causal-planning-inventory.pt-br.md) — quais regras Python decidem hoje a composição dos workflows, classificadas, com o baseline medido de onde a #934 parte (ADR-0037). (English: [English version](architecture/causal-planning-inventory.md))
 
 ---
 

@@ -1,0 +1,355 @@
+{
+  "schema_version": 2,
+  "issue": 934,
+  "baseline_revision": "ee453806db5f4e3e0d3c7d64d23fa8ea958c0eda",
+  "scope_note": "Curated concerns, not an exhaustive count of individual rules. A source symbol may contain several roles. Function spans are deduplicated; whole-module LOC is an upper bound, not a removal target. SDK operational code is reported separately from Core. A rule's optional roles name the parts of a mixed or multi-role symbol; only the causal part is meant to move.",
+  "rules": [
+    {
+      "id": "bootstrap",
+      "classification": "policy",
+      "family": "bootstrap",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/orchestrator.py::PddlAccessibilityOrchestrator._load_or_inspect_media",
+        "libs/core/src/acessilia_core/pipeline/orchestrator.py::PddlAccessibilityOrchestrator._load_or_extract_manifest"
+      ],
+      "summary": "Acquire the initial observed document under admission policy; operational work remains delegated.",
+      "disposition": "Keep Core admission/coordination; bootstrap planning remains #816."
+    },
+    {
+      "id": "base-needs",
+      "classification": "causal",
+      "family": "document",
+      "sources": [
+        "libs/core/src/acessilia_core/manifest/builder.py::_derive_processing_needs",
+        "libs/core/src/acessilia_core/manifest/builder.py::_derive_heading_gap_needs",
+        "libs/core/src/acessilia_core/manifest/builder.py::OBLIGATION_BY_TYPE",
+        "libs/core/src/acessilia_core/manifest/builder.py::V23_OBLIGATION_BY_KIND"
+      ],
+      "summary": "Type/gap templates prescribe obligation kinds and method alternatives before PDDL compilation.",
+      "disposition": "Separate observed targets and user goals from intermediate semantic actions. code is observation-only (#997): an empty method list means a retired kind."
+    },
+    {
+      "id": "text-needs",
+      "classification": "mixed",
+      "family": "text",
+      "sources": [
+        "libs/core/src/acessilia_core/manifest/detectors/text.py::detect_text_and_formula_normalizations",
+        "libs/core/src/acessilia_core/manifest/detectors/text.py::detect_legacy_unicode_needs"
+      ],
+      "summary": "Local algorithms predict changes and create text/formula repair goals; Unicode modes are policy.",
+      "disposition": "#969 changed prose granularity; normalize-formula is observation-only (#977); Unicode computation remains #804 debt."
+    },
+    {
+      "id": "layout-needs",
+      "classification": "mixed",
+      "family": "layout",
+      "sources": [
+        "libs/core/src/acessilia_core/manifest/detectors/layout.py::detect_page_layout_needs",
+        "libs/core/src/acessilia_core/manifest/detectors/layout.py::detect_reading_order_need"
+      ],
+      "summary": "Observed geometry and algorithmic detection instantiate page layout/repair goals.",
+      "disposition": "Retain perception/policy; inventory causal alternatives separately."
+    },
+    {
+      "id": "fusion-needs",
+      "classification": "mixed",
+      "family": "fusion",
+      "sources": [
+        "libs/core/src/acessilia_core/manifest/detectors/fusion.py::detect_fusion_needs",
+        "libs/core/src/acessilia_core/manifest/detectors/fusion.py::detect_page_fusion_needs"
+      ],
+      "summary": "Provider evidence and thresholds prescribe fusion/adjudication/rescue work.",
+      "disposition": "Operational evaluation belongs to Toolbox; accepted goals remain Core policy. guard-repetition is observation-only (#988): its count describes the intermediate merge; the self-referential guard is #992."
+    },
+    {
+      "id": "need-materialization",
+      "classification": "projection",
+      "family": "document",
+      "sources": [
+        "libs/core/src/acessilia_core/manifest/detectors/types.py::materialize_needs",
+        "libs/core/src/acessilia_core/manifest/detectors/types.py::obligation_suffix"
+      ],
+      "summary": "Deduplicate candidates, bind targets and assign deterministic bounded ids/costs.",
+      "disposition": "Reuse identity/projection mechanisms; do not move serialization into PDDL.",
+      "roles": {
+        "projection": "deduplication, target binding and deterministic bounded ids.",
+        "policy": "the per-method costs it attaches are preferences from method-costs; under the causal profile they become action costs owned by policy."
+      }
+    },
+    {
+      "id": "type-reclassification",
+      "classification": "causal",
+      "family": "document",
+      "sources": [
+        "libs/core/src/acessilia_core/manifest/reconciliation.py::reconcile_reclassified_element",
+        "libs/core/src/acessilia_core/manifest/reconciliation.py::_reconcile_element_obligations"
+      ],
+      "summary": "A changed element type replaces obsolete goal templates and rewires dependencies.",
+      "disposition": "Future semantic effects must retain observed reclassification and reference validity."
+    },
+    {
+      "id": "document-coverage",
+      "classification": "policy",
+      "family": "document",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/document_obligations.py::reconcile_document_step",
+        "libs/core/src/acessilia_core/pipeline/document_obligations.py::_cover",
+        "libs/core/src/acessilia_core/pipeline/document_obligations.py::_drop_lost"
+      ],
+      "summary": "Discover uncovered targets, preserve attempts and closed history, remove lost targets.",
+      "disposition": "Keep goal/identity/history policy; domain migration must preserve selected scopes."
+    },
+    {
+      "id": "document-causality",
+      "classification": "causal",
+      "family": "document",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/document_obligations.py::_step_dependencies",
+        "libs/core/src/acessilia_core/pipeline/document_obligations.py::_reconcile_edges",
+        "libs/core/src/acessilia_core/pipeline/document_obligations.py::DOCUMENT_STEPS"
+      ],
+      "summary": "Declared shared-target predecessors and ordinary document-scope waits determine managed edges; producer criticality releases degraded dependencies.",
+      "disposition": "Use as causal inventory, not a second conditions/effects language."
+    },
+    {
+      "id": "availability",
+      "classification": "projection",
+      "family": "capabilities",
+      "sources": [
+        "libs/core/src/acessilia_core/planning/toolbox_gate.py::evaluate",
+        "libs/core/src/acessilia_core/planning/toolbox_gate.py::METHOD_TOOLBOX_REQUIREMENTS",
+        "libs/core/src/acessilia_core/planning/toolbox_gate.py::METHOD_OPTIONAL_CAPABILITIES",
+        "libs/core/src/acessilia_core/planning/pddl_processor.py::_catalogue_projection"
+      ],
+      "summary": "Required/optional capability/provider facts restrict runnable methods; missing optional calls only degrade.",
+      "disposition": "Reuse one pinned catalogue; availability is not semantic evidence of a result."
+    },
+    {
+      "id": "local-runtime-debt",
+      "classification": "operational",
+      "family": "capabilities",
+      "sources": [
+        "libs/core/src/acessilia_core/planning/toolbox_gate.py::LOCAL_METHODS",
+        "libs/core/src/acessilia_core/planning/toolbox_gate.py::NEVER_AVAILABLE_METHODS"
+      ],
+      "summary": "Method classifications expose local transitional execution and methods without handlers.",
+      "disposition": "#804 owns execution placement (16 transitional methods after #977, #988, #997); retirement follows the pre-migration audit in toolbox-runtime-placement. A generic planner alone cannot retire these methods."
+    },
+    {
+      "id": "problem-projection",
+      "classification": "projection",
+      "family": "planning",
+      "sources": [
+        "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler.compile",
+        "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._resolve_roots"
+      ],
+      "summary": "The problem contains the already-built selected obligation closure, kinds, methods, attempts, costs and catalogue facts.",
+      "disposition": "Reuse engine seam; causal profile needs observed representation facts/goals, not a prebuilt chain.",
+      "roles": {
+        "projection": "compile renders the selected closure, attempts, costs and catalogue facts as a problem.",
+        "policy": "_resolve_roots only reads the goal selection made by job policy (selected obligations, else the open ones); it decides no order."
+      }
+    },
+    {
+      "id": "reference-search",
+      "classification": "legacy-search",
+      "family": "planning",
+      "sources": [
+        "libs/core/src/acessilia_core/planning/pddl_processor.py::InternalReferencePlanner.solve"
+      ],
+      "summary": "Ready obligations are topologically ordered and their cheapest runnable untried method is chosen locally.",
+      "disposition": "Keep as domain-2.4 reference only; it does not interpret arbitrary PDDL."
+    },
+    {
+      "id": "planning-seam",
+      "classification": "projection",
+      "family": "planning",
+      "sources": [
+        "libs/core/src/acessilia_core/planning/engine.py::PlanningProblem.of",
+        "libs/core/src/acessilia_core/planning/engine.py::PlanningResult.verified",
+        "libs/core/src/acessilia_core/planning/engine.py::PddlPlanningEngine.plan"
+      ],
+      "summary": "PlanningEngine isolates the coordinator and binds plan/problem identity.",
+      "disposition": "Reuse; the existing concrete problem type is still manifest/obligation-oriented."
+    },
+    {
+      "id": "nominal-validation",
+      "classification": "verification",
+      "family": "planning",
+      "sources": [
+        "libs/core/src/acessilia_core/planning/pddl_processor.py::validate_nominal_plan",
+        "libs/core/src/acessilia_core/planning/pddl_processor.py::_validate_action_sequence"
+      ],
+      "summary": "Validate lifecycle, dependency readiness, methods, attempts and costs independently of the search.",
+      "disposition": "Retain independent validation; future profile must validate its own semantics/bindings."
+    },
+    {
+      "id": "formula-recognition",
+      "classification": "mixed",
+      "family": "formulas",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::formulas_to_recognize",
+        "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::_classify_formula_regions",
+        "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::_enrich_formula_latex",
+        "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::_first_agreeing_candidate"
+      ],
+      "summary": "Recognition/classification, text-layer agreement and vision fallback are composed in Python with observed acceptance.",
+      "disposition": "Do not encode model evaluation or document algorithms in PDDL; separate alternatives from acceptance."
+    },
+    {
+      "id": "formula-methods",
+      "classification": "mixed",
+      "family": "formulas",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/handlers/formula.py::_handle_mathml_method",
+        "libs/core/src/acessilia_core/pipeline/handlers/formula.py::_handle_latex_verbalizer_method"
+      ],
+      "summary": "mathml and latex-verbalizer are alternative methods of the legacy verbalize-formula obligation, not a PDDL conversion-to-speech chain; latex-normalizer was retired, not migrated (#804, #977).",
+      "disposition": "Pilot goals must distinguish MathML from speech and bind real capability inputs.",
+      "roles": {
+        "causal": "which representation each method requires and produces (LaTeX in; MathML or speech out) and that both are alternatives of one obligation.",
+        "verification": "applicability guards and acceptance of the observed result.",
+        "operational": "the Toolbox call itself (math.convert, math.verbalize), which stays an executor binding."
+      }
+    },
+    {
+      "id": "formula-sdk",
+      "classification": "operational",
+      "family": "formulas",
+      "sources": [
+        "libs/sdk/src/acessilia_sdk/operations/formula.py::crop_formula_region",
+        "libs/sdk/src/acessilia_sdk/operations/formula.py::recognize_formula",
+        "libs/sdk/src/acessilia_sdk/operations/formula.py::convert_formula",
+        "libs/sdk/src/acessilia_sdk/operations/formula.py::verbalize_formula",
+        "libs/sdk/src/acessilia_sdk/operations/formula.py::speak_formula",
+        "libs/sdk/src/acessilia_sdk/operations/formula.py::formula_chain"
+      ],
+      "summary": "The SDK composes crop, recognition and parallel LaTeX-to-MathML/LaTeX-to-speech operations.",
+      "disposition": "Reuse public transport/bindings; operational composition migration is #804/#639."
+    },
+    {
+      "id": "derived-invalidation",
+      "classification": "verification",
+      "family": "formulas",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/formula_conversions.py::invalidate_affected_conversions",
+        "libs/core/src/acessilia_core/pipeline/formula_conversions.py::project_payload_conversions",
+        "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py::inline_math_renewed"
+      ],
+      "summary": "New variable evidence drops only the conversions whose recorded variables would change the marked LaTeX (#871); verbalize-formula stays satisfied and the canonical build recomputes them as a projection of the final manifest (ADR-0036).",
+      "disposition": "Provenance, not key presence or satisfied, decides currency; a pilot fact for a conversion must carry the same provenance instead of trusting satisfied."
+    },
+    {
+      "id": "delivery-policy",
+      "classification": "policy",
+      "family": "delivery",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/obligations.py::_formula_has_readable_content",
+        "libs/core/src/acessilia_core/pipeline/obligations.py::_blocks_delivery",
+        "libs/core/src/acessilia_core/pipeline/obligations.py::NON_CRITICAL_OBLIGATION_KINDS"
+      ],
+      "summary": "Readable LaTeX can permit degraded formula delivery without MathML or speech; image criticality is conditional.",
+      "disposition": "Keep policy explicit; pilot speech-required goals must not silently tighten legacy delivery."
+    },
+    {
+      "id": "replan-policy",
+      "classification": "policy",
+      "family": "recovery",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/obligations.py::_replannable_obligation_ids",
+        "libs/core/src/acessilia_core/pipeline/obligations.py::replan_roots",
+        "libs/core/src/acessilia_core/pipeline/orchestrator.py::PddlAccessibilityOrchestrator._replan_until_done"
+      ],
+      "summary": "Selected job goals, failed-dependency exclusion and recovery/discovery budgets choose replan roots.",
+      "disposition": "Reuse closed loop and budgets; preserve unrelated and completed goals."
+    },
+    {
+      "id": "observed-execution",
+      "classification": "verification",
+      "family": "execution",
+      "sources": [
+        "libs/core/src/acessilia_core/execution/executor.py::ExecutorAgent._run_obligation_handler",
+        "libs/core/src/acessilia_core/execution/executor.py::ExecutorAgent._mark_obligation_failed",
+        "libs/core/src/acessilia_core/execution/executor.py::ExecutorAgent._planned_obligation"
+      ],
+      "summary": "Executor checks applicability and records validated method observations/attempts instead of trusting nominal success.",
+      "disposition": "Reuse guards/checkpoints; add typed semantic observation bindings in the pilot."
+    },
+    {
+      "id": "checkpoint-identity",
+      "classification": "verification",
+      "family": "recovery",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/checkpointing.py::RunCheckpoints.accept",
+        "libs/core/src/acessilia_core/pipeline/checkpointing.py::load_execution_state",
+        "libs/core/src/acessilia_core/execution/executor.py::ExecutorAgent._initial_working_state"
+      ],
+      "summary": "Checkpoint reuse is validated and step results resume in order; the journal records operation identity, not a generic applied-effects ledger.",
+      "disposition": "Version the new profile identity; generic asynchronous result application remains #640 PR3/#639."
+    },
+    {
+      "id": "canonical-math",
+      "classification": "mixed",
+      "family": "output",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/canonical_builder.py::_enrich_math_blocks",
+        "libs/core/src/acessilia_core/pipeline/canonical_builder.py::_ToolboxMathEnricher"
+      ],
+      "summary": "Final canonical construction regenerates math representations that #871 invalidated, through capability calls outside ExecutorAgent.",
+      "disposition": "Measure this separately; production pilot acceptance cannot rely on hidden post-plan semantic completion."
+    },
+    {
+      "id": "retired-kinds",
+      "classification": "projection",
+      "family": "lifecycle",
+      "sources": [
+        "libs/core/src/acessilia_core/manifest/retired.py::retire_obligations",
+        "libs/core/src/acessilia_core/pipeline/retired_checkpoints.py::migrate_plan_checkpoint",
+        "libs/core/src/acessilia_core/pipeline/retired_checkpoints.py::resumed_without_retired"
+      ],
+      "summary": "Retired obligation kinds are removed from saved manifests and checkpoints before planning; a saved plan holding one is re-planned from its own manifest with its recovery budgets kept.",
+      "disposition": "A new domain profile must carry kind retirement as a versioned projection of the problem, not rewrite domain structure; keep the migration auditable (#979)."
+    },
+    {
+      "id": "problem-closure",
+      "classification": "mixed",
+      "family": "planning",
+      "sources": [
+        "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._dependency_closure"
+      ],
+      "summary": "The compiler keeps the roots and their transitive predecessors through edges Python declared, so the problem holds only the pre-decomposed subgoals.",
+      "disposition": "The causal part (which subgoals a goal needs) becomes regression from domain goals; the cycle and unknown-dependency checks stay as verification of the projected state.",
+      "roles": {
+        "causal": "relevance of subgoals by pre-declared dependency edges.",
+        "verification": "cycle and unknown-dependency refusal (#783)."
+      }
+    },
+    {
+      "id": "degraded-release",
+      "classification": "mixed",
+      "family": "document",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/document_obligations.py::_release_exhausted"
+      ],
+      "summary": "An exhausted non-critical document step releases the open obligations that waited on it, so a missing refinement does not fail a critical formula conversion.",
+      "disposition": "Criticality stays delivery policy; in the causal profile the release is a goal/constraint choice, not an edge rewrite.",
+      "roles": {
+        "policy": "producer criticality (critical=False) decides that degraded delivery is allowed.",
+        "causal": "rewriting dependency edges of open obligations."
+      }
+    },
+    {
+      "id": "method-costs",
+      "classification": "policy",
+      "family": "capabilities",
+      "sources": [
+        "libs/core/src/acessilia_core/manifest/builder.py::DEFAULT_METHOD_COSTS"
+      ],
+      "summary": "Fixed per-method costs rank the alternatives of each kind; the internal search and Fast Downward both minimize them.",
+      "disposition": "Keep the preference as policy; under the causal profile it is stated as action costs, so a cheap degraded route must not win over a viable accessible one by cost alone (ADR-0037).",
+      "roles": {
+        "policy": "preference between alternatives and the default of 50 for unlisted methods."
+      }
+    }
+  ]
+}

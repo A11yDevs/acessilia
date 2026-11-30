@@ -4,6 +4,7 @@
 - **Date:** 2026-11-29
 - **Components:** core, docstruct
 - **Issues:** #871, #640, #867, #840
+- **Proposed amendment:** [ADR-0037](0037-causal-planning-profile.md) (Proposed; prospective and for the causal profile only: regeneration becomes planned actions). This ADR applies as written to the 2.4 profile.
 
 ## Context
 
