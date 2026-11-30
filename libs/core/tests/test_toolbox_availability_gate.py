@@ -581,6 +581,209 @@ async def test_a_resumed_observe_plan_keeps_its_assumed_facts(monkeypatch) -> No
     assert set(restored.availability.blocked) == {"dual-provider-fusion", "single-provider"}
 
 
+# #937: the ambient enforce + snapshot path, not only gate-specific tests.
+
+@pytest.mark.asyncio
+async def test_the_ambient_enforce_path_projects_the_snapshot(monkeypatch) -> None:
+    """A new document plans under ``enforce`` through ``decide``; the snapshot's
+    facts reach the planner and the plan checkpoint."""
+    from types import SimpleNamespace
+
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return _staging_snapshot()
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
+    saved = {}
+
+    async def save_plan(plan, comparison, manifest, availability, gated, replans, **kwargs):
+        saved["availability"] = availability
+
+    ctx = SimpleNamespace(
+        checkpoints=SimpleNamespace(load=lambda phase: None, save_plan=save_plan),
+        config=_config(gate="enforce"),
+        status_callback=None,
+    )
+
+    planning = await _orchestrator()._load_or_build_plan(ctx, _prefer_dual_manifest())
+
+    assert planning.availability.mode == "enforce"
+    assert planning.availability.requirements["dual-provider-fusion"]
+    assert planning.availability.offered
+    assert saved["availability"] is planning.availability
+    assert [step.method for step in planning.plan.steps if step.method] == [
+        "dual-provider-fusion"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_missing_required_capability_changes_the_selected_method(monkeypatch) -> None:
+    """Under ``enforce`` the snapshot changes the plan, not only the metadata."""
+    from types import SimpleNamespace
+
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return _staging_snapshot_without("document.structure.extract")
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
+
+    async def save_plan(*_args, **_kwargs):
+        return None
+
+    ctx = SimpleNamespace(
+        checkpoints=SimpleNamespace(load=lambda phase: None, save_plan=save_plan),
+        config=_config(gate="enforce"),
+        status_callback=None,
+    )
+
+    planning = await _orchestrator()._load_or_build_plan(ctx, _prefer_dual_manifest())
+
+    assert set(planning.availability.blocked) == {
+        "dual-provider-fusion",
+        "single-provider",
+    }
+    assert [step.method for step in planning.plan.steps if step.method] == ["human-review"]
+
+
+# #939: a legacy ``observe`` checkpoint survives a real replan.
+
+@pytest.mark.asyncio
+async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_the_snapshot(
+    monkeypatch,
+) -> None:
+    """A resumed legacy plan keeps its assumed facts through a replan; removing
+    the plan checkpoint plans under the current ``enforce`` snapshot."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from acessilia_core.pipeline import orchestrator as pddl
+    from acessilia_core.pipeline.checkpointing import (
+        PHASE_PLAN,
+        RunCheckpoints,
+        manifest_payload,
+    )
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    manifest = _prefer_dual_manifest()
+    manifest.obligations[0].selected = True
+    # Enough prose that the document is not mostly visual, so the replan does
+    # not add a document step for it.
+    manifest.elements[0].text = (
+        "A paragraph with enough words to make the document read as text, not as a picture."
+    )
+    legacy = {
+        "mode": "observe",
+        "requirements": {
+            "dual-provider-fusion": [
+                ["document.structure.extract@1", "docling"],
+                ["document.structure.extract@1", "mineru"],
+            ],
+            "single-provider": [["document.structure.extract@1", "docling"]],
+        },
+        "offered": None,
+        "blocked_methods": {
+            "dual-provider-fusion": ["document.structure.extract@1 not offered"],
+            "single-provider": ["document.structure.extract@1 not offered"],
+        },
+    }
+    built_under = toolbox_gate.AvailabilityDecision.from_metadata(legacy, toolbox_config())
+    _, plan = PlannerAgent().plan(manifest, catalogue=built_under.catalogue_facts())
+    state = {
+        "plan": plan.model_dump(mode="json", by_alias=True),
+        "manifest": manifest_payload(manifest),
+        "availability": legacy,
+    }
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        pddl.logger,
+        "warning",
+        lambda message, *args: warnings.append(message.format(*args)),
+    )
+    ctx = SimpleNamespace(
+        checkpoints=SimpleNamespace(
+            job_id="job-legacy",
+            load=lambda phase: state if phase == PHASE_PLAN else None,
+            accept=lambda phase: None,
+        ),
+        config=_config(gate="enforce"),
+        status_callback=None,
+    )
+
+    restored = await _orchestrator()._load_or_build_plan(ctx, manifest)
+
+    assert restored.availability.mode == "observe"
+    assert any("keeps Toolbox gate mode 'observe'" in message for message in warnings)
+
+    async def no_save(*_args, **_kwargs):
+        return None
+
+    received: list = []
+
+    async def run_plan(plan, *_args, **_kwargs):
+        received.append(plan)
+        return manifest, SimpleNamespace(
+            replan_required=False, status="completed", steps=[]
+        )
+
+    orchestrator = _orchestrator(max_replans=1)
+    monkeypatch.setattr(orchestrator, "_run_plan", run_plan)
+    monkeypatch.setattr(RunCheckpoints, "save_plan", no_save)
+    config = _config(gate="enforce")
+
+    await orchestrator._replan_until_done(
+        manifest,
+        SimpleNamespace(
+            replan_required=True,
+            status="replan-required",
+            steps=[SimpleNamespace(status="failed")],
+        ),
+        plan,
+        None,
+        [],
+        None,
+        asyncio.get_running_loop(),
+        checkpoints=RunCheckpoints(None, config),
+        planning_manifest=manifest,
+        availability=restored.availability,
+        replans=0,
+        executor=orchestrator._run_executor(config, RunPorts.none()),
+    )
+
+    assert [step.method for step in received[0].steps if step.method] == [
+        "dual-provider-fusion"
+    ]
+
+    # The operator removes the plan checkpoint: the next plan sees the current
+    # snapshot and falls back instead of reusing the assumed method.
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return _staging_snapshot_without("document.structure.extract")
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
+    fresh = _prefer_dual_manifest()
+    fresh.obligations[0].selected = True
+    fresh.elements[0].text = (
+        "A paragraph with enough words to make the document read as text, not as a picture."
+    )
+    current = await _orchestrator()._load_or_build_plan(
+        SimpleNamespace(
+            checkpoints=SimpleNamespace(load=lambda phase: None, save_plan=no_save),
+            config=config,
+            status_callback=None,
+        ),
+        fresh,
+    )
+
+    assert current.availability.mode == "enforce"
+    assert [step.method for step in current.plan.steps if step.method] == ["human-review"]
+
+
 #: The transitional methods when #801 classified them. The set only shrinks
 #: (ADR-0028, #804): a new local document method fails here unless this baseline
 #: is edited in review, with the reason. A retired method leaves it, so it

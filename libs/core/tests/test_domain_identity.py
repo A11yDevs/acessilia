@@ -39,7 +39,16 @@ def test_a_shipped_domain_file_keeps_its_hash(name) -> None:
 
 
 def test_every_shipped_domain_file_is_pinned() -> None:
-    shipped = {path.name for path in DEFAULT_DOMAIN_DIR.iterdir() if path.is_file()}
+    """Every PDDL domain and its description is pinned.
+
+    The directory also holds the versioning policy (``README.md``, #936); it is
+    not a domain file and does not bind saved plans."""
+    shipped = {
+        path.name
+        for path in DEFAULT_DOMAIN_DIR.iterdir()
+        if path.is_file()
+        and path.name.startswith(("domain_v", "domain_description_v"))
+    }
 
     assert shipped == set(PINNED)
 

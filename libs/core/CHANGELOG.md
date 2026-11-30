@@ -2,6 +2,21 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.41 — the #809 follow-ups: enforce-path tests and the frozen descriptions (#936, #937, #939)
+
+- The core suite now plans a new document under `enforce` through `decide()`
+  and the real `CatalogueFacts` projection, with a permissive snapshot and a
+  missing required capability that changes the selected method (#937).
+- A legacy `observe` plan checkpoint is resumed, replanned and then replaced:
+  the replan keeps the assumed method and the decision, the divergence warning
+  is observed, and removing the plan checkpoint plans under the current
+  `enforce` snapshot (#939).
+- `planning/domains/README.md` records the freeze policy for the versioned
+  domain/description pairs: the shipped 2.4 description keeps the historical
+  `observe` text, while the living docs describe current modes; a change ships
+  a new domain version and a plan migration (#936). The domain-identity guard
+  still pins every domain/description pair.
+
 ## 0.3.40 — the degradation report names only the calls the document makes (#859)
 
 The optional-call report (`degraded_methods`, next to `optional`) is now
