@@ -420,10 +420,10 @@ def inline_math_pending(manifest: ProcessingManifest) -> list[str]:
     - the prose elements with boxes and text that no detection has marked
       yet, which the detection marks, when the manifest records the
       ``fonts`` policy;
-    - the prose elements that already carry a ``$…$`` span: the detection
-      cannot read them without boxes, but they are variable evidence the
-      formula conversions may not have seen, which the step's invalidation
-      weighs. With the detection off, this is the only prose the step keeps;
+    - the prose elements that already carry a ``$…$`` span, with or without
+      boxes: they are variable evidence the formula conversions may not have
+      seen, which the step's invalidation weighs. With the detection off,
+      this is the only prose the step keeps;
     - the tables whose marks went stale (``inline_math_renewed``).
 
     A block the plan added (a ``rescue-omitted`` paragraph) is one of them,
@@ -473,14 +473,6 @@ def _carries_unread_inline_math_evidence(element: ManifestElement) -> bool:
         element.type in _INLINE_MATH_ELEMENT_TYPES
         and "inline_math_detection" not in element.metadata
         and _carries_inline_math(element)
-    )
-
-
-def _carries_unread_inline_math(element: ManifestElement) -> bool:
-    """A prose element the detection cannot read (no boxes) that already
-    carries ``$…$``, and that no detection has marked."""
-    return _carries_unread_inline_math_evidence(element) and not any(
-        provenance.bbox is not None for provenance in element.provenance
     )
 
 

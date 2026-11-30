@@ -53,3 +53,19 @@ def test_a_manifest_without_the_policy_keeps_the_old_selection() -> None:
         "evidence",
         "boxed-evidence",
     ]
+
+
+def test_the_detection_off_keeps_a_stale_table() -> None:
+    """A stale table is re-marked even with the typographic detection off."""
+    table = _boxed(
+        build_element(
+            "table",
+            "table",
+            metadata={"table_ast": {"body": [{"cells": [{"text": "a"}]}]}},
+        )
+    )
+    table.metadata["inline_math_stale"] = True
+    manifest = build_manifest([table], [])
+    manifest.extractor.configuration["inline_math_detection_policy"] = "off"
+
+    assert inline_math_pending(manifest) == ["table"]
