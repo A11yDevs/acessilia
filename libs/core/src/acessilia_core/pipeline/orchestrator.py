@@ -442,6 +442,10 @@ class PddlAccessibilityOrchestrator:
         )
         return media_inspection, media_configuration
 
+    def _record_inline_math_policy(self, manifest: ProcessingManifest, config: CoreConfig) -> None:
+        """Record the policy the inline-math selector reads (#873)."""
+        manifest.extractor.configuration["inline_math_detection_policy"] = config.document.inline_math_detection
+
     async def _load_or_extract_manifest(
         self,
         ctx: _RunContext,
@@ -487,11 +491,13 @@ class PddlAccessibilityOrchestrator:
             # configuration is re-applied so a changed default is still visible.
             manifest.extractor.configuration["region_inspection_mode"] = ctx.effective_mode
             manifest.extractor.configuration.update(media_configuration)
+            self._record_inline_math_policy(manifest, ctx.config)
             # Saved before a kind was retired, it may still plan one (#804).
             retire_obligations(manifest)
             ctx.checkpoints.accept(PHASE_ENRICHED)
             return manifest
         await self._enrich_before_planning(manifest, media_inspection, ctx.checkpoints)
+        self._record_inline_math_policy(manifest, ctx.config)
         # The formula regions (#640, M4a), the pictures (M1), the formula
         # LaTeX (M3) and the tables (M2) are enriched inside the plan. A
         # checkpoint from before that already has them enriched, so it gets

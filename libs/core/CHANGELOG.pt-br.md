@@ -2,6 +2,17 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.58 — decisões de enriquecimento vêm do manifesto e de respostas validadas (#873, #896)
+
+- O orquestrador registra no manifesto a `inline_math_detection_policy`
+  efetiva, e `inline_math_pending` a lê: com a detecção desligada, só blocos
+  que já carregam evidência `$…$` (e tabelas obsoletas) recebem uma obrigação
+  `mark-inline-math`, então o seletor não depende mais da config ambiente. Um
+  manifesto de antes desse campo mantém o comportamento anterior de `fonts`.
+- A classificação de fórmulas não registra mais o motivo inalcançável
+  `empty_description`: o contrato de saída rejeita uma descrição vazia antes
+  do fold, e o valor legado continua tolerado pelo contrato de cache.
+
 ## 0.3.57 — validade da evidência do piloto causal (#1048, #934)
 
 O piloto causal de fórmulas só lê um recorte, uma recusa ou uma conversão

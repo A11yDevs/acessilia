@@ -229,6 +229,19 @@ async def test_the_inline_math_is_marked_inside_the_plan_before_the_formula_conv
 
 
 @pytest.mark.asyncio
+async def test_the_run_records_the_inline_math_policy_in_the_manifest(
+    monkeypatch, tmp_path
+) -> None:
+    """#873: the selector reads the effective policy from the manifest, so the
+    run records it before the document steps are reconciled."""
+    config = core_config(document={"inline_math_detection": "off"})
+
+    _, _, _, manifest = await _run(monkeypatch, tmp_path, config=config)
+
+    assert manifest.extractor.configuration["inline_math_detection_policy"] == "off"
+
+
+@pytest.mark.asyncio
 async def test_the_vision_stages_get_the_vision_config_of_the_run(monkeypatch, tmp_path) -> None:
     """ADR-0016 step 3: the run's ``VisionConfig``, not the settings, reaches each stage."""
     config = core_config(vision={"breaker_threshold": 7, "concurrency": 3})

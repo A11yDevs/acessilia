@@ -115,6 +115,16 @@ def _inline_math_enabled(manifest: ProcessingManifest, document: DocumentConfig)
     )
 
 
+def _inline_math_policy(manifest: ProcessingManifest) -> str:
+    """The policy recorded when the manifest was planned, or ``fonts``.
+
+    A manifest from before #873 has no policy; the old selector treated it as
+    ``fonts``, so keeping that default preserves its obligations."""
+    return str(
+        manifest.extractor.configuration.get("inline_math_detection_policy", "fonts")
+    )
+
+
 def inline_math_detection_status(manifest: ProcessingManifest, document: DocumentConfig) -> str:
     """How the detection ran, for the steps' messages: ``off`` (disabled, or
     not a PDF), ``unavailable`` (the Toolbox could not read the text layer)
@@ -408,25 +418,29 @@ def inline_math_pending(manifest: ProcessingManifest) -> list[str]:
 
     In a PDF:
     - the prose elements with boxes and text that no detection has marked
-      yet, which the detection marks;
-    - the prose elements without boxes that already carry a ``$…$`` span: the
-      detection cannot read them, but they are variable evidence the formula
-      conversions may not have seen, which the step's invalidation weighs;
+      yet, which the detection marks, when the manifest records the
+      ``fonts`` policy;
+    - the prose elements that already carry a ``$…$`` span: the detection
+      cannot read them without boxes, but they are variable evidence the
+      formula conversions may not have seen, which the step's invalidation
+      weighs. With the detection off, this is the only prose the step keeps;
     - the tables whose marks went stale (``inline_math_renewed``).
 
     A block the plan added (a ``rescue-omitted`` paragraph) is one of them,
     so it gets the step on the replan (#640, M4b) instead of in a pass after
-    execution (#599). Whether the detection is on is the run's config, not
-    the manifest's: with it off the step marks nothing, but still weighs the
-    evidence a block already carries, as the pass after execution did.
+    execution (#599). The effective policy is read from the manifest
+    (``inline_math_detection_policy``, #873), not from the ambient config: with
+    it off the step marks nothing, but still weighs the evidence a block
+    already carries, as the pass after execution did.
     """
     if manifest.source.media_type != "application/pdf":
         return []
     renewed = inline_math_renewed(manifest)
+    detection = _inline_math_policy(manifest)
     return [
         element.id for element in manifest.elements
-        if _is_prose_inline_math_candidate(element)
-        or _carries_unread_inline_math(element)
+        if (detection == "fonts" and _is_prose_inline_math_candidate(element))
+        or _carries_unread_inline_math_evidence(element)
         or element.id in renewed
     ]
 
@@ -453,14 +467,20 @@ def inline_math_renewed(manifest: ProcessingManifest) -> set[str]:
     }
 
 
-def _carries_unread_inline_math(element: ManifestElement) -> bool:
-    """A prose element the detection cannot read (no boxes) that already
-    carries ``$…$``, and that no detection has marked."""
+def _carries_unread_inline_math_evidence(element: ManifestElement) -> bool:
+    """A block that already carries ``$…$`` and no detection has marked."""
     return (
         element.type in _INLINE_MATH_ELEMENT_TYPES
         and "inline_math_detection" not in element.metadata
-        and not any(provenance.bbox is not None for provenance in element.provenance)
         and _carries_inline_math(element)
+    )
+
+
+def _carries_unread_inline_math(element: ManifestElement) -> bool:
+    """A prose element the detection cannot read (no boxes) that already
+    carries ``$…$``, and that no detection has marked."""
+    return _carries_unread_inline_math_evidence(element) and not any(
+        provenance.bbox is not None for provenance in element.provenance
     )
 
 
