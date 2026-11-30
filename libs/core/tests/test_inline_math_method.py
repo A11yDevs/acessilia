@@ -31,6 +31,7 @@ from acessilia_core.pipeline.document_obligations import (
     reconcile_document_step,
     reconcile_document_steps,
 )
+from acessilia_core.pipeline.enrichment.inline_math import _carries_inline_math
 from acessilia_core.pipeline.handlers.messages import MSG_INLINE_MATH_MARKED
 from acessilia_core.pipeline.handlers.registry import build_method_registry
 from acessilia_core.pipeline.obligations import _document_work_found, _reopen
@@ -155,25 +156,14 @@ def test_with_the_detection_off_the_method_changes_nothing(spans) -> None:
     assert result.success and result.message.endswith("detection: off")
 
 
-@pytest.mark.parametrize("converted", [False, True])
-def test_marks_after_a_conversion_invalidate_it(spans, converted) -> None:
-    """The marks give variables the formula conversions read: when a
-    conversion already ran (a replan for an added block), it is dropped so
-    the canonical build redoes it; before any conversion ran (the first
-    plan), nothing is dropped, so a conversion the extractor gave stays."""
-    manifest = _manifest()
-    formula = _by_id(manifest, "f1")
-    formula.metadata.update({"mathml": "<math/>", "verbalization": "x igual a 1"})
-    verbalize = _verbalize("f1")
-    verbalize.status = "satisfied" if converted else "candidate"
-    manifest.obligations.append(verbalize)
-    manifest.summary.obligation_count = len(manifest.obligations)
-    marking = reconcile_document_step(manifest, INLINE_MATH)
+def test_currency_is_not_inline_math_evidence() -> None:
+    """``R$ 10,00`` has the ``$`` character but no inline math span: it must
+    not make the step weigh a block as variable evidence (#871)."""
+    currency = build_element("p-money", "paragraph", text="Custa R$ 10,00")
+    prose = build_element("p-formula", "paragraph", text="seja $h \\neq 0$")
 
-    _mark(manifest, marking.id)
-
-    assert ("mathml" in formula.metadata) is not converted
-    assert ("verbalization" in formula.metadata) is not converted
+    assert not _carries_inline_math(currency)
+    assert _carries_inline_math(prose)
 
 
 def test_a_table_whose_marks_went_stale_is_marked_again(monkeypatch) -> None:
@@ -396,32 +386,24 @@ def test_a_stale_table_an_exhausted_obligation_covers_is_not_reopened(monkeypatc
 # Evidence the detection cannot read (#867 review: the cases of #599).
 
 
-@pytest.mark.parametrize("converted", [False, True])
-def test_a_block_without_boxes_that_carries_inline_math_is_weighed(spans, converted) -> None:
+def test_a_block_without_boxes_that_carries_inline_math_is_weighed(spans) -> None:
     """A block added without boxes (a rescued paragraph) that already carries
-    ``$…$`` is variable evidence the conversions may not have seen: it joins
-    the step, which marks nothing in it but drops a conversion made before
-    it, as the pass after execution did."""
+    ``$…$`` is variable evidence: it joins the step, which marks nothing in
+    it. The payload projection, not the step, decides the conversion later
+    (#871, ADR-0036)."""
     manifest = _manifest()
     for element in manifest.elements:
         element.metadata["inline_math_detection"] = {"marked": 0, "unmatched": 0}
-    formula = _by_id(manifest, "f1")
-    formula.metadata.update({"mathml": "<math/>", "verbalization": "x igual a 1"})
-    verbalize = _verbalize("f1")
-    verbalize.status = "satisfied" if converted else "candidate"
-    manifest.obligations.append(verbalize)
     added = build_element("p-added", "paragraph", text="com $h \\neq 0$", reading_order=4)
     manifest.elements.append(added)
     manifest.pages[0].element_ids.append("p-added")
     manifest.summary.element_count = len(manifest.elements)
-    manifest.summary.obligation_count = len(manifest.obligations)
 
     marking = reconcile_document_step(manifest, INLINE_MATH, replan=True)
     _mark(manifest, marking.id)
 
     assert marking.target_ids == ["p-added"]
     assert spans == []  # nothing to read: the block has no boxes
-    assert ("mathml" in formula.metadata) is not converted
 
 
 def test_a_block_without_boxes_or_inline_math_is_not_a_target() -> None:

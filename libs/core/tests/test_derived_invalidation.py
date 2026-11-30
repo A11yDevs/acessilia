@@ -19,7 +19,6 @@ from acessilia_core.manifest.derived import (
     derived_write_log,
     invalidate_changed_results,
     invalidate_derived_results,
-    invalidate_formula_conversions,
     record_derived,
     snapshot_derived_results,
 )
@@ -285,26 +284,6 @@ def test_unicode_repair_drops_the_mark_of_a_table_it_rewrote() -> None:
     assert table.metadata["table_ast"]["body"][0]["cells"][0]["text"] == CALCULO
     assert "inline_math_detection" not in table.metadata
     assert table.metadata["inline_math_stale"] is True
-
-
-def test_formula_variable_change_drops_conversions_but_not_normalization() -> None:
-    formula = build_element(
-        "f1",
-        "formula",
-        text="h(12+h)",
-        metadata={
-            "mathml": "<math/>",
-            "verbalization": "h de doze mais h",
-            "latex_normalized": "h(12+h)",
-        },
-    )
-    manifest = build_manifest([formula], [])
-
-    invalidate_formula_conversions(manifest)
-
-    assert "mathml" not in formula.metadata
-    assert "verbalization" not in formula.metadata
-    assert formula.metadata["latex_normalized"] == "h(12+h)"
 
 
 @pytest.mark.parametrize("element_type", ["paragraph", "table"])

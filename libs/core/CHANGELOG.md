@@ -2,6 +2,23 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.43 — selective invalidation and provenance for formula conversions (#871)
+
+A new inline-math mark no longer drops `mathml` and `verbalization` from every
+formula: the payload projection compares the implicit products under the
+variables each conversion used with the document's delivered context and
+invalidates only the ones whose marked LaTeX changes. A conversion of unknown origin (the extractor
+or a legacy checkpoint), or one a later step corrected, is preserved even when
+the variables change; this core records the variables and a digest of each
+result it writes in `metadata.formula_conversion`. The step also weighs a block by the inline math
+spans `docstruct.text.math_spans` recognizes instead of the `$` character, so
+currency (`R$ 10,00`) is not variable evidence. The payload builder repeats
+the selective invalidation against the projected pages, using the canonical
+math context, so evidence a later planned step adds is weighed and content the
+payload excludes is not. The `verbalize-formula`
+obligation stays satisfied and the canonical build regenerates only what was
+dropped, as a projection of the final manifest (ADR-0036).
+
 ## 0.3.42 — retire `pandoc-code`: an empty code block no longer fails the job (#993)
 
 Every `code` element got a `preserve-code-semantics` obligation served only by

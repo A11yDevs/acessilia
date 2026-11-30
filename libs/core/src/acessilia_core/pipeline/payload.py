@@ -27,6 +27,7 @@ from acessilia_core.pipeline.elements import (
     _element_to_block,
     _text_kept_by_picture,
 )
+from acessilia_core.pipeline.formula_conversions import project_payload_conversions
 from acessilia_core.pipeline.obligations import (
     _unsatisfied_obligations,
     _unsatisfied_summary,
@@ -252,7 +253,8 @@ def build_pddl_structured_payload(
     comparison: PlanningComparison | None,
     toolbox_availability: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    pages_payload = _manifest_pages_to_payload(manifest)
+    """Project the final formula variables, then build the delivered payload (#871)."""
+    pages_payload = project_payload_conversions(manifest, _manifest_pages_to_payload)
     text_output = pages_text(pages_payload)
     facts = _extract_payload_facts(manifest)
     technical_warnings = _collect_technical_warnings(

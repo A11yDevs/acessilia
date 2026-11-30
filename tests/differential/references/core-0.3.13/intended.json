@@ -113,6 +113,12 @@
       },
       "reason": "core 0.3.24 (#887): the page routed to the secondary provider gets back the paragraph only the primary kept (rescue-omitted), with its inline math, so the blocks after it on that page move one place",
       "id": "element-rescued-p3-u2"
+    },
+    {
+      "kind": "added",
+      "path": "/metadata/pages/2/blocks/2/metadata/mathml",
+      "expected": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mtext>a = \\frac{v}{t}</mtext></math>",
+      "reason": "core 0.3.40 (#871): the conversion of the routed page's formula is preserved when the rescued block's inline math changes no implicit product, so the MathML the plan produced reaches the canonical document instead of being dropped and regenerated"
     }
   ]
 }

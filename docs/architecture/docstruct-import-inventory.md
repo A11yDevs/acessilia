@@ -171,7 +171,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.validation` | validation | module, `FindingTuple`, `audit_canonical_document`, `validate_against_schema` | `agents/fusion_agent`, `export/pandoc_exporter`, `pipeline/validators` |
 | `docstruct.policy` | policy | `FusionPolicy` | `manifest/toolbox_extractor`, `pipeline/fusion`, `pipeline/handlers/fusion` |
 | `docstruct.profiles` | policy | `verbosity_for_mode` | `backend/service` |
-| `docstruct.canonical` | operation | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `sanitize_canonical_document` | `pipeline/canonical_builder` |
+| `docstruct.canonical` | operation | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `payload_math_variables`, `sanitize_canonical_document` | `pipeline/canonical_builder`, `pipeline/formula_conversions` |
 | `docstruct.export.filters` | operation | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
 | `docstruct.export.html` | operation | `HtmlLabels`, `_all_blocks`, `_collect_section`, `_render_block`, `_render_html_table_row`, `document_to_html` | `export/renderers/html_renderer` |
 | `docstruct.export.markdown` | operation | `document_to_markdown` | `export/exporters/drbench_md_exporter` |
@@ -211,11 +211,11 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.tables.text_rows` | algorithm | `rows_from_visual_table_text` | `pipeline/enrichment/tables` |
 | `docstruct.text.code_reflow` | algorithm | `normalize_code_text` | `pipeline/elements` (the payload's code blocks; `pipeline/handlers/content` dropped it when `pandoc-code` was retired, #993) |
 | `docstruct.text.equations` | algorithm | `preserve_equation_number`, `split_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` |
-| `docstruct.text.implicit_products` | algorithm | `implicit_product_variables`, `mark_implicit_products` | `pipeline/handlers/formula` |
+| `docstruct.text.implicit_products` | algorithm | `implicit_product_variables`, `mark_implicit_products` | `pipeline/formula_conversions` |
 | `docstruct.text.inline_math` | algorithm | `Placement`, `assign_runs_to_cells`, `detect_inline_math_by_page`, `splice_inline_math`, `top_left_box` | `pipeline/enrichment/inline_math` |
-| `docstruct.text.latex` | algorithm | module, `bare_latex`, `has_latex_markup`, `latex_text_agreement`, `normalize_latex` | `agents/fusion_agent`, `formula_tools`, `manifest/builder`, `manifest/detectors/text`, `pipeline/canonical_builder`, `pipeline/enrichment/formulas`, `pipeline/handlers/formula`, `pipeline/handlers/inspection`, `pipeline/handlers/unicode_repair`, `pipeline/obligations` |
-| `docstruct.text.math_spans` | algorithm | `block_prose`, `inline_math_sources` | `pipeline/handlers/formula` |
-| `docstruct.text.named_operators` | algorithm | `normalize_named_operators`, `speak_named_operators` | `pipeline/handlers/formula` |
+| `docstruct.text.latex` | algorithm | module, `bare_latex`, `has_latex_markup`, `latex_text_agreement`, `normalize_latex` | `agents/fusion_agent`, `formula_tools`, `manifest/builder`, `manifest/detectors/text`, `pipeline/canonical_builder`, `pipeline/enrichment/formulas`, `pipeline/formula_conversions`, `pipeline/handlers/inspection`, `pipeline/handlers/unicode_repair`, `pipeline/obligations` |
+| `docstruct.text.math_spans` | algorithm | `block_prose`, `inline_math_sources` | `pipeline/formula_conversions` |
+| `docstruct.text.named_operators` | algorithm | `normalize_named_operators`, `speak_named_operators` | `pipeline/formula_conversions`, `pipeline/handlers/formula` |
 | `docstruct.text.negation_overlay` | algorithm | `compose_in_grid`, `compose_in_text`, `is_detached_overlay` | `pipeline/enrichment/inline_math`, `pipeline/handlers/unicode_repair` |
 | `docstruct.text.norm_fix` | algorithm | `norm_fix` | `agents/fusion_agent`; handler execution migrated in #929, detector prediction removed in #948 |
 | `docstruct.text.paragraphs` | algorithm | `merge_broken_paragraphs` | `backend/service` |

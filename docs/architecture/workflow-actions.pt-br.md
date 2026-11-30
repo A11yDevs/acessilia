@@ -410,16 +410,29 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      qualquer execução: uma obrigação crítica falha o job, um refinamento
      deixa um aviso.
 
-   Quando o passo descarta uma conversão, a obrigação `verbalize-formula`
+   Na entrega, a projeção do payload descarta só as conversões cujo LaTeX
+   marcado muda (#871): compara os produtos implícitos sob as variáveis que
+   cada conversão registrou com o contexto canônico do payload
+   (`pipeline/formula_conversions.py`). Uma conversão que nenhuma
+   variável nova afeta mantém seu resultado; também a de origem desconhecida
+   (o extrator ou um checkpoint legado), ou a que um passo posterior corrigiu
+   (o digest registrado não confere mais). A
+   evidência é lida dos trechos que `docstruct.text.math_spans` reconhece, não
+   do caractere `$` isolado, então a moeda brasileira (`R$ 10,00`) não é
+   evidência de variável. O construtor do payload repete a invalidação
+   seletiva contra as páginas projetadas, usando
+   `docstruct.canonical.payload_math_variables`, então evidência que um passo
+   planejado posterior acrescenta é pesada e conteúdo que o payload exclui não
+   é. A obrigação `verbalize-formula`
    continua `satisfied`: o método dela rodou e a sua
-   evidência vale. A construção canônica regenera `mathml` e `verbalization`
-   a partir do manifesto final (`_enrich_math_blocks`, com o enriquecedor
+   evidência vale. A construção canônica regenera só o que foi descartado, a
+   partir do manifesto final (`_enrich_math_blocks`, com o enriquecedor
    matemático da execução: as mesmas conversões do Toolbox, e as variáveis
    de todas as fórmulas e trechos inline); sem elas a fórmula mantém o seu
    LaTeX, como quando os métodos planejados degradam. A regeneração é uma projeção do
    manifesto final, não uma nova decisão semântica, então fica fora do
-   plano. Reabrir as obrigações em vez disso, com invalidação seletiva e
-   proveniência, é a #871.
+   plano; o ADR-0036 registra a decisão e por que reabrir as obrigações não é
+   adotado aqui (#871).
 3. **A infraestrutura fica fora do domínio** (ADR-0029). O cache de regiões já
    está em `RunPorts`. O breaker, o gancho de progresso e o leitor de spans de
    texto são variáveis locais hoje. A proposta é torná-los um **serviço de

@@ -12,10 +12,10 @@ replan, through the reconciliation, so the pass after execution is gone.
 
 The formula conversions (``verbalize-formula``) wait
 for this step whatever their targets: they mark implicit products with the
-variables the prose's inline math gives. When the step marks a block after
-some of them already ran (a replan for an added block), it drops their
-conversions, so the canonical build redoes them with the final variables
-(``_invalidate_formula_conversions``), as the pass after execution did.
+variables the prose's inline math gives. The step does not invalidate a
+conversion as it marks: the payload projection does that once against the
+final delivered context, so a conversion is not discarded before the plan
+knows the final variables (#871, ADR-0036).
 
 The detection reads the Toolbox's ``document.text.spans`` (an optional call,
 #848) through the run's text-span reader (``RunServices``), shared with the
@@ -35,9 +35,7 @@ from acessilia_core.i18n import n, t
 from acessilia_core.i18n.stage_messages import STAGE_MARKING_INLINE_MATH
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.enrichment.inline_math import (
-    _carries_inline_math,
     _enrich_inline_math,
-    _invalidate_formula_conversions,
     inline_math_detection_status,
     run_text_spans,
 )
@@ -48,9 +46,6 @@ from acessilia_core.pipeline.handlers.messages import (
 )
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.runtime import run_sync
-
-#: The formula obligations whose conversions read the prose's variables.
-_CONVERSIONS = frozenset({"verbalize-formula"})
 
 
 async def _mark(
@@ -78,12 +73,6 @@ def _handle_inline_math_marker_method(
             message=t(MSG_HANDLER_OBLIGATION_NOT_FOUND).format(obligation_id=obligation_id),
         )
     counts = run_sync(_mark(manifest, Path(manifest.source.path), config, ports, targets))
-    converted = any(
-        item.kind in _CONVERSIONS and item.status == "satisfied" for item in manifest.obligations
-    )
-    if converted and (counts["marked"] or any(_carries_inline_math(element) for element in elements)):
-        # Conversions made before these marks used the old variables.
-        _invalidate_formula_conversions(manifest)
     return MethodResult(
         success=True,
         validated=True,

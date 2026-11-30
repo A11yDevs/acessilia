@@ -177,7 +177,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.validation` | validação | módulo, `FindingTuple`, `audit_canonical_document`, `validate_against_schema` | `agents/fusion_agent`, `export/pandoc_exporter`, `pipeline/validators` |
 | `docstruct.policy` | política | `FusionPolicy` | `manifest/toolbox_extractor`, `pipeline/fusion`, `pipeline/handlers/fusion` |
 | `docstruct.profiles` | política | `verbosity_for_mode` | `backend/service` |
-| `docstruct.canonical` | operação | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `sanitize_canonical_document` | `pipeline/canonical_builder` |
+| `docstruct.canonical` | operação | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `payload_math_variables`, `sanitize_canonical_document` | `pipeline/canonical_builder`, `pipeline/formula_conversions` |
 | `docstruct.export.filters` | operação | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
 | `docstruct.export.html` | operação | `HtmlLabels`, `_all_blocks`, `_collect_section`, `_render_block`, `_render_html_table_row`, `document_to_html` | `export/renderers/html_renderer` |
 | `docstruct.export.markdown` | operação | `document_to_markdown` | `export/exporters/drbench_md_exporter` |
@@ -217,11 +217,11 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.tables.text_rows` | algoritmo | `rows_from_visual_table_text` | `pipeline/enrichment/tables` |
 | `docstruct.text.code_reflow` | algoritmo | `normalize_code_text` | `pipeline/elements` (os blocos de código do payload; `pipeline/handlers/content` deixou de importá-lo quando o `pandoc-code` foi aposentado, #993) |
 | `docstruct.text.equations` | algoritmo | `preserve_equation_number`, `split_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` |
-| `docstruct.text.implicit_products` | algoritmo | `implicit_product_variables`, `mark_implicit_products` | `pipeline/handlers/formula` |
+| `docstruct.text.implicit_products` | algoritmo | `implicit_product_variables`, `mark_implicit_products` | `pipeline/formula_conversions` |
 | `docstruct.text.inline_math` | algoritmo | `Placement`, `assign_runs_to_cells`, `detect_inline_math_by_page`, `splice_inline_math`, `top_left_box` | `pipeline/enrichment/inline_math` |
-| `docstruct.text.latex` | algoritmo | módulo, `bare_latex`, `has_latex_markup`, `latex_text_agreement`, `normalize_latex` | `agents/fusion_agent`, `formula_tools`, `manifest/builder`, `manifest/detectors/text`, `pipeline/canonical_builder`, `pipeline/enrichment/formulas`, `pipeline/handlers/formula`, `pipeline/handlers/inspection`, `pipeline/handlers/unicode_repair`, `pipeline/obligations` |
-| `docstruct.text.math_spans` | algoritmo | `block_prose`, `inline_math_sources` | `pipeline/handlers/formula` |
-| `docstruct.text.named_operators` | algoritmo | `normalize_named_operators`, `speak_named_operators` | `pipeline/handlers/formula` |
+| `docstruct.text.latex` | algoritmo | módulo, `bare_latex`, `has_latex_markup`, `latex_text_agreement`, `normalize_latex` | `agents/fusion_agent`, `formula_tools`, `manifest/builder`, `manifest/detectors/text`, `pipeline/canonical_builder`, `pipeline/enrichment/formulas`, `pipeline/formula_conversions`, `pipeline/handlers/inspection`, `pipeline/handlers/unicode_repair`, `pipeline/obligations` |
+| `docstruct.text.math_spans` | algoritmo | `block_prose`, `inline_math_sources` | `pipeline/formula_conversions` |
+| `docstruct.text.named_operators` | algoritmo | `normalize_named_operators`, `speak_named_operators` | `pipeline/formula_conversions`, `pipeline/handlers/formula` |
 | `docstruct.text.negation_overlay` | algoritmo | `compose_in_grid`, `compose_in_text`, `is_detached_overlay` | `pipeline/enrichment/inline_math`, `pipeline/handlers/unicode_repair` |
 | `docstruct.text.norm_fix` | algoritmo | `norm_fix` | `agents/fusion_agent`; execução do handler migrada em #929, previsão do detector removida em #948 |
 | `docstruct.text.paragraphs` | algoritmo | `merge_broken_paragraphs` | `backend/service` |

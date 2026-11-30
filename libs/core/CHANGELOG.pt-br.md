@@ -2,6 +2,23 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.43 — invalidação seletiva e proveniência das conversões de fórmula (#871)
+
+Uma nova marca de matemática inline não descarta mais `mathml` e
+`verbalization` de toda fórmula: a projeção do payload compara os produtos
+implícitos sob as variáveis que cada conversão usou com o contexto entregue e
+invalida só as que têm o LaTeX marcado alterado. Uma conversão de origem desconhecida
+(o extrator ou um checkpoint legado), ou corrigida por um passo posterior, é
+preservada mesmo quando as variáveis mudam; este core registra as variáveis e um digest de cada resultado
+que escreve em `metadata.formula_conversion`. O passo também pesa um bloco
+pelos trechos de matemática inline que `docstruct.text.math_spans` reconhece,
+em vez do caractere `$`, então moeda (`R$ 10,00`) não é evidência de variável.
+O construtor do payload repete a invalidação seletiva contra as páginas
+projetadas, usando o contexto matemático canônico, então evidência que um passo
+planejado posterior acrescenta é pesada e conteúdo que o payload exclui não é. A obrigação `verbalize-formula` continua satisfeita e a
+construção canônica regenera só o que foi descartado, como projeção do
+manifesto final (ADR-0036).
+
 ## 0.3.42 — aposentadoria do `pandoc-code`: um bloco de código vazio não derruba mais o job (#993)
 
 Todo elemento `code` ganhava uma obrigação `preserve-code-semantics`, atendida

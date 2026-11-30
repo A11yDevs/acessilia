@@ -22,9 +22,13 @@ from acessilia_core.i18n import n, t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import record_derived
 from acessilia_core.manifest.models import ProcessingManifest
-from acessilia_core.pipeline.elements import _element_to_block, _text_kept_by_picture
+from acessilia_core.pipeline.elements import _formula_elements_for_obligation
+from acessilia_core.pipeline.formula_conversions import (
+    document_variables,
+    marked_latex,
+    record_conversion,
+)
 from acessilia_core.pipeline.handlers import messages as step_messages
-from acessilia_core.pipeline.obligations import _formula_elements_for_obligation
 from acessilia_core.toolbox.toolbox_math_tools import (
     MSG_MATHML_UNAVAILABLE,
     MSG_SPEECH_UNAVAILABLE,
@@ -32,37 +36,7 @@ from acessilia_core.toolbox.toolbox_math_tools import (
     toolbox_convert_latex,
     toolbox_verbalize_latex,
 )
-from docstruct.text.implicit_products import (
-    implicit_product_variables,
-    mark_implicit_products,
-)
-from docstruct.text.latex import bare_latex as normalize_latex
-from docstruct.text.math_spans import block_prose, inline_math_sources
-from docstruct.text.named_operators import (
-    normalize_named_operators,
-    speak_named_operators,
-)
-
-
-def _implicit_product_variables(manifest: ProcessingManifest) -> frozenset[str]:
-    """The letters the document uses as variables, from all its formulas.
-
-    Read from every formula element and every inline span of the manifest, the
-    same sources the canonical build reads, so a formula converted here and
-    one converted there mark the same products.
-    """
-    sources: list[str] = []
-    for element in manifest.elements:
-        blocks = [
-            _element_to_block(item)
-            for item in [element, *_text_kept_by_picture(element)]
-        ]
-        for block in blocks:
-            if block.get("type") == "math":
-                sources.append(str(block.get("text") or ""))
-            for text in block_prose(block):
-                sources.extend(inline_math_sources(text))
-    return implicit_product_variables(sources)
+from docstruct.text.named_operators import speak_named_operators
 
 
 def _handle_mathml_method(
@@ -77,11 +51,9 @@ def _handle_mathml_method(
     if not elements:
         return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
     converted = 0
-    variables = _implicit_product_variables(manifest)
+    variables = document_variables(manifest)
     for element in elements:
-        latex = mark_implicit_products(
-            normalize_named_operators(normalize_latex(element.text or "")), variables
-        )
+        latex = marked_latex(element, variables)
         try:
             mathml = toolbox_convert_latex(latex, toolbox=config.toolbox) if latex else ""
         except MathCapabilityUnavailable as exc:
@@ -93,6 +65,7 @@ def _handle_mathml_method(
             )
         if mathml:
             element.metadata["mathml"] = mathml
+            record_conversion(element, "mathml", mathml, variables)
             record_derived(element, "mathml")
             converted += 1
     if converted == len(elements):
@@ -122,11 +95,9 @@ def _handle_latex_verbalizer_method(
     if not elements:
         return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
     verbalized = 0
-    variables = _implicit_product_variables(manifest)
+    variables = document_variables(manifest)
     for element in elements:
-        latex = mark_implicit_products(
-            normalize_named_operators(normalize_latex(element.text or "")), variables
-        )
+        latex = marked_latex(element, variables)
         try:
             spoken = (
                 label_spoken_formula(
@@ -144,6 +115,7 @@ def _handle_latex_verbalizer_method(
             )
         if spoken:
             element.metadata["verbalization"] = spoken
+            record_conversion(element, "verbalization", spoken, variables)
             record_derived(element, "verbalization")
             verbalized += 1
     if verbalized == len(elements):

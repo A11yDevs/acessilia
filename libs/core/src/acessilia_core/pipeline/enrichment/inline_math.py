@@ -21,13 +21,12 @@ from typing import Any
 
 from acessilia_core.config import DocumentConfig, ToolboxConfig
 from acessilia_core.logger import logger
-from acessilia_core.manifest.derived import (
-    INLINE_MATH_CONTENT_TYPES,
-    invalidate_formula_conversions as _invalidate_conversions,
-    record_derived,
-)
+from acessilia_core.manifest.derived import INLINE_MATH_CONTENT_TYPES, record_derived
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _OVERLAY_HOST_TOLERANCE, _bbox
+from acessilia_core.pipeline.formula_conversions import (
+    carries_inline_math as _carries_inline_math,
+)
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
 from docstruct.geometry.boxes import holds_point
@@ -402,31 +401,6 @@ async def _mark_table_inline_math(
     if counts["elements"]:
         logger.info("Inline math of table cells from the text layer's fonts: {}", counts)
     return counts
-
-
-def _carries_inline_math(element: ManifestElement) -> bool:
-    """Whether a block already carries a ``$…$`` span (a table's cells included)."""
-    if "$" in (element.text or ""):
-        return True
-    return element.type == "table" and "$" in str(
-        element.metadata.get("table_ast") or ""
-    )
-
-
-def _invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
-    """Drop the planned formula conversions a new block can contradict.
-
-    The ``mathml`` and ``latex-verbalizer`` handlers mark implicit products
-    with the variables the manifest had when they ran. A block added during the
-    plan can carry variable evidence they never saw, either already written as
-    ``$…$`` or marked by the inline math step on the replan (#640, M4b). The
-    canonical build reuses ``metadata["mathml"]`` and ``metadata["verbalization"]``
-    when present, so keeping them would ship a conversion made with the old
-    variables; dropping them makes the build redo every formula with the final
-    manifest. The LaTeX stays. The key set lives in
-    :mod:`acessilia_core.manifest.derived` (#840).
-    """
-    _invalidate_conversions(manifest)
 
 
 def inline_math_pending(manifest: ProcessingManifest) -> list[str]:

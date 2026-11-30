@@ -172,24 +172,24 @@ def _routed_page(tmp_path, sentence: str, secondary_math: bool) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("sentence", "secondary_math", "conversions"),
-    [("See the cart.", False, 1), ("See the cart at $v_0$.", True, 2)],
+    ("sentence", "secondary_math"),
+    [("See the cart.", False), ("See the cart at $v_0$.", True)],
     ids=["as-found", "with-inline-math"],
 )
-def test_a_routed_page_rescues_its_primary_only_sentence_once(tmp_path, sentence, secondary_math, conversions) -> None:
+def test_a_routed_page_rescues_its_primary_only_sentence_once(tmp_path, sentence, secondary_math) -> None:
     """#887 as it was found (``secondary_structure_superset``) and with
     inline math (``both_formula->mineru``): the sentence comes back once, in
-    its place, and nothing critical is left open. With inline math, the
-    rescued block is variable evidence the planned conversion did not see,
-    so the conversion is dropped and done again (#891 review): the formula
-    is converted twice, against once when the sentence has none."""
+    its place, and nothing critical is left open. The rescued block is
+    variable evidence the planned conversion did not see, but ``v_0`` marks
+    no implicit product of ``a = \\frac{v}{t}``: the conversion is preserved
+    and done once, not again (#871, refining the #891 review)."""
     outcome = _routed_page(tmp_path, sentence, secondary_math)
     texts = [block.get("text") or "" for block in _blocks(outcome["canonical"])]
 
     assert outcome["unhandled"] == []
     assert texts.count(sentence) == 1 and texts.index(sentence) == 1
     assert outcome["canonical"]["metadata"]["pddl_unsatisfied_obligations"] == []
-    assert outcome["converted"]["a = \\frac{v}{t}"] == conversions
+    assert outcome["converted"]["a = \\frac{v}{t}"] == 1
 
 
 @pytest.mark.parametrize("label", LABELS)

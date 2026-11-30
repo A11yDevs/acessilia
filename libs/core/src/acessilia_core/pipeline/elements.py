@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from acessilia_core.i18n import t
+from acessilia_core.manifest.derived import FORMULA_CONVERSION_CONTEXT
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from docstruct.blocks.lists import marker_numbering
 from docstruct.geometry import OrientedBox
@@ -30,6 +31,29 @@ from docstruct.text.code_reflow import normalize_code_text
 #: Canonical English msgid for the alt text of a picture the vision model left
 #: undescribed; why it was left so goes to the operator, not the reader.
 MSG_UNDESCRIBED_PICTURE_ALT: str = "Image without a text description."
+
+
+def _formula_elements_for_obligation(
+    manifest: ProcessingManifest, obligation_id: str
+) -> list[ManifestElement]:
+    """The formula elements an obligation targets, in manifest order.
+
+    It lives here, not in :mod:`acessilia_core.pipeline.obligations`, so a
+    formula handler can read its targets without pulling in the planning
+    graph: the inline math step imports the formula conversion policy, and the
+    obligations module imports the inline math pending check (#871).
+    """
+    obligation = next(
+        (item for item in manifest.obligations if item.id == obligation_id), None
+    )
+    if obligation is None:
+        return []
+    targets = set(obligation.target_ids)
+    return [
+        element
+        for element in manifest.elements
+        if element.id in targets and element.type == "formula"
+    ]
 
 
 def _element_bbox(
@@ -110,6 +134,12 @@ _NON_CALLOUT_SLIDE_ROLES = frozenset({"slide_heading", "deck_title"})
 _BlockFieldBuilder = Callable[[ManifestElement, str, dict[str, Any]], dict[str, Any]]
 
 
+#: Manifest metadata that stays inside the run: it describes how a result was
+#: produced, not the element the canonical document exposes. A formula's
+#: conversion provenance is read by the invalidation (#871) and then dropped.
+_INTERNAL_METADATA_KEYS = frozenset({FORMULA_CONVERSION_CONTEXT})
+
+
 def _build_block_metadata(element: ManifestElement) -> dict[str, Any]:
     metadata: dict[str, Any] = {
         "raw_label": element.raw_label,
@@ -119,7 +149,13 @@ def _build_block_metadata(element: ManifestElement) -> dict[str, Any]:
         "manifest_element_id": element.id,
     }
     if element.metadata:
-        metadata.update(element.metadata)
+        metadata.update(
+            {
+                key: value
+                for key, value in element.metadata.items()
+                if key not in _INTERNAL_METADATA_KEYS
+            }
+        )
     return _normalize_metadata_links(metadata)
 
 
