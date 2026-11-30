@@ -693,12 +693,25 @@ rejected the operation before execution — for example `503` for lack of an
 execution slot — releases it, so the retry can be admitted once capacity is
 available; a retry only joins an operation that may have run or whose outcome
 is unknown. `cancelled` still means the local job finished. Work that a
-provider cannot interrupt may continue until it ends, but its result is
-discarded and not cached, stored or published. The extraction thread remains
-bounded by `TOOLBOX_EXTRACTION_TIMEOUT_SECONDS` (default 1500 s), with
+provider cannot interrupt may continue until it ends. If cancellation wins the
+Toolbox registry's terminal transition, no successful operation result is
+retained or returned; artifact/cache writes already started may remain and are
+not rolled back. Cancellation is not a data-deletion guarantee. See
+[ADR-0035](adr/0035-cancellation-publication-boundary.md) and the
+[merged publication guide](https://github.com/A11yDevs/acessilia-toolbox/blob/ddd6f8308cbe30cc0631f7d3c39b15031ddda7fc/docs/operation-identity.md#artifact-publication-and-cancellation).
+Owner/retry REST outcomes depend on matching request identity, the owning
+replica and entry retention. The SDK/Core consumer follow-up is
+[#1003](https://github.com/A11yDevs/acessilia/issues/1003): a remote cancellation
+response is not yet typed, although the service's local registry already
+refuses new operations for a task marked cancelled.
+
+The extraction thread remains bounded by
+`TOOLBOX_EXTRACTION_TIMEOUT_SECONDS` (default 1500 s), with
 `TOOLBOX_STRUCTURE_TIMEOUT_SECONDS` (default 600 s) as the per-attempt HTTP
-timeout. Queue shutdown still joins active operations, no cancelled result is
-published, and the early `MAX_PAGES` check is unchanged.
+timeout. Queue shutdown joins active operations; the execution slot stays held
+until the worker ends and a cancelled logical result is not delivered. This
+withholding does not undo persisted artifacts/cache. The early `MAX_PAGES`
+check is unchanged.
 
 A restart no longer loses a job that reached a pipeline checkpoint. The core
 writes versioned, hashed checkpoints of the media inspection, the extracted and

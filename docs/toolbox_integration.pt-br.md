@@ -700,16 +700,26 @@ Toolbox que rejeitou a operação antes da execução — por exemplo `503` por 
 de slot — o libera, para que o retry seja admitido quando houver capacidade; um
 retry só se junta a uma operação que pode ter executado ou cujo resultado é
 incerto. `cancelled` continua significando que o job local terminou. Trabalho
-que um provider não consegue interromper pode continuar até terminar, mas seu
-resultado é descartado e não é cacheado, armazenado ou publicado. A thread de
-extração continua limitada por
+que um provider não consegue interromper pode continuar até terminar. Se o
+cancelamento prevalecer na transição terminal do registro da Toolbox, nenhum
+resultado de sucesso da operação é retido ou devolvido; gravações de
+artefatos/cache já iniciadas podem permanecer e não são desfeitas. Cancelar não
+é uma garantia de exclusão de dados. Consulte a
+[ADR-0035](adr/0035-cancellation-publication-boundary.pt-br.md) e o
+[guia mesclado de publicação](https://github.com/A11yDevs/acessilia-toolbox/blob/ddd6f8308cbe30cc0631f7d3c39b15031ddda7fc/docs/operation-identity.pt-br.md#artifact-publication-and-cancellation).
+O resultado REST do dono/retries depende da identidade correspondente da
+requisição, da réplica proprietária e da retenção da entrada. A correção do
+consumidor SDK/Core está na [#1003](https://github.com/A11yDevs/acessilia/issues/1003):
+a resposta remota de cancelamento ainda não é tipada, embora o registro local
+do serviço já recuse novas operações para um job marcado como cancelado.
+
+A thread de extração continua limitada por
 `TOOLBOX_EXTRACTION_TIMEOUT_SECONDS` (padrão 1500 s), com
 `TOOLBOX_STRUCTURE_TIMEOUT_SECONDS` (padrão 600 s) como timeout HTTP por
-tentativa. O encerramento da fila continua aguardando as operações ativas,
-nenhum resultado cancelado é publicado, e a checagem antecipada de `MAX_PAGES`
-não muda. Essa
-mudança não altera os timeouts dos providers nem a verificação antecipada de
-`MAX_PAGES` já existente.
+tentativa. O encerramento da fila aguarda operações ativas; o slot permanece
+ocupado até o worker terminar e o resultado lógico cancelado não é entregue.
+Isso não desfaz artefatos/cache persistidos. A checagem antecipada de
+`MAX_PAGES` não muda.
 
 Um reinício não perde mais um job que chegou a um checkpoint do pipeline. O core
 grava checkpoints versionados e com hash da inspeção de mídia, do manifesto

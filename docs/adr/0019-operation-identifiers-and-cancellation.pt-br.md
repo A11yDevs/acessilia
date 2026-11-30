@@ -2,6 +2,14 @@
 
 Status: Aceita
 
+- **Emendada por:** [ADR-0035](0035-cancellation-publication-boundary.pt-br.md).
+
+A ADR-0035 substitui as garantias de publicação/cancelamento na seção de estados
+da Toolbox e nas consequências correspondentes, incluindo a proibição categórica
+de armazenamento/cache. Sua garantia lógica e suas definições de estados
+terminais são vigentes; a redação original abaixo permanece como histórico.
+Identificadores, autenticação e responsabilidade pelas operações não mudam.
+
 ## Contexto
 
 Um job pode executar várias chamadas remotas à Toolbox: um upload de
@@ -65,7 +73,7 @@ A Toolbox mantém um registro local ao processo enquanto a operação executa:
 |---|---|
 | `running` | A requisição é dona da execução do provider ou espera por ela. |
 | `cancel_requested` | Um pedido de cancelamento encontrou a operação. É um reconhecimento, não a prova de que o provider parou de calcular. |
-| `cancelled` | O cancelamento venceu a transição terminal antes de uma resposta de sucesso. Nenhum resultado de sucesso da operação é retido ou devolvido; escritas em storage/cache já iniciadas podem permanecer, conforme descrito abaixo. |
+| `cancelled` | A requisição observou o pedido antes de publicar um resultado. Nenhum resultado é armazenado, cacheado ou devolvido. |
 | `finished` | A requisição terminou antes de um pedido de cancelamento ser observado. |
 | `failed` | A requisição falhou antes de um pedido de cancelamento ser observado. |
 
@@ -91,39 +99,11 @@ o provider duas vezes (#406).
 
 Para um provider interrompível, o cancelamento fecha ou aborta a requisição
 upstream. Um provider em processo pode apenas verificar uma flag cooperativa.
-Trabalho que não pode ser interrompido pode terminar. Ao observar o cancelamento,
-nenhuma nova publicação de resultado é iniciada e o resultado não é devolvido.
-O slot de execução é liberado quando a thread realmente termina, não quando o
-endpoint de cancelamento responde; por isso a resposta distingue
-`cancel_requested` de `cancelled`.
-
-#### Fronteira de publicação de artefatos e cache
-
-A transição terminal sob o lock do registro determina a resposta do dono e dos
-retries equivalentes. Se o cancelamento vencer, ambos recebem
-`409 operation_cancelled` e nenhum resultado de sucesso da operação é retido.
-Se o sucesso for consolidado primeiro, um cancelamento posterior preserva esse
-resultado.
-
-Gravações de artefatos, cache e transição terminal não formam uma transação.
-A flag de cancelamento não interrompe nem desfaz uma escrita em andamento.
-A Toolbox verifica antes da publicação, entre artefatos de saída e após
-chamadas de publicação/cache, suprimindo as gravações seguintes ao observar a
-flag. Isso não elimina a janela entre uma verificação e a próxima escrita.
-
-Objetos e valores de cache concluídos/em gravação podem permanecer após a
-operação ser cancelada. Eles não são apagados automaticamente: conteúdo e chaves
-podem ser compartilhados por outras operações, inclusive objetos que já existiam
-antes da requisição cancelada. Leituras existentes e reutilização normal do cache
-continuam válidas; uma entrada no cache não comprova que uma operação nomeada
-consolidou sucesso. O registro nunca retém uma lista parcial de artefatos como
-sucesso cancelado.
-
-Isso esclarece a redação categórica anterior desta ADR sobre storage/cache;
-não introduz transação distribuída, journal durável, novo estado ou campo de API.
-As janelas detalhadas e os testes de regressão pertencem à Toolbox:
-[publicação de artefatos e cancelamento](https://github.com/A11yDevs/acessilia-toolbox/blob/develop/docs/operation-identity.pt-br.md#artifact-publication-and-cancellation),
-acompanhados na [Toolbox #184](https://github.com/A11yDevs/acessilia-toolbox/issues/184).
+Trabalho que não pode ser interrompido pode terminar, mas seu resultado é
+descartado e nunca é armazenado, cacheado, publicado ou devolvido. O slot de
+execução é liberado quando a thread realmente termina, não quando o endpoint
+de cancelamento responde; por isso a resposta distingue `cancel_requested` de
+`cancelled`.
 
 ### Comportamento do core
 
