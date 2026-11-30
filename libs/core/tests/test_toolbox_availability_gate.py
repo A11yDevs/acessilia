@@ -759,6 +759,7 @@ async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_th
     assert len(mode_warnings) == 1
 
     received: list = []
+    received_catalogues: list = []
 
     async def run_plan(plan, *_args, **_kwargs):
         received.append(plan)
@@ -768,6 +769,14 @@ async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_th
 
     orchestrator = _orchestrator(max_replans=1)
     monkeypatch.setattr(orchestrator, "_run_plan", run_plan)
+    # The real planner still runs; this spy records the facts it receives.
+    original_build_plan = orchestrator._build_plan
+
+    def capture_build_plan(*args, **kwargs):
+        received_catalogues.append(kwargs.get("catalogue"))
+        return original_build_plan(*args, **kwargs)
+
+    monkeypatch.setattr(orchestrator, "_build_plan", capture_build_plan)
 
     await orchestrator._replan_until_done(
         manifest,
@@ -789,12 +798,17 @@ async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_th
     )
 
     assert received, "the run replanned"
+    assert received_catalogues == [restored.availability.catalogue_facts()]
     assert [step.method for step in received[0].steps if step.method] == [
         "dual-provider-fusion"
     ]
+    assert sum(
+        "keeps Toolbox gate mode 'observe'" in message for message in warnings
+    ) == 1
     replanned = store.phases[PHASE_PLAN]["availability"]
     assert replanned["mode"] == "observe"
     assert replanned["offered"] is None
+    assert replanned["offered_source"] == "assumed"
     assert set(replanned["assumed_runnable_methods"]) == {
         "dual-provider-fusion",
         "single-provider",
