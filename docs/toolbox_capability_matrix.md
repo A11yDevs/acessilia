@@ -75,7 +75,7 @@ Legend for **Call path**: how the core reaches the capability.
 | `accessibility.mark` | **absent** | — | `pure-accessibility` | pending: evidence-driven client and obligation/method/handler |
 | `chem.convert` | **absent** | — | `pure-chem` | pending: evidence-driven client and obligation/method/handler |
 | `chem.recognize` | **absent** | — | `docling-chem` | pending: evidence-driven client and obligation/method/handler |
-| `code.normalize` | **absent** | — | `pure-code` | pending: evidence-driven client and obligation/method/handler |
+| `code.normalize` | **absent** | — | `pure-code` | not planned: the payload builder normalizes every code block, and the retired `pandoc-code` was redundant (#993); `code.normalize@1` runs a different algorithm |
 | `text.postprocess` | **absent** | — | `pure-text` | pending: evidence-driven client and obligation/method/handler |
 | `music.omr` | **absent** | — | `homr`, `audiveris` | pending: evidence-driven client and obligation/method/handler |
 | `cache.get` / `cache.put` | — (internal) | — | `valkey` | Toolbox-internal cache; not a public capability |

@@ -470,14 +470,24 @@ async def test_an_empty_code_block_no_longer_fails_the_job(monkeypatch, tmp_path
     """#993: a saved ``preserve-code-semantics`` on an empty code block is
     retired; ``pandoc-code`` used to fail on it and fail the whole job."""
     code = build_element("c1", "code", text=text, reading_order=1)
-    preserve = build_obligation("preserve-code-semantics", ["c1"], ["pandoc-code", "human-review"])
+    java = build_element("c2", "code", text="public class A { int x; }\n", reading_order=2)
+    preserve = []
+    for item in (code, java):
+        obligation = build_obligation("preserve-code-semantics", [item.id], ["pandoc-code", "human-review"])
+        obligation.id = f"preserve-{item.id}"
+        preserve.append(obligation)
 
     payload = await _run(
-        _orchestrator(max_replans=2), build_manifest([code], [preserve]), monkeypatch, tmp_path
+        _orchestrator(max_replans=2), build_manifest([code, java], preserve), monkeypatch, tmp_path
     )
 
     assert _open_ids(payload) == []
     assert not any("preserve-code-semantics" in item for item in payload["technical_warnings"])
+    blocks = {block["id"]: block for page in payload["pages"] for block in page["blocks"]}
+    # The empty block stays a (empty) code block; the other one is delivered
+    # normalized, as the old double pass did (#997 review).
+    assert (blocks["c1"]["type"], blocks["c1"]["text"]) == ("code", "")
+    assert (blocks["c2"]["type"], blocks["c2"]["text"]) == ("code", "public class A {\n    int x;\n}")
 
 
 @pytest.mark.asyncio

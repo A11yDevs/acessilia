@@ -407,11 +407,7 @@ class TestRealExecutionReachesAMethod:
         element = _element(
             "el-1",
             element_type,
-            text=(
-                "codigo"
-                if element_type == "code"
-                else metadata.pop("text", None)
-            ),
+            text=metadata.pop("text", None),
             metadata=metadata,
         )
         manifest = _manifest([element], [_obligation(kind, ["el-1"], [method, "human-review"])])

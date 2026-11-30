@@ -316,3 +316,13 @@ def test_reclassifying_a_picture_as_code_plans_nothing_and_drops_its_edges() -> 
     assert manifest.obligations[0].dependencies == []
     assert [item.kind for item in manifest.observations] == ["code-requires-processing"]
     validate_obligation_graph(manifest)
+
+
+def test_observation_only_kinds_are_exactly_the_retired_ones() -> None:
+    """#997 review: an empty method list means observation only. Every such
+    kind is retired, and every retired kind plans nothing, so a list emptied
+    by mistake fails here instead of silently stopping a type's planning."""
+    element_kinds = {kind for kind, _, methods in OBLIGATION_BY_TYPE.values() if not methods}
+    v23_kinds = {kind for kind, (_, methods) in V23_OBLIGATION_BY_KIND.items() if not methods}
+
+    assert element_kinds | v23_kinds == set(RETIRED_OBLIGATION_KINDS)

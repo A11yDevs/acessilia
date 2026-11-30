@@ -18,7 +18,8 @@ then records the observation only.
   observation keeps the fusion's ``tokens_cut`` as evidence about the merge.
 - ``preserve-code-semantics`` (#993, Core 0.3.42), an element-type kind, was
   served by ``pandoc-code``, which normalized code text that the payload
-  builder normalizes again with the same idempotent function. On an empty or
+  builder normalizes again with the same function, idempotent since Docstruct
+  0.6.1. On an empty or
   whitespace-only block it failed and, the kind being critical, failed the
   job. The ``code-requires-processing`` observation stays.
 

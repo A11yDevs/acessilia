@@ -102,7 +102,11 @@ def _rewire_removed_dependencies(
     replacement_id: str | None,
 ) -> None:
     """Point edges on removed obligations at the replacement, or drop them
-    when the element's current kind is observation only (#993)."""
+    when the element's current kind is observation only (#993).
+
+    No production reclassification targets an observation-only type today
+    (``_retype_element`` retypes to ``formula`` or ``picture``); the branch
+    keeps the graph valid if one ever does, and a test pins it."""
     for obligation in obligations:
         if replacement_id is None:
             obligation.dependencies = [

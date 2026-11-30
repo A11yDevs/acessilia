@@ -6,8 +6,32 @@ from __future__ import annotations
 
 import re
 
+#: More passes than a block needs: the second one settles every case seen.
+_MAX_PASSES = 4
+
 
 def normalize_code_text(text: str) -> str:
+    """Normalize a code block's text, idempotently.
+
+    One pass decides whether the code looks flattened before the cleanup
+    drops a leading or trailing line break, so a second pass could re-flow
+    what the first left on one line (``"public class A { int x; }\n"``).
+    The pass is repeated until the text is stable, which is what the
+    pipeline delivered when both the planned ``pandoc-code`` and the payload
+    builder normalized a block (the Core's #993).
+    """
+    if not text:
+        return ""
+    current = text
+    for _ in range(_MAX_PASSES):
+        following = _normalize_once(current)
+        if following == current:
+            return following
+        current = following
+    return current
+
+
+def _normalize_once(text: str) -> str:
     if not text:
         return ""
 

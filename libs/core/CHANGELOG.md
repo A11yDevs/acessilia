@@ -6,25 +6,41 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 Every `code` element got a `preserve-code-semantics` obligation served only by
 the local `pandoc-code`. The method normalized the code text in the manifest,
-which the payload builder already does for every code block with the same
-`normalize_code_text` (`_build_code_fields`). That function is idempotent, so
-the method never changed the delivered text. On an empty or whitespace-only
-block it failed, escalated to human review and, the kind being critical,
-failed the whole job.
+which the payload builder normalized again with the same `normalize_code_text`.
+On an empty or whitespace-only block it failed, escalated to human review and,
+the kind being critical, failed the whole job.
+- One pass of `normalize_code_text` was not idempotent: a leading or trailing
+  line break hid a flattened block from the first pass, so
+  `"public class A { int x; }\n"` stayed on one line and the second pass
+  re-flowed it. The delivered text was therefore the double pass. Docstruct
+  0.6.1 repeats the pass until the text is stable. It is idempotent and equal
+  to the old double pass on the tested corpus and on 20,000 random inputs.
+- The payload normalizes code in `_element_to_block`, before the callout
+  branch, so code inside a callout is normalized too. It used to get only the
+  retired method's pass.
+- `tests/test_code_block_delivery.py` compares the delivered text with the old
+  double pass for a plain block, a callout's content and a legacy checkpoint
+  already normalized once.
+- Code elements receive none of the derived-content keys (#840), so no stale
+  derived metadata follows the normalized text.
+- The fidelity of the normalization itself (whitespace in literals, TABs,
+  empty blocks that may be lost content) is #998.
 - `preserve-code-semantics` is now observation-only: the
   `code-requires-processing` observation stays, its message describes the
   export's normalization, and no obligation is planned.
 - Element-type kinds may now be observation-only. `_derive_processing_needs`
   plans no obligation for an empty method list. When an element is
   reclassified into such a type, no obligation replaces the removed one, and
-  edges on the removed obligation are dropped.
+  edges on the removed obligation are dropped; no production reclassification
+  targets such a type yet. A test keeps the observation-only kinds equal to
+  `RETIRED_OBLIGATION_KINDS`, so a method list emptied by mistake fails.
 - `pandoc-code`, its handler, cost, messages and translations are removed.
   `LOCAL_METHODS` loses one transitional entry, and its transitional subset and
   the transitional baseline go down to 16 methods.
 - Older manifests and checkpoints drop their `preserve-code-semantics`
   obligations, in any status, through the 0.3.37 migration.
 - The payload builder still calls Docstruct `code_reflow`. That is #735 debt in
-  the export, not a planned method. Delivered code text is unchanged.
+  the export, not a planned method.
 - The pinned PDDL domain and description, SDK and Toolbox are unchanged.
 
 ## 0.3.41 — the #809 follow-ups: enforce-path tests and the frozen descriptions (#936, #937, #939)

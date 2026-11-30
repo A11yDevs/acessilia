@@ -6,7 +6,8 @@ Picture descriptions are produced by the ``picture-description`` method that
 their handlers verify that the work happened instead of pretending to do it.
 Moved verbatim from the PDDL orchestrator (#402, phase 3, step 6). The code
 method ``pandoc-code`` was retired in Core 0.3.42 (#993): the payload builder
-normalizes every code block with the same idempotent ``normalize_code_text``.
+normalizes every code block with ``normalize_code_text``, idempotent since
+Docstruct 0.6.1.
 """
 
 from __future__ import annotations
