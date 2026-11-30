@@ -8,9 +8,13 @@ The core reads `planning/domain-fragment@1` documents (ADR-0038): a curated,
 versioned PDDL fragment of one capability at its exact contract version, or
 the core's own workflow fragment. `planning.fragments.compose` checks names
 and types (requirements, type hierarchy, predicate signatures, unique and
-correctly bound actions, the catalogue snapshot's versions) and renders one
-deterministic domain with the digest of every fragment it used. Nothing is
-translated from tool schemas. The composition is not wired into the runtime:
+correctly bound actions, the catalogue snapshot's `capability@version` refs,
+which every caller must state) and renders one deterministic domain with a
+reference per fragment and a read-only map from action to binding. A
+fragment is built from its canonical JSON alone and is immutable, so its
+digest always matches its content; `hashing.canonical_json` is the one
+canonical-JSON policy, shared with `json_sha256`. Nothing is translated from
+tool schemas. The composition is not wired into the runtime:
 domain 2.4 stays the default and unchanged. The pinned Fast Downward job
 solves composed fixtures; the internal planner interprets domain 2.4 only.
 

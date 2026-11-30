@@ -21,27 +21,31 @@ A ADR-0037 faz o piloto de fórmulas (#934 PR 2) depender dessa composição e p
 
 ### O documento de fragmento
 
-Um fragmento é um documento JSON validado pelo JSON Schema `planning/domain-fragment@1` (`libs/core/src/acessilia_core/planning/schemas/domain-fragment-1.schema.json`):
+Um fragmento é um documento JSON validado pelo JSON Schema `planning/domain-fragment@1` (`$id` `urn:a11y-devs:schema:planning-domain-fragment:1`, `libs/core/src/acessilia_core/planning/schemas/domain-fragment-1.schema.json`):
 
 - `owner`: ou uma capacidade na sua versão exata de contrato (`{"capability": "math.convert", "version": 1}`), a mesma versão inteira que o catálogo e o SDK fixam, ou o core (`{"core": nome, "version": n}`) para as ações de workflow do core.
 - `revision`: a revisão curada do fragmento para aquele dono e versão. Uma correção no fragmento sem novo contrato de capacidade a incrementa.
-- `requirements`: um subconjunto de `:strips :typing :negative-preconditions :equality :action-costs`. Qualquer outro exige uma nova versão do schema.
+- `requirements`: um subconjunto não vazio de `:strips :typing :negative-preconditions :equality :action-costs`. Qualquer outro exige uma nova versão do schema. As declarações de um fragmento implicam seus requisitos e são recusadas sem eles: sempre `:strips`; `:typing` quando ele declara um tipo ou um predicado tipado; `:action-costs` quando ele declara `total-cost`.
 - `types` (`{filho: pai}`), `predicates` (`{nome: [tipos]}`) e `functions`, em que só `total-cost` é permitida.
 - `actions`: cada uma com `name`, `binding` (a capacidade e a versão do dono, ou `"symbolic"` para ações do core) e seu texto `pddl`, `(:action ...)`, escrito à mão.
 
-O digest de um fragmento é o SHA-256 do seu JSON canônico.
+Versões e revisões são inteiros JSON: `1.0`, que o JSON Schema admitiria, é recusado, para que todo produtor escreva e calcule o hash dos mesmos bytes.
+
+O digest de um fragmento é o SHA-256 do seu JSON canônico: chaves ordenadas, sem espaços (separadores `,` e `:`), caracteres não ASCII em UTF-8 (`acessilia_core.hashing.canonical_json`, a política do hash do manifesto). Um fragmento é construído só a partir desse texto canônico; todo o resto, inclusive o digest, é derivado dele e imutável, então a identidade sempre descreve o conteúdo composto.
+
+O subconjunto PDDL admitido numa ação é: nas pré-condições, `and`, átomos, `not` de um átomo (com `:negative-preconditions`) e `=` ou `not =` entre dois parâmetros (com `:equality`); nos efeitos, `and`, átomos, `not` de um átomo e `(increase (total-cost) <inteiro decimal>)` (com `:action-costs`). Os parâmetros são variáveis únicas (`?nome`) de tipos declarados.
 
 ### Composição
 
-`acessilia_core.planning.fragments.compose(base, fragments, offered=...)` compõe um fragmento do core (a base) com fragmentos de capacidade. Ela recusa, citando o fragmento e o símbolo:
+`acessilia_core.planning.fragments.compose(base, fragments, offered=...)` compõe um fragmento do core (a base) com fragmentos de capacidade. `offered` é o snapshot do catálogo como referências `capacidade@versão`, a forma de `toolbox_gate.capability_ref`. Todo chamador precisa informá-lo; `None`, que compõe sem catálogo, é só para fixtures e verificações offline, nunca uma alternativa em produção. Ela recusa, citando o fragmento e o símbolo:
 
 - uma capacidade composta duas vezes, ou numa versão que o snapshot do catálogo não oferece;
-- um tipo redeclarado com outro pai, um pai não declarado ou um ciclo de tipos;
+- um tipo redeclarado com outro pai, um pai ou ancestral não declarado (qualquer que seja a ordem de declaração, e entre fragmentos) ou um ciclo de tipos;
 - um predicado redeclarado com outra assinatura, ou que use um tipo não declarado;
-- um nome de ação definido duas vezes; uma ação que use um predicado desconhecido, uma aridade errada, uma variável não declarada ou uma variável cujo tipo não seja subtipo do tipo do predicado; uma pré-condição negativa ou uma igualdade sem o requisito correspondente; um custo diferente de `(increase (total-cost) <inteiro não negativo>)`;
+- um nome de ação definido duas vezes; uma ação fora do subconjunto admitido, com uma seção malformada, um parâmetro repetido ou inválido, um predicado desconhecido, uma aridade errada, uma variável não declarada ou uma variável cujo tipo não seja subtipo do tipo do predicado;
 - uma ação de capacidade não vinculada ao dono do seu fragmento, ou uma ação do core vinculada a uma capacidade.
 
-A saída é determinística e não depende da ordem dos fragmentos. Ela traz o texto do domínio, seu digest e o dono, a versão, a revisão e o digest de cada fragmento. Essa lista é a parte de domínio da identidade de plano e checkpoint da ADR-0037.
+A saída é determinística e não depende da ordem dos fragmentos. Ela traz o texto do domínio, seu digest, um `FragmentRef` (tipo de dono, dono, versão, revisão, digest) por fragmento e um mapa somente leitura de cada ação para o seu vínculo (capacidade e versão), ou para `None` numa ação simbólica. As referências são a parte de domínio da identidade de plano e checkpoint da ADR-0037; o mapa de vínculos é como um executor resolve uma ação, nunca os comentários do texto PDDL.
 
 O core lê só o PDDL necessário para verificar nomes e tipos (`planning/pddl_sexpr.py`). A validação PDDL completa é a do tradutor do Fast Downward, no job fixado do CI.
 
@@ -51,7 +55,7 @@ Só o Fast Downward planeja um domínio composto. O planejador interno interpret
 
 ### Propriedade e transição
 
-Pela ADR-0004, os contratos operacionais que a Toolbox publica pertencem à Toolbox. Esta ADR propõe que a Toolbox adote este schema e sirva fragmentos curados por capacidade e versão (REST `/planning/domain-fragments` e recursos MCP), no lugar dos derivados. Até lá:
+Pela ADR-0004, os contratos operacionais que a Toolbox publica pertencem à Toolbox. Esta ADR propõe que a Toolbox adote este schema e sirva fragmentos curados por capacidade e versão (REST `/planning/domain-fragments` e recursos MCP), no lugar dos derivados. O schema tem uma única fonte: a Toolbox o publica, como faz com seus outros JSON Schemas, e o core confere sua cópia com essa publicação num teste de contrato, como `scripts/check_capability_contract.py` faz com as capacidades. A Toolbox nunca importa o core. Até a Toolbox publicá-lo (acessilia-toolbox#221):
 
 - fragmentos curados podem ficar no core, sob este schema, como dependência declarada e temporária (ADR-0037);
 - critério de saída: a Toolbox serve os mesmos documentos para as capacidades e versões do seu snapshot de catálogo, e o core passa a lê-los de lá.
@@ -68,6 +72,6 @@ Pela ADR-0004, os contratos operacionais que a Toolbox publica pertencem à Tool
 - Os fragmentos derivados da Toolbox não são compatíveis com este schema. Adotá-lo é trabalho seguinte na Toolbox, que a revisão desta ADR pede que seus responsáveis aceitem.
 - O domínio 2.4, sua descrição e seu par congelado não mudam (`test_domain_identity`).
 - Conformidade:
-  - `libs/core/tests/test_domain_fragments.py` cobre o schema, o digest e cada recusa acima;
+  - `libs/core/tests/test_domain_fragments.py` cobre o schema, o digest, a imutabilidade e cada recusa acima;
   - os testes `fast_downward` de `libs/core/tests/test_fast_downward_domain.py` resolvem fixtures compostas no job fixado do CI.
-- O aceite exige a revisão dos responsáveis pelo Core e pela Toolbox (processo de ADR, passos 4–5) num PR posterior.
+- O aceite exige a revisão dos responsáveis pelo Core e pela Toolbox (processo de ADR, passos 4–5) num PR posterior. Mesclar esta infraestrutura experimental não aceita esta ADR, nem a ADR-0029 ou a ADR-0037; a restrição de backends por perfil se resolve quando elas forem aceitas, antes de um domínio composto ser ativado.

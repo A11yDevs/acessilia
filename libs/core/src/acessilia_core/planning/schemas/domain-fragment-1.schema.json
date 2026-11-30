@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:acessilia:planning:domain-fragment:1",
+  "$id": "urn:a11y-devs:schema:planning-domain-fragment:1",
   "title": "planning/domain-fragment@1",
   "description": "A curated, versioned PDDL domain fragment (ADR-0038). A capability fragment belongs to one capability at one exact version; the core fragment holds the core's workflow actions. Actions are curated PDDL text, never translated from tool schemas.",
   "type": "object",
@@ -38,6 +38,7 @@
     },
     "requirements": {
       "type": "array",
+      "minItems": 1,
       "uniqueItems": true,
       "items": {
         "enum": [":strips", ":typing", ":negative-preconditions", ":equality", ":action-costs"]

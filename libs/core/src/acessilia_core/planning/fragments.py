@@ -5,20 +5,27 @@ exact contract version; the core fragment holds the core's workflow actions.
 Composition checks names and types and renders one deterministic domain. It
 never translates tool schemas into PDDL (ADR-0029, #632), and it is not wired
 into the runtime: domain 2.4 stays the default (ADR-0037).
+
+A fragment is built from its canonical JSON alone: everything else, the
+digest included, is derived from it and immutable, so the identity a
+composition reports always describes the content it rendered.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import jsonschema
 
+from acessilia_core.hashing import canonical_json
 from acessilia_core.planning.pddl_sexpr import (
     PddlSyntaxError,
     SExpr,
@@ -31,6 +38,10 @@ SCHEMA_ID = "planning/domain-fragment@1"
 SCHEMA_PATH = Path(__file__).with_name("schemas") / "domain-fragment-1.schema.json"
 ROOT_TYPE = "object"
 TOTAL_COST = "total-cost"
+_NAME = re.compile(r"[a-z][a-z0-9-]*")
+_VARIABLE = re.compile(r"\?[a-z][a-z0-9_-]*")
+_COST = re.compile(r"[0-9]+")
+_SECTIONS = (":parameters", ":precondition", ":effect")
 
 
 class FragmentCompositionError(ValueError):
@@ -47,65 +58,104 @@ class FragmentOwner:
 
     @property
     def label(self) -> str:
+        """``name@version``, the form of ``toolbox_gate.capability_ref``."""
         return f"{self.name}@{self.version}"
+
+
+@dataclass(frozen=True)
+class ActionBinding:
+    """The capability, at its exact contract version, an action calls."""
+
+    capability: str
+    version: int
+
+    @property
+    def ref(self) -> str:
+        return f"{self.capability}@{self.version}"
 
 
 @dataclass(frozen=True)
 class FragmentAction:
     name: str
-    binding: tuple[str, int] | None  # None: symbolic
+    binding: ActionBinding | None  # None: symbolic
     expression: SExpr
 
 
 @dataclass(frozen=True)
-class DomainFragment:
-    owner: FragmentOwner
+class FragmentRef:
+    """One fragment in a composed domain's identity (ADR-0037, ADR-0038)."""
+
+    kind: str
+    owner: str
+    version: int
     revision: int
-    requirements: frozenset[str]
-    types: Mapping[str, str]
-    predicates: Mapping[str, tuple[str, ...]]
-    uses_total_cost: bool
-    actions: tuple[FragmentAction, ...]
     sha256: str
+
+
+@dataclass(frozen=True)
+class DomainFragment:
+    """A validated fragment, built from its canonical JSON only.
+
+    Use :meth:`from_document` or :meth:`load`. Every other attribute is
+    derived from ``canonical`` when the fragment is built; equality and
+    hashing use ``canonical`` alone.
+    """
+
+    canonical: str
+    owner: FragmentOwner = field(init=False, compare=False)
+    revision: int = field(init=False, compare=False)
+    requirements: frozenset[str] = field(init=False, compare=False)
+    types: Mapping[str, str] = field(init=False, compare=False, repr=False)
+    predicates: Mapping[str, tuple[str, ...]] = field(init=False, compare=False, repr=False)
+    uses_total_cost: bool = field(init=False, compare=False, repr=False)
+    actions: tuple[FragmentAction, ...] = field(init=False, compare=False, repr=False)
+    sha256: str = field(init=False, compare=False)
+
+    def __post_init__(self) -> None:
+        try:
+            document = json.loads(self.canonical)
+        except json.JSONDecodeError as error:
+            raise FragmentCompositionError(f"Invalid {SCHEMA_ID}: not JSON ({error})") from error
+        if canonical_json(document) != self.canonical:
+            raise FragmentCompositionError(f"Invalid {SCHEMA_ID}: not canonical JSON; build it with from_document")
+        _validate(document)
+        owner_data = document["owner"]
+        kind = "capability" if "capability" in owner_data else "core"
+        owner = FragmentOwner(kind, owner_data[kind], owner_data["version"])
+        derived: dict[str, Any] = {
+            "owner": owner,
+            "revision": document["revision"],
+            "requirements": frozenset(document["requirements"]),
+            "types": MappingProxyType(dict(document["types"])),
+            "predicates": MappingProxyType({name: tuple(kinds) for name, kinds in document["predicates"].items()}),
+            "uses_total_cost": TOTAL_COST in document.get("functions", {}),
+            "actions": tuple(_read_action(owner, action) for action in document["actions"]),
+            "sha256": hashlib.sha256(self.canonical.encode("utf-8")).hexdigest(),
+        }
+        for name, value in derived.items():
+            object.__setattr__(self, name, value)
+        _check_declared_requirements(self)
+
+    @classmethod
+    def from_document(cls, document: Mapping[str, Any]) -> DomainFragment:
+        """Validate ``document`` against the schema and read its actions."""
+        return cls(canonical_json(document))
+
+    @classmethod
+    def load(cls, path: Path) -> DomainFragment:
+        try:
+            document = json.loads(Path(path).read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise FragmentCompositionError(f"{path}: not JSON ({error})") from error
+        return cls.from_document(document)
 
     @property
     def label(self) -> str:
         return f"{self.owner.label} r{self.revision}"
 
-    @classmethod
-    def from_document(cls, document: Mapping[str, Any]) -> DomainFragment:
-        """Validate ``document`` against the schema and read its actions."""
-        errors = sorted(_validator().iter_errors(document), key=lambda error: list(error.path))
-        if errors:
-            where = "/".join(str(part) for part in errors[0].absolute_path) or "(root)"
-            raise FragmentCompositionError(f"Invalid {SCHEMA_ID} at {where}: {errors[0].message}")
-        owner_data = document["owner"]
-        kind = "capability" if "capability" in owner_data else "core"
-        owner = FragmentOwner(kind, owner_data[kind], owner_data["version"])
-        actions = []
-        for action in document["actions"]:
-            try:
-                expression = parse_one(action["pddl"])
-            except PddlSyntaxError as error:
-                raise FragmentCompositionError(f"{owner.label}: action {action['name']}: {error}") from error
-            binding = action["binding"]
-            actions.append(FragmentAction(
-                action["name"],
-                None if binding == "symbolic" else (binding["capability"], binding["version"]),
-                expression,
-            ))
-        return cls(
-            owner=owner, revision=document["revision"],
-            requirements=frozenset(document["requirements"]),
-            types=dict(document["types"]),
-            predicates={name: tuple(types) for name, types in document["predicates"].items()},
-            uses_total_cost=TOTAL_COST in document.get("functions", {}),
-            actions=tuple(actions), sha256=fragment_digest(document),
-        )
-
-    @classmethod
-    def load(cls, path: Path) -> DomainFragment:
-        return cls.from_document(json.loads(Path(path).read_text(encoding="utf-8")))
+    @property
+    def ref(self) -> FragmentRef:
+        return FragmentRef(self.owner.kind, self.owner.name, self.owner.version, self.revision, self.sha256)
 
 
 @dataclass(frozen=True)
@@ -115,13 +165,10 @@ class ComposedDomain:
     name: str
     text: str
     sha256: str
-    fragments: tuple[tuple[str, int, int, str], ...]  # (owner, version, revision, sha256)
-
-
-def fragment_digest(document: Mapping[str, Any]) -> str:
-    """SHA-256 of the canonical JSON of a fragment document."""
-    canonical = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    fragments: tuple[FragmentRef, ...]
+    #: Action name -> the capability it calls, or ``None`` for a symbolic
+    #: action. Resolve actions from here, never from the PDDL comments.
+    bindings: Mapping[str, ActionBinding | None]
 
 
 @cache
@@ -131,21 +178,97 @@ def _validator() -> jsonschema.Draft202012Validator:
     return jsonschema.Draft202012Validator(schema)
 
 
+def _validate(document: Any) -> None:
+    errors = sorted(_validator().iter_errors(document), key=lambda error: list(error.absolute_path))
+    if errors:
+        where = "/".join(str(part) for part in errors[0].absolute_path) or "(root)"
+        raise FragmentCompositionError(f"Invalid {SCHEMA_ID} at {where}: {errors[0].message}")
+    # JSON Schema's "integer" admits 1.0; versions and revisions are JSON
+    # integers only, so every producer writes, and hashes, the same bytes.
+    integers = [("owner/version", document["owner"]["version"]), ("revision", document["revision"])]
+    integers += [
+        (f"actions/{index}/binding/version", action["binding"]["version"])
+        for index, action in enumerate(document["actions"])
+        if isinstance(action["binding"], dict)
+    ]
+    for where, value in integers:
+        if not isinstance(value, int):
+            raise FragmentCompositionError(f"Invalid {SCHEMA_ID} at {where}: {value!r} is not a JSON integer")
+
+
+def _read_action(owner: FragmentOwner, action: Mapping[str, Any]) -> FragmentAction:
+    try:
+        expression = parse_one(action["pddl"])
+    except PddlSyntaxError as error:
+        raise FragmentCompositionError(f"{owner.label}: action {action['name']}: {error}") from error
+    binding = action["binding"]
+    return FragmentAction(
+        action["name"],
+        None if binding == "symbolic" else ActionBinding(binding["capability"], binding["version"]),
+        expression,
+    )
+
+
+def _check_declared_requirements(fragment: DomainFragment) -> None:
+    """Requirements a fragment's own declarations need (one per invariant)."""
+    needed = {":strips"}
+    if fragment.types or any(kind != ROOT_TYPE for kinds in fragment.predicates.values() for kind in kinds):
+        needed.add(":typing")
+    if fragment.uses_total_cost:
+        needed.add(":action-costs")
+    missing = sorted(needed - fragment.requirements)
+    if missing:
+        raise FragmentCompositionError(f"{fragment.label}: its declarations need {' '.join(missing)}")
+
+
 def compose(
     base: DomainFragment,
     fragments: Iterable[DomainFragment],
     *,
-    offered: Iterable[tuple[str, int]] | None = None,
+    offered: Iterable[str] | None,
     name: str = "acessilia-composed",
 ) -> ComposedDomain:
     """Compose the core ``base`` with capability ``fragments``.
 
-    ``offered`` is the catalogue snapshot's capabilities at their exact
-    versions; when given, a fragment it does not offer is refused. The result
-    does not depend on the order of ``fragments``.
+    ``offered`` is the catalogue snapshot as ``capability@version`` refs
+    (``toolbox_gate.capability_ref``; from an availability decision,
+    ``{ref for ref, _provider in decision.offered}``). Every caller states it:
+    a fragment it does not offer is refused, and ``None`` composes without a
+    catalogue, which only fixtures and offline checks may do. The result does
+    not depend on the order of ``fragments``.
     """
+    if not _NAME.fullmatch(name):
+        raise FragmentCompositionError(f"Invalid domain name {name!r}")
     if base.owner.kind != "core":
         raise FragmentCompositionError(f"{base.label}: the base must be the core fragment")
+    capability_fragments = _capability_fragments(fragments, offered)
+    ordered = [base, *capability_fragments]
+    types = _merge_types(ordered)
+    predicates = _merge_predicates(ordered, types)
+    owners: dict[str, DomainFragment] = {}
+    for fragment in ordered:
+        for action in fragment.actions:
+            if action.name in owners:
+                raise FragmentCompositionError(
+                    f"{fragment.label}: action {action.name} is already defined by {owners[action.name].label}"
+                )
+            owners[action.name] = fragment
+            _ActionChecker(fragment, action, types, predicates).check()
+
+    requirements = sorted(set().union(*(fragment.requirements for fragment in ordered)))
+    uses_total_cost = any(fragment.uses_total_cost for fragment in ordered)
+    text = _render_domain(name, ordered, requirements, types, predicates, uses_total_cost)
+    return ComposedDomain(
+        name=name, text=text, sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        fragments=tuple(fragment.ref for fragment in ordered),
+        bindings=MappingProxyType({action.name: action.binding for f in ordered for action in f.actions}),
+    )
+
+
+def _capability_fragments(
+    fragments: Iterable[DomainFragment], offered: Iterable[str] | None
+) -> list[DomainFragment]:
+    """The capability fragments in canonical order: each capability once, offered by the snapshot."""
     capability_fragments = sorted(fragments, key=lambda fragment: fragment.owner)
     seen: dict[str, DomainFragment] = {}
     for fragment in capability_fragments:
@@ -158,37 +281,17 @@ def compose(
         seen[fragment.owner.name] = fragment
     if offered is not None:
         snapshot = set(offered)
-        missing = [f.owner.label for f in capability_fragments if (f.owner.name, f.owner.version) not in snapshot]
+        missing = [f.owner.label for f in capability_fragments if f.owner.label not in snapshot]
         if missing:
             raise FragmentCompositionError("Not offered by the catalogue snapshot: " + ", ".join(missing))
-
-    ordered = [base, *capability_fragments]
-    types = _merge_types(ordered)
-    predicates = _merge_predicates(ordered, types)
-    actions: dict[str, DomainFragment] = {}
-    for fragment in ordered:
-        for action in fragment.actions:
-            if action.name in actions:
-                raise FragmentCompositionError(
-                    f"{fragment.label}: action {action.name} is already defined by {actions[action.name].label}"
-                )
-            actions[action.name] = fragment
-            _check_action(fragment, action, types, predicates)
-
-    requirements = sorted(set().union(*(fragment.requirements for fragment in ordered)))
-    uses_total_cost = any(fragment.uses_total_cost for fragment in ordered)
-    text = _render_domain(name, ordered, requirements, types, predicates, uses_total_cost)
-    return ComposedDomain(
-        name=name, text=text, sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        fragments=tuple((f.owner.name, f.owner.version, f.revision, f.sha256) for f in ordered),
-    )
+    return capability_fragments
 
 
 def _merge_types(fragments: list[DomainFragment]) -> dict[str, str]:
     types: dict[str, str] = {}
     origin: dict[str, str] = {}
     for fragment in fragments:
-        for child, parent in fragment.types.items():
+        for child, parent in sorted(fragment.types.items()):
             if child == ROOT_TYPE:
                 raise FragmentCompositionError(f"{fragment.label}: type {ROOT_TYPE} is implicit")
             if child in types and types[child] != parent:
@@ -198,10 +301,12 @@ def _merge_types(fragments: list[DomainFragment]) -> dict[str, str]:
                 )
             types.setdefault(child, parent)
             origin.setdefault(child, fragment.label)
-    for child, parent in types.items():
+    # Every parent first, so the chain walk below never meets an unknown type.
+    for child, parent in sorted(types.items()):
         if parent != ROOT_TYPE and parent not in types:
             raise FragmentCompositionError(f"{origin[child]}: type {child} has undeclared parent {parent}")
-        chain, current = [child], parent
+    for child in sorted(types):
+        chain, current = [child], types[child]
         while current != ROOT_TYPE:
             if current in chain:
                 raise FragmentCompositionError(f"{origin[child]}: type cycle {' -> '.join([*chain, current])}")
@@ -214,7 +319,7 @@ def _merge_predicates(fragments: list[DomainFragment], types: Mapping[str, str])
     predicates: dict[str, tuple[str, ...]] = {}
     origin: dict[str, str] = {}
     for fragment in fragments:
-        for name, signature in fragment.predicates.items():
+        for name, signature in sorted(fragment.predicates.items()):
             unknown = [kind for kind in signature if kind != ROOT_TYPE and kind not in types]
             if unknown:
                 raise FragmentCompositionError(f"{fragment.label}: predicate {name} uses undeclared types {unknown}")
@@ -238,17 +343,15 @@ def _is_subtype(kind: str, expected: str, types: Mapping[str, str]) -> bool:
         current = types[current]
 
 
-def _check_action(
-    fragment: DomainFragment,
-    action: FragmentAction,
-    types: Mapping[str, str],
-    predicates: Mapping[str, tuple[str, ...]],
-) -> None:
-    _ActionChecker(fragment, action, types, predicates).check()
-
-
 class _ActionChecker:
-    """Names and types of one curated action against the composed signature."""
+    """Names and types of one curated action against the composed signature.
+
+    The admitted subset: ``and``, atoms, ``not`` of an atom (with
+    ``:negative-preconditions``), ``=`` and ``not =`` between parameters
+    (with ``:equality``) in preconditions; ``and``, atoms, ``not`` of an atom
+    and ``(increase (total-cost) <decimal integer>)`` (with
+    ``:action-costs``) in effects.
+    """
 
     def __init__(
         self,
@@ -267,7 +370,7 @@ class _ActionChecker:
     def check(self) -> None:
         self._binding()
         sections = self._sections()
-        self._read_parameters(sections.get(":parameters", []))
+        self._read_parameters(sections.get(":parameters", ()))
         if ":precondition" in sections:
             self._condition(sections[":precondition"])
         self._effect(sections[":effect"])
@@ -275,14 +378,14 @@ class _ActionChecker:
     def _binding(self) -> None:
         owner, binding = self.fragment.owner, self.action.binding
         if owner.kind == "capability":
-            if binding != (owner.name, owner.version):
-                raise self.fail(f"bound to {binding or 'symbolic'}, not to its owner {owner.label}")
+            if binding is None or binding.ref != owner.label:
+                raise self.fail(f"bound to {binding.ref if binding else 'symbolic'}, not to its owner {owner.label}")
         elif binding is not None:
             raise self.fail("a core action is symbolic; capability actions belong to their capability's fragment")
 
     def _sections(self) -> dict[str, SExpr]:
         expression = self.action.expression
-        if not isinstance(expression, list) or expression[:1] != [":action"] or len(expression) < 2:
+        if not isinstance(expression, tuple) or expression[:1] != (":action",) or len(expression) < 2:
             raise self.fail("expected (:action name ...)")
         if expression[1] != self.action.name:
             raise self.fail(f"PDDL names it {render(expression[1])}")
@@ -291,7 +394,7 @@ class _ActionChecker:
             raise self.fail("sections must be keyword/value pairs")
         sections: dict[str, SExpr] = {}
         for keyword, value in zip(body[::2], body[1::2], strict=True):
-            if keyword not in {":parameters", ":precondition", ":effect"} or keyword in sections:
+            if not isinstance(keyword, str) or keyword not in _SECTIONS or keyword in sections:
                 raise self.fail(f"unexpected or repeated section {render(keyword)}")
             sections[keyword] = value
         if ":effect" not in sections:
@@ -299,20 +402,23 @@ class _ActionChecker:
         return sections
 
     def _read_parameters(self, raw: SExpr) -> None:
-        if not isinstance(raw, list):
+        if not isinstance(raw, tuple):
             raise self.fail(":parameters must be a list")
         try:
-            self.parameters = dict(typed_list(raw))
+            declared = typed_list(raw)
         except ValueError as error:
             raise self.fail(str(error)) from error
-        for variable, kind in self.parameters.items():
-            if not variable.startswith("?"):
-                raise self.fail(f"parameter {variable} is not a variable")
+        for variable, kind in declared:
+            if not _VARIABLE.fullmatch(variable):
+                raise self.fail(f"parameter {variable} is not a variable (?name)")
+            if variable in self.parameters:
+                raise self.fail(f"parameter {variable} is declared twice")
             if kind != ROOT_TYPE and kind not in self.types:
                 raise self.fail(f"parameter {variable} has undeclared type {kind}")
+            self.parameters[variable] = kind
 
     def _atom(self, item: SExpr) -> None:
-        if not isinstance(item, list) or not item:
+        if not isinstance(item, tuple) or not item:
             raise self.fail(f"malformed atom {render(item)}")
         predicate, arguments = item[0], item[1:]
         if not isinstance(predicate, str) or predicate not in self.predicates:
@@ -326,50 +432,54 @@ class _ActionChecker:
             if not _is_subtype(self.parameters[argument], expected, self.types):
                 raise self.fail(f"{argument} is {self.parameters[argument]}, but {predicate} expects {expected}")
 
-    def _negated(self, item: list[SExpr]) -> None:
-        if len(item) != 2 or not isinstance(item[1], list):
-            raise self.fail(f"malformed {render(item)}")
-        self._atom(item[1])
+    def _equality(self, item: tuple[SExpr, ...]) -> None:
+        if ":equality" not in self.fragment.requirements:
+            raise self.fail("= needs :equality")
+        operands = item[1:]
+        if len(operands) != 2 or not all(isinstance(arg, str) and arg in self.parameters for arg in operands):
+            raise self.fail(f"= compares two declared parameters, got {render(item)}")
 
     def _condition(self, item: SExpr) -> None:
-        if not isinstance(item, list) or not item:
+        if not isinstance(item, tuple) or not item:
             raise self.fail(f"malformed condition {render(item)}")
-        head, requirements = item[0], self.fragment.requirements
+        head = item[0]
         if head == "and":
             for part in item[1:]:
                 self._condition(part)
-        elif head == "not":
-            if ":negative-preconditions" not in requirements:
-                raise self.fail("a negative precondition needs :negative-preconditions")
-            self._negated(item)
         elif head == "=":
-            if ":equality" not in requirements:
-                raise self.fail("= needs :equality")
-            if len(item) != 3 or any(argument not in self.parameters for argument in item[1:]):
+            self._equality(item)
+        elif head == "not":
+            inner = item[1] if len(item) == 2 else None
+            if isinstance(inner, tuple) and inner[:1] == ("=",):
+                self._equality(inner)
+                return
+            if ":negative-preconditions" not in self.fragment.requirements:
+                raise self.fail("a negative precondition needs :negative-preconditions")
+            if not isinstance(inner, tuple):
                 raise self.fail(f"malformed {render(item)}")
+            self._atom(inner)
         else:
             self._atom(item)
 
     def _effect(self, item: SExpr) -> None:
-        if not isinstance(item, list) or not item:
+        if not isinstance(item, tuple) or not item:
             raise self.fail(f"malformed effect {render(item)}")
         head = item[0]
         if head == "and":
             for part in item[1:]:
                 self._effect(part)
         elif head == "not":
-            self._negated(item)
+            if len(item) != 2 or not isinstance(item[1], tuple):
+                raise self.fail(f"malformed {render(item)}")
+            self._atom(item[1])
         elif head == "increase":
-            if not self.fragment.uses_total_cost or ":action-costs" not in self.fragment.requirements:
-                raise self.fail("increase needs :action-costs and the total-cost function")
-            if len(item) != 3 or item[1] != [TOTAL_COST] or not _is_cost(item[2]):
-                raise self.fail(f"only (increase (total-cost) <non-negative integer>) is allowed, got {render(item)}")
+            if not self.fragment.uses_total_cost:
+                raise self.fail("increase needs the total-cost function and :action-costs")
+            cost = item[2] if len(item) == 3 else None
+            if item[1:2] != ((TOTAL_COST,),) or not isinstance(cost, str) or not _COST.fullmatch(cost):
+                raise self.fail(f"only (increase (total-cost) <decimal integer>) is allowed, got {render(item)}")
         else:
             self._atom(item)
-
-
-def _is_cost(value: SExpr) -> bool:
-    return isinstance(value, str) and value.isdigit()
 
 
 def _render_domain(
@@ -387,16 +497,17 @@ def _render_domain(
         lines.append("  (:types")
         lines += [f"    {child} - {parent}" for child, parent in sorted(types.items())]
         lines.append("  )")
-    lines.append("  (:predicates")
-    for predicate, signature in sorted(predicates.items()):
-        arguments = " ".join(f"?a{index} - {kind}" for index, kind in enumerate(signature))
-        lines.append(f"    ({predicate}{' ' + arguments if arguments else ''})")
-    lines.append("  )")
+    if predicates:
+        lines.append("  (:predicates")
+        for predicate, signature in sorted(predicates.items()):
+            arguments = " ".join(f"?a{index} - {kind}" for index, kind in enumerate(signature))
+            lines.append(f"    ({predicate}{' ' + arguments if arguments else ''})")
+        lines.append("  )")
     if uses_total_cost:
         lines.append(f"  (:functions ({TOTAL_COST}) - number)")
     for fragment in fragments:
         for action in fragment.actions:
-            assert isinstance(action.expression, list)
+            assert isinstance(action.expression, tuple)
             head, body = action.expression[:2], action.expression[2:]
             lines.append(f"  ;; {action.name}: {fragment.owner.label}" + ("" if action.binding else " (symbolic)"))
             lines.append(f"  {render(head)[:-1]}")

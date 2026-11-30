@@ -3,11 +3,16 @@
 It reads just enough PDDL to check the names and types of a domain fragment's
 actions. Full PDDL semantics are checked by the Fast Downward translator in
 CI; this module never translates tool schemas into PDDL.
+
+Expressions are immutable: an atom is a lower-cased ``str`` and a list is a
+``tuple``, so a parsed action cannot change after it was checked.
 """
 
 from __future__ import annotations
 
-SExpr = str | list["SExpr"]
+from collections.abc import Iterator, Sequence
+
+SExpr = str | tuple["SExpr", ...]
 
 
 class PddlSyntaxError(ValueError):
@@ -19,7 +24,7 @@ class PddlSyntaxError(ValueError):
         self.column = column
 
 
-def _tokens(text: str):
+def _tokens(text: str) -> Iterator[tuple[str, int, int]]:
     line, column, index = 1, 1, 0
     while index < len(text):
         char = text[index]
@@ -45,7 +50,7 @@ def _tokens(text: str):
         yield text[start:index].lower(), line, start_column
 
 
-def parse(text: str) -> list[SExpr]:
+def parse(text: str) -> tuple[SExpr, ...]:
     """The top-level expressions of ``text``; atoms are lower-cased."""
     stack: list[list[SExpr]] = [[]]
     opened: list[tuple[int, int]] = []
@@ -56,7 +61,7 @@ def parse(text: str) -> list[SExpr]:
         elif token == ")":
             if len(stack) == 1:
                 raise PddlSyntaxError("unexpected ')'", line, column)
-            closed = stack.pop()
+            closed = tuple(stack.pop())
             opened.pop()
             stack[-1].append(closed)
         else:
@@ -64,7 +69,7 @@ def parse(text: str) -> list[SExpr]:
     if opened:
         line, column = opened[-1]
         raise PddlSyntaxError("unclosed '('", line, column)
-    return stack[0]
+    return tuple(stack[0])
 
 
 def parse_one(text: str) -> SExpr:
@@ -75,8 +80,8 @@ def parse_one(text: str) -> SExpr:
     return expressions[0]
 
 
-def typed_list(items: list[SExpr], default: str = "object") -> list[tuple[str, str]]:
-    """``?a ?b - t ?c - u`` as ``[(?a, t), (?b, t), (?c, u)]``."""
+def typed_list(items: Sequence[SExpr], default: str = "object") -> list[tuple[str, str]]:
+    """``?a ?b - t ?c - u`` as ``[(?a, t), (?b, t), (?c, u)]``, duplicates kept."""
     result: list[tuple[str, str]] = []
     pending: list[str] = []
     index = 0
@@ -85,10 +90,9 @@ def typed_list(items: list[SExpr], default: str = "object") -> list[tuple[str, s
         if not isinstance(item, str):
             raise ValueError(f"expected a name in a typed list, found {render(item)}")
         if item == "-":
-            if index + 1 >= len(items) or not isinstance(items[index + 1], str) or not pending:
+            kind = items[index + 1] if index + 1 < len(items) else None
+            if not isinstance(kind, str) or kind == "-" or not pending:
                 raise ValueError("a '-' in a typed list needs names before it and one type after it")
-            kind = items[index + 1]
-            assert isinstance(kind, str)
             result.extend((name, kind) for name in pending)
             pending = []
             index += 2

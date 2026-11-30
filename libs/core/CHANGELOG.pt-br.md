@@ -8,9 +8,13 @@ O core lê documentos `planning/domain-fragment@1` (ADR-0038): um fragmento
 PDDL curado e versionado de uma capacidade na sua versão exata de contrato, ou
 o fragmento de workflow do próprio core. `planning.fragments.compose` verifica
 nomes e tipos (requisitos, hierarquia de tipos, assinaturas de predicados,
-ações únicas e corretamente vinculadas, as versões do snapshot do catálogo) e
-gera um domínio determinístico com o digest de cada fragmento usado. Nada é
-traduzido de schemas de ferramentas. A composição não está ligada ao runtime:
+ações únicas e corretamente vinculadas, as referências `capacidade@versão` do
+snapshot do catálogo, que todo chamador precisa informar) e gera um domínio
+determinístico com uma referência por fragmento e um mapa somente leitura de
+ação para vínculo. Um fragmento é construído só a partir do seu JSON canônico
+e é imutável, então seu digest sempre corresponde ao conteúdo;
+`hashing.canonical_json` é a única política de JSON canônico, compartilhada
+com `json_sha256`. Nada é traduzido de schemas de ferramentas. A composição não está ligada ao runtime:
 o domínio 2.4 continua padrão e sem mudanças. O job fixado do Fast Downward
 resolve fixtures compostas; o planejador interno interpreta só o domínio 2.4.
 

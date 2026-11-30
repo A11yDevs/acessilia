@@ -12,11 +12,19 @@ def file_sha256(path: str | Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def json_sha256(payload: dict[str, Any]) -> str:
-    """SHA-256 of ``payload`` in the core's canonical JSON serialization.
+def canonical_json(payload: Any) -> str:
+    """``payload`` in the core's canonical JSON serialization.
 
     The serialization is: keys sorted, no whitespace (``","`` and ``":"``
     separators), non-ASCII characters written as UTF-8 rather than escaped.
+    ADR-0038 documents it for domain fragments, whose digest it defines.
+    """
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def json_sha256(payload: dict[str, Any]) -> str:
+    """SHA-256 of ``payload`` in the core's canonical JSON serialization.
+
     The planner records this hash of the manifest it planned from, and the
     executor checks it before running the plan.
 
@@ -24,10 +32,4 @@ def json_sha256(payload: dict[str, Any]) -> str:
     component ever needs the same hash, this policy is documented first and
     then shared, so both sides hash the same bytes.
     """
-    canonical = json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()

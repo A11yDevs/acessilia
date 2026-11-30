@@ -1,11 +1,14 @@
-"""Domain 2.4 under Fast Downward (review of #781).
+"""Domain 2.4 (review of #781) and composed domains (#640, ADR-0038) under Fast Downward.
 
 Opt-in: these tests carry the ``fast_downward`` marker, which the core's pytest
 config deselects (CI rejects skipped tests). Select them with
 ``-m fast_downward`` and set ``ACESSILIA_FAST_DOWNWARD`` to ``fast-downward.py``
-(or a wrapper around a build); selected without it, they skip. They run the internal planner and Fast Downward on
-the same problem and require the same plan, for a nominal case and for a
-cheaper method whose capability is not offered.
+(or a wrapper around a build); selected without it, they skip.
+
+On domain 2.4 they run the internal planner and Fast Downward on the same
+problem and require the same plan, for a nominal case and for a cheaper method
+whose capability is not offered. On composed domains they run Fast Downward
+only: the internal planner interprets domain 2.4 alone (ADR-0037).
 
     ACESSILIA_FAST_DOWNWARD=/path/to/fast-downward.py \\
         uv run --extra dev pytest -m fast_downward tests/test_fast_downward_domain.py -v
@@ -236,7 +239,9 @@ def _composed_plan(problem: str, tmp_path: Path) -> list[str]:
         for name in ("recognize", "convert", "verbalize")
     ]
     domain = tmp_path / "domain.pddl"
-    domain.write_text(compose(base, fragments).text, encoding="utf-8")
+    # The catalogue snapshot is explicit, as on any production path.
+    snapshot = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+    domain.write_text(compose(base, fragments, offered=snapshot).text, encoding="utf-8")
     problem_path = tmp_path / "problem.pddl"
     problem_path.write_text((_FRAGMENTS / f"problem-{problem}.pddl").read_text(encoding="utf-8"), encoding="utf-8")
     executable = Path(EXECUTABLE).resolve()

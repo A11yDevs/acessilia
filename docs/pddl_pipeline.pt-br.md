@@ -412,8 +412,9 @@ output/job-001/
 | `execution_report.schema.json` | passos observados e decisão de replanejamento |
 | `domain_v2.4.pddl` | semântica geral das ações e custos |
 | `domain_description_v2.4.md` | contrato humano e regras do compilador |
+| `planning/schemas/domain-fragment-1.schema.json` | `planning/domain-fragment@1`: um fragmento PDDL curado de uma capacidade na sua versão exata, ou do core; composto por `planning.fragments.compose`, ainda não ligado ao runtime ([ADR-0038](adr/0038-domain-fragment-contract.pt-br.md)) |
 
-Os três JSON Schemas são gerados dos modelos Pydantic:
+Os quatro schemas do diretório `schemas/` da raiz são gerados dos modelos Pydantic; o schema de fragmentos é escrito à mão, como package data do core, até a Toolbox publicá-lo (ADR-0038):
 
 ```bash
 uv run python scripts/generate_pddl_schemas.py
