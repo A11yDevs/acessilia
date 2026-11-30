@@ -25,7 +25,7 @@
     "acessilia_sdk": "libs/sdk/src/acessilia_sdk/__init__.py",
     "docstruct": "libs/docstruct/src/docstruct/__init__.py"
   },
-  "tool_sha256": "a92e72db8741ea52ae216940984fa976447b71e65f6b4723e8edd87c59c5620b",
+  "tool_sha256": "10713a9ee878659372620e57f517e55427235b3dedb60765a80271b4c90dff12",
   "inventory_sha256": "4bac5779e4cc5481ad4a566459c710f41dfdf6ebb579e9f4a8d4d22ce984d8c4",
   "inventory_path": "docs/architecture/causal-planning-inventory-0.3.43.json",
   "metric_tool_sha256": "b027e1377690fcd4e64a28d88210ec61517e1b982cc67566df32767dfaceec1b",
@@ -979,11 +979,11 @@
       ],
       "runs": [
         {
-          "pipeline_ms": 2972.1569860012096,
-          "core_cpu_ms": 2429.932,
+          "pipeline_ms": 2881.5653460042085,
+          "core_cpu_ms": 2467.5480000000002,
           "compilations": [
             {
-              "ms": 1.6039530019043013,
+              "ms": 1.0022940041380934,
               "problem_sha256": "3bf9713eaca0b674843ea56b468eeec7818ea66a4502338e43b8b4087962fc53",
               "problem_bytes": 5937,
               "obligations": 8,
@@ -992,7 +992,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.7337139977607876,
+              "ms": 0.7517740014009178,
               "problem_sha256": "f8a1798a8a217d0cbaaa7425a53710ba6d882584dd6bd8aa8ee96a03365c28b1",
               "problem_bytes": 1664,
               "obligations": 2,
@@ -1003,7 +1003,7 @@
           ],
           "searches": [
             {
-              "ms": 0.37278200034052134,
+              "ms": 0.31404699984705076,
               "steps": 10,
               "plan_json_bytes": 2707,
               "statistics": {
@@ -1013,7 +1013,7 @@
               }
             },
             {
-              "ms": 0.13464199946611188,
+              "ms": 0.13576600031228736,
               "steps": 2,
               "plan_json_bytes": 1157,
               "statistics": {
@@ -1049,11 +1049,11 @@
           "calls_outside_executor": 3
         },
         {
-          "pipeline_ms": 111.44367000088096,
-          "core_cpu_ms": 110.44100000000023,
+          "pipeline_ms": 120.01263700221898,
+          "core_cpu_ms": 119.1279999999999,
           "compilations": [
             {
-              "ms": 0.7433509999827947,
+              "ms": 0.7570680027129129,
               "problem_sha256": "3bf9713eaca0b674843ea56b468eeec7818ea66a4502338e43b8b4087962fc53",
               "problem_bytes": 5937,
               "obligations": 8,
@@ -1062,7 +1062,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.5688860001100693,
+              "ms": 0.7024380029179156,
               "problem_sha256": "f8a1798a8a217d0cbaaa7425a53710ba6d882584dd6bd8aa8ee96a03365c28b1",
               "problem_bytes": 1664,
               "obligations": 2,
@@ -1073,7 +1073,7 @@
           ],
           "searches": [
             {
-              "ms": 0.3163920009683352,
+              "ms": 0.29800199990859255,
               "steps": 10,
               "plan_json_bytes": 2707,
               "statistics": {
@@ -1083,7 +1083,7 @@
               }
             },
             {
-              "ms": 0.09374200089951046,
+              "ms": 0.10265699529554695,
               "steps": 2,
               "plan_json_bytes": 1157,
               "statistics": {
@@ -1119,11 +1119,11 @@
           "calls_outside_executor": 3
         },
         {
-          "pipeline_ms": 114.25351700017927,
-          "core_cpu_ms": 113.15199999999992,
+          "pipeline_ms": 120.93205400014995,
+          "core_cpu_ms": 119.97899999999984,
           "compilations": [
             {
-              "ms": 0.6564539980900008,
+              "ms": 0.7568359942524694,
               "problem_sha256": "3bf9713eaca0b674843ea56b468eeec7818ea66a4502338e43b8b4087962fc53",
               "problem_bytes": 5937,
               "obligations": 8,
@@ -1132,7 +1132,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.645652999082813,
+              "ms": 0.6463489989982918,
               "problem_sha256": "f8a1798a8a217d0cbaaa7425a53710ba6d882584dd6bd8aa8ee96a03365c28b1",
               "problem_bytes": 1664,
               "obligations": 2,
@@ -1143,7 +1143,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2737220020208042,
+              "ms": 0.29731100221397355,
               "steps": 10,
               "plan_json_bytes": 2707,
               "statistics": {
@@ -1153,7 +1153,7 @@
               }
             },
             {
-              "ms": 0.09765700087882578,
+              "ms": 0.09365600271848962,
               "steps": 2,
               "plan_json_bytes": 1157,
               "statistics": {
@@ -1189,8 +1189,8 @@
           "calls_outside_executor": 3
         }
       ],
-      "pipeline_median_ms": 114.25351700017927,
-      "isolated_process_peak_rss_bytes": 113172480
+      "pipeline_median_ms": 120.93205400014995,
+      "isolated_process_peak_rss_bytes": 112939008
     },
     {
       "case": "dual-provider",
@@ -1211,11 +1211,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 2076.8353719977313,
-          "core_cpu_ms": 2062.772,
+          "pipeline_ms": 2203.5235139992437,
+          "core_cpu_ms": 2186.9770000000003,
           "compilations": [
             {
-              "ms": 1.2849500017182436,
+              "ms": 1.3978909992147237,
               "problem_sha256": "9372c7c8ebac62cfeab47d5833f6f9c356e1ab28dac19e99012d456563eed685",
               "problem_bytes": 12647,
               "obligations": 14,
@@ -1224,7 +1224,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 1.6198849989450537,
+              "ms": 1.0598190056043677,
               "problem_sha256": "5b12c08e008e7cc0e34a021e5ac46acc4d7828e73a82094e6cd37a9b93424cda",
               "problem_bytes": 1656,
               "obligations": 2,
@@ -1235,7 +1235,7 @@
           ],
           "searches": [
             {
-              "ms": 0.3368159996171016,
+              "ms": 0.3862450030283071,
               "steps": 16,
               "plan_json_bytes": 4259,
               "statistics": {
@@ -1245,7 +1245,7 @@
               }
             },
             {
-              "ms": 0.18208099936600775,
+              "ms": 0.14396700134966522,
               "steps": 3,
               "plan_json_bytes": 1347,
               "statistics": {
@@ -1283,11 +1283,11 @@
           "calls_outside_executor": 10
         },
         {
-          "pipeline_ms": 248.26697200114722,
-          "core_cpu_ms": 245.8600000000004,
+          "pipeline_ms": 274.17000400600955,
+          "core_cpu_ms": 271.9320000000001,
           "compilations": [
             {
-              "ms": 1.0985350018017925,
+              "ms": 1.2203520018374547,
               "problem_sha256": "9372c7c8ebac62cfeab47d5833f6f9c356e1ab28dac19e99012d456563eed685",
               "problem_bytes": 12647,
               "obligations": 14,
@@ -1296,7 +1296,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 1.0964449975290336,
+              "ms": 1.1233959958190098,
               "problem_sha256": "5b12c08e008e7cc0e34a021e5ac46acc4d7828e73a82094e6cd37a9b93424cda",
               "problem_bytes": 1656,
               "obligations": 2,
@@ -1307,7 +1307,7 @@
           ],
           "searches": [
             {
-              "ms": 0.34171600054833107,
+              "ms": 0.35595900408225134,
               "steps": 16,
               "plan_json_bytes": 4259,
               "statistics": {
@@ -1317,7 +1317,7 @@
               }
             },
             {
-              "ms": 0.1141499997174833,
+              "ms": 0.1269349959329702,
               "steps": 3,
               "plan_json_bytes": 1347,
               "statistics": {
@@ -1355,11 +1355,11 @@
           "calls_outside_executor": 10
         },
         {
-          "pipeline_ms": 247.9652790025284,
-          "core_cpu_ms": 245.64800000000008,
+          "pipeline_ms": 283.41324100620113,
+          "core_cpu_ms": 280.8069999999998,
           "compilations": [
             {
-              "ms": 1.3176940010453109,
+              "ms": 1.2781780023942702,
               "problem_sha256": "9372c7c8ebac62cfeab47d5833f6f9c356e1ab28dac19e99012d456563eed685",
               "problem_bytes": 12647,
               "obligations": 14,
@@ -1368,7 +1368,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.920987000426976,
+              "ms": 1.0382020045653917,
               "problem_sha256": "5b12c08e008e7cc0e34a021e5ac46acc4d7828e73a82094e6cd37a9b93424cda",
               "problem_bytes": 1656,
               "obligations": 2,
@@ -1379,7 +1379,7 @@
           ],
           "searches": [
             {
-              "ms": 0.42484100049478,
+              "ms": 0.37147300463402644,
               "steps": 16,
               "plan_json_bytes": 4259,
               "statistics": {
@@ -1389,7 +1389,7 @@
               }
             },
             {
-              "ms": 0.09174799924949184,
+              "ms": 0.10336400009691715,
               "steps": 3,
               "plan_json_bytes": 1347,
               "statistics": {
@@ -1427,8 +1427,8 @@
           "calls_outside_executor": 10
         }
       ],
-      "pipeline_median_ms": 248.26697200114722,
-      "isolated_process_peak_rss_bytes": 112709632
+      "pipeline_median_ms": 283.41324100620113,
+      "isolated_process_peak_rss_bytes": 112631808
     },
     {
       "case": "formulas",
@@ -1448,11 +1448,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 1934.475329999259,
-          "core_cpu_ms": 1921.5340000000003,
+          "pipeline_ms": 2055.7298559942865,
+          "core_cpu_ms": 2041.725,
           "compilations": [
             {
-              "ms": 0.8213410001189914,
+              "ms": 1.0127329951501451,
               "problem_sha256": "a6e7f1c6c0ca21a1bb2a5e90f625f217c280ad3eb2ab6951ca331a699d3eb61f",
               "problem_bytes": 6069,
               "obligations": 8,
@@ -1461,7 +1461,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.7219819999590982,
+              "ms": 0.7015250012045726,
               "problem_sha256": "c141f5667b436dbcb3c4f29a899b205184479bea70a6f3804e4886d0f1976d5c",
               "problem_bytes": 1878,
               "obligations": 2,
@@ -1472,7 +1472,7 @@
           ],
           "searches": [
             {
-              "ms": 0.27263900119578466,
+              "ms": 0.32648300111759454,
               "steps": 10,
               "plan_json_bytes": 2700,
               "statistics": {
@@ -1482,7 +1482,7 @@
               }
             },
             {
-              "ms": 0.1540629964438267,
+              "ms": 0.15118000010261312,
               "steps": 3,
               "plan_json_bytes": 1343,
               "statistics": {
@@ -1518,11 +1518,11 @@
           "calls_outside_executor": 5
         },
         {
-          "pipeline_ms": 132.6632119998976,
-          "core_cpu_ms": 130.64999999999972,
+          "pipeline_ms": 130.43131400627317,
+          "core_cpu_ms": 128.54199999999994,
           "compilations": [
             {
-              "ms": 0.9432150000066031,
+              "ms": 0.7571140013169497,
               "problem_sha256": "a6e7f1c6c0ca21a1bb2a5e90f625f217c280ad3eb2ab6951ca331a699d3eb61f",
               "problem_bytes": 6069,
               "obligations": 8,
@@ -1531,7 +1531,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.6815410015406087,
+              "ms": 0.6255280022742227,
               "problem_sha256": "c141f5667b436dbcb3c4f29a899b205184479bea70a6f3804e4886d0f1976d5c",
               "problem_bytes": 1878,
               "obligations": 2,
@@ -1542,7 +1542,7 @@
           ],
           "searches": [
             {
-              "ms": 0.369858000340173,
+              "ms": 0.323492000461556,
               "steps": 10,
               "plan_json_bytes": 2700,
               "statistics": {
@@ -1552,7 +1552,7 @@
               }
             },
             {
-              "ms": 0.12081799650331959,
+              "ms": 0.1063899981090799,
               "steps": 3,
               "plan_json_bytes": 1343,
               "statistics": {
@@ -1588,11 +1588,11 @@
           "calls_outside_executor": 5
         },
         {
-          "pipeline_ms": 122.88179399911314,
-          "core_cpu_ms": 120.85800000000013,
+          "pipeline_ms": 128.7895679997746,
+          "core_cpu_ms": 126.52600000000014,
           "compilations": [
             {
-              "ms": 0.7313889982469846,
+              "ms": 0.7521939987782389,
               "problem_sha256": "a6e7f1c6c0ca21a1bb2a5e90f625f217c280ad3eb2ab6951ca331a699d3eb61f",
               "problem_bytes": 6069,
               "obligations": 8,
@@ -1601,7 +1601,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.5450940006994642,
+              "ms": 0.6260240043047816,
               "problem_sha256": "c141f5667b436dbcb3c4f29a899b205184479bea70a6f3804e4886d0f1976d5c",
               "problem_bytes": 1878,
               "obligations": 2,
@@ -1612,7 +1612,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2826509989972692,
+              "ms": 0.31017299625091255,
               "steps": 10,
               "plan_json_bytes": 2700,
               "statistics": {
@@ -1622,7 +1622,7 @@
               }
             },
             {
-              "ms": 0.09582400161889382,
+              "ms": 0.10673300130292773,
               "steps": 3,
               "plan_json_bytes": 1343,
               "statistics": {
@@ -1658,8 +1658,8 @@
           "calls_outside_executor": 5
         }
       ],
-      "pipeline_median_ms": 132.6632119998976,
-      "isolated_process_peak_rss_bytes": 111894528
+      "pipeline_median_ms": 130.43131400627317,
+      "isolated_process_peak_rss_bytes": 111919104
     },
     {
       "case": "inline-math",
@@ -1679,11 +1679,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 1892.086121999455,
-          "core_cpu_ms": 1880.1950000000002,
+          "pipeline_ms": 2063.7430060014594,
+          "core_cpu_ms": 2048.534,
           "compilations": [
             {
-              "ms": 0.7424559989885893,
+              "ms": 0.7678619949729182,
               "problem_sha256": "99df265b6aaa7a01cb46aaba39e6f4863352c1c49a7c2a24039352dc30e90be9",
               "problem_bytes": 4105,
               "obligations": 5,
@@ -1694,7 +1694,7 @@
           ],
           "searches": [
             {
-              "ms": 0.24565100102336146,
+              "ms": 0.2620349987410009,
               "steps": 7,
               "plan_json_bytes": 2088,
               "statistics": {
@@ -1726,11 +1726,11 @@
           "calls_outside_executor": 7
         },
         {
-          "pipeline_ms": 83.9112590001605,
-          "core_cpu_ms": 82.5560000000003,
+          "pipeline_ms": 96.40263300389051,
+          "core_cpu_ms": 94.96800000000016,
           "compilations": [
             {
-              "ms": 0.5304539990902413,
+              "ms": 0.7089880018611439,
               "problem_sha256": "99df265b6aaa7a01cb46aaba39e6f4863352c1c49a7c2a24039352dc30e90be9",
               "problem_bytes": 4105,
               "obligations": 5,
@@ -1741,7 +1741,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2259499997308012,
+              "ms": 0.3497720026643947,
               "steps": 7,
               "plan_json_bytes": 2088,
               "statistics": {
@@ -1773,11 +1773,11 @@
           "calls_outside_executor": 7
         },
         {
-          "pipeline_ms": 89.62089000124251,
-          "core_cpu_ms": 88.22100000000033,
+          "pipeline_ms": 96.58645700255875,
+          "core_cpu_ms": 94.95999999999994,
           "compilations": [
             {
-              "ms": 0.5041899967181962,
+              "ms": 0.6055769990780391,
               "problem_sha256": "99df265b6aaa7a01cb46aaba39e6f4863352c1c49a7c2a24039352dc30e90be9",
               "problem_bytes": 4105,
               "obligations": 5,
@@ -1788,7 +1788,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2388320026511792,
+              "ms": 0.30494300153804943,
               "steps": 7,
               "plan_json_bytes": 2088,
               "statistics": {
@@ -1820,8 +1820,8 @@
           "calls_outside_executor": 7
         }
       ],
-      "pipeline_median_ms": 89.62089000124251,
-      "isolated_process_peak_rss_bytes": 111759360
+      "pipeline_median_ms": 96.58645700255875,
+      "isolated_process_peak_rss_bytes": 111890432
     },
     {
       "case": "mostly-visual",
@@ -1836,11 +1836,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 1847.48299200146,
-          "core_cpu_ms": 1844.2820000000002,
+          "pipeline_ms": 2146.0084619975532,
+          "core_cpu_ms": 2134.578,
           "compilations": [
             {
-              "ms": 0.5482609994942322,
+              "ms": 0.6659870050498284,
               "problem_sha256": "8811577c5caea0efa393431cf66d3c4f28e292a891665d33c25ac139122f5d52",
               "problem_bytes": 2279,
               "obligations": 3,
@@ -1849,7 +1849,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.4394830029923469,
+              "ms": 0.4840849942411296,
               "problem_sha256": "fcd2f70f46d045e9be6c12aa168040148bbd1bfabfe539f68885d8eabb4ea90e",
               "problem_bytes": 1355,
               "obligations": 2,
@@ -1860,7 +1860,7 @@
           ],
           "searches": [
             {
-              "ms": 0.21214300068095326,
+              "ms": 0.2555030005169101,
               "steps": 5,
               "plan_json_bytes": 1632,
               "statistics": {
@@ -1870,7 +1870,7 @@
               }
             },
             {
-              "ms": 0.14123800065135583,
+              "ms": 0.15443599841091782,
               "steps": 3,
               "plan_json_bytes": 1332,
               "statistics": {
@@ -1901,11 +1901,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 58.695930001704255,
-          "core_cpu_ms": 58.80300000000016,
+          "pipeline_ms": 62.79381700005615,
+          "core_cpu_ms": 62.73200000000001,
           "compilations": [
             {
-              "ms": 0.4077910016349051,
+              "ms": 0.4317519997130148,
               "problem_sha256": "8811577c5caea0efa393431cf66d3c4f28e292a891665d33c25ac139122f5d52",
               "problem_bytes": 2279,
               "obligations": 3,
@@ -1914,7 +1914,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.35802600177703425,
+              "ms": 0.3973400016548112,
               "problem_sha256": "fcd2f70f46d045e9be6c12aa168040148bbd1bfabfe539f68885d8eabb4ea90e",
               "problem_bytes": 1355,
               "obligations": 2,
@@ -1925,7 +1925,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2186090023315046,
+              "ms": 0.2401349993306212,
               "steps": 5,
               "plan_json_bytes": 1632,
               "statistics": {
@@ -1935,7 +1935,7 @@
               }
             },
             {
-              "ms": 0.10475300223333761,
+              "ms": 0.108967004052829,
               "steps": 3,
               "plan_json_bytes": 1332,
               "statistics": {
@@ -1966,11 +1966,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 50.41081500166911,
-          "core_cpu_ms": 50.427,
+          "pipeline_ms": 65.17612000607187,
+          "core_cpu_ms": 64.86900000000028,
           "compilations": [
             {
-              "ms": 0.4042789987579454,
+              "ms": 0.4758380018756725,
               "problem_sha256": "8811577c5caea0efa393431cf66d3c4f28e292a891665d33c25ac139122f5d52",
               "problem_bytes": 2279,
               "obligations": 3,
@@ -1979,7 +1979,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.34997199691133574,
+              "ms": 0.4030900017824024,
               "problem_sha256": "fcd2f70f46d045e9be6c12aa168040148bbd1bfabfe539f68885d8eabb4ea90e",
               "problem_bytes": 1355,
               "obligations": 2,
@@ -1990,7 +1990,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2349440001125913,
+              "ms": 0.2902650012401864,
               "steps": 5,
               "plan_json_bytes": 1632,
               "statistics": {
@@ -2000,7 +2000,7 @@
               }
             },
             {
-              "ms": 0.09448000128031708,
+              "ms": 0.10951999865937978,
               "steps": 3,
               "plan_json_bytes": 1332,
               "statistics": {
@@ -2031,8 +2031,8 @@
           "calls_outside_executor": 2
         }
       ],
-      "pipeline_median_ms": 58.695930001704255,
-      "isolated_process_peak_rss_bytes": 111366144
+      "pipeline_median_ms": 65.17612000607187,
+      "isolated_process_peak_rss_bytes": 111857664
     },
     {
       "case": "multi-page",
@@ -2052,11 +2052,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 1895.1320050000504,
-          "core_cpu_ms": 1882.1530000000002,
+          "pipeline_ms": 2164.741786997183,
+          "core_cpu_ms": 2143.868,
           "compilations": [
             {
-              "ms": 1.044606997311348,
+              "ms": 1.1388769999030046,
               "problem_sha256": "114416ecacca33fd9255b2acf977e9c98683c51264d751cf4c47cec075646198",
               "problem_bytes": 7590,
               "obligations": 11,
@@ -2067,7 +2067,7 @@
           ],
           "searches": [
             {
-              "ms": 0.5345919998944737,
+              "ms": 0.5868230000487529,
               "steps": 13,
               "plan_json_bytes": 3276,
               "statistics": {
@@ -2098,11 +2098,11 @@
           "calls_outside_executor": 3
         },
         {
-          "pipeline_ms": 109.11390199908055,
-          "core_cpu_ms": 107.25300000000004,
+          "pipeline_ms": 119.60971900407458,
+          "core_cpu_ms": 117.70799999999993,
           "compilations": [
             {
-              "ms": 0.796832002379233,
+              "ms": 0.9252689997083507,
               "problem_sha256": "114416ecacca33fd9255b2acf977e9c98683c51264d751cf4c47cec075646198",
               "problem_bytes": 7590,
               "obligations": 11,
@@ -2113,7 +2113,7 @@
           ],
           "searches": [
             {
-              "ms": 0.31129700073506683,
+              "ms": 0.3555389994289726,
               "steps": 13,
               "plan_json_bytes": 3276,
               "statistics": {
@@ -2144,11 +2144,11 @@
           "calls_outside_executor": 3
         },
         {
-          "pipeline_ms": 104.81619900019723,
-          "core_cpu_ms": 103.20700000000028,
+          "pipeline_ms": 116.38396399939666,
+          "core_cpu_ms": 114.52900000000011,
           "compilations": [
             {
-              "ms": 0.7606610015500337,
+              "ms": 0.8885200004442595,
               "problem_sha256": "114416ecacca33fd9255b2acf977e9c98683c51264d751cf4c47cec075646198",
               "problem_bytes": 7590,
               "obligations": 11,
@@ -2159,7 +2159,7 @@
           ],
           "searches": [
             {
-              "ms": 0.317050999001367,
+              "ms": 0.30064400198170915,
               "steps": 13,
               "plan_json_bytes": 3276,
               "statistics": {
@@ -2190,8 +2190,8 @@
           "calls_outside_executor": 3
         }
       ],
-      "pipeline_median_ms": 109.11390199908055,
-      "isolated_process_peak_rss_bytes": 111751168
+      "pipeline_median_ms": 119.60971900407458,
+      "isolated_process_peak_rss_bytes": 112132096
     },
     {
       "case": "tables",
@@ -2208,11 +2208,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 1999.0424399984477,
-          "core_cpu_ms": 1973.3180000000002,
+          "pipeline_ms": 2072.2758440024336,
+          "core_cpu_ms": 2053.742,
           "compilations": [
             {
-              "ms": 0.7674730004509911,
+              "ms": 0.7322309975279495,
               "problem_sha256": "3b61cff9c83b330a15f51e8066b669a28ab011aad981e9c8c55c8d8f23a06574",
               "problem_bytes": 3296,
               "obligations": 5,
@@ -2223,7 +2223,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2738390030572191,
+              "ms": 0.2522849972592667,
               "steps": 7,
               "plan_json_bytes": 2031,
               "statistics": {
@@ -2251,11 +2251,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 58.62019300184329,
-          "core_cpu_ms": 57.96299999999999,
+          "pipeline_ms": 76.77240800694562,
+          "core_cpu_ms": 75.41600000000015,
           "compilations": [
             {
-              "ms": 0.6057069986127317,
+              "ms": 0.948393004364334,
               "problem_sha256": "3b61cff9c83b330a15f51e8066b669a28ab011aad981e9c8c55c8d8f23a06574",
               "problem_bytes": 3296,
               "obligations": 5,
@@ -2266,7 +2266,7 @@
           ],
           "searches": [
             {
-              "ms": 0.27619699903880246,
+              "ms": 0.35309600207256153,
               "steps": 7,
               "plan_json_bytes": 2031,
               "statistics": {
@@ -2294,11 +2294,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 56.162663000577595,
-          "core_cpu_ms": 55.463999999999736,
+          "pipeline_ms": 66.05926799966255,
+          "core_cpu_ms": 64.50100000000036,
           "compilations": [
             {
-              "ms": 0.788946999819018,
+              "ms": 0.6181339995237067,
               "problem_sha256": "3b61cff9c83b330a15f51e8066b669a28ab011aad981e9c8c55c8d8f23a06574",
               "problem_bytes": 3296,
               "obligations": 5,
@@ -2309,7 +2309,7 @@
           ],
           "searches": [
             {
-              "ms": 0.3327710001030937,
+              "ms": 0.27350500022294,
               "steps": 7,
               "plan_json_bytes": 2031,
               "statistics": {
@@ -2337,8 +2337,8 @@
           "calls_outside_executor": 2
         }
       ],
-      "pipeline_median_ms": 58.62019300184329,
-      "isolated_process_peak_rss_bytes": 111742976
+      "pipeline_median_ms": 76.77240800694562,
+      "isolated_process_peak_rss_bytes": 111448064
     },
     {
       "case": "text-and-picture",
@@ -2355,11 +2355,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 1866.9126180029707,
-          "core_cpu_ms": 1853.6419999999998,
+          "pipeline_ms": 2227.663154997572,
+          "core_cpu_ms": 2202.1600000000003,
           "compilations": [
             {
-              "ms": 0.6342390006466303,
+              "ms": 0.7928909981274046,
               "problem_sha256": "7f7c883750d120b3c83d6aafe980da576c0c9882f6fc37c7b5a933349cc596b6",
               "problem_bytes": 2930,
               "obligations": 4,
@@ -2370,7 +2370,7 @@
           ],
           "searches": [
             {
-              "ms": 0.21761799871455878,
+              "ms": 0.2804039977490902,
               "steps": 6,
               "plan_json_bytes": 1862,
               "statistics": {
@@ -2398,11 +2398,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 49.787280997406924,
-          "core_cpu_ms": 49.05299999999979,
+          "pipeline_ms": 56.30149100034032,
+          "core_cpu_ms": 55.28200000000005,
           "compilations": [
             {
-              "ms": 0.5509210022864863,
+              "ms": 0.6291329991654493,
               "problem_sha256": "7f7c883750d120b3c83d6aafe980da576c0c9882f6fc37c7b5a933349cc596b6",
               "problem_bytes": 2930,
               "obligations": 4,
@@ -2413,7 +2413,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2707679996092338,
+              "ms": 0.3011359949596226,
               "steps": 6,
               "plan_json_bytes": 1862,
               "statistics": {
@@ -2441,11 +2441,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 46.30899900075747,
-          "core_cpu_ms": 45.577999999999896,
+          "pipeline_ms": 51.90900200250326,
+          "core_cpu_ms": 51.013999999999896,
           "compilations": [
             {
-              "ms": 0.48396599959232844,
+              "ms": 0.5485060028149746,
               "problem_sha256": "7f7c883750d120b3c83d6aafe980da576c0c9882f6fc37c7b5a933349cc596b6",
               "problem_bytes": 2930,
               "obligations": 4,
@@ -2456,7 +2456,7 @@
           ],
           "searches": [
             {
-              "ms": 0.25059700055862777,
+              "ms": 0.29498100047931075,
               "steps": 6,
               "plan_json_bytes": 1862,
               "statistics": {
@@ -2484,8 +2484,8 @@
           "calls_outside_executor": 2
         }
       ],
-      "pipeline_median_ms": 49.787280997406924,
-      "isolated_process_peak_rss_bytes": 111665152
+      "pipeline_median_ms": 56.30149100034032,
+      "isolated_process_peak_rss_bytes": 111919104
     },
     {
       "case": "text-normalization",
@@ -2500,11 +2500,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 647.9270740019274,
-          "core_cpu_ms": 644.3939999999999,
+          "pipeline_ms": 701.0985220040311,
+          "core_cpu_ms": 697.9100000000001,
           "compilations": [
             {
-              "ms": 0.6037620005372446,
+              "ms": 0.6883649984956719,
               "problem_sha256": "d8687d438f8a57032d0a805d8b4a56c32a027006bfcb92be996616966ae3ca3e",
               "problem_bytes": 1589,
               "obligations": 2,
@@ -2515,7 +2515,7 @@
           ],
           "searches": [
             {
-              "ms": 0.22206299763638526,
+              "ms": 0.28700200346065685,
               "steps": 4,
               "plan_json_bytes": 1442,
               "statistics": {
@@ -2541,11 +2541,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 28.601607999007683,
-          "core_cpu_ms": 28.115999999999918,
+          "pipeline_ms": 34.514919003413524,
+          "core_cpu_ms": 33.71799999999992,
           "compilations": [
             {
-              "ms": 0.3692739992402494,
+              "ms": 0.5244370040600188,
               "problem_sha256": "d8687d438f8a57032d0a805d8b4a56c32a027006bfcb92be996616966ae3ca3e",
               "problem_bytes": 1589,
               "obligations": 2,
@@ -2556,7 +2556,7 @@
           ],
           "searches": [
             {
-              "ms": 0.18914800239144824,
+              "ms": 0.22929999977350235,
               "steps": 4,
               "plan_json_bytes": 1442,
               "statistics": {
@@ -2582,11 +2582,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 27.695781998772873,
-          "core_cpu_ms": 27.236999999999956,
+          "pipeline_ms": 35.349970996321645,
+          "core_cpu_ms": 34.34399999999993,
           "compilations": [
             {
-              "ms": 0.36513200029730797,
+              "ms": 0.4396880030981265,
               "problem_sha256": "d8687d438f8a57032d0a805d8b4a56c32a027006bfcb92be996616966ae3ca3e",
               "problem_bytes": 1589,
               "obligations": 2,
@@ -2597,7 +2597,7 @@
           ],
           "searches": [
             {
-              "ms": 0.1892260006570723,
+              "ms": 0.21677499898942187,
               "steps": 4,
               "plan_json_bytes": 1442,
               "statistics": {
@@ -2623,8 +2623,8 @@
           "calls_outside_executor": 2
         }
       ],
-      "pipeline_median_ms": 28.601607999007683,
-      "isolated_process_peak_rss_bytes": 70623232
+      "pipeline_median_ms": 35.349970996321645,
+      "isolated_process_peak_rss_bytes": 70569984
     }
   ],
   "limits": [

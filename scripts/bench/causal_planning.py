@@ -401,11 +401,11 @@ def main():
         "limits": ["Offline contract simulator; no real network, provider latency or server CPU is measured.",
                    "Catalogue/availability gate off and a fake Toolbox that does not fail: calls equal attempts here.",
                    "Each case has a fresh process; iterations share that worker. RSS includes imports and all iterations.",
-                   "Approximate McCabe and nonblank module LOC are upper-bound maintenance indicators, not removable causal LOC; "
+                   "Approximate McCabe and nonblank module LOC are upper-bound maintenance indicators, not removable causal LOC; " +
                    "per-rule spans may overlap and a mixed symbol's span is not all causal.",
-                   "Calls by phase are observed Toolbox requests, not one per action; a call outside the executor is not "
+                   "Calls by phase are observed Toolbox requests, not one per action; a call outside the executor is not " +
                    "by itself a violation (bootstrap is legitimate; composite capabilities have their own granularity).",
-                   "Default internal backend only; it is not a reference for a generic planner. Fast Downward is validated "
+                   "Default internal backend only; it is not a reference for a generic planner. Fast Downward is validated " +
                    "separately by pinned CI (#790); its comparable baseline is a separate protocol (ADR-0037)."],
     }
     args.out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
