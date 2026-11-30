@@ -8,6 +8,7 @@ and records the decision; ``off`` is the emergency switch.
 
 from __future__ import annotations
 
+import copy
 import json
 from collections import OrderedDict
 from dataclasses import replace
@@ -579,6 +580,264 @@ async def test_a_resumed_observe_plan_keeps_its_assumed_facts(monkeypatch) -> No
     facts = restored.availability.catalogue_facts()
     assert all(facts.offers(pair) for pairs in facts.requirements.values() for pair in pairs)
     assert set(restored.availability.blocked) == {"dual-provider-fusion", "single-provider"}
+
+
+# #937: the ambient enforce + snapshot path, not only gate-specific tests.
+
+@pytest.mark.asyncio
+async def test_the_ambient_enforce_path_projects_the_snapshot(monkeypatch) -> None:
+    """A new document plans under ``enforce`` through ``decide``; a missing
+    secondary provider changes the plan, proving the facts reach the planner,
+    and the decision reaches the plan checkpoint."""
+    from types import SimpleNamespace
+
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return _staging_snapshot()
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
+    saved = {}
+
+    async def save_plan(plan, comparison, manifest, availability, gated, replans, **kwargs):
+        saved["availability"] = availability
+
+    ctx = SimpleNamespace(
+        checkpoints=SimpleNamespace(load=lambda phase: None, save_plan=save_plan),
+        # The staging catalogue does not register this secondary provider, so
+        # dual fusion is blocked and single-provider must win; dual is cheaper,
+        # so a plan built without the facts would still choose it.
+        config=_config(secondary="qwen3-vl-page", gate="enforce"),
+        status_callback=None,
+    )
+
+    planning = await _orchestrator()._load_or_build_plan(ctx, _prefer_dual_manifest())
+
+    assert planning.availability.mode == "enforce"
+    assert "dual-provider-fusion" in planning.availability.blocked
+    assert planning.availability.requirements["dual-provider-fusion"]
+    assert planning.availability.offered
+    assert saved["availability"] is planning.availability
+    assert [step.method for step in planning.plan.steps if step.method] == [
+        "single-provider"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_missing_required_capability_changes_the_selected_method(monkeypatch) -> None:
+    """Under ``enforce`` the snapshot changes the plan, not only the metadata."""
+    from types import SimpleNamespace
+
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return _staging_snapshot_without("document.structure.extract")
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
+
+    async def save_plan(*_args, **_kwargs):
+        return None
+
+    ctx = SimpleNamespace(
+        checkpoints=SimpleNamespace(load=lambda phase: None, save_plan=save_plan),
+        config=_config(gate="enforce"),
+        status_callback=None,
+    )
+
+    planning = await _orchestrator()._load_or_build_plan(ctx, _prefer_dual_manifest())
+
+    assert set(planning.availability.blocked) == {
+        "dual-provider-fusion",
+        "single-provider",
+    }
+    assert [step.method for step in planning.plan.steps if step.method] == ["human-review"]
+
+
+# #939: a legacy ``observe`` checkpoint survives a real replan.
+
+class _MemoryCheckpoints:
+    """A ``JobCheckpoints`` kept in memory, as the service's would be on disk."""
+
+    job_id = "memory-job"
+    options: dict = {}
+
+    def __init__(self) -> None:
+        self.phases: dict[str, dict] = {}
+
+    def load(self, phase):
+        return copy.deepcopy(self.phases.get(phase))
+
+    def save(self, phase, payload):
+        self.phases[phase] = copy.deepcopy(payload)
+
+    def remove(self, phase):
+        self.phases.pop(phase, None)
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_the_snapshot(
+    monkeypatch,
+) -> None:
+    """A resumed legacy plan keeps its assumed facts through a replan; a plan
+    checkpoint written under ``observe`` is invalidated by the checkpoint
+    identity, so the next plan uses the current ``enforce`` snapshot."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from acessilia_core.pipeline import orchestrator as pddl
+    from acessilia_core.pipeline.checkpointing import (
+        PHASE_PLAN,
+        RunCheckpoints,
+        manifest_payload,
+    )
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    manifest = _prefer_dual_manifest()
+    manifest.obligations[0].selected = True
+    # Enough prose that the document is not mostly visual, so the replan does
+    # not add a document step for it.
+    manifest.elements[0].text = (
+        "A paragraph with enough words to make the document read as text, not as a picture."
+    )
+    legacy = {
+        "mode": "observe",
+        "requirements": {
+            "dual-provider-fusion": [
+                ["document.structure.extract@1", "docling"],
+                ["document.structure.extract@1", "mineru"],
+            ],
+            "single-provider": [["document.structure.extract@1", "docling"]],
+        },
+        "offered": None,
+        "blocked_methods": {
+            "dual-provider-fusion": ["document.structure.extract@1 not offered"],
+            "single-provider": ["document.structure.extract@1 not offered"],
+        },
+    }
+    built_under = toolbox_gate.AvailabilityDecision.from_metadata(legacy, toolbox_config())
+    _, plan = PlannerAgent().plan(manifest, catalogue=built_under.catalogue_facts())
+    state = {
+        "plan": plan.model_dump(mode="json", by_alias=True),
+        "manifest": manifest_payload(manifest),
+        "availability": legacy,
+    }
+
+    # The current snapshot blocks both fusion methods. Stub it before the
+    # replan: a regression that re-reads the catalogue must fail here, not on
+    # a real network call.
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return _staging_snapshot_without("document.structure.extract")
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        pddl.logger,
+        "warning",
+        lambda message, *args: warnings.append(message.format(*args)),
+    )
+    config = _config(gate="enforce")
+    store = _MemoryCheckpoints()
+    # A legacy payload has no ``config_identity``; RunCheckpoints reuses it and
+    # _load_or_build_plan restores the observe decision with a warning.
+    store.save(PHASE_PLAN, state)
+    checkpointing = RunCheckpoints(store, config)
+
+    restored = await _orchestrator()._load_or_build_plan(
+        SimpleNamespace(checkpoints=checkpointing, config=config, status_callback=None),
+        manifest,
+    )
+
+    assert restored.availability.mode == "observe"
+    mode_warnings = [
+        message for message in warnings if "keeps Toolbox gate mode 'observe'" in message
+    ]
+    assert len(mode_warnings) == 1
+
+    received: list = []
+    received_catalogues: list = []
+
+    async def run_plan(plan, *_args, **_kwargs):
+        received.append(plan)
+        return manifest, SimpleNamespace(
+            replan_required=False, status="completed", steps=[]
+        )
+
+    orchestrator = _orchestrator(max_replans=1)
+    monkeypatch.setattr(orchestrator, "_run_plan", run_plan)
+    # The real planner still runs; this spy records the facts it receives.
+    original_build_plan = orchestrator._build_plan
+
+    def capture_build_plan(*args, **kwargs):
+        received_catalogues.append(kwargs.get("catalogue"))
+        return original_build_plan(*args, **kwargs)
+
+    monkeypatch.setattr(orchestrator, "_build_plan", capture_build_plan)
+
+    await orchestrator._replan_until_done(
+        manifest,
+        SimpleNamespace(
+            replan_required=True,
+            status="replan-required",
+            steps=[SimpleNamespace(status="failed")],
+        ),
+        plan,
+        None,
+        [],
+        None,
+        asyncio.get_running_loop(),
+        checkpoints=checkpointing,
+        planning_manifest=manifest,
+        availability=restored.availability,
+        replans=0,
+        executor=orchestrator._run_executor(config, RunPorts.none()),
+    )
+
+    assert received, "the run replanned"
+    assert received_catalogues == [restored.availability.catalogue_facts()]
+    assert [step.method for step in received[0].steps if step.method] == [
+        "dual-provider-fusion"
+    ]
+    assert sum(
+        "keeps Toolbox gate mode 'observe'" in message for message in warnings
+    ) == 1
+    replanned = store.phases[PHASE_PLAN]["availability"]
+    assert replanned["mode"] == "observe"
+    assert replanned["offered"] is None
+    assert replanned["offered_source"] == "assumed"
+    assert set(replanned["assumed_runnable_methods"]) == {
+        "dual-provider-fusion",
+        "single-provider",
+    }
+
+    # A checkpoint written under observe carries the planning identity with
+    # that mode; resuming under enforce invalidates it through the existing
+    # checkpoint-identity policy, and the next plan uses the current snapshot.
+    stamped = _MemoryCheckpoints()
+    await RunCheckpoints(stamped, _config(gate="observe")).save_plan(
+        plan, None, manifest, built_under, [], 0
+    )
+    fresh = _prefer_dual_manifest()
+    fresh.obligations[0].selected = True
+    fresh.elements[0].text = (
+        "A paragraph with enough words to make the document read as text, not as a picture."
+    )
+    current = await _orchestrator()._load_or_build_plan(
+        SimpleNamespace(
+            checkpoints=RunCheckpoints(stamped, config),
+            config=config,
+            status_callback=None,
+        ),
+        fresh,
+    )
+
+    assert current.availability.mode == "enforce"
+    assert [step.method for step in current.plan.steps if step.method] == ["human-review"]
+    assert any("written under another configuration" in message for message in warnings)
 
 
 #: The transitional methods when #801 classified them. The set only shrinks

@@ -2,6 +2,23 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.41 — os follow-ups da #809: testes do caminho enforce e as descrições congeladas (#936, #937, #939)
+
+- A suíte do Core agora planeja um documento novo sob `enforce` por `decide()`
+  e pela projeção real de `CatalogueFacts`, com um provider secundário ausente
+  e uma capacidade obrigatória ausente que mudam o método selecionado (#937).
+- Um checkpoint de plano legado em `observe` é retomado, replanejado e depois
+  substituído: o replanejamento mantém o método presumido e a decisão, o aviso
+  de divergência é observado uma vez, e um checkpoint gravado sob `observe` é
+  invalidado pela identidade de planejamento, então o próximo plano usa o
+  snapshot `enforce` atual (#939).
+- `planning/domains/README.md` registra a política de congelamento dos pares
+  domínio/descrição versionados: a descrição 2.4 distribuída mantém o texto
+  histórico de `observe`, enquanto a documentação viva descreve os modos
+  atuais; uma mudança exige uma nova versão de domínio e a migração do plano
+  (#936). A guarda de identidade do domínio continua fixando cada par
+  domínio/descrição.
+
 ## 0.3.40 — o relatório de degradação nomeia só as chamadas que o documento faz (#859)
 
 O relatório de chamadas opcionais (`degraded_methods`, ao lado de `optional`)

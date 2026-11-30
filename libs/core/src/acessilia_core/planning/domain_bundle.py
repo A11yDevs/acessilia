@@ -36,6 +36,12 @@ def _version_tuple(version: str) -> tuple[int, ...]:
 
 @dataclass(frozen=True)
 class DomainBundle:
+    """The pinned PDDL domain and its versioned description.
+
+    The pair is package data: both digests bind saved plans, so an edit in
+    place invalidates them. See ``domains/README.md`` for the versioning and
+    freeze policy (#936)."""
+
     domain_path: Path
     description_path: Path
     name: str
