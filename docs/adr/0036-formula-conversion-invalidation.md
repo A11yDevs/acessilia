@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-29
-- **Components:** core
+- **Components:** core, docstruct
 - **Issues:** #871, #640, #867, #840
 
 ## Context
@@ -33,26 +33,36 @@ of the formula and the final document variables.
 1. **The regeneration stays a projection outside the plan.** A new inline-math
    mark does not reopen `verbalize-formula`; the obligation stays `satisfied`
    because its method ran and its evidence holds. The payload builder runs the
-   selective invalidation once more against the final manifest before it
-   projects the document, so evidence a later planned step adds is weighed
-   too. What cannot be vouched for is dropped, and the canonical build
-   recomputes it from the final manifest.
+   selective invalidation against the context of the pages it is about to
+   deliver, not the manifest alone: `docstruct.canonical.payload_math_variables`
+   reads the same projected blocks the canonical build reads, so evidence
+   excluded from the payload is not used either. What cannot be vouched for is
+   dropped, and the canonical build recomputes it from that projection.
 2. **Invalidation is selective.** A conversion is dropped only when the
-   variables of the final manifest change the LaTeX the conversion sent
+   variables of the delivered context change the LaTeX the conversion sent
    (`mark_implicit_products` of the normalized formula). A formula no new
    variable affects keeps its result.
 3. **A conversion carries its provenance.** `mathml` and `verbalization` are
    recorded with the variables they used and a digest of the value produced
-   (`metadata["formula_conversion"]`). A result without this provenance came
-   from the extractor and must be preserved; a result whose digest no longer
-   matches was corrected by another step and must be preserved too. The core
-   invalidates only what it wrote and can prove is stale.
+   (`metadata["formula_conversion"]`). A result whose digest no longer matches
+   was corrected by another step and is preserved without the stale attribution.
+   A result without this provenance has unknown origin: it may come from the
+   extractor or from a checkpoint written before this ADR. The core preserves
+   it conservatively because it cannot prove it stale; it does not invent
+   retrospective provenance.
 4. **The evidence is the recognized span.** The step weighs an element by the
    spans `docstruct.text.math_spans` identifies, not by the presence of `$`.
    Currency and a stray delimiter are not variable evidence.
 5. **Only the variable-dependent results are invalidated.** `mathml` and
    `verbalization` depend on the document's variables. The LaTeX and a legacy
    `latex_normalized` do not and stay.
+6. **Invalidation is deterministic; regeneration is operational.** The
+   invalidation only removes results and needs no provider. Regenerating them
+   calls the Toolbox (`math.convert`, `math.verbalize`); when that capability
+   is unavailable or rejects a formula, the existing degradation policy applies:
+   the formula keeps its LaTeX, the run records the technical warning, and the
+   `verbalize-formula` obligation is not retroactively reopened. This ADR does
+   not claim that regeneration always succeeds.
 
 ## Consequences
 
@@ -65,13 +75,14 @@ of the formula and the final document variables.
   provenance for the run, not a new canonical field: the payload builder
   filters it, so the delivered document does not expose it.
 - A conversion made by a core older than this ADR has no provenance and is
-  preserved. That is the conservative choice: the core cannot prove it is
-  stale. Later conversions record enough to decide.
+  preserved as unknown origin. That is the conservative choice: the core cannot
+  prove it is stale. Later conversions record enough to decide.
 - The policy lives in
-  `acessilia_core/pipeline/formula_conversions.py`; the canonical build is
-  unchanged. `libs/core/tests/test_formula_conversions.py` and
+  `acessilia_core/pipeline/formula_conversions.py`; `payload_math_variables`
+  lives in `docstruct.canonical` so the invalidation and the enrichment share
+  the same projected context. `libs/core/tests/test_formula_conversions.py` and
   `libs/core/tests/test_inline_math_method.py` cover the affected, unaffected,
-  extractor-provided, externally corrected, checkpoint and currency cases.
+  unknown-origin, externally corrected, checkpoint, payload and currency cases.
 - Reopening obligations remains the option when a step needs its providers,
   failures and validation in the plan. That is tracked by the truth-maintenance
   research (#619, #852), not by this decision.

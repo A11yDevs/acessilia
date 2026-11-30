@@ -7,14 +7,15 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 A new inline-math mark no longer drops `mathml` and `verbalization` from every
 formula: the step compares the implicit products under the variables each
 conversion used with the document's final variables and invalidates only the
-ones whose marked LaTeX changes. A conversion the extractor provided, or one a
-later step corrected, is preserved even when the variables change; this core
-records the variables and a digest of each result it writes in
-`metadata.formula_conversion`. The step also weighs a block by the inline math
+ones whose marked LaTeX changes. A conversion of unknown origin (the extractor
+or a legacy checkpoint), or one a later step corrected, is preserved even when
+the variables change; this core records the variables and a digest of each
+result it writes in `metadata.formula_conversion`. The step also weighs a block by the inline math
 spans `docstruct.text.math_spans` recognizes instead of the `$` character, so
 currency (`R$ 10,00`) is not variable evidence. The payload builder repeats
-the selective invalidation against the final manifest before projecting, so
-evidence a later planned step adds is weighed too. The `verbalize-formula`
+the selective invalidation against the projected pages, using the canonical
+math context, so evidence a later planned step adds is weighed and content the
+payload excludes is not. The `verbalize-formula`
 obligation stays satisfied and the canonical build regenerates only what was
 dropped, as a projection of the final manifest (ADR-0036).
 

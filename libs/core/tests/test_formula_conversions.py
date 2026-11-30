@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.formula_conversions import (
     carries_inline_math,
     document_variables,
@@ -21,6 +22,35 @@ from acessilia_core.pipeline.formula_conversions import (
     record_conversion,
 )
 from acessilia_core.pipeline.payload import build_pddl_structured_payload
+from docstruct.canonical import payload_math_variables
+from docstruct.text.implicit_products import INVISIBLE_TIMES
+
+
+class _RecordingEnricher:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def normalize(self, latex: str) -> str:
+        return latex
+
+    def to_mathml(self, latex: str) -> str:
+        self.calls.append(("to_mathml", latex))
+        return "<math/>"
+
+    def verbalize(self, latex: str) -> str:
+        self.calls.append(("verbalize", latex))
+        return "fala"
+
+
+def _payload(manifest: ProcessingManifest) -> dict:
+    return build_pddl_structured_payload(
+        file_path=Path("/tmp/doc.pdf"),
+        manifest=manifest,
+        plan=SimpleNamespace(plan_id="p", planner="internal", expected_total_cost=0),
+        planner_backend="internal",
+        execution_report=SimpleNamespace(status="completed", execution_id="e"),
+        comparison=None,
+    )
 
 
 def _manifest(*, formula: str, evidence: str = "") -> ProcessingManifest:
@@ -131,32 +161,92 @@ def test_provenance_survives_a_checkpoint_round_trip() -> None:
     assert "formula_conversion" not in formula.metadata
 
 
-def test_the_payload_projects_the_final_variables() -> None:
-    """Evidence a later step adds after the inline math still invalidates the
-    conversion: the payload is the projection against the final manifest."""
-    manifest = _manifest(formula="g(12+g)")
-    formula = manifest.elements[0]
+def test_the_payload_projects_the_final_variables_and_the_canonical_result() -> None:
+    """Evidence a later step adds still invalidates the conversion, and the
+    delivered canonical document regenerates it with the final variables."""
+    formula = build_element("f1", "formula", text="g(12+g)", reading_order=1)
     _converted(formula)
-    manifest.elements.append(
-        build_element("f2", "formula", text="g = 7", reading_order=2)
+    unaffected = build_element(
+        "f2",
+        "formula",
+        text="x = 1",
+        reading_order=2,
+        metadata={"mathml": "<math>kept</math>", "verbalization": "x igual a 1"},
     )
+    evidence = build_element("f3", "formula", text="g = 7", reading_order=3)
+    manifest = build_manifest([formula, unaffected, evidence], [])
 
-    build_pddl_structured_payload(
-        file_path=Path("/tmp/doc.pdf"),
-        manifest=manifest,
-        plan=SimpleNamespace(
-            plan_id="p", planner="internal", expected_total_cost=0
-        ),
-        planner_backend="internal",
-        execution_report=SimpleNamespace(
-            status="completed", execution_id="e"
-        ),
-        comparison=None,
-    )
+    payload = _payload(manifest)
+    enricher = _RecordingEnricher()
+    build_canonical_document(payload, title="t", math_enricher=enricher)
 
     assert "mathml" not in formula.metadata
     assert "verbalization" not in formula.metadata
     assert "formula_conversion" not in formula.metadata
+    assert unaffected.metadata["mathml"] == "<math>kept</math>"
+    marked = [latex for method, latex in enricher.calls if method == "to_mathml"]
+    assert "g" + INVISIBLE_TIMES + "(12+g)" in marked
+    assert all("x = 1" not in latex for latex in marked)
+
+
+def test_payload_math_variables_are_the_canonical_context() -> None:
+    payload = {
+        "pages": [
+            {
+                "blocks": [
+                    {"type": "paragraph", "text": "seja $h \\neq 0$", "metadata": {}},
+                    {"type": "math", "text": "h(1+h)", "metadata": {}},
+                    {"type": "paragraph", "text": "$g = 7$", "metadata": {}},
+                ]
+            }
+        ]
+    }
+    enricher = _RecordingEnricher()
+
+    build_canonical_document(payload, title="t", math_enricher=enricher)
+
+    assert payload_math_variables(payload) == frozenset({"g", "h"})
+    assert "h" + INVISIBLE_TIMES + "(1+h)" in [
+        latex for method, latex in enricher.calls if method == "to_mathml"
+    ]
+
+
+def test_payload_math_variables_ignore_content_outside_the_projection() -> None:
+    """A scene text excluded from the pages is not evidence for the canonical
+    build; the invalidation must use the same context."""
+    payload = {
+        "text": "fora da projeção: $g = 7$",
+        "pages": [{"blocks": [{"type": "paragraph", "text": "sem matemática"}]}],
+    }
+
+    assert payload_math_variables(payload) == frozenset()
+
+
+def test_a_legacy_checkpoint_without_provenance_is_preserved() -> None:
+    manifest = _manifest(formula="h(12+h)", evidence="seja $h \\neq 0$")
+    formula = manifest.elements[0]
+    formula.metadata.update({"mathml": "<math/>", "verbalization": "legado"})
+    restored = ProcessingManifest.model_validate(manifest.model_dump(mode="json"))
+
+    invalidate_affected_conversions(restored)
+
+    formula = restored.elements[0]
+    assert formula.metadata["mathml"] == "<math/>"
+    assert formula.metadata["verbalization"] == "legado"
+
+
+def test_external_provenance_is_removed_without_context_change() -> None:
+    manifest = _manifest(formula="x = 1")
+    formula = manifest.elements[0]
+    _converted(formula)
+    formula.metadata["verbalization"] = "revisado por uma pessoa"
+
+    invalidate_affected_conversions(manifest)
+
+    assert formula.metadata["verbalization"] == "revisado por uma pessoa"
+    assert "mathml" in formula.metadata
+    assert "mathml" in formula.metadata["formula_conversion"]
+    assert "verbalization" not in formula.metadata["formula_conversion"]
 
 
 def test_a_table_without_an_ast_still_carries_text_evidence() -> None:

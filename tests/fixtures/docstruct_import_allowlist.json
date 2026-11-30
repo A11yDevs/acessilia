@@ -28,6 +28,9 @@
         "_enrich_math_blocks",
         "build_canonical_document",
         "sanitize_canonical_document"
+      ],
+      "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [
+        "payload_math_variables"
       ]
     }
   },
@@ -554,7 +557,7 @@
   "docstruct.text.implicit_products": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/pipeline/handlers/formula.py": [
+      "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [
         "implicit_product_variables",
         "mark_implicit_products"
       ]
@@ -596,7 +599,7 @@
         "has_latex_markup",
         "latex_text_agreement"
       ],
-      "libs/core/src/acessilia_core/pipeline/handlers/formula.py": [
+      "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [
         "bare_latex"
       ],
       "libs/core/src/acessilia_core/pipeline/handlers/inspection.py": [
@@ -613,7 +616,7 @@
   "docstruct.text.math_spans": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/pipeline/handlers/formula.py": [
+      "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [
         "block_prose",
         "inline_math_sources"
       ]
@@ -622,8 +625,10 @@
   "docstruct.text.named_operators": {
     "class": "algorithm",
     "files": {
+      "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [
+        "normalize_named_operators"
+      ],
       "libs/core/src/acessilia_core/pipeline/handlers/formula.py": [
-        "normalize_named_operators",
         "speak_named_operators"
       ]
     }

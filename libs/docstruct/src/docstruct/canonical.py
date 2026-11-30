@@ -153,6 +153,24 @@ def build_canonical_document(
     }
 
 
+def payload_math_variables(
+    source_payload: dict[str, Any], *, inline_math_promote: bool = True
+) -> frozenset[str]:
+    """The document variables this payload gives the canonical enrichment.
+
+    Shares the parse, promotion and section building of
+    :func:`build_canonical_document`, so a caller that invalidates a formula
+    conversion before the build compares it with the same context the
+    enrichment later reads. That includes the payload's projection: content
+    the payload dropped (scene text, for example) is not evidence here either.
+    """
+    cleaned = sanitize_text(str(source_payload.get("text", "")))
+    blocks = _parse_structured_blocks(source_payload, cleaned)
+    if inline_math_promote:
+        _promote_whole_inline_math(blocks)
+    return implicit_product_variables(_math_sources(_build_sections(blocks)))
+
+
 def _promote_whole_inline_math(blocks: list[dict[str, Any]]) -> None:
     """Turn each paragraph made of one inline math span into a ``math`` block.
 

@@ -414,14 +414,16 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
    conversões cujo LaTeX marcado muda (#871): compara os produtos implícitos
    sob as variáveis que cada conversão registrou com as variáveis atuais do
    documento (`pipeline/formula_conversions.py`). Uma conversão que nenhuma
-   variável nova afeta mantém seu resultado; também a que veio do extrator, ou
-   a que um passo posterior corrigiu (o digest registrado não confere mais). A
+   variável nova afeta mantém seu resultado; também a de origem desconhecida
+   (o extrator ou um checkpoint legado), ou a que um passo posterior corrigiu
+   (o digest registrado não confere mais). A
    evidência é lida dos trechos que `docstruct.text.math_spans` reconhece, não
    do caractere `$` isolado, então a moeda brasileira (`R$ 10,00`) não é
    evidência de variável. O construtor do payload repete a invalidação
-   seletiva contra o manifesto final antes de projetar o documento, então
-   evidência que um passo planejado posterior acrescenta também é pesada. A
-   obrigação `verbalize-formula`
+   seletiva contra as páginas projetadas, usando
+   `docstruct.canonical.payload_math_variables`, então evidência que um passo
+   planejado posterior acrescenta é pesada e conteúdo que o payload exclui não
+   é. A obrigação `verbalize-formula`
    continua `satisfied`: o método dela rodou e a sua
    evidência vale. A construção canônica regenera só o que foi descartado, a
    partir do manifesto final (`_enrich_math_blocks`, com o enriquecedor

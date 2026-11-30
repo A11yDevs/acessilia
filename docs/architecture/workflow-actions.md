@@ -402,13 +402,15 @@ the manifest. **The enrichment migration needs no domain change.**
    whose marked LaTeX changes (#871): it compares the implicit products under
    the variables each conversion recorded with the document's current
    variables (`pipeline/formula_conversions.py`). A conversion no new variable
-   affects keeps its result; so does one the extractor provided, or one a
-   later step corrected (the recorded digest no longer matches). The evidence
+   affects keeps its result; so does one whose origin is unknown (the extractor
+   or a legacy checkpoint), or one a later step corrected (the recorded digest
+   no longer matches). The evidence
    is read from the spans `docstruct.text.math_spans` recognizes, not from the
    bare `$` character, so Portuguese currency (`R$ 10,00`) is not variable
    evidence. The payload builder repeats the selective invalidation against
-   the final manifest before projecting the document, so evidence a later
-   planned step adds is weighed too. The `verbalize-formula` obligation
+   the projected pages, using `docstruct.canonical.payload_math_variables`, so
+   evidence a later planned step adds is weighed and content the payload
+   excludes is not. The `verbalize-formula` obligation
    stays `satisfied`: the step's method ran
    and its evidence holds. The canonical build regenerates only what was
    dropped, from the final manifest (`_enrich_math_blocks`, with the

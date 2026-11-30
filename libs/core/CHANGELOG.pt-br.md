@@ -7,15 +7,15 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 Uma nova marca de matemática inline não descarta mais `mathml` e
 `verbalization` de toda fórmula: o passo compara os produtos implícitos sob as
 variáveis que cada conversão usou com as variáveis finais do documento e
-invalida só as que têm o LaTeX marcado alterado. Uma conversão fornecida pelo
-extrator, ou corrigida por um passo posterior, é preservada mesmo quando as
-variáveis mudam; este core registra as variáveis e um digest de cada resultado
+invalida só as que têm o LaTeX marcado alterado. Uma conversão de origem desconhecida
+(o extrator ou um checkpoint legado), ou corrigida por um passo posterior, é
+preservada mesmo quando as variáveis mudam; este core registra as variáveis e um digest de cada resultado
 que escreve em `metadata.formula_conversion`. O passo também pesa um bloco
 pelos trechos de matemática inline que `docstruct.text.math_spans` reconhece,
 em vez do caractere `$`, então moeda (`R$ 10,00`) não é evidência de variável.
-O construtor do payload repete a invalidação seletiva contra o manifesto final
-antes de projetar, então evidência que um passo planejado posterior acrescenta
-também é pesada. A obrigação `verbalize-formula` continua satisfeita e a
+O construtor do payload repete a invalidação seletiva contra as páginas
+projetadas, usando o contexto matemático canônico, então evidência que um passo
+planejado posterior acrescenta é pesada e conteúdo que o payload exclui não é. A obrigação `verbalize-formula` continua satisfeita e a
 construção canônica regenera só o que foi descartado, como projeção do
 manifesto final (ADR-0036).
 
