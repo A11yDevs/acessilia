@@ -131,6 +131,24 @@ def element_crop_page(
     return page or 0
 
 
+def saved_crop_path(element: ManifestElement) -> Path | None:
+    """The saved ``region_crop`` path in ``element.metadata``, if any."""
+    saved = element.metadata.get("region_crop")
+    return Path(saved) if isinstance(saved, str) and saved else None
+
+
+def saved_crop_is_readable(element: ManifestElement) -> bool:
+    """Whether the element's saved ``region_crop`` can be read, as the step reads it."""
+    path = saved_crop_path(element)
+    if path is None:
+        return False
+    try:
+        path.read_bytes()
+    except OSError:
+        return False
+    return True
+
+
 def _extract_picture_bytes(
     source_file: Path,
     element: ManifestElement,

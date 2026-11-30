@@ -180,7 +180,7 @@ def _formula_region_calls(
     the formula path. A readable saved crop or a region with no page needs no
     render (#859)."""
     if manifest is not None:
-        from acessilia_core.pipeline.enrichment.formulas import (
+        from acessilia_core.pipeline.enrichment.formula_calls import (
             formula_regions_need_render,
         )
 
@@ -199,7 +199,7 @@ def _formula_recognizer_calls(
     fallback, and without a crop the formula records ``crop_unavailable``
     (#859)."""
     if manifest is not None:
-        from acessilia_core.pipeline.enrichment.formulas import (
+        from acessilia_core.pipeline.enrichment.formula_calls import (
             formula_recognition_calls,
         )
 
