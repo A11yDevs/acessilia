@@ -46,9 +46,13 @@ def test_profiling_patches_are_restored_when_a_pipeline_fails():
     from acessilia_core.planning.pddl_processor import PddlProblemCompiler
     from tests.differential.fake_toolbox import FakeToolbox
 
+    def fail_inside_installed_meter():
+        with baseline.PipelineMeter().installed():
+            raise RuntimeError("controlled failure")
+
     compile_original, request_original = PddlProblemCompiler.compile, FakeToolbox.handle
-    with pytest.raises(RuntimeError, match="controlled failure"), baseline.PipelineMeter().installed():
-        raise RuntimeError("controlled failure")
+    with pytest.raises(RuntimeError, match="controlled failure"):
+        fail_inside_installed_meter()
     assert PddlProblemCompiler.compile is compile_original
     assert FakeToolbox.handle is request_original
 
