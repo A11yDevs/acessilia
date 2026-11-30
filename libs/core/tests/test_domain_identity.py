@@ -42,12 +42,12 @@ def test_every_shipped_domain_file_is_pinned() -> None:
     """Every PDDL domain and its description is pinned.
 
     The directory also holds the versioning policy (``README.md``, #936); it is
-    not a domain file and does not bind saved plans."""
+    not a domain file and does not bind saved plans. Any other stray file must
+    still fail this guard."""
     shipped = {
         path.name
         for path in DEFAULT_DOMAIN_DIR.iterdir()
-        if path.is_file()
-        and path.name.startswith(("domain_v", "domain_description_v"))
+        if path.is_file() and path.name != "README.md"
     }
 
     assert shipped == set(PINNED)

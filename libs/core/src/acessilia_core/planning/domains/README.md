@@ -22,8 +22,9 @@ modes is:
 - [`docs/architecture/pddl-state-projection.md`](../../../../../../docs/architecture/pddl-state-projection.md);
 - [`docs/toolbox_integration.md`](../../../../../../docs/toolbox_integration.md).
 
-The older `v2.2` and `v2.3` files remain next to it for the same reason: they
-are the pairs that historical plans were built with.
+The older `v2.2` and `v2.3` files are pinned historical pairs and differential
+fixtures; the runtime loads only the default pair, so a resumed pre-2.4 plan
+replans under the current domain instead of loading the old one.
 
 ## Changing a domain or its description
 
@@ -34,8 +35,12 @@ Do not edit a pinned pair to correct its prose or behavior. Ship a new version:
 2. point `DEFAULT_DOMAIN_PATH`/`DEFAULT_DESCRIPTION_PATH` in
    `planning/domain_bundle.py` at the new pair;
 3. handle the plan migration, so a saved plan built under the previous version
-   replans instead of failing (the existing migration lives in
-   `pipeline/retired_checkpoints.py` and `planning/domain_bundle.py`);
+   replans instead of failing. The plan checkpoint's identity includes the
+   `pddl_domain` option (`orchestrator._checkpoint_options`), so
+   `RunCheckpoints.load` discards it and the planning phase runs again
+   (`pipeline/checkpointing.py`); the executor's binding checks
+   (`execution/executor.py`) are the backstop. `pipeline/retired_checkpoints.py`
+   migrates a checkpoint only when the change also retires an obligation kind.
 4. add the differential fixture and the migration test.
 
 The freeze policy is part of the versioned contract, not a convenience: the
