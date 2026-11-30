@@ -177,6 +177,36 @@ def _still_this_core(context: dict[str, object], key: str, value: object) -> boo
     return isinstance(entry, dict) and entry.get("sha256") == conversion_digest(value)
 
 
+def conversion_is_current(
+    element: ManifestElement,
+    key: str,
+    variables: frozenset[str],
+    marked: dict[frozenset[str], str] | None = None,
+) -> bool:
+    """Whether ``element``'s ``key`` result is valid evidence under ``variables``.
+
+    The read-only form of the invalidation policy, for a projection that must
+    not change the manifest (the causal profile, #934; ADR-0037). A result is
+    current when it is not empty and:
+
+    - this core produced it (the digest matches) and the variables it used
+      mark the same LaTeX as ``variables``; or
+    - its origin is unknown (no provenance: the extractor or a legacy
+      checkpoint) or it was corrected outside this core (the digest no longer
+      matches): it is kept conservatively, as the invalidation keeps it.
+
+    The presence of the key alone is not evidence.
+    """
+    value = element.metadata.get(key)
+    if not str(value or "").strip():
+        return False
+    context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
+    if not isinstance(context, dict) or not _still_this_core(context, key, value):
+        return True
+    old = _recorded_variables(context, key)
+    return not _affected_by(element, old, variables, {} if marked is None else marked)
+
+
 def invalidate_affected_conversions(
     manifest: ProcessingManifest,
     *,
@@ -253,6 +283,7 @@ def project_payload_conversions(
 __all__ = [
     "carries_inline_math",
     "conversion_digest",
+    "conversion_is_current",
     "document_variables",
     "invalidate_affected_conversions",
     "marked_latex",

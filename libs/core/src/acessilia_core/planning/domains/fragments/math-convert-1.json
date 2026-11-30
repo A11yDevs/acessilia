@@ -1,0 +1,39 @@
+{
+  "schema": "planning/domain-fragment@1",
+  "description": "math.convert v1 reads marked LaTeX and produces MathML. Cost: DEFAULT_METHOD_COSTS['mathml']. Curated in the core until the Toolbox serves it (acessilia-toolbox#221).",
+  "owner": {
+    "capability": "math.convert",
+    "version": 1
+  },
+  "revision": 1,
+  "requirements": [
+    ":strips",
+    ":typing",
+    ":action-costs"
+  ],
+  "types": {
+    "element": "object",
+    "formula": "element"
+  },
+  "predicates": {
+    "has-latex": [
+      "formula"
+    ],
+    "has-mathml": [
+      "formula"
+    ]
+  },
+  "functions": {
+    "total-cost": []
+  },
+  "actions": [
+    {
+      "name": "convert-formula-to-mathml",
+      "binding": {
+        "capability": "math.convert",
+        "version": 1
+      },
+      "pddl": "(:action convert-formula-to-mathml\n  :parameters (?f - formula)\n  :precondition (has-latex ?f)\n  :effect (and (has-mathml ?f) (increase (total-cost) 10)))"
+    }
+  ]
+}

@@ -2,6 +2,19 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.46 — the causal formula pilot: production fragments and problem (#934)
+
+The core ships curated `planning/domain-fragment@1` fragments for the formula
+family: a core base with symbolic delivery actions, and the `math.recognize`,
+`math.convert` and `math.verbalize` v1 fragments, whose costs are the legacy
+method costs. `planning.causal_formulas.compile_formula_problem` projects the
+observed formulas into representation facts (LaTeX, region, current MathML
+and speech, policy-allowed degradation) and one delivery goal per formula,
+with no intermediate obligation and no imposed order. A required catalogue
+snapshot decides which capability fragments are composed.
+`formula_conversions.conversion_is_current` is the read-only form of the
+#871 invalidation policy the projection uses. Nothing is wired into the
+runtime: domain 2.4 stays the default (#1012).
 ## 0.3.45 — decline any positive integer downscale scale (#864)
 
 `plan_downscale` returns `None` for any positive integer before converting it

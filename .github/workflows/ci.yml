@@ -790,6 +790,12 @@ jobs:
               "test_fast_downward_composes_and_recognizes_a_formula_without_latex",
               "test_fast_downward_reuses_latex_already_present",
               "test_fast_downward_calls_no_capability_when_every_representation_holds",
+              "test_fast_downward_pilot_recognizes_converts_and_verbalizes_a_formula_without_latex",
+              "test_fast_downward_pilot_does_not_recognize_a_formula_with_latex",
+              "test_fast_downward_pilot_only_delivers_when_every_result_is_current",
+              "test_fast_downward_pilot_reuses_the_current_result_and_redoes_the_stale_one",
+              "test_fast_downward_pilot_degrades_only_when_the_full_route_is_not_offered",
+              "test_fast_downward_pilot_finds_no_plan_for_a_formula_it_cannot_read",
           }
           report = Path("var/test-results/planning-backends.xml")
           cases = list(ElementTree.parse(report).getroot().iter("testcase"))
