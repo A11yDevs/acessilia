@@ -2,6 +2,18 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.44 — fragmentos de domínio curados e sua composição (#640)
+
+O core lê documentos `planning/domain-fragment@1` (ADR-0038): um fragmento
+PDDL curado e versionado de uma capacidade na sua versão exata de contrato, ou
+o fragmento de workflow do próprio core. `planning.fragments.compose` verifica
+nomes e tipos (requisitos, hierarquia de tipos, assinaturas de predicados,
+ações únicas e corretamente vinculadas, as versões do snapshot do catálogo) e
+gera um domínio determinístico com o digest de cada fragmento usado. Nada é
+traduzido de schemas de ferramentas. A composição não está ligada ao runtime:
+o domínio 2.4 continua padrão e sem mudanças. O job fixado do Fast Downward
+resolve fixtures compostas; o planejador interno interpreta só o domínio 2.4.
+
 ## 0.3.43 — invalidação seletiva e proveniência das conversões de fórmula (#871)
 
 Uma nova marca de matemática inline não descarta mais `mathml` e

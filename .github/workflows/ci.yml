@@ -787,6 +787,9 @@ jobs:
               "test_fast_downward_recognizes_the_formulas_before_it_verbalizes_them",
               "test_fast_downward_classifies_the_formula_regions_before_reading_them",
               "test_fast_downward_marks_the_inline_math_before_the_formula_conversions",
+              "test_fast_downward_composes_and_recognizes_a_formula_without_latex",
+              "test_fast_downward_reuses_latex_already_present",
+              "test_fast_downward_calls_no_capability_when_every_representation_holds",
           }
           report = Path("var/test-results/planning-backends.xml")
           cases = list(ElementTree.parse(report).getroot().iter("testcase"))

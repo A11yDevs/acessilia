@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acessilia:planning:domain-fragment:1",
+  "title": "planning/domain-fragment@1",
+  "description": "A curated, versioned PDDL domain fragment (ADR-0038). A capability fragment belongs to one capability at one exact version; the core fragment holds the core's workflow actions. Actions are curated PDDL text, never translated from tool schemas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "owner", "revision", "requirements", "types", "predicates", "actions"],
+  "properties": {
+    "schema": {"const": "planning/domain-fragment@1"},
+    "description": {"type": "string"},
+    "revision": {
+      "description": "The curated revision of this fragment for its owner and version; a fix to the fragment without a new capability contract bumps it.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "owner": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["capability", "version"],
+          "properties": {
+            "capability": {"$ref": "#/$defs/capability"},
+            "version": {"$ref": "#/$defs/version"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["core", "version"],
+          "properties": {
+            "core": {"$ref": "#/$defs/name"},
+            "version": {"$ref": "#/$defs/version"}
+          }
+        }
+      ]
+    },
+    "requirements": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [":strips", ":typing", ":negative-preconditions", ":equality", ":action-costs"]
+      }
+    },
+    "types": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"$ref": "#/$defs/name"}
+    },
+    "predicates": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/name"}}
+    },
+    "functions": {
+      "type": "object",
+      "propertyNames": {"const": "total-cost"},
+      "additionalProperties": {"type": "array", "maxItems": 0}
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "binding", "pddl"],
+        "properties": {
+          "name": {"$ref": "#/$defs/name"},
+          "binding": {
+            "oneOf": [
+              {"const": "symbolic"},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["capability", "version"],
+                "properties": {
+                  "capability": {"$ref": "#/$defs/capability"},
+                  "version": {"$ref": "#/$defs/version"}
+                }
+              }
+            ]
+          },
+          "pddl": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "capability": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"},
+    "version": {"description": "The exact contract version, as the catalogue and the SDK pin it.", "type": "integer", "minimum": 1}
+  }
+}
