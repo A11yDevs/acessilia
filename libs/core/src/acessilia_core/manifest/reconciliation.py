@@ -99,13 +99,25 @@ def _rewire_removed_dependencies(
     obligations: list[Obligation],
     *,
     removed_ids: set[str],
-    replacement_id: str,
+    replacement_id: str | None,
 ) -> None:
+    """Point edges on removed obligations at the replacement, or drop them
+    when the element's current kind is observation only (#993).
+
+    No production reclassification targets an observation-only type today
+    (``_retype_element`` retypes to ``formula`` or ``picture``); the branch
+    keeps the graph valid if one ever does, and a test pins it."""
     for obligation in obligations:
-        obligation.dependencies = [
-            replacement_id if dependency in removed_ids else dependency
-            for dependency in obligation.dependencies
-        ]
+        if replacement_id is None:
+            obligation.dependencies = [
+                dependency for dependency in obligation.dependencies
+                if dependency not in removed_ids
+            ]
+        else:
+            obligation.dependencies = [
+                replacement_id if dependency in removed_ids else dependency
+                for dependency in obligation.dependencies
+            ]
 
 
 def _reconcile_element_obligations(
@@ -127,7 +139,7 @@ def _reconcile_element_obligations(
 
     suffix = element.id.removeprefix("element-")
     default_id = f"obligation-{plan.current_kind}-{suffix}"
-    if not has_current:
+    if not has_current and plan.methods:
         retained.append(
             build_element_obligation(
                 element,
@@ -145,7 +157,7 @@ def _reconcile_element_obligations(
             if obligation.target_ids == [element.id]
             and obligation.kind == plan.current_kind
         ),
-        default_id,
+        default_id if plan.methods else None,
     )
     _rewire_removed_dependencies(
         retained, removed_ids=removed_ids, replacement_id=replacement_id

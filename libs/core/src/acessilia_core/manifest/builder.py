@@ -77,10 +77,16 @@ OBLIGATION_BY_TYPE = {
         MSG_OBLIGATION_FORMULA,
         ["mathml", "latex-verbalizer", "human-review"],
     ),
+    # Observation only since Core 0.3.42 (#993): the payload builder
+    # normalizes every code block (``_element_to_block``), so no method is
+    # planned for it. An empty method list means observation only, on purpose:
+    # ``test_observation_only_kinds_are_exactly_the_retired_ones`` keeps every
+    # such kind in ``RETIRED_OBLIGATION_KINDS``, so a list emptied by mistake
+    # fails a test instead of silently stopping the planning of a type.
     "code": (
         "preserve-code-semantics",
         MSG_OBLIGATION_CODE,
-        ["pandoc-code", "human-review"],
+        [],
     ),
     "unknown": (
         "review-structure",
@@ -94,7 +100,6 @@ DEFAULT_METHOD_COSTS = {
     "pandoc-table": 15,
     "mathml": 10,
     "latex-verbalizer": 20,
-    "pandoc-code": 10,
     "pymupdf-region": 30,
     "vision-page-inspection": 25,
     "deterministic-heading-repair": 5,
@@ -657,6 +662,9 @@ def _derive_processing_needs(
         observations.append(
             build_element_observation(element, kind=kind, rationale=rationale)
         )
+        if not methods:
+            # Observation only: another step does the work (#993).
+            continue
         obligations.append(
             build_element_obligation(
                 element,
@@ -737,7 +745,8 @@ def reconcile_reclassified_element_processing_needs(
     """Reconcile derived observations/obligations after an element changes type.
 
     The standard processing need associated with the reclassified element is
-    replaced, and the v2.3 needs bound to its previous type
+    replaced (or only removed, when the new type is observation only, such as
+    ``code`` since #993), and the v2.3 needs bound to its previous type
     (``TYPE_BOUND_V23_KINDS``, such as ``normalize-formula``) are dropped;
     every other observation/obligation (e.g. the v2.3 needs derived from
     dual-provider fusion evidence) is kept untouched instead of rebuilding the

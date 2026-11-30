@@ -77,7 +77,7 @@ Legenda de **Caminho de chamada**: como o core alcança a capacidade.
 | `accessibility.mark` | **ausente** | — | `pure-accessibility` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `chem.convert` | **ausente** | — | `pure-chem` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `chem.recognize` | **ausente** | — | `docling-chem` | pendente: cliente e obrigação/método/handler acionados por evidência |
-| `code.normalize` | **ausente** | — | `pure-code` | pendente: cliente e obrigação/método/handler acionados por evidência |
+| `code.normalize` | **ausente** | — | `pure-code` | não planejado: o construtor do payload normaliza todo bloco de código, e o `pandoc-code` aposentado era redundante (#993); o `code.normalize@1` usa outro algoritmo |
 | `text.postprocess` | **ausente** | — | `pure-text` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `music.omr` | **ausente** | — | `homr`, `audiveris` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `cache.get` / `cache.put` | — (interno) | — | `valkey` | cache interno da Toolbox; não é capacidade pública |
@@ -152,7 +152,8 @@ saudável; desligá-lo pulava a execução em vez de expor a lacuna.
 
 > Retrato histórico dessa correção. Os métodos locais atuais estão em
 > `LOCAL_METHODS`, em `planning/toolbox_gate.py`; o `latex-normalizer` foi
-> aposentado no core 0.3.37 (#804), e o `rep-guard` no core 0.3.39 (#986).
+> aposentado no core 0.3.37 (#804), o `rep-guard` no core 0.3.39 (#986) e o
+> `pandoc-code` no core 0.3.42 (#993).
 
 - **Todo método admissível está contabilizado.** Cada um resolve para um handler
   registrado ou é reportado ao planejador como indisponível;

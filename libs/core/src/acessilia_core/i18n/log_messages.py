@@ -385,8 +385,8 @@ MSG_OBLIGATION_FORMULA_RECOGNITION: str = (
 MSG_OBLIGATION_FORMULA: str = (
     "The formula must carry an accessible mathematical representation plus verbalization."
 )
-#: Manifest processing-needs rationale for code elements, used as the LLM prompt obligation text per element type.
-MSG_OBLIGATION_CODE: str = "The code block must preserve indentation, language and literal reading."
+#: Message of the ``code-requires-processing`` observation; code plans no obligation since #993.
+MSG_OBLIGATION_CODE: str = "Code block: the export normalizes its line breaks and indentation."
 #: Manifest processing-needs rationale for unknown/unrecognized elements, used as the LLM prompt obligation text per element type.
 MSG_OBLIGATION_UNKNOWN: str = "Unrecognized elements require structural inspection."
 #: Heading that opens a slide of a presentation that has a title; {number} is the slide, {total} the slides in the deck, {title} the slide title.

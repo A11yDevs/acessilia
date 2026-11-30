@@ -123,7 +123,7 @@ algorithms. Full reference-only separation remains the #914 proposal.
 
 These are logical execution families, not new service names. Entries below
 are **migration candidates**, not newly registered capabilities. The current
-Core still has 17 transitional and two validation methods in
+Core still has 16 transitional and two validation methods in
 [`LOCAL_METHODS`](../../libs/core/src/acessilia_core/planning/toolbox_gate.py).
 
 A transitional method is audited before any remote contract is written (#804,
@@ -133,7 +133,7 @@ A transitional method is audited before any remote contract is written (#804,
 | Destination | When |
 |---|---|
 | **Retire** | Its result has no consumer: `latex-normalizer` (core 0.3.37, #804). |
-| **Remove a duplicate** | Another step already does the work, with the inputs it needs, on the data actually used: `rep-guard`, whose guard the fusion runs with its reference texts (core 0.3.39, #986). |
+| **Remove a duplicate** | Another step already does the work, with the inputs it needs, on the data actually used: `rep-guard`, whose guard the fusion runs with its reference texts (core 0.3.39, #986); `pandoc-code`, whose normalization the payload builder applies to every code block (core 0.3.42, #993). |
 | **Absorb** | It only prepares the input of a larger capability; no RPC exists only to produce evidence. |
 | **Migrate** | It has its own purpose, sufficient inputs and a well-defined contract: `norm-fix` (#929). |
 | **Keep in the Core** | It is planning, decision or semantic acceptance, not computation. |
@@ -162,7 +162,7 @@ policy versioning) is tracked in #979, with #955.
 | Core/SDK work | Suitable execution family and library | Contract status and Core responsibility |
 |---|---|---|
 | `norm-fix` | Existing lightweight process → new runtime function → `docstruct.text.norm_fix`. | First slice [#929](https://github.com/A11yDevs/acessilia/issues/929). New versioned normalization contract; Core selects targets and applies validated observations. |
-| `unicode-repair`, `line-number-extractor`, `verse-chunker`, `pandoc-code`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | CPU text/structure functions from Docstruct, grouped only where contracts permit. | Audit existing `code.normalize@1`/`text.postprocess@1` for reusable primitives; no equivalent batch contract is demonstrated. Preserve context/evidence and keep eligibility/acceptance decisions in the Core. `latex-normalizer` was retired in Core 0.3.37 (#804) instead of migrated: its output had no consumer. `rep-guard` was retired in Core 0.3.39 (#986): without the reference texts the fusion's guard uses, re-guarding the delivered text failed the job or cut legitimate repetition. |
+| `unicode-repair`, `line-number-extractor`, `verse-chunker`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | CPU text/structure functions from Docstruct, grouped only where contracts permit. | Audit existing `code.normalize@1`/`text.postprocess@1` for reusable primitives; no equivalent batch contract is demonstrated. Preserve context/evidence and keep eligibility/acceptance decisions in the Core. `latex-normalizer` was retired in Core 0.3.37 (#804) instead of migrated: its output had no consumer. `rep-guard` was retired in Core 0.3.39 (#986): without the reference texts the fusion's guard uses, re-guarding the delivered text failed the job or cut legitimate repetition. `pandoc-code` was retired in Core 0.3.42 (#993): the payload builder already normalizes every code block with the same function (idempotent since Docstruct 0.6.1, #997), and the method failed the job on an empty block. |
 | `xycut-order`, `skeleton-order` | CPU layout functions (`docstruct.fusion.xycut`, `skeleton`). | Stable ids, boxes, source order and resulting order need an explicit contract. Core chooses which evidence/obligation to serve. |
 | `agreement-rule`, `rescue-omitted`, `table-smart-fusion`; SDK fusion composition | CPU fusion/runtime plus existing extraction providers. | Reuse structural primitives; define fusion/route/provenance results and partial-failure semantics. Core owns quality policy and alternative selection. |
 | `table-enrichment`, `pandoc-table` validation | Existing recognizers/VLM plus CPU AST normalization. | Reuse table capability work, including [Toolbox #170](https://github.com/A11yDevs/acessilia-toolbox/issues/170). An extracted table and a valid recognized table are not interchangeable without contract checks. |

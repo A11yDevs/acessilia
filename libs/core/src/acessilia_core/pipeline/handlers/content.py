@@ -3,22 +3,21 @@
 Picture descriptions are produced by the ``picture-description`` method that
 ``describe-image`` depends on (#640, M1), and table structures by the
 ``table-enrichment`` method that ``linearize-table`` depends on (M2);
-their handlers verify that the work happened instead of pretending to do it. Code blocks are normalized in place. Moved verbatim from
-the PDDL orchestrator (#402, phase 3, step 6).
+their handlers verify that the work happened instead of pretending to do it.
+Moved verbatim from the PDDL orchestrator (#402, phase 3, step 6). The code
+method ``pandoc-code`` was retired in Core 0.3.42 (#993): the payload builder
+normalizes every code block with ``normalize_code_text``, idempotent since
+Docstruct 0.6.1.
 """
 
 from __future__ import annotations
 
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
-from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.handlers.common import _target_elements
 from acessilia_core.pipeline.handlers.messages import (
-    MSG_CODE_NO_CODE,
-    MSG_CODE_NORMALIZED,
-    MSG_CODE_NORMALIZED_PARTIAL,
     MSG_TABLE_NO_STRUCTURE,
     MSG_TABLE_NO_TABLE,
     MSG_TABLE_VALIDATED,
@@ -31,7 +30,6 @@ from docstruct.tables.ast import (
     linearize_table_for_text,
     raw_rows_from_table_ast as _rows_from_table_ast,
 )
-from docstruct.text.code_reflow import normalize_code_text
 
 
 def _handle_vision_description_method(
@@ -132,48 +130,4 @@ def _handle_pandoc_table_method(
         message=n(*MSG_TABLE_VALIDATED, len(elements)).format(
             count=len(elements)
         ),
-    )
-
-
-def _handle_pandoc_code_method(
-    manifest: ProcessingManifest, obligation_id: str
-) -> MethodResult:
-    """Normalize code targets in place and report how many blocks were changed.
-
-    The normalized text is the evidence: ``MethodResult`` carries the count and
-    nothing needs a per-element marker, since the manifest records the method
-    attempt that satisfied the obligation.
-    """
-    elements = [
-        el for el in _target_elements(manifest, obligation_id) if el.type == "code"
-    ]
-    if not elements:
-        return MethodResult(
-            success=False,
-            validated=False,
-            message=t(MSG_CODE_NO_CODE),
-        )
-
-    normalized = 0
-    for element in elements:
-        text = normalize_code_text(element.text or "")
-        if not text:
-            continue
-        before = content_revision(element)
-        element.text = text
-        invalidate_derived_results(element, before=before)
-        normalized += 1
-
-    if normalized != len(elements):
-        return MethodResult(
-            success=False,
-            validated=False,
-            message=n(
-                *MSG_CODE_NORMALIZED_PARTIAL, len(elements)
-            ).format(done=normalized, total=len(elements)),
-        )
-    return MethodResult(
-        success=True,
-        validated=True,
-        message=n(*MSG_CODE_NORMALIZED, normalized).format(count=normalized),
     )

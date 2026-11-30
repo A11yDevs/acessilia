@@ -725,8 +725,8 @@ msgstr ""
 "The formula must carry an accessible mathematical representation plus "
 "verbalization."
 
-msgid "The code block must preserve indentation, language and literal reading."
-msgstr "The code block must preserve indentation, language and literal reading."
+msgid "Code block: the export normalizes its line breaks and indentation."
+msgstr "Code block: the export normalizes its line breaks and indentation."
 
 msgid "Unrecognized elements require structural inspection."
 msgstr "Unrecognized elements require structural inspection."
@@ -2309,9 +2309,6 @@ msgstr "No table found for the obligation"
 msgid "Table without tabular structure: {ids}"
 msgstr "Table without tabular structure: {ids}"
 
-msgid "No code block found for the obligation"
-msgstr "No code block found for the obligation"
-
 msgid "No text eligible for normalization"
 msgstr "No text eligible for normalization"
 
@@ -2649,18 +2646,6 @@ msgid "Table structure validated for {count} table"
 msgid_plural "Table structures validated for {count} tables"
 msgstr[0] "Table structure validated for {count} table"
 msgstr[1] "Table structures validated for {count} tables"
-
-#, python-brace-format
-msgid "Code normalized in {count} block"
-msgid_plural "Code normalized in {count} blocks"
-msgstr[0] "Code normalized in {count} block"
-msgstr[1] "Code normalized in {count} blocks"
-
-#, python-brace-format
-msgid "Code normalized in {done}/{total} block"
-msgid_plural "Code normalized in {done}/{total} blocks"
-msgstr[0] "Code normalized in {done}/{total} block"
-msgstr[1] "Code normalized in {done}/{total} blocks"
 
 #, python-brace-format
 msgid "Normalization assessed {count} element; {changed} changed"

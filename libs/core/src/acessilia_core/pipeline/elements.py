@@ -209,7 +209,8 @@ def _build_picture_fields(
 def _build_code_fields(
     _element: ManifestElement, text: str, _metadata: dict[str, Any]
 ) -> dict[str, Any]:
-    return {"type": "code", "text": normalize_code_text(text)}
+    # ``text`` is already normalized by ``_element_to_block`` (#993).
+    return {"type": "code", "text": text}
 
 
 def _build_formula_fields(
@@ -247,6 +248,11 @@ def _element_to_block(
         "metadata": metadata,
     }
     text = element.text or ""
+    if element.type == "code":
+        # Every code block, a callout's content included: the payload is the
+        # only place code is normalized since ``pandoc-code`` was retired
+        # (#993), and ``normalize_code_text`` is idempotent (Docstruct 0.6.1).
+        text = normalize_code_text(text)
     callout_fields = _callout_block_fields(metadata, text, callout_titles)
     if callout_fields is not None:
         block.update(callout_fields)

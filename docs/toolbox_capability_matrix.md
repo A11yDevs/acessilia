@@ -75,7 +75,7 @@ Legend for **Call path**: how the core reaches the capability.
 | `accessibility.mark` | **absent** | — | `pure-accessibility` | pending: evidence-driven client and obligation/method/handler |
 | `chem.convert` | **absent** | — | `pure-chem` | pending: evidence-driven client and obligation/method/handler |
 | `chem.recognize` | **absent** | — | `docling-chem` | pending: evidence-driven client and obligation/method/handler |
-| `code.normalize` | **absent** | — | `pure-code` | pending: evidence-driven client and obligation/method/handler |
+| `code.normalize` | **absent** | — | `pure-code` | not planned: the payload builder normalizes every code block, and the retired `pandoc-code` was redundant (#993); `code.normalize@1` runs a different algorithm |
 | `text.postprocess` | **absent** | — | `pure-text` | pending: evidence-driven client and obligation/method/handler |
 | `music.omr` | **absent** | — | `homr`, `audiveris` | pending: evidence-driven client and obligation/method/handler |
 | `cache.get` / `cache.put` | — (internal) | — | `valkey` | Toolbox-internal cache; not a public capability |
@@ -152,7 +152,8 @@ gap.
 
 > Historical snapshot of that fix. The current local methods are
 > `LOCAL_METHODS` in `planning/toolbox_gate.py`; `latex-normalizer` was retired
-> in core 0.3.37 (#804) and `rep-guard` in core 0.3.39 (#986).
+> in core 0.3.37 (#804), `rep-guard` in core 0.3.39 (#986) and `pandoc-code` in
+> core 0.3.42 (#993).
 
 - **Every admissible method is accounted for.** Each one now resolves to a
   registered handler or is reported to the planner as unavailable;

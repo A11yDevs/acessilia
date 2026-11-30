@@ -1079,7 +1079,6 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
     handler_messages.MSG_VISION_UNDESCRIBED: "Imagem sem descrição textual: {ids}",
     handler_messages.MSG_TABLE_NO_TABLE: "Nenhuma tabela encontrada para a obrigação",
     handler_messages.MSG_TABLE_NO_STRUCTURE: "Tabela sem estrutura tabular: {ids}",
-    handler_messages.MSG_CODE_NO_CODE: "Nenhum bloco de código encontrado para a obrigação",
     handler_messages.MSG_NORMALIZE_NO_TEXT: "Nenhum texto elegível para normalização",
     handler_messages.MSG_NORMALIZE_FAILED: "Falha na normalização de texto ({reason}); nenhum alvo foi atualizado",
     handler_messages.MSG_NORMALIZE_STALE: "A resposta da normalização de texto está obsoleta; nenhum alvo foi atualizado",
@@ -1197,14 +1196,6 @@ HANDLER_PLURAL_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
     handler_messages.MSG_TABLE_VALIDATED: (
         "Estrutura tabular validada para {count} tabela",
         "Estruturas tabulares validadas para {count} tabelas",
-    ),
-    handler_messages.MSG_CODE_NORMALIZED: (
-        "Código normalizado em {count} bloco",
-        "Código normalizado em {count} blocos",
-    ),
-    handler_messages.MSG_CODE_NORMALIZED_PARTIAL: (
-        "Código normalizado em {done}/{total} bloco",
-        "Código normalizado em {done}/{total} blocos",
     ),
     handler_messages.MSG_NORMALIZE_APPLIED: (
         "Normalização avaliada em {count} elemento; alterações: {changed}",
@@ -1615,7 +1606,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "A fórmula deve possuir representação matemática acessível e verbalização."
         ),
         MSG_OBLIGATION_CODE: (
-            "O bloco de código deve preservar indentação, linguagem e leitura literal."
+            "Bloco de código: a exportação normaliza suas quebras de linha e indentação."
         ),
         MSG_OBLIGATION_UNKNOWN: ("O elemento não classificado requer inspeção estrutural."),
         MSG_SLIDE_HEADING: "Slide {number} de {total}",

@@ -292,7 +292,6 @@ LOCAL_ROLES = ("transitional", "validation", "symbolic")
 LOCAL_METHODS: dict[str, tuple[str, str]] = {
     "deterministic-heading-repair": ("transitional", "docstruct heading repair"),
     "line-number-extractor": ("transitional", "deterministic text rule"),
-    "pandoc-code": ("transitional", "docstruct code reflow, in place"),
     "tailjoin": ("transitional", "docstruct tailjoin"),
     "tailjoin-positioned": ("transitional", "docstruct tailjoin"),
     "unicode-repair": ("transitional", "deterministic text rule"),

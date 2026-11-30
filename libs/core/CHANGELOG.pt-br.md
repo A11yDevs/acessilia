@@ -2,6 +2,51 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.42 — aposentadoria do `pandoc-code`: um bloco de código vazio não derruba mais o job (#993)
+
+Todo elemento `code` ganhava uma obrigação `preserve-code-semantics`, atendida
+só pelo `pandoc-code` local. O método normalizava o texto do código no
+manifesto, o que o construtor do payload já faz para todo bloco de código com
+o mesmo `normalize_code_text`, que normalizava de novo. Num bloco vazio ou só
+com espaços ele falhava, escalava para revisão humana e, como o kind é
+crítico, derrubava o job inteiro.
+- Uma passada de `normalize_code_text` não era idempotente: uma quebra de
+  linha no início ou no fim escondia da primeira passada um bloco achatado,
+  então `"public class A { int x; }\n"` ficava numa linha e a segunda passada o
+  refluía. O texto entregue era, portanto, a passada dupla. A Docstruct 0.6.1
+  repete a passada até o texto estabilizar. Ela é idempotente e igual à antiga
+  passada dupla no corpus testado e em 20.000 entradas aleatórias.
+- O payload normaliza o código em `_element_to_block`, antes do ramo de
+  callout, então o código dentro de um callout também é normalizado. Antes ele
+  só recebia a passada do método aposentado.
+- `tests/test_code_block_delivery.py` compara o texto entregue com a antiga
+  passada dupla para um bloco comum, o conteúdo de um callout e um checkpoint
+  legado já normalizado uma vez.
+- Elementos de código não recebem nenhuma das chaves de conteúdo derivado
+  (#840), então nenhum metadado derivado obsoleto acompanha o texto
+  normalizado.
+- A fidelidade da própria normalização (espaços em literais, TABs, blocos
+  vazios que podem ser conteúdo perdido) é a #998.
+- `preserve-code-semantics` agora é só observação: a observação
+  `code-requires-processing` permanece, sua mensagem descreve a normalização
+  da exportação, e nenhuma obrigação é planejada.
+- Kinds por tipo de elemento agora podem ser só observação.
+  `_derive_processing_needs` não planeja obrigação para uma lista de métodos
+  vazia. Quando um elemento é reclassificado para um desses tipos, nenhuma
+  obrigação substitui a removida, e as arestas sobre a obrigação removida são
+  descartadas; nenhuma reclassificação em produção chega a um desses tipos
+  ainda. Um teste mantém os kinds só de observação iguais a
+  `RETIRED_OBLIGATION_KINDS`, então uma lista de métodos esvaziada por engano
+  falha.
+- O `pandoc-code`, seu handler, custo, mensagens e traduções foram removidos.
+  `LOCAL_METHODS` perde uma entrada transitória, e o subconjunto transitório e
+  a baseline de métodos transitórios ficam com 16 métodos.
+- Manifestos e checkpoints antigos descartam suas obrigações
+  `preserve-code-semantics`, em qualquer status, pela migração da 0.3.37.
+- O construtor do payload continua chamando o `code_reflow` da Docstruct. Isso
+  é dívida da #735 na exportação, não um método planejado.
+- O domínio PDDL e a descrição fixados, o SDK e a Toolbox não mudam.
+
 ## 0.3.41 — os follow-ups da #809: testes do caminho enforce e as descrições congeladas (#936, #937, #939)
 
 - A suíte do Core agora planeja um documento novo sob `enforce` por `decide()`

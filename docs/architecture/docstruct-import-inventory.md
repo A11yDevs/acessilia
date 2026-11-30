@@ -209,7 +209,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.tables.garble` | algorithm | `table_garble_reason` | `pipeline/enrichment/tables` |
 | `docstruct.tables.structured` | algorithm | `normalize_strict_table_ast`, `table_ast_from_structured_rows`, `table_ast_has_structured_content` | `agents/output_schemas`, `pipeline/elements` |
 | `docstruct.tables.text_rows` | algorithm | `rows_from_visual_table_text` | `pipeline/enrichment/tables` |
-| `docstruct.text.code_reflow` | algorithm | `normalize_code_text` | `pipeline/elements`, `pipeline/handlers/content` |
+| `docstruct.text.code_reflow` | algorithm | `normalize_code_text` | `pipeline/elements` (the payload's code blocks; `pipeline/handlers/content` dropped it when `pandoc-code` was retired, #993) |
 | `docstruct.text.equations` | algorithm | `preserve_equation_number`, `split_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` |
 | `docstruct.text.implicit_products` | algorithm | `implicit_product_variables`, `mark_implicit_products` | `pipeline/handlers/formula` |
 | `docstruct.text.inline_math` | algorithm | `Placement`, `assign_runs_to_cells`, `detect_inline_math_by_page`, `splice_inline_math`, `top_left_box` | `pipeline/enrichment/inline_math` |
