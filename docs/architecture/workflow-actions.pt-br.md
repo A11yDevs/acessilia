@@ -457,8 +457,10 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
    `METHOD_OPTIONAL_CAPABILITIES` quando a falta de uma só o degrada por
    elemento (#848). O gate informa uma chamada opcional ausente como
    `degraded_methods` nos metadados de disponibilidade e no log, e nunca
-   exclui o método; o papel dele em `LOCAL_METHODS` (onde a implementação
-   vive) é uma dimensão separada.
+   exclui o método. O relatório é por documento: uma chamada que o documento
+   não fará (uma imagem de DOCX traz os próprios bytes; uma fórmula de DOCX
+   não é renderizada) não é listada (#859). O papel dele em `LOCAL_METHODS`
+   (onde a implementação vive) é uma dimensão separada.
 7. **A retomada continua idempotente.** Hoje um passo pula os objetos que já
    terminou. Como método, o mesmo registro torna barato um passo do plano
    executado de novo, e o checkpoint de execução registra quais passos

@@ -39,10 +39,13 @@ from acessilia_core.pipeline.elements import _table_element_has_structured_conte
 from acessilia_core.pipeline.enrichment.common import (
     _extract_picture_bytes,
     _retry_failed,
+    element_crop_page,
+    fallback_page_number,
     should_retry_vision_failure,
 )
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
+from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 from docstruct.tables.ast import (
     raw_rows_from_table_ast as _rows_from_table_ast,
     table_ast_column_count,
@@ -238,6 +241,28 @@ def _tables_to_read(
         if element.id in garbled or not _table_element_has_structured_content(element)
     ]
     return table_elements, garbled
+
+
+def tables_for_enrichment(
+    manifest: ProcessingManifest, *, visual_review: bool
+) -> tuple[list[ManifestElement], list[ManifestElement]]:
+    """The tables the step will read, and the ones it will crop.
+
+    The first list is what ``_mark_table_inline_math`` may mark once the read
+    writes the AST; the second excludes the tables parsed from their own text
+    (``table_will_backfill``) and the ones with no page to render. A source
+    ``pdf.render`` cannot open (a DOCX or HTML) has no page, so nothing is
+    cropped there (#859)."""
+    tables, garbled = _tables_to_read(manifest, visual_review=visual_review)
+    if manifest.source.media_type not in RENDER_MEDIA_TYPES:
+        return tables, []
+    to_crop = [
+        element
+        for element in tables
+        if element_crop_page(element, fallback_page_number(manifest, element)) >= 1
+        and (element.id in garbled or not table_will_backfill(element))
+    ]
+    return tables, to_crop
 
 
 async def _read_table(
@@ -471,19 +496,39 @@ def _table_reread_disqualified(
     return None
 
 
-def _backfill_table_from_existing_text(element: ManifestElement) -> bool:
+def _backfill_content(
+    element: ManifestElement,
+) -> tuple[list[list[str]], dict[str, Any]] | None:
+    """The table the element's text parses to, or ``None`` when it does not.
+
+    Pure: the gate asks it whether the step will parse a table from its text
+    instead of cropping it (#859), so it must not write the element."""
     text = (element.text or "").strip()
     if not text:
-        return False
-
+        return None
     rows = rows_from_visual_table_text(text)
     if not rows:
-        return False
-
+        return None
     table_ast = table_ast_from_rows(rows)
     if table_ast is None:
+        return None
+    return rows, table_ast
+
+
+def table_will_backfill(element: ManifestElement) -> bool:
+    """Whether the step can build this table's AST from its own text.
+
+    ``_read_one`` tries this before the crop, so such a table never calls
+    ``pdf.render`` (#859)."""
+    return _backfill_content(element) is not None
+
+
+def _backfill_table_from_existing_text(element: ManifestElement) -> bool:
+    content = _backfill_content(element)
+    if content is None:
         return False
 
+    rows, table_ast = content
     before = content_revision(element)
     element.metadata["table_ast"] = table_ast
     element.metadata["table_linearization_hint"] = "text-heuristic"

@@ -2,6 +2,38 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.40 — the degradation report names only the calls the document makes (#859)
+
+The optional-call report (`degraded_methods`, next to `optional`) is now
+filtered by the document when the gate has its manifest. A method is listed
+only when the document will make the missing call:
+- `picture-description` crops a page only when a picture has one; a DOCX or
+  HTML picture carries its own bytes (`_extract_picture_bytes` returns before
+  rendering), and an already described picture is left out, so a DOCX reports
+  nothing;
+- `formula-recognizer` and `formula-region-classifier` skip a source that
+  cannot be rendered. They also reuse a readable saved `region_crop`, and a
+  pageless formula with no saved crop makes neither call; an unreadable saved
+  crop falls through to a render;
+- `table-enrichment` crops a table only when it is read from an image and not
+  parsed from its own text, and reads `document.text.spans` for the tables it
+  will mark — including the ones it reads first, whose new AST makes them
+  markable — only in a PDF with `INLINE_MATH_DETECTION=fonts`;
+- `inline-math-marker` reads the spans only in a PDF with the detection on and
+  prose or a stale table to mark.
+- `optional` is the same per-document list, so a method that makes no call
+  appears with an empty list; `document_filtered: true` records that the report
+  was filtered (the key is absent otherwise). `evaluate` without a manifest
+  keeps the per-method report, omits the key and logs "may run degraded";
+  `decide` always passes the manifest and logs "will run degraded".
+- Each step owns the predicate behind its optional calls
+  (`pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
+  `formula_regions_need_render`, `inline_math_reads_spans`,
+  `table_enrichment_reads_spans`), so the gate and the step cannot drift.
+- The pinning test `test_the_report_is_per_method_not_per_document` is
+  replaced by the DOCX, PDF and text-layer tests, with cases for the table
+  read-then-mark order, the text backfill, the formula page/saved crop and the
+  manifest-less wording.
 ## 0.3.39 — retire `rep-guard`: dual fusion no longer fails on a guarded page (#986)
 
 In dual fusion mode, the fusion guards its merged blocks against repetition

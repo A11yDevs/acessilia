@@ -24,7 +24,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_PDDL_VISION_RETRY_PASS_TABLES,
 )
 from acessilia_core.logger import logger
-from acessilia_core.manifest.models import ManifestElement
+from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.toolbox import _toolbox_render
 from acessilia_core.ports import RunPorts
 from docstruct.data_uri import decode_data_uri
@@ -109,6 +109,46 @@ _EMBEDDED_PICTURE_MAX_BYTES = 20 * 1024 * 1024
 _EMBEDDED_PICTURE_TYPES = frozenset({"image/png", "image/jpeg", "image/jpg"})
 
 
+def fallback_page_number(
+    manifest: ProcessingManifest, element: ManifestElement
+) -> int | None:
+    """The page a picture or table step uses when the element has no box."""
+    if element.page_number is None and len(manifest.pages) == 1:
+        return manifest.pages[0].page_number
+    return element.page_number
+
+
+def element_crop_page(
+    element: ManifestElement, fallback_page_number: int | None = None
+) -> int:
+    """The page a crop renders for ``element``, or ``0`` when it has none.
+
+    The first provenance box's page, else ``fallback_page_number``. A formula
+    passes its own page and no document fallback: a whole page is not a
+    formula crop."""
+    provenance = element.provenance[0] if element.provenance else None
+    page = provenance.page_number if provenance is not None else fallback_page_number
+    return page or 0
+
+
+def saved_crop_path(element: ManifestElement) -> Path | None:
+    """The saved ``region_crop`` path in ``element.metadata``, if any."""
+    saved = element.metadata.get("region_crop")
+    return Path(saved) if isinstance(saved, str) and saved else None
+
+
+def saved_crop_is_readable(element: ManifestElement) -> bool:
+    """Whether the element's saved ``region_crop`` can be read, as the step reads it."""
+    path = saved_crop_path(element)
+    if path is None:
+        return False
+    try:
+        path.read_bytes()
+    except OSError:
+        return False
+    return True
+
+
 def _extract_picture_bytes(
     source_file: Path,
     element: ManifestElement,
@@ -135,7 +175,7 @@ def _extract_picture_bytes(
     )
 
     provenance = element.provenance[0] if element.provenance else None
-    page_number = provenance.page_number if provenance is not None else (fallback_page_number or 0)
+    page_number = element_crop_page(element, fallback_page_number)
     if page_number < 1:
         image = decode_data_uri(
             element.metadata.get("src"),

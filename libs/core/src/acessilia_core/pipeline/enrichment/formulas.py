@@ -55,6 +55,7 @@ from acessilia_core.manifest.builder import (
 )
 from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.enrichment.common import element_crop_page, saved_crop_path
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
 from acessilia_core.ports import RegionCache
@@ -89,15 +90,13 @@ def _formula_recognition_crop(
     its text normalizes to empty). Everything else is the SDK's
     ``crop_formula_region`` on the element's provenance box (ADR-0017).
     """
+    page_number = element_crop_page(element, element.page_number)
     provenance = element.provenance[0] if element.provenance else None
-    page_number = (
-        provenance.page_number if provenance is not None else (element.page_number or 0)
-    )
 
-    saved = element.metadata.get("region_crop")
-    if isinstance(saved, str) and saved:
+    saved = saved_crop_path(element)
+    if saved is not None:
         try:
-            return Path(saved).read_bytes(), page_number
+            return saved.read_bytes(), page_number
         except OSError:
             logger.warning("Formula crop unreadable for {}: {}", element.id, saved)
 

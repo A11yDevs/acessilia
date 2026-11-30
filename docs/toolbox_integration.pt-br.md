@@ -274,16 +274,30 @@ falha da tool. Não acrescente uma implementação local por trás dele (veja 2.
     método por elemento (uma imagem sem recorte, uma fórmula lida pela
     alternativa de visão), então ela nunca o exclui (#848).
 
-  Um método está num mapa ou no outro, nunca nos dois. Cada entrada é uma
-  função do `CoreConfig` da execução que devolve as chamadas (capacidade e
-  provider), para que o provider conferido seja o que a execução chama; um
-  provider configurado vazio vira o padrão do registro, como no cliente:
+  Um método está num mapa ou no outro, nunca nos dois. Uma entrada
+  obrigatória é uma função do `CoreConfig` da execução; uma entrada opcional
+  é uma função do manifesto do documento e do `CoreConfig` da execução, então
+  ela pode não devolver chamada quando o documento não a fará (#859). As duas
+  devolvem as chamadas (capacidade e provider), para que o provider conferido
+  seja o que a execução chama; um provider configurado vazio vira o padrão do
+  registro, como no cliente:
 
   ```python
+  # METHOD_TOOLBOX_REQUIREMENTS
   "meu-metodo": lambda config: [
       Requirement("minha.capacidade", config.toolbox.providers["toolbox_meu_provider"]),
   ],
+  # METHOD_OPTIONAL_CAPABILITIES: sem chamada quando este documento não a fará
+  "meu-outro-metodo": lambda manifest, config: [
+      Requirement("pdf.render", config.toolbox.providers["toolbox_pdf_provider"]),
+  ] if manifest is None or manifest.source.media_type == "application/pdf" else [],
   ```
+
+  Coloque o predicado ao lado do passo em `pipeline/enrichment/` (como
+  `pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
+  `formula_regions_need_render`, `inline_math_reads_spans` e
+  `table_enrichment_reads_spans` fazem) e chame-o tanto do passo quanto do
+  gate, para que os dois nunca discordem sobre o que o documento fará (#859).
 
   O gate de disponibilidade passa a conferi-la contra o catálogo vivo antes de
   cada documento ser planejado (veja abaixo).
@@ -317,9 +331,21 @@ Ele também confere as chamadas de cada método pedido que estão em
 `METHOD_OPTIONAL_CAPABILITIES`. A falta de uma nunca remove o método: ela é
 registrada, com os motivos, em `degraded_methods` (ao lado de `optional`) em
 `canonical_metadata.pddl_toolbox_availability`, e o log diz que o método
-*pode* rodar degradado. O relatório é por método, não por documento: uma
-imagem de DOCX traz os próprios bytes e nunca precisa do `pdf.render`, mas o
-método dela é listado (#859).
+*vai* rodar degradado. As chamadas são filtradas pelo documento (#859): uma
+imagem de DOCX traz os próprios bytes e uma fórmula de DOCX não é renderizada,
+então nenhuma das duas é listada; os spans da camada de texto só são lidos num
+PDF com `INLINE_MATH_DETECTION=fonts`; uma tabela só é recortada quando é
+lida de uma imagem e não é montada a partir do próprio texto. `optional` é a
+mesma lista por documento, então um método sem chamada aparece com lista
+vazia, e `document_filtered: true` diz que o relatório foi filtrado (a chave
+fica ausente quando não foi). Cada passo é
+dono do predicado que responde "este documento fará a chamada"
+(`pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
+`formula_regions_need_render`, `inline_math_reads_spans`,
+`table_enrichment_reads_spans`), então o gate e o passo compartilham uma única
+fonte de verdade. `evaluate` sem manifesto não tem documento para filtrar e
+informa toda chamada opcional, com `document_filtered` falso e o log dizendo
+*pode*.
 
 O snapshot é lido do endpoint primário dos clientes de capacidade: o primeiro
 de `TOOLBOX_BASE_URLS`, ou então `TOOLBOX_BASE_URL`. Toda chamada de capacidade

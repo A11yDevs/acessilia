@@ -2,6 +2,38 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.40 — o relatório de degradação nomeia só as chamadas que o documento faz (#859)
+
+O relatório de chamadas opcionais (`degraded_methods`, ao lado de `optional`)
+agora é filtrado pelo documento quando o gate tem o manifesto. Um método só é
+listado quando o documento fará a chamada ausente:
+- `picture-description` recorta uma página só quando uma imagem tem uma; uma
+  imagem de DOCX ou HTML traz os próprios bytes (`_extract_picture_bytes`
+  retorna antes de renderizar), e uma imagem já descrita fica de fora, então
+  um DOCX não informa nada;
+- `formula-recognizer` e `formula-region-classifier` pulam uma fonte que não
+  pode ser renderizada. Também reutilizam um `region_crop` salvo e legível, e
+  uma fórmula sem página e sem recorte salvo não faz nenhuma das chamadas; um
+  recorte salvo ilegível cai no render;
+- `table-enrichment` recorta uma tabela só quando ela é lida de uma imagem e
+  não montada a partir do próprio texto, e lê `document.text.spans` para as
+  tabelas que vai marcar — inclusive as que lê primeiro, cuja nova AST as
+  torna marcáveis — só num PDF com `INLINE_MATH_DETECTION=fonts`;
+- `inline-math-marker` lê os spans só num PDF com a detecção ligada e prosa ou
+  tabela obsoleta a marcar.
+- `optional` é a mesma lista por documento, então um método sem chamada
+  aparece com lista vazia; `document_filtered: true` registra que o relatório
+  foi filtrado (a chave fica ausente caso contrário). `evaluate` sem manifesto
+  mantém o relatório por método, omite a chave e diz "may run degraded";
+  `decide` sempre passa o manifesto e diz "will run degraded".
+- Cada passo é dono do predicado por trás das suas chamadas opcionais
+  (`pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
+  `formula_regions_need_render`, `inline_math_reads_spans`,
+  `table_enrichment_reads_spans`), então o gate e o passo não divergem.
+- O teste de fixação `test_the_report_is_per_method_not_per_document` é
+  substituído pelos testes de DOCX, PDF e camada de texto, com casos para a
+  ordem ler-depois-marcar das tabelas, o backfill de texto, a página e o
+  recorte salvo das fórmulas e a redação sem manifesto.
 ## 0.3.39 — aposentadoria do `rep-guard`: a fusão dupla não falha mais numa página guardada (#986)
 
 No modo de fusão dupla, a fusão guarda os blocos mesclados contra laços de

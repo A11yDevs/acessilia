@@ -33,10 +33,12 @@ A method's Toolbox calls are of three kinds (#848):
   method per element (a picture left with ``crop_unavailable``, a formula
   read by the vision fallback, a table without its inline math), so it
   never rules the method out. The decision records the missing ones as
-  ``degraded_methods``, which reach the output metadata. It is per method,
-  not per document: a method whose document never makes the call (a DOCX
-  picture carries its bytes; a DOCX formula is not rendered) is still
-  reported, so it *may* run degraded (#859);
+  ``degraded_methods``, which reach the output metadata. When the document is
+  known, the calls are filtered by what it will make (#859): a DOCX picture
+  carries its bytes, a DOCX formula is not rendered, and the inline math only
+  reads a PDF's text layer, so those methods are not reported. ``evaluate``
+  without a manifest reports every optional call: it has no document to
+  filter by;
 - none: the method runs in the core alone.
 
 Where a method's implementation lives (``LOCAL_METHODS``' role, such as
@@ -131,37 +133,146 @@ METHOD_TOOLBOX_REQUIREMENTS: dict[str, Callable[[CoreConfig], list[Requirement]]
 }
 
 
-#: Method -> the Toolbox calls whose absence only degrades it (#848): the
-#: method still runs, and the elements it could not serve keep their reason.
-#: Resolved from the run's config, like the requirements. A method is in this
-#: map or in ``METHOD_TOOLBOX_REQUIREMENTS``, never both.
-METHOD_OPTIONAL_CAPABILITIES: dict[str, Callable[[CoreConfig], list[Requirement]]] = {
-    # A picture's crop; without it the picture records crop_unavailable.
-    "picture-description": lambda config: [
-        Requirement("pdf.render", _provider(config, "toolbox_pdf_provider"))
-    ],
-    # The text layer's spans; without them the detection records
-    # `unavailable` and the prose keeps its text.
-    "inline-math-marker": lambda config: [
-        Requirement("document.text.spans", _provider(config, "toolbox_pdf_provider"))
-    ],
-    # A formula region's crop; without it the region stays unclassified
-    # (crop_unavailable) and takes the formula path.
-    "formula-region-classifier": lambda config: [
-        Requirement("pdf.render", _provider(config, "toolbox_pdf_provider"))
-    ],
-    # math.recognize degrades to the vision fallback; without pdf.render a
-    # formula has no crop and records crop_unavailable.
-    "formula-recognizer": lambda config: [
+#: A method's optional calls for one document: ``manifest`` is ``None`` when
+#: the caller has no document to filter by, and then every call is reported.
+OptionalCalls = Callable[[ProcessingManifest | None, CoreConfig], list[Requirement]]
+
+
+def _picture_description_calls(
+    manifest: ProcessingManifest | None, config: CoreConfig
+) -> list[Requirement]:
+    """``pdf.render`` only when a picture has a page to crop.
+
+    A DOCX or HTML picture carries its own bytes, and a picture the step
+    already described is left out, as the step leaves it (#859)."""
+    if manifest is not None:
+        from acessilia_core.pipeline.enrichment.pictures import pictures_need_crop
+
+        if not pictures_need_crop(manifest):
+            return []
+    return [Requirement("pdf.render", _provider(config, "toolbox_pdf_provider"))]
+
+
+def _inline_math_marker_calls(
+    manifest: ProcessingManifest | None, config: CoreConfig
+) -> list[Requirement]:
+    """The text layer's spans, when the detection will read them.
+
+    Only a PDF, and only with the detection on, with prose or a stale table to
+    mark. Without them the detection records ``unavailable`` and the prose
+    keeps its text (#859)."""
+    if manifest is not None:
+        from acessilia_core.pipeline.enrichment.inline_math import (
+            inline_math_reads_spans,
+        )
+
+        if not inline_math_reads_spans(manifest, config.document):
+            return []
+    return [Requirement("document.text.spans", _provider(config, "toolbox_pdf_provider"))]
+
+
+def _formula_region_calls(
+    manifest: ProcessingManifest | None, config: CoreConfig
+) -> list[Requirement]:
+    """A formula region's crop, when a region still needs one.
+
+    Without it the region stays unclassified (``crop_unavailable``) and takes
+    the formula path. A readable saved crop or a region with no page needs no
+    render (#859)."""
+    if manifest is not None:
+        from acessilia_core.pipeline.enrichment.formula_calls import (
+            formula_regions_need_render,
+        )
+
+        if not formula_regions_need_render(manifest):
+            return []
+    return [Requirement("pdf.render", _provider(config, "toolbox_pdf_provider"))]
+
+
+def _formula_recognizer_calls(
+    manifest: ProcessingManifest | None, config: CoreConfig
+) -> list[Requirement]:
+    """``math.recognize`` and the crop, when a formula has a reading to make.
+
+    A readable saved crop needs no render, and a formula with no page and no
+    saved crop makes neither call. ``math.recognize`` degrades to the vision
+    fallback, and without a crop the formula records ``crop_unavailable``
+    (#859)."""
+    if manifest is not None:
+        from acessilia_core.pipeline.enrichment.formula_calls import (
+            formula_recognition_calls,
+        )
+
+        recognize, render = formula_recognition_calls(manifest)
+        calls: list[Requirement] = []
+        if recognize:
+            calls.append(
+                Requirement(
+                    "math.recognize",
+                    _provider(config, "toolbox_math_recognize_provider"),
+                )
+            )
+        if render:
+            calls.append(Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")))
+        return calls
+    return [
         Requirement("math.recognize", _provider(config, "toolbox_math_recognize_provider")),
         Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
-    ],
+    ]
+
+
+def _table_enrichment_calls(
+    manifest: ProcessingManifest | None, config: CoreConfig
+) -> list[Requirement]:
+    """The crop of a table read again, and the spans for its cells' inline math.
+
+    ``pdf.render`` only for a table the step crops from an image;
+    ``document.text.spans`` for the tables it may mark, including the ones it
+    reads first and whose new AST makes them markable. Without the spans the
+    cells' math is recorded as unavailable (#859)."""
+    if manifest is None:
+        return [
+            Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
+            Requirement("document.text.spans", _provider(config, "toolbox_pdf_provider")),
+        ]
+    from acessilia_core.pipeline.enrichment.inline_math import (
+        table_enrichment_reads_spans,
+    )
+    from acessilia_core.pipeline.enrichment.tables import tables_for_enrichment
+
+    to_read, to_crop = tables_for_enrichment(
+        manifest, visual_review=config.vision.table_visual_review
+    )
+    calls: list[Requirement] = []
+    if to_crop:
+        calls.append(Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")))
+    if table_enrichment_reads_spans(
+        manifest, config.document, readable=to_read
+    ):
+        calls.append(Requirement("document.text.spans", _provider(config, "toolbox_pdf_provider")))
+    return calls
+
+
+#: Method -> the Toolbox calls whose absence only degrades it (#848): the
+#: method still runs, and the elements it could not serve keep their reason.
+#: Resolved from the document and the run's config when evaluated, so the
+#: report names only the calls the document will make (#859). A method is in
+#: this map or in ``METHOD_TOOLBOX_REQUIREMENTS``, never both.
+METHOD_OPTIONAL_CAPABILITIES: dict[str, OptionalCalls] = {
+    # A picture's crop; without it the picture records crop_unavailable.
+    "picture-description": _picture_description_calls,
+    # The text layer's spans; without them the detection records
+    # `unavailable` and the prose keeps its text.
+    "inline-math-marker": _inline_math_marker_calls,
+    # A formula region's crop; without it the region stays unclassified
+    # (crop_unavailable) and takes the formula path.
+    "formula-region-classifier": _formula_region_calls,
+    # math.recognize degrades to the vision fallback; without pdf.render a
+    # formula has no crop and records crop_unavailable.
+    "formula-recognizer": _formula_recognizer_calls,
     # pdf.render only for a table read again; document.text.spans for the
     # cells' inline math, recorded as unavailable without it.
-    "table-enrichment": lambda config: [
-        Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
-        Requirement("document.text.spans", _provider(config, "toolbox_pdf_provider")),
-    ],
+    "table-enrichment": _table_enrichment_calls,
 }
 
 
@@ -229,12 +340,21 @@ class AvailabilityDecision:
     requirements: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     #: The required pairs the snapshot offers; ``None`` offers them all.
     offered: list[tuple[str, str]] | None = None
-    #: Requested method -> its optional ``(capability@version, provider)`` pairs (#848).
+    #: Requested method -> the optional ``(capability@version, provider)``
+    #: pairs it will call for this document (#848, #859). When the document is
+    #: known, a method that makes no optional call keeps its key with an empty
+    #: list, so the metadata shows the report was filtered.
     optional: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
-    #: Requested methods that may run degraded, with the optional calls the
-    #: snapshot lacks: per method, not per document (a document may never
-    #: make the call). Whatever the mode, they are never ruled out.
+    #: Requested methods that will run degraded, with the optional calls the
+    #: snapshot lacks. When the document is known, a method is listed only
+    #: when the document will make the call (#859). Whatever the mode, they
+    #: are never ruled out.
     degraded: dict[str, list[str]] = field(default_factory=dict)
+    #: Whether the optional-call report was filtered by the document (#859).
+    #: ``False`` for a decision built without a manifest: its report is per
+    #: method, so ``degraded`` names calls the document may not make. Only
+    #: serialized when true, so a per-method checkpoint keeps its old metadata.
+    document_filtered: bool = False
 
     @property
     def enforced(self) -> bool:
@@ -287,7 +407,7 @@ class AvailabilityDecision:
         )
 
     def to_metadata(self) -> dict[str, Any]:
-        return {
+        metadata = {
             "mode": self.mode,
             "catalog_revision": self.catalog_revision,
             "catalog_error": self.catalog_error,
@@ -300,6 +420,11 @@ class AvailabilityDecision:
             "optional": {method: [list(pair) for pair in pairs] for method, pairs in self.optional.items()},
             "degraded_methods": self.degraded,
         }
+        # Kept out when false, so a per-method decision keeps the metadata it
+        # delivered before #859; absent means not filtered.
+        if self.document_filtered:
+            metadata["document_filtered"] = True
+        return metadata
 
     @classmethod
     def from_metadata(cls, metadata: dict[str, Any], toolbox: ToolboxConfig) -> AvailabilityDecision:
@@ -323,6 +448,9 @@ class AvailabilityDecision:
             # A checkpoint from before #848 has neither: nothing degraded on record.
             optional=_restored_pairs(metadata.get("optional")),
             degraded=_restored_reasons(metadata.get("degraded_methods")),
+            # A checkpoint from before #859 has no flag: its report was per
+            # method, so "may run degraded" is the accurate wording for it.
+            document_filtered=bool(metadata.get("document_filtered", False)),
         )
 
 
@@ -400,10 +528,16 @@ def evaluate(
     *,
     mode: str,
     config: CoreConfig,
+    manifest: ProcessingManifest | None = None,
     catalog_error: str | None = None,
 ) -> AvailabilityDecision:
     """Which of ``methods`` cannot run against ``snapshot``, with ``config``'s
-    providers, and which may run degraded (#848).
+    providers, and which will run degraded (#848).
+
+    ``manifest`` is the document the methods will run for: it filters the
+    degradation report to the optional calls the document will make (#859),
+    and sets :attr:`AvailabilityDecision.document_filtered`. Without it, every
+    optional call is reported, because there is no document to filter by.
 
     ``mode`` is recorded in the decision and its metadata; the snapshot always
     decides what is offered. ``off`` is handled by :func:`decide`, which never
@@ -422,7 +556,7 @@ def evaluate(
     blocked: dict[str, list[str]] = {}
     required: dict[str, list[tuple[str, str]]] = {}
     offered: set[tuple[str, str]] = set()
-    optional, degraded = _optional_calls(methods, snapshot, config)
+    optional, degraded = _optional_calls(methods, snapshot, config, manifest)
     for method in methods:
         requirements = METHOD_TOOLBOX_REQUIREMENTS.get(method)
         if requirements is None:
@@ -447,22 +581,27 @@ def evaluate(
         offered=sorted(offered),
         optional=optional,
         degraded=degraded,
+        document_filtered=manifest is not None,
     )
 
 
 def _optional_calls(
-    methods: Iterable[str], snapshot: CatalogSnapshot | None, config: CoreConfig
+    methods: Iterable[str],
+    snapshot: CatalogSnapshot | None,
+    config: CoreConfig,
+    manifest: ProcessingManifest | None,
 ) -> tuple[dict[str, list[tuple[str, str]]], dict[str, list[str]]]:
-    """Each requested method's optional calls, and the ones ``snapshot``
-    lacks. Without a snapshot nothing is known, so nothing is reported
-    degraded: the decision's ``catalog_error`` already says why."""
+    """Each requested method's optional calls for ``manifest``, and the ones
+    ``snapshot`` lacks. Without a snapshot nothing is known, so nothing is
+    reported degraded: the decision's ``catalog_error`` already says why.
+    Without a manifest the calls are per method, not per document (#859)."""
     optional: dict[str, list[tuple[str, str]]] = {}
     degraded: dict[str, list[str]] = {}
     for method in sorted(set(methods)):
         calls = METHOD_OPTIONAL_CAPABILITIES.get(method)
         if calls is None:
             continue
-        wanted = calls(config)
+        wanted = calls(manifest, config)
         optional[method] = sorted({(capability_ref(item.capability_id), item.provider) for item in wanted})
         if snapshot is not None and (reasons := missing_requirements(snapshot, wanted)):
             degraded[method] = reasons
@@ -569,7 +708,8 @@ def catalog_cache(toolbox: ToolboxConfig) -> CatalogCache:
 
 
 async def decide(manifest: ProcessingManifest, config: CoreConfig) -> AvailabilityDecision:
-    """Take the catalogue snapshot for one document and evaluate its methods."""
+    """Take the catalogue snapshot for one document and evaluate its methods,
+    reporting the optional calls that document will make (#859)."""
     _warn_unknown_gate_mode(config.toolbox.availability_gate)
     mode = gate_mode(config.toolbox)
     methods = requested_methods(manifest)
@@ -578,7 +718,12 @@ async def decide(manifest: ProcessingManifest, config: CoreConfig) -> Availabili
     cache = catalog_cache(config.toolbox)
     snapshot = await cache.get()
     return evaluate(
-        methods, snapshot, mode=mode, config=config, catalog_error=cache.last_error
+        methods,
+        snapshot,
+        mode=mode,
+        config=config,
+        manifest=manifest,
+        catalog_error=cache.last_error,
     )
 
 
@@ -602,11 +747,15 @@ __all__ = [
 def log_decision(availability: AvailabilityDecision) -> None:
     """Log the methods a decision marks degraded or rules out."""
     if availability.degraded:
-        # Optional calls (#848): the methods stay in the plan, and run
-        # degraded if the document makes the call.
+        # Optional calls (#848): the methods stay in the plan. With the
+        # document known they will run degraded where it makes the missing
+        # call (#859); a decision built without a manifest is per method, so
+        # the call may not happen.
+        wording = "will" if availability.document_filtered else "may"
         logger.warning(
-            "Toolbox gate (catalogue {}): methods that may run degraded — {}",
+            "Toolbox gate (catalogue {}): methods that {} run degraded — {}",
             availability.catalog_revision or "unavailable",
+            wording,
             "; ".join(f"{method}: {', '.join(reasons)}" for method, reasons in availability.degraded.items()),
         )
     if not availability.blocked:

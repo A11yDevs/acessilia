@@ -274,16 +274,30 @@ result. Do not add a local implementation behind it (see 2.3).
     method per element (a picture without its crop, a formula read by the
     vision fallback), so it never rules the method out (#848).
 
-  A method is in one map or the other, never both. Each entry is a function
-  of the run's `CoreConfig` that returns the calls (capability and provider),
-  so the provider checked is the one the run calls; an empty provider setting
-  resolves to the registry default, as the client does:
+  A method is in one map or the other, never both. A required entry is a
+  function of the run's `CoreConfig`; an optional entry is a function of the
+  document's manifest and the run's `CoreConfig`, so it can return no call
+  when the document will not make it (#859). Both return the calls
+  (capability and provider), so the provider checked is the one the run
+  calls; an empty provider setting resolves to the registry default, as the
+  client does:
 
   ```python
+  # METHOD_TOOLBOX_REQUIREMENTS
   "my-method": lambda config: [
       Requirement("my.capability", config.toolbox.providers["toolbox_my_provider"]),
   ],
+  # METHOD_OPTIONAL_CAPABILITIES: no call when this document will not make it
+  "my-other-method": lambda manifest, config: [
+      Requirement("pdf.render", config.toolbox.providers["toolbox_pdf_provider"]),
+  ] if manifest is None or manifest.source.media_type == "application/pdf" else [],
   ```
+
+  Put the predicate next to the step in `pipeline/enrichment/` (as
+  `pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
+  `formula_regions_need_render`, `inline_math_reads_spans` and
+  `table_enrichment_reads_spans` do) and call it from both the step and the
+  gate, so the two never disagree on what the document will call (#859).
 
   The availability gate then checks it against the live catalogue before each
   document is planned (see below).
@@ -316,9 +330,20 @@ It also checks each requested method's calls in `METHOD_OPTIONAL_CAPABILITIES`.
 A missing one never removes the method: it is recorded, with the reasons,
 under `degraded_methods` (next to `optional`) in
 `canonical_metadata.pddl_toolbox_availability`, and logged as a method that
-*may* run degraded. The report is per method, not per document: a DOCX
-picture carries its bytes and never needs `pdf.render`, yet its method is
-listed (#859).
+*will* run degraded. The calls are filtered by the document (#859): a DOCX
+picture carries its bytes and a DOCX formula is not rendered, so neither is
+listed; the text layer's spans are only read in a PDF with
+`INLINE_MATH_DETECTION=fonts`; a table is only cropped when it is read from
+an image and not parsed from its own text. `optional` is the same per-document
+list, so a method that makes no call appears with an empty list, and
+`document_filtered: true` says the report was filtered (the key is absent when
+it was not). Each step owns the predicate
+that answers "will this document make the call" (`pictures_need_crop`,
+`tables_for_enrichment`, `formula_recognition_calls`,
+`formula_regions_need_render`, `inline_math_reads_spans`,
+`table_enrichment_reads_spans`), so the gate and the step share one source of
+truth. `evaluate` without a manifest has no document to filter by and reports
+every optional call, with `document_filtered` false and the log saying *may*.
 
 The snapshot is read from the capability clients' primary endpoint: the first
 of `TOOLBOX_BASE_URLS`, else `TOOLBOX_BASE_URL`. Every capability call goes

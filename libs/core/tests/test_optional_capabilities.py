@@ -4,6 +4,8 @@
 the Toolbox, but each call that fails degrades one element, not the method.
 They declare those calls in ``METHOD_OPTIONAL_CAPABILITIES``: the gate
 reports a missing one as ``degraded_methods`` and never rules the method out.
+When the gate has the manifest, the report is per document: a call the
+document will not make is not reported (#859).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import pytest
 from core_config_support import core_config, toolbox_config
 from pddl_support import build_element, build_manifest, build_obligation
 
+from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
 from acessilia_core.planning import toolbox_gate
 from acessilia_sdk.toolbox import TOOLBOX_CAPABILITIES, snapshot_from_payloads
@@ -28,6 +31,9 @@ OPTIONAL = (
 #: The ones whose optional calls include ``pdf.render``: the inline math only
 #: reads the text layer (``document.text.spans``).
 RENDERING = tuple(method for method in OPTIONAL if method != "inline-math-marker")
+#: The methods the #859 acceptance names for a source that cannot be rendered.
+RENDERING_METHODS = ("picture-description", "formula-recognizer", "table-enrichment")
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 def _snapshot(*, without: tuple[str, ...] = ()):
@@ -41,8 +47,58 @@ def _snapshot(*, without: tuple[str, ...] = ()):
     return snapshot_from_payloads(capabilities, providers, fetched_at=0.0)
 
 
-def _config(gate: str):
-    return replace(core_config(), toolbox=toolbox_config(availability_gate=gate))
+def _config(gate: str, *, detection: str = "fonts"):
+    return replace(
+        core_config(document={"inline_math_detection": detection}),
+        toolbox=toolbox_config(availability_gate=gate),
+    )
+
+
+def _boxed(element):
+    """The element with a page and a box, as a PDF extraction leaves it."""
+    element.provenance = [
+        Provenance(
+            page_number=1,
+            bbox=BoundingBox(left=0.0, top=0.0, right=10.0, bottom=10.0),
+        )
+    ]
+    return element
+
+
+def _manifest(media_type: str, elements, obligations):
+    """A manifest of ``elements`` whose source is ``media_type``."""
+    for index, obligation in enumerate(obligations, start=1):
+        obligation.id = f"o-{index}"
+    manifest = build_manifest(elements, obligations)
+    manifest.source.media_type = media_type
+    return manifest
+
+
+def _three_steps(media_type: str):
+    """A picture, a formula and a table, with the steps that work on them."""
+    elements = [
+        _boxed(build_element("p-1", "picture", text="A chart")),
+        _boxed(build_element("f-1", "formula", text="x = 1")),
+        _boxed(build_element("t-1", "table", text="a b")),
+    ]
+    obligations = [
+        build_obligation("describe-images", ["p-1"], ["picture-description", "human-review"]),
+        build_obligation("recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]),
+        build_obligation("enrich-tables", ["t-1"], ["table-enrichment", "human-review"]),
+    ]
+    return _manifest(media_type, elements, obligations)
+
+
+def _cache(monkeypatch, *, without=()):
+    """Make ``decide`` read the staging catalogue without ``without``."""
+
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return _snapshot(without=without)
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
 
 
 def test_a_method_is_required_or_optional_never_both() -> None:
@@ -50,7 +106,7 @@ def test_a_method_is_required_or_optional_never_both() -> None:
     assert set(OPTIONAL) <= set(toolbox_gate.METHOD_OPTIONAL_CAPABILITIES)
     for method, calls in toolbox_gate.METHOD_OPTIONAL_CAPABILITIES.items():
         assert method in METHOD_HANDLERS, method
-        assert all(item.capability_id in TOOLBOX_CAPABILITIES for item in calls(core_config())), method
+        assert all(item.capability_id in TOOLBOX_CAPABILITIES for item in calls(None, core_config())), method
 
 
 def test_the_staging_catalogue_degrades_nothing() -> None:
@@ -117,6 +173,7 @@ def test_the_degraded_methods_survive_the_checkpoint() -> None:
 
     assert restored.degraded == decision.degraded
     assert restored.optional == decision.optional
+    assert restored.document_filtered == decision.document_filtered
 
 
 def test_a_checkpoint_from_before_the_optional_calls_restores_none() -> None:
@@ -203,10 +260,10 @@ async def test_off_reads_no_catalogue_for_optional_calls(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_report_is_per_method_not_per_document(monkeypatch) -> None:
-    """Item 3, pinned until #859: a DOCX picture carries its bytes and never
-    needs ``pdf.render``, yet its method is reported as one that *may* run
-    degraded. Change this test only with #859."""
+async def test_a_docx_reports_no_render_degradation(monkeypatch) -> None:
+    """#859: a DOCX picture carries its bytes and a DOCX formula is not
+    rendered, so none of the three methods is reported when ``pdf.render`` is
+    missing."""
 
     class Cache:
         last_error = None
@@ -215,13 +272,270 @@ async def test_the_report_is_per_method_not_per_document(monkeypatch) -> None:
             return _snapshot(without=("pdf.render",))
 
     monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
-    describe = build_obligation("describe-images", ["p-1"], ["picture-description", "human-review"])
-    manifest = build_manifest([build_element("p-1", "picture")], [describe])
-    manifest.source.media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-    decision = await toolbox_gate.decide(manifest, _config("enforce"))
+    decision = await toolbox_gate.decide(_three_steps(DOCX), _config("enforce"))
+
+    assert decision.degraded == {}
+    assert all(decision.optional[method] == [] for method in RENDERING_METHODS)
+
+
+@pytest.mark.asyncio
+async def test_a_pdf_still_reports_the_render_degradation(monkeypatch) -> None:
+    """#859: the same document as a PDF has pages to crop, so the three
+    methods are reported as ones that will run degraded."""
+
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return _snapshot(without=("pdf.render",))
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
+
+    decision = await toolbox_gate.decide(_three_steps("application/pdf"), _config("enforce"))
+
+    assert decision.document_filtered is True
+    assert decision.to_metadata()["document_filtered"] is True
+    assert set(decision.degraded) == set(RENDERING_METHODS)
+    assert all("pdf.render" in " ".join(reasons) for reasons in decision.degraded.values())
+    assert decision.blocked == {}
+
+
+@pytest.mark.asyncio
+async def test_the_text_layer_report_follows_the_detection_and_the_media(monkeypatch) -> None:
+    """#859: the span reader is called only in a PDF with the detection on, so
+    only then do the inline math and the tables degrade without it."""
+
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return _snapshot(without=("document.text.spans",))
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
+    prose = _boxed(build_element("prose", "paragraph", text="A sentence with s(t) = t³."))
+    table = _boxed(
+        build_element(
+            "t-1",
+            "table",
+            metadata={
+                "table_ast": {
+                    "header": [{"cells": [{"text": "a"}]}],
+                    "body": [{"cells": [{"text": "b"}]}],
+                }
+            },
+        )
+    )
+    obligations = [
+        build_obligation("mark-inline-math", ["prose"], ["inline-math-marker", "human-review"]),
+        build_obligation("enrich-tables", ["t-1"], ["table-enrichment", "human-review"]),
+    ]
+    elements = [prose, table]
+
+    pdf = await toolbox_gate.decide(
+        _manifest("application/pdf", elements, obligations), _config("enforce")
+    )
+    off = await toolbox_gate.decide(
+        _manifest("application/pdf", elements, obligations), _config("enforce", detection="off")
+    )
+    docx = await toolbox_gate.decide(_manifest(DOCX, elements, obligations), _config("enforce"))
+
+    assert set(pdf.degraded) == {"inline-math-marker", "table-enrichment"}
+    assert off.degraded == {}
+    assert docx.degraded == {}
+
+
+@pytest.mark.asyncio
+async def test_a_pdf_table_read_in_the_step_still_reports_the_spans(monkeypatch) -> None:
+    """#859 review: the step reads a table before it marks its cells, so a
+    table with no AST yet still makes the spans call."""
+    _cache(monkeypatch, without=("document.text.spans",))
+    table = _boxed(build_element("t-1", "table", text="a b"))
+    obligation = build_obligation("enrich-tables", ["t-1"], ["table-enrichment", "human-review"])
+
+    decision = await toolbox_gate.decide(
+        _manifest("application/pdf", [table], [obligation]), _config("enforce")
+    )
+
+    assert list(decision.degraded) == ["table-enrichment"]
+    assert "document.text.spans" in " ".join(decision.degraded["table-enrichment"])
+
+
+@pytest.mark.asyncio
+async def test_a_table_backfilled_from_text_needs_no_render(monkeypatch) -> None:
+    """#859 review: the step parses the table from its text before the crop, so
+    such a table never calls ``pdf.render``."""
+    _cache(monkeypatch, without=("pdf.render",))
+    table = _boxed(build_element("t-1", "table", text="| a | b |\n| c | d |"))
+    obligation = build_obligation("enrich-tables", ["t-1"], ["table-enrichment", "human-review"])
+
+    decision = await toolbox_gate.decide(
+        _manifest("application/pdf", [table], [obligation]), _config("enforce")
+    )
+
+    assert decision.degraded == {}
+    assert [pair[0] for pair in decision.optional["table-enrichment"]] == [
+        toolbox_gate.capability_ref("document.text.spans")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_formula_region_report_follows_the_document(monkeypatch, tmp_path) -> None:
+    """#859: a region is cropped only for a renderable source and when it has
+    no readable saved crop."""
+    _cache(monkeypatch, without=("pdf.render",))
+    formula = _boxed(build_element("f-1", "formula", text="x = 1"))
+    obligation = build_obligation(
+        "classify-formula-regions", ["f-1"], ["formula-region-classifier", "human-review"]
+    )
+
+    pdf = await toolbox_gate.decide(
+        _manifest("application/pdf", [formula], [obligation]), _config("enforce")
+    )
+    docx = await toolbox_gate.decide(_manifest(DOCX, [formula], [obligation]), _config("enforce"))
+
+    assert list(pdf.degraded) == ["formula-region-classifier"]
+    assert docx.degraded == {}
+
+    crop = tmp_path / "crop.png"
+    crop.write_bytes(b"png")
+    saved_formula = _boxed(
+        build_element("f-2", "formula", text="x = 1", metadata={"region_crop": str(crop)})
+    )
+    saved = await toolbox_gate.decide(
+        _manifest(
+            "application/pdf",
+            [saved_formula],
+            [
+                build_obligation(
+                    "classify-formula-regions",
+                    ["f-2"],
+                    ["formula-region-classifier", "human-review"],
+                )
+            ],
+        ),
+        _config("enforce"),
+    )
+
+    assert saved.degraded == {}
+
+
+@pytest.mark.asyncio
+async def test_a_formula_without_a_page_makes_no_call(monkeypatch) -> None:
+    """#859 review: the formula crop has no single-page fallback, so a
+    pageless formula is left as ``no_page`` before ``math.recognize``."""
+    _cache(monkeypatch, without=("math.recognize", "pdf.render"))
+    formula = build_element("f-1", "formula", text="x = 1")
+    formula.page_number = None
+    obligation = build_obligation(
+        "recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]
+    )
+
+    decision = await toolbox_gate.decide(
+        _manifest("application/pdf", [formula], [obligation]), _config("enforce")
+    )
+
+    assert decision.degraded == {}
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_saved_crop_is_reported(monkeypatch) -> None:
+    """#859 review: an unreadable ``region_crop`` falls through to a render."""
+    _cache(monkeypatch, without=("pdf.render",))
+    formula = _boxed(
+        build_element(
+            "f-1",
+            "formula",
+            text="x = 1",
+            metadata={"region_crop": "/no/such/crop.png"},
+        )
+    )
+    obligation = build_obligation(
+        "recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]
+    )
+
+    decision = await toolbox_gate.decide(
+        _manifest("application/pdf", [formula], [obligation]), _config("enforce")
+    )
+
+    assert list(decision.degraded) == ["formula-recognizer"]
+    assert "pdf.render" in " ".join(decision.degraded["formula-recognizer"])
+
+
+@pytest.mark.asyncio
+async def test_a_picture_on_the_single_page_uses_the_fallback(monkeypatch) -> None:
+    """#859 review: a picture without provenance uses the document's single
+    page, as ``_extract_picture_bytes`` does."""
+    _cache(monkeypatch, without=("pdf.render",))
+    picture = build_element("p-1", "picture", text="A chart")
+    picture.page_number = None
+    obligation = build_obligation(
+        "describe-images", ["p-1"], ["picture-description", "human-review"]
+    )
+
+    decision = await toolbox_gate.decide(
+        _manifest("application/pdf", [picture], [obligation]), _config("enforce")
+    )
 
     assert list(decision.degraded) == ["picture-description"]
+
+
+@pytest.mark.asyncio
+async def test_an_already_described_picture_needs_no_render(monkeypatch) -> None:
+    """#859 review: the step leaves a described picture out."""
+    _cache(monkeypatch, without=("pdf.render",))
+    picture = _boxed(
+        build_element(
+            "p-1",
+            "picture",
+            text="A chart",
+            metadata={"vision_description_complete": True},
+        )
+    )
+    obligation = build_obligation(
+        "describe-images", ["p-1"], ["picture-description", "human-review"]
+    )
+
+    decision = await toolbox_gate.decide(
+        _manifest("application/pdf", [picture], [obligation]), _config("enforce")
+    )
+
+    assert decision.degraded == {}
+
+
+@pytest.mark.asyncio
+async def test_inline_math_needs_a_candidate_to_read_the_spans(monkeypatch) -> None:
+    """#859 review: a prose element without a box is not a candidate for the
+    detection, so it reads no spans."""
+    _cache(monkeypatch, without=("document.text.spans",))
+    prose = build_element("prose", "paragraph", text="A sentence with s(t) = t³.")
+    obligation = build_obligation(
+        "mark-inline-math", ["prose"], ["inline-math-marker", "human-review"]
+    )
+
+    decision = await toolbox_gate.decide(
+        _manifest("application/pdf", [prose], [obligation]), _config("enforce")
+    )
+
+    assert decision.degraded == {}
+
+
+def test_a_manifest_less_decision_keeps_the_may_wording(monkeypatch) -> None:
+    """#859: without a manifest the report is per method, so the log cannot
+    promise that the document will make the call."""
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        toolbox_gate.logger, "warning",
+        lambda message, *args: warnings.append(message.format(*args)),
+    )
+    decision = toolbox_gate.evaluate(
+        OPTIONAL, _snapshot(without=("pdf.render",)), mode="enforce", config=_config("enforce")
+    )
+
+    toolbox_gate.log_decision(decision)
+
+    assert decision.document_filtered is False
+    assert any("may run degraded" in message for message in warnings)
 
 
 def test_a_degraded_method_reaches_the_output_and_the_log(monkeypatch, tmp_path) -> None:
@@ -246,7 +560,7 @@ def test_a_degraded_method_reaches_the_output_and_the_log(monkeypatch, tmp_path)
     async def decide(manifest, config):
         return toolbox_gate.evaluate(
             toolbox_gate.requested_methods(manifest), _snapshot(without=("pdf.render",)),
-            mode="enforce", config=config,
+            mode="enforce", config=config, manifest=manifest,
         )
 
     warnings: list[str] = []
@@ -270,4 +584,4 @@ def test_a_degraded_method_reaches_the_output_and_the_log(monkeypatch, tmp_path)
 
     availability = payload["canonical_metadata"]["pddl_toolbox_availability"]
     assert list(availability["degraded_methods"]) == ["picture-description"]
-    assert any("may run degraded" in message and "picture-description" in message for message in warnings)
+    assert any("will run degraded" in message and "picture-description" in message for message in warnings)

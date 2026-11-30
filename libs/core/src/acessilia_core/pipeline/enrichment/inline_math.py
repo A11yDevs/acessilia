@@ -147,13 +147,66 @@ def _is_prose_inline_math_candidate(element: ManifestElement) -> bool:
     )
 
 
+def _table_has_inline_math_box(element: ManifestElement) -> bool:
+    return element.type == "table" and any(
+        provenance.bbox is not None for provenance in element.provenance
+    )
+
+
 def _is_table_inline_math_candidate(element: ManifestElement) -> bool:
     return (
-        element.type == "table"
+        _table_has_inline_math_box(element)
         and isinstance(element.metadata.get("table_ast"), dict)
         and "inline_math_detection" not in element.metadata
-        and any(provenance.bbox is not None for provenance in element.provenance)
     )
+
+
+def inline_math_reads_spans(
+    manifest: ProcessingManifest, document: DocumentConfig
+) -> bool:
+    """Whether the inline-math step will read ``document.text.spans``.
+
+    Only a PDF with the detection on; then the prose with boxes and no mark
+    yet, or a table whose marks went stale, makes the step read the text layer
+    (#859)."""
+    if not _inline_math_enabled(manifest, document):
+        return False
+    return any(
+        _is_prose_inline_math_candidate(element) for element in manifest.elements
+    ) or bool(inline_math_renewed(manifest))
+
+
+def table_inline_math_candidates(
+    manifest: ProcessingManifest, *, readable: Iterable[ManifestElement] = ()
+) -> list[ManifestElement]:
+    """The tables the table step will mark, including the ones it reads first.
+
+    A table with a ``table_ast`` and a box is a candidate now; a table the
+    step is about to read (``readable``) becomes one once the reading writes
+    its AST, and a re-read invalidates a previous mark (#840). The step marks
+    only tables the detection can locate (#859)."""
+    readable_ids = {element.id for element in readable}
+    return [
+        element
+        for element in manifest.elements
+        if _table_has_inline_math_box(element)
+        and (
+            _is_table_inline_math_candidate(element)
+            or element.id in readable_ids
+        )
+    ]
+
+
+def table_enrichment_reads_spans(
+    manifest: ProcessingManifest,
+    document: DocumentConfig,
+    *,
+    readable: Iterable[ManifestElement] = (),
+) -> bool:
+    """Whether the table step will read ``document.text.spans`` for its cells."""
+    if not _inline_math_enabled(manifest, document):
+        return False
+    return bool(table_inline_math_candidates(manifest, readable=readable))
 
 
 def _claim_run_negations(
