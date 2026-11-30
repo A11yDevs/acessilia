@@ -336,18 +336,28 @@ def plan_downscale(payload: bytes, scale: float = 0.5) -> tuple[int, str] | None
     dimensions or when the result would not shrink the longest side. Raises
     :class:`ValueError` if ``scale`` is not a finite positive number.
 
+    A positive integer is always at least 1, so it returns ``None`` without a
+    float conversion; an integer beyond the float range therefore never
+    reaches ``math.isfinite`` or the multiplication (#864).
+
     This is the whole decision :func:`downscale_image` makes before it touches
     the Toolbox, so a caller that must avoid building a client, such as the
     core's vision payload, skips exactly the images the render would skip
     (issue #636).
     """
-    if (
-        isinstance(scale, bool)
-        or not isinstance(scale, (int, float))
-        or not math.isfinite(scale)
-        or scale <= 0
-    ):
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)):
+        raise ValueError("scale must be a finite positive number")
+    if isinstance(scale, int):
+        if scale < 1:
+            raise ValueError("scale must be a finite positive number")
+        return None
+    if not math.isfinite(scale) or scale <= 0:
         raise ValueError(f"scale must be a finite positive number, got {scale!r}")
+    if scale >= 1:
+        # ``longest * scale >= longest`` for every image, so the render would
+        # always decline. Returning before the multiplication also keeps a
+        # huge but finite float from overflowing to ``inf`` (#864).
+        return None
     size = image_dimensions(payload)
     if size is None:
         return None

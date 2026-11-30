@@ -7,6 +7,10 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Corrigido** `plan_downscale` recusa qualquer inteiro positivo antes de
+  convertê-lo para float, então um inteiro fora do intervalo de float não
+  levanta mais `OverflowError`; escalas não positivas e não finitas continuam
+  levantando o `ValueError` documentado (#864).
 - **Corrigido (revisão da 0.7.1)** A construção direta de `NormalizationBatch`
   agora valida correspondência canônica de payload/alvos, DTOs estritos, limites
   e unicidade uma vez, antes de qualquer tentativa HTTP. Listas do chamador são

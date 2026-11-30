@@ -7,6 +7,10 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Fixed** `plan_downscale` declines any positive integer before converting it
+  to a float, so an integer beyond the float range no longer raises
+  `OverflowError`; non-positive and non-finite scales keep the documented
+  `ValueError` (#864).
 - **Fixed (0.7.1 review)** Direct `NormalizationBatch` construction now validates
   canonical payload/target agreement, strict DTOs, limits and uniqueness once,
   before any HTTP attempt. Caller lists are snapshotted; retries reuse the same

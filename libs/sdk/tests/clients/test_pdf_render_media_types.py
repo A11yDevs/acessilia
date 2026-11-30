@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import struct
+import sys
 import zlib
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -176,6 +177,8 @@ async def test_downscale_image_returns_none_for_unshrinkable_or_unknown_bytes(re
         assert await downscale_image(client, _minimal_png(1, 1), scale=0.5) is None
         assert await downscale_image(client, _minimal_png(400, 240), scale=1.0) is None
         assert await downscale_image(client, _minimal_png(400, 240), scale=1.5) is None
+        assert await downscale_image(client, _minimal_png(400, 240), scale=1e306) is None
+        assert await downscale_image(client, _minimal_png(400, 240), scale=10**5000) is None
     finally:
         await client.close()
 
@@ -183,7 +186,11 @@ async def test_downscale_image_returns_none_for_unshrinkable_or_unknown_bytes(re
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bad_scale", [0, -0.5, float("nan"), float("inf"), True])
+@pytest.mark.parametrize(
+    "bad_scale",
+    [0, -0.5, float("nan"), float("inf"), True, -(10**5000)],
+    ids=["zero", "negative", "nan", "inf", "bool", "huge-negative-int"],
+)
 async def test_downscale_image_rejects_invalid_scale(bad_scale) -> None:
     client = ToolboxPdfClient(base_url=BASE, provider="pymupdf-pdf", timeout_seconds=5)
     try:
@@ -216,10 +223,24 @@ def test_plan_downscale_declines_unknown_and_unshrinkable_payloads() -> None:
     assert pdf.plan_downscale(_minimal_png(1, 1), scale=0.5) is None
 
 
-@pytest.mark.parametrize("bad_scale", [0, -0.5, float("nan"), float("inf"), True])
+@pytest.mark.parametrize(
+    "bad_scale",
+    [0, -0.5, float("nan"), float("inf"), True, -(10**5000)],
+    ids=["zero", "negative", "nan", "inf", "bool", "huge-negative-int"],
+)
 def test_plan_downscale_rejects_invalid_scale(bad_scale) -> None:
     with pytest.raises(ValueError, match="finite positive"):
         pdf.plan_downscale(_minimal_png(400, 240), scale=bad_scale)
+
+
+@pytest.mark.parametrize(
+    "scale",
+    [1e306, 1e308, sys.float_info.max, 10**400, 2**2000, 10**5000],
+    ids=["e306", "e308", "float-max", "int-overflow", "big-int", "huge-int"],
+)
+def test_plan_downscale_declines_a_scale_that_cannot_shrink(scale) -> None:
+    """A positive scale >= 1 is declined before a float conversion can overflow (#864)."""
+    assert pdf.plan_downscale(_minimal_png(400, 240), scale=scale) is None
 
 
 @pytest.mark.asyncio
