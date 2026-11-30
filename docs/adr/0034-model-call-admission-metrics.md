@@ -39,7 +39,11 @@ telemetry service.
    (`rejected_closed`): a deploy must not look like admission pressure.
    `admitted` counts calls that got a worker or a pending slot; `completed` and
    `failed` are provider outcomes, so `admitted` does not equal their sum when
-   calls expire, are abandoned or the executor closes.
+   calls expire, are abandoned or the executor closes. `abandoned_total`,
+   `cancelled_total` and `closed_total` are cumulative outcomes that overlap
+   by design: abandonment is a held reservation whose awaiter left, caller
+   cancellation includes pending calls that never held one, and closure is the
+   `ModelCallClosed` a call actually received.
 3. **The Core reports policy events through ports, not through a global.** A
    method that defers work on `admission_rejected` calls
    `RunPorts.admission.record_deferred_step(method, kind, targets)`. The agents
@@ -50,10 +54,16 @@ telemetry service.
    result or the replan; cancellation is not swallowed.
 4. **Degradation is counted at the payload boundary.** The service reads
    `canonical_metadata.pddl_visual_failures` after a live run and counts only
-   the objects whose reason is `admission_rejected`; transient deferrals are
-   counted separately. A cached payload is not recounted. This is an occurrence
-   in a built payload, not proof of delivery: a run that fails before building
-   a payload is visible through the deferred counters and the failure.
+   the objects whose terminal reason is `admission_rejected`; transient
+   deferrals are counted separately. An element has one terminal failure: the
+   failure key of its current type. A key left over from a previous type (a
+   formula later described as a picture) is obsolete and is not projected into
+   the metric, so it can neither hide nor duplicate the current failure. The
+   counter is a sum of unique objects per live built payload, not a global
+   count of unique ids across jobs. A cached payload is not recounted. This is
+   an occurrence in a built payload, not proof of delivery: a run that fails
+   before building a payload is visible through the deferred counters and the
+   failure.
 5. **Labels stay bounded.** Counters use the agent kind (`vision`, `data`), the
    method and the object kind (`pictures`, `tables`, `formulas`, `inspection`).
    An unknown payload category folds into `other`. Page numbers, document ids
@@ -98,10 +108,13 @@ unknown category folds into `other`; no page, document or image id is a key.
 | `model_calls.completed`/`failed` | counter | calls | provider success / provider or validation failure | replacement owner |
 | `model_calls.expirations` | counter | calls | deadline expirations | replacement owner |
 | `model_calls.rejected_capacity`/`rejected_closed` | counter | calls | capacity rejection / call after close | replacement owner |
+| `model_calls.abandoned_total` | counter | calls | worker reservations still active when a running timeout, caller cancellation or shutdown abandons them (best effort at the dispatch boundary; not limited to started inference) | replacement owner |
+| `model_calls.cancelled_total` | counter | calls | caller cancellations, running or pending; a provider-raised `CancelledError` is a failure, not a cancellation | replacement owner |
+| `model_calls.closed_total` | counter | calls | calls that actually received `ModelCallClosed` (after close, or pending/active calls closed by shutdown); an already terminal call is not counted | replacement owner |
 | `model_calls.uptime_seconds` | gauge | seconds | life of this owner generation | replacement owner |
 | `admission.admission_retries`/`retry_recovered` | counter | events | immediate agent retry / retry that got an answer | process |
 | `admission.deferred_steps`/`deferred_targets` | counter | step attempts / target occurrences | deferred method step / its rejected targets | process |
-| `admission.degraded_targets` | counter | objects | terminal `admission_rejected` objects in a built live payload | process |
+| `admission.degraded_targets` | counter | unique objects | terminal `admission_rejected` objects in a built live payload | process |
 | `queue.queued`/`active` | gauge | jobs | waiting / started-not-finished jobs | process |
 | `queue.completed`/`failed`/`cancelled`/`interrupted` | counter | callbacks | callback outcome returned by the worker | process |
 | `queue.cancelled_queued` | counter | jobs | removed before the coroutine started | process |
@@ -117,21 +130,47 @@ Benchmarks can compare concurrency configurations from the same document.
 Recovery in `admission_retry_recovered` is the agent's one immediate admission
 retry. A later document-level retry pass or a replan recovers an obligation,
 not the same call, and remains the cross-replan provenance of #952.
-`deferred_targets` counts target occurrences per deferred step attempt, so it
-can exceed the number of unique objects across replans; `degraded_targets`
-counts the terminal objects of a built payload. A job that fails before
-building a payload is visible through the deferred counters and the failure,
-not as degradation.
+`submitted = admitted + rejected_capacity + rejected_closed` for a submission
+that reaches a normal outcome (a dispatch failure raises out of `run`). The
+outcome counters overlap: a running call that times out counts in `expirations`
+and `abandoned_total`; a running call cancelled by its caller counts in
+`abandoned_total` and `cancelled_total`; an active call abandoned by shutdown
+counts in `abandoned_total` and `closed_total`; a pending call cancelled before
+it starts counts only in `cancelled_total`; a pending call whose timer fires
+counts only in `expirations` (it never held a reservation, so it is neither a
+cancellation nor an abandonment), and a pending call closed by shutdown only in
+`closed_total`. `abandoned_total` therefore measures the worker reservations
+whose awaiter left or that shutdown abandoned, and `admitted` is not the sum of
+the terminal counters.
 
-The counters reset with the process and are not persisted; a restart loses the
-rates but not the contract. Multi-process or multi-host aggregation needs the
-collector planned in #385. The endpoint is a new public, authenticated surface;
-its response model is versioned with the service, and the docs list the fields.
-Adding a signal must keep the label set bounded and must not parse localized
-messages. Tests cover the capacity/shutdown split, the retry counters, the
-deferred/degraded counts, the queue snapshot and the authenticated route.
+`abandoned_total` follows the existing `abandoned` gauge, so it means "the
+reservation was still held", not "inference started". At the dispatch boundary
+it is best effort by design: a caller timeout may observe the reservation while
+it is still active (counted) or after the worker expired and released it (not
+counted), even though the provider never ran. Closing does not turn an already
+terminal outcome into abandonment or closure: a call whose result was already
+resolved receives no `ModelCallClosed` and increments neither counter. A
+provider that raises `CancelledError` is a provider failure (`failed`), not a
+caller cancellation; `cancelled_total` counts only cancellations requested on
+the awaiter's task. `deferred_targets` counts target occurrences per deferred
+step attempt, so it can exceed the number of unique objects across replans;
+`degraded_targets` counts the unique terminal objects of each live built
+payload, one per element, in the category of its current type; failure keys
+left over from a previous type are obsolete and are not counted. It is not a
+global count of unique ids across jobs. A job that fails before building a
+payload is visible through the deferred counters and the failure, not as
+degradation.
+
+The counters reset with the executor owner generation and are not persisted; a
+restart or a replacement owner loses the rates but not the contract.
+Multi-process or multi-host aggregation needs the collector planned in #385.
+The endpoint is a new public, authenticated surface; its response model is
+versioned with the service, and the docs list the fields. Adding a signal must
+keep the label set bounded and must not parse localized messages. Tests cover
+the capacity/shutdown split, the retry counters, the deferred/degraded counts,
+the queue snapshot and the authenticated route.
 
 Follow-ups keep this PR's scope bounded: #973 counts degradation on runs that
-fail before a payload, #974 adds cumulative abandonment counters and the
-population relations, and #975 decides unique-object versus occurrence
-semantics for the degraded categories.
+fail before a payload and remains open; #974 (cumulative abandonment,
+cancellation and closure counters) and #975 (unique-object semantics for the
+degraded categories) are implemented here.

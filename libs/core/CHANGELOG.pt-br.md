@@ -2,6 +2,19 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.56 — objetos degradados são contados uma vez (#975)
+
+`pddl_visual_failures` agora conta cada elemento no máximo uma vez, na categoria
+do seu tipo atual. Um elemento reclassificado que ainda carrega metadata de
+falha obsoleta (uma fórmula depois descrita como imagem) não aparece mais em
+duas categorias, então `degraded_targets` é uma cardinalidade de objetos únicos
+de cada payload ao vivo. Uma chave de falha restante de um tipo anterior é
+obsoleta e é ignorada, então não pode esconder nem duplicar a falha atual; um
+tipo sem categoria visual usa sua primeira falha registrada. As contagens por
+motivo de elementos com uma única falha não mudam. A ADR-0034 documenta a
+semântica, e as métricas de chamadas de modelo também expõem contadores
+cumulativos de abandono, cancelamento e fechamento (#974).
+
 ## 0.3.55 — reconhecimento como ação do ciclo causal (#934)
 
 O piloto causal de fórmulas lê uma fórmula sem LaTeX por ações que o

@@ -12,6 +12,17 @@ results are discarded and their reservations remain held until they finish.
 Closing cannot kill threads or guarantee immediate interpreter exit. Python
 still joins executor threads at exit. The service must be stopped externally if a provider never
 returns. A closed process owner is replaced only after its workers finish.
+
+The cumulative counters separate what the reservation did from who gave up
+(#974). ``abandoned_total`` counts reservations still held in ``_active`` when
+their awaiter left or shutdown ran; it follows the ``abandoned`` gauge, so at
+the dispatch boundary it is best effort: a caller timeout may observe the
+reservation before the worker releases it (counted) or after (not counted) even
+though inference never started. ``cancelled_total`` counts caller
+cancellations of running or pending calls, not a ``CancelledError`` raised by a
+provider, which remains a provider failure. ``closed_total`` counts only calls
+that actually received ``ModelCallClosed``; an already terminal call is never
+recounted.
 """
 
 from __future__ import annotations
@@ -88,6 +99,9 @@ class ModelCallExecutor:
         self._rejected_capacity = 0
         self._rejected_closed = 0
         self._expirations = 0
+        self._abandoned_total = 0
+        self._cancelled_total = 0
+        self._closed_total = 0
 
     def snapshot(self) -> dict[str, int | bool | float]:
         with self._lock:
@@ -106,6 +120,9 @@ class ModelCallExecutor:
                 "failed": self._failed,
                 "rejected_capacity": self._rejected_capacity,
                 "rejected_closed": self._rejected_closed,
+                "abandoned_total": self._abandoned_total,
+                "cancelled_total": self._cancelled_total,
+                "closed_total": self._closed_total,
             }
 
     def record_admission_retry(self, *, kind: str, recovered: bool = False) -> None:
@@ -132,6 +149,7 @@ class ModelCallExecutor:
                 # Lifecycle, not capacity pressure: a deploy or shutdown must
                 # not inflate the admission-rejection signal (#829).
                 self._rejected_closed += 1
+                self._closed_total += 1
                 rejected = MSG_MODEL_CALL_CLOSED
                 closed = True
             elif (
@@ -164,7 +182,10 @@ class ModelCallExecutor:
             self._abandon(entry, expired=True)
             raise ModelCallTimeout(t(MSG_MODEL_CALL_DEADLINE).format(seconds=timeout)) from None
         except asyncio.CancelledError:
-            self._abandon(entry, expired=False)
+            # A provider may raise CancelledError of its own; _invoke then
+            # publishes it as a provider failure. Only a cancellation requested
+            # on the awaiter's task is a caller cancellation (#974 review).
+            self._abandon_if_caller_cancelled(entry)
             raise
 
     def _dispatch(self, entry: _Call):
@@ -250,10 +271,30 @@ class ModelCallExecutor:
         self._log(LOG_MODEL_CALL_EXPIRED, entry.label, warning=True,
                   queue_wait=(entry.started or time.monotonic()) - entry.submitted)
 
+    def _abandon_if_caller_cancelled(self, entry: _Call):
+        """Abandon only a cancellation requested on the awaiter's task.
+
+        A provider can raise ``CancelledError`` too; ``_invoke`` publishes that
+        as a provider failure, so the exception type alone is not evidence of a
+        caller cancellation (#974 review).
+        """
+        task = asyncio.current_task()
+        if task is not None and task.cancelling():
+            self._abandon(entry, expired=False)
+
     def _abandon(self, entry: _Call, *, expired: bool):
         changed = False
         with self._lock:
+            # "Running" is a worker reservation still held, matching the
+            # abandoned gauge; it does not require inference to have started.
+            running = id(entry) in self._active
+            first = not entry.abandoned
             entry.abandoned = True
+            if first:
+                if not expired:
+                    self._cancelled_total += 1
+                if running:
+                    self._abandoned_total += 1
             if self._pending.pop(id(entry), None) is not None:
                 entry.call = None
             if expired:
@@ -272,16 +313,27 @@ class ModelCallExecutor:
         with self._lock:
             self._closed = True
             for entry in list(self._pending.values()):
+                if entry.result.done():
+                    # A terminal result already left this entry; close cannot
+                    # publish ModelCallClosed for it (#974 review).
+                    continue
                 entry.call = None
                 entry.abandoned = True
                 entry.result.set_exception(ModelCallClosed(t(MSG_MODEL_CALL_CLOSED)))
+                self._closed_total += 1
             self._pending.clear()
             for entry in self._active.values():
+                if entry.result.done():
+                    # The worker or the caller's timer already resolved it
+                    # (a dispatched call expired before it started, for
+                    # example). It is not a shutdown abandonment or closure.
+                    continue
                 if not entry.abandoned:
                     abandoned.append(entry)
+                    self._abandoned_total += 1
+                    self._closed_total += 1
                 entry.abandoned = True
-                if not entry.result.done():
-                    entry.result.set_exception(ModelCallClosed(t(MSG_MODEL_CALL_CLOSED)))
+                entry.result.set_exception(ModelCallClosed(t(MSG_MODEL_CALL_CLOSED)))
         for entry in abandoned:
             self._log(LOG_MODEL_CALL_ABANDONED, entry.label, warning=True)
         self._pool.shutdown(wait=wait)
@@ -330,6 +382,9 @@ def model_call_snapshot() -> dict[str, int | bool | float]:
         "failed": 0,
         "rejected_capacity": 0,
         "rejected_closed": 0,
+        "abandoned_total": 0,
+        "cancelled_total": 0,
+        "closed_total": 0,
     }
 
 

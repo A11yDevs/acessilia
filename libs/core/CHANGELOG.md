@@ -2,6 +2,19 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.56 — degraded objects are counted once (#975)
+
+`pddl_visual_failures` now counts each element at most once, in the category of
+its current type. A reclassified element that still carries stale failure
+metadata (a formula later described as a picture) no longer appears in two
+categories, so `degraded_targets` is a unique-object cardinality of each live
+payload. A failure key left over from a previous type is obsolete and is
+ignored, so it can neither hide nor duplicate the current failure; a type
+without a visual category falls back to its first recorded failure. The reason
+counts of elements with a single failure are unchanged. ADR-0034 documents the
+semantics, and the model-call metrics also expose cumulative abandonment,
+cancellation and shutdown counters (#974).
+
 ## 0.3.55 — recognition as an action of the causal loop (#934)
 
 The causal formula pilot reads a formula without LaTeX through actions the
