@@ -66,7 +66,6 @@ from acessilia_core.pipeline.handlers.text import (
     _handle_deterministic_heading_repair_method,
     _handle_extract_line_numbers_method,
     _handle_norm_fix_method,
-    _handle_repetition_guard_method,
     _handle_tailjoin_method,
     _handle_unicode_repair_method,
 )
@@ -100,7 +99,6 @@ METHOD_HANDLERS: dict[str, Callable[..., MethodResult]] = {
     "vision-page-inspection": _handle_vision_page_inspection_method,
     "norm-fix": _handle_norm_fix_method,
     "unicode-repair": _handle_unicode_repair_method,
-    "rep-guard": _handle_repetition_guard_method,
     "line-number-extractor": _handle_extract_line_numbers_method,
     "verse-chunker": _handle_chunk_verse_method,
     "tailjoin": _handle_tailjoin_method,

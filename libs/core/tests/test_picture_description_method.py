@@ -26,7 +26,11 @@ from acessilia_core.agents.model_calls import ModelCallRejected, current_model_c
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.i18n import n, t
 from acessilia_core.i18n.stage_messages import STAGE_ENRICHING_IMAGE_DESCRIPTIONS
-from acessilia_core.manifest.models import ProcessingManifest, validate_obligation_graph
+from acessilia_core.manifest.models import (
+    MediaFacts,
+    ProcessingManifest,
+    validate_obligation_graph,
+)
 from acessilia_core.pipeline import orchestrator as pddl, preflight
 from acessilia_core.pipeline.document_obligations import (
     PICTURE_DESCRIPTION,
@@ -429,21 +433,25 @@ def test_the_method_reports_its_progress_through_the_run(monkeypatch) -> None:
     assert messages[0] == t(STAGE_ENRICHING_IMAGE_DESCRIPTIONS)
 
 
-def test_the_method_annotates_with_the_run_media_inspection(monkeypatch) -> None:
-    """The second ownership annotation of the stage needs the media
-    inspection, which the run keeps in its services."""
+def test_the_method_annotates_with_the_manifest_media_facts(monkeypatch) -> None:
+    """The second ownership annotation reads the facts the manifest records,
+    not the run's services (#847)."""
     _answers(monkeypatch, {"p-1": _description("A chart.")})
     seen: list = []
     monkeypatch.setattr(
         picture_stage, "_annotate_visual_text_ownership",
-        lambda manifest, media_inspection=None: seen.append(media_inspection),
+        lambda manifest, media_facts=None: seen.append(media_facts),
     )
-    ports = RunPorts.none()
-    ports.services.media_inspection = {"is_image": True}
+    manifest = _pictures_manifest("p-1")
+    manifest.extractor.configuration["media_facts"] = {
+        "document_artifact": False,
+        "scene_artifact": True,
+    }
 
-    _in_executor(_pictures_manifest("p-1"), ports=ports)
+    _in_executor(manifest)
 
-    assert seen and all(item == {"is_image": True} for item in seen)
+    assert seen
+    assert all(item.scene_artifact and not item.document_artifact for item in seen)
 
 
 def _heading_only() -> ProcessingManifest:
@@ -525,10 +533,8 @@ def test_the_method_does_not_inject_the_full_page_picture_again(monkeypatch) -> 
     """#845 review, item 4.7: the injection is the bootstrap's; inside the
     plan the method only annotates and describes."""
     _answers(monkeypatch, {"h": _description("A photo.")})
-    ports = RunPorts.none()
-    ports.services.media_inspection = {"is_image": True, "requires_visual_inspection": True}
 
-    updated, _ = _in_executor(_heading_only(), ports=ports)
+    updated, _ = _in_executor(_heading_only())
 
     assert [element.id for element in updated.elements] == ["h"]
 
@@ -766,14 +772,197 @@ def test_a_fresh_enrichment_adds_the_obligation_before_its_checkpoint(monkeypatc
     assert any(item["kind"] == PICTURE_DESCRIPTION.kind for item in state["manifest"]["obligations"])
 
 
-@pytest.mark.parametrize("media_inspection", [None, {"is_image": False}])
-def test_the_media_inspection_reaches_the_run_services(monkeypatch, media_inspection) -> None:
+@pytest.mark.parametrize(
+    ("media_inspection", "expected"),
+    [
+        (None, MediaFacts()),
+        ({"is_image": False}, MediaFacts()),
+        (
+            {"is_image": True, "artifact_nature": "scanned_page"},
+            MediaFacts(
+                document_artifact=True,
+                scene_artifact=False,
+                artifact_nature="scanned_page",
+            ),
+        ),
+        (
+            {"is_image": True, "artifact_nature": "paginated_document"},
+            MediaFacts(
+                document_artifact=True,
+                scene_artifact=False,
+                artifact_nature="paginated_document",
+            ),
+        ),
+        (
+            {"is_image": True, "artifact_nature": "standalone_image"},
+            MediaFacts(document_artifact=False, scene_artifact=True),
+        ),
+        (
+            {"is_image": False, "artifact_nature": "scanned_page"},
+            MediaFacts(
+                document_artifact=True,
+                scene_artifact=False,
+                artifact_nature="scanned_page",
+            ),
+        ),
+    ],
+)
+def test_the_media_configuration_records_the_media_facts(
+    monkeypatch, media_inspection, expected
+) -> None:
+    """The raw inspection stays out; only the derived facts reach the configuration."""
     async def inspect(*_args, **_kwargs):
-        return media_inspection, {}
+        return media_inspection, {"media_inspection": "toolbox"}
 
     monkeypatch.setattr(pddl, "_inspect_media", inspect)
     ctx, _ = _ctx(None)
 
-    asyncio.run(build_orchestrator()._load_or_inspect_media(ctx))
+    inspection, configuration = asyncio.run(
+        build_orchestrator()._load_or_inspect_media(ctx)
+    )
 
-    assert ctx.ports.services.media_inspection == media_inspection
+    assert inspection == media_inspection
+    assert set(configuration) == {"media_inspection", "media_facts"}
+    assert MediaFacts.from_configuration(configuration) == expected
+    assert not hasattr(ctx.ports.services, "media_inspection")
+
+
+def test_a_media_checkpoint_from_before_the_facts_is_upgraded_on_resume() -> None:
+    """A media checkpoint written before #847 has the raw inspection but no
+    facts; the resume derives them before the manifest is updated."""
+    state = {
+        "inspection": {"is_image": True, "artifact_nature": "scanned_page"},
+        "configuration": {"media_inspection": "toolbox"},
+    }
+
+    class Checkpoints:
+        def load(self, phase):
+            return state
+
+        def accept(self, phase):
+            return None
+
+    ctx = SimpleNamespace(
+        checkpoints=Checkpoints(),
+        effective_mode="medio",
+        config=CONFIG,
+        ports=RunPorts.none(),
+        source_path=Path("/tmp/doc.pdf"),
+        status_callback=None,
+    )
+
+    inspection, configuration = asyncio.run(
+        build_orchestrator()._load_or_inspect_media(ctx)
+    )
+
+    assert inspection == state["inspection"]
+    assert configuration["media_inspection"] == "toolbox"
+    assert MediaFacts.from_configuration(configuration) == MediaFacts(
+        document_artifact=True,
+        scene_artifact=False,
+        artifact_nature="scanned_page",
+    )
+
+
+@pytest.mark.parametrize("phase", ["manifest", "enriched"])
+def test_a_manifest_checkpoint_from_before_the_facts_gets_them_on_resume(phase) -> None:
+    """The manifest and enrichment checkpoints re-apply the media facts, as
+    they already re-apply the mode and the inspection configuration (#847)."""
+    from acessilia_core.pipeline.checkpointing import manifest_payload
+
+    checkpointed = _pictures_manifest("p-1")
+    ctx, _ = _ctx({"manifest": manifest_payload(checkpointed)})
+    facts = {"document_artifact": False, "scene_artifact": True}
+    media_configuration = {"media_facts": facts}
+    orchestrator = build_orchestrator()
+
+    if phase == "manifest":
+        resumed = asyncio.run(
+            orchestrator._load_or_extract_manifest(
+                ctx, presentation=False, media_configuration=media_configuration
+            )
+        )
+    else:
+        resumed = asyncio.run(
+            orchestrator._load_or_enrich_manifest(
+                ctx, checkpointed, None, media_configuration
+            )
+        )
+
+    assert resumed.extractor.configuration["media_facts"] == facts
+
+
+def test_a_plan_checkpoint_from_before_the_facts_gets_them_on_resume() -> None:
+    """A plan checkpoint carries the manifest the methods run on; it gets the
+    facts the media phase records, even when the checkpoint predates them."""
+    from acessilia_core.pipeline.checkpointing import RunCheckpoints
+    from acessilia_core.planning.toolbox_gate import AvailabilityDecision
+
+    manifest = _pictures_manifest("p-1")
+    _, plan = PlannerAgent().plan(manifest)
+    old = _pictures_manifest("p-1")
+
+    class Store:
+        options = {}
+
+        def __init__(self):
+            self.phases = {}
+
+        def load(self, phase):
+            return self.phases.get(phase)
+
+        def save(self, phase, payload):
+            self.phases[phase] = payload
+
+        def remove(self, phase):
+            self.phases.pop(phase, None)
+
+    checkpoints = RunCheckpoints(Store(), CONFIG)
+    asyncio.run(checkpoints.save_plan(
+        plan, None, old,
+        AvailabilityDecision(mode="off", catalog_revision=None), [], 0,
+    ))
+    ctx = SimpleNamespace(
+        checkpoints=checkpoints, config=CONFIG, status_callback=None,
+    )
+    facts = {"document_artifact": False, "scene_artifact": True}
+
+    state = asyncio.run(
+        build_orchestrator()._load_or_build_plan(
+            ctx, manifest, {"media_facts": facts}
+        )
+    )
+
+    assert state.planning_manifest.extractor.configuration["media_facts"] == facts
+
+
+def test_an_execution_checkpoint_from_before_the_facts_gets_them_on_resume() -> None:
+    """The execution checkpoint's manifest is the one the step runs on; it
+    inherits the facts from the plan's manifest (#847)."""
+    from acessilia_core.pipeline.checkpointing import RunCheckpoints, manifest_payload
+
+    manifest = build_manifest(
+        [build_element("p", "paragraph", text=_PROSE)], []
+    )
+    manifest.extractor.configuration["media_facts"] = {
+        "document_artifact": False,
+        "scene_artifact": True,
+    }
+    _, plan = PlannerAgent().plan(manifest)
+    old = build_manifest([build_element("p", "paragraph", text=_PROSE)], [])
+    execution_state = {
+        "plan_id": plan.plan_id,
+        "manifest": manifest_payload(old),
+        "results": [],
+    }
+    orchestrator = build_orchestrator()
+
+    resumed, _ = asyncio.run(orchestrator._run_plan(
+        plan, manifest, execution_state, RunCheckpoints(None, CONFIG), None,
+        asyncio.new_event_loop(), executor=orchestrator.executor,
+    ))
+
+    assert resumed.extractor.configuration["media_facts"] == {
+        "document_artifact": False,
+        "scene_artifact": True,
+    }

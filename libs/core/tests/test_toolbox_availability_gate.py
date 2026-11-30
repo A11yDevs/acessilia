@@ -104,7 +104,7 @@ def test_unregistered_secondary_provider_blocks_only_dual_fusion() -> None:
 
 def test_methods_without_toolbox_requirements_are_never_blocked() -> None:
     decision = toolbox_gate.evaluate(
-        ["pandoc-table", "rep-guard", "human-review"], None, mode="enforce", config=_config()
+        ["pandoc-table", "tailjoin", "human-review"], None, mode="enforce", config=_config()
     )
     assert decision.blocked == {}
 
@@ -584,10 +584,10 @@ async def test_a_resumed_observe_plan_keeps_its_assumed_facts(monkeypatch) -> No
 #: The transitional methods when #801 classified them. The set only shrinks
 #: (ADR-0028, #804): a new local document method fails here unless this baseline
 #: is edited in review, with the reason. A retired method leaves it, so it
-#: cannot come back unreviewed (``latex-normalizer``, #804).
+#: cannot come back unreviewed (``latex-normalizer``, #804; ``rep-guard``, #986).
 TRANSITIONAL_BASELINE = frozenset({
     "deterministic-heading-repair", "line-number-extractor",
-    "pandoc-code", "rep-guard", "tailjoin", "tailjoin-positioned", "unicode-repair",
+    "pandoc-code", "tailjoin", "tailjoin-positioned", "unicode-repair",
     "verse-chunker", "xycut-order", "agreement-rule", "rescue-omitted", "skeleton-order",
     "table-smart-fusion",
     # #640 M2: the table enrichment that ran before planning, now a method of

@@ -760,7 +760,7 @@ def test_every_open_obligation_about_a_table_waits_for_its_enrichment() -> None:
     among its targets comes after the table is read, as before planning."""
     manifest = _tables("t-1")
     page = _obligation("o-page", "adjudicate-page", ["t-1"])
-    done = _obligation("o-done", "guard-repetition", ["t-1"])
+    done = _obligation("o-done", "join-tail-blocks", ["t-1"])
     done.status = "satisfied"
     manifest.obligations.extend([page, done])
     manifest.summary.obligation_count = len(manifest.obligations)

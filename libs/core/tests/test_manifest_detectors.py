@@ -300,6 +300,8 @@ def test_detect_page_fusion_needs_covers_judge_rescue_table_and_repetition() -> 
     assert by_kind["adjudicate-page"].methods == VLM_JUDGE_METHODS
     assert by_kind["select-table-source"].targets == [table]
     assert by_kind["guard-repetition"].evidence == {"page_number": 1, "tokens_cut": 120}
+    # Evidence only (#986): the fusion already cut the loop.
+    assert not by_kind["guard-repetition"].emit_obligation
 
     without_judge = detect_page_fusion_needs([para, table], stats, 1, judge=False)
     adjudicate = next(c for c in without_judge if c.kind == "adjudicate-page")

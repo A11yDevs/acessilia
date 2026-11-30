@@ -2325,9 +2325,6 @@ msgstr "Text normalization response is stale; no targets were updated"
 msgid "No text eligible for Unicode repair"
 msgstr "No text eligible for Unicode repair"
 
-msgid "No degenerate repetition found in the targets"
-msgstr "No degenerate repetition found in the targets"
-
 msgid "No marginal line number found"
 msgstr "No marginal line number found"
 
@@ -2676,12 +2673,6 @@ msgid "Unicode repair applied to {done}/{total} element; {review} for review"
 msgid_plural "Unicode repair applied to {done}/{total} elements; {review} for review"
 msgstr[0] "Unicode repair applied to {done}/{total} element; {review} for review"
 msgstr[1] "Unicode repair applied to {done}/{total} elements; {review} for review"
-
-#, python-brace-format
-msgid "Repetition guard removed {count} token"
-msgid_plural "Repetition guard removed {count} tokens"
-msgstr[0] "Repetition guard removed {count} token"
-msgstr[1] "Repetition guard removed {count} tokens"
 
 #, python-brace-format
 msgid "{count} marginal line number extracted from {blocks}"

@@ -63,7 +63,7 @@ O que os passos compartilham não é uniforme:
 | Cache de regiões | 1, 2, 4 | de `RunPorts` (`region_cache_for`) |
 | Leitor de spans de texto (`_TextSpanReader`) | 3, 6 | o da execução, `RunPorts.services` (`run_text_spans`), compartilhado pelos métodos `inline-math-marker` e `table-enrichment`; não guarda manifesto |
 | Mensagens de progresso | 1–6 | `RunServices.progress`, dentro do plano: cada método anuncia seu passo |
-| Inspeção de mídia | 2 | uma saída do bootstrap; dentro do plano, `RunServices.media_inspection`, que o orquestrador preenche ao carregar ou fazer a inspeção |
+| Inspeção de mídia | 2 | uma saída do bootstrap; o manifesto registra os dois fatos derivados (`media_facts`) que o `picture-description` lê dentro do plano (#847) |
 | Arquivo de origem | todos | o contexto da execução; o manifesto registra seu digest |
 
 Até o core 0.3.19, os passos 3 e 6 também rodavam uma vez depois da
@@ -433,11 +433,13 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
    passo 2 que leem a inspeção de mídia, a injeção da imagem de página
    inteira e a anotação de posse, derivam de fatos do bootstrap e criam
    objetos, então **ficam no bootstrap**. O método de imagens (M1) anota a
-   posse de novo depois de retipar elementos, como o passo fazia, então lê a
-   inspeção que o orquestrador entrega aos serviços da execução
-   (`RunServices.media_inspection`); o planejador nunca a lê. Gravar no
-   manifesto, tipados, os dois fatos de que ele precisa é a #847. Dentro do
-   plano o método não injeta de novo a imagem de página inteira: essa parte
+   posse de novo depois de retipar elementos, como o passo fazia, então lê os
+   dois fatos que o bootstrap grava no manifesto
+   (`extractor.configuration["media_facts"]`): se a origem é uma página de
+   documento, com a sua `artifact_nature`, e se é uma imagem isolada cujo
+   texto é texto de cena. O planejador nunca os lê, e a inspeção bruta fica no
+   checkpoint de mídia, fora dos serviços da execução (#847). Dentro do plano
+   o método não injeta de novo a imagem de página inteira: essa parte
    estrutural continua sendo do bootstrap.
 5. **Os handlers são síncronos.** `MethodHandler` é
    `(manifest, obligation_id) -> MethodResult`; os passos são assíncronos. Um

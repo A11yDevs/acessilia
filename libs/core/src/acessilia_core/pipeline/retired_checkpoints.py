@@ -1,6 +1,6 @@
-"""Plan and execution checkpoints saved before an obligation kind was retired (#804).
+"""Plan and execution checkpoints saved before an obligation kind was retired (#804, #986).
 
-A job interrupted under Core 0.3.36 or older and resumed by a newer Core can
+A job interrupted under an older Core and resumed by a newer one can
 hold a plan checkpoint whose manifest still has a retired kind
 (:mod:`acessilia_core.manifest.retired`), and whose steps may call the
 removed method. That checkpoint is migrated, not reused:

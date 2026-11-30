@@ -1084,7 +1084,6 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
     handler_messages.MSG_NORMALIZE_FAILED: "Falha na normalização de texto ({reason}); nenhum alvo foi atualizado",
     handler_messages.MSG_NORMALIZE_STALE: "A resposta da normalização de texto está obsoleta; nenhum alvo foi atualizado",
     handler_messages.MSG_UNICODE_REPAIR_NO_TEXT: "Nenhum texto elegível para reparo Unicode",
-    handler_messages.MSG_REPETITION_NONE: "Nenhuma repetição degenerada encontrada nos alvos",
     handler_messages.MSG_LINE_NUMBERS_NONE: "Nenhum número de linha marginal encontrado",
     handler_messages.MSG_VERSE_NONE: "Nenhum bloco de verso elegível para fragmentação",
     handler_messages.MSG_TAILJOIN_NONE: "Nenhum bloco de cauda elegível para união",
@@ -1214,10 +1213,6 @@ HANDLER_PLURAL_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
     handler_messages.MSG_UNICODE_REPAIR_APPLIED: (
         "Reparo Unicode aplicado em {done}/{total} elemento; {review} para revisão",
         "Reparo Unicode aplicado em {done}/{total} elementos; {review} para revisão",
-    ),
-    handler_messages.MSG_REPETITION_REMOVED: (
-        "Guarda de repetição removeu {count} token",
-        "Guarda de repetição removeu {count} tokens",
     ),
     handler_messages.MSG_LINE_NUMBERS_EXTRACTED: (
         "{count} número de linha marginal extraído de {blocks}",

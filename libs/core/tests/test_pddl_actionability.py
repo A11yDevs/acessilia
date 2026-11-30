@@ -54,10 +54,7 @@ from acessilia_core.pipeline.handlers.content import (
 )
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS, bind_run
 from acessilia_core.pipeline.handlers.review import _handle_human_review_method
-from acessilia_core.pipeline.handlers.text import (
-    _handle_repetition_guard_method,
-    _tailjoin_position,
-)
+from acessilia_core.pipeline.handlers.text import _tailjoin_position
 from acessilia_core.pipeline.obligations import _unsatisfied_obligations
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 from acessilia_core.ports import RunPorts
@@ -149,7 +146,6 @@ class TestRegistryWiring:
         "pandoc-code": content_handlers._handle_pandoc_code_method,
         "norm-fix": text_handlers._handle_norm_fix_method,
         "unicode-repair": text_handlers._handle_unicode_repair_method,
-        "rep-guard": text_handlers._handle_repetition_guard_method,
         "line-number-extractor": text_handlers._handle_extract_line_numbers_method,
         "verse-chunker": text_handlers._handle_chunk_verse_method,
         "tailjoin": text_handlers._handle_tailjoin_method,
@@ -242,35 +238,6 @@ class TestXycutOrder:
             ]
             if result.success:
                 assert result.validated, "sucesso sem validação"
-
-
-class TestRepetitionGuard:
-    def test_cuts_degenerate_repetition_and_records_effect(self) -> None:
-        element = _element("el-1", "paragraph", text="5 5 5 5 5 5")
-        manifest = _manifest(
-            [element],
-            [_obligation("guard-repetition", ["el-1"], ["rep-guard"])],
-        )
-
-        result = _handle_repetition_guard_method(manifest, "o-1")
-
-        assert result.success is True
-        assert result.validated is True
-        assert element.text.strip() == "5"
-        assert element.metadata["repetition_guard"] == {"tokens_cut": 5}
-
-    def test_fails_when_no_repetition_is_found(self) -> None:
-        element = _element("el-1", "paragraph", text="Texto sem repetição.")
-        manifest = _manifest(
-            [element],
-            [_obligation("guard-repetition", ["el-1"], ["rep-guard"])],
-        )
-
-        result = _handle_repetition_guard_method(manifest, "o-1")
-
-        assert result.success is False
-        assert result.validated is False
-        assert element.text == "Texto sem repetição."
 
 
 class TestUnavailableMethods:
@@ -675,10 +642,6 @@ class TestEveryHandlerIsCallable:
             "repair-legacy-unicode",
             [_element("el-1", "paragraph", text="Bras\u0131\u0301lia")],
         ),
-        "rep-guard": (
-            "guard-repetition",
-            [_element("el-1", "paragraph", text="5 5 5 5 5 5")],
-        ),
         "deterministic-heading-repair": (
             "repair-heading-order",
             [
@@ -923,24 +886,24 @@ class TestUnsatisfiedObligations:
         )
         exhausted = Obligation(
             id="o-2",
-            kind="guard-repetition",
+            kind="join-tail-blocks",
             selected=True,
             status="pending",
             target_ids=["el-1"],
-            admissible_methods=["rep-guard"],
+            admissible_methods=["tailjoin"],
             rationale="test",
-            attempts=[self._attempt("rep-guard", "failed", "Nada a cortar")],
+            attempts=[self._attempt("tailjoin", "failed", "Nada a cortar")],
         )
         satisfied = Obligation(
             id="o-3",
-            kind="guard-repetition",
+            kind="join-tail-blocks",
             selected=True,
             status="satisfied",
             target_ids=["el-1"],
             rationale="test",
         )
         unselected = Obligation(
-            id="o-4", kind="guard-repetition", target_ids=["el-1"], rationale="test"
+            id="o-4", kind="join-tail-blocks", target_ids=["el-1"], rationale="test"
         )
         manifest = _manifest(
             [_element("el-1", "paragraph", text="texto")],

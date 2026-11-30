@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
@@ -44,7 +44,11 @@ from acessilia_core.manifest.builder import (
     is_unstructured_page_placeholder,
     reconcile_reclassified_element_processing_needs,
 )
-from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.manifest.models import (
+    ManifestElement,
+    MediaFacts,
+    ProcessingManifest,
+)
 from acessilia_core.pipeline.elements import _element_bbox
 from acessilia_core.pipeline.enrichment.common import (
     _extract_picture_bytes,
@@ -64,6 +68,28 @@ from docstruct.visual_text import (
     is_document_artifact,
     is_scene_artifact,
 )
+
+
+def media_facts_from_inspection(
+    inspection: Mapping[str, Any] | None,
+) -> MediaFacts:
+    """The two facts the picture method needs, derived from ``media.inspect``.
+
+    The bootstrap records them in the manifest (#847); the planned method
+    reads them back with ``MediaFacts.from_configuration``, so the raw
+    inspection never enters the manifest or the run's services.
+    """
+    document = is_document_artifact(inspection)
+    nature = (
+        inspection.get("artifact_nature")
+        if document and isinstance(inspection, Mapping)
+        else None
+    )
+    return MediaFacts(
+        document_artifact=document,
+        scene_artifact=is_scene_artifact(inspection),
+        artifact_nature=str(nature) if nature is not None else None,
+    )
 
 #: Why a picture was left undescribed, recorded in metadata["vision_failure_reason"]
 #: for the operator: the crop could not be rendered, the source has no page to
@@ -271,6 +297,7 @@ async def _enrich_picture_descriptions(
     models: ModelConfig,
     region_cache: RegionCache | None,
     media_inspection: dict[str, Any] | None = None,
+    media_facts: MediaFacts | None = None,
     status_callback: Callable[[str], Coroutine[Any, Any, None]] | None = None,
     breaker: ProviderBreaker | None = None,
     on_progress: Callable[[], Awaitable[None]] | None = None,
@@ -281,15 +308,20 @@ async def _enrich_picture_descriptions(
 
     ``targets`` keeps the step to an obligation's elements (``None``: the
     whole document). The text ownership is annotated before and after the
-    descriptions. ``inject`` adds the full-page picture of a standalone
-    image first, as the step did before planning; the planned method passes
-    ``False``, because that structural part of the bootstrap already ran
-    (``_prepare_pictures``) and an element the plan needs is found through
-    the reconciliation, not injected again (#845 review).
+    descriptions from ``media_facts``; the bootstrap passes the raw inspection
+    instead and the facts are derived from it. The planned method passes the
+    facts the manifest records (#847), so it never reads the inspection. The
+    annotation runs twice because the descriptions may retype elements.
+    ``inject`` adds the full-page picture of a standalone image first, as the
+    step did before planning; the planned method passes ``False``, because that
+    structural part of the bootstrap already ran (``_prepare_pictures``) and an
+    element the plan needs is found through the reconciliation, not injected
+    again (#845 review).
     """
+    facts = media_facts if media_facts is not None else media_facts_from_inspection(media_inspection)
     if inject:
         _inject_full_page_picture(manifest, media_inspection)
-    _annotate_visual_text_ownership(manifest, media_inspection)
+    _annotate_visual_text_ownership(manifest, facts)
 
     pictures = _pictures_to_describe(manifest, targets=targets)
     if not pictures:
@@ -331,7 +363,7 @@ async def _enrich_picture_descriptions(
         breaker=breaker,
         delay_seconds=vision.retry_pass_delay_seconds,
     )
-    _annotate_visual_text_ownership(manifest, media_inspection)
+    _annotate_visual_text_ownership(manifest, facts)
 
     if enriched:
         logger.info(t(LOG_PDDL_IMAGES_ENRICHED).format(count=enriched))
@@ -344,7 +376,9 @@ def _prepare_pictures(
     """What derives from the media inspection, before planning: the injected
     full-page picture and the text ownership. Idempotent."""
     _inject_full_page_picture(manifest, media_inspection)
-    _annotate_visual_text_ownership(manifest, media_inspection)
+    _annotate_visual_text_ownership(
+        manifest, media_facts_from_inspection(media_inspection)
+    )
 
 
 #: Types another step reads, which the descriptions never take: a formula
@@ -514,7 +548,7 @@ def _retype_element(
 
 def _annotate_visual_text_ownership(
     manifest: ProcessingManifest,
-    media_inspection: dict[str, Any] | None = None,
+    media_facts: MediaFacts | None = None,
 ) -> None:
     """Assign semantic visual-text ownership and picture surrounding context (#653).
 
@@ -522,13 +556,15 @@ def _annotate_visual_text_ownership(
     page, per ``artifact_nature``) makes its page-level OCR lines scene text.
     On a document page every picture records that nature, so no picture, and
     no later recomputation in the payload, takes the page's text as its own.
+    The facts come from the manifest when the planned method runs (#847).
     """
-    if isinstance(media_inspection, dict) and is_document_artifact(media_inspection):
-        nature = media_inspection["artifact_nature"]
+    facts = media_facts if media_facts is not None else MediaFacts()
+    if facts.document_artifact and facts.artifact_nature:
+        nature = facts.artifact_nature
         for element in manifest.elements:
             if element.type == "picture":
                 element.metadata.setdefault("artifact_nature", nature)
-    standalone = is_scene_artifact(media_inspection)
+    standalone = facts.scene_artifact
     boxes = {
         element.id: box
         for element in manifest.elements
@@ -615,6 +651,11 @@ def _inject_full_page_picture(
     page_number = (
         manifest.pages[0].page_number if manifest.pages else 1
     )
+    metadata: dict[str, Any] = {"injected_picture": True}
+    if nature := media_inspection.get("artifact_nature"):
+        # The derived nature, not the raw inspection, is what the payload and
+        # the ownership annotation read later (#847).
+        metadata["artifact_nature"] = nature
 
     element = ManifestElement(
         id=f"element-injected-picture-{len(manifest.elements) + 1:06d}",
@@ -624,10 +665,7 @@ def _inject_full_page_picture(
         hierarchy_level=1,
         text=None,
         page_number=page_number,
-        metadata={
-            "injected_picture": True,
-            "media_inspection": media_inspection,
-        },
+        metadata=metadata,
     )
     manifest.elements.append(element)
 

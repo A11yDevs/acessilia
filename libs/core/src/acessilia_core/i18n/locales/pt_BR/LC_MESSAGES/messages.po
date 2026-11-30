@@ -2362,9 +2362,6 @@ msgstr ""
 msgid "No text eligible for Unicode repair"
 msgstr "Nenhum texto elegível para reparo Unicode"
 
-msgid "No degenerate repetition found in the targets"
-msgstr "Nenhuma repetição degenerada encontrada nos alvos"
-
 msgid "No marginal line number found"
 msgstr "Nenhum número de linha marginal encontrado"
 
@@ -2717,12 +2714,6 @@ msgid "Unicode repair applied to {done}/{total} element; {review} for review"
 msgid_plural "Unicode repair applied to {done}/{total} elements; {review} for review"
 msgstr[0] "Reparo Unicode aplicado em {done}/{total} elemento; {review} para revisão"
 msgstr[1] "Reparo Unicode aplicado em {done}/{total} elementos; {review} para revisão"
-
-#, python-brace-format
-msgid "Repetition guard removed {count} token"
-msgid_plural "Repetition guard removed {count} tokens"
-msgstr[0] "Guarda de repetição removeu {count} token"
-msgstr[1] "Guarda de repetição removeu {count} tokens"
 
 #, python-brace-format
 msgid "{count} marginal line number extracted from {blocks}"

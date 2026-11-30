@@ -104,7 +104,6 @@ DEFAULT_METHOD_COSTS = {
     "agreement-rule": 5,
     "xycut-order": 10,
     "skeleton-order": 5,
-    "rep-guard": 5,
     "tailjoin": 5,
     "tailjoin-positioned": 5,
     "verse-chunker": 5,
@@ -168,9 +167,15 @@ V23_OBLIGATION_BY_KIND = {
         "Bloco presente em um provider foi omitido na fusão.",
         ["rescue-omitted", "human-review"],
     ),
+    # Observation only since Core 0.3.39 (#986): the fusion guards its merged
+    # blocks with the providers' page texts as references and records the
+    # tokens it cut. That merge is an intermediate representation: a
+    # structured document keeps the primary (or routed) extraction, so the
+    # evidence describes the merge, not the delivered text, and no
+    # reference-less guard is planned on the latter.
     "guard-repetition": (
-        "Saída degenerada por repetição precisa ser cortada.",
-        ["rep-guard", "human-review"],
+        "O processamento intermediário da fusão removeu tokens repetidos.",
+        [],
     ),
     "join-tail-blocks": (
         "Blocos curtos finais (cabeçalho/rodapé/número) devem ser unidos.",
