@@ -6,7 +6,7 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 - **Date:** 2026-11-22
 - **Components:** core, Toolbox
 - **Issues:** [#735](https://github.com/A11yDevs/acessilia/issues/735), [#640](https://github.com/A11yDevs/acessilia/issues/640), [#632](https://github.com/A11yDevs/acessilia/issues/632), [#619](https://github.com/A11yDevs/acessilia/issues/619)
-- **Amended by:** [ADR-0037](0037-causal-planning-profile.md) (a causal domain profile: granularity of actions, semantics of facts, acceptance).
+- **Proposed amendment:** [ADR-0037](0037-causal-planning-profile.md) (Proposed: a causal domain profile; backends per profile, granularity of actions, semantics of facts). This ADR applies as written until ADR-0037 is accepted.
 - **Builds on:** [ADR-0020](0020-job-resumption-and-operation-journal.md), [ADR-0027](0027-mcp-core-toolbox-contract.md), [ADR-0028](0028-operational-execution-in-the-toolbox.md)
 
 ## Context

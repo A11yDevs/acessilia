@@ -52,7 +52,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0034](0034-model-call-admission-metrics.pt-br.md) | Métricas de admissão de chamadas de modelo pertencem ao serviço | Aceita |
 | [0035](0035-cancellation-publication-boundary.pt-br.md) | O cancelamento consolida um resultado lógico sem desfazer a publicação | Aceita; emenda [0019](0019-operation-identifiers-and-cancellation.pt-br.md) |
 | [0036](0036-formula-conversion-invalidation.pt-br.md) | Conversões de fórmula são invalidadas seletivamente e regeneradas fora do plano | Aceito |
-| [0037](0037-causal-planning-profile.pt-br.md) | Um perfil de planejamento causal: o domínio decide a composição | Proposta; emenda [0029](0029-symbolic-core-every-step-planned.pt-br.md) |
+| [0037](0037-causal-planning-profile.pt-br.md) | Um perfil de planejamento causal: o domínio decide a composição | Proposta; propõe emendas à [0029](0029-symbolic-core-every-step-planned.pt-br.md) e, só para o perfil causal, à [0036](0036-formula-conversion-invalidation.pt-br.md) |
 
 ## Processo
 

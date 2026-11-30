@@ -1,11 +1,33 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "revision": "ee453806db5f4e3e0d3c7d64d23fa8ea958c0eda",
   "core_version": "0.3.43",
   "python": "3.12.13",
   "platform": "macOS-15.7.9-x86_64-i386-64bit",
-  "tool_sha256": "6a5a26dc93f4ad63a3521955991461540e9b19f147a28678828984a5fe986efe",
-  "inventory_sha256": "b1000ad7865ec57127f9b130e986e63e5cac2f2c20f3e9c2cd0770d381f2c853",
+  "machine": {
+    "arch": "x86_64",
+    "processor": "i386",
+    "cpus": 12
+  },
+  "backend": {
+    "name": "internal",
+    "class": "acessilia_core.planning.pddl_processor.InternalReferencePlanner",
+    "domain_profile": "2.4",
+    "intervals": {
+      "compile_ms": "PddlProblemCompiler.compile: projection of the manifest and rendering of the problem text.",
+      "search_ms": "InternalReferencePlanner.solve: in-process search; no translation, grounding or subprocess.",
+      "pipeline_ms": "tests.differential.runner.run_case in a warm worker: bootstrap, every plan, execution, replans, validation and canonical build; excludes interpreter start and imports."
+    }
+  },
+  "iterations": 3,
+  "runtime_modules": {
+    "acessilia_core": "libs/core/src/acessilia_core/__init__.py",
+    "acessilia_sdk": "libs/sdk/src/acessilia_sdk/__init__.py",
+    "docstruct": "libs/docstruct/src/docstruct/__init__.py"
+  },
+  "tool_sha256": "a92e72db8741ea52ae216940984fa976447b71e65f6b4723e8edd87c59c5620b",
+  "inventory_sha256": "4bac5779e4cc5481ad4a566459c710f41dfdf6ebb579e9f4a8d4d22ce984d8c4",
+  "inventory_path": "docs/architecture/causal-planning-inventory-0.3.43.json",
   "metric_tool_sha256": "b027e1377690fcd4e64a28d88210ec61517e1b982cc67566df32767dfaceec1b",
   "lock_sha256": "f0fef4ab3f1f6695b15aa13a12003f6cc2bdc334dc4915c51e9e6505c52b5883",
   "installed_packages": {
@@ -16,7 +38,12 @@
     "Pillow": "13.0.0",
     "jsonschema": "4.26.0"
   },
-  "fast_downward_ci_pin": "# The Fast Downward image CI and fast_downward_docker.sh use (#790).\n# One source for both: CI exports these lines into the job environment, and\n# the script reads FAST_DOWNWARD_IMAGE from here when it is not set. To move to\n# a new release, change both lines together; CI checks the version.\nFAST_DOWNWARD_IMAGE=aibasel/downward@sha256:328732c5cb87e8c34f477a88a4f99977b6ea91ca5c1e859b886b5334c42d80e8\nFAST_DOWNWARD_VERSION=26.6\n",
+  "fast_downward_ci_pin": {
+    "path": "scripts/planning/fast_downward.env",
+    "sha256": "bf42f5c9f18942f0ebc8b251de4a9c3bf22157a874521b0b4d2675c543fffaca",
+    "text": "# The Fast Downward image CI and fast_downward_docker.sh use (#790).\n# One source for both: CI exports these lines into the job environment, and\n# the script reads FAST_DOWNWARD_IMAGE from here when it is not set. To move to\n# a new release, change both lines together; CI checks the version.\nFAST_DOWNWARD_IMAGE=aibasel/downward@sha256:328732c5cb87e8c34f477a88a4f99977b6ea91ca5c1e859b886b5334c42d80e8\nFAST_DOWNWARD_VERSION=26.6\n",
+    "role": "informative: the measured internal backend does not run Fast Downward"
+  },
   "domain": {
     "version": "2.4",
     "sha256": "7ea452a92cb09389c413a7669f24fdddeebc1a15276e99f2f4daa43c69b72e48",
@@ -36,13 +63,13 @@
     "jsonschema_version": "4.26.0"
   },
   "static": {
-    "curated_concerns": 25,
+    "curated_concerns": 28,
     "classifications": {
       "causal": 3,
       "legacy-search": 1,
-      "mixed": 6,
+      "mixed": 8,
       "operational": 2,
-      "policy": 4,
+      "policy": 5,
       "projection": 5,
       "verification": 4
     },
@@ -349,12 +376,6 @@
         "lines": 34,
         "complexity": 13
       },
-      "libs/core/src/acessilia_core/pipeline/document_obligations.py::_release_exhausted": {
-        "kind": "function",
-        "line": 471,
-        "lines": 17,
-        "complexity": 7
-      },
       "libs/core/src/acessilia_core/pipeline/document_obligations.py::DOCUMENT_STEPS": {
         "kind": "declaration",
         "line": 263,
@@ -403,12 +424,6 @@
         "line": 214,
         "lines": 19,
         "complexity": 6
-      },
-      "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._dependency_closure": {
-        "kind": "function",
-        "line": 235,
-        "lines": 21,
-        "complexity": 4
       },
       "libs/core/src/acessilia_core/planning/pddl_processor.py::InternalReferencePlanner.solve": {
         "kind": "function",
@@ -635,6 +650,247 @@
         "line": 103,
         "lines": 8,
         "complexity": 2
+      },
+      "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._dependency_closure": {
+        "kind": "function",
+        "line": 235,
+        "lines": 21,
+        "complexity": 4
+      },
+      "libs/core/src/acessilia_core/pipeline/document_obligations.py::_release_exhausted": {
+        "kind": "function",
+        "line": 471,
+        "lines": 17,
+        "complexity": 7
+      },
+      "libs/core/src/acessilia_core/manifest/builder.py::DEFAULT_METHOD_COSTS": {
+        "kind": "declaration",
+        "line": 98,
+        "lines": 43
+      }
+    },
+    "rules": {
+      "bootstrap": {
+        "classification": "policy",
+        "family": "bootstrap",
+        "function_nonblank_span_lines": 48,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "base-needs": {
+        "classification": "causal",
+        "family": "document",
+        "function_nonblank_span_lines": 88,
+        "nonblank_class_and_declaration_lines": 96
+      },
+      "text-needs": {
+        "classification": "mixed",
+        "family": "text",
+        "function_nonblank_span_lines": 76,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "layout-needs": {
+        "classification": "mixed",
+        "family": "layout",
+        "function_nonblank_span_lines": 63,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "fusion-needs": {
+        "classification": "mixed",
+        "family": "fusion",
+        "function_nonblank_span_lines": 84,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "need-materialization": {
+        "classification": "projection",
+        "family": "document",
+        "function_nonblank_span_lines": 59,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "type-reclassification": {
+        "classification": "causal",
+        "family": "document",
+        "function_nonblank_span_lines": 74,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "document-coverage": {
+        "classification": "policy",
+        "family": "document",
+        "function_nonblank_span_lines": 75,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "document-causality": {
+        "classification": "causal",
+        "family": "document",
+        "function_nonblank_span_lines": 56,
+        "nonblank_class_and_declaration_lines": 7
+      },
+      "availability": {
+        "classification": "projection",
+        "family": "capabilities",
+        "function_nonblank_span_lines": 82,
+        "nonblank_class_and_declaration_lines": 50
+      },
+      "local-runtime-debt": {
+        "classification": "operational",
+        "family": "capabilities",
+        "function_nonblank_span_lines": 0,
+        "nonblank_class_and_declaration_lines": 35
+      },
+      "problem-projection": {
+        "classification": "projection",
+        "family": "planning",
+        "function_nonblank_span_lines": 95,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "reference-search": {
+        "classification": "legacy-search",
+        "family": "planning",
+        "function_nonblank_span_lines": 59,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "planning-seam": {
+        "classification": "projection",
+        "family": "planning",
+        "function_nonblank_span_lines": 33,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "nominal-validation": {
+        "classification": "verification",
+        "family": "planning",
+        "function_nonblank_span_lines": 51,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "formula-recognition": {
+        "classification": "mixed",
+        "family": "formulas",
+        "function_nonblank_span_lines": 184,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "formula-methods": {
+        "classification": "mixed",
+        "family": "formulas",
+        "function_nonblank_span_lines": 90,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "formula-sdk": {
+        "classification": "operational",
+        "family": "formulas",
+        "function_nonblank_span_lines": 157,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "derived-invalidation": {
+        "classification": "verification",
+        "family": "formulas",
+        "function_nonblank_span_lines": 85,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "delivery-policy": {
+        "classification": "policy",
+        "family": "delivery",
+        "function_nonblank_span_lines": 49,
+        "nonblank_class_and_declaration_lines": 25
+      },
+      "replan-policy": {
+        "classification": "policy",
+        "family": "recovery",
+        "function_nonblank_span_lines": 138,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "observed-execution": {
+        "classification": "verification",
+        "family": "execution",
+        "function_nonblank_span_lines": 132,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "checkpoint-identity": {
+        "classification": "verification",
+        "family": "recovery",
+        "function_nonblank_span_lines": 42,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "canonical-math": {
+        "classification": "mixed",
+        "family": "output",
+        "function_nonblank_span_lines": 8,
+        "nonblank_class_and_declaration_lines": 55
+      },
+      "retired-kinds": {
+        "classification": "projection",
+        "family": "lifecycle",
+        "function_nonblank_span_lines": 55,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "problem-closure": {
+        "classification": "mixed",
+        "family": "planning",
+        "function_nonblank_span_lines": 20,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "degraded-release": {
+        "classification": "mixed",
+        "family": "document",
+        "function_nonblank_span_lines": 17,
+        "nonblank_class_and_declaration_lines": 0
+      },
+      "method-costs": {
+        "classification": "policy",
+        "family": "capabilities",
+        "function_nonblank_span_lines": 0,
+        "nonblank_class_and_declaration_lines": 43
+      }
+    },
+    "families": {
+      "bootstrap": {
+        "concerns": 1,
+        "function_nonblank_span_lines": 48
+      },
+      "capabilities": {
+        "concerns": 3,
+        "function_nonblank_span_lines": 82
+      },
+      "delivery": {
+        "concerns": 1,
+        "function_nonblank_span_lines": 49
+      },
+      "document": {
+        "concerns": 6,
+        "function_nonblank_span_lines": 369
+      },
+      "execution": {
+        "concerns": 1,
+        "function_nonblank_span_lines": 132
+      },
+      "formulas": {
+        "concerns": 4,
+        "function_nonblank_span_lines": 516
+      },
+      "fusion": {
+        "concerns": 1,
+        "function_nonblank_span_lines": 84
+      },
+      "layout": {
+        "concerns": 1,
+        "function_nonblank_span_lines": 63
+      },
+      "lifecycle": {
+        "concerns": 1,
+        "function_nonblank_span_lines": 55
+      },
+      "output": {
+        "concerns": 1,
+        "function_nonblank_span_lines": 8
+      },
+      "planning": {
+        "concerns": 5,
+        "function_nonblank_span_lines": 258
+      },
+      "recovery": {
+        "concerns": 2,
+        "function_nonblank_span_lines": 180
+      },
+      "text": {
+        "concerns": 1,
+        "function_nonblank_span_lines": 76
       }
     },
     "curated_function_nonblank_span_lines": 1920,
@@ -650,7 +906,7 @@
         "functions": 8
       }
     },
-    "counting_note": "Curated concerns, not an exhaustive count of individual rules. A source symbol may contain several roles. Function spans are deduplicated; whole-module LOC is an upper bound, not a removal target. SDK operational code is reported separately from Core."
+    "counting_note": "Curated concerns, not an exhaustive count of individual rules. A source symbol may contain several roles. Function spans are deduplicated; whole-module LOC is an upper bound, not a removal target. SDK operational code is reported separately from Core. A rule's optional roles name the parts of a mixed or multi-role symbol; only the causal part is meant to move."
   },
   "method_placement": {
     "local_roles": {
@@ -723,11 +979,11 @@
       ],
       "runs": [
         {
-          "pipeline_ms": 2139.4514899998285,
-          "core_cpu_ms": 2103.4300000000003,
+          "pipeline_ms": 2972.1569860012096,
+          "core_cpu_ms": 2429.932,
           "compilations": [
             {
-              "ms": 1.2404550000155723,
+              "ms": 1.6039530019043013,
               "problem_sha256": "3bf9713eaca0b674843ea56b468eeec7818ea66a4502338e43b8b4087962fc53",
               "problem_bytes": 5937,
               "obligations": 8,
@@ -736,7 +992,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.7008079999195616,
+              "ms": 0.7337139977607876,
               "problem_sha256": "f8a1798a8a217d0cbaaa7425a53710ba6d882584dd6bd8aa8ee96a03365c28b1",
               "problem_bytes": 1664,
               "obligations": 2,
@@ -747,7 +1003,7 @@
           ],
           "searches": [
             {
-              "ms": 0.3301750000446191,
+              "ms": 0.37278200034052134,
               "steps": 10,
               "plan_json_bytes": 2707,
               "statistics": {
@@ -757,7 +1013,7 @@
               }
             },
             {
-              "ms": 0.12627699993572605,
+              "ms": 0.13464199946611188,
               "steps": 2,
               "plan_json_bytes": 1157,
               "statistics": {
@@ -793,11 +1049,11 @@
           "calls_outside_executor": 3
         },
         {
-          "pipeline_ms": 105.03051000000596,
-          "core_cpu_ms": 103.80000000000011,
+          "pipeline_ms": 111.44367000088096,
+          "core_cpu_ms": 110.44100000000023,
           "compilations": [
             {
-              "ms": 0.6907750000664237,
+              "ms": 0.7433509999827947,
               "problem_sha256": "3bf9713eaca0b674843ea56b468eeec7818ea66a4502338e43b8b4087962fc53",
               "problem_bytes": 5937,
               "obligations": 8,
@@ -806,7 +1062,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.5911119999382208,
+              "ms": 0.5688860001100693,
               "problem_sha256": "f8a1798a8a217d0cbaaa7425a53710ba6d882584dd6bd8aa8ee96a03365c28b1",
               "problem_bytes": 1664,
               "obligations": 2,
@@ -817,7 +1073,7 @@
           ],
           "searches": [
             {
-              "ms": 0.3139099999316386,
+              "ms": 0.3163920009683352,
               "steps": 10,
               "plan_json_bytes": 2707,
               "statistics": {
@@ -827,7 +1083,7 @@
               }
             },
             {
-              "ms": 0.08698300007381476,
+              "ms": 0.09374200089951046,
               "steps": 2,
               "plan_json_bytes": 1157,
               "statistics": {
@@ -863,11 +1119,11 @@
           "calls_outside_executor": 3
         },
         {
-          "pipeline_ms": 104.93344899987278,
-          "core_cpu_ms": 103.65400000000014,
+          "pipeline_ms": 114.25351700017927,
+          "core_cpu_ms": 113.15199999999992,
           "compilations": [
             {
-              "ms": 0.6964159999824915,
+              "ms": 0.6564539980900008,
               "problem_sha256": "3bf9713eaca0b674843ea56b468eeec7818ea66a4502338e43b8b4087962fc53",
               "problem_bytes": 5937,
               "obligations": 8,
@@ -876,7 +1132,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.6233219999103312,
+              "ms": 0.645652999082813,
               "problem_sha256": "f8a1798a8a217d0cbaaa7425a53710ba6d882584dd6bd8aa8ee96a03365c28b1",
               "problem_bytes": 1664,
               "obligations": 2,
@@ -887,7 +1143,7 @@
           ],
           "searches": [
             {
-              "ms": 0.29413999982352834,
+              "ms": 0.2737220020208042,
               "steps": 10,
               "plan_json_bytes": 2707,
               "statistics": {
@@ -897,7 +1153,7 @@
               }
             },
             {
-              "ms": 0.09424399991075916,
+              "ms": 0.09765700087882578,
               "steps": 2,
               "plan_json_bytes": 1157,
               "statistics": {
@@ -933,8 +1189,8 @@
           "calls_outside_executor": 3
         }
       ],
-      "pipeline_median_ms": 105.03051000000596,
-      "isolated_process_peak_rss_bytes": 111362048
+      "pipeline_median_ms": 114.25351700017927,
+      "isolated_process_peak_rss_bytes": 113172480
     },
     {
       "case": "dual-provider",
@@ -955,11 +1211,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 2360.3244349999386,
-          "core_cpu_ms": 2311.732,
+          "pipeline_ms": 2076.8353719977313,
+          "core_cpu_ms": 2062.772,
           "compilations": [
             {
-              "ms": 1.2618369999017887,
+              "ms": 1.2849500017182436,
               "problem_sha256": "9372c7c8ebac62cfeab47d5833f6f9c356e1ab28dac19e99012d456563eed685",
               "problem_bytes": 12647,
               "obligations": 14,
@@ -968,7 +1224,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 2.1458060000441037,
+              "ms": 1.6198849989450537,
               "problem_sha256": "5b12c08e008e7cc0e34a021e5ac46acc4d7828e73a82094e6cd37a9b93424cda",
               "problem_bytes": 1656,
               "obligations": 2,
@@ -979,7 +1235,7 @@
           ],
           "searches": [
             {
-              "ms": 0.3484800001842814,
+              "ms": 0.3368159996171016,
               "steps": 16,
               "plan_json_bytes": 4259,
               "statistics": {
@@ -989,7 +1245,7 @@
               }
             },
             {
-              "ms": 0.2101229999880161,
+              "ms": 0.18208099936600775,
               "steps": 3,
               "plan_json_bytes": 1347,
               "statistics": {
@@ -1027,11 +1283,11 @@
           "calls_outside_executor": 10
         },
         {
-          "pipeline_ms": 282.92593800006216,
-          "core_cpu_ms": 250.30000000000018,
+          "pipeline_ms": 248.26697200114722,
+          "core_cpu_ms": 245.8600000000004,
           "compilations": [
             {
-              "ms": 1.320922999866525,
+              "ms": 1.0985350018017925,
               "problem_sha256": "9372c7c8ebac62cfeab47d5833f6f9c356e1ab28dac19e99012d456563eed685",
               "problem_bytes": 12647,
               "obligations": 14,
@@ -1040,7 +1296,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 1.9258280001395178,
+              "ms": 1.0964449975290336,
               "problem_sha256": "5b12c08e008e7cc0e34a021e5ac46acc4d7828e73a82094e6cd37a9b93424cda",
               "problem_bytes": 1656,
               "obligations": 2,
@@ -1051,7 +1307,7 @@
           ],
           "searches": [
             {
-              "ms": 0.47602599988749716,
+              "ms": 0.34171600054833107,
               "steps": 16,
               "plan_json_bytes": 4259,
               "statistics": {
@@ -1061,7 +1317,7 @@
               }
             },
             {
-              "ms": 0.14039400002729963,
+              "ms": 0.1141499997174833,
               "steps": 3,
               "plan_json_bytes": 1347,
               "statistics": {
@@ -1099,11 +1355,11 @@
           "calls_outside_executor": 10
         },
         {
-          "pipeline_ms": 242.3184729998411,
-          "core_cpu_ms": 239.90800000000024,
+          "pipeline_ms": 247.9652790025284,
+          "core_cpu_ms": 245.64800000000008,
           "compilations": [
             {
-              "ms": 1.0893849998865335,
+              "ms": 1.3176940010453109,
               "problem_sha256": "9372c7c8ebac62cfeab47d5833f6f9c356e1ab28dac19e99012d456563eed685",
               "problem_bytes": 12647,
               "obligations": 14,
@@ -1112,7 +1368,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.9102569999868138,
+              "ms": 0.920987000426976,
               "problem_sha256": "5b12c08e008e7cc0e34a021e5ac46acc4d7828e73a82094e6cd37a9b93424cda",
               "problem_bytes": 1656,
               "obligations": 2,
@@ -1123,7 +1379,7 @@
           ],
           "searches": [
             {
-              "ms": 0.4142059999594494,
+              "ms": 0.42484100049478,
               "steps": 16,
               "plan_json_bytes": 4259,
               "statistics": {
@@ -1133,7 +1389,7 @@
               }
             },
             {
-              "ms": 0.09718000001157634,
+              "ms": 0.09174799924949184,
               "steps": 3,
               "plan_json_bytes": 1347,
               "statistics": {
@@ -1171,8 +1427,8 @@
           "calls_outside_executor": 10
         }
       ],
-      "pipeline_median_ms": 282.92593800006216,
-      "isolated_process_peak_rss_bytes": 112037888
+      "pipeline_median_ms": 248.26697200114722,
+      "isolated_process_peak_rss_bytes": 112709632
     },
     {
       "case": "formulas",
@@ -1192,11 +1448,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 2054.871440999932,
-          "core_cpu_ms": 2042.4829999999997,
+          "pipeline_ms": 1934.475329999259,
+          "core_cpu_ms": 1921.5340000000003,
           "compilations": [
             {
-              "ms": 0.814105000017662,
+              "ms": 0.8213410001189914,
               "problem_sha256": "a6e7f1c6c0ca21a1bb2a5e90f625f217c280ad3eb2ab6951ca331a699d3eb61f",
               "problem_bytes": 6069,
               "obligations": 8,
@@ -1205,7 +1461,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.6637940000473463,
+              "ms": 0.7219819999590982,
               "problem_sha256": "c141f5667b436dbcb3c4f29a899b205184479bea70a6f3804e4886d0f1976d5c",
               "problem_bytes": 1878,
               "obligations": 2,
@@ -1216,7 +1472,7 @@
           ],
           "searches": [
             {
-              "ms": 0.274515999990399,
+              "ms": 0.27263900119578466,
               "steps": 10,
               "plan_json_bytes": 2700,
               "statistics": {
@@ -1226,7 +1482,7 @@
               }
             },
             {
-              "ms": 0.13660700005857507,
+              "ms": 0.1540629964438267,
               "steps": 3,
               "plan_json_bytes": 1343,
               "statistics": {
@@ -1262,11 +1518,11 @@
           "calls_outside_executor": 5
         },
         {
-          "pipeline_ms": 112.9437859999598,
-          "core_cpu_ms": 110.64399999999975,
+          "pipeline_ms": 132.6632119998976,
+          "core_cpu_ms": 130.64999999999972,
           "compilations": [
             {
-              "ms": 0.6849720000445814,
+              "ms": 0.9432150000066031,
               "problem_sha256": "a6e7f1c6c0ca21a1bb2a5e90f625f217c280ad3eb2ab6951ca331a699d3eb61f",
               "problem_bytes": 6069,
               "obligations": 8,
@@ -1275,7 +1531,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.5664169998453872,
+              "ms": 0.6815410015406087,
               "problem_sha256": "c141f5667b436dbcb3c4f29a899b205184479bea70a6f3804e4886d0f1976d5c",
               "problem_bytes": 1878,
               "obligations": 2,
@@ -1286,7 +1542,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2985300000091229,
+              "ms": 0.369858000340173,
               "steps": 10,
               "plan_json_bytes": 2700,
               "statistics": {
@@ -1296,7 +1552,7 @@
               }
             },
             {
-              "ms": 0.09838100004344597,
+              "ms": 0.12081799650331959,
               "steps": 3,
               "plan_json_bytes": 1343,
               "statistics": {
@@ -1332,11 +1588,11 @@
           "calls_outside_executor": 5
         },
         {
-          "pipeline_ms": 109.37825199994222,
-          "core_cpu_ms": 107.01500000000009,
+          "pipeline_ms": 122.88179399911314,
+          "core_cpu_ms": 120.85800000000013,
           "compilations": [
             {
-              "ms": 0.6877700000131881,
+              "ms": 0.7313889982469846,
               "problem_sha256": "a6e7f1c6c0ca21a1bb2a5e90f625f217c280ad3eb2ab6951ca331a699d3eb61f",
               "problem_bytes": 6069,
               "obligations": 8,
@@ -1345,7 +1601,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.5601160000878735,
+              "ms": 0.5450940006994642,
               "problem_sha256": "c141f5667b436dbcb3c4f29a899b205184479bea70a6f3804e4886d0f1976d5c",
               "problem_bytes": 1878,
               "obligations": 2,
@@ -1356,7 +1612,7 @@
           ],
           "searches": [
             {
-              "ms": 0.28758700000253157,
+              "ms": 0.2826509989972692,
               "steps": 10,
               "plan_json_bytes": 2700,
               "statistics": {
@@ -1366,7 +1622,7 @@
               }
             },
             {
-              "ms": 0.09933000001183245,
+              "ms": 0.09582400161889382,
               "steps": 3,
               "plan_json_bytes": 1343,
               "statistics": {
@@ -1402,8 +1658,8 @@
           "calls_outside_executor": 5
         }
       ],
-      "pipeline_median_ms": 112.9437859999598,
-      "isolated_process_peak_rss_bytes": 110780416
+      "pipeline_median_ms": 132.6632119998976,
+      "isolated_process_peak_rss_bytes": 111894528
     },
     {
       "case": "inline-math",
@@ -1423,11 +1679,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 2035.287143000005,
-          "core_cpu_ms": 2024.4180000000003,
+          "pipeline_ms": 1892.086121999455,
+          "core_cpu_ms": 1880.1950000000002,
           "compilations": [
             {
-              "ms": 0.6929779999609309,
+              "ms": 0.7424559989885893,
               "problem_sha256": "99df265b6aaa7a01cb46aaba39e6f4863352c1c49a7c2a24039352dc30e90be9",
               "problem_bytes": 4105,
               "obligations": 5,
@@ -1438,7 +1694,7 @@
           ],
           "searches": [
             {
-              "ms": 0.25665000021035667,
+              "ms": 0.24565100102336146,
               "steps": 7,
               "plan_json_bytes": 2088,
               "statistics": {
@@ -1470,11 +1726,11 @@
           "calls_outside_executor": 7
         },
         {
-          "pipeline_ms": 85.03483100002995,
-          "core_cpu_ms": 83.44299999999993,
+          "pipeline_ms": 83.9112590001605,
+          "core_cpu_ms": 82.5560000000003,
           "compilations": [
             {
-              "ms": 0.5352489999950194,
+              "ms": 0.5304539990902413,
               "problem_sha256": "99df265b6aaa7a01cb46aaba39e6f4863352c1c49a7c2a24039352dc30e90be9",
               "problem_bytes": 4105,
               "obligations": 5,
@@ -1485,7 +1741,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2820409999912954,
+              "ms": 0.2259499997308012,
               "steps": 7,
               "plan_json_bytes": 2088,
               "statistics": {
@@ -1517,11 +1773,11 @@
           "calls_outside_executor": 7
         },
         {
-          "pipeline_ms": 84.49264099999709,
-          "core_cpu_ms": 82.96400000000004,
+          "pipeline_ms": 89.62089000124251,
+          "core_cpu_ms": 88.22100000000033,
           "compilations": [
             {
-              "ms": 0.5564859998230531,
+              "ms": 0.5041899967181962,
               "problem_sha256": "99df265b6aaa7a01cb46aaba39e6f4863352c1c49a7c2a24039352dc30e90be9",
               "problem_bytes": 4105,
               "obligations": 5,
@@ -1532,7 +1788,7 @@
           ],
           "searches": [
             {
-              "ms": 0.395219999973051,
+              "ms": 0.2388320026511792,
               "steps": 7,
               "plan_json_bytes": 2088,
               "statistics": {
@@ -1564,8 +1820,8 @@
           "calls_outside_executor": 7
         }
       ],
-      "pipeline_median_ms": 85.03483100002995,
-      "isolated_process_peak_rss_bytes": 110821376
+      "pipeline_median_ms": 89.62089000124251,
+      "isolated_process_peak_rss_bytes": 111759360
     },
     {
       "case": "mostly-visual",
@@ -1580,11 +1836,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 2015.656626000009,
-          "core_cpu_ms": 2008.3709999999999,
+          "pipeline_ms": 1847.48299200146,
+          "core_cpu_ms": 1844.2820000000002,
           "compilations": [
             {
-              "ms": 0.5390149999584537,
+              "ms": 0.5482609994942322,
               "problem_sha256": "8811577c5caea0efa393431cf66d3c4f28e292a891665d33c25ac139122f5d52",
               "problem_bytes": 2279,
               "obligations": 3,
@@ -1593,7 +1849,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.4570690000491595,
+              "ms": 0.4394830029923469,
               "problem_sha256": "fcd2f70f46d045e9be6c12aa168040148bbd1bfabfe539f68885d8eabb4ea90e",
               "problem_bytes": 1355,
               "obligations": 2,
@@ -1604,7 +1860,7 @@
           ],
           "searches": [
             {
-              "ms": 0.22452000007433526,
+              "ms": 0.21214300068095326,
               "steps": 5,
               "plan_json_bytes": 1632,
               "statistics": {
@@ -1614,7 +1870,7 @@
               }
             },
             {
-              "ms": 0.13978800006952952,
+              "ms": 0.14123800065135583,
               "steps": 3,
               "plan_json_bytes": 1332,
               "statistics": {
@@ -1645,11 +1901,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 58.94439200005763,
-          "core_cpu_ms": 58.65200000000037,
+          "pipeline_ms": 58.695930001704255,
+          "core_cpu_ms": 58.80300000000016,
           "compilations": [
             {
-              "ms": 0.3890100001626706,
+              "ms": 0.4077910016349051,
               "problem_sha256": "8811577c5caea0efa393431cf66d3c4f28e292a891665d33c25ac139122f5d52",
               "problem_bytes": 2279,
               "obligations": 3,
@@ -1658,7 +1914,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.3864770001200668,
+              "ms": 0.35802600177703425,
               "problem_sha256": "fcd2f70f46d045e9be6c12aa168040148bbd1bfabfe539f68885d8eabb4ea90e",
               "problem_bytes": 1355,
               "obligations": 2,
@@ -1669,7 +1925,7 @@
           ],
           "searches": [
             {
-              "ms": 0.3145729999687319,
+              "ms": 0.2186090023315046,
               "steps": 5,
               "plan_json_bytes": 1632,
               "statistics": {
@@ -1679,7 +1935,7 @@
               }
             },
             {
-              "ms": 0.10620499983815535,
+              "ms": 0.10475300223333761,
               "steps": 3,
               "plan_json_bytes": 1332,
               "statistics": {
@@ -1710,11 +1966,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 57.78844300016317,
-          "core_cpu_ms": 57.57700000000021,
+          "pipeline_ms": 50.41081500166911,
+          "core_cpu_ms": 50.427,
           "compilations": [
             {
-              "ms": 0.5305679999310087,
+              "ms": 0.4042789987579454,
               "problem_sha256": "8811577c5caea0efa393431cf66d3c4f28e292a891665d33c25ac139122f5d52",
               "problem_bytes": 2279,
               "obligations": 3,
@@ -1723,7 +1979,7 @@
               "initially_satisfied": 0
             },
             {
-              "ms": 0.38407900001402595,
+              "ms": 0.34997199691133574,
               "problem_sha256": "fcd2f70f46d045e9be6c12aa168040148bbd1bfabfe539f68885d8eabb4ea90e",
               "problem_bytes": 1355,
               "obligations": 2,
@@ -1734,7 +1990,7 @@
           ],
           "searches": [
             {
-              "ms": 0.42213000006086077,
+              "ms": 0.2349440001125913,
               "steps": 5,
               "plan_json_bytes": 1632,
               "statistics": {
@@ -1744,7 +2000,7 @@
               }
             },
             {
-              "ms": 0.1137980000294192,
+              "ms": 0.09448000128031708,
               "steps": 3,
               "plan_json_bytes": 1332,
               "statistics": {
@@ -1775,8 +2031,8 @@
           "calls_outside_executor": 2
         }
       ],
-      "pipeline_median_ms": 58.94439200005763,
-      "isolated_process_peak_rss_bytes": 110477312
+      "pipeline_median_ms": 58.695930001704255,
+      "isolated_process_peak_rss_bytes": 111366144
     },
     {
       "case": "multi-page",
@@ -1796,11 +2052,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 2322.0898289998786,
-          "core_cpu_ms": 2285.869,
+          "pipeline_ms": 1895.1320050000504,
+          "core_cpu_ms": 1882.1530000000002,
           "compilations": [
             {
-              "ms": 1.0946840000087832,
+              "ms": 1.044606997311348,
               "problem_sha256": "114416ecacca33fd9255b2acf977e9c98683c51264d751cf4c47cec075646198",
               "problem_bytes": 7590,
               "obligations": 11,
@@ -1811,7 +2067,7 @@
           ],
           "searches": [
             {
-              "ms": 0.5766320000475389,
+              "ms": 0.5345919998944737,
               "steps": 13,
               "plan_json_bytes": 3276,
               "statistics": {
@@ -1842,11 +2098,11 @@
           "calls_outside_executor": 3
         },
         {
-          "pipeline_ms": 116.70102700009011,
-          "core_cpu_ms": 114.40800000000007,
+          "pipeline_ms": 109.11390199908055,
+          "core_cpu_ms": 107.25300000000004,
           "compilations": [
             {
-              "ms": 0.881020999941029,
+              "ms": 0.796832002379233,
               "problem_sha256": "114416ecacca33fd9255b2acf977e9c98683c51264d751cf4c47cec075646198",
               "problem_bytes": 7590,
               "obligations": 11,
@@ -1857,7 +2113,7 @@
           ],
           "searches": [
             {
-              "ms": 0.529910000068412,
+              "ms": 0.31129700073506683,
               "steps": 13,
               "plan_json_bytes": 3276,
               "statistics": {
@@ -1888,11 +2144,11 @@
           "calls_outside_executor": 3
         },
         {
-          "pipeline_ms": 112.88930900013838,
-          "core_cpu_ms": 110.65099999999984,
+          "pipeline_ms": 104.81619900019723,
+          "core_cpu_ms": 103.20700000000028,
           "compilations": [
             {
-              "ms": 0.8845249999467342,
+              "ms": 0.7606610015500337,
               "problem_sha256": "114416ecacca33fd9255b2acf977e9c98683c51264d751cf4c47cec075646198",
               "problem_bytes": 7590,
               "obligations": 11,
@@ -1903,7 +2159,7 @@
           ],
           "searches": [
             {
-              "ms": 0.4029889998946601,
+              "ms": 0.317050999001367,
               "steps": 13,
               "plan_json_bytes": 3276,
               "statistics": {
@@ -1934,8 +2190,8 @@
           "calls_outside_executor": 3
         }
       ],
-      "pipeline_median_ms": 116.70102700009011,
-      "isolated_process_peak_rss_bytes": 111972352
+      "pipeline_median_ms": 109.11390199908055,
+      "isolated_process_peak_rss_bytes": 111751168
     },
     {
       "case": "tables",
@@ -1952,11 +2208,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 2215.4027500000666,
-          "core_cpu_ms": 2152.04,
+          "pipeline_ms": 1999.0424399984477,
+          "core_cpu_ms": 1973.3180000000002,
           "compilations": [
             {
-              "ms": 0.6985089999034244,
+              "ms": 0.7674730004509911,
               "problem_sha256": "3b61cff9c83b330a15f51e8066b669a28ab011aad981e9c8c55c8d8f23a06574",
               "problem_bytes": 3296,
               "obligations": 5,
@@ -1967,7 +2223,7 @@
           ],
           "searches": [
             {
-              "ms": 0.26086899993060797,
+              "ms": 0.2738390030572191,
               "steps": 7,
               "plan_json_bytes": 2031,
               "statistics": {
@@ -1995,11 +2251,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 52.244814000005135,
-          "core_cpu_ms": 51.587000000000046,
+          "pipeline_ms": 58.62019300184329,
+          "core_cpu_ms": 57.96299999999999,
           "compilations": [
             {
-              "ms": 0.5337039999631088,
+              "ms": 0.6057069986127317,
               "problem_sha256": "3b61cff9c83b330a15f51e8066b669a28ab011aad981e9c8c55c8d8f23a06574",
               "problem_bytes": 3296,
               "obligations": 5,
@@ -2010,7 +2266,7 @@
           ],
           "searches": [
             {
-              "ms": 0.3561290000106965,
+              "ms": 0.27619699903880246,
               "steps": 7,
               "plan_json_bytes": 2031,
               "statistics": {
@@ -2038,11 +2294,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 51.10330200000135,
-          "core_cpu_ms": 50.32300000000012,
+          "pipeline_ms": 56.162663000577595,
+          "core_cpu_ms": 55.463999999999736,
           "compilations": [
             {
-              "ms": 0.5320909999682044,
+              "ms": 0.788946999819018,
               "problem_sha256": "3b61cff9c83b330a15f51e8066b669a28ab011aad981e9c8c55c8d8f23a06574",
               "problem_bytes": 3296,
               "obligations": 5,
@@ -2053,7 +2309,7 @@
           ],
           "searches": [
             {
-              "ms": 0.27089200011687353,
+              "ms": 0.3327710001030937,
               "steps": 7,
               "plan_json_bytes": 2031,
               "statistics": {
@@ -2081,8 +2337,8 @@
           "calls_outside_executor": 2
         }
       ],
-      "pipeline_median_ms": 52.244814000005135,
-      "isolated_process_peak_rss_bytes": 111341568
+      "pipeline_median_ms": 58.62019300184329,
+      "isolated_process_peak_rss_bytes": 111742976
     },
     {
       "case": "text-and-picture",
@@ -2099,11 +2355,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 2106.797603999894,
-          "core_cpu_ms": 2087.5269999999996,
+          "pipeline_ms": 1866.9126180029707,
+          "core_cpu_ms": 1853.6419999999998,
           "compilations": [
             {
-              "ms": 0.6607589998566255,
+              "ms": 0.6342390006466303,
               "problem_sha256": "7f7c883750d120b3c83d6aafe980da576c0c9882f6fc37c7b5a933349cc596b6",
               "problem_bytes": 2930,
               "obligations": 4,
@@ -2114,7 +2370,7 @@
           ],
           "searches": [
             {
-              "ms": 0.24264599983325752,
+              "ms": 0.21761799871455878,
               "steps": 6,
               "plan_json_bytes": 1862,
               "statistics": {
@@ -2142,11 +2398,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 57.930029000090144,
-          "core_cpu_ms": 56.4840000000002,
+          "pipeline_ms": 49.787280997406924,
+          "core_cpu_ms": 49.05299999999979,
           "compilations": [
             {
-              "ms": 0.6006070000239561,
+              "ms": 0.5509210022864863,
               "problem_sha256": "7f7c883750d120b3c83d6aafe980da576c0c9882f6fc37c7b5a933349cc596b6",
               "problem_bytes": 2930,
               "obligations": 4,
@@ -2157,7 +2413,7 @@
           ],
           "searches": [
             {
-              "ms": 0.36676799982160446,
+              "ms": 0.2707679996092338,
               "steps": 6,
               "plan_json_bytes": 1862,
               "statistics": {
@@ -2185,11 +2441,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 51.50857100011308,
-          "core_cpu_ms": 50.56100000000008,
+          "pipeline_ms": 46.30899900075747,
+          "core_cpu_ms": 45.577999999999896,
           "compilations": [
             {
-              "ms": 0.5405829999745038,
+              "ms": 0.48396599959232844,
               "problem_sha256": "7f7c883750d120b3c83d6aafe980da576c0c9882f6fc37c7b5a933349cc596b6",
               "problem_bytes": 2930,
               "obligations": 4,
@@ -2200,7 +2456,7 @@
           ],
           "searches": [
             {
-              "ms": 0.3995109998413682,
+              "ms": 0.25059700055862777,
               "steps": 6,
               "plan_json_bytes": 1862,
               "statistics": {
@@ -2228,8 +2484,8 @@
           "calls_outside_executor": 2
         }
       ],
-      "pipeline_median_ms": 57.930029000090144,
-      "isolated_process_peak_rss_bytes": 111214592
+      "pipeline_median_ms": 49.787280997406924,
+      "isolated_process_peak_rss_bytes": 111665152
     },
     {
       "case": "text-normalization",
@@ -2244,11 +2500,11 @@
       "refused": [],
       "runs": [
         {
-          "pipeline_ms": 933.0078190000677,
-          "core_cpu_ms": 886.2050000000002,
+          "pipeline_ms": 647.9270740019274,
+          "core_cpu_ms": 644.3939999999999,
           "compilations": [
             {
-              "ms": 0.6131929999355634,
+              "ms": 0.6037620005372446,
               "problem_sha256": "d8687d438f8a57032d0a805d8b4a56c32a027006bfcb92be996616966ae3ca3e",
               "problem_bytes": 1589,
               "obligations": 2,
@@ -2259,7 +2515,7 @@
           ],
           "searches": [
             {
-              "ms": 0.2407739998488978,
+              "ms": 0.22206299763638526,
               "steps": 4,
               "plan_json_bytes": 1442,
               "statistics": {
@@ -2285,11 +2541,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 30.169335999971736,
-          "core_cpu_ms": 29.608999999999995,
+          "pipeline_ms": 28.601607999007683,
+          "core_cpu_ms": 28.115999999999918,
           "compilations": [
             {
-              "ms": 0.38342099992405565,
+              "ms": 0.3692739992402494,
               "problem_sha256": "d8687d438f8a57032d0a805d8b4a56c32a027006bfcb92be996616966ae3ca3e",
               "problem_bytes": 1589,
               "obligations": 2,
@@ -2300,7 +2556,7 @@
           ],
           "searches": [
             {
-              "ms": 0.22108000007392548,
+              "ms": 0.18914800239144824,
               "steps": 4,
               "plan_json_bytes": 1442,
               "statistics": {
@@ -2326,11 +2582,11 @@
           "calls_outside_executor": 2
         },
         {
-          "pipeline_ms": 31.584060000113823,
-          "core_cpu_ms": 30.826000000000022,
+          "pipeline_ms": 27.695781998772873,
+          "core_cpu_ms": 27.236999999999956,
           "compilations": [
             {
-              "ms": 0.39134099984039494,
+              "ms": 0.36513200029730797,
               "problem_sha256": "d8687d438f8a57032d0a805d8b4a56c32a027006bfcb92be996616966ae3ca3e",
               "problem_bytes": 1589,
               "obligations": 2,
@@ -2341,7 +2597,7 @@
           ],
           "searches": [
             {
-              "ms": 0.22030600007383327,
+              "ms": 0.1892260006570723,
               "steps": 4,
               "plan_json_bytes": 1442,
               "statistics": {
@@ -2367,14 +2623,16 @@
           "calls_outside_executor": 2
         }
       ],
-      "pipeline_median_ms": 31.584060000113823,
-      "isolated_process_peak_rss_bytes": 70725632
+      "pipeline_median_ms": 28.601607999007683,
+      "isolated_process_peak_rss_bytes": 70623232
     }
   ],
   "limits": [
     "Offline contract simulator; no real network, provider latency or server CPU is measured.",
+    "Catalogue/availability gate off and a fake Toolbox that does not fail: calls equal attempts here.",
     "Each case has a fresh process; iterations share that worker. RSS includes imports and all iterations.",
-    "Approximate McCabe and nonblank module LOC are upper-bound maintenance indicators, not removable causal LOC.",
-    "Default internal backend only; Fast Downward is validated separately by pinned CI (#790)."
+    "Approximate McCabe and nonblank module LOC are upper-bound maintenance indicators, not removable causal LOC; per-rule spans may overlap and a mixed symbol's span is not all causal.",
+    "Calls by phase are observed Toolbox requests, not one per action; a call outside the executor is not by itself a violation (bootstrap is legitimate; composite capabilities have their own granularity).",
+    "Default internal backend only; it is not a reference for a generic planner. Fast Downward is validated separately by pinned CI (#790); its comparable baseline is a separate protocol (ADR-0037)."
   ]
 }

@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "issue": 934,
   "baseline_revision": "ee453806db5f4e3e0d3c7d64d23fa8ea958c0eda",
-  "scope_note": "Curated concerns, not an exhaustive count of individual rules. A source symbol may contain several roles. Function spans are deduplicated; whole-module LOC is an upper bound, not a removal target. SDK operational code is reported separately from Core.",
+  "scope_note": "Curated concerns, not an exhaustive count of individual rules. A source symbol may contain several roles. Function spans are deduplicated; whole-module LOC is an upper bound, not a removal target. SDK operational code is reported separately from Core. A rule's optional roles name the parts of a mixed or multi-role symbol; only the causal part is meant to move.",
   "rules": [
     {
       "id": "bootstrap",
@@ -70,7 +70,11 @@
         "libs/core/src/acessilia_core/manifest/detectors/types.py::obligation_suffix"
       ],
       "summary": "Deduplicate candidates, bind targets and assign deterministic bounded ids/costs.",
-      "disposition": "Reuse identity/projection mechanisms; do not move serialization into PDDL."
+      "disposition": "Reuse identity/projection mechanisms; do not move serialization into PDDL.",
+      "roles": {
+        "projection": "deduplication, target binding and deterministic bounded ids.",
+        "policy": "the per-method costs it attaches are preferences from method-costs; under the causal profile they become action costs owned by policy."
+      }
     },
     {
       "id": "type-reclassification",
@@ -102,7 +106,6 @@
       "sources": [
         "libs/core/src/acessilia_core/pipeline/document_obligations.py::_step_dependencies",
         "libs/core/src/acessilia_core/pipeline/document_obligations.py::_reconcile_edges",
-        "libs/core/src/acessilia_core/pipeline/document_obligations.py::_release_exhausted",
         "libs/core/src/acessilia_core/pipeline/document_obligations.py::DOCUMENT_STEPS"
       ],
       "summary": "Declared shared-target predecessors and ordinary document-scope waits determine managed edges; producer criticality releases degraded dependencies.",
@@ -138,11 +141,14 @@
       "family": "planning",
       "sources": [
         "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler.compile",
-        "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._resolve_roots",
-        "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._dependency_closure"
+        "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._resolve_roots"
       ],
       "summary": "The problem contains the already-built selected obligation closure, kinds, methods, attempts, costs and catalogue facts.",
-      "disposition": "Reuse engine seam; causal profile needs observed representation facts/goals, not a prebuilt chain."
+      "disposition": "Reuse engine seam; causal profile needs observed representation facts/goals, not a prebuilt chain.",
+      "roles": {
+        "projection": "compile renders the selected closure, attempts, costs and catalogue facts as a problem.",
+        "policy": "_resolve_roots only reads the goal selection made by job policy (selected obligations, else the open ones); it decides no order."
+      }
     },
     {
       "id": "reference-search",
@@ -199,7 +205,12 @@
         "libs/core/src/acessilia_core/pipeline/handlers/formula.py::_handle_latex_verbalizer_method"
       ],
       "summary": "mathml and latex-verbalizer are alternative methods of the legacy verbalize-formula obligation, not a PDDL conversion-to-speech chain; latex-normalizer was retired, not migrated (#804, #977).",
-      "disposition": "Pilot goals must distinguish MathML from speech and bind real capability inputs."
+      "disposition": "Pilot goals must distinguish MathML from speech and bind real capability inputs.",
+      "roles": {
+        "causal": "which representation each method requires and produces (LaTeX in; MathML or speech out) and that both are alternatives of one obligation.",
+        "verification": "applicability guards and acceptance of the observed result.",
+        "operational": "the Toolbox call itself (math.convert, math.verbalize), which stays an executor binding."
+      }
     },
     {
       "id": "formula-sdk",
@@ -298,6 +309,47 @@
       ],
       "summary": "Retired obligation kinds are removed from saved manifests and checkpoints before planning; a saved plan holding one is re-planned from its own manifest with its recovery budgets kept.",
       "disposition": "A new domain profile must carry kind retirement as a versioned projection of the problem, not rewrite domain structure; keep the migration auditable (#979)."
+    },
+    {
+      "id": "problem-closure",
+      "classification": "mixed",
+      "family": "planning",
+      "sources": [
+        "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._dependency_closure"
+      ],
+      "summary": "The compiler keeps the roots and their transitive predecessors through edges Python declared, so the problem holds only the pre-decomposed subgoals.",
+      "disposition": "The causal part (which subgoals a goal needs) becomes regression from domain goals; the cycle and unknown-dependency checks stay as verification of the projected state.",
+      "roles": {
+        "causal": "relevance of subgoals by pre-declared dependency edges.",
+        "verification": "cycle and unknown-dependency refusal (#783)."
+      }
+    },
+    {
+      "id": "degraded-release",
+      "classification": "mixed",
+      "family": "document",
+      "sources": [
+        "libs/core/src/acessilia_core/pipeline/document_obligations.py::_release_exhausted"
+      ],
+      "summary": "An exhausted non-critical document step releases the open obligations that waited on it, so a missing refinement does not fail a critical formula conversion.",
+      "disposition": "Criticality stays delivery policy; in the causal profile the release is a goal/constraint choice, not an edge rewrite.",
+      "roles": {
+        "policy": "producer criticality (critical=False) decides that degraded delivery is allowed.",
+        "causal": "rewriting dependency edges of open obligations."
+      }
+    },
+    {
+      "id": "method-costs",
+      "classification": "policy",
+      "family": "capabilities",
+      "sources": [
+        "libs/core/src/acessilia_core/manifest/builder.py::DEFAULT_METHOD_COSTS"
+      ],
+      "summary": "Fixed per-method costs rank the alternatives of each kind; the internal search and Fast Downward both minimize them.",
+      "disposition": "Keep the preference as policy; under the causal profile it is stated as action costs, so a cheap degraded route must not win over a viable accessible one by cost alone (ADR-0037).",
+      "roles": {
+        "policy": "preference between alternatives and the default of 50 for unlisted methods."
+      }
     }
   ]
 }
