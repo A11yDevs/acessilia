@@ -1,11 +1,14 @@
-"""Domain 2.4 under Fast Downward (review of #781).
+"""Domain 2.4 (review of #781) and composed domains (#640, ADR-0038) under Fast Downward.
 
 Opt-in: these tests carry the ``fast_downward`` marker, which the core's pytest
 config deselects (CI rejects skipped tests). Select them with
 ``-m fast_downward`` and set ``ACESSILIA_FAST_DOWNWARD`` to ``fast-downward.py``
-(or a wrapper around a build); selected without it, they skip. They run the internal planner and Fast Downward on
-the same problem and require the same plan, for a nominal case and for a
-cheaper method whose capability is not offered.
+(or a wrapper around a build); selected without it, they skip.
+
+On domain 2.4 they run the internal planner and Fast Downward on the same
+problem and require the same plan, for a nominal case and for a cheaper method
+whose capability is not offered. On composed domains they run Fast Downward
+only: the internal planner interprets domain 2.4 alone (ADR-0037).
 
     ACESSILIA_FAST_DOWNWARD=/path/to/fast-downward.py \\
         uv run --extra dev pytest -m fast_downward tests/test_fast_downward_domain.py -v
@@ -214,3 +217,60 @@ def test_fast_downward_marks_the_inline_math_before_the_formula_conversions():
     assert report.comparison.verdict in {"identical", "equivalent"}
     order = [step.obligation_id for step in plans["fast-downward"].steps if step.method]
     assert order.index(marking.id) < order.index("o-verbalize")
+
+
+# --- Composed domains (#640 PR 2, ADR-0038) ---------------------------------
+# Only Fast Downward runs a composed domain: the internal planner interprets
+# domain 2.4 alone (ADR-0037). The fragments are test fixtures, not the
+# production causal base (#934 PR 2).
+
+_FRAGMENTS = Path(__file__).parent / "fixtures" / "fragments"
+
+
+def _composed_plan(problem: str, tmp_path: Path) -> list[str]:
+    import subprocess
+    import sys
+
+    from acessilia_core.planning.fragments import DomainFragment, compose
+
+    base = DomainFragment.load(_FRAGMENTS / "core-workflow-test.json")
+    fragments = [
+        DomainFragment.load(_FRAGMENTS / f"math-{name}-1.json")
+        for name in ("recognize", "convert", "verbalize")
+    ]
+    domain = tmp_path / "domain.pddl"
+    # The catalogue snapshot is explicit, as on any production path.
+    snapshot = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+    domain.write_text(compose(base, fragments, offered=snapshot).text, encoding="utf-8")
+    problem_path = tmp_path / "problem.pddl"
+    problem_path.write_text((_FRAGMENTS / f"problem-{problem}.pddl").read_text(encoding="utf-8"), encoding="utf-8")
+    executable = Path(EXECUTABLE).resolve()
+    command = [sys.executable, str(executable)] if executable.suffix == ".py" else [str(executable)]
+    completed = subprocess.run(
+        [*command, str(domain), str(problem_path), "--search", "astar(blind())"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=300, check=False,
+    )
+    plans = sorted(tmp_path.glob("sas_plan*"))
+    assert completed.returncode == 0 and plans, (completed.stderr or completed.stdout)[-2000:]
+    return [
+        line.strip("()").split()[0]
+        for line in plans[-1].read_text(encoding="utf-8").splitlines()
+        if line.startswith("(")
+    ]
+
+
+def test_fast_downward_composes_and_recognizes_a_formula_without_latex(tmp_path):
+    actions = _composed_plan("no-latex", tmp_path)
+    assert actions[0] == "recognize-formula"
+    assert sorted(actions[1:3]) == ["convert-formula-to-mathml", "verbalize-formula"]
+    assert actions[3:] == ["record-accessible-formula"]
+
+
+def test_fast_downward_reuses_latex_already_present(tmp_path):
+    actions = _composed_plan("latex-present", tmp_path)
+    assert "recognize-formula" not in actions
+    assert sorted(actions) == ["convert-formula-to-mathml", "record-accessible-formula", "verbalize-formula"]
+
+
+def test_fast_downward_calls_no_capability_when_every_representation_holds(tmp_path):
+    assert _composed_plan("all-valid", tmp_path) == ["record-accessible-formula"]

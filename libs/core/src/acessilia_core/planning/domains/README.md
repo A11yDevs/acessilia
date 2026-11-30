@@ -46,3 +46,13 @@ Do not edit a pinned pair to correct its prose or behavior. Ship a new version:
 The freeze policy is part of the versioned contract, not a convenience: the
 hash is how a resumed job knows that the plan it reads was built with the
 domain it is about to execute.
+
+## Composed domains (#640, ADR-0038)
+
+A composed domain is not a frozen pair of this directory. It is rendered by
+`planning.fragments.compose` from curated `planning/domain-fragment@1`
+documents (the schema is `planning/schemas/domain-fragment-1.schema.json`),
+and its identity is the digest of the text plus the owner, version, revision
+and digest of every fragment. Only Fast Downward plans it; the internal
+planner interprets domain 2.4 alone. No composed domain is wired into the
+runtime yet (#934 PR 2/3), so the 2.4 pair above stays the default.
