@@ -85,11 +85,11 @@ def formula_facts(
     full_route: bool,
 ) -> list[str]:
     """The representation predicates ``element``'s observed state supports."""
+    from acessilia_core.manifest.builder import formula_has_latex
     from acessilia_core.pipeline.formula_conversions import conversion_is_current
-    from docstruct.text.latex import has_latex_markup
 
     facts = []
-    has_latex = has_latex_markup(element.text) or bool(element.metadata.get("latex_markup"))
+    has_latex = formula_has_latex(element)
     if has_latex:
         facts.append("has-latex")
     if renderable and element.page_number is not None and "formula_recognition" not in element.metadata:
