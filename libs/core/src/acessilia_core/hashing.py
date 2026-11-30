@@ -32,4 +32,5 @@ def json_sha256(payload: dict[str, Any]) -> str:
     component ever needs the same hash, this policy is documented first and
     then shared, so both sides hash the same bytes.
     """
-    return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
+    encoded = canonical_json(payload).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
