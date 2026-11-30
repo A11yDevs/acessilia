@@ -6,6 +6,7 @@ Também disponível em **inglês (EUA)**: [English version](0029-symbolic-core-e
 - **Data:** 2026-11-22
 - **Componentes:** core, Toolbox
 - **Issues:** [#735](https://github.com/A11yDevs/acessilia/issues/735), [#640](https://github.com/A11yDevs/acessilia/issues/640), [#632](https://github.com/A11yDevs/acessilia/issues/632), [#619](https://github.com/A11yDevs/acessilia/issues/619)
+- **Emendada por:** [ADR-0037](0037-causal-planning-profile.pt-br.md) (um perfil causal de domínio: granularidade das ações, semântica dos fatos, aceite).
 - **Baseia-se em:** [ADR-0020](0020-job-resumption-and-operation-journal.pt-br.md), [ADR-0027](0027-mcp-core-toolbox-contract.pt-br.md), [ADR-0028](0028-operational-execution-in-the-toolbox.pt-br.md)
 
 ## Contexto

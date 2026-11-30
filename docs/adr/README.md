@@ -52,6 +52,7 @@ ones here instead of restating them.
 | [0034](0034-model-call-admission-metrics.md) | Model-call admission metrics are owned by the service | Accepted |
 | [0035](0035-cancellation-publication-boundary.md) | Cancellation commits a logical outcome without rolling back publication | Accepted; amends [0019](0019-operation-identifiers-and-cancellation.md) |
 | [0036](0036-formula-conversion-invalidation.md) | Formula conversions are invalidated selectively and regenerated outside the plan | Accepted |
+| [0037](0037-causal-planning-profile.md) | A causal planning profile: the domain decides the composition | Proposed; amends [0029](0029-symbolic-core-every-step-planned.md) |
 
 ## Process
 

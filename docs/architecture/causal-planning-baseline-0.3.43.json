@@ -1,0 +1,2380 @@
+{
+  "schema_version": 1,
+  "revision": "ee453806db5f4e3e0d3c7d64d23fa8ea958c0eda",
+  "core_version": "0.3.43",
+  "python": "3.12.13",
+  "platform": "macOS-15.7.9-x86_64-i386-64bit",
+  "tool_sha256": "6a5a26dc93f4ad63a3521955991461540e9b19f147a28678828984a5fe986efe",
+  "inventory_sha256": "b1000ad7865ec57127f9b130e986e63e5cac2f2c20f3e9c2cd0770d381f2c853",
+  "metric_tool_sha256": "b027e1377690fcd4e64a28d88210ec61517e1b982cc67566df32767dfaceec1b",
+  "lock_sha256": "f0fef4ab3f1f6695b15aa13a12003f6cc2bdc334dc4915c51e9e6505c52b5883",
+  "installed_packages": {
+    "acessilia-core": "0.3.43",
+    "acessilia-sdk": "0.7.1",
+    "acessilia-docstruct": "0.6.1",
+    "agno": "3.0.5",
+    "Pillow": "13.0.0",
+    "jsonschema": "4.26.0"
+  },
+  "fast_downward_ci_pin": "# The Fast Downward image CI and fast_downward_docker.sh use (#790).\n# One source for both: CI exports these lines into the job environment, and\n# the script reads FAST_DOWNWARD_IMAGE from here when it is not set. To move to\n# a new release, change both lines together; CI checks the version.\nFAST_DOWNWARD_IMAGE=aibasel/downward@sha256:328732c5cb87e8c34f477a88a4f99977b6ea91ca5c1e859b886b5334c42d80e8\nFAST_DOWNWARD_VERSION=26.6\n",
+  "domain": {
+    "version": "2.4",
+    "sha256": "7ea452a92cb09389c413a7669f24fdddeebc1a15276e99f2f4daa43c69b72e48",
+    "description_sha256": "bf262feca003087601d750bdade16b5401c4877c74c021fabf8e4fdcbfe6de36",
+    "bytes": 5661,
+    "actions": [
+      "start-job",
+      "execute-obligation",
+      "complete-job"
+    ]
+  },
+  "harness_identity": {
+    "harness_sha256": "f5fd428966e608d62c79b3cae9428b6556724d72f36ea9f944644c56773fcfb5",
+    "cases_sha256": "63e8e9002cecf72de531ba7cc69e27708599f6d2143201587cb58077de165b63",
+    "source_pdf_sha256": "5a838678058f6de375e8635b5f2fea47a4e5f07cb1a882a44b10f39abc6f34ff",
+    "pillow_version": "13.0.0",
+    "jsonschema_version": "4.26.0"
+  },
+  "static": {
+    "curated_concerns": 25,
+    "classifications": {
+      "causal": 3,
+      "legacy-search": 1,
+      "mixed": 6,
+      "operational": 2,
+      "policy": 4,
+      "projection": 5,
+      "verification": 4
+    },
+    "modules": {
+      "libs/core/src/acessilia_core/pipeline/orchestrator.py": {
+        "sha256": "efd6a401092863bd8100702c1acbaceed229ce862f640a056781454f48e984d0",
+        "physical_lines": 893,
+        "nonblank_lines_including_comments_docstrings": 835,
+        "functions": 24,
+        "max_approximate_mccabe": 13,
+        "sum_approximate_mccabe": 95
+      },
+      "libs/core/src/acessilia_core/manifest/builder.py": {
+        "sha256": "f4c2e41bb1850d31bd6d2b220eefa8a108d5838a8436042a8abee5745b732051",
+        "physical_lines": 762,
+        "nonblank_lines_including_comments_docstrings": 703,
+        "functions": 17,
+        "max_approximate_mccabe": 11,
+        "sum_approximate_mccabe": 77
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/text.py": {
+        "sha256": "6c93dc8418b75916d2006645a3c05bbf23d1531f82ef1c969fff3893110074bc",
+        "physical_lines": 179,
+        "nonblank_lines_including_comments_docstrings": 156,
+        "functions": 7,
+        "max_approximate_mccabe": 11,
+        "sum_approximate_mccabe": 38
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/layout.py": {
+        "sha256": "e2b0da3a18193f69bf6c408a71345144a0b4cabad56931d8866fc7053cfc54dc",
+        "physical_lines": 169,
+        "nonblank_lines_including_comments_docstrings": 152,
+        "functions": 6,
+        "max_approximate_mccabe": 9,
+        "sum_approximate_mccabe": 30
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/fusion.py": {
+        "sha256": "c05929cd889794a9afdb6f6a75fb78570ed1b2a489fbff784998ec9a59d8fc6d",
+        "physical_lines": 239,
+        "nonblank_lines_including_comments_docstrings": 217,
+        "functions": 8,
+        "max_approximate_mccabe": 12,
+        "sum_approximate_mccabe": 43
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/types.py": {
+        "sha256": "19a268621ea03c0998d0be0712dd9194697a2f7c8a6d9f99647b89bdc1886c91",
+        "physical_lines": 136,
+        "nonblank_lines_including_comments_docstrings": 114,
+        "functions": 5,
+        "max_approximate_mccabe": 9,
+        "sum_approximate_mccabe": 24
+      },
+      "libs/core/src/acessilia_core/manifest/reconciliation.py": {
+        "sha256": "7760a3fd23aff97573d010a58fa73a3d583f7bba79979886ee38e966de833109",
+        "physical_lines": 227,
+        "nonblank_lines_including_comments_docstrings": 200,
+        "functions": 7,
+        "max_approximate_mccabe": 10,
+        "sum_approximate_mccabe": 33
+      },
+      "libs/core/src/acessilia_core/pipeline/document_obligations.py": {
+        "sha256": "757f22d2a1c9dbfa1778b5ce2670dde66b187a5700e8f90bf843dbe11a37dec4",
+        "physical_lines": 501,
+        "nonblank_lines_including_comments_docstrings": 449,
+        "functions": 12,
+        "max_approximate_mccabe": 13,
+        "sum_approximate_mccabe": 80
+      },
+      "libs/core/src/acessilia_core/planning/toolbox_gate.py": {
+        "sha256": "e125656073700d180d524c07ac706271602f2c5c6cd6644a753b48675a2bcb16",
+        "physical_lines": 772,
+        "nonblank_lines_including_comments_docstrings": 668,
+        "functions": 27,
+        "max_approximate_mccabe": 10,
+        "sum_approximate_mccabe": 96
+      },
+      "libs/core/src/acessilia_core/planning/pddl_processor.py": {
+        "sha256": "9d9c21abdd8991104553c9ef38b34415949f387f9834c25cf016764d366b84fb",
+        "physical_lines": 899,
+        "nonblank_lines_including_comments_docstrings": 824,
+        "functions": 32,
+        "max_approximate_mccabe": 14,
+        "sum_approximate_mccabe": 177
+      },
+      "libs/core/src/acessilia_core/planning/engine.py": {
+        "sha256": "b8f7107fccefc9c95e6cd4ce8aa337a7f869945243bbb7e2d5f691b8ee85b3ce",
+        "physical_lines": 232,
+        "nonblank_lines_including_comments_docstrings": 192,
+        "functions": 11,
+        "max_approximate_mccabe": 3,
+        "sum_approximate_mccabe": 17
+      },
+      "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py": {
+        "sha256": "3b6eb7ce97b98274df2270ce6b20a70957c12925277e27ebc4fbb7d52f08b6a9",
+        "physical_lines": 898,
+        "nonblank_lines_including_comments_docstrings": 806,
+        "functions": 30,
+        "max_approximate_mccabe": 14,
+        "sum_approximate_mccabe": 136
+      },
+      "libs/core/src/acessilia_core/pipeline/handlers/formula.py": {
+        "sha256": "5ade9e62109818683e2d5304b56ec826d36caad35dd7c1acfd92c5cc89c6728f",
+        "physical_lines": 135,
+        "nonblank_lines_including_comments_docstrings": 126,
+        "functions": 2,
+        "max_approximate_mccabe": 7,
+        "sum_approximate_mccabe": 14
+      },
+      "libs/sdk/src/acessilia_sdk/operations/formula.py": {
+        "sha256": "f70e3b8ede6f0b198f14d9a7445634ac3faf20d6389c33b1b4d8fb780e91d97a",
+        "physical_lines": 358,
+        "nonblank_lines_including_comments_docstrings": 302,
+        "functions": 8,
+        "max_approximate_mccabe": 5,
+        "sum_approximate_mccabe": 22
+      },
+      "libs/core/src/acessilia_core/pipeline/formula_conversions.py": {
+        "sha256": "536c293a6eff88b854cf5fc090e0a80117af07668fea9780513e3e4bb3014aeb",
+        "physical_lines": 261,
+        "nonblank_lines_including_comments_docstrings": 220,
+        "functions": 11,
+        "max_approximate_mccabe": 14,
+        "sum_approximate_mccabe": 46
+      },
+      "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py": {
+        "sha256": "a803259acf7293ef86a1fa92ab84dec7263139312f3a6fec33e97cc79399f24d",
+        "physical_lines": 524,
+        "nonblank_lines_including_comments_docstrings": 456,
+        "functions": 24,
+        "max_approximate_mccabe": 11,
+        "sum_approximate_mccabe": 111
+      },
+      "libs/core/src/acessilia_core/pipeline/obligations.py": {
+        "sha256": "e1f021d7c3559e6a7fcc3a9f6a52199decee56f0404eb5d3afd3859ed87b73de",
+        "physical_lines": 402,
+        "nonblank_lines_including_comments_docstrings": 342,
+        "functions": 19,
+        "max_approximate_mccabe": 11,
+        "sum_approximate_mccabe": 91
+      },
+      "libs/core/src/acessilia_core/execution/executor.py": {
+        "sha256": "d1dea74c1d4cf8e7ed3e5b6b25e739d16f09ab2b12dd107814a12eb78b90eca3",
+        "physical_lines": 899,
+        "nonblank_lines_including_comments_docstrings": 819,
+        "functions": 33,
+        "max_approximate_mccabe": 14,
+        "sum_approximate_mccabe": 158
+      },
+      "libs/core/src/acessilia_core/pipeline/checkpointing.py": {
+        "sha256": "21dd27e0bff50118a5705b72d04069601ecd71d2fd41cde9a5ec691db0a2a466",
+        "physical_lines": 404,
+        "nonblank_lines_including_comments_docstrings": 347,
+        "functions": 23,
+        "max_approximate_mccabe": 10,
+        "sum_approximate_mccabe": 69
+      },
+      "libs/core/src/acessilia_core/pipeline/canonical_builder.py": {
+        "sha256": "d46123848447183edd33bc23fa73db93a53059fc4bb9e8e69fe53e1be3ace05d",
+        "physical_lines": 159,
+        "nonblank_lines_including_comments_docstrings": 127,
+        "functions": 14,
+        "max_approximate_mccabe": 5,
+        "sum_approximate_mccabe": 24
+      },
+      "libs/core/src/acessilia_core/manifest/retired.py": {
+        "sha256": "0c0bd801eefb001454a3841c4ed48f9af26559d81b45e2c46344ffbe15b6bf70",
+        "physical_lines": 69,
+        "nonblank_lines_including_comments_docstrings": 58,
+        "functions": 2,
+        "max_approximate_mccabe": 6,
+        "sum_approximate_mccabe": 8
+      },
+      "libs/core/src/acessilia_core/pipeline/retired_checkpoints.py": {
+        "sha256": "526967e03bdccdba84f47d03f238646bad8ce2785975ca0d7128977df8b9c6db",
+        "physical_lines": 110,
+        "nonblank_lines_including_comments_docstrings": 95,
+        "functions": 2,
+        "max_approximate_mccabe": 11,
+        "sum_approximate_mccabe": 13
+      }
+    },
+    "referenced_symbols": {
+      "libs/core/src/acessilia_core/pipeline/orchestrator.py::PddlAccessibilityOrchestrator._load_or_inspect_media": {
+        "kind": "function",
+        "line": 440,
+        "lines": 19,
+        "complexity": 3
+      },
+      "libs/core/src/acessilia_core/pipeline/orchestrator.py::PddlAccessibilityOrchestrator._load_or_extract_manifest": {
+        "kind": "function",
+        "line": 460,
+        "lines": 29,
+        "complexity": 5
+      },
+      "libs/core/src/acessilia_core/manifest/builder.py::_derive_processing_needs": {
+        "kind": "function",
+        "line": 637,
+        "lines": 45,
+        "complexity": 7
+      },
+      "libs/core/src/acessilia_core/manifest/builder.py::_derive_heading_gap_needs": {
+        "kind": "function",
+        "line": 590,
+        "lines": 45,
+        "complexity": 5
+      },
+      "libs/core/src/acessilia_core/manifest/builder.py::OBLIGATION_BY_TYPE": {
+        "kind": "declaration",
+        "line": 64,
+        "lines": 33
+      },
+      "libs/core/src/acessilia_core/manifest/builder.py::V23_OBLIGATION_BY_KIND": {
+        "kind": "declaration",
+        "line": 151,
+        "lines": 63
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/text.py::detect_text_and_formula_normalizations": {
+        "kind": "function",
+        "line": 62,
+        "lines": 50,
+        "complexity": 11
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/text.py::detect_legacy_unicode_needs": {
+        "kind": "function",
+        "line": 114,
+        "lines": 29,
+        "complexity": 5
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/layout.py::detect_page_layout_needs": {
+        "kind": "function",
+        "line": 123,
+        "lines": 30,
+        "complexity": 8
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/layout.py::detect_reading_order_need": {
+        "kind": "function",
+        "line": 28,
+        "lines": 34,
+        "complexity": 9
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/fusion.py::detect_fusion_needs": {
+        "kind": "function",
+        "line": 139,
+        "lines": 22,
+        "complexity": 3
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/fusion.py::detect_page_fusion_needs": {
+        "kind": "function",
+        "line": 75,
+        "lines": 62,
+        "complexity": 12
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/types.py::materialize_needs": {
+        "kind": "function",
+        "line": 70,
+        "lines": 55,
+        "complexity": 9
+      },
+      "libs/core/src/acessilia_core/manifest/detectors/types.py::obligation_suffix": {
+        "kind": "function",
+        "line": 61,
+        "lines": 7,
+        "complexity": 3
+      },
+      "libs/core/src/acessilia_core/manifest/reconciliation.py::reconcile_reclassified_element": {
+        "kind": "function",
+        "line": 193,
+        "lines": 35,
+        "complexity": 4
+      },
+      "libs/core/src/acessilia_core/manifest/reconciliation.py::_reconcile_element_obligations": {
+        "kind": "function",
+        "line": 123,
+        "lines": 43,
+        "complexity": 10
+      },
+      "libs/core/src/acessilia_core/pipeline/document_obligations.py::reconcile_document_step": {
+        "kind": "function",
+        "line": 289,
+        "lines": 34,
+        "complexity": 12
+      },
+      "libs/core/src/acessilia_core/pipeline/document_obligations.py::_cover": {
+        "kind": "function",
+        "line": 364,
+        "lines": 25,
+        "complexity": 5
+      },
+      "libs/core/src/acessilia_core/pipeline/document_obligations.py::_drop_lost": {
+        "kind": "function",
+        "line": 343,
+        "lines": 19,
+        "complexity": 11
+      },
+      "libs/core/src/acessilia_core/pipeline/document_obligations.py::_step_dependencies": {
+        "kind": "function",
+        "line": 446,
+        "lines": 23,
+        "complexity": 11
+      },
+      "libs/core/src/acessilia_core/pipeline/document_obligations.py::_reconcile_edges": {
+        "kind": "function",
+        "line": 410,
+        "lines": 34,
+        "complexity": 13
+      },
+      "libs/core/src/acessilia_core/pipeline/document_obligations.py::_release_exhausted": {
+        "kind": "function",
+        "line": 471,
+        "lines": 17,
+        "complexity": 7
+      },
+      "libs/core/src/acessilia_core/pipeline/document_obligations.py::DOCUMENT_STEPS": {
+        "kind": "declaration",
+        "line": 263,
+        "lines": 7
+      },
+      "libs/core/src/acessilia_core/planning/toolbox_gate.py::evaluate": {
+        "kind": "function",
+        "line": 524,
+        "lines": 61,
+        "complexity": 10
+      },
+      "libs/core/src/acessilia_core/planning/toolbox_gate.py::METHOD_TOOLBOX_REQUIREMENTS": {
+        "kind": "declaration",
+        "line": 100,
+        "lines": 34
+      },
+      "libs/core/src/acessilia_core/planning/toolbox_gate.py::METHOD_OPTIONAL_CAPABILITIES": {
+        "kind": "declaration",
+        "line": 261,
+        "lines": 16
+      },
+      "libs/core/src/acessilia_core/planning/pddl_processor.py::_catalogue_projection": {
+        "kind": "function",
+        "line": 776,
+        "lines": 23,
+        "complexity": 7
+      },
+      "libs/core/src/acessilia_core/planning/toolbox_gate.py::LOCAL_METHODS": {
+        "kind": "declaration",
+        "line": 292,
+        "lines": 32
+      },
+      "libs/core/src/acessilia_core/planning/toolbox_gate.py::NEVER_AVAILABLE_METHODS": {
+        "kind": "declaration",
+        "line": 326,
+        "lines": 3
+      },
+      "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler.compile": {
+        "kind": "function",
+        "line": 95,
+        "lines": 79,
+        "complexity": 11
+      },
+      "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._resolve_roots": {
+        "kind": "function",
+        "line": 214,
+        "lines": 19,
+        "complexity": 6
+      },
+      "libs/core/src/acessilia_core/planning/pddl_processor.py::PddlProblemCompiler._dependency_closure": {
+        "kind": "function",
+        "line": 235,
+        "lines": 21,
+        "complexity": 4
+      },
+      "libs/core/src/acessilia_core/planning/pddl_processor.py::InternalReferencePlanner.solve": {
+        "kind": "function",
+        "line": 434,
+        "lines": 60,
+        "complexity": 8
+      },
+      "libs/core/src/acessilia_core/planning/engine.py::PlanningProblem.of": {
+        "kind": "function",
+        "line": 61,
+        "lines": 14,
+        "complexity": 2
+      },
+      "libs/core/src/acessilia_core/planning/engine.py::PlanningResult.verified": {
+        "kind": "function",
+        "line": 91,
+        "lines": 5,
+        "complexity": 3
+      },
+      "libs/core/src/acessilia_core/planning/engine.py::PddlPlanningEngine.plan": {
+        "kind": "function",
+        "line": 192,
+        "lines": 14,
+        "complexity": 2
+      },
+      "libs/core/src/acessilia_core/planning/pddl_processor.py::validate_nominal_plan": {
+        "kind": "function",
+        "line": 698,
+        "lines": 23,
+        "complexity": 5
+      },
+      "libs/core/src/acessilia_core/planning/pddl_processor.py::_validate_action_sequence": {
+        "kind": "function",
+        "line": 667,
+        "lines": 29,
+        "complexity": 13
+      },
+      "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::formulas_to_recognize": {
+        "kind": "function",
+        "line": 372,
+        "lines": 17,
+        "complexity": 3
+      },
+      "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::_classify_formula_regions": {
+        "kind": "function",
+        "line": 182,
+        "lines": 100,
+        "complexity": 6
+      },
+      "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::_enrich_formula_latex": {
+        "kind": "function",
+        "line": 418,
+        "lines": 62,
+        "complexity": 6
+      },
+      "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::_first_agreeing_candidate": {
+        "kind": "function",
+        "line": 812,
+        "lines": 15,
+        "complexity": 4
+      },
+      "libs/core/src/acessilia_core/pipeline/handlers/formula.py::_handle_mathml_method": {
+        "kind": "function",
+        "line": 42,
+        "lines": 42,
+        "complexity": 7
+      },
+      "libs/core/src/acessilia_core/pipeline/handlers/formula.py::_handle_latex_verbalizer_method": {
+        "kind": "function",
+        "line": 86,
+        "lines": 50,
+        "complexity": 7
+      },
+      "libs/sdk/src/acessilia_sdk/operations/formula.py::crop_formula_region": {
+        "kind": "function",
+        "line": 146,
+        "lines": 40,
+        "complexity": 5
+      },
+      "libs/sdk/src/acessilia_sdk/operations/formula.py::recognize_formula": {
+        "kind": "function",
+        "line": 188,
+        "lines": 22,
+        "complexity": 2
+      },
+      "libs/sdk/src/acessilia_sdk/operations/formula.py::convert_formula": {
+        "kind": "function",
+        "line": 235,
+        "lines": 25,
+        "complexity": 2
+      },
+      "libs/sdk/src/acessilia_sdk/operations/formula.py::verbalize_formula": {
+        "kind": "function",
+        "line": 262,
+        "lines": 13,
+        "complexity": 1
+      },
+      "libs/sdk/src/acessilia_sdk/operations/formula.py::speak_formula": {
+        "kind": "function",
+        "line": 277,
+        "lines": 19,
+        "complexity": 1
+      },
+      "libs/sdk/src/acessilia_sdk/operations/formula.py::formula_chain": {
+        "kind": "function",
+        "line": 298,
+        "lines": 43,
+        "complexity": 4
+      },
+      "libs/core/src/acessilia_core/pipeline/formula_conversions.py::invalidate_affected_conversions": {
+        "kind": "function",
+        "line": 180,
+        "lines": 52,
+        "complexity": 14
+      },
+      "libs/core/src/acessilia_core/pipeline/formula_conversions.py::project_payload_conversions": {
+        "kind": "function",
+        "line": 234,
+        "lines": 17,
+        "complexity": 2
+      },
+      "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py::inline_math_renewed": {
+        "kind": "function",
+        "line": 434,
+        "lines": 20,
+        "complexity": 5
+      },
+      "libs/core/src/acessilia_core/pipeline/obligations.py::_formula_has_readable_content": {
+        "kind": "function",
+        "line": 85,
+        "lines": 22,
+        "complexity": 8
+      },
+      "libs/core/src/acessilia_core/pipeline/obligations.py::_blocks_delivery": {
+        "kind": "function",
+        "line": 109,
+        "lines": 30,
+        "complexity": 6
+      },
+      "libs/core/src/acessilia_core/pipeline/obligations.py::NON_CRITICAL_OBLIGATION_KINDS": {
+        "kind": "declaration",
+        "line": 58,
+        "lines": 25
+      },
+      "libs/core/src/acessilia_core/pipeline/obligations.py::_replannable_obligation_ids": {
+        "kind": "function",
+        "line": 190,
+        "lines": 23,
+        "complexity": 5
+      },
+      "libs/core/src/acessilia_core/pipeline/obligations.py::replan_roots": {
+        "kind": "function",
+        "line": 280,
+        "lines": 28,
+        "complexity": 7
+      },
+      "libs/core/src/acessilia_core/pipeline/orchestrator.py::PddlAccessibilityOrchestrator._replan_until_done": {
+        "kind": "function",
+        "line": 715,
+        "lines": 91,
+        "complexity": 13
+      },
+      "libs/core/src/acessilia_core/execution/executor.py::ExecutorAgent._run_obligation_handler": {
+        "kind": "function",
+        "line": 662,
+        "lines": 68,
+        "complexity": 13
+      },
+      "libs/core/src/acessilia_core/execution/executor.py::ExecutorAgent._mark_obligation_failed": {
+        "kind": "function",
+        "line": 630,
+        "lines": 15,
+        "complexity": 4
+      },
+      "libs/core/src/acessilia_core/execution/executor.py::ExecutorAgent._planned_obligation": {
+        "kind": "function",
+        "line": 577,
+        "lines": 52,
+        "complexity": 14
+      },
+      "libs/core/src/acessilia_core/pipeline/checkpointing.py::RunCheckpoints.accept": {
+        "kind": "function",
+        "line": 134,
+        "lines": 10,
+        "complexity": 2
+      },
+      "libs/core/src/acessilia_core/pipeline/checkpointing.py::load_execution_state": {
+        "kind": "function",
+        "line": 258,
+        "lines": 14,
+        "complexity": 3
+      },
+      "libs/core/src/acessilia_core/execution/executor.py::ExecutorAgent._initial_working_state": {
+        "kind": "function",
+        "line": 286,
+        "lines": 20,
+        "complexity": 5
+      },
+      "libs/core/src/acessilia_core/pipeline/canonical_builder.py::_enrich_math_blocks": {
+        "kind": "function",
+        "line": 150,
+        "lines": 10,
+        "complexity": 1
+      },
+      "libs/core/src/acessilia_core/pipeline/canonical_builder.py::_ToolboxMathEnricher": {
+        "kind": "class",
+        "line": 51,
+        "lines": 64
+      },
+      "libs/core/src/acessilia_core/manifest/retired.py::retire_obligations": {
+        "kind": "function",
+        "line": 58,
+        "lines": 12,
+        "complexity": 6
+      },
+      "libs/core/src/acessilia_core/pipeline/retired_checkpoints.py::migrate_plan_checkpoint": {
+        "kind": "function",
+        "line": 64,
+        "lines": 37,
+        "complexity": 11
+      },
+      "libs/core/src/acessilia_core/pipeline/retired_checkpoints.py::resumed_without_retired": {
+        "kind": "function",
+        "line": 103,
+        "lines": 8,
+        "complexity": 2
+      }
+    },
+    "curated_function_nonblank_span_lines": 1920,
+    "package_totals": {
+      "core": {
+        "physical_lines": 8870,
+        "nonblank_lines_including_comments_docstrings": 7906,
+        "functions": 316
+      },
+      "sdk": {
+        "physical_lines": 358,
+        "nonblank_lines_including_comments_docstrings": 302,
+        "functions": 8
+      }
+    },
+    "counting_note": "Curated concerns, not an exhaustive count of individual rules. A source symbol may contain several roles. Function spans are deduplicated; whole-module LOC is an upper bound, not a removal target. SDK operational code is reported separately from Core."
+  },
+  "method_placement": {
+    "local_roles": {
+      "symbolic": 1,
+      "transitional": 16,
+      "validation": 2
+    },
+    "local_methods": {
+      "deterministic-heading-repair": "transitional",
+      "line-number-extractor": "transitional",
+      "tailjoin": "transitional",
+      "tailjoin-positioned": "transitional",
+      "unicode-repair": "transitional",
+      "verse-chunker": "transitional",
+      "xycut-order": "transitional",
+      "agreement-rule": "transitional",
+      "rescue-omitted": "transitional",
+      "skeleton-order": "transitional",
+      "table-smart-fusion": "transitional",
+      "table-enrichment": "transitional",
+      "picture-description": "transitional",
+      "formula-recognizer": "transitional",
+      "formula-region-classifier": "transitional",
+      "inline-math-marker": "transitional",
+      "vision-description": "validation",
+      "pandoc-table": "validation",
+      "human-review": "symbolic"
+    },
+    "required_toolbox_methods": [
+      "dual-provider-fusion",
+      "latex-verbalizer",
+      "mathml",
+      "norm-fix",
+      "pymupdf-region",
+      "single-provider",
+      "vision-page-inspection",
+      "vlm-pairwise-judge"
+    ],
+    "optional_toolbox_methods": [
+      "formula-recognizer",
+      "formula-region-classifier",
+      "inline-math-marker",
+      "picture-description",
+      "table-enrichment"
+    ],
+    "never_available": [
+      "table-specialist"
+    ]
+  },
+  "profiles": [
+    {
+      "case": "degraded",
+      "canonical_sha256": "84c5da9ddfb2d83c9c5b0f1caefa220b8eac06dd1949e6666c6c022ddd773c62",
+      "calls": {
+        "document.structure.extract": 1,
+        "document.text.normalize": 1,
+        "document.text.spans": 1,
+        "math.convert": 1,
+        "math.recognize": 1,
+        "math.verbalize": 1,
+        "media.inspect": 1,
+        "pdf.render": 5,
+        "vlm": 5
+      },
+      "cacheable": false,
+      "refused": [
+        "document.text.spans",
+        "math.recognize",
+        "vlm:pic2"
+      ],
+      "runs": [
+        {
+          "pipeline_ms": 2139.4514899998285,
+          "core_cpu_ms": 2103.4300000000003,
+          "compilations": [
+            {
+              "ms": 1.2404550000155723,
+              "problem_sha256": "3bf9713eaca0b674843ea56b468eeec7818ea66a4502338e43b8b4087962fc53",
+              "problem_bytes": 5937,
+              "obligations": 8,
+              "dependency_edges": 7,
+              "methods": 9,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.7008079999195616,
+              "problem_sha256": "f8a1798a8a217d0cbaaa7425a53710ba6d882584dd6bd8aa8ee96a03365c28b1",
+              "problem_bytes": 1664,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 3,
+              "initially_satisfied": 1
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.3301750000446191,
+              "steps": 10,
+              "plan_json_bytes": 2707,
+              "statistics": {
+                "selected_obligations": 8,
+                "execution_steps": 8,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.12627699993572605,
+              "steps": 2,
+              "plan_json_bytes": 1157,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 1,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 10
+            },
+            {
+              "status": "failed",
+              "replan_required": false,
+              "results": 2
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.verbalize": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 5,
+            "executor:vlm": 5
+          },
+          "calls_outside_executor": 3
+        },
+        {
+          "pipeline_ms": 105.03051000000596,
+          "core_cpu_ms": 103.80000000000011,
+          "compilations": [
+            {
+              "ms": 0.6907750000664237,
+              "problem_sha256": "3bf9713eaca0b674843ea56b468eeec7818ea66a4502338e43b8b4087962fc53",
+              "problem_bytes": 5937,
+              "obligations": 8,
+              "dependency_edges": 7,
+              "methods": 9,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.5911119999382208,
+              "problem_sha256": "f8a1798a8a217d0cbaaa7425a53710ba6d882584dd6bd8aa8ee96a03365c28b1",
+              "problem_bytes": 1664,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 3,
+              "initially_satisfied": 1
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.3139099999316386,
+              "steps": 10,
+              "plan_json_bytes": 2707,
+              "statistics": {
+                "selected_obligations": 8,
+                "execution_steps": 8,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.08698300007381476,
+              "steps": 2,
+              "plan_json_bytes": 1157,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 1,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 10
+            },
+            {
+              "status": "failed",
+              "replan_required": false,
+              "results": 2
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.verbalize": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 5,
+            "executor:vlm": 5
+          },
+          "calls_outside_executor": 3
+        },
+        {
+          "pipeline_ms": 104.93344899987278,
+          "core_cpu_ms": 103.65400000000014,
+          "compilations": [
+            {
+              "ms": 0.6964159999824915,
+              "problem_sha256": "3bf9713eaca0b674843ea56b468eeec7818ea66a4502338e43b8b4087962fc53",
+              "problem_bytes": 5937,
+              "obligations": 8,
+              "dependency_edges": 7,
+              "methods": 9,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.6233219999103312,
+              "problem_sha256": "f8a1798a8a217d0cbaaa7425a53710ba6d882584dd6bd8aa8ee96a03365c28b1",
+              "problem_bytes": 1664,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 3,
+              "initially_satisfied": 1
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.29413999982352834,
+              "steps": 10,
+              "plan_json_bytes": 2707,
+              "statistics": {
+                "selected_obligations": 8,
+                "execution_steps": 8,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.09424399991075916,
+              "steps": 2,
+              "plan_json_bytes": 1157,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 1,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 10
+            },
+            {
+              "status": "failed",
+              "replan_required": false,
+              "results": 2
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.verbalize": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 5,
+            "executor:vlm": 5
+          },
+          "calls_outside_executor": 3
+        }
+      ],
+      "pipeline_median_ms": 105.03051000000596,
+      "isolated_process_peak_rss_bytes": 111362048
+    },
+    {
+      "case": "dual-provider",
+      "canonical_sha256": "51c222e8ee79ad4927a5c1ece21e494436e2492d79683eab8c733f04e8ee6ca7",
+      "calls": {
+        "document.adjudicate.page": 1,
+        "document.structure.extract": 2,
+        "document.text.normalize": 4,
+        "document.text.spans": 2,
+        "math.convert": 4,
+        "math.recognize": 1,
+        "math.verbalize": 4,
+        "media.inspect": 1,
+        "pdf.render": 3,
+        "vlm": 1
+      },
+      "cacheable": true,
+      "refused": [],
+      "runs": [
+        {
+          "pipeline_ms": 2360.3244349999386,
+          "core_cpu_ms": 2311.732,
+          "compilations": [
+            {
+              "ms": 1.2618369999017887,
+              "problem_sha256": "9372c7c8ebac62cfeab47d5833f6f9c356e1ab28dac19e99012d456563eed685",
+              "problem_bytes": 12647,
+              "obligations": 14,
+              "dependency_edges": 20,
+              "methods": 15,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 2.1458060000441037,
+              "problem_sha256": "5b12c08e008e7cc0e34a021e5ac46acc4d7828e73a82094e6cd37a9b93424cda",
+              "problem_bytes": 1656,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 3,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.3484800001842814,
+              "steps": 16,
+              "plan_json_bytes": 4259,
+              "statistics": {
+                "selected_obligations": 14,
+                "execution_steps": 14,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.2101229999880161,
+              "steps": 3,
+              "plan_json_bytes": 1347,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 16
+            },
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 3
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 2,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.convert": 3,
+            "canonical:math.verbalize": 4,
+            "executor:document.adjudicate.page": 1,
+            "executor:document.text.normalize": 4,
+            "executor:document.text.spans": 2,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 3,
+            "executor:vlm": 1
+          },
+          "calls_outside_executor": 10
+        },
+        {
+          "pipeline_ms": 282.92593800006216,
+          "core_cpu_ms": 250.30000000000018,
+          "compilations": [
+            {
+              "ms": 1.320922999866525,
+              "problem_sha256": "9372c7c8ebac62cfeab47d5833f6f9c356e1ab28dac19e99012d456563eed685",
+              "problem_bytes": 12647,
+              "obligations": 14,
+              "dependency_edges": 20,
+              "methods": 15,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 1.9258280001395178,
+              "problem_sha256": "5b12c08e008e7cc0e34a021e5ac46acc4d7828e73a82094e6cd37a9b93424cda",
+              "problem_bytes": 1656,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 3,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.47602599988749716,
+              "steps": 16,
+              "plan_json_bytes": 4259,
+              "statistics": {
+                "selected_obligations": 14,
+                "execution_steps": 14,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.14039400002729963,
+              "steps": 3,
+              "plan_json_bytes": 1347,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 16
+            },
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 3
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 2,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.convert": 3,
+            "canonical:math.verbalize": 4,
+            "executor:document.adjudicate.page": 1,
+            "executor:document.text.normalize": 4,
+            "executor:document.text.spans": 2,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 3,
+            "executor:vlm": 1
+          },
+          "calls_outside_executor": 10
+        },
+        {
+          "pipeline_ms": 242.3184729998411,
+          "core_cpu_ms": 239.90800000000024,
+          "compilations": [
+            {
+              "ms": 1.0893849998865335,
+              "problem_sha256": "9372c7c8ebac62cfeab47d5833f6f9c356e1ab28dac19e99012d456563eed685",
+              "problem_bytes": 12647,
+              "obligations": 14,
+              "dependency_edges": 20,
+              "methods": 15,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.9102569999868138,
+              "problem_sha256": "5b12c08e008e7cc0e34a021e5ac46acc4d7828e73a82094e6cd37a9b93424cda",
+              "problem_bytes": 1656,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 3,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.4142059999594494,
+              "steps": 16,
+              "plan_json_bytes": 4259,
+              "statistics": {
+                "selected_obligations": 14,
+                "execution_steps": 14,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.09718000001157634,
+              "steps": 3,
+              "plan_json_bytes": 1347,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 16
+            },
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 3
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 2,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.convert": 3,
+            "canonical:math.verbalize": 4,
+            "executor:document.adjudicate.page": 1,
+            "executor:document.text.normalize": 4,
+            "executor:document.text.spans": 2,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 3,
+            "executor:vlm": 1
+          },
+          "calls_outside_executor": 10
+        }
+      ],
+      "pipeline_median_ms": 282.92593800006216,
+      "isolated_process_peak_rss_bytes": 112037888
+    },
+    {
+      "case": "formulas",
+      "canonical_sha256": "b4f522f0641cbc0fdc0d1581543c6127d79237b9cc626f0dac694e2e2ef81eb2",
+      "calls": {
+        "document.structure.extract": 1,
+        "document.text.normalize": 1,
+        "document.text.spans": 1,
+        "math.convert": 3,
+        "math.recognize": 2,
+        "math.verbalize": 3,
+        "media.inspect": 1,
+        "pdf.render": 4,
+        "vlm": 3
+      },
+      "cacheable": true,
+      "refused": [],
+      "runs": [
+        {
+          "pipeline_ms": 2054.871440999932,
+          "core_cpu_ms": 2042.4829999999997,
+          "compilations": [
+            {
+              "ms": 0.814105000017662,
+              "problem_sha256": "a6e7f1c6c0ca21a1bb2a5e90f625f217c280ad3eb2ab6951ca331a699d3eb61f",
+              "problem_bytes": 6069,
+              "obligations": 8,
+              "dependency_edges": 7,
+              "methods": 9,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.6637940000473463,
+              "problem_sha256": "c141f5667b436dbcb3c4f29a899b205184479bea70a6f3804e4886d0f1976d5c",
+              "problem_bytes": 1878,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 4,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.274515999990399,
+              "steps": 10,
+              "plan_json_bytes": 2700,
+              "statistics": {
+                "selected_obligations": 8,
+                "execution_steps": 8,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.13660700005857507,
+              "steps": 3,
+              "plan_json_bytes": 1343,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 10
+            },
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 3
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.verbalize": 3,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:math.convert": 3,
+            "executor:math.recognize": 2,
+            "executor:pdf.render": 4,
+            "executor:vlm": 3
+          },
+          "calls_outside_executor": 5
+        },
+        {
+          "pipeline_ms": 112.9437859999598,
+          "core_cpu_ms": 110.64399999999975,
+          "compilations": [
+            {
+              "ms": 0.6849720000445814,
+              "problem_sha256": "a6e7f1c6c0ca21a1bb2a5e90f625f217c280ad3eb2ab6951ca331a699d3eb61f",
+              "problem_bytes": 6069,
+              "obligations": 8,
+              "dependency_edges": 7,
+              "methods": 9,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.5664169998453872,
+              "problem_sha256": "c141f5667b436dbcb3c4f29a899b205184479bea70a6f3804e4886d0f1976d5c",
+              "problem_bytes": 1878,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 4,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.2985300000091229,
+              "steps": 10,
+              "plan_json_bytes": 2700,
+              "statistics": {
+                "selected_obligations": 8,
+                "execution_steps": 8,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.09838100004344597,
+              "steps": 3,
+              "plan_json_bytes": 1343,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 10
+            },
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 3
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.verbalize": 3,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:math.convert": 3,
+            "executor:math.recognize": 2,
+            "executor:pdf.render": 4,
+            "executor:vlm": 3
+          },
+          "calls_outside_executor": 5
+        },
+        {
+          "pipeline_ms": 109.37825199994222,
+          "core_cpu_ms": 107.01500000000009,
+          "compilations": [
+            {
+              "ms": 0.6877700000131881,
+              "problem_sha256": "a6e7f1c6c0ca21a1bb2a5e90f625f217c280ad3eb2ab6951ca331a699d3eb61f",
+              "problem_bytes": 6069,
+              "obligations": 8,
+              "dependency_edges": 7,
+              "methods": 9,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.5601160000878735,
+              "problem_sha256": "c141f5667b436dbcb3c4f29a899b205184479bea70a6f3804e4886d0f1976d5c",
+              "problem_bytes": 1878,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 4,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.28758700000253157,
+              "steps": 10,
+              "plan_json_bytes": 2700,
+              "statistics": {
+                "selected_obligations": 8,
+                "execution_steps": 8,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.09933000001183245,
+              "steps": 3,
+              "plan_json_bytes": 1343,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 10
+            },
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 3
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.verbalize": 3,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:math.convert": 3,
+            "executor:math.recognize": 2,
+            "executor:pdf.render": 4,
+            "executor:vlm": 3
+          },
+          "calls_outside_executor": 5
+        }
+      ],
+      "pipeline_median_ms": 112.9437859999598,
+      "isolated_process_peak_rss_bytes": 110780416
+    },
+    {
+      "case": "inline-math",
+      "canonical_sha256": "ca5761db8c458009e70a17b90e8d8fe0760a61e4574bd9f748cc5e30b3c1c3c4",
+      "calls": {
+        "document.structure.extract": 1,
+        "document.text.normalize": 1,
+        "document.text.spans": 1,
+        "math.convert": 3,
+        "math.recognize": 1,
+        "math.verbalize": 3,
+        "media.inspect": 1,
+        "pdf.render": 2,
+        "vlm": 2
+      },
+      "cacheable": true,
+      "refused": [],
+      "runs": [
+        {
+          "pipeline_ms": 2035.287143000005,
+          "core_cpu_ms": 2024.4180000000003,
+          "compilations": [
+            {
+              "ms": 0.6929779999609309,
+              "problem_sha256": "99df265b6aaa7a01cb46aaba39e6f4863352c1c49a7c2a24039352dc30e90be9",
+              "problem_bytes": 4105,
+              "obligations": 5,
+              "dependency_edges": 5,
+              "methods": 7,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.25665000021035667,
+              "steps": 7,
+              "plan_json_bytes": 2088,
+              "statistics": {
+                "selected_obligations": 5,
+                "execution_steps": 5,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 7
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.convert": 2,
+            "canonical:math.verbalize": 3,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 2,
+            "executor:vlm": 2
+          },
+          "calls_outside_executor": 7
+        },
+        {
+          "pipeline_ms": 85.03483100002995,
+          "core_cpu_ms": 83.44299999999993,
+          "compilations": [
+            {
+              "ms": 0.5352489999950194,
+              "problem_sha256": "99df265b6aaa7a01cb46aaba39e6f4863352c1c49a7c2a24039352dc30e90be9",
+              "problem_bytes": 4105,
+              "obligations": 5,
+              "dependency_edges": 5,
+              "methods": 7,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.2820409999912954,
+              "steps": 7,
+              "plan_json_bytes": 2088,
+              "statistics": {
+                "selected_obligations": 5,
+                "execution_steps": 5,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 7
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.convert": 2,
+            "canonical:math.verbalize": 3,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 2,
+            "executor:vlm": 2
+          },
+          "calls_outside_executor": 7
+        },
+        {
+          "pipeline_ms": 84.49264099999709,
+          "core_cpu_ms": 82.96400000000004,
+          "compilations": [
+            {
+              "ms": 0.5564859998230531,
+              "problem_sha256": "99df265b6aaa7a01cb46aaba39e6f4863352c1c49a7c2a24039352dc30e90be9",
+              "problem_bytes": 4105,
+              "obligations": 5,
+              "dependency_edges": 5,
+              "methods": 7,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.395219999973051,
+              "steps": 7,
+              "plan_json_bytes": 2088,
+              "statistics": {
+                "selected_obligations": 5,
+                "execution_steps": 5,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 7
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.convert": 2,
+            "canonical:math.verbalize": 3,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 2,
+            "executor:vlm": 2
+          },
+          "calls_outside_executor": 7
+        }
+      ],
+      "pipeline_median_ms": 85.03483100002995,
+      "isolated_process_peak_rss_bytes": 110821376
+    },
+    {
+      "case": "mostly-visual",
+      "canonical_sha256": "d01c7fc3f12dfbfd1fe258dfd5efc18e096426bd2188bd35f9bf0cfc74377e3f",
+      "calls": {
+        "document.structure.extract": 1,
+        "media.inspect": 1,
+        "pdf.render": 2,
+        "vlm": 2
+      },
+      "cacheable": true,
+      "refused": [],
+      "runs": [
+        {
+          "pipeline_ms": 2015.656626000009,
+          "core_cpu_ms": 2008.3709999999999,
+          "compilations": [
+            {
+              "ms": 0.5390149999584537,
+              "problem_sha256": "8811577c5caea0efa393431cf66d3c4f28e292a891665d33c25ac139122f5d52",
+              "problem_bytes": 2279,
+              "obligations": 3,
+              "dependency_edges": 3,
+              "methods": 4,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.4570690000491595,
+              "problem_sha256": "fcd2f70f46d045e9be6c12aa168040148bbd1bfabfe539f68885d8eabb4ea90e",
+              "problem_bytes": 1355,
+              "obligations": 2,
+              "dependency_edges": 0,
+              "methods": 2,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.22452000007433526,
+              "steps": 5,
+              "plan_json_bytes": 1632,
+              "statistics": {
+                "selected_obligations": 3,
+                "execution_steps": 3,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.13978800006952952,
+              "steps": 3,
+              "plan_json_bytes": 1332,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 5
+            },
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 3
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:pdf.render": 2,
+            "executor:vlm": 2
+          },
+          "calls_outside_executor": 2
+        },
+        {
+          "pipeline_ms": 58.94439200005763,
+          "core_cpu_ms": 58.65200000000037,
+          "compilations": [
+            {
+              "ms": 0.3890100001626706,
+              "problem_sha256": "8811577c5caea0efa393431cf66d3c4f28e292a891665d33c25ac139122f5d52",
+              "problem_bytes": 2279,
+              "obligations": 3,
+              "dependency_edges": 3,
+              "methods": 4,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.3864770001200668,
+              "problem_sha256": "fcd2f70f46d045e9be6c12aa168040148bbd1bfabfe539f68885d8eabb4ea90e",
+              "problem_bytes": 1355,
+              "obligations": 2,
+              "dependency_edges": 0,
+              "methods": 2,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.3145729999687319,
+              "steps": 5,
+              "plan_json_bytes": 1632,
+              "statistics": {
+                "selected_obligations": 3,
+                "execution_steps": 3,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.10620499983815535,
+              "steps": 3,
+              "plan_json_bytes": 1332,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 5
+            },
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 3
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:pdf.render": 2,
+            "executor:vlm": 2
+          },
+          "calls_outside_executor": 2
+        },
+        {
+          "pipeline_ms": 57.78844300016317,
+          "core_cpu_ms": 57.57700000000021,
+          "compilations": [
+            {
+              "ms": 0.5305679999310087,
+              "problem_sha256": "8811577c5caea0efa393431cf66d3c4f28e292a891665d33c25ac139122f5d52",
+              "problem_bytes": 2279,
+              "obligations": 3,
+              "dependency_edges": 3,
+              "methods": 4,
+              "initially_satisfied": 0
+            },
+            {
+              "ms": 0.38407900001402595,
+              "problem_sha256": "fcd2f70f46d045e9be6c12aa168040148bbd1bfabfe539f68885d8eabb4ea90e",
+              "problem_bytes": 1355,
+              "obligations": 2,
+              "dependency_edges": 0,
+              "methods": 2,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.42213000006086077,
+              "steps": 5,
+              "plan_json_bytes": 1632,
+              "statistics": {
+                "selected_obligations": 3,
+                "execution_steps": 3,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            },
+            {
+              "ms": 0.1137980000294192,
+              "steps": 3,
+              "plan_json_bytes": 1332,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "replan-required",
+              "replan_required": true,
+              "results": 5
+            },
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 3
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:pdf.render": 2,
+            "executor:vlm": 2
+          },
+          "calls_outside_executor": 2
+        }
+      ],
+      "pipeline_median_ms": 58.94439200005763,
+      "isolated_process_peak_rss_bytes": 110477312
+    },
+    {
+      "case": "multi-page",
+      "canonical_sha256": "65e2d2600fa2c89d0d0fa26d7b8ce0c777a6f762c1d76496039de9005364cec7",
+      "calls": {
+        "document.structure.extract": 1,
+        "document.text.normalize": 3,
+        "document.text.spans": 2,
+        "math.convert": 1,
+        "math.recognize": 1,
+        "math.verbalize": 1,
+        "media.inspect": 1,
+        "pdf.render": 4,
+        "vlm": 3
+      },
+      "cacheable": true,
+      "refused": [],
+      "runs": [
+        {
+          "pipeline_ms": 2322.0898289998786,
+          "core_cpu_ms": 2285.869,
+          "compilations": [
+            {
+              "ms": 1.0946840000087832,
+              "problem_sha256": "114416ecacca33fd9255b2acf977e9c98683c51264d751cf4c47cec075646198",
+              "problem_bytes": 7590,
+              "obligations": 11,
+              "dependency_edges": 9,
+              "methods": 11,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.5766320000475389,
+              "steps": 13,
+              "plan_json_bytes": 3276,
+              "statistics": {
+                "selected_obligations": 11,
+                "execution_steps": 11,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 13
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.verbalize": 1,
+            "executor:document.text.normalize": 3,
+            "executor:document.text.spans": 2,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 4,
+            "executor:vlm": 3
+          },
+          "calls_outside_executor": 3
+        },
+        {
+          "pipeline_ms": 116.70102700009011,
+          "core_cpu_ms": 114.40800000000007,
+          "compilations": [
+            {
+              "ms": 0.881020999941029,
+              "problem_sha256": "114416ecacca33fd9255b2acf977e9c98683c51264d751cf4c47cec075646198",
+              "problem_bytes": 7590,
+              "obligations": 11,
+              "dependency_edges": 9,
+              "methods": 11,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.529910000068412,
+              "steps": 13,
+              "plan_json_bytes": 3276,
+              "statistics": {
+                "selected_obligations": 11,
+                "execution_steps": 11,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 13
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.verbalize": 1,
+            "executor:document.text.normalize": 3,
+            "executor:document.text.spans": 2,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 4,
+            "executor:vlm": 3
+          },
+          "calls_outside_executor": 3
+        },
+        {
+          "pipeline_ms": 112.88930900013838,
+          "core_cpu_ms": 110.65099999999984,
+          "compilations": [
+            {
+              "ms": 0.8845249999467342,
+              "problem_sha256": "114416ecacca33fd9255b2acf977e9c98683c51264d751cf4c47cec075646198",
+              "problem_bytes": 7590,
+              "obligations": 11,
+              "dependency_edges": 9,
+              "methods": 11,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.4029889998946601,
+              "steps": 13,
+              "plan_json_bytes": 3276,
+              "statistics": {
+                "selected_obligations": 11,
+                "execution_steps": 11,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 13
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "canonical:math.verbalize": 1,
+            "executor:document.text.normalize": 3,
+            "executor:document.text.spans": 2,
+            "executor:math.convert": 1,
+            "executor:math.recognize": 1,
+            "executor:pdf.render": 4,
+            "executor:vlm": 3
+          },
+          "calls_outside_executor": 3
+        }
+      ],
+      "pipeline_median_ms": 116.70102700009011,
+      "isolated_process_peak_rss_bytes": 111972352
+    },
+    {
+      "case": "tables",
+      "canonical_sha256": "6bb1eb65576ce71451087518e6d378748b74a2f602dc3ab434b89f8af80c2ff7",
+      "calls": {
+        "document.structure.extract": 1,
+        "document.text.normalize": 1,
+        "document.text.spans": 1,
+        "media.inspect": 1,
+        "pdf.render": 1,
+        "vlm": 1
+      },
+      "cacheable": true,
+      "refused": [],
+      "runs": [
+        {
+          "pipeline_ms": 2215.4027500000666,
+          "core_cpu_ms": 2152.04,
+          "compilations": [
+            {
+              "ms": 0.6985089999034244,
+              "problem_sha256": "3b61cff9c83b330a15f51e8066b669a28ab011aad981e9c8c55c8d8f23a06574",
+              "problem_bytes": 3296,
+              "obligations": 5,
+              "dependency_edges": 3,
+              "methods": 5,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.26086899993060797,
+              "steps": 7,
+              "plan_json_bytes": 2031,
+              "statistics": {
+                "selected_obligations": 5,
+                "execution_steps": 5,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 7
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:pdf.render": 1,
+            "executor:vlm": 1
+          },
+          "calls_outside_executor": 2
+        },
+        {
+          "pipeline_ms": 52.244814000005135,
+          "core_cpu_ms": 51.587000000000046,
+          "compilations": [
+            {
+              "ms": 0.5337039999631088,
+              "problem_sha256": "3b61cff9c83b330a15f51e8066b669a28ab011aad981e9c8c55c8d8f23a06574",
+              "problem_bytes": 3296,
+              "obligations": 5,
+              "dependency_edges": 3,
+              "methods": 5,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.3561290000106965,
+              "steps": 7,
+              "plan_json_bytes": 2031,
+              "statistics": {
+                "selected_obligations": 5,
+                "execution_steps": 5,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 7
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:pdf.render": 1,
+            "executor:vlm": 1
+          },
+          "calls_outside_executor": 2
+        },
+        {
+          "pipeline_ms": 51.10330200000135,
+          "core_cpu_ms": 50.32300000000012,
+          "compilations": [
+            {
+              "ms": 0.5320909999682044,
+              "problem_sha256": "3b61cff9c83b330a15f51e8066b669a28ab011aad981e9c8c55c8d8f23a06574",
+              "problem_bytes": 3296,
+              "obligations": 5,
+              "dependency_edges": 3,
+              "methods": 5,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.27089200011687353,
+              "steps": 7,
+              "plan_json_bytes": 2031,
+              "statistics": {
+                "selected_obligations": 5,
+                "execution_steps": 5,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 7
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:pdf.render": 1,
+            "executor:vlm": 1
+          },
+          "calls_outside_executor": 2
+        }
+      ],
+      "pipeline_median_ms": 52.244814000005135,
+      "isolated_process_peak_rss_bytes": 111341568
+    },
+    {
+      "case": "text-and-picture",
+      "canonical_sha256": "ba90975da697d27ae5a2c43f6f1c5eac51ccfef3e7c5b657e8fc308dd9b70259",
+      "calls": {
+        "document.structure.extract": 1,
+        "document.text.normalize": 1,
+        "document.text.spans": 1,
+        "media.inspect": 1,
+        "pdf.render": 1,
+        "vlm": 1
+      },
+      "cacheable": true,
+      "refused": [],
+      "runs": [
+        {
+          "pipeline_ms": 2106.797603999894,
+          "core_cpu_ms": 2087.5269999999996,
+          "compilations": [
+            {
+              "ms": 0.6607589998566255,
+              "problem_sha256": "7f7c883750d120b3c83d6aafe980da576c0c9882f6fc37c7b5a933349cc596b6",
+              "problem_bytes": 2930,
+              "obligations": 4,
+              "dependency_edges": 2,
+              "methods": 5,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.24264599983325752,
+              "steps": 6,
+              "plan_json_bytes": 1862,
+              "statistics": {
+                "selected_obligations": 4,
+                "execution_steps": 4,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 6
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:pdf.render": 1,
+            "executor:vlm": 1
+          },
+          "calls_outside_executor": 2
+        },
+        {
+          "pipeline_ms": 57.930029000090144,
+          "core_cpu_ms": 56.4840000000002,
+          "compilations": [
+            {
+              "ms": 0.6006070000239561,
+              "problem_sha256": "7f7c883750d120b3c83d6aafe980da576c0c9882f6fc37c7b5a933349cc596b6",
+              "problem_bytes": 2930,
+              "obligations": 4,
+              "dependency_edges": 2,
+              "methods": 5,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.36676799982160446,
+              "steps": 6,
+              "plan_json_bytes": 1862,
+              "statistics": {
+                "selected_obligations": 4,
+                "execution_steps": 4,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 6
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:pdf.render": 1,
+            "executor:vlm": 1
+          },
+          "calls_outside_executor": 2
+        },
+        {
+          "pipeline_ms": 51.50857100011308,
+          "core_cpu_ms": 50.56100000000008,
+          "compilations": [
+            {
+              "ms": 0.5405829999745038,
+              "problem_sha256": "7f7c883750d120b3c83d6aafe980da576c0c9882f6fc37c7b5a933349cc596b6",
+              "problem_bytes": 2930,
+              "obligations": 4,
+              "dependency_edges": 2,
+              "methods": 5,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.3995109998413682,
+              "steps": 6,
+              "plan_json_bytes": 1862,
+              "statistics": {
+                "selected_obligations": 4,
+                "execution_steps": 4,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 6
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1,
+            "executor:pdf.render": 1,
+            "executor:vlm": 1
+          },
+          "calls_outside_executor": 2
+        }
+      ],
+      "pipeline_median_ms": 57.930029000090144,
+      "isolated_process_peak_rss_bytes": 111214592
+    },
+    {
+      "case": "text-normalization",
+      "canonical_sha256": "feac789859101a82612bb09e1cfb9837ec3b6aa9910bf5b692d56fbac0088e83",
+      "calls": {
+        "document.structure.extract": 1,
+        "document.text.normalize": 1,
+        "document.text.spans": 1,
+        "media.inspect": 1
+      },
+      "cacheable": true,
+      "refused": [],
+      "runs": [
+        {
+          "pipeline_ms": 933.0078190000677,
+          "core_cpu_ms": 886.2050000000002,
+          "compilations": [
+            {
+              "ms": 0.6131929999355634,
+              "problem_sha256": "d8687d438f8a57032d0a805d8b4a56c32a027006bfcb92be996616966ae3ca3e",
+              "problem_bytes": 1589,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 3,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.2407739998488978,
+              "steps": 4,
+              "plan_json_bytes": 1442,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 4
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1
+          },
+          "calls_outside_executor": 2
+        },
+        {
+          "pipeline_ms": 30.169335999971736,
+          "core_cpu_ms": 29.608999999999995,
+          "compilations": [
+            {
+              "ms": 0.38342099992405565,
+              "problem_sha256": "d8687d438f8a57032d0a805d8b4a56c32a027006bfcb92be996616966ae3ca3e",
+              "problem_bytes": 1589,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 3,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.22108000007392548,
+              "steps": 4,
+              "plan_json_bytes": 1442,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 4
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1
+          },
+          "calls_outside_executor": 2
+        },
+        {
+          "pipeline_ms": 31.584060000113823,
+          "core_cpu_ms": 30.826000000000022,
+          "compilations": [
+            {
+              "ms": 0.39134099984039494,
+              "problem_sha256": "d8687d438f8a57032d0a805d8b4a56c32a027006bfcb92be996616966ae3ca3e",
+              "problem_bytes": 1589,
+              "obligations": 2,
+              "dependency_edges": 1,
+              "methods": 3,
+              "initially_satisfied": 0
+            }
+          ],
+          "searches": [
+            {
+              "ms": 0.22030600007383327,
+              "steps": 4,
+              "plan_json_bytes": 1442,
+              "statistics": {
+                "selected_obligations": 2,
+                "execution_steps": 2,
+                "algorithm": "topological-order-plus-minimum-local-cost"
+              }
+            }
+          ],
+          "executions": [
+            {
+              "status": "completed",
+              "replan_required": false,
+              "results": 4
+            }
+          ],
+          "capability_calls_by_phase": {
+            "bootstrap/enrichment:document.structure.extract": 1,
+            "bootstrap/enrichment:media.inspect": 1,
+            "executor:document.text.normalize": 1,
+            "executor:document.text.spans": 1
+          },
+          "calls_outside_executor": 2
+        }
+      ],
+      "pipeline_median_ms": 31.584060000113823,
+      "isolated_process_peak_rss_bytes": 70725632
+    }
+  ],
+  "limits": [
+    "Offline contract simulator; no real network, provider latency or server CPU is measured.",
+    "Each case has a fresh process; iterations share that worker. RSS includes imports and all iterations.",
+    "Approximate McCabe and nonblank module LOC are upper-bound maintenance indicators, not removable causal LOC.",
+    "Default internal backend only; Fast Downward is validated separately by pinned CI (#790)."
+  ]
+}
