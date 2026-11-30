@@ -410,10 +410,10 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      qualquer execução: uma obrigação crítica falha o job, um refinamento
      deixa um aviso.
 
-   Quando o passo encontra evidência de variável nova, ele descarta só as
-   conversões cujo LaTeX marcado muda (#871): compara os produtos implícitos
-   sob as variáveis que cada conversão registrou com as variáveis atuais do
-   documento (`pipeline/formula_conversions.py`). Uma conversão que nenhuma
+   Na entrega, a projeção do payload descarta só as conversões cujo LaTeX
+   marcado muda (#871): compara os produtos implícitos sob as variáveis que
+   cada conversão registrou com o contexto canônico do payload
+   (`pipeline/formula_conversions.py`). Uma conversão que nenhuma
    variável nova afeta mantém seu resultado; também a de origem desconhecida
    (o extrator ou um checkpoint legado), ou a que um passo posterior corrigiu
    (o digest registrado não confere mais). A

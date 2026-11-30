@@ -26,7 +26,6 @@ from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _OVERLAY_HOST_TOLERANCE, _bbox
 from acessilia_core.pipeline.formula_conversions import (
     carries_inline_math as _carries_inline_math,
-    invalidate_affected_conversions,
 )
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
@@ -402,23 +401,6 @@ async def _mark_table_inline_math(
     if counts["elements"]:
         logger.info("Inline math of table cells from the text layer's fonts: {}", counts)
     return counts
-
-
-def _invalidate_formula_conversions(manifest: ProcessingManifest) -> None:
-    """Drop the planned formula conversions the new variable evidence changes.
-
-    The ``mathml`` and ``latex-verbalizer`` handlers mark implicit products
-    with the variables the manifest had when they ran. A block added during the
-    plan can carry variable evidence they never saw, either already written as
-    ``$…$`` or marked by the inline math step on the replan (#640, M4b). Only
-    the conversions whose marked LaTeX the new variables change are dropped;
-    one that no new variable affects keeps its result, as does one the
-    extractor provided or a later step corrected (#871). The canonical build
-    redoes what was dropped with the final manifest. The LaTeX stays. The
-    policy lives in :mod:`acessilia_core.pipeline.formula_conversions`, and the
-    key set in :mod:`acessilia_core.manifest.derived` (#840).
-    """
-    invalidate_affected_conversions(manifest)
 
 
 def inline_math_pending(manifest: ProcessingManifest) -> list[str]:

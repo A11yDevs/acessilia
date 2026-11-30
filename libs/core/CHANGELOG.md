@@ -5,9 +5,9 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 ## 0.3.43 — selective invalidation and provenance for formula conversions (#871)
 
 A new inline-math mark no longer drops `mathml` and `verbalization` from every
-formula: the step compares the implicit products under the variables each
-conversion used with the document's final variables and invalidates only the
-ones whose marked LaTeX changes. A conversion of unknown origin (the extractor
+formula: the payload projection compares the implicit products under the
+variables each conversion used with the document's delivered context and
+invalidates only the ones whose marked LaTeX changes. A conversion of unknown origin (the extractor
 or a legacy checkpoint), or one a later step corrected, is preserved even when
 the variables change; this core records the variables and a digest of each
 result it writes in `metadata.formula_conversion`. The step also weighs a block by the inline math

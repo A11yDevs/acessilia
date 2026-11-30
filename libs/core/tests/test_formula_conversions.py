@@ -189,6 +189,17 @@ def test_the_payload_projects_the_final_variables_and_the_canonical_result() -> 
     assert all("x = 1" not in latex for latex in marked)
 
 
+def test_removing_evidence_invalidates_at_the_projection() -> None:
+    manifest = _manifest(formula="h(12+h)")
+    formula = manifest.elements[0]
+    _converted(formula, variables=frozenset({"h"}))
+
+    _payload(manifest)
+
+    assert "mathml" not in formula.metadata
+    assert "verbalization" not in formula.metadata
+
+
 def test_payload_math_variables_are_the_canonical_context() -> None:
     payload = {
         "pages": [

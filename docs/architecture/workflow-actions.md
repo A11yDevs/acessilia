@@ -398,10 +398,10 @@ the manifest. **The enrichment migration needs no domain change.**
      `_check_unsatisfied` judges what was found as for any run: a critical
      obligation fails the job, a refinement leaves a warning.
 
-   When the step finds new variable evidence, it drops only the conversions
-   whose marked LaTeX changes (#871): it compares the implicit products under
-   the variables each conversion recorded with the document's current
-   variables (`pipeline/formula_conversions.py`). A conversion no new variable
+   At delivery, the payload projection drops only the conversions whose
+   marked LaTeX changes (#871): it compares the implicit products under the
+   variables each conversion recorded with the payload's canonical context
+   (`pipeline/formula_conversions.py`). A conversion no new variable
    affects keeps its result; so does one whose origin is unknown (the extractor
    or a legacy checkpoint), or one a later step corrected (the recorded digest
    no longer matches). The evidence

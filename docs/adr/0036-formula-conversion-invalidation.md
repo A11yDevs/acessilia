@@ -33,8 +33,9 @@ of the formula and the final document variables.
 1. **The regeneration stays a projection outside the plan.** A new inline-math
    mark does not reopen `verbalize-formula`; the obligation stays `satisfied`
    because its method ran and its evidence holds. The payload builder runs the
-   selective invalidation against the context of the pages it is about to
-   deliver, not the manifest alone: `docstruct.canonical.payload_math_variables`
+   selective invalidation as the only invalidation boundary, against the
+   context of the pages it is about to deliver, not the manifest alone; the
+   inline-math step only marks. `docstruct.canonical.payload_math_variables`
    reads the same projected blocks the canonical build reads, so evidence
    excluded from the payload is not used either. What cannot be vouched for is
    dropped, and the canonical build recomputes it from that projection.

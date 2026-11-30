@@ -752,8 +752,6 @@ def test_a_late_inline_mark_invalidates_the_planned_formula_conversion(
 
     formula = manifest.elements[0]
     assert restored.text == r'$h\neq0$'
-    assert 'mathml' not in formula.metadata
-    assert 'verbalization' not in formula.metadata
 
     payload = build_pddl_structured_payload(
         file_path=Path('/tmp/f.pdf'), manifest=manifest,
@@ -762,6 +760,8 @@ def test_a_late_inline_mark_invalidates_the_planned_formula_conversion(
         execution_report=SimpleNamespace(status='completed', execution_id='e'),
         comparison=None,
     )
+    assert 'mathml' not in formula.metadata
+    assert 'verbalization' not in formula.metadata
     canonical_builder.build_canonical_document(
         payload, title='t', toolbox=toolbox_config()
     )

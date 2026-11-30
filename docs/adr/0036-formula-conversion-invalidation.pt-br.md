@@ -35,10 +35,11 @@ variáveis finais do documento.
 1. **A regeneração continua uma projeção fora do plano.** Uma nova marca de
    matemática inline não reabre `verbalize-formula`; a obrigação continua
    `satisfied` porque seu método rodou e sua evidência vale. O construtor do
-   payload roda a invalidação seletiva contra o contexto das páginas que vai
-   entregar, não apenas contra o manifesto: `docstruct.canonical.payload_math_variables`
-   lê os mesmos blocos projetados que a construção canônica lê, então evidência
-   excluída do payload também não é usada. O que não pode ser garantido é
+   payload é a única fronteira de invalidação seletiva, contra o contexto das
+   páginas que vai entregar, não apenas contra o manifesto; o passo de inline
+   math só marca. `docstruct.canonical.payload_math_variables` lê os mesmos
+   blocos projetados que a construção canônica lê, então evidência excluída do
+   payload também não é usada. O que não pode ser garantido é
    descartado, e a construção canônica o recalcula a partir dessa projeção.
 2. **A invalidação é seletiva.** Uma conversão só é descartada quando as
    variáveis do contexto entregue mudam o LaTeX que a conversão enviou

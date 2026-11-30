@@ -5,8 +5,8 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 ## 0.3.43 — invalidação seletiva e proveniência das conversões de fórmula (#871)
 
 Uma nova marca de matemática inline não descarta mais `mathml` e
-`verbalization` de toda fórmula: o passo compara os produtos implícitos sob as
-variáveis que cada conversão usou com as variáveis finais do documento e
+`verbalization` de toda fórmula: a projeção do payload compara os produtos
+implícitos sob as variáveis que cada conversão usou com o contexto entregue e
 invalida só as que têm o LaTeX marcado alterado. Uma conversão de origem desconhecida
 (o extrator ou um checkpoint legado), ou corrigida por um passo posterior, é
 preservada mesmo quando as variáveis mudam; este core registra as variáveis e um digest de cada resultado
