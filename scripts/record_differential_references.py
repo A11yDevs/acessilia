@@ -21,7 +21,6 @@ cases of one reference come from one run of one harness.
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 import subprocess
 import sys
@@ -32,6 +31,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from tests.differential import jsonio  # noqa: E402
 from tests.differential.runner import CASES, HARNESS_FILES, PINNED, REFERENCES, identity  # noqa: E402
 
 #: Files of a reference the recording does not write.
@@ -51,7 +51,7 @@ def _core_version(tree: Path) -> str:
 
 def declared_failures(case: str) -> set[str]:
     """What a case fails on purpose, as the fake records it in ``refused``."""
-    failures = json.loads((CASES / case / "case.json").read_text(encoding="utf-8")).get("failures") or {}
+    failures = jsonio.load(CASES / case / "case.json").get("failures") or {}
     return {*failures.get("capabilities", []), *(f"vlm:{element}" for element in failures.get("vision", []))}
 
 
@@ -78,7 +78,7 @@ def publish(
         path = out / f"{case}.json"
         if not path.is_file():
             raise SystemExit(f"{case}: the run wrote no output")
-        outcome = json.loads(path.read_text(encoding="utf-8"))
+        outcome = jsonio.load(path)
         if outcome["unhandled"]:
             raise SystemExit(f"{case}: the fake did not answer {outcome['unhandled']}")
         expected = (failures or {}).get(case, set())
@@ -87,7 +87,7 @@ def publish(
         outcomes[case] = path
     if not complete:
         recorded = target / "SOURCE.json"
-        if not recorded.is_file() or json.loads(recorded.read_text(encoding="utf-8")) != source:
+        if not recorded.is_file() or jsonio.load(recorded) != source:
             raise SystemExit(f"{target.name} was recorded with another commit or harness: record every case")
     staging = target.with_name(f".{target.name}.staging")
     shutil.rmtree(staging, ignore_errors=True)
@@ -100,7 +100,7 @@ def publish(
         shutil.copytree(target, staging)
     for case, path in outcomes.items():
         shutil.copy(path, staging / f"{case}.json")
-    (staging / "SOURCE.json").write_text(json.dumps(source, indent=2) + "\n", encoding="utf-8")
+    jsonio.dump(source, staging / "SOURCE.json", indent=2)
     # The swap: the old reference stays whole until the new one is complete.
     previous = target.with_name(f".{target.name}.previous")
     shutil.rmtree(previous, ignore_errors=True)

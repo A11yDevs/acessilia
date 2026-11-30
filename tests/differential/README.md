@@ -151,13 +151,17 @@ formula/picture tasks run concurrently; scheduling is not a semantic order
 guarantee. The raw recordings are preserved. Dedicated tests compare their
 answer multisets (including multiplicity) with frozen pre-#929 observations;
 all other fields and the 40 existing canonical documents remained identical.
+The #926 re-recording (strict JSON) likewise changed only completion order in
+two `formulas` and one `mostly-visual` reference; every canonical document
+remained identical.
 
 **`SOURCE.json`** names the commit and core version, and the harness's
 identity (`runner.identity`): SHA-256 digests of the runner, the fake, the
-cases and the source PDF, and the versions of the packages the fake adds
-(Pillow and jsonschema, pinned). The test refuses a reference whose identity
-differs from this tree's, so a harness change calls for recording again. The
-comparison (`compare.py`) is not part of the identity.
+strict JSON helpers (`jsonio.py`), the cases and the source PDF, and the
+versions of the packages the fake adds (Pillow and jsonschema, pinned). The
+test refuses a reference whose identity differs from this tree's, so a
+harness change calls for recording again. The comparison (`compare.py`) is
+not part of the identity.
 
 ## Declared differences
 
@@ -251,10 +255,15 @@ rounding, tolerance or string coercion. Object key order does not matter;
 array order does. Identity alignment and list-order detection still apply.
 This rule assumes valid JSON values after deserialization. It adds no
 rounding: the JSON decoder may already map `0.10000000000000001` and `0.1`
-to the same float. Arbitrary decimal precision, non-finite numbers and
-arbitrary Python objects are outside that guarantee. Strict JSON numeric
-handling at evidence I/O boundaries is tracked in
-[#926](https://github.com/A11yDevs/acessilia/issues/926).
+to the same float. Arbitrary decimal precision and arbitrary Python objects
+are outside that guarantee.
+
+The fixture boundaries are strict (#926). `jsonio.py` rejects `NaN`,
+`Infinity`, `-Infinity` and a float that deserializes to infinity (such as
+`1e9999`), naming the source file in the error, and writers use
+`allow_nan=False`, so a reference or case never carries a non-finite number.
+Finite integers and floats keep the exact type and value the decoder
+returned.
 
 An undeclared difference fails. A case-specific declaration that explains
 nothing in that case fails; a common declaration that explains no case

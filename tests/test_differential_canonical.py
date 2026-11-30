@@ -25,10 +25,9 @@ Toolbox that answers, or fails where a case says so.
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
+from tests.differential import jsonio
 from tests.differential.compare import explain, validate_declaration
 from tests.differential.runner import CASES, REFERENCES, identity, run_case
 
@@ -43,7 +42,7 @@ def runs() -> dict[str, dict]:
 
 
 def _reference(label: str, case: str) -> dict:
-    return json.loads((REFERENCES / label / f"{case}.json").read_text(encoding="utf-8"))
+    return jsonio.load(REFERENCES / label / f"{case}.json")
 
 
 def _declared(label: str) -> dict[str, list[dict]]:
@@ -52,10 +51,7 @@ def _declared(label: str) -> dict[str, list[dict]]:
     path = REFERENCES / label / "intended.json"
     if not path.is_file():
         return {}
-    try:
-        declared = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        raise ValueError(f"{path}: {error}") from None
+    declared = jsonio.load(path)
     if not isinstance(declared, dict):
         raise ValueError(f"{path}: expected an object of declaration groups")
     for case, entries in declared.items():
@@ -78,7 +74,7 @@ def _declared(label: str) -> dict[str, list[dict]]:
 def test_each_reference_was_recorded_with_this_harness_and_every_case(label) -> None:
     """A reference depends on the harness and the cases too: one recorded
     with others must be recorded again, not compared."""
-    source = json.loads((REFERENCES / label / "SOURCE.json").read_text(encoding="utf-8"))
+    source = jsonio.load(REFERENCES / label / "SOURCE.json")
     recorded = sorted(path.stem for path in (REFERENCES / label).glob("*.json")
                       if path.stem not in {"SOURCE", "intended"})
 
@@ -99,7 +95,7 @@ def test_every_failure_a_case_declares_happens(runs, case) -> None:
     """A degraded case keeps degrading: a failure the core no longer meets
     (it stopped calling the capability, or the element) would leave the
     case testing nothing."""
-    failures = json.loads((CASES / case / "case.json").read_text(encoding="utf-8")).get("failures") or {}
+    failures = jsonio.load(CASES / case / "case.json").get("failures") or {}
     declared = {*failures.get("capabilities", []), *(f"vlm:{element}" for element in failures.get("vision", []))}
     assert set(runs[case]["refused"]) == declared
 
@@ -108,7 +104,7 @@ def test_every_failure_a_case_declares_happens(runs, case) -> None:
 def test_a_dual_provider_case_extracts_twice(runs, case) -> None:
     """#888 review: a case with a secondary document must keep testing two
     providers; one that ran single would still pass the comparison."""
-    dual = "secondary_document" in json.loads((CASES / case / "case.json").read_text(encoding="utf-8"))
+    dual = "secondary_document" in jsonio.load(CASES / case / "case.json")
     assert runs[case]["calls"].get("document.structure.extract") == (2 if dual else 1)
 
 
@@ -167,7 +163,7 @@ def _routed_page(tmp_path, sentence: str, secondary_math: bool) -> dict:
     })
     target = tmp_path / "routed" / "case.json"
     target.parent.mkdir()
-    target.write_text(json.dumps(case, ensure_ascii=False), encoding="utf-8")
+    jsonio.dump(case, target, indent=None)
     return run_case(target)
 
 

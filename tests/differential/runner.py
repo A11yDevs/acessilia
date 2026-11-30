@@ -17,7 +17,6 @@ import argparse
 import asyncio
 import contextlib
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -27,6 +26,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from . import jsonio
+
 HERE = Path(__file__).resolve().parent
 CASES = HERE / "cases"
 REFERENCES = HERE / "references"
@@ -35,7 +36,7 @@ SOURCE_PDF = HERE / "source.pdf"
 #: The harness a reference is recorded with, copied into the older tree; the
 #: comparison (``compare.py``) is not part of it, so changing it does not
 #: call for recording again.
-HARNESS_FILES = ("__init__.py", "fake_toolbox.py", "runner.py")
+HARNESS_FILES = ("__init__.py", "fake_toolbox.py", "jsonio.py", "runner.py")
 
 #: The packages the fake needs that an older lock may lack, at the version
 #: the references were recorded with (``uv run --with``).
@@ -79,7 +80,7 @@ SETTINGS_SOURCES = ("backend/config/settings.py", "backend/config/core_config.py
 
 
 def load_case(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    return jsonio.load(path)
 
 
 def run_case(
@@ -309,7 +310,7 @@ def main() -> None:
     for case_path in arguments.cases or sorted(CASES.glob("*/case.json")):
         outcome = run_case(case_path)
         target = arguments.out / f"{case_path.parent.name}.json"
-        target.write_text(json.dumps(outcome, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        jsonio.dump(outcome, target, indent=2, sort_keys=True)
         print(f"{case_path.parent.name}: {len(outcome['unhandled'])} unhandled call(s) -> {target}")
 
 
