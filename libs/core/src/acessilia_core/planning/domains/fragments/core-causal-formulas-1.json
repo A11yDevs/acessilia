@@ -1,11 +1,11 @@
 {
   "schema": "planning/domain-fragment@1",
-  "description": "Core base of the causal formula pilot (#934 PR 2, ADR-0037). The goal is the delivery of each formula: its MathML and speech, or, only when policy allows it (degradation-allowed), its LaTeX. The degraded route is expensive so that it never wins over a viable accessible route.",
+  "description": "Core base of the causal formula pilot (#934 PR 2, ADR-0037). The goal is the delivery of each formula: its MathML and speech, or, only when policy allows it (degradation-allowed), its LaTeX. The degraded route is expensive so that it never wins over a viable accessible route. Revision 2 (#934 PR 3c-2) declares the recognition facts the core observes: has-crop (a saved crop of the formula) and awaits-math-reading (math.recognize has not refused this formula).",
   "owner": {
     "core": "causal-formulas",
     "version": 1
   },
-  "revision": 1,
+  "revision": 2,
   "requirements": [
     ":strips",
     ":typing",
@@ -17,6 +17,12 @@
   },
   "predicates": {
     "has-region": [
+      "formula"
+    ],
+    "has-crop": [
+      "formula"
+    ],
+    "awaits-math-reading": [
       "formula"
     ],
     "has-latex": [

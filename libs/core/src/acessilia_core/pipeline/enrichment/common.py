@@ -131,24 +131,27 @@ def element_crop_page(
     return page or 0
 
 
+#: Where a formula records the readers that refused it in the causal pilot
+#: (reader -> its refused readings), so none is asked twice (#934 PR 3c-2).
+FORMULA_READING_REFUSED = "formula_reading_refused"
+
+
 def saved_crop_path(element: ManifestElement) -> Path | None:
     """The saved ``region_crop`` path in ``element.metadata``, if any."""
     saved = element.metadata.get("region_crop")
     return Path(saved) if isinstance(saved, str) and saved else None
 
 
-def formula_crop_evidence(element: ManifestElement, *, renderable: bool) -> bool:
-    """Whether the manifest shows a recognition crop can be had for ``element``.
+def formula_region_evidence(element: ManifestElement, *, renderable: bool) -> bool:
+    """Whether the manifest shows ``pdf.render`` can crop ``element``.
 
     Read from the manifest only, with no render and no file read (the causal
-    pilot's ``has-region``, #934): a saved ``region_crop`` recorded on the
-    element, or, in a renderable source, a crop page and a usable first
-    provenance box, the checks ``_formula_recognition_crop`` and
+    pilot's ``has-region``, #934): in a renderable source, a crop page and a
+    usable first provenance box, the checks ``_formula_recognition_crop`` and
     ``_toolbox_formula_crop`` make before rendering. It is evidence that a crop
     is possible, not that rendering will succeed: the executor observes that.
+    A saved ``region_crop`` is the crop itself (``has-crop``), not this.
     """
-    if saved_crop_path(element) is not None:
-        return True
     provenance = element.provenance[0] if element.provenance else None
     return (
         renderable

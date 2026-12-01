@@ -27,7 +27,7 @@ from acessilia_core.planning.causal_plan import (
 )
 from acessilia_core.planning.profiles import CAUSAL_PROFILE
 
-FULL = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+FULL = {"pdf.render@2", "math.recognize@1", "math.convert@1", "math.verbalize@1"}
 LATEX = r"\frac{a}{b}"
 BOX = BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT")
 FULL_ROUTE = ["convert-formula-to-mathml", "verbalize-formula", "deliver-formula"]
@@ -222,7 +222,7 @@ def test_valid_plans_of_the_pilot_states_pass():
     validate_causal_plan(_plan(problem, *FULL_ROUTE), problem)
 
     problem = _problem(_formula(text="x mais y"))
-    validate_causal_plan(_plan(problem, "recognize-formula", *FULL_ROUTE), problem)
+    validate_causal_plan(_plan(problem, "crop-formula-region", "recognize-formula", *FULL_ROUTE), problem)
 
     problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@1"})
     validate_causal_plan(_plan(problem, "deliver-formula-degraded"), problem)
@@ -253,7 +253,9 @@ def test_a_result_recognition_dropped_cannot_be_delivered():
     problem = _problem(formula)
     assert {"(has-mathml eq-1)", "(has-speech eq-1)"} <= set(problem.facts)
     # Recognition replaces the LaTeX and drops MathML and speech (its effects).
-    _rejected(_plan(problem, "recognize-formula", "deliver-formula"), problem, "step 1: the precondition")
+    _rejected(
+        _plan(problem, "crop-formula-region", "recognize-formula", "deliver-formula"), problem, "step 2: the precondition"
+    )
 
 
 def test_a_plan_that_does_not_reach_the_goal_is_rejected():

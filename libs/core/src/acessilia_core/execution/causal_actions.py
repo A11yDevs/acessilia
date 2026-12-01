@@ -7,43 +7,89 @@ and the ids of the elements the step transforms, writes its result into the
 manifest and says how the call went. It does not confirm the step's effect:
 the executor observes the manifest afterwards and confirms it (ADR-0037).
 
-The production registry has the conversion (``math.convert@1``) and the
-speech (``math.verbalize@1``) of the formula pilot. Recognition
-(``math.recognize@1``) has no handler yet: the legacy step adds the vision
-fallback, which is not a fragment (a gate of #1012), so the closed loop does
-not offer it.
+The production registry has the pilot's readers (#934 PR 3c-2) and its
+conversions (#934 PR 3b):
+
+- ``pdf.render@2`` crops a formula's region and saves the crop
+  (``region_crop``), given where the source is and where crops go
+  (:class:`FormulaSource`);
+- ``math.recognize@1`` and ``vision.formula@1`` read a saved crop as LaTeX,
+  folded into the formula as the legacy step records it. The vision reader is
+  given as a port (:data:`FormulaVisionReader`;
+  ``pipeline.enrichment.formula_readers.vision_formula_reader`` adapts the vision
+  model); whether it is asked after math.recognize is the planner's decision,
+  through the facts (a refusal of math.recognize leaves the crop to it) and
+  the costs, not a sequence written here;
+- ``math.convert@1`` and ``math.verbalize@1`` produce MathML and speech.
+
+How a call went, per target:
+
+- ``unavailable``: the capability is down (a Toolbox outage, an open vision
+  breaker);
+- ``declined``: it gave no result for a reason local to the target, recorded
+  in the manifest so the action's preconditions no longer hold there: a
+  reader's refusal, a formula the vision model read as a drawing, a box the
+  renderer refused, a saved crop that is gone. It is not evidence against the
+  capability (the executor checks the precondition did go);
+- ``failed``: an answer without a usable result, retried within the
+  capability's failure budget (no answer from the model, a missing source).
+
+A shutdown of the model runner while a reader runs interrupts the job
+(:class:`CausalCallInterrupted`): it is neither a capability failure nor a
+handler defect.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
 
+from acessilia_core.agents.model_calls import ModelCallClosed
+from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.config import CoreConfig
+from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.enrichment.common import element_crop_page, saved_crop_path
+from acessilia_core.pipeline.enrichment.formula_readers import (
+    CropReading,
+    ReaderUnavailable,
+    fold_vision_formula_reading,
+    recognize_formula_crop,
+    record_refusal,
+)
 from acessilia_core.pipeline.formula_conversions import document_variables
+from acessilia_core.pipeline.handlers.common import write_atomic_artifact
 from acessilia_core.pipeline.handlers.formula import convert_formula, verbalize_formula
+from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
+from acessilia_sdk.toolbox import ToolboxError
+from acessilia_sdk.toolbox.errors import (
+    ToolboxInvalidInput,
+    ToolboxUnsupportedMediaType,
+)
 
-ActionStatus = Literal["succeeded", "failed", "unavailable"]
+ActionStatus = Literal["succeeded", "declined", "failed", "unavailable"]
 #: The binding form a plan step carries (``CausalStep.binding``).
 _BINDING = re.compile(r"[a-z][a-z0-9._-]*@[1-9][0-9]*")
+#: What a handler made of one target.
+_Made = Literal["produced", "declined", "failed"]
 
 
 @dataclass(frozen=True)
 class ActionOutcome:
-    """How a capability call went.
-
-    ``unavailable``: the capability could not serve (unreachable, failing,
-    misconfigured; ADR-0007); ``failed``: it answered without a usable result
-    for some element.
-    """
+    """How a capability call went (the statuses are those of the module docstring)."""
 
     status: ActionStatus
     message: str = ""
+
+
+class CausalCallInterrupted(Exception):
+    """The job must stop now (a shutdown): the executor lets it through, unrecorded."""
 
 
 CausalActionHandler = Callable[[ProcessingManifest, tuple[str, ...]], ActionOutcome]
@@ -72,6 +118,47 @@ class CausalActionRegistry(Mapping[str, CausalActionHandler]):
         return frozenset(self._handlers)
 
 
+#: The vision model as a formula reader: the crop and its page, to the model's
+#: answer, ``None`` without one; raises ``ReaderUnavailable`` when it cannot serve.
+FormulaVisionReader = Callable[[bytes, int], VisionOutput | None]
+
+
+@dataclass(frozen=True)
+class FormulaSource:
+    """What ``pdf.render`` crops from, and where the crops are saved."""
+
+    source_file: Path
+    data_dir: Path
+
+
+def _each_formula(
+    manifest: ProcessingManifest,
+    element_ids: tuple[str, ...],
+    act: Callable[[ManifestElement], _Made],
+    what: str,
+) -> ActionOutcome:
+    """Run ``act`` on each formula of the step.
+
+    ``succeeded`` when every one produced; ``declined`` when the others were
+    declined; ``failed`` when any failed.
+    """
+    formulas = {element.id: element for element in manifest.elements if element.type == "formula"}
+    missing = [element_id for element_id in element_ids if element_id not in formulas]
+    if missing:
+        return ActionOutcome("failed", f"no formula {missing} in the manifest")
+    made: list[_Made] = []
+    for element_id in element_ids:
+        try:
+            made.append(act(formulas[element_id]))
+        except (MathCapabilityUnavailable, ReaderUnavailable) as exc:
+            return ActionOutcome("unavailable", f"{what}: {exc.reason}")
+    produced = made.count("produced")
+    message = f"{what}: {produced} of {len(element_ids)} produced"
+    if "failed" in made:
+        return ActionOutcome("failed", message)
+    return ActionOutcome("succeeded" if produced == len(made) else "declined", message)
+
+
 def _per_formula(
     produce: Callable[[ManifestElement, frozenset[str]], str], what: str
 ) -> CausalActionHandler:
@@ -79,30 +166,141 @@ def _per_formula(
 
     def handler(manifest: ProcessingManifest, element_ids: tuple[str, ...]) -> ActionOutcome:
         variables = document_variables(manifest)
-        formulas = {element.id: element for element in manifest.elements if element.type == "formula"}
-        missing = [element_id for element_id in element_ids if element_id not in formulas]
-        if missing:
-            return ActionOutcome("failed", f"no formula {missing} in the manifest")
-        produced = 0
-        for element_id in element_ids:
-            try:
-                produced += bool(produce(formulas[element_id], variables))
-            except MathCapabilityUnavailable as exc:
-                return ActionOutcome("unavailable", f"{what}: {exc.reason}")
-        if produced < len(element_ids):
-            return ActionOutcome("failed", f"{what}: {produced} of {len(element_ids)} produced")
-        return ActionOutcome("succeeded", f"{what}: {produced} produced")
+        return _each_formula(
+            manifest, element_ids, lambda element: "produced" if produce(element, variables) else "failed", what
+        )
 
     return handler
 
 
-def formula_action_registry(config: CoreConfig) -> CausalActionRegistry:
-    """The pilot's production handlers, calling the run's Toolbox."""
-    return CausalActionRegistry({
+def _render_crops(source: FormulaSource, config: CoreConfig) -> CausalActionHandler:
+    """``pdf.render@2``: crop each formula's region and save it as its ``region_crop``.
+
+    No crop of a box (a sliver, a box or source the Toolbox refuses) is
+    declined and recorded, so the region is not rendered again; a source that
+    cannot be read fails, within the budget; any other Toolbox error is an
+    outage.
+    """
+
+    def crop(manifest: ProcessingManifest, element: ManifestElement) -> _Made:
+        provenance = element.provenance[0] if element.provenance else None
+        try:
+            result = _toolbox_formula_crop(
+                source.source_file,
+                element_crop_page(element, element.page_number),
+                provenance.bbox if provenance is not None else None,
+                media_type=manifest.source.media_type,
+                artifact_id=_source_artifact_id(manifest),
+                toolbox=config.toolbox,
+            )
+        except (ToolboxInvalidInput, ToolboxUnsupportedMediaType, ValueError) as exc:
+            record_refusal(element, "pdf.render", {"reason": f"{type(exc).__name__}: {exc}"})
+            return "declined"
+        except OSError as exc:
+            logger.warning("Formula crop failed for {}: {}", element.id, exc)
+            return "failed"
+        except ToolboxError as exc:
+            raise ReaderUnavailable(f"{type(exc).__name__}: {exc}") from exc
+        if not result.image:
+            record_refusal(element, "pdf.render", {"reason": result.reason or "no crop"})
+            return "declined"
+        scope = hashlib.sha256(f"{manifest.source.sha256}\n{element.id}".encode()).hexdigest()
+        saved = write_atomic_artifact(
+            result.image, category="regions", scope=scope, kind="formula-crop", suffix="png",
+            media_type="image/png", data_dir=source.data_dir,
+        )
+        element.metadata["region_crop"] = saved.path
+        return "produced"
+
+    def handler(manifest: ProcessingManifest, element_ids: tuple[str, ...]) -> ActionOutcome:
+        return _each_formula(manifest, element_ids, lambda element: crop(manifest, element), "crop")
+
+    return handler
+
+
+def _saved_crop(element: ManifestElement) -> bytes | None:
+    """The formula's saved crop; an unreadable one is forgotten, so the region is cropped again."""
+    path = saved_crop_path(element)
+    if path is None:
+        return None
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        logger.warning("Formula crop unreadable for {}, forgotten: {}", element.id, exc)
+        element.metadata.pop("region_crop", None)
+        return None
+
+
+#: What a reader's answer is for the step: only a recognition produces; no
+#: answer is retried; a refusal, a drawing or a lost crop is local to the target.
+_READ: dict[CropReading, _Made] = {
+    "recognized": "produced", "refused": "declined", "reclassified": "declined", "unanswered": "failed",
+}
+
+
+def _reader(
+    read: Callable[[ProcessingManifest, ManifestElement, bytes, int], CropReading], what: str
+) -> CausalActionHandler:
+    """A handler that reads each formula's saved crop."""
+
+    def act(manifest: ProcessingManifest, element: ManifestElement) -> _Made:
+        image = _saved_crop(element)
+        if image is None:
+            return "declined"
+        return _READ[read(manifest, element, image, element_crop_page(element, element.page_number))]
+
+    def handler(manifest: ProcessingManifest, element_ids: tuple[str, ...]) -> ActionOutcome:
+        return _each_formula(manifest, element_ids, lambda element: act(manifest, element), what)
+
+    return handler
+
+
+def _vision_reading(
+    reader: FormulaVisionReader, agreement_min: float
+) -> Callable[[ProcessingManifest, ManifestElement, bytes, int], CropReading]:
+    """The vision reader folded into the formula; a shutdown of the runner interrupts the job."""
+
+    def read(manifest: ProcessingManifest, element: ManifestElement, image: bytes, page: int) -> CropReading:
+        try:
+            output = reader(image, page)
+        except ModelCallClosed as exc:
+            raise CausalCallInterrupted(f"the model runner closed: {exc}") from exc
+        if output is None:
+            return "unanswered"
+        return fold_vision_formula_reading(manifest, element, image, page, output, agreement_min=agreement_min)
+
+    return read
+
+
+def formula_action_registry(
+    config: CoreConfig,
+    *,
+    source: FormulaSource | None = None,
+    vision: FormulaVisionReader | None = None,
+) -> CausalActionRegistry:
+    """The pilot's production handlers, calling the run's Toolbox.
+
+    ``pdf.render@2`` is registered only with a ``source`` to crop from, and
+    ``vision.formula@1`` only with a ``vision`` reader: a capability without a
+    handler is not offered (``execution.causal_loop``).
+    """
+    agreement_min = config.document.formula_text_agreement_min
+    handlers: dict[str, CausalActionHandler] = {
+        "math.recognize@1": _reader(
+            lambda _, element, image, page: recognize_formula_crop(
+                element, image, page, toolbox=config.toolbox, agreement_min=agreement_min
+            ),
+            "LaTeX",
+        ),
         "math.convert@1": _per_formula(
             lambda element, variables: convert_formula(element, variables, toolbox=config.toolbox), "MathML"
         ),
         "math.verbalize@1": _per_formula(
             lambda element, variables: verbalize_formula(element, variables, toolbox=config.toolbox), "speech"
         ),
-    })
+    }
+    if source is not None:
+        handlers["pdf.render@2"] = _render_crops(source, config)
+    if vision is not None:
+        handlers["vision.formula@1"] = _reader(_vision_reading(vision, agreement_min), "LaTeX by vision")
+    return CausalActionRegistry(handlers)

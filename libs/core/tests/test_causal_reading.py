@@ -1,0 +1,306 @@
+"""The causal pilot's readers as handlers: rendering, math.recognize and the vision reader (#934 PR 3c-2)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from core_config_support import default_core_config
+from pddl_support import build_manifest
+from reading_support import (
+    AGREEING,
+    PLAIN,
+    READERS,
+    TEXT_LAYER,
+    call,
+    candidate,
+    cropped,
+    formula,
+    registry,
+    vision,
+)
+
+from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
+from acessilia_core.execution.causal_actions import (
+    ActionOutcome,
+    CausalCallInterrupted,
+    formula_action_registry,
+)
+from acessilia_core.pipeline.enrichment import formula_readers
+from acessilia_core.pipeline.enrichment.formula_readers import (
+    ReaderUnavailable,
+    vision_formula_reader,
+)
+from acessilia_core.planning.causal_formulas import (
+    core_capability_refs,
+    observe_formulas,
+    pilot_formulas,
+)
+from acessilia_core.planning.toolbox_gate import capability_ref
+from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
+from acessilia_sdk.operations.formula import FormulaCrop
+from acessilia_sdk.toolbox.errors import (
+    ToolboxInvalidInput,
+    ToolboxTimeout,
+    ToolboxUnsupportedMediaType,
+)
+
+
+def _facts(manifest, element_id="f1"):
+    return observe_formulas(manifest, [element_id])[element_id]
+
+
+# --- the registry --------------------------------------------------------------------
+
+
+def test_render_and_vision_are_registered_only_with_what_they_need(tmp_path):
+    assert "pdf.render@2" not in formula_action_registry(default_core_config())
+    assert "vision.formula@1" not in formula_action_registry(default_core_config())
+    assert registry(tmp_path, reader=lambda image, page: None).refs() == READERS
+
+
+def test_the_vision_reader_ref_comes_from_its_fragment_not_from_the_sdk():
+    # capability_ref knows only the SDK's capabilities: a bare name would offer nothing.
+    assert capability_ref("vision.formula") == "vision.formula"
+    assert core_capability_refs() == {"vision.formula@1"}
+
+
+# --- pdf.render@2 ---------------------------------------------------------------------
+
+
+def test_rendering_saves_the_crop_the_readers_read(tmp_path, toolbox):
+    manifest = build_manifest([formula()], [])
+    assert _facts(manifest) == {"has-region", "awaits-math-reading"}
+    assert call(registry(tmp_path), "pdf.render@2", manifest).status == "succeeded"
+    saved = manifest.elements[0].metadata["region_crop"]
+    assert saved.startswith(str(tmp_path / "artifacts" / "regions"))
+    assert Path(saved).read_bytes() == b"png"
+    assert _facts(manifest) == {"has-crop", "awaits-math-reading"}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(FormulaCrop(None, 1, reason="a sliver"), id="no-crop"),
+        pytest.param(ToolboxInvalidInput("box"), id="box-refused"),
+        pytest.param(ToolboxUnsupportedMediaType("tiff"), id="media-refused"),
+        pytest.param(ValueError("not renderable"), id="source-refused"),
+    ],
+)
+def test_a_box_the_renderer_refuses_is_declined_and_leaves_the_goals(tmp_path, toolbox, answer):
+    toolbox.crops = [answer]
+    manifest = build_manifest([formula()], [])
+    assert call(registry(tmp_path), "pdf.render@2", manifest).status == "declined"
+    element = manifest.elements[0]
+    assert "region_crop" not in element.metadata and "pdf.render" in element.metadata["formula_reading_refused"]
+    assert _facts(manifest) == frozenset() and pilot_formulas(manifest) == []
+
+
+def test_a_missing_source_fails_the_crop_instead_of_ending_the_job(tmp_path, toolbox):
+    toolbox.crops = [FileNotFoundError("source.pdf")]
+    manifest = build_manifest([formula()], [])
+    assert call(registry(tmp_path), "pdf.render@2", manifest).status == "failed"
+    assert _facts(manifest) == {"has-region", "awaits-math-reading"}
+
+
+def test_a_toolbox_outage_is_unavailable_with_its_detail(tmp_path, toolbox):
+    toolbox.crops = [ToolboxTimeout("the render took too long")]
+    outcome = call(registry(tmp_path), "pdf.render@2", build_manifest([formula()], []))
+    assert outcome.status == "unavailable" and "the render took too long" in outcome.message
+
+
+# --- math.recognize@1 -----------------------------------------------------------------
+
+
+def test_math_recognize_reads_the_crop_as_the_legacy_step_records_it(tmp_path, toolbox):
+    toolbox.candidates = [[candidate(r"\alpha"), candidate(AGREEING)]]
+    manifest = build_manifest([cropped(tmp_path, formula_recognition_failure="model_failed")], [])
+    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "succeeded"
+    element = manifest.elements[0]
+    assert element.text == AGREEING and element.metadata["formula_text_layer"] == TEXT_LAYER
+    assert element.metadata["formula_recognition"]["method"] == "math.recognize"
+    assert element.metadata["formula_recognition"]["rank"] == 2
+    assert "formula_recognition_failure" not in element.metadata
+    assert _facts(manifest) == {"has-latex"}
+
+
+@pytest.mark.parametrize("text", [PLAIN, "2^8", "a b = c"])
+def test_an_accepted_reading_without_markup_is_latex(tmp_path, toolbox, text):
+    toolbox.candidates = [[candidate(text)]]
+    manifest = build_manifest([cropped(tmp_path, text=text)], [])
+    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "succeeded"
+    assert manifest.elements[0].metadata["latex_markup"] is True
+    assert _facts(manifest) == {"has-latex"} and pilot_formulas(manifest) == manifest.elements
+
+
+def test_a_reading_is_a_new_content_even_when_its_text_is_the_same(tmp_path, toolbox):
+    # The extractor's MathML belongs to the text layer, not to the reading:
+    # the action's effect drops it, and so does the handler.
+    toolbox.candidates = [[candidate(PLAIN)]]
+    manifest = build_manifest([cropped(tmp_path, text=PLAIN, mathml="<math>old</math>")], [])
+    assert "has-mathml" in _facts(manifest)
+    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "succeeded"
+    assert manifest.elements[0].text == PLAIN and "mathml" not in manifest.elements[0].metadata
+    assert _facts(manifest) == {"has-latex"}
+
+
+@pytest.mark.parametrize(
+    "answer", [pytest.param([], id="no-candidate"), pytest.param([candidate(r"\alpha")], id="text-layer-refuses")]
+)
+def test_a_refusal_of_math_recognize_is_declined_and_leaves_the_crop_to_another_reader(tmp_path, toolbox, answer):
+    toolbox.candidates = [answer]
+    manifest = build_manifest([cropped(tmp_path)], [])
+    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "declined"
+    element = manifest.elements[0]
+    assert element.text == TEXT_LAYER and "formula_recognition" not in element.metadata
+    assert "math.recognize" in element.metadata["formula_reading_refused"]
+    assert _facts(manifest) == {"has-crop"}
+
+
+def test_a_malformed_refusal_record_is_read_as_none(tmp_path, toolbox):
+    toolbox.candidates = [[]]
+    manifest = build_manifest([cropped(tmp_path, formula_reading_refused="junk")], [])
+    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "declined"
+    assert manifest.elements[0].metadata["formula_reading_refused"] == {"math.recognize": {}}
+
+
+def test_an_outage_of_math_recognize_is_unavailable(tmp_path, toolbox):
+    toolbox.candidates = [MathCapabilityUnavailable("math.recognize", ToolboxTimeout("down"))]
+    manifest = build_manifest([cropped(tmp_path)], [])
+    assert call(registry(tmp_path), "math.recognize@1", manifest) == ActionOutcome(
+        "unavailable", "LaTeX: ToolboxTimeout"
+    )
+    assert "formula_reading_refused" not in manifest.elements[0].metadata
+
+
+def test_a_lost_crop_is_declined_and_forgotten_so_the_region_is_cropped_again(tmp_path, toolbox):
+    manifest = build_manifest([formula(region_crop=str(tmp_path / "gone.png"))], [])
+    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "declined"
+    assert toolbox.calls == []
+    assert _facts(manifest) == {"has-region", "awaits-math-reading"}
+
+
+# --- vision.formula@1 -----------------------------------------------------------------
+
+
+def test_the_vision_reader_reads_the_crop(tmp_path):
+    seen = []
+    manifest = build_manifest([cropped(tmp_path)], [])
+    handlers = registry(tmp_path, reader=lambda image, page: seen.append((image, page)) or vision())
+    assert call(handlers, "vision.formula@1", manifest).status == "succeeded"
+    assert seen == [(b"png", 1)]
+    assert manifest.elements[0].metadata["formula_recognition"]["method"] == "vision"
+    assert _facts(manifest) == {"has-latex"}
+
+
+def test_a_vision_reading_without_markup_is_latex(tmp_path):
+    manifest = build_manifest([cropped(tmp_path, text="x + y")], [])
+    handlers = registry(tmp_path, reader=lambda image, page: vision(latex="x + y"))
+    assert call(handlers, "vision.formula@1", manifest).status == "succeeded"
+    assert _facts(manifest) == {"has-latex"}
+
+
+def test_a_vision_reading_after_a_math_refusal_keeps_every_refused_reading(tmp_path):
+    refused = {"math.recognize": {"math.recognize": 0.1}}
+    manifest = build_manifest([cropped(tmp_path, formula_reading_refused=refused)], [])
+    assert call(registry(tmp_path, reader=lambda image, page: vision()), "vision.formula@1", manifest).status == (
+        "succeeded"
+    )
+    assert manifest.elements[0].metadata["formula_recognition"]["rejected"] == {"math.recognize": 0.1}
+
+
+def test_a_refusal_of_the_vision_reader_is_final_and_keeps_every_refusal(tmp_path):
+    refused = {"math.recognize": {"math.recognize": 0.1}}
+    manifest = build_manifest([cropped(tmp_path, formula_reading_refused=refused)], [])
+    handlers = registry(tmp_path, reader=lambda image, page: vision(latex=r"\alpha"))
+    assert call(handlers, "vision.formula@1", manifest).status == "declined"
+    element = manifest.elements[0]
+    assert element.text == TEXT_LAYER
+    assert element.metadata["formula_recognition"] == {
+        "method": "text-layer", "rejected": {"math.recognize": 0.1, "vision": 0.0},
+    }
+    assert _facts(manifest) == frozenset() and pilot_formulas(manifest) == []
+
+
+def test_a_drawing_the_vision_reader_describes_becomes_a_picture(tmp_path):
+    manifest = build_manifest([cropped(tmp_path)], [])
+    handlers = registry(tmp_path, reader=lambda image, page: vision(kind="description", description="a bar chart"))
+    assert call(handlers, "vision.formula@1", manifest).status == "declined"
+    assert manifest.elements[0].type == "picture"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(None, id="no-answer"),
+        pytest.param(vision(kind="description", description="a chart?", uncertain=True), id="uncertain"),
+    ],
+)
+def test_no_usable_vision_answer_fails_and_records_nothing(tmp_path, answer):
+    manifest = build_manifest([cropped(tmp_path)], [])
+    assert call(registry(tmp_path, reader=lambda image, page: answer), "vision.formula@1", manifest).status == (
+        "failed"
+    )
+    assert set(manifest.elements[0].metadata) == {"region_crop"}
+
+
+def test_the_vision_reader_down_is_unavailable(tmp_path):
+    def down(image, page):
+        raise ReaderUnavailable("breaker open")
+
+    assert call(registry(tmp_path, reader=down), "vision.formula@1", build_manifest([cropped(tmp_path)], [])) == (
+        ActionOutcome("unavailable", "LaTeX by vision: breaker open")
+    )
+
+
+def test_a_closed_model_runner_interrupts_the_job(tmp_path):
+    def closed(image, page):
+        raise ModelCallClosed("shutting down")
+
+    with pytest.raises(CausalCallInterrupted):
+        call(registry(tmp_path, reader=closed), "vision.formula@1", build_manifest([cropped(tmp_path)], []))
+
+
+# --- the vision model's adapter -----------------------------------------------------------
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """The vision model call behind the adapter: ``answers`` in call order."""
+    answers: list = []
+
+    async def describe(vision_agent, breaker, image_bytes, page_number, total_pages, mode):
+        answer = answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(formula_readers, "_formula_by_vision", describe)
+    return answers
+
+
+def _reader(open_breaker=False):
+    return vision_formula_reader(object(), SimpleNamespace(open=open_breaker), total_pages=1, mode="fast")
+
+
+def test_the_adapter_returns_the_model_answer(model):
+    model.append(vision())
+    assert _reader()(b"png", 1) == vision()
+
+
+def test_the_adapter_reads_admission_pressure_as_no_answer(model):
+    model.append(ModelCallRejected("capacity full"))
+    assert _reader()(b"png", 1) is None
+
+
+def test_the_adapter_lets_a_shutdown_through(model):
+    model.append(ModelCallClosed("closed"))
+    with pytest.raises(ModelCallClosed):
+        _reader()(b"png", 1)
+
+
+def test_the_adapter_is_unavailable_while_the_breaker_is_open(model):
+    with pytest.raises(ReaderUnavailable, match="breaker"):
+        _reader(open_breaker=True)(b"png", 1)
+    assert model == []

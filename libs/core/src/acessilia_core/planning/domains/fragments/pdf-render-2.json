@@ -1,0 +1,39 @@
+{
+  "schema": "planning/domain-fragment@1",
+  "description": "pdf.render v2 crops a formula's region from its rendered page and the core saves the crop (#934 PR 3c-2). A region is a page and a usable box in a renderable source (has-region); the saved crop (has-crop) is what the readers read, so recognition depends on rendering through the facts, not through a fixed sequence. Its cost is the same for every reading route, so it never decides between them. Curated in the core until the Toolbox serves it (acessilia-toolbox#221).",
+  "owner": {
+    "capability": "pdf.render",
+    "version": 2
+  },
+  "revision": 1,
+  "requirements": [
+    ":strips",
+    ":typing",
+    ":action-costs"
+  ],
+  "types": {
+    "element": "object",
+    "formula": "element"
+  },
+  "predicates": {
+    "has-region": [
+      "formula"
+    ],
+    "has-crop": [
+      "formula"
+    ]
+  },
+  "functions": {
+    "total-cost": []
+  },
+  "actions": [
+    {
+      "name": "crop-formula-region",
+      "binding": {
+        "capability": "pdf.render",
+        "version": 2
+      },
+      "pddl": "(:action crop-formula-region\n  :parameters (?f - formula)\n  :precondition (has-region ?f)\n  :effect (and (has-crop ?f) (not (has-region ?f)) (increase (total-cost) 5)))"
+    }
+  ]
+}

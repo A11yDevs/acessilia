@@ -1,4 +1,4 @@
-# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b e 3c-1)
+# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b, 3c-1 e 3c-2)
 
 Inglês: [versão em inglês](causal-planning-formulas.md).
 
@@ -12,14 +12,17 @@ No piloto não há obrigação. A meta é a entrega de cada fórmula, e o planej
 
 | Ação | Fragmento | Precisa de | Produz | Custo |
 |---|---|---|---|---|
-| `recognize-formula` | `math.recognize@1` | `has-region` | `has-latex`; remove `has-region`, `has-mathml`, `has-speech` | 15 (`formula-recognizer`) |
+| `crop-formula-region` | `pdf.render@2` | `has-region` | `has-crop`; remove `has-region` | 5 |
+| `recognize-formula` | `math.recognize@1` | `has-crop`, `awaits-math-reading` | `has-latex`; remove `has-crop`, `awaits-math-reading`, `has-mathml`, `has-speech` | 15 (`formula-recognizer`) |
+| `read-formula-by-vision` | `vision.formula@1` | `has-crop` | `has-latex`; remove `has-crop`, `awaits-math-reading`, `has-mathml`, `has-speech` | 20 (`vision-description`) |
 | `convert-formula-to-mathml` | `math.convert@1` | `has-latex` | `has-mathml` | 10 (`mathml`) |
 | `verbalize-formula` | `math.verbalize@1` | `has-latex` | `has-speech` | 20 (`latex-verbalizer`) |
 | `deliver-formula` | core, simbólica | `has-mathml`, `has-speech` | `formula-delivered` | 0 |
 | `deliver-formula-degraded` | core, simbólica | `has-latex`, `degradation-allowed` | `formula-delivered` | 1000 |
 
 - Conversão e verbalização são rotas independentes a partir do LaTeX, como nos contratos reais: `math.verbalize` lê LaTeX, não MathML.
-- O reconhecimento espelha seu handler: o novo LaTeX remove o MathML e a fala do conteúdo antigo (`invalidate_derived_results`), e um reconhecimento é registrado uma única vez. Um plano nunca reaproveita um resultado que o reconhecimento substitui.
+- Os dois leitores espelham o passo legado: o novo LaTeX remove o MathML e a fala do conteúdo antigo (`invalidate_derived_results`), e uma leitura é registrada uma única vez, então ela consome o recorte. Um plano nunca reaproveita um resultado que uma leitura substitui.
+- A renderização é uma ação própria: os leitores leem o recorte salvo que ela produz, então o reconhecimento depende de `pdf.render` pelos fatos, não por uma sequência fixa. O custo dela é o mesmo em todas as rotas de leitura, então nunca decide entre elas.
 - Os custos são os custos legados dos métodos (`DEFAULT_METHOD_COSTS`), então os dois perfis continuam comparáveis.
 - Com os custos do piloto, a rota degradada nunca vence uma rota acessível viável. Isso é uma preferência, não a autorização, que é política (`degradation-allowed`).
 
@@ -31,14 +34,16 @@ Os fragmentos são package data em `libs/core/src/acessilia_core/planning/domain
 
 | Predicado | Evidência |
 |---|---|
-| `has-latex` | texto não vazio com marcação LaTeX, ou com `metadata.latex_markup` (`manifest.builder.formula_has_latex`) |
-| `has-region` | sem LaTeX, sem reconhecimento registrado, e o manifesto mostra que um recorte é possível (`enrichment.common.formula_crop_evidence`): um recorte salvo, ou uma página de recorte e uma caixa de proveniência utilizável numa fonte renderizável. Uma falha registrada (`formula_recognition_failure`) o mantém, como o passo tenta de novo |
+| `has-latex` | texto não vazio com marcação LaTeX, ou com `metadata.latex_markup` (`manifest.builder.formula_has_latex`), ou que um reconhecimento registrado aceitou (`formula_recognition` por `math.recognize` ou `vision`, inclusive o registro do passo legado; `text-layer` é uma recusa) |
+| `has-crop` | sem LaTeX, sem reconhecimento registrado, e um recorte salvo (`metadata.region_crop`) |
+| `has-region` | sem LaTeX, sem reconhecimento registrado, sem recorte salvo, e uma página de recorte e uma caixa de proveniência utilizável numa fonte renderizável (`enrichment.common.formula_region_evidence`), e o renderizador não a recusou. Uma falha registrada (`formula_recognition_failure`) o mantém, como o passo tenta de novo |
+| `awaits-math-reading` | `has-crop` ou `has-region`, e o `math.recognize` não recusou esta fórmula (`metadata.formula_reading_refused`) |
 | `has-mathml`, `has-speech` | um resultado de texto não vazio que continua válido sob as variáveis do documento (`formula_conversions.conversion_is_current`) |
 | `degradation-allowed` | política: quem chama permite a entrega degradada (`allow_degraded_delivery`, como a `delivery-policy` legada) e o snapshot não pode oferecer a rota plena. Não depende do LaTeX inicial: o reconhecimento pode produzi-lo no mesmo plano, e a ação degradada continua exigindo `has-latex` |
 
 Um resultado é válido quando este core o produziu e as variáveis que ele usou marcam o mesmo LaTeX que as variáveis atuais do documento. Um resultado de origem desconhecida (o extrator, um checkpoint legado) ou corrigido fora do core é mantido, como a ADR-0036 o mantém. A presença de uma chave, sozinha, não é evidência.
 
-Uma fórmula classificada como `unresolved` fica de fora, como o passo de reconhecimento a deixa de fora: a classificação continua sendo percepção, no Python.
+Uma fórmula classificada como `unresolved` fica de fora, como o passo de reconhecimento a deixa de fora: a classificação continua sendo percepção, no Python. Também fica de fora uma fórmula sem leitura possível: sem LaTeX e com um registro de reconhecimento `text-layer` (todos os leitores a recusaram, então ela mantém a camada de texto) ou com uma região que o renderizador recusou e sem recorte. Uma leitura que foi produzida nunca é esse caso, tenha ou não marcação. As duas são relatadas como `needs-review`.
 
 ## Snapshot do catálogo e identidade
 
@@ -61,6 +66,7 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 - um resultado que o reconhecimento substitui é refeito, não reaproveitado;
 - sem a rota plena, uma fórmula sem LaTeX é reconhecida e depois entregue degradada; com uma política restritiva, ela não tem plano;
 - uma fórmula sem LaTeX e sem recorte possível não tem plano;
+- uma fórmula sem LaTeX é recortada uma vez e lida pelo `math.recognize`, não pelo leitor de visão, que é mais caro; depois que o `math.recognize` a recusa, o leitor de visão lê o mesmo recorte;
 - um documento sem fórmulas tem um plano vazio.
 
 ## Planejamento (#934 PR 3a)
@@ -108,7 +114,7 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 - **Rodadas.** Estas regras são política do Python; o que chamar e em que ordem é do plano:
   - uma capacidade que não pôde atender sai do snapshot do catálogo até o fim do job;
   - uma capacidade que falhou, ou cujo efeito não foi observado, gasta o seu **orçamento de falhas** (`failure_budget` ≥ 1). O orçamento é por capacidade, somando todas as fórmulas do job, então uma fórmula que ela não consegue tratar pode bloqueá-la para as outras. Essa granularidade é deliberada, e a #1010 mede o seu custo;
-  - uma pré-condição perdida ou um plano desatualizado não gasta nada e replaneja;
+  - uma pré-condição perdida ou um plano desatualizado não gasta nada e replaneja; nem um alvo que uma capacidade recusou (`declined`, #934 PR 3c-2, abaixo);
   - um plano cumprido com uma meta ainda aberta (uma fórmula encontrada, um resultado desatualizado) é uma descoberta;
   - todo replanejamento conta para `max_replans` (≥ 0), e o ciclo termina então em `replan-limit`;
   - um resultado de planejamento sem plano encerra o ciclo com o mesmo nome;
@@ -171,13 +177,38 @@ O nome da política e o da decisão diferem de propósito: `restart` é o que o 
 
 **Nenhum efeito duas vezes, dentro do que é persistido.** Um job retomado ou migrado nunca continua no meio de um plano. Ele replaneja a partir do manifesto observado, que substitui o do chamador, com as entregas confirmadas como fatos. Antes de cada chamada de handler, o ciclo salva uma chamada **pendente**, com um id de operação estável formado pelo documento, o vínculo, os elementos e suas revisões de conteúdo. Um job interrompido entre essa chamada e o registro do passo no journal encontra a chamada pendente: ela é contada, registrada como **interrompida** e planejada de novo, já que o resultado não salvo se perdeu. O lado remoto dessa chamada não é reconciliado: isso exige capacidades idempotentes e é um gate da ligação ao runtime (#1012, #1040). As rodadas contam para `max_replans` através das retomadas, e um job que as esgota diz isso (`the replan budget is spent: …`).
 
+## Reconhecimento como ação (#934 PR 3c-2)
+
+`execution.causal_actions.formula_action_registry(config, source=..., vision=...)` registra os leitores ao lado das conversões. Cada um roda sobre as fórmulas do seu passo, e o executor confirma o efeito por observação. Um handler diz como foi cada alvo: `succeeded`, `declined` (nenhum resultado, por um motivo local ao alvo, registrado para que as pré-condições da ação deixem de valer ali), `failed` (tentado de novo dentro do orçamento da capacidade) ou `unavailable` (a capacidade está fora do ar).
+
+| Binding | Handler | Resultado |
+|---|---|---|
+| `pdf.render@2` | registrado com um `FormulaSource` (o arquivo de origem e o diretório de dados do run). Recorta a região (`_toolbox_formula_crop`) e a salva como artefato endereçado por conteúdo, registrado como `region_crop` | nenhum recorte da caixa (uma faixa fina demais, uma caixa, mídia ou fonte que a Toolbox recusa): `declined`, registrado em `formula_reading_refused`, então a região não é renderizada de novo e a fórmula sai das metas; uma fonte que não pode ser lida: `failed`; outro erro da Toolbox: `unavailable`, com o detalhe |
+| `math.recognize@1` | sempre registrado. Lê o recorte salvo (`pipeline.enrichment.formula_readers.recognize_formula_crop`); o primeiro candidato ranqueado que a camada de texto aceita vira o LaTeX da fórmula, registrado como o passo legado o registra | nenhum candidato aceito: `declined`, registrado em `formula_reading_refused`, então `awaits-math-reading` sai e o recorte fica para o leitor de visão; uma indisponibilidade: `unavailable` |
+| `vision.formula@1` | registrado com uma porta de leitor de visão (`FormulaVisionReader`; `formula_readers.vision_formula_reader` adapta o modelo de visão e o seu breaker). Incorpora a resposta como o fallback legado (`fold_vision_formula_reading`) | LaTeX que a camada de texto recusa: `declined`, uma recusa definitiva registrada como reconhecimento `text-layer` com todas as leituras recusadas, então a fórmula sai das metas como `needs-review`; uma descrição segura de outra coisa: `declined`, a fórmula vira figura; sem resposta, uma resposta incerta ou pressão de admissão no executor de modelos: `failed`, sem registro; breaker aberto: `unavailable`; um desligamento do executor de modelos: o job é interrompido (`CausalCallInterrupted`), sem falha nem erro, e a chamada pendente é reconciliada na retomada |
+
+- **Uma leitura aceita é LaTeX.** O leitor registra `latex_markup`, então uma leitura sem marcação (`x = 1`, `2^8`) é `has-latex` para as conversões. Uma leitura é um conteúdo novo: os resultados do conteúdo antigo são removidos mesmo quando o texto não mudou, como o efeito da ação declara. As recusas anteriores ficam no `rejected` da leitura, e um `formula_recognition_failure` antigo é limpo.
+- **Um recorte perdido** (o arquivo não pode ser lido) é esquecido e o passo é `declined`: a rodada seguinte recorta a região de novo.
+- **O leitor de visão** é uma capacidade que o core serve, não a Toolbox (`causal_formulas.CORE_CAPABILITIES`). Não tem versão de contrato do SDK, então `toolbox_gate.capability_ref` devolve o nome sem versão; a referência vem do fragmento (`core_capability_refs()`, `vision.formula@1`), e quem chama a oferece no snapshot.
+
+O planejador decide que a visão vem depois de uma recusa do `math.recognize`, pelos fatos e pelos custos:
+
+- com os dois oferecidos, um recorte é lido pelo `math.recognize` (15), não pela visão (20). Essa preferência vale sob uma busca ótima, a padrão do engine (`astar(blind())`); um alias satisficing pode ler pela visão primeiro, com custo maior e resultado correto;
+- uma recusa do `math.recognize` remove `awaits-math-reading`; a rodada seguinte planeja o leitor de visão sobre o mesmo recorte, que não é renderizado de novo;
+- sem o `math.recognize` (não oferecido, retirado ou esgotado), o leitor de visão é planejado direto;
+- uma leitura que o leitor de visão também não consegue dar encerra a meta da fórmula para revisão, e o job entrega as outras fórmulas.
+
+**Uma recusa é local.** O executor só mantém o `declined` de um handler quando a observação o mostra: a pré-condição da ação deixou de valer para aquele alvo (uma recusa registrada, um recorte perdido, uma fórmula que virou figura). Caso contrário, é uma falha. No ciclo, um `declined` não gasta orçamento de falhas nem retira nada, e a rodada que ele encerra não conta para `max_replans`, então as recusas de algumas fórmulas nunca bloqueiam um leitor saudável para as outras. Cada capacidade recusa um alvo uma vez sem custo: uma segunda recusa do mesmo alvo (um recorte perdido de novo) mantém o status observado, `declined`, na execução, no callback do journal, no histórico e no checkpoint, e é cobrada do orçamento como uma falha; o histórico registra a cobrança ao lado (`StepRecord.charged`). Isso limita as rodadas gratuitas a uma por capacidade e alvo. Os registros de passo ganharam o status `declined` e o campo `charged`, então o schema do checkpoint passa a `causal-checkpoint:1.1.0`. `CausalRunReport.replans` conta as rodadas executadas depois da primeira, não o orçamento de `max_replans`; um checkpoint 1.0.0 segue a política `incompatible`.
+
+Uma fórmula transformada em figura sai das metas de fórmula sem gastar o orçamento do leitor de visão; confirmar as metas da própria figura é o contrato de observador por família (#1034). Sem o leitor de visão oferecido, uma fórmula que o `math.recognize` recusou não tem mais leitura, e o job é insolúvel, como qualquer meta sem rota; encaminhar essas fórmulas para revisão humana é um gate da ligação (#1012).
+
 ## Ainda não
 
 - O rollback para o perfil 2.4, o adaptador do repositório de checkpoint e a ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c-3, #1012, #1040). Seus gates, registrados na #1012:
   - o contexto de variáveis: a projeção lê as variáveis do manifesto, e a construção canônica, as do payload entregue;
   - a revisão de conteúdo: a validade de um resultado depende da invalidação #840 do executor, não de uma revisão guardada na sua proveniência;
   - as fórmulas `unresolved` ficam `pending` no relatório do ciclo; o runtime precisa encaminhá-las para revisão humana;
-  - o reconhecimento como ação (com a capacidade de renderização de que um recorte precisa, `pdf.render`), e a identidade do catálogo inteiro;
-  - as alternativas legadas (fallback visual, revisão humana) como fragmentos ou como exceções listadas.
+  - a identidade do catálogo inteiro, e oferecer `vision.formula@1` no snapshot quando o modelo de visão estiver configurado;
+  - encaminhar as fórmulas `needs-review` ao fluxo de revisão humana.
 - Guardar o checkpoint do ciclo nos checkpoints do job (uma fase `causal`), e o rollback para o perfil 2.4 (#934 PR 3c-3).
 - A validação diferencial contra o perfil 2.4 e o caso `math-reference` (#934 PR 4, #1010).

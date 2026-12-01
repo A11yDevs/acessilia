@@ -13,12 +13,19 @@ default, and only Fast Downward plans this problem.
 Evidence per predicate (ADR-0037, "Semantics of facts"):
 
 - ``has-latex``: non-empty text with LaTeX markup, or with the
-  ``latex_markup`` flag (``formula_has_latex``);
-- ``has-region``: a formula without LaTeX, not recognized yet, whose manifest
-  shows a crop can be had (``formula_crop_evidence``: a saved crop, or a page
-  and a usable box in a renderable source). That is the selection of the
-  recognition step: a recorded recognition is not retried, a recorded failure
-  (``formula_recognition_failure``) is;
+  ``latex_markup`` flag (``formula_has_latex``), or that a recorded
+  recognition accepted (``formula_recognition`` by ``math.recognize`` or
+  ``vision``, the legacy step's record included);
+- ``has-region`` / ``has-crop``: a formula without LaTeX whose reading is
+  not recorded yet (a recorded reading is not retried, a recorded failure
+  such as ``formula_recognition_failure`` is). ``has-crop``: its saved crop
+  (``region_crop``), what the readers read; ``has-region``: no saved crop,
+  but a page and a usable box in a renderable source
+  (``formula_region_evidence``) the renderer has not refused, what
+  ``pdf.render`` crops (#934 PR 3c-2);
+- ``awaits-math-reading``: one of the two, and ``math.recognize`` has not
+  refused this formula (``formula_reading_refused``). math.recognize is tried
+  once per formula; its refusal leaves the crop to the vision reader;
 - ``has-mathml`` / ``has-speech``: a non-empty text result that is still
   current under the document's variables (``conversion_is_current``);
 - ``degradation-allowed``: policy, stated by the caller
@@ -28,9 +35,11 @@ Evidence per predicate (ADR-0037, "Semantics of facts"):
   The closed loop withdraws a capability whose failure budget is spent
   (``execution.causal_loop``), so the full route stops being offered.
 
-``unresolved`` formulas are outside the goals: the closed loop reports them
-as ``needs-review``. ``observe_formulas`` is the same projection without the
-policy facts, which the executor confirms effects with; each call reads the
+``unresolved`` formulas, and formulas with no reading left (no LaTeX, and a
+``text-layer`` recognition record: every reader refused them, so they keep
+their text layer; or a region the renderer refused, with no crop), are
+outside the goals: the closed loop reports them as ``needs-review``.
+``observe_formulas`` is the same projection without the policy facts, which the executor confirms effects with; each call reads the
 document's variables again, a cost to measure on long documents (#1010).
 
 Not yet guaranteed here, and gates of the wiring (#1012): the variable context
@@ -52,7 +61,11 @@ from types import MappingProxyType
 from acessilia_core.hashing import json_sha256
 from acessilia_core.manifest.builder import formula_has_latex
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.pipeline.enrichment.common import formula_crop_evidence
+from acessilia_core.pipeline.enrichment.common import (
+    FORMULA_READING_REFUSED,
+    formula_region_evidence,
+    saved_crop_path,
+)
 from acessilia_core.pipeline.formula_conversions import (
     conversion_is_current,
     document_variables,
@@ -64,7 +77,18 @@ from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 
 FRAGMENTS_DIR = Path(__file__).with_name("domains") / "fragments"
 BASE_FRAGMENT = "core-causal-formulas-1.json"
-CAPABILITY_FRAGMENTS = ("math-recognize-1.json", "math-convert-1.json", "math-verbalize-1.json")
+CAPABILITY_FRAGMENTS = (
+    "pdf-render-2.json",
+    "math-recognize-1.json",
+    "vision-formula-1.json",
+    "math-convert-1.json",
+    "math-verbalize-1.json",
+)
+#: Capabilities the core serves itself, not the Toolbox: no SDK contract
+#: version (``toolbox_gate.capability_ref`` does not know them), so their refs
+#: come from the fragments (``core_capability_refs``) and the caller's
+#: snapshot offers them when they are configured (the vision model, #934 PR 3c-2).
+CORE_CAPABILITIES = frozenset({"vision.formula"})
 DOMAIN_NAME = "acessilia-causal-formulas"
 PROBLEM_NAME = "formula-pilot"
 #: The representations a full delivery needs (``deliver-formula``).
@@ -132,14 +156,59 @@ def full_route() -> frozenset[str]:
 
 
 def pilot_formulas(manifest: ProcessingManifest) -> list[ManifestElement]:
-    """The formulas the pilot plans for: classification stays perception in Python,
-    so a formula classified ``unresolved`` is left out, as the recognition step does."""
+    """The formulas the pilot plans for, in document order.
+
+    Classification stays perception in Python, so a formula classified
+    ``unresolved`` is left out, as the recognition step does. So is a formula
+    with no reading left (``_unread``). Both are reported ``needs-review``.
+    """
 
     def unresolved(element: ManifestElement) -> bool:
         classification = element.metadata.get("formula_classification")
         return isinstance(classification, dict) and classification.get("status") == "unresolved"
 
-    return [element for element in manifest.elements if element.type == "formula" and not unresolved(element)]
+    return [
+        element for element in manifest.elements
+        if element.type == "formula" and not unresolved(element) and not _unread(element)
+    ]
+
+
+def _unread(element: ManifestElement) -> bool:
+    """No LaTeX, and no reading left: every reader refused it (the legacy
+    ``text-layer`` record), or the renderer refused its region and no crop was
+    saved. A reading that was produced is never this, whatever its markup."""
+    if _has_latex(element):
+        return False
+    recognition = element.metadata.get("formula_recognition")
+    if isinstance(recognition, dict) and recognition.get("method") == "text-layer":
+        return True
+    return saved_crop_path(element) is None and "pdf.render" in _refusals(element)
+
+
+def _refusals(element: ManifestElement) -> dict[str, object]:
+    refused = element.metadata.get(FORMULA_READING_REFUSED)
+    return refused if isinstance(refused, dict) else {}
+
+
+#: The readings a recorded recognition accepted (the legacy step's and the
+#: pilot's readers'); ``text-layer`` is a refusal, not one of them.
+_ACCEPTED_READINGS = frozenset({"math.recognize", "vision"})
+
+
+def _has_latex(element: ManifestElement) -> bool:
+    """Non-empty text that is LaTeX: by its markup or flag (``formula_has_latex``),
+    or because a recorded recognition accepted it as the formula's reading.
+
+    The pilot's readers record ``latex_markup``; a reading the legacy step
+    recorded (a manifest from before them, or from the 2.4 profile) has only
+    its ``formula_recognition``, and ``x = 1`` read and accepted is LaTeX all
+    the same. Its validity against the content and crop is #1048.
+    """
+    if not (isinstance(element.text, str) and element.text.strip()):
+        return False
+    recognition = element.metadata.get("formula_recognition")
+    accepted = isinstance(recognition, dict) and recognition.get("method") in _ACCEPTED_READINGS
+    return accepted or formula_has_latex(element)
 
 
 def formula_facts(
@@ -151,11 +220,10 @@ def formula_facts(
 ) -> list[str]:
     """The representation predicates ``element``'s observed state supports."""
     facts = []
-    has_latex = isinstance(element.text, str) and bool(element.text.strip()) and formula_has_latex(element)
-    if has_latex:
+    if _has_latex(element):
         facts.append("has-latex")
-    elif "formula_recognition" not in element.metadata and formula_crop_evidence(element, renderable=renderable):
-        facts.append("has-region")
+    elif "formula_recognition" not in element.metadata:
+        facts.extend(_reading_facts(element, renderable=renderable))
     marked: dict[frozenset[str], str] = {}
     for key, predicate in (("mathml", "has-mathml"), ("verbalization", "has-speech")):
         if conversion_is_current(element, key, variables, marked):
@@ -165,10 +233,27 @@ def formula_facts(
     return facts
 
 
+def _reading_facts(element: ManifestElement, *, renderable: bool) -> list[str]:
+    """What a formula with no LaTeX and no recorded reading can still be read from."""
+    refused = _refusals(element)
+    if saved_crop_path(element) is not None:
+        facts = ["has-crop"]
+    elif "pdf.render" not in refused and formula_region_evidence(element, renderable=renderable):
+        facts = ["has-region"]
+    else:
+        return []
+    if "math.recognize" not in refused:
+        facts.append("awaits-math-reading")
+    return facts
+
+
 #: Facts the caller's policy states, not the manifest: never observed.
 POLICY_PREDICATES = frozenset({"degradation-allowed"})
-#: The predicates ``formula_facts`` observes in the manifest.
-REPRESENTATION_PREDICATES = frozenset({"has-latex", "has-region", "has-mathml", "has-speech"})
+#: The predicates ``formula_facts`` observes in the manifest: the representations,
+#: and the recognition facts (a region, a crop, a reader still to ask).
+REPRESENTATION_PREDICATES = frozenset(
+    {"has-latex", "has-region", "has-crop", "awaits-math-reading", "has-mathml", "has-speech"}
+)
 
 
 def manifest_digest(manifest: ProcessingManifest) -> str:
@@ -199,6 +284,16 @@ def observe_formulas(manifest: ProcessingManifest, element_ids: Iterable[str]) -
 def refs_digest(refs: Iterable[str]) -> str:
     """The digest of a set of ``capability@version`` refs, whatever their order."""
     return hashlib.sha256("\n".join(sorted(set(refs))).encode("utf-8")).hexdigest()
+
+
+def core_capability_refs() -> frozenset[str]:
+    """The ``capability@version`` refs of the capabilities the core serves, from their fragments.
+
+    The snapshot offers these when the core can serve them; a bare name (what
+    ``capability_ref`` returns for a capability outside the SDK) offers nothing.
+    """
+    _, capabilities = production_fragments()
+    return frozenset(f.owner.label for f in capabilities if f.owner.name in CORE_CAPABILITIES)
 
 
 def compose_pilot_domain(snapshot: frozenset[str]) -> ComposedDomain:

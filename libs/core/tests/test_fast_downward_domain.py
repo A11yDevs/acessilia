@@ -292,8 +292,9 @@ def test_fast_downward_calls_no_capability_when_every_representation_holds(tmp_p
 # Problems compiled from manifests by planning.causal_formulas, over the
 # production fragments: no obligation, no imposed order.
 
-_FULL = frozenset({"math.recognize@1", "math.convert@1", "math.verbalize@1"})
-_PARTIAL = frozenset({"math.recognize@1", "math.convert@1"})
+_FULL = frozenset({"pdf.render@2", "math.recognize@1", "math.convert@1", "math.verbalize@1"})
+_PARTIAL = frozenset({"pdf.render@2", "math.recognize@1", "math.convert@1"})
+_READERS = _FULL | {"vision.formula@1"}
 
 
 def _pilot_result(elements, *, offered=_FULL, allow=True):
@@ -347,9 +348,24 @@ def _pilot_converted(formula, key, value):
 
 def test_fast_downward_pilot_recognizes_converts_and_verbalizes_a_formula_without_latex(tmp_path):
     actions = _pilot_plan([_pilot_formula(text="a mais b")], tmp_path)
-    assert actions is not None and actions[0] == "recognize-formula"
-    assert sorted(actions[1:3]) == ["convert-formula-to-mathml", "verbalize-formula"]
-    assert actions[3:] == ["deliver-formula"]
+    assert actions is not None and actions[:2] == ["crop-formula-region", "recognize-formula"]
+    assert sorted(actions[2:4]) == ["convert-formula-to-mathml", "verbalize-formula"]
+    assert actions[4:] == ["deliver-formula"]
+
+
+def test_fast_downward_pilot_prefers_math_recognize_to_the_vision_reader(tmp_path):
+    actions = _pilot_plan([_pilot_formula(text="a mais b")], tmp_path, offered=_READERS)
+    assert actions is not None and actions[:2] == ["crop-formula-region", "recognize-formula"]
+
+
+def test_fast_downward_pilot_reads_by_vision_once_math_recognize_refused(tmp_path):
+    # #934 PR 3c-2: the saved crop is read again, by the other reader; it is not rendered twice.
+    refused = _pilot_formula(
+        text="a mais b", region_crop=str(tmp_path / "f1.png"), formula_reading_refused={"math.recognize": {}}
+    )
+    actions = _pilot_plan([refused], tmp_path, offered=_READERS)
+    assert actions is not None and actions[0] == "read-formula-by-vision"
+    assert "crop-formula-region" not in actions and "recognize-formula" not in actions
 
 
 def test_fast_downward_pilot_does_not_reuse_results_recognition_replaces(tmp_path):
@@ -358,8 +374,8 @@ def test_fast_downward_pilot_does_not_reuse_results_recognition_replaces(tmp_pat
     # handler does: it is converted again instead of being reused.
     stale = _pilot_formula(text="a mais b", mathml="<math>old</math>")
     actions = _pilot_plan([stale], tmp_path)
-    assert actions is not None and actions[0] == "recognize-formula"
-    assert sorted(actions[1:]) == ["convert-formula-to-mathml", "deliver-formula", "verbalize-formula"]
+    assert actions is not None and actions[:2] == ["crop-formula-region", "recognize-formula"]
+    assert sorted(actions[2:]) == ["convert-formula-to-mathml", "deliver-formula", "verbalize-formula"]
 
 
 def test_fast_downward_pilot_does_not_recognize_a_formula_with_latex(tmp_path):
@@ -392,6 +408,7 @@ def test_fast_downward_pilot_degrades_only_when_the_full_route_is_not_offered(tm
 
 def test_fast_downward_pilot_recognizes_then_degrades_without_the_full_route(tmp_path):
     assert _pilot_plan([_pilot_formula(text="a mais b")], tmp_path, offered=_PARTIAL) == [
+        "crop-formula-region",
         "recognize-formula",
         "deliver-formula-degraded",
     ]
@@ -428,17 +445,17 @@ def test_fast_downward_pilot_plans_under_explicit_limits_with_statistics():
 # stand-ins for the Toolbox, so each scenario is reproducible.
 
 
-def _loop(handlers, *, allow=True, **kwargs):
+def _loop(handlers, *, allow=True, formula=None, offered=_FULL, **kwargs):
     from pddl_support import build_manifest
 
     from acessilia_core.execution.causal_actions import CausalActionRegistry
     from acessilia_core.execution.causal_loop import run_causal_loop
     from acessilia_core.planning.causal_engine import CausalPlanningEngine
 
-    manifest = build_manifest([_pilot_formula()], [])
+    manifest = build_manifest([formula or _pilot_formula()], [])
     engine = CausalPlanningEngine(fast_downward=Path(EXECUTABLE))
     return run_causal_loop(
-        manifest, engine, CausalActionRegistry(handlers), offered=_FULL, allow_degraded_delivery=allow, **kwargs
+        manifest, engine, CausalActionRegistry(handlers), offered=offered, allow_degraded_delivery=allow, **kwargs
     )
 
 
@@ -479,3 +496,40 @@ def test_fast_downward_loop_proves_unsolvable_without_the_route_or_the_policy():
                    allow=False)
     assert report.withdrawn["math.verbalize@1"] == "unavailable"
     assert report.outcome == "unsolvable" and report.formulas == {"f1": "pending"}
+
+
+def test_fast_downward_loop_reads_by_vision_after_math_recognize_refuses(tmp_path):
+    """#934 PR 3c-2: the region is cropped once; math.recognize's refusal is observed
+    and the next round plans the vision reader on the same crop."""
+    from acessilia_core.execution.causal_actions import ActionOutcome
+
+    def crop(manifest, element_ids):
+        for element in manifest.elements:
+            if element.id in element_ids:
+                element.metadata["region_crop"] = str(tmp_path / f"{element.id}.png")
+        return ActionOutcome("succeeded")
+
+    def refuse(manifest, element_ids):
+        for element in manifest.elements:
+            if element.id in element_ids:
+                element.metadata["formula_reading_refused"] = {"math.recognize": {"math.recognize": 0.1}}
+        return ActionOutcome("declined", "stand-in")
+
+    def read(manifest, element_ids):
+        for element in manifest.elements:
+            if element.id in element_ids:
+                # As the real readers record an accepted reading (formula_readers).
+                element.text = r"a + b"
+                element.metadata["latex_markup"] = True
+                element.metadata["formula_recognition"] = {"method": "vision", "confidence": 0.8}
+        return ActionOutcome("succeeded")
+
+    report = _loop(
+        {"pdf.render@2": crop, "math.recognize@1": refuse, "vision.formula@1": read,
+         "math.convert@1": _recording("mathml", "<math/>"), "math.verbalize@1": _recording("verbalization", "a mais b")},
+        formula=_pilot_formula(text="a mais b"), offered=_READERS,
+    )
+    assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
+    assert report.calls["pdf.render@2"] == 1 and report.calls["vision.formula@1"] == 1
+    # The refusal is local: nothing is withdrawn, and math.recognize spent no budget.
+    assert report.replans == 1 and report.withdrawn == {}
