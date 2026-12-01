@@ -5,22 +5,30 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 ## 0.3.53 — checkpoints and resume of the causal loop (#934)
 
 `execution.causal_checkpoint` gives the causal closed loop a checkpoint
-(`CausalCheckpoint`, `schemas/causal_checkpoint.schema.json`). It holds the
-job's identity (ADR-0037: the profile, the checkpoint schema, the domain
-composed for the requested catalogue and its fragments, the catalogue and
-bindings digests, the delivery policy and the bounds), the last observed
-manifest, the failure counts, withdrawals and calls, the confirmed deliveries
-with their content revisions, and the history of every round.
-`run_causal_loop(…, checkpoint=…)` saves it after each step, accounted step
-by step, and each round, and first decides how to reuse what the store holds
-(`decide_resume`). The same identity resumes everything. A changed
-catalogue, set of bindings, fragment, policy or bound migrates, keeping the
-accepted results, failure counts and history and dropping
-catalogue-dependent withdrawals and deliveries. Anything else follows the
-explicit `incompatible` policy: `reject` by default, or `restart`. A resumed
-job never continues inside a plan: it plans again from the observed
-manifest, so no effect is applied twice. Nothing is wired into the runtime
-(#1012).
+(`CausalCheckpoint`, `schemas/causal_checkpoint.schema.json`). It belongs to
+one document (manifest id, source document id and digest) and carries the
+job's identity (ADR-0037: the profile, the checkpoint schema, the domain the
+job plans in and its fragments, the catalogue and bindings digests, the
+delivery policy and the bounds). It also holds a content digest, the last
+observed manifest, the failure counts, withdrawals and calls, the confirmed
+deliveries with their content revisions, the history of every round, the
+pending and interrupted calls, the migrations, and the terminal outcome.
+`run_causal_loop(…, checkpoint=…)` saves it before each handler call, after
+each step, accounted step by step, and round, and when the job ends.
+`decide_resume` decides how to reuse a checkpoint:
+
+- the same document and identity resume, and a finished job returns its
+  outcome without planning again;
+- a changed domain or policy migrates, the migration being recorded: a
+  domain migration drops catalogue-dependent withdrawals and deliveries,
+  and a policy migration keeps them;
+- another document, a newer manifest, another profile or schema, a
+  corrupted payload or an invalid manifest follow the explicit
+  `incompatible` policy: `reject` by default, or `restart`.
+
+Confirmed deliveries enter the problem as `formula-delivered` facts, and a
+call interrupted before its step was journaled is counted and planned
+again. Nothing is wired into the runtime (#1012, #1040).
 
 ## 0.3.52 — pin provider failures to the agent boundary contract (#1032)
 

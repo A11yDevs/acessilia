@@ -9,12 +9,14 @@ import pytest
 from causal_support import SearchPlanner
 from pddl_support import build_element, build_manifest
 
+from acessilia_core.execution import causal_checkpoint
 from acessilia_core.execution.causal_actions import ActionOutcome, CausalActionRegistry
 from acessilia_core.execution.causal_checkpoint import (
     CHECKPOINT_SCHEMA_ID,
     CausalCheckpoint,
     CausalCheckpointRejected,
     causal_job_identity,
+    content_digest,
     decide_resume,
 )
 from acessilia_core.execution.causal_loop import run_causal_loop
@@ -115,8 +117,6 @@ def test_the_identity_changes_with_what_the_job_depends_on(change):
 
 
 def test_the_identity_changes_with_a_fragment_revision(monkeypatch):
-    import acessilia_core.execution.causal_checkpoint as module
-
     before = _identity().digest()
     original = causal_formulas.compose_pilot_domain
 
@@ -125,7 +125,7 @@ def test_the_identity_changes_with_a_fragment_revision(monkeypatch):
         first = dataclasses.replace(domain.fragments[0], revision=domain.fragments[0].revision + 1)
         return dataclasses.replace(domain, fragments=(first, *domain.fragments[1:]))
 
-    monkeypatch.setattr(module, "compose_pilot_domain", revised)
+    monkeypatch.setattr(causal_checkpoint, "compose_pilot_domain", revised)
     assert _identity().digest() != before
 
 
@@ -137,7 +137,7 @@ def test_a_job_resumes_after_a_crash_without_redoing_a_confirmed_effect():
     store = MemoryStore()
     with pytest.raises(Crash):
         _run(_manifest(), store, _registry(calls), on_step=_crash_after(1))
-    assert calls == [("mathml", ("f1",))] and store.payload["rounds_used"] == 1
+    assert calls == [("mathml", ("f1",))] and len(store.payload["history"]) == 1
     fresh = _manifest()  # what a restarted service would hand the job: the original manifest
     report = _run(fresh, store, _registry(calls))
     assert report.resume.kind == "resumed"
@@ -178,8 +178,10 @@ def test_without_a_store_nothing_is_saved_and_the_job_is_fresh():
 def test_the_checkpoint_is_saved_after_each_step_and_round():
     store = MemoryStore()
     _run(_manifest(), store)
-    # One save when the round is planned, one per step (3), one when it ends.
-    assert store.saves == 5
+    # The round planned, before each of the 2 calls, after each of the 3
+    # steps, the round's end, and the job's end.
+    assert store.saves == 8
+    assert store.payload["outcome"] == "completed" and store.payload["pending"] == []
     checkpoint = CausalCheckpoint.model_validate(store.payload)
     assert checkpoint.deliveries["f1"].action == "deliver-formula"
     assert [step.action for step in checkpoint.history[0].steps][-1] == "deliver-formula"
@@ -203,20 +205,137 @@ def test_a_changed_catalogue_migrates_and_offers_an_unavailable_capability_again
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
 
 
-def test_a_migration_keeps_exhausted_failures_and_drops_deliveries():
-    identity = _identity()
-    payload = {
-        "$schema": CHECKPOINT_SCHEMA_ID, "identity": identity.model_dump(mode="json"),
-        "identity_sha256": identity.digest(), "manifest": _manifest().model_dump(mode="json", by_alias=True),
-        "withdrawn": {"math.verbalize@1": "failures-exhausted", "math.convert@1": "unavailable",
-                      "math.recognize@1": "no-handler"},
-        "failures": {"math.verbalize@1": 2}, "deliveries": {"f1": {"action": "deliver-formula", "revision": "r"}},
-        "rounds_used": 1, "history": [{"offered": [], "planning_outcome": "solved"}],
-    }
-    decision, kept = decide_resume(payload, _identity(failure_budget=3))
-    assert decision.kind == "migrated" and "failure_budget" in decision.reason
+def test_a_domain_migration_keeps_exhausted_failures_and_drops_deliveries():
+    payload = _saved()
+    payload = _reseal(payload, withdrawn={"math.verbalize@1": "failures-exhausted", "math.convert@1": "unavailable"},
+                      failures={"math.verbalize@1": 2})
+    decision, kept = decide_resume(payload, _identity(offered=FULL - {"math.recognize@1"}), _manifest())
+    assert decision.kind == "migrated" and "catalogue_sha256" in decision.reason
     assert kept.withdrawn == {"math.verbalize@1": "failures-exhausted"}
-    assert kept.failures == {"math.verbalize@1": 2} and kept.deliveries == {} and len(kept.history) == 1
+    assert kept.failures == {"math.verbalize@1": 2} and kept.deliveries == {}
+    assert kept.outcome is None and kept.migrations[-1].kind == "domain"
+
+
+def test_a_policy_migration_keeps_deliveries_and_does_not_deliver_again():
+    store = MemoryStore()
+    calls = []
+    _run(_manifest(), store, _registry(calls), failure_budget=2)
+    report = _run(_manifest(), store, _registry(calls), failure_budget=5)
+    assert report.resume.kind == "migrated" and "failure_budget" in report.resume.reason
+    assert report.outcome == "completed" and not report.rounds
+    assert len(calls) == 2 and len(report.history) == 1
+    assert store.payload["migrations"][-1]["kind"] == "policy"
+
+
+def test_forbidding_degradation_drops_degraded_deliveries():
+    payload = _saved()
+    payload = _reseal(payload, deliveries={"f1": {"action": "deliver-formula-degraded", "revision": "r"}})
+    _, kept = decide_resume(payload, _identity(allow_degraded_delivery=False), _manifest())
+    assert kept.deliveries == {}
+
+
+def test_a_lower_failure_budget_applies_to_the_restored_counts():
+    payload = _reseal(_saved(), failures={"math.verbalize@1": 2})
+    _, kept = decide_resume(payload, _identity(failure_budget=1), _manifest())
+    assert kept.withdrawn["math.verbalize@1"] == "failures-exhausted"
+    _, kept = decide_resume(payload, _identity(failure_budget=3), _manifest())
+    assert "math.verbalize@1" not in kept.withdrawn
+
+
+def _reseal(payload, **changes):
+    payload = {**payload, **changes}
+    payload["content_sha256"] = content_digest(payload)
+    return payload
+
+
+# --- terminal state, document scope and interrupted calls --------------------------------
+
+
+def test_a_finished_job_resumed_returns_its_outcome_without_planning():
+    store = MemoryStore()
+    calls = []
+    first = _run(_manifest(), store, _registry(calls), max_replans=0)
+    planner = SearchPlanner()
+    second = run_causal_loop(_manifest(), planner, _registry(calls), offered=FULL, allow_degraded_delivery=True,
+                             checkpoint=store, max_replans=0)
+    assert first.outcome == second.outcome == "completed" and second.resume.kind == "resumed"
+    assert not second.rounds and not planner.calls and len(calls) == 2
+
+
+def test_a_job_stopped_after_its_last_delivery_completes_without_a_new_round():
+    store = MemoryStore()
+    with pytest.raises(Crash):
+        _run(_manifest(), store, on_step=_crash_after(3))
+    assert store.payload["outcome"] is None and store.payload["deliveries"]
+    planner = SearchPlanner()
+    report = run_causal_loop(_manifest(), planner, _registry(), offered=FULL, allow_degraded_delivery=True,
+                             checkpoint=store)
+    assert report.outcome == "completed" and not planner.calls
+
+
+def test_a_partial_delivery_is_not_delivered_again_after_a_resume():
+    manifest = build_manifest([build_element("f1", "formula", text=LATEX, metadata={}, reading_order=1),
+                               build_element("f2", "formula", text=r"\sqrt{y}", metadata={}, reading_order=2)], [])
+    store = MemoryStore()
+    with pytest.raises(Crash):
+        _run(manifest, store, on_step=_crash_after(4))
+    delivered_before = set(store.payload["deliveries"])
+    assert delivered_before
+    resumed = build_manifest([build_element("f1", "formula", text=LATEX, metadata={}, reading_order=1),
+                              build_element("f2", "formula", text=r"\sqrt{y}", metadata={}, reading_order=2)], [])
+    report = _run(resumed, store)
+    redelivered = {argument for step in report.history[-1].steps if step.binding is None for argument in step.arguments}
+    assert report.outcome == "completed" and not (redelivered & delivered_before)
+
+
+def test_a_checkpoint_of_another_document_is_never_adopted():
+    store = MemoryStore()
+    _run(_manifest(), store)
+    other = _manifest()
+    other.manifest_id = "manifest-B"
+    other.elements[0].id = "f2"
+    with pytest.raises(CausalCheckpointRejected, match="another document"):
+        _run(other, store)
+    assert other.manifest_id == "manifest-B" and [element.id for element in other.elements] == ["f2"]
+
+
+def test_a_newer_manifest_is_not_replaced_by_an_older_checkpoint():
+    store = MemoryStore()
+    _run(_manifest(), store)
+    newer = _manifest()
+    newer.revision = 9
+    with pytest.raises(CausalCheckpointRejected, match="newer"):
+        _run(newer, store)
+    assert newer.revision == 9
+
+
+def test_a_call_interrupted_before_its_step_was_journaled_is_counted_and_planned_again():
+    class Killed(BaseException):
+        pass
+
+    def killed(manifest, ids):
+        raise Killed
+
+    store = MemoryStore()
+    with pytest.raises(Killed):
+        _run(_manifest(), store, _registry(**{"math.verbalize@1": killed}))
+    assert [call["binding"] for call in store.payload["pending"]] == ["math.verbalize@1"]
+    calls = []
+    report = _run(_manifest(), store, _registry(calls))
+    assert [call.binding for call in report.interrupted] == ["math.verbalize@1"]
+    assert report.calls["math.verbalize@1"] == 2 and calls == [("verbalization", ("f1",))]
+    assert report.outcome == "completed" and store.payload["pending"] == []
+
+
+def test_the_incompatible_policy_is_checked():
+    with pytest.raises(ValueError, match="'reject' or 'restart'"):
+        decide_resume(_saved(), _identity(), _manifest(), incompatible="ignore")  # type: ignore[arg-type]
+
+
+def test_the_replan_limit_says_why():
+    failing = {"math.verbalize@1": lambda manifest, ids: ActionOutcome("failed", "no")}
+    report = _run(_manifest(), MemoryStore(), _registry(**failing), failure_budget=9, max_replans=0)
+    assert report.outcome == "replan-limit" and "1 rounds used, max_replans=0" in report.message
 
 
 # --- incompatible checkpoints -------------------------------------------------------------
@@ -234,13 +353,15 @@ def _saved():
         pytest.param(lambda p: p.update({"$schema": "urn:a11y-devs:schema:causal-checkpoint:2.0.0"}),
                      "unknown checkpoint schema", id="schema"),
         pytest.param(lambda p: p["identity"].update({"profile": "obligations@2.4"}), "profile", id="profile"),
-        pytest.param(lambda p: p.update({"failures": "many"}), "unreadable", id="unreadable"),
-        pytest.param(lambda p: p.update({"identity_sha256": "0" * 64}), "digest", id="tampered-identity"),
+        pytest.param(lambda p: p.update({"failures": "many"}), "corrupted", id="corrupted"),
+        pytest.param(lambda p: _reseal(p, failures={"math.convert@1": -1}), "unreadable", id="negative-count"),
+        pytest.param(lambda p: _reseal(p, manifest={}), "unreadable", id="invalid-manifest"),
+        pytest.param(lambda p: _reseal(p, identity_sha256="0" * 64), "identity does not match", id="identity"),
     ],
 )
 def test_an_incompatible_checkpoint_is_rejected_by_default(change, reason):
     payload = _saved()
-    change(payload)
+    payload = change(payload) or payload
     with pytest.raises(CausalCheckpointRejected, match=reason):
         _run(_manifest(), MemoryStore(payload))
 

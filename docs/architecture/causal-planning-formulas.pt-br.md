@@ -128,19 +128,30 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 
 ## Checkpoints e retomada (#934 PR 3c-1)
 
-Com um repositório de checkpoint (`run_causal_loop(…, checkpoint=…)`), o ciclo salva seu estado depois de cada passo e de cada rodada. Os passos são contabilizados um a um, então um job interrompido no meio de uma rodada guarda o que essa rodada gastou. O contrato é `execution.causal_checkpoint.CausalCheckpoint` (`schemas/causal_checkpoint.schema.json`). Ele guarda:
+Com um repositório de checkpoint (`run_causal_loop(…, checkpoint=…)`), o ciclo salva seu estado em cinco momentos:
+- antes de cada chamada de handler;
+- depois de cada passo;
+- depois de cada rodada;
+- quando o job termina;
+- depois de uma migração ou de uma retomada terminal, que salva na escrita seguinte.
 
-- a identidade do job;
+Os passos são contabilizados um a um, então um job interrompido no meio de uma rodada guarda o que essa rodada gastou. O contrato é `execution.causal_checkpoint.CausalCheckpoint` (`schemas/causal_checkpoint.schema.json`). Ele guarda:
+
+- o documento a que pertence (`scope`: id do manifesto, id do documento de origem, digest da origem) e a identidade do job;
+- um digest do conteúdo;
 - o último manifesto observado;
 - as contagens de falha, as retiradas e as chamadas;
 - as entregas confirmadas, cada uma com sua revisão de conteúdo;
-- as rodadas usadas e o histórico (o snapshot, o resultado do planejamento, o digest do plano e os passos registrados de cada rodada).
+- o histórico de todas as rodadas (seu tamanho é o número de rodadas usadas);
+- as chamadas pendentes e interrompidas;
+- as migrações;
+- o resultado terminal e sua mensagem.
 
 **Identidade** (ADR-0037). A identidade do job é composta por:
 
 - o perfil (`causal@1`) e o schema do checkpoint;
-- o domínio composto sob o catálogo que o job pediu, e cada referência de fragmento;
-- o digest das referências de capacidade do catálogo, e o digest das referências com handler (os vínculos);
+- o domínio em que o job planeja, composto para as referências pedidas que têm handler, e cada referência de fragmento;
+- o digest das referências do catálogo, e o digest das referências com handler (os vínculos);
 - a política de entrega e os limites (`max_replans`, `failure_budget`).
 
 **Decisão de retomada** (`decide_resume`):
@@ -148,15 +159,21 @@ Com um repositório de checkpoint (`run_causal_loop(…, checkpoint=…)`), o ci
 | Checkpoint | Decisão | O que se mantém |
 |---|---|---|
 | nenhum | `fresh` | nada |
-| mesma identidade | `resumed` | tudo |
-| mesmo perfil e schema, outra identidade | `migrated` | o manifesto observado (resultados aceitos), o histórico, as contagens de falha e as retiradas por `failures-exhausted`, as chamadas e as rodadas usadas. As retiradas por indisponibilidade ou falta de handler e as entregas pertencem ao catálogo, ao registro e ao domínio antigos, e são descartadas |
-| outro perfil, schema desconhecido, payload ilegível | a política explícita `incompatible` | `reject` (padrão) levanta `CausalCheckpointRejected`; `restart` começa do manifesto do chamador e registra o motivo |
+| mesmo escopo e identidade | `resumed` | tudo, inclusive o resultado terminal |
+| mesmo escopo, perfil e schema, outra identidade | `migrated`, registrada em `migrations` | o manifesto observado (resultados aceitos), o histórico, as contagens de falha, as retiradas por `failures-exhausted`, as chamadas e as chamadas interrompidas. Quando o **domínio** mudou (catálogo, vínculos, fragmentos), as demais retiradas e as entregas são descartadas. Quando só a **política ou os limites** mudaram, elas são mantidas, exceto as entregas degradadas quando a política passa a proibi-las. O orçamento de falhas novo vale para as contagens restauradas, e uma retirada continua definitiva para o job. O resultado terminal é apagado |
+| outro documento, manifesto mais novo que o salvo, outro perfil, schema desconhecido, payload corrompido, manifesto inválido | a política explícita `incompatible` | `reject` (padrão) levanta `CausalCheckpointRejected`, sem tocar o manifesto do chamador; `restart` começa do manifesto do chamador e registra o motivo (decisão `restarted`) |
 
-**Nenhum efeito duas vezes.** Um job retomado ou migrado nunca continua no meio de um plano: ele replaneja a partir do manifesto observado, que substitui o do chamador. Um passo que estava em execução na interrupção é reconciliado pela observação. Se o resultado dele já é fato, não é refeito; se não é, é planejado de novo. Um handler interrompido antes de o passo entrar no journal pode ser chamado de novo, mas o resultado é gravado uma vez só. As rodadas contam para `max_replans` através das retomadas. Um checkpoint causal fica num repositório próprio, que o caminho 2.4 nunca lê. O adaptador para os checkpoints do job e o rollback para o perfil 2.4 fazem parte da ligação ao runtime (3c-3).
+O nome da política e o da decisão diferem de propósito: `restart` é o que o chamador permite, e `restarted` é o que aconteceu.
+
+**Estado terminal.** Um job que terminou (com qualquer resultado) o salva. Retomado com a mesma identidade, ele devolve esse resultado sem replanejar; só uma migração (uma identidade nova) pode tentar de novo. Um job retomado cujas metas já foram todas entregues termina sem uma rodada nova. As entregas confirmadas do conteúdo atual entram no problema como fatos `formula-delivered`, então um job com entrega parcial nunca entrega uma fórmula duas vezes.
+
+**Integridade.** `content_sha256` cobre o payload inteiro, e o manifesto salvo é validado antes de qualquer reaproveitamento, então um checkpoint corrompido ou gravado pela metade é detectado. O digest detecta acidentes; não é uma autenticação. Confia-se que o repositório não é forjado, e o seu adaptador (3c-3) responde pela atomicidade e pelo isolamento.
+
+**Nenhum efeito duas vezes, dentro do que é persistido.** Um job retomado ou migrado nunca continua no meio de um plano. Ele replaneja a partir do manifesto observado, que substitui o do chamador, com as entregas confirmadas como fatos. Antes de cada chamada de handler, o ciclo salva uma chamada **pendente**, com um id de operação estável formado pelo documento, o vínculo, os elementos e suas revisões de conteúdo. Um job interrompido entre essa chamada e o registro do passo no journal encontra a chamada pendente: ela é contada, registrada como **interrompida** e planejada de novo, já que o resultado não salvo se perdeu. O lado remoto dessa chamada não é reconciliado: isso exige capacidades idempotentes e é um gate da ligação ao runtime (#1012, #1040). As rodadas contam para `max_replans` através das retomadas, e um job que as esgota diz isso (`the replan budget is spent: …`).
 
 ## Ainda não
 
-- A identidade de checkpoint, a migração e o rollback de perfil, e a ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c, #1012). Seus gates, registrados na #1012:
+- O rollback para o perfil 2.4, o adaptador do repositório de checkpoint e a ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c-3, #1012, #1040). Seus gates, registrados na #1012:
   - o contexto de variáveis: a projeção lê as variáveis do manifesto, e a construção canônica, as do payload entregue;
   - a revisão de conteúdo: a validade de um resultado depende da invalidação #840 do executor, não de uma revisão guardada na sua proveniência;
   - as fórmulas `unresolved` ficam `pending` no relatório do ciclo; o runtime precisa encaminhá-las para revisão humana;

@@ -217,6 +217,7 @@ def compile_formula_problem(
     *,
     offered: Iterable[str],
     allow_degraded_delivery: bool,
+    delivered: Iterable[str] = (),
 ) -> CausalProblem:
     """The pilot problem for ``manifest`` under the catalogue snapshot ``offered``.
 
@@ -226,7 +227,10 @@ def compile_formula_problem(
     ``allow_degraded_delivery`` is the delivery policy, stated by the caller:
     the legacy ``delivery-policy`` allows a formula to be delivered as its
     LaTeX when the full route is unavailable. The high cost of the degraded
-    action is a preference, not this authorization.
+    action is a preference, not this authorization. ``delivered`` holds the
+    formulas whose delivery of the current content the closed loop already
+    confirmed: their goal holds in the initial state, so a resumed job does
+    not deliver them again (#934 PR 3c-1).
     """
     if offered is None:
         raise ValueError("The catalogue snapshot is required (#1012)")
@@ -237,12 +241,14 @@ def compile_formula_problem(
     renderable = manifest.source.media_type in RENDER_MEDIA_TYPES
     variables = document_variables(manifest)
     degradation_allowed = allow_degraded_delivery and not full_route() <= snapshot
+    done = set(delivered)
     facts = sorted(
-        f"({predicate} {symbols[element.id]})"
-        for element in formulas
-        for predicate in formula_facts(
-            element, renderable=renderable, variables=variables, degradation_allowed=degradation_allowed
-        )
+        [f"({predicate} {symbols[element.id]})"
+         for element in formulas
+         for predicate in formula_facts(
+             element, renderable=renderable, variables=variables, degradation_allowed=degradation_allowed
+         )]
+        + [f"(formula-delivered {symbols[element.id]})" for element in formulas if element.id in done]
     )
     objects = sorted(symbols.values())
     text = _render_problem(objects, facts)

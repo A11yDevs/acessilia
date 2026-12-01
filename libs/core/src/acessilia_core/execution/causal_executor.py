@@ -114,6 +114,9 @@ class CausalExecution:
 
 
 StepJournal = Callable[[CausalStepResult], None]
+#: Called right before a capability handler runs, with the step and the
+#: manifest it will change: a caller saves the pending call there (#934 PR 3c-1).
+CallIntent = Callable[[CausalStep, ProcessingManifest], None]
 
 
 @dataclass(frozen=True)
@@ -124,6 +127,7 @@ class _Context:
     domain_actions: dict[str, CausalAction]
     symbols: dict[str, str]
     policy: frozenset[Atom]
+    on_call: CallIntent | None = None
 
 
 def execute_causal_plan(
@@ -133,6 +137,7 @@ def execute_causal_plan(
     registry: CausalActionRegistry,
     *,
     on_step: StepJournal | None = None,
+    on_call: CallIntent | None = None,
 ) -> CausalExecution:
     """Run ``plan`` on ``manifest``, checking each step before and after it runs.
 
@@ -148,6 +153,7 @@ def execute_causal_plan(
     context = _Context(
         plan, dict(domain.actions), {element_id: symbol for symbol, element_id in problem.objects.items()},
         frozenset(atom for atom in read_problem(problem.text, domain).init if atom[0] in POLICY_PREDICATES),
+        on_call,
     )
     results: list[CausalStepResult] = []
     deliveries: dict[str, Delivery] = {}
@@ -180,7 +186,7 @@ def _step(
     elif step.binding is None:
         status, message = "confirmed", ""
     else:
-        called, (status, message) = _call(manifest, step, registry)
+        called, (status, message) = _call(manifest, step, registry, context.on_call)
     observed = observe_formulas(manifest, step.arguments)
     if status == "confirmed" and step.binding is not None:
         status = _confirm(action, binding, _state(context, observed))
@@ -203,7 +209,7 @@ _CALLED: dict[ActionStatus, StepStatus] = {"succeeded": "confirmed", "failed": "
 
 
 def _call(
-    manifest: ProcessingManifest, step: CausalStep, registry: CausalActionRegistry
+    manifest: ProcessingManifest, step: CausalStep, registry: CausalActionRegistry, on_call: CallIntent | None
 ) -> tuple[bool, tuple[StepStatus, str]]:
     """Whether a handler was called, and how it went (``confirmed`` pending observation)."""
     assert step.binding is not None
@@ -211,6 +217,8 @@ def _call(
     if handler is None:
         return False, ("unavailable", f"no handler for {step.binding}")
     arguments = tuple(step.arguments)
+    if on_call is not None:
+        on_call(step, manifest)
     try:
         outcome = run_with_derived_writes(
             manifest, snapshot_derived_results(manifest), lambda: handler(manifest, arguments)

@@ -59,11 +59,16 @@ from typing import Any, Literal, Protocol
 
 from acessilia_core.execution.causal_actions import CausalActionRegistry
 from acessilia_core.execution.causal_checkpoint import (
+    CHECKPOINT_SCHEMA_ID,
     CausalCheckpoint,
     CausalCheckpointStore,
     CausalJobIdentity,
     DeliveryRecord,
     IncompatiblePolicy,
+    JobScope,
+    LoopOutcome,
+    MigrationRecord,
+    PendingCall,
     ResumeDecision,
     RoundRecord,
     StepRecord,
@@ -77,16 +82,13 @@ from acessilia_core.execution.causal_executor import (
     StepJournal,
     execute_causal_plan,
 )
+from acessilia_core.hashing import json_sha256
 from acessilia_core.manifest.derived import content_revision
 from acessilia_core.manifest.models import ProcessingManifest
-from acessilia_core.pipeline.checkpointing import manifest_payload
 from acessilia_core.planning.causal_engine import CausalPlanningResult
 from acessilia_core.planning.causal_formulas import observe_formulas, pilot_formulas
-from acessilia_core.planning.causal_plan import CausalPlanError
+from acessilia_core.planning.causal_plan import CausalPlanError, CausalStep
 
-LoopOutcome = Literal[
-    "completed", "unsolvable", "search-incomplete", "resource-limit", "invalid-plan", "error", "replan-limit"
-]
 FormulaStatus = Literal["delivered", "delivered-degraded", "ready", "pending", "needs-review"]
 FULL_DELIVERY = "deliver-formula"
 DEGRADED_DELIVERY = "deliver-formula-degraded"
@@ -104,9 +106,17 @@ class CausalPlanner(Protocol):
     """What the loop needs from a planner: ``CausalPlanningEngine.plan``."""
 
     def plan(
-        self, manifest: ProcessingManifest, *, offered: Iterable[str], allow_degraded_delivery: bool
+        self,
+        manifest: ProcessingManifest,
+        *,
+        offered: Iterable[str],
+        allow_degraded_delivery: bool,
+        delivered: Iterable[str] = (),
     ) -> CausalPlanningResult:
-        """The planning result for ``manifest`` under the snapshot ``offered``."""
+        """The planning result for ``manifest`` under the snapshot ``offered``.
+
+        ``delivered`` holds the formulas whose delivery is already confirmed.
+        """
         raise NotImplementedError
 
 
@@ -128,7 +138,8 @@ class CausalRunReport:
     #: Capability ref -> why it left the snapshot (``no-handler``,
     #: ``unavailable``, ``failures-exhausted``).
     withdrawn: Mapping[str, str]
-    #: Capability ref -> how many times its handler was called, across resumes.
+    #: Capability ref -> how many times its handler was called, across resumes
+    #: (an interrupted call included).
     calls: Mapping[str, int]
     #: Formula id -> its final status.
     formulas: Mapping[str, FormulaStatus]
@@ -137,6 +148,8 @@ class CausalRunReport:
     resume: ResumeDecision = ResumeDecision("fresh")
     #: Every round of the job, across resumes, as the checkpoint keeps them.
     history: tuple[RoundRecord, ...] = ()
+    #: Calls a stopped job made whose step was never journaled.
+    interrupted: tuple[PendingCall, ...] = ()
 
     @property
     def replans(self) -> int:
@@ -160,31 +173,49 @@ class _Loop:
     calls: Counter[str] = field(default_factory=Counter)
     deliveries: dict[str, Delivery] = field(default_factory=dict)
     history: list[RoundRecord] = field(default_factory=list)
+    pending: list[PendingCall] = field(default_factory=list)
+    interrupted: list[PendingCall] = field(default_factory=list)
+    migrations: list[MigrationRecord] = field(default_factory=list)
+    outcome: LoopOutcome | None = None
+    message: str = ""
 
     def restore(self, checkpoint: CausalCheckpoint) -> None:
-        """Take the budgets, withdrawals, deliveries and history ``checkpoint`` kept."""
+        """Take what ``checkpoint`` kept, and reconcile the calls it left pending.
+
+        A pending call was made, but its step was never journaled: it is
+        counted and recorded as interrupted, and planned again.
+        """
         self.withdrawn = {**self.withdrawn, **checkpoint.withdrawn}
         self.snapshot -= set(self.withdrawn)
         self.failures = Counter(checkpoint.failures)
         self.calls = Counter(checkpoint.calls)
         self.deliveries = checkpoint.restored_deliveries()
         self.history = list(checkpoint.history)
+        self.migrations = list(checkpoint.migrations)
+        self.interrupted = [*checkpoint.interrupted, *checkpoint.pending]
+        self.calls.update(call.binding for call in checkpoint.pending)
+        self.outcome, self.message = checkpoint.outcome, checkpoint.message
 
-    def payload(self, identity: CausalJobIdentity, manifest: ProcessingManifest) -> dict[str, Any]:
-        return CausalCheckpoint(
-            identity=identity, identity_sha256=identity.digest(), manifest=manifest_payload(manifest),
-            withdrawn=dict(self.withdrawn), failures=dict(self.failures), calls=dict(self.calls),
-            deliveries={element_id: DeliveryRecord(action=d.action, revision=d.revision)
-                        for element_id, d in self.deliveries.items()},
-            rounds_used=len(self.history), history=self.history,
-        ).model_dump(mode="json", by_alias=True)
+    def payload(self, scope: JobScope, identity: CausalJobIdentity, manifest: ProcessingManifest) -> dict[str, Any]:
+        state = manifest.model_dump(mode="json", by_alias=True)
+        return CausalCheckpoint.model_validate({
+            "$schema": CHECKPOINT_SCHEMA_ID, "scope": scope, "identity": identity,
+            "identity_sha256": identity.digest(), "content_sha256": "0" * 64, "manifest": state,
+            "withdrawn": dict(self.withdrawn), "failures": dict(self.failures), "calls": dict(self.calls),
+            "deliveries": {element_id: DeliveryRecord(action=d.action, revision=d.revision)
+                           for element_id, d in self.deliveries.items()},
+            "history": self.history, "pending": self.pending, "interrupted": self.interrupted,
+            "migrations": self.migrations, "outcome": self.outcome, "message": self.message,
+        }).sealed().model_dump(mode="json", by_alias=True)
 
     def record(self, step: CausalStepResult, manifest: ProcessingManifest) -> None:
         """Account one journaled step: calls, confirmed deliveries, failures and withdrawals.
 
         Done step by step, before the checkpoint is saved, so a job stopped
-        inside a round keeps what that round spent.
+        inside a round keeps what that round spent. The step's pending call,
+        if any, is settled.
         """
+        self.pending.clear()
         if step.called and step.binding:
             self.calls[step.binding] += 1
         if step.binding is None:
@@ -210,6 +241,7 @@ class _Job:
     planner: CausalPlanner
     registry: CausalActionRegistry
     allow_degraded_delivery: bool
+    scope: JobScope
     identity: CausalJobIdentity
     store: CausalCheckpointStore | None
     on_step: StepJournal | None
@@ -217,7 +249,17 @@ class _Job:
 
     def save(self) -> None:
         if self.store is not None:
-            self.store.save(self.loop.payload(self.identity, self.manifest))
+            self.store.save(self.loop.payload(self.scope, self.identity, self.manifest))
+
+    def intend(self, step: CausalStep, manifest: ProcessingManifest) -> None:
+        """Save the call ``step`` is about to make, before it is made."""
+        assert step.binding is not None
+        revisions = {element.id: content_revision(element) for element in manifest.elements
+                     if element.id in step.arguments}
+        key = {"scope": self.scope.model_dump(), "binding": step.binding, "revisions": revisions}
+        self.loop.pending = [PendingCall(operation_id=json_sha256(key), binding=step.binding,
+                                         arguments=list(step.arguments), revisions=revisions)]
+        self.save()
 
     def journal(self, step: CausalStepResult) -> None:
         """Record ``step`` in the history and the checkpoint before the caller's journal sees it."""
@@ -227,12 +269,17 @@ class _Job:
         if self.on_step is not None:
             self.on_step(step)
 
+    def finish(self, outcome: LoopOutcome, message: str) -> None:
+        self.loop.outcome, self.loop.message = outcome, message
+        self.save()
+
     def round(self, rounds: list[CausalRound]) -> tuple[LoopOutcome | None, str]:
         """Plan and run one round; an outcome ends the loop."""
         snapshot = frozenset(self.loop.snapshot)
-        planning = self.planner.plan(
-            self.manifest, offered=snapshot, allow_degraded_delivery=self.allow_degraded_delivery
-        )
+        delivered = [element_id for element_id, status in _statuses(self.manifest, self.loop.deliveries).items()
+                     if status in {"delivered", "delivered-degraded"}]
+        planning = self.planner.plan(self.manifest, offered=snapshot,
+                                     allow_degraded_delivery=self.allow_degraded_delivery, delivered=delivered)
         record = RoundRecord(offered=sorted(snapshot), planning_outcome=planning.outcome,
                              plan_sha256=planning.plan.plan_sha256 if planning.plan else None)
         self.loop.history.append(record)
@@ -241,13 +288,11 @@ class _Job:
             rounds.append(CausalRound(planning, snapshot))
             return _NO_PLAN.get(planning.outcome, "error"), planning.message
         try:
-            execution = execute_causal_plan(
-                self.manifest, planning.plan, planning.problem, self.registry, on_step=self.journal
-            )
+            execution = execute_causal_plan(self.manifest, planning.plan, planning.problem, self.registry,
+                                            on_step=self.journal, on_call=self.intend)
         except CausalPlanError as exc:
             rounds.append(CausalRound(planning, snapshot, refused=str(exc)))
             record.refused = str(exc)
-            self.save()
             return "invalid-plan", str(exc)
         rounds.append(CausalRound(planning, snapshot, execution))
         record.execution_outcome = execution.outcome
@@ -277,10 +322,12 @@ def run_causal_loop(
 
     With a ``checkpoint`` store, the job first decides how to reuse what it
     holds (``decide_resume``; ``incompatible`` is the explicit policy for a
-    checkpoint it cannot reuse), then saves its state after every step and
-    round. A resumed or migrated job continues from the observed manifest it
-    saved, which replaces ``manifest``'s contents, and its rounds count
-    toward ``max_replans`` across resumes.
+    checkpoint it cannot reuse), then saves its state before every handler
+    call, after every step and round, and when it ends. A resumed or migrated
+    job continues from the observed manifest it saved, which replaces
+    ``manifest``'s contents; its rounds count toward ``max_replans`` across
+    resumes; a job that already ended returns its outcome without planning
+    again; one whose goals are all delivered completes without a new round.
     """
     if offered is None:
         raise ValueError("The catalogue snapshot is required (#1012)")
@@ -289,25 +336,40 @@ def run_causal_loop(
     requested = frozenset(offered)
     identity = causal_job_identity(offered=requested, registry=registry, allow_degraded_delivery=allow_degraded_delivery,
                                    max_replans=max_replans, failure_budget=failure_budget)
-    decision, kept = decide_resume(checkpoint.load() if checkpoint else None, identity, incompatible=incompatible)
+    decision, kept = decide_resume(checkpoint.load() if checkpoint else None, identity, manifest,
+                                   incompatible=incompatible)
     loop = _Loop(set(requested & registry.refs()), {ref: "no-handler" for ref in sorted(requested - registry.refs())},
                  failure_budget)
     if kept is not None:
         _adopt(manifest, kept.manifest)
         loop.restore(kept)
-    job = _Job(manifest, planner, registry, allow_degraded_delivery, identity, checkpoint, on_step, loop)
+    job = _Job(manifest, planner, registry, allow_degraded_delivery, JobScope.of(manifest), identity, checkpoint,
+               on_step, loop)
     rounds: list[CausalRound] = []
-    outcome: LoopOutcome = "replan-limit"
-    message = ""
-    while len(loop.history) <= max_replans:
-        ended, message = job.round(rounds)
-        if ended is not None:
-            outcome = ended
-            break
+    outcome, message = _run(job, kept is not None, max_replans, rounds)
     return CausalRunReport(
         outcome, tuple(rounds), MappingProxyType(loop.withdrawn), MappingProxyType(dict(loop.calls)),
         MappingProxyType(_statuses(manifest, loop.deliveries)), message, decision, tuple(loop.history),
+        tuple(loop.interrupted),
     )
+
+
+def _run(job: _Job, resumed: bool, max_replans: int, rounds: list[CausalRound]) -> tuple[LoopOutcome, str]:
+    """The rounds of one run, and how the job ends; the end is saved in the checkpoint."""
+    loop = job.loop
+    if loop.outcome is not None:
+        return loop.outcome, loop.message
+    if resumed and _all_delivered(job.manifest, loop.deliveries):
+        job.finish("completed", "every goal was already delivered")
+        return "completed", loop.message
+    while len(loop.history) <= max_replans:
+        ended, message = job.round(rounds)
+        if ended is not None:
+            job.finish(ended, message)
+            return ended, message
+    message = f"the replan budget is spent: {len(loop.history)} rounds used, max_replans={max_replans}"
+    job.finish("replan-limit", message)
+    return "replan-limit", message
 
 
 def _adopt(manifest: ProcessingManifest, payload: Mapping[str, Any]) -> None:

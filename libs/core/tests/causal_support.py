@@ -65,11 +65,18 @@ class SearchPlanner:
         self.calls: list[frozenset[str]] = []
 
     def plan(
-        self, manifest: ProcessingManifest, *, offered: Iterable[str], allow_degraded_delivery: bool
+        self,
+        manifest: ProcessingManifest,
+        *,
+        offered: Iterable[str],
+        allow_degraded_delivery: bool,
+        delivered: Iterable[str] = (),
     ) -> CausalPlanningResult:
         snapshot = frozenset(offered)
         self.calls.append(snapshot)
-        problem = compile_formula_problem(manifest, offered=snapshot, allow_degraded_delivery=allow_degraded_delivery)
+        problem = compile_formula_problem(
+            manifest, offered=snapshot, allow_degraded_delivery=allow_degraded_delivery, delivered=delivered
+        )
         lines = search(problem)
         timings = MappingProxyType({"compile": 0, "search": 0})
         if lines is None:

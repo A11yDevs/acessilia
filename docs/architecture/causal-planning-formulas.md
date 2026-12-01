@@ -128,19 +128,30 @@ The pinned Fast Downward job solves problems compiled from manifests:
 
 ## Checkpoints and resume (#934 PR 3c-1)
 
-With a checkpoint store (`run_causal_loop(…, checkpoint=…)`), the loop saves its state after every step and every round. Steps are accounted one at a time, so a job stopped inside a round keeps what that round spent. The contract is `execution.causal_checkpoint.CausalCheckpoint` (`schemas/causal_checkpoint.schema.json`). It holds:
+With a checkpoint store (`run_causal_loop(…, checkpoint=…)`), the loop saves its state at five points:
+- before each handler call;
+- after each step;
+- after each round;
+- when the job ends;
+- after a migration or a terminal resume, which saves on its next write.
 
-- the job's identity;
+Steps are accounted one at a time, so a job stopped inside a round keeps what that round spent. The contract is `execution.causal_checkpoint.CausalCheckpoint` (`schemas/causal_checkpoint.schema.json`). It holds:
+
+- the document it belongs to (`scope`: manifest id, source document id, source digest) and the job's identity;
+- a content digest;
 - the last observed manifest;
 - the failure counts, withdrawals and calls;
 - the confirmed deliveries, each with its content revision;
-- the rounds used and the history (every round's snapshot, planning outcome, plan digest and journaled steps).
+- the history of every round (its length is the rounds used);
+- the pending and interrupted calls;
+- the migrations;
+- the terminal outcome and its message.
 
 **Identity** (ADR-0037). The job's identity is made of:
 
 - the profile (`causal@1`) and the checkpoint schema;
-- the domain composed under the catalogue the job asked for, and every fragment reference;
-- the digest of the catalogue's capability refs, and the digest of the refs with a handler (the bindings);
+- the domain the job plans in, composed for the requested refs it has handlers for, and every fragment reference;
+- the digest of the catalogue's refs, and the digest of the refs with a handler (the bindings);
 - the delivery policy and the bounds (`max_replans`, `failure_budget`).
 
 **Resume decision** (`decide_resume`):
@@ -148,15 +159,21 @@ With a checkpoint store (`run_causal_loop(…, checkpoint=…)`), the loop saves
 | Checkpoint | Decision | Kept |
 |---|---|---|
 | none | `fresh` | nothing |
-| same identity | `resumed` | everything |
-| same profile and schema, another identity | `migrated` | the observed manifest (accepted results), the history, the failure counts and the `failures-exhausted` withdrawals, the calls and the rounds used. Withdrawals for unavailability or a missing handler and the deliveries belong to the old catalogue, registry and domain, and are dropped |
-| another profile, an unknown schema, an unreadable payload | the explicit `incompatible` policy | `reject` (the default) raises `CausalCheckpointRejected`; `restart` starts from the caller's manifest and records why |
+| same scope and identity | `resumed` | everything, the terminal outcome included |
+| same scope, profile and schema, another identity | `migrated`, recorded in `migrations` | the observed manifest (accepted results), the history, the failure counts, the `failures-exhausted` withdrawals, the calls and the interrupted calls. When the **domain** changed (catalogue, bindings, fragments), the other withdrawals and the deliveries are dropped. When only the **policy or bounds** changed, they are kept, except degraded deliveries once the policy forbids them. The new failure budget applies to the restored counts, and a withdrawal stays definitive for the job. The terminal outcome is cleared |
+| another document, a manifest newer than the saved one, another profile, an unknown schema, a corrupted payload, an invalid manifest | the explicit `incompatible` policy | `reject` (the default) raises `CausalCheckpointRejected`, and the caller's manifest is untouched; `restart` starts from the caller's manifest and records why (decision `restarted`) |
 
-**No effect twice.** A resumed or migrated job never continues inside a plan: it plans again from the observed manifest, which replaces the caller's. A step that was running when the job stopped is reconciled by observation. If its result is a fact, it is not redone; if not, it is planned again. A handler interrupted before its step was journaled may be called again, but its result is written once. Rounds count toward `max_replans` across resumes. A causal checkpoint lives in its own store, which the 2.4 path never reads. The adapter to the job's checkpoints, and the rollback to the 2.4 profile, are part of the runtime wiring (3c-3).
+The policy name and the decision name differ on purpose: `restart` is what the caller allows, and `restarted` is what happened.
+
+**Terminal state.** A job that ended (any outcome) saves it. Resumed under the same identity, it returns that outcome without planning again; only a migration (a new identity) may try again. A resumed job whose goals are all delivered already completes without a new round. Confirmed deliveries of the current content enter the problem as `formula-delivered` facts, so a partially delivered job never delivers a formula twice.
+
+**Integrity.** `content_sha256` covers the whole payload, and the saved manifest is validated before any reuse, so a corrupted or partially written checkpoint is caught. The digest detects accidents; it is not an authentication. The store is trusted not to be forged, and its adapter (3c-3) answers for atomicity and isolation.
+
+**No effect twice, within what is persisted.** A resumed or migrated job never continues inside a plan. It plans again from the observed manifest, which replaces the caller's, with the confirmed deliveries as facts. Before each handler call, the loop saves a **pending** call, with a stable operation id built from the document, the binding, the elements and their content revisions. A job stopped between that call and the journal of its step finds the call pending: it is counted, recorded as **interrupted**, and planned again, since its unsaved result was lost. The remote side of such a call is not reconciled: that needs idempotent capabilities, and is a gate of the runtime wiring (#1012, #1040). Rounds count toward `max_replans` across resumes, and a job that runs out of them says so (`the replan budget is spent: …`).
 
 ## Not yet
 
-- Checkpoint identity, profile migration and rollback, and the opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c, #1012). Its gates, recorded in #1012:
+- The rollback to the 2.4 profile, the checkpoint store adapter, and the opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c-3, #1012, #1040). Its gates, recorded in #1012:
   - the variable context: the projection reads the manifest's variables, the canonical build the delivered payload's;
   - content revision: a result's validity relies on the executor's #840 invalidation, not on a revision stored in its provenance;
   - `unresolved` formulas stay `pending` in the loop's report; the runtime must route them to human review;

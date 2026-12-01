@@ -127,6 +127,106 @@
       "title": "FragmentIdentity",
       "type": "object"
     },
+    "JobScope": {
+      "additionalProperties": false,
+      "description": "The document a checkpoint belongs to.",
+      "properties": {
+        "manifest_id": {
+          "minLength": 1,
+          "title": "Manifest Id",
+          "type": "string"
+        },
+        "document_id": {
+          "minLength": 1,
+          "title": "Document Id",
+          "type": "string"
+        },
+        "source_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Source Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "manifest_id",
+        "document_id",
+        "source_sha256"
+      ],
+      "title": "JobScope",
+      "type": "object"
+    },
+    "MigrationRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "from_identity_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "From Identity Sha256",
+          "type": "string"
+        },
+        "to_identity_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "To Identity Sha256",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "domain",
+            "policy"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from_identity_sha256",
+        "to_identity_sha256",
+        "kind",
+        "reason"
+      ],
+      "title": "MigrationRecord",
+      "type": "object"
+    },
+    "PendingCall": {
+      "additionalProperties": false,
+      "description": "A handler call saved before it was made, until its step is journaled.",
+      "properties": {
+        "operation_id": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "binding": {
+          "title": "Binding",
+          "type": "string"
+        },
+        "arguments": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Arguments",
+          "type": "array"
+        },
+        "revisions": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Revisions",
+          "type": "object"
+        }
+      },
+      "required": [
+        "operation_id",
+        "binding",
+        "arguments",
+        "revisions"
+      ],
+      "title": "PendingCall",
+      "type": "object"
+    },
     "RoundRecord": {
       "additionalProperties": false,
       "description": "One round of the loop, as the history keeps it.",
@@ -139,6 +239,15 @@
           "type": "array"
         },
         "planning_outcome": {
+          "enum": [
+            "solved",
+            "solved-at-limit",
+            "unsolvable",
+            "search-incomplete",
+            "resource-limit",
+            "invalid-plan",
+            "error"
+          ],
           "title": "Planning Outcome",
           "type": "string"
         },
@@ -157,6 +266,11 @@
         "execution_outcome": {
           "anyOf": [
             {
+              "enum": [
+                "completed",
+                "replan-required",
+                "stale-plan"
+              ],
               "type": "string"
             },
             {
@@ -222,6 +336,14 @@
           "title": "Binding"
         },
         "status": {
+          "enum": [
+            "confirmed",
+            "failed",
+            "unavailable",
+            "effect-not-observed",
+            "precondition-not-observed",
+            "error"
+          ],
           "title": "Status",
           "type": "string"
         },
@@ -236,12 +358,10 @@
           "type": "string"
         },
         "message": {
-          "default": "",
           "title": "Message",
           "type": "string"
         },
         "called": {
-          "default": false,
           "title": "Called",
           "type": "boolean"
         },
@@ -264,7 +384,10 @@
         "binding",
         "status",
         "started_at",
-        "completed_at"
+        "completed_at",
+        "message",
+        "called",
+        "observed"
       ],
       "title": "StepRecord",
       "type": "object"
@@ -273,13 +396,15 @@
   "$id": "urn:a11y-devs:schema:causal-checkpoint:1.0.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The checkpoint of a causal planning job (ADR-0037): its identity, the last observed manifest, the budgets, the withdrawn capabilities, the confirmed deliveries and the history.",
+  "description": "The checkpoint of a causal planning job (ADR-0037): the document it belongs to, its identity, the last observed manifest, the budgets, the withdrawn capabilities, the confirmed deliveries, the pending and interrupted calls, the history and the terminal outcome.",
   "properties": {
     "$schema": {
       "const": "urn:a11y-devs:schema:causal-checkpoint:1.0.0",
-      "default": "urn:a11y-devs:schema:causal-checkpoint:1.0.0",
       "title": "$Schema",
       "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/JobScope"
     },
     "identity": {
       "$ref": "#/$defs/CausalJobIdentity"
@@ -287,6 +412,11 @@
     "identity_sha256": {
       "pattern": "^[a-f0-9]{64}$",
       "title": "Identity Sha256",
+      "type": "string"
+    },
+    "content_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Content Sha256",
       "type": "string"
     },
     "manifest": {
@@ -303,6 +433,7 @@
     },
     "failures": {
       "additionalProperties": {
+        "minimum": 0,
         "type": "integer"
       },
       "title": "Failures",
@@ -310,6 +441,7 @@
     },
     "calls": {
       "additionalProperties": {
+        "minimum": 0,
         "type": "integer"
       },
       "title": "Calls",
@@ -322,24 +454,76 @@
       "title": "Deliveries",
       "type": "object"
     },
-    "rounds_used": {
-      "default": 0,
-      "minimum": 0,
-      "title": "Rounds Used",
-      "type": "integer"
-    },
     "history": {
       "items": {
         "$ref": "#/$defs/RoundRecord"
       },
       "title": "History",
       "type": "array"
+    },
+    "pending": {
+      "items": {
+        "$ref": "#/$defs/PendingCall"
+      },
+      "title": "Pending",
+      "type": "array"
+    },
+    "interrupted": {
+      "items": {
+        "$ref": "#/$defs/PendingCall"
+      },
+      "title": "Interrupted",
+      "type": "array"
+    },
+    "migrations": {
+      "items": {
+        "$ref": "#/$defs/MigrationRecord"
+      },
+      "title": "Migrations",
+      "type": "array"
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "enum": [
+            "completed",
+            "unsolvable",
+            "search-incomplete",
+            "resource-limit",
+            "invalid-plan",
+            "error",
+            "replan-limit"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Outcome"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
     }
   },
   "required": [
+    "$schema",
+    "scope",
     "identity",
     "identity_sha256",
-    "manifest"
+    "content_sha256",
+    "manifest",
+    "withdrawn",
+    "failures",
+    "calls",
+    "deliveries",
+    "history",
+    "pending",
+    "interrupted",
+    "migrations",
+    "outcome",
+    "message"
   ],
   "title": "CausalCheckpoint",
   "type": "object"

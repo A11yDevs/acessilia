@@ -115,10 +115,17 @@ class CausalPlanningEngine:
         self.timeout_seconds = timeout_seconds
 
     def plan(
-        self, manifest: ProcessingManifest, *, offered: Iterable[str], allow_degraded_delivery: bool
+        self,
+        manifest: ProcessingManifest,
+        *,
+        offered: Iterable[str],
+        allow_degraded_delivery: bool,
+        delivered: Iterable[str] = (),
     ) -> CausalPlanningResult:
         clock = perf_counter()
-        problem = compile_formula_problem(manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery)
+        problem = compile_formula_problem(
+            manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery, delivered=delivered
+        )
         timings = {"compile": _since(clock)}
         clock = perf_counter()
         run = run_fast_downward(
