@@ -103,39 +103,33 @@ _SPEECH = _FormulaMethod(
 )
 
 
-def _run_formula_method(
-    method: _FormulaMethod, manifest: ProcessingManifest, obligation_id: str, config: CoreConfig
-) -> MethodResult:
-    """Run ``method`` on each target formula; an unavailable capability fails it (ADR-0007)."""
-    elements = _formula_elements_for_obligation(manifest, obligation_id)
-    if not elements:
-        return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
-    produced = 0
-    variables = document_variables(manifest)
-    for element in elements:
-        try:
-            produced += bool(method.produce(element, variables, toolbox=config.toolbox))
-        except MathCapabilityUnavailable as exc:
-            logger.warning("Handler {}: {}", method.name, exc)
-            return MethodResult(
-                success=False, validated=False, message=t(method.unavailable).format(reason=exc.reason)
-            )
-    if produced == len(elements):
-        return MethodResult(
-            success=True, validated=True, message=n(*method.generated, produced).format(count=produced)
-        )
-    return MethodResult(
-        success=False,
-        validated=False,
-        message=n(*method.partial, len(elements)).format(done=produced, total=len(elements)),
-    )
-
-
 def _formula_method_handler(method: _FormulaMethod, name: str, doc: str) -> Callable[..., MethodResult]:
     """The executor handler of ``method``, under its historical name."""
 
     def handler(manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig) -> MethodResult:
-        return _run_formula_method(method, manifest, obligation_id, config)
+        # Each target formula; an unavailable capability fails the method (ADR-0007).
+        elements = _formula_elements_for_obligation(manifest, obligation_id)
+        if not elements:
+            return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
+        produced = 0
+        variables = document_variables(manifest)
+        for element in elements:
+            try:
+                produced += bool(method.produce(element, variables, toolbox=config.toolbox))
+            except MathCapabilityUnavailable as exc:
+                logger.warning("Handler {}: {}", method.name, exc)
+                return MethodResult(
+                    success=False, validated=False, message=t(method.unavailable).format(reason=exc.reason)
+                )
+        if produced == len(elements):
+            return MethodResult(
+                success=True, validated=True, message=n(*method.generated, produced).format(count=produced)
+            )
+        return MethodResult(
+            success=False,
+            validated=False,
+            message=n(*method.partial, len(elements)).format(done=produced, total=len(elements)),
+        )
 
     handler.__name__ = handler.__qualname__ = name
     handler.__doc__ = doc
