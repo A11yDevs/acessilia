@@ -222,6 +222,72 @@ def test_payload_math_variables_are_the_canonical_context() -> None:
     ]
 
 
+def test_scene_text_is_not_a_page_block_or_conversion_evidence() -> None:
+    """#1007: a scene_text ``h != 0`` never reaches the canonical math context.
+
+    The formula ``h(12+h)`` alone reads ``h`` as a function, not a variable;
+    only the scene text would establish it. The projection drops the
+    scene_text element as a page block, though its residue may stay in the
+    picture's alt text. The conversion must survive the real
+    manifest -> payload -> canonical boundary without the enricher receiving
+    marked LaTeX.
+    """
+    formula = build_element("f1", "formula", text="h(12+h)", reading_order=1)
+    _converted(formula)
+    picture = build_element(
+        "pic-1", "picture", text="A photographed bench.", reading_order=2
+    )
+    scene = build_element(
+        "st-1",
+        "paragraph",
+        text="seja $h \\neq 0$",
+        reading_order=3,
+        metadata={
+            "visual_text_ownership": {
+                "role": "scene_text",
+                "confidence": 1.0,
+                "reason": "standalone_scene_ocr",
+                "owner_id": "pic-1",
+            }
+        },
+    )
+    manifest = build_manifest([formula, picture, scene], [])
+
+    # Precondition: the raw manifest sees h as a variable.
+    assert document_variables(manifest) == frozenset({"h"})
+
+    payload = _payload(manifest)
+    enricher = _RecordingEnricher()
+    canonical = build_canonical_document(payload, title="t", math_enricher=enricher)
+
+    blocks = [block for page in payload["pages"] for block in page["blocks"]]
+    assert all(
+        block.get("metadata", {}).get("manifest_element_id") != "st-1"
+        for block in blocks
+    )
+    picture_block = next(
+        block
+        for block in blocks
+        if block.get("metadata", {}).get("manifest_element_id") == "pic-1"
+    )
+    assert "h \\neq 0" in picture_block["alt_text"]
+    assert payload_math_variables(payload) == frozenset()
+    assert formula.metadata["mathml"] == "<math/>"
+    assert formula.metadata["verbalization"] == "fala antiga"
+    assert enricher.calls == []
+
+    math_blocks = [
+        block
+        for section in canonical["sections"]
+        for block in section["blocks"]
+        if block.get("type") == "math"
+    ]
+    assert len(math_blocks) == 1
+    assert math_blocks[0]["text"] == "h(12+h)"
+    assert math_blocks[0]["metadata"]["mathml"] == "<math/>"
+    assert math_blocks[0]["alt_text"] == "fala antiga"
+
+
 def test_payload_math_variables_ignore_content_outside_the_projection() -> None:
     """A scene text excluded from the pages is not evidence for the canonical
     build; the invalidation must use the same context."""
