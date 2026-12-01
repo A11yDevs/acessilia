@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+from types import SimpleNamespace
+
 import pytest
 from core_config_support import default_core_config
 from pddl_support import build_element
@@ -14,6 +17,12 @@ from acessilia_core.execution.causal_actions import (
 )
 from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.enrichment import formula_readers
+from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
+from acessilia_core.pipeline.enrichment.formula_evidence import (
+    CROP_REF,
+    crop_reference,
+    refusal_record,
+)
 from acessilia_sdk.operations.formula import FormulaCrop
 
 BOX = BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT")
@@ -32,10 +41,42 @@ def formula(element_id="f1", *, text=TEXT_LAYER, reading_order=1, **metadata):
     return element
 
 
-def cropped(tmp_path, element_id="f1", **kwargs):
-    crop = tmp_path / f"{element_id}.png"
-    crop.write_bytes(b"png")
-    return formula(element_id, region_crop=str(crop), **kwargs)
+#: The source digest ``build_manifest`` gives every manifest.
+SOURCE = "a" * 64
+
+
+def crop_path(element, content=b"png"):
+    """Where ``pdf.render`` saves a crop of ``element``: a content-addressed artifact path."""
+    return f"artifacts/regions/{element.id}/{hashlib.sha256(content).hexdigest()}.png"
+
+
+def with_crop(element, tmp_path, *, content=b"png", write=True):
+    """Give ``element`` a crop under ``tmp_path`` (the run's data directory), as ``pdf.render`` records it."""
+    relative = crop_path(element, content)
+    crop = tmp_path / relative
+    if write:
+        crop.parent.mkdir(parents=True, exist_ok=True)
+        crop.write_bytes(content)
+    element.metadata["region_crop"] = str(crop)
+    element.metadata[CROP_REF] = crop_reference(
+        element, artifact_id=f"artifact-formula-crop-{element.id}", path=relative,
+        sha256=hashlib.sha256(content).hexdigest(), source_sha256=SOURCE,
+    )
+    return element
+
+
+def refuse(element, reader, rejected=None):
+    """Record a refusal by ``reader`` of ``element`` as it is now."""
+    refused = element.metadata.setdefault(FORMULA_READING_REFUSED, {})
+    refused[reader] = refusal_record(element, reader, rejected or {}, SOURCE)
+    return element
+
+
+def cropped(tmp_path, element_id="f1", *, refused=None, **kwargs):
+    element = with_crop(formula(element_id, **kwargs), tmp_path)
+    for reader, rejected in (refused or {}).items():
+        refuse(element, reader, rejected)
+    return element
 
 
 def vision(kind="formula", latex=AGREEING, description="", uncertain=False):
@@ -91,3 +132,15 @@ def toolbox(monkeypatch):
     monkeypatch.setattr(formula_readers, "toolbox_recognize_formula", recognize)
     Toolbox.crops, Toolbox.candidates, Toolbox.calls = [], [], []
     return Toolbox
+
+
+def crops_never_written(tmp_path):
+    """A ``write_atomic_artifact`` that records a crop artifact but writes no file: a crop lost every time."""
+    content = b"png"
+    relative = f"artifacts/regions/lost/{hashlib.sha256(content).hexdigest()}.png"
+
+    def write(*args, **kwargs):
+        return SimpleNamespace(id="artifact-formula-crop-lost", path=str(tmp_path / relative),
+                               sha256=hashlib.sha256(content).hexdigest())
+
+    return write

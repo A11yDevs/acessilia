@@ -1,4 +1,4 @@
-# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b, 3c-1 e 3c-2)
+# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2 e 3c-3a)
 
 Inglês: [versão em inglês](causal-planning-formulas.md).
 
@@ -34,10 +34,10 @@ Os fragmentos são package data em `libs/core/src/acessilia_core/planning/domain
 
 | Predicado | Evidência |
 |---|---|
-| `has-latex` | texto não vazio com marcação LaTeX, ou com `metadata.latex_markup` (`manifest.builder.formula_has_latex`), ou que um reconhecimento registrado aceitou (`formula_recognition` por `math.recognize` ou `vision`, inclusive o registro do passo legado; `text-layer` é uma recusa) |
-| `has-crop` | sem LaTeX, sem reconhecimento registrado, e um recorte salvo (`metadata.region_crop`) |
-| `has-region` | sem LaTeX, sem reconhecimento registrado, sem recorte salvo, e uma página de recorte e uma caixa de proveniência utilizável numa fonte renderizável (`enrichment.common.formula_region_evidence`), e o renderizador não a recusou. Uma falha registrada (`formula_recognition_failure`) o mantém, como o passo tenta de novo |
-| `awaits-math-reading` | `has-crop` ou `has-region`, e o `math.recognize` não recusou esta fórmula (`metadata.formula_reading_refused`) |
+| `has-latex` | texto não vazio que um reconhecimento registrado aceitou (`formula_recognition` por `math.recognize` ou `vision`, enquanto ele trata do conteúdo atual; veja *Validade da evidência*), ou com marcação LaTeX ou `metadata.latex_markup` (`manifest.builder.formula_has_latex`) |
+| `has-crop` | sem LaTeX, uma referência de recorte que ainda é desta fórmula (`metadata.region_crop_ref`, veja *Validade da evidência*), e nenhuma recusa final atual do leitor de visão |
+| `has-region` | sem LaTeX, sem recorte atual, e uma página de recorte e uma caixa de proveniência utilizável numa fonte renderizável (`enrichment.common.formula_region_evidence`) que o renderizador não recusou para esta fonte e região. Uma falha registrada (`formula_recognition_failure`) o mantém, como o passo tenta de novo |
+| `awaits-math-reading` | `has-crop` ou `has-region`, e nenhuma recusa atual do `math.recognize` (`metadata.formula_reading_refused`, sobre esta fonte, conteúdo e recorte) |
 | `has-mathml`, `has-speech` | um resultado de texto não vazio que continua válido sob as variáveis do documento (`formula_conversions.conversion_is_current`) |
 | `degradation-allowed` | política: quem chama permite a entrega degradada (`allow_degraded_delivery`, como a `delivery-policy` legada) e o snapshot não pode oferecer a rota plena. Não depende do LaTeX inicial: o reconhecimento pode produzi-lo no mesmo plano, e a ação degradada continua exigindo `has-latex` |
 
@@ -102,7 +102,7 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 
 - **Ações por vínculo.** `execution.causal_actions.CausalActionRegistry` é um mapa somente-leitura de um vínculo de capacidade (`capacidade@versão`, versão ≥ 1) para o seu handler, nunca de um nome de ação. O registro de produção (`formula_action_registry`) contém:
   - `math.convert@1` e `math.verbalize@1`, pelas mesmas funções por fórmula dos métodos do 2.4 (`convert_formula`, `verbalize_formula`);
-  - ainda nenhum reconhecimento: o passo legado acrescenta o fallback visual, que não é fragmento (#1012).
+  - com um `FormulaSource`, as ações de recorte: `pdf.render@2`, `math.recognize@1` e, com um leitor de visão, `vision.formula@1` (#934 PR 3c-2, *Reconhecimento como ação*).
 
   Uma capacidade sem handler não é oferecida ao planejador. Um handler declara uma falha esperada como seu resultado: `failed` (sem resultado) ou `unavailable` (ADR-0007).
 - **Execução.** `execution.causal_executor.execute_causal_plan` primeiro passa o plano por `validate_causal_plan`, e não executa nada de um plano feito para um manifesto anterior (`stale-plan`). Depois confere cada passo duas vezes, contra o estado observado (`observe_formulas`, a projeção do compilador, mais os fatos de política do problema):
@@ -202,11 +202,29 @@ O planejador decide que a visão vem depois de uma recusa do `math.recognize`, p
 
 Uma fórmula transformada em figura sai das metas de fórmula sem gastar o orçamento do leitor de visão; confirmar as metas da própria figura é o contrato de observador por família (#1034). Sem o leitor de visão oferecido, uma fórmula que o `math.recognize` recusou não tem mais leitura, e o job é insolúvel, como qualquer meta sem rota; encaminhar essas fórmulas para revisão humana é um gate da ligação (#1012).
 
+## Validade da evidência (#934 PR 3c-3a, #1048)
+
+A projeção lê os fatos só do manifesto, e um manifesto pode ser restaurado de um checkpoint ou editado fora do core. Por isso a evidência que o piloto lê registra a que ela se refere, e só é fato enquanto isso continua valendo. Ler a evidência não faz I/O (`pipeline.enrichment.formula_evidence`).
+
+| Evidência | Registro | É fato enquanto |
+|---|---|---|
+| um recorte (`has-crop`) | `region_crop_ref`: o id do artefato, o caminho relativo ao diretório de dados do run, o SHA-256 dos bytes, e o digest da fonte, a revisão de conteúdo e a região (página e caixa) de onde ele foi recortado | a fonte, o conteúdo da fórmula e a região continuam os mesmos, e o caminho é o artefato de recorte endereçado por conteúdo daquele digest (`artifacts/regions/<escopo>/<sha256>.png`: relativo, sem `..`, `.` nem NUL). O `region_crop` legado (um caminho absoluto) continua ao lado para o passo legado, mas não é evidência: uma fórmula só com ele é recortada de novo |
+| uma recusa (`awaits-math-reading`, uma região recusada, uma recusa final) | `formula_reading_refused`, leitor → as leituras recusadas, o digest da fonte, a revisão de conteúdo, e o digest do recorte (um leitor) ou a região (o renderizador) | a fonte, o conteúdo e aquele recorte ou região continuam os mesmos. Uma recusa de outra fonte, de conteúdo antigo ou de outro recorte não é motivo para não perguntar de novo. Registros anteriores à 0.3.57 (`{leitor: rejeitadas}`) não têm identidade, então esses leitores são consultados de novo |
+| uma leitura aceita (`has-latex`) | `formula_recognition` por `math.recognize` ou `vision`, com a revisão de conteúdo que a leitura deixou | o conteúdo é essa revisão. Um registro sem revisão (o passo legado, o perfil 2.4) é lido como antes |
+| uma conversão (`has-mathml`, `has-speech`) | `formula_conversion[key].revision`: a revisão de conteúdo que a conversão leu, ao lado das variáveis e do digest | a revisão de conteúdo é a atual, então um resultado de conteúdo substituído fica desatualizado mesmo quando a invalidação #840 não rodou. Uma revisão nula (um registro anterior) é lida como antes; uma malformada fica desatualizada |
+
+Todo campo de identidade é obrigatório: um campo ausente ou nulo não é evidência, então dois valores ausentes nunca coincidem. O registro legado `text-layer` é histórico, não uma recusa: a recusa final do piloto é a recusa atual do leitor de visão, e uma fórmula só com o registro legado é lida de novo.
+
+Os leitores resolvem um recorte contra o diretório de dados que receberam, recusam um caminho que resolve para fora dele (inclusive por link simbólico), recusam um arquivo maior que um recorte de fórmula e conferem os bytes com o digest registrado. Qualquer falha esperada de um caminho vindo do manifesto (um byte NUL, um ciclo de links, um arquivo ausente) é um recorte que não pode ser lido, nunca um erro do handler: o recorte é esquecido e recusado (`declined`), e a região é recortada de novo. Um checkpoint retomado com outro diretório de dados custa, portanto, uma recusa gratuita e uma renderização. As ações de recorte (`pdf.render@2`, `math.recognize@1`, `vision.formula@1`) só são registradas com um `FormulaSource`, de cujo diretório de dados elas leem.
+
+**Política.** A evidência é validada quando é lida, não apagada quando o conteúdo muda: um registro que volta a ser atual (a mesma fonte, conteúdo, região e recorte) é reaproveitado, o que é correto, já que ele trata exatamente disso. Os registros ficam no manifesto como histórico para auditoria. Por compatibilidade, resultados sem proveniência (extração), resultados corrigidos fora do core e registros legados sem revisão são mantidos; se o perfil precisa de um modo estrito antes da ativação, e vincular o arquivo de origem ao digest do manifesto, são a #1053.
+
+O que o perfil causal aceita de um manifesto é o que essas verificações aceitam; todo o resto é derivado de novo.
+
 ## Ainda não
 
 - O rollback para o perfil 2.4, o adaptador do repositório de checkpoint e a ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c-3, #1012, #1040). Seus gates, registrados na #1012:
   - o contexto de variáveis: a projeção lê as variáveis do manifesto, e a construção canônica, as do payload entregue;
-  - a revisão de conteúdo: a validade de um resultado depende da invalidação #840 do executor, não de uma revisão guardada na sua proveniência;
   - as fórmulas `unresolved` ficam `pending` no relatório do ciclo; o runtime precisa encaminhá-las para revisão humana;
   - a identidade do catálogo inteiro, e oferecer `vision.formula@1` no snapshot quando o modelo de visão estiver configurado;
   - encaminhar as fórmulas `needs-review` ao fluxo de revisão humana.

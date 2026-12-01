@@ -73,9 +73,8 @@ def _planned(manifest, offered=FULL - {"math.recognize@1"}, allow=True):
 def test_handlers_are_registered_by_capability_version():
     with pytest.raises(ValueError, match="capability@version"):
         CausalActionRegistry({"convert-formula-to-mathml": _writer("mathml")})
-    assert formula_action_registry(default_core_config()).refs() == {
-        "math.recognize@1", "math.convert@1", "math.verbalize@1"
-    }
+    # The crop actions need a source and its data directory.
+    assert formula_action_registry(default_core_config()).refs() == {"math.convert@1", "math.verbalize@1"}
 
 
 def test_the_production_actions_record_results_and_provenance(monkeypatch):

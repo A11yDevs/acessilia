@@ -360,9 +360,9 @@ def test_fast_downward_pilot_prefers_math_recognize_to_the_vision_reader(tmp_pat
 
 def test_fast_downward_pilot_reads_by_vision_once_math_recognize_refused(tmp_path):
     # #934 PR 3c-2: the saved crop is read again, by the other reader; it is not rendered twice.
-    refused = _pilot_formula(
-        text="a mais b", region_crop=str(tmp_path / "f1.png"), formula_reading_refused={"math.recognize": {}}
-    )
+    from reading_support import refuse, with_crop
+
+    refused = refuse(with_crop(_pilot_formula(text="a mais b"), tmp_path, write=False), "math.recognize")
     actions = _pilot_plan([refused], tmp_path, offered=_READERS)
     assert actions is not None and actions[0] == "read-formula-by-vision"
     assert "crop-formula-region" not in actions and "recognize-formula" not in actions
@@ -501,18 +501,21 @@ def test_fast_downward_loop_proves_unsolvable_without_the_route_or_the_policy():
 def test_fast_downward_loop_reads_by_vision_after_math_recognize_refuses(tmp_path):
     """#934 PR 3c-2: the region is cropped once; math.recognize's refusal is observed
     and the next round plans the vision reader on the same crop."""
+    from reading_support import refuse as record_refusal, with_crop
+
     from acessilia_core.execution.causal_actions import ActionOutcome
 
     def crop(manifest, element_ids):
+        # As pdf.render records a crop: a reference still about the formula (#1048).
         for element in manifest.elements:
             if element.id in element_ids:
-                element.metadata["region_crop"] = str(tmp_path / f"{element.id}.png")
+                with_crop(element, tmp_path)
         return ActionOutcome("succeeded")
 
     def refuse(manifest, element_ids):
         for element in manifest.elements:
             if element.id in element_ids:
-                element.metadata["formula_reading_refused"] = {"math.recognize": {"math.recognize": 0.1}}
+                record_refusal(element, "math.recognize", {"math.recognize": 0.1})
         return ActionOutcome("declined", "stand-in")
 
     def read(manifest, element_ids):

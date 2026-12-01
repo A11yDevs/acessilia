@@ -42,6 +42,7 @@ from xml.etree import ElementTree
 from acessilia_core.manifest.derived import (
     FORMULA_CONVERSION_CONTEXT,
     FORMULA_CONVERSION_KEYS,
+    content_revision,
     record_derived,
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
@@ -99,12 +100,14 @@ def conversion_digest(value: Any) -> str:
 def record_conversion(
     element: ManifestElement, key: str, value: Any, variables: frozenset[str]
 ) -> None:
-    """Record which variables a conversion used, and what it produced (#871).
+    """Record which variables a conversion used, what it produced, and from which content (#871).
 
     ``key`` is one of :data:`acessilia_core.manifest.derived.FORMULA_CONVERSION_KEYS`.
     The digest lets the invalidation preserve a result a later step corrected:
     the value no longer matches what this core wrote, so the core must not
-    decide it is stale.
+    decide it is stale. ``revision`` is the content revision the conversion
+    read (``content_revision``), so a reader of the manifest can tell a result
+    of replaced content without relying on the invalidation having run (#1012).
     """
     context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
     if not isinstance(context, dict):
@@ -112,6 +115,7 @@ def record_conversion(
     context[key] = {
         "variables": sorted(variables),
         "sha256": conversion_digest(value),
+        "revision": content_revision(element),
     }
     element.metadata[FORMULA_CONVERSION_CONTEXT] = context
     record_derived(element, FORMULA_CONVERSION_CONTEXT)
@@ -232,8 +236,11 @@ def conversion_is_current(
     is a representation: a boolean, a list or a dict under the key is not.
     MathML must also be structurally MathML (:func:`is_mathml`), whatever
     produced it; its semantic equivalence to the LaTeX is not checked.
-    The content revision is not checked here: it relies on the executor's
-    #840 invalidation having dropped results of replaced content.
+    A result this core produced is also stale when its recorded content
+    revision is not the element's current one: the content was replaced
+    without the #840 invalidation (a restored manifest, an external edit).
+    A record from before the revision was recorded is read as before,
+    relying on that invalidation (#1012).
     """
     value = element.metadata.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -243,6 +250,9 @@ def conversion_is_current(
     context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
     if not isinstance(context, dict) or not _still_this_core(context, key, value):
         return True
+    revision = context[key].get("revision")
+    if revision is not None and revision != content_revision(element):
+        return False
     old = _recorded_variables(context, key)
     return not _affected_by(element, old, variables, {} if marked is None else marked)
 

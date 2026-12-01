@@ -6,6 +6,7 @@ import math
 
 import pytest
 from pddl_support import build_element, build_manifest
+from reading_support import refuse, with_crop
 
 from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
 from acessilia_core.manifest.models import BoundingBox, Provenance
@@ -191,30 +192,95 @@ def test_the_crop_page_may_come_from_the_provenance_only():
     assert "(has-region f1)" in _facts(_formula(text="x mais y", page=None))
 
 
-def test_no_region_in_a_source_that_cannot_be_rendered_unless_a_crop_was_saved():
+def test_no_region_in_a_source_that_cannot_be_rendered_unless_a_crop_was_saved(tmp_path):
     assert "(has-region f1)" not in _facts(_formula(text="x mais y"), media_type="text/html")
-    saved = _formula(text="x mais y", box=None, region_crop="/tmp/crops/f1.png")
+    saved = with_crop(_formula(text="x mais y"), tmp_path, write=False)
+    saved.provenance[0] = Provenance(page_number=1, bbox=BOX)
     assert _facts(saved, media_type="text/html") == {"(has-crop f1)", "(awaits-math-reading f1)"}
 
 
-def test_a_saved_crop_is_the_crop_not_a_region_to_render():
-    saved = _formula(text="x mais y", region_crop="/tmp/crops/f1.png")
+def test_a_saved_crop_is_the_crop_not_a_region_to_render(tmp_path):
+    saved = with_crop(_formula(text="x mais y"), tmp_path, write=False)
     assert _facts(saved) == {"(has-crop f1)", "(awaits-math-reading f1)"}
 
 
-def test_math_recognize_is_not_asked_again_once_it_refused_the_formula():
-    refused = _formula(text="x mais y", region_crop="/tmp/crops/f1.png",
-                       formula_reading_refused={"math.recognize": {"math.recognize": 0.2}})
+def test_math_recognize_is_not_asked_again_once_it_refused_the_formula(tmp_path):
+    refused = refuse(with_crop(_formula(text="x mais y"), tmp_path, write=False), "math.recognize", {"m": 0.2})
     assert _facts(refused) == {"(has-crop f1)"}
 
 
-def test_a_formula_every_reader_refused_leaves_the_goals_for_review():
-    # The vision fallback's refusal is final, recorded as the legacy text-layer reading.
-    unread = _formula(text="x mais y", formula_recognition={"method": "text-layer", "rejected": {"vision": 0.1}})
+# --- the validity of crops and refusals (#1048) -----------------------------------------
+
+
+def test_a_legacy_crop_path_alone_is_no_crop_so_the_region_is_cropped_again():
+    assert _facts(_formula(text="x mais y", region_crop="/tmp/crops/f1.png")) == {
+        "(has-region f1)", "(awaits-math-reading f1)"
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda e: setattr(e, "text", "x menos y"), id="content-changed"),
+        pytest.param(lambda e: setattr(e, "provenance", [Provenance(page_number=1, bbox=BOX.model_copy(
+            update={"left": 20}))]), id="region-changed"),
+        pytest.param(lambda e: e.metadata["region_crop_ref"].update(source_sha256="b" * 64), id="other-source"),
+        pytest.param(lambda e: e.metadata["region_crop_ref"].update(path="/etc/f1.png"), id="absolute-path"),
+        pytest.param(lambda e: e.metadata["region_crop_ref"].update(path="../f1.png"), id="escapes"),
+        pytest.param(lambda e: e.metadata["region_crop_ref"].update(sha256="nope"), id="bad-digest"),
+    ],
+)
+def test_a_crop_that_is_no_longer_about_the_formula_is_no_crop(tmp_path, change):
+    formula = with_crop(_formula(text="x mais y"), tmp_path, write=False)
+    change(formula)
+    assert "(has-crop f1)" not in _facts(formula)
+
+
+def test_a_refusal_of_older_content_is_no_refusal(tmp_path):
+    refused = refuse(with_crop(_formula(text="x mais y"), tmp_path, write=False), "math.recognize")
+    refused.metadata["formula_reading_refused"]["math.recognize"]["revision"] = "0" * 64
+    assert "(awaits-math-reading f1)" in _facts(refused)
+
+
+def test_a_refusal_of_another_crop_is_no_refusal(tmp_path):
+    refused = refuse(with_crop(_formula(text="x mais y"), tmp_path, write=False), "math.recognize")
+    with_crop(refused, tmp_path, content=b"another crop", write=False)
+    assert "(awaits-math-reading f1)" in _facts(refused)
+
+
+def test_a_region_the_renderer_refused_leaves_the_goals_until_the_region_changes():
+    refused = refuse(_formula(text="x mais y"), "pdf.render", {"reason": "a sliver"})
+    assert _facts(refused) == frozenset() and _problem(refused).objects == {}
+    refused.provenance = [Provenance(page_number=1, bbox=BOX.model_copy(update={"left": 20}))]
+    assert _facts(refused) == {"(has-region f1)", "(awaits-math-reading f1)"}
+
+
+def test_a_result_of_replaced_content_is_not_current_without_the_invalidation():
+    # A restored or externally edited manifest that skipped the #840 invalidation.
+    formula = _formula()
+    variables = document_variables(build_manifest([formula], []))
+    _converted(formula, variables)
+    assert "(has-mathml f1)" in _facts(formula)
+    formula.text = r"rac{c}{d}"
+    assert "(has-mathml f1)" not in _facts(formula)
+    # A record from before the revision was recorded is read as before.
+    del formula.metadata["formula_conversion"]["mathml"]["revision"]
+    assert "(has-mathml f1)" in _facts(formula)
+
+
+def test_a_formula_every_reader_refused_leaves_the_goals_for_review(tmp_path):
+    # The vision reader's refusal is final while it is about this content and crop.
+    unread = refuse(with_crop(_formula(text="x mais y"), tmp_path, write=False), "vision.formula", {"vision": 0.1})
+    unread.metadata["formula_recognition"] = {"method": "text-layer", "rejected": {"vision": 0.1}}
     problem = _problem(unread, _formula("f2", reading_order=2))
     assert set(problem.objects.values()) == {"f2"}
     recognized = _formula(text=LATEX, formula_recognition={"method": "vision", "confidence": 0.9})
     assert set(_problem(recognized).objects.values()) == {"f1"}
+
+
+def test_a_legacy_text_layer_record_alone_is_history_and_the_formula_is_read_again():
+    legacy = _formula(text="x mais y", formula_recognition={"method": "text-layer", "rejected": {"vision": 0.1}})
+    assert _facts(legacy) == {"(has-region f1)", "(awaits-math-reading f1)"}
 
 
 # --- has-mathml / has-speech ---------------------------------------------------------
@@ -321,3 +387,104 @@ def test_the_problem_is_deterministic_and_bound_to_the_observed_state():
 )
 def test_mathml_evidence_is_structural(value, expected):
     assert is_mathml(value) is expected
+
+
+# --- #1050 review: every identity field, and no stale record as a fact ------------------
+
+
+def test_a_region_the_renderer_refused_in_another_source_can_be_rendered():
+    refused = refuse(_formula(text="x mais y"), "pdf.render", {"reason": "media"})
+    manifest = build_manifest([refused], [])
+    manifest.source.sha256 = "b" * 64
+    problem = compile_formula_problem(manifest, offered=FULL, allow_degraded_delivery=False)
+    assert set(problem.objects.values()) == {"f1"} and "(has-region f1)" in problem.facts
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda e, tmp: setattr(e, "text", "x menos y"), id="content-changed"),
+        pytest.param(lambda e, tmp: setattr(e, "provenance", [Provenance(page_number=1, bbox=BOX.model_copy(
+            update={"left": 20}))]), id="region-changed"),
+        pytest.param(lambda e, tmp: with_crop(e, tmp, content=b"another crop", write=False), id="crop-replaced"),
+    ],
+)
+def test_a_final_refusal_no_longer_about_the_formula_lets_it_be_read_again(tmp_path, change):
+    refused = refuse(with_crop(_formula(text="x mais y"), tmp_path, write=False), "vision.formula")
+    refused.metadata["formula_recognition"] = {"method": "text-layer", "rejected": {}}
+    assert _problem(refused).objects == {}
+    change(refused, tmp_path)
+    assert set(_problem(refused).objects.values()) == {"f1"}
+    assert _facts(refused) & {"(has-crop f1)", "(has-region f1)"}
+
+
+def test_an_accepted_reading_stops_being_latex_once_the_content_is_edited():
+    from acessilia_core.manifest.derived import content_revision
+
+    read = _formula(text="x = 1")
+    read.metadata["formula_recognition"] = {"method": "vision", "revision": content_revision(read)}
+    assert "(has-latex f1)" in _facts(read)
+    read.text = "x igual a um"
+    assert "(has-latex f1)" not in _facts(read)
+    # A legacy record (no revision) is read as before.
+    del read.metadata["formula_recognition"]["revision"]
+    assert "(has-latex f1)" in _facts(read)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["artifacts/regions/f1/a\x00b.png", "artifacts/regions/./x.png", "artifacts/regions/f1", "x.png",
+     "artifacts/other/f1/{sha}.png", "artifacts/regions/f1/other.png"],
+)
+def test_a_crop_path_that_is_not_the_artifact_of_its_digest_is_no_crop(tmp_path, path):
+    formula = with_crop(_formula(text="x mais y"), tmp_path, write=False)
+    ref = formula.metadata["region_crop_ref"]
+    ref["path"] = path.format(sha=ref["sha256"])
+    assert "(has-crop f1)" not in _facts(formula)
+
+
+def _record(formula, **changes):
+    from acessilia_core.manifest.derived import content_revision
+
+    record = {"rejected": {}, "source_sha256": "a" * 64, "revision": content_revision(formula)}
+    record.update(changes)
+    return {key: value for key, value in record.items() if value is not ...}
+
+
+@pytest.mark.parametrize(
+    ("reader", "changes"),
+    [
+        pytest.param("math.recognize", {"source_sha256": ..., "revision": ...}, id="no-identity"),
+        pytest.param("math.recognize", {}, id="reader-without-crop-digest"),
+        pytest.param("math.recognize", {"crop_sha256": None}, id="reader-with-null-crop-digest"),
+        pytest.param("pdf.render", {}, id="renderer-without-region"),
+        pytest.param("pdf.render", {"region": None}, id="renderer-with-null-region"),
+        pytest.param("math.recognize", {"rejected": "no"}, id="rejected-not-a-dict"),
+        pytest.param("math.recognize", {"source_sha256": ...}, id="no-source"),
+        pytest.param("some.reader", {"crop_sha256": None}, id="unknown-reader"),
+    ],
+)
+def test_a_malformed_refusal_is_none(reader, changes):
+    formula = _formula(text="x mais y")
+    formula.metadata["formula_reading_refused"] = {reader: _record(formula, **changes)}
+    # No current crop: the record must not suppress the render -> recognize route.
+    assert _facts(formula) == {"(has-region f1)", "(awaits-math-reading f1)"}
+
+
+def test_a_refusal_recorded_before_0_3_57_is_asked_again(tmp_path):
+    formula = with_crop(_formula(text="x mais y"), tmp_path, write=False)
+    formula.metadata["formula_reading_refused"] = {"math.recognize": {"math.recognize": 0.2}}
+    assert _facts(formula) == {"(has-crop f1)", "(awaits-math-reading f1)"}
+
+
+@pytest.mark.parametrize("key", ["mathml", "verbalization"])
+def test_a_conversion_revision_that_is_null_is_legacy_and_one_that_is_malformed_is_stale(key):
+    formula = _formula()
+    variables = document_variables(build_manifest([formula], []))
+    _converted(formula, variables, key=key, value="<math/>" if key == "mathml" else "a sobre b")
+    predicate = "(has-mathml f1)" if key == "mathml" else "(has-speech f1)"
+    record = formula.metadata["formula_conversion"][key]
+    record["revision"] = None
+    assert predicate in _facts(formula)
+    record["revision"] = 5
+    assert predicate not in _facts(formula)

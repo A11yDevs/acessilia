@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 from causal_support import SearchPlanner
 from pddl_support import build_manifest
@@ -13,9 +11,12 @@ from reading_support import (
     READERS,
     TEXT_LAYER,
     candidate,
+    crops_never_written,
     formula,
+    refuse,
     registry,
     vision,
+    with_crop,
 )
 
 from acessilia_core.agents.model_calls import ModelCallClosed
@@ -154,15 +155,16 @@ def test_an_outage_of_the_vision_reader_withdraws_it(tmp_path, toolbox):
 
 
 def test_a_lost_crop_is_cropped_again_without_withdrawing_the_reader(tmp_path, toolbox):
-    manifest = build_manifest([formula(region_crop=str(tmp_path / "gone.png"))], [])
+    manifest = build_manifest([with_crop(formula(), tmp_path, write=False)], [])
     report = _loop(manifest, registry(tmp_path), offered=READERS - {"vision.formula@1"}, failure_budget=1)
+    assert report.history[0].steps[0].action == "recognize-formula"
+    assert report.history[0].steps[0].status == "declined"
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
     assert report.withdrawn == {} and toolbox.calls == ["crop", "recognize"]
 
 
 def test_a_crop_lost_every_time_ends_within_the_budget(tmp_path, toolbox, monkeypatch):
-    monkeypatch.setattr(causal_actions, "write_atomic_artifact",
-                        lambda *args, **kwargs: SimpleNamespace(path=str(tmp_path / "never.png")))
+    monkeypatch.setattr(causal_actions, "write_atomic_artifact", crops_never_written(tmp_path))
     manifest = build_manifest([formula()], [])
     report = _loop(manifest, registry(tmp_path), offered=READERS - {"vision.formula@1"}, failure_budget=1,
                    max_replans=10)
@@ -229,7 +231,8 @@ def test_a_reading_the_legacy_step_accepted_is_delivered_without_reading_again(t
 
 
 def test_neither_a_terminal_refusal_nor_raw_text_is_an_accepted_reading(tmp_path, toolbox):
-    refused = formula("f1", text=PLAIN, formula_recognition={"method": "text-layer", "rejected": {}})
+    refused = refuse(with_crop(formula("f1", text=PLAIN), tmp_path), "vision.formula")
+    refused.metadata["formula_recognition"] = {"method": "text-layer", "rejected": {}}
     raw = formula("f2", text=TEXT_LAYER, reading_order=2)
     manifest = build_manifest([refused, raw], [])
     report = _loop(manifest, registry(tmp_path, reader=_never))
@@ -243,8 +246,7 @@ def test_neither_a_terminal_refusal_nor_raw_text_is_an_accepted_reading(tmp_path
 
 def test_a_repeated_decline_keeps_its_status_everywhere_and_is_charged_in_the_history(tmp_path, toolbox,
                                                                                        monkeypatch):
-    monkeypatch.setattr(causal_actions, "write_atomic_artifact",
-                        lambda *args, **kwargs: SimpleNamespace(path=str(tmp_path / "never.png")))
+    monkeypatch.setattr(causal_actions, "write_atomic_artifact", crops_never_written(tmp_path))
 
     class Store:
         payload = None
@@ -274,8 +276,7 @@ def test_a_repeated_decline_keeps_its_status_everywhere_and_is_charged_in_the_hi
 
 
 def test_a_resumed_job_still_charges_a_decline_made_before_the_stop(tmp_path, toolbox, monkeypatch):
-    monkeypatch.setattr(causal_actions, "write_atomic_artifact",
-                        lambda *args, **kwargs: SimpleNamespace(path=str(tmp_path / "never.png")))
+    monkeypatch.setattr(causal_actions, "write_atomic_artifact", crops_never_written(tmp_path))
 
     class Stop(Exception):
         pass
@@ -304,3 +305,56 @@ def test_a_resumed_job_still_charges_a_decline_made_before_the_stop(tmp_path, to
     assert [step.charged for record in report.history for step in record.steps
             if step.binding == "math.recognize@1"] == [False, True]
     assert report.withdrawn == {"math.recognize@1": "failures-exhausted"} and report.outcome == "unsolvable"
+
+
+def test_a_job_resumed_with_another_data_directory_crops_again(tmp_path, toolbox):
+    # #1048: the crop is recorded relative to the data directory; a checkpoint
+    # restored elsewhere finds no crop there, declines it once and crops again.
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    manifest = build_manifest([with_crop(formula(), first)], [])
+    report = _loop(manifest, registry(second), offered=READERS - {"vision.formula@1"}, failure_budget=1)
+    assert report.outcome == "completed" and report.withdrawn == {}
+    assert manifest.elements[0].metadata["region_crop"].startswith(str(second))
+
+
+# --- #1050 review: stale evidence in the closed loop -----------------------------------
+
+
+def test_a_render_refusal_in_another_source_does_not_keep_the_formula_from_delivery(tmp_path, toolbox):
+    refused = refuse(formula(), "pdf.render", {"reason": "media"})
+    manifest = build_manifest([refused], [])
+    manifest.source.sha256 = "b" * 64
+    report = _loop(manifest, registry(tmp_path, reader=_never))
+    assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
+    assert toolbox.calls == ["crop", "recognize"]
+
+
+def test_a_final_refusal_of_older_content_does_not_keep_the_formula_from_delivery(tmp_path, toolbox):
+    refused = refuse(with_crop(formula(text="x mais y"), tmp_path), "vision.formula")
+    refused.metadata["formula_recognition"] = {"method": "text-layer", "rejected": {}}
+    refused.text = TEXT_LAYER  # corrected outside the core
+    manifest = build_manifest([refused], [])
+    report = _loop(manifest, registry(tmp_path, reader=_never))
+    assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
+
+
+def test_an_accepted_reading_edited_outside_the_core_is_read_again(tmp_path, toolbox):
+    from acessilia_core.manifest.derived import content_revision
+
+    read = formula(text=PLAIN)
+    read.metadata["formula_recognition"] = {"method": "vision", "revision": content_revision(read)}
+    read.text = TEXT_LAYER  # no LaTeX markup, and not the content the reading left
+    manifest = build_manifest([read], [])
+    report = _loop(manifest, registry(tmp_path, reader=_never))
+    assert report.outcome == "completed" and toolbox.calls == ["crop", "recognize"]
+
+
+def test_a_malformed_crop_path_is_cropped_again_not_an_error(tmp_path, toolbox):
+    element = with_crop(formula(), tmp_path)
+    element.metadata["region_crop_ref"]["path"] = "artifacts/regions/f1/a\x00b.png"
+    manifest = build_manifest([element], [])
+    report = _loop(manifest, registry(tmp_path, reader=_never))
+    assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
+    assert toolbox.calls == ["crop", "recognize"]

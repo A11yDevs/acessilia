@@ -132,7 +132,8 @@ def element_crop_page(
 
 
 #: Where a formula records the readers that refused it in the causal pilot
-#: (reader -> its refused readings), so none is asked twice (#934 PR 3c-2).
+#: (reader -> a record of the refused readings and what they were about:
+#: ``formula_evidence``), so none is asked twice about the same evidence (#934).
 FORMULA_READING_REFUSED = "formula_reading_refused"
 
 
@@ -150,7 +151,7 @@ def formula_region_evidence(element: ManifestElement, *, renderable: bool) -> bo
     usable first provenance box, the checks ``_formula_recognition_crop`` and
     ``_toolbox_formula_crop`` make before rendering. It is evidence that a crop
     is possible, not that rendering will succeed: the executor observes that.
-    A saved ``region_crop`` is the crop itself (``has-crop``), not this.
+    A current crop (``formula_evidence.FormulaEvidence.crop``) is ``has-crop``, not this.
     """
     provenance = element.provenance[0] if element.provenance else None
     return (
