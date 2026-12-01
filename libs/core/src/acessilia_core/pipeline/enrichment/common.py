@@ -137,6 +137,27 @@ def saved_crop_path(element: ManifestElement) -> Path | None:
     return Path(saved) if isinstance(saved, str) and saved else None
 
 
+def formula_crop_evidence(element: ManifestElement, *, renderable: bool) -> bool:
+    """Whether the manifest shows a recognition crop can be had for ``element``.
+
+    Read from the manifest only, with no render and no file read (the causal
+    pilot's ``has-region``, #934): a saved ``region_crop`` recorded on the
+    element, or, in a renderable source, a crop page and a usable first
+    provenance box, the checks ``_formula_recognition_crop`` and
+    ``_toolbox_formula_crop`` make before rendering. It is evidence that a crop
+    is possible, not that rendering will succeed: the executor observes that.
+    """
+    if saved_crop_path(element) is not None:
+        return True
+    provenance = element.provenance[0] if element.provenance else None
+    return (
+        renderable
+        and provenance is not None
+        and element_crop_page(element, element.page_number) >= 1
+        and best_effort_clip(provenance.bbox)[0] is not None
+    )
+
+
 def saved_crop_is_readable(element: ManifestElement) -> bool:
     """Whether the element's saved ``region_crop`` can be read, as the step reads it."""
     path = saved_crop_path(element)

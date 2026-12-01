@@ -50,6 +50,7 @@ from acessilia_core.i18n.stage_messages import STAGE_RECOGNIZING_FORMULA
 from acessilia_core.logger import logger
 from acessilia_core.manifest.builder import (
     TYPE_BOUND_V23_KINDS,
+    formula_has_latex,
     reconcile_reclassified_element_processing_needs,
     separate_equation_number,
 )
@@ -65,11 +66,7 @@ from acessilia_core.toolbox.toolbox_math_tools import (
 )
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 from docstruct.text.equations import preserve_equation_number, split_equation_number
-from docstruct.text.latex import (
-    bare_latex as normalize_latex,
-    has_latex_markup,
-    latex_text_agreement,
-)
+from docstruct.text.latex import bare_latex as normalize_latex, latex_text_agreement
 
 
 def _formula_recognition_crop(
@@ -307,8 +304,7 @@ def formulas_needing_classification(manifest: ProcessingManifest) -> list[Manife
     return [
         element for element in manifest.elements
         if element.type == "formula"
-        and not has_latex_markup(element.text)
-        and not element.metadata.get("latex_markup")
+        and not formula_has_latex(element)
         and (element.metadata.get("formula_classification") or {}).get("status") not in _DECIDED
         and not element.metadata.get("vision_description_complete")
         and not element.metadata.get("original_type")
@@ -394,8 +390,7 @@ def _formulas_needing_latex(manifest: ProcessingManifest) -> list[ManifestElemen
         element
         for element in manifest.elements
         if element.type == "formula"
-        and not has_latex_markup(element.text)
-        and not element.metadata.get("latex_markup")
+        and not formula_has_latex(element)
         and element.metadata.get("formula_classification", {}).get("status")
         != "unresolved"
     ]
