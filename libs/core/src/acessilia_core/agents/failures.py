@@ -10,6 +10,8 @@ exceptions whose type comes from a provider package. A provider adapter that
 raises a bare ``AttributeError``, ``KeyError`` or ``TypeError`` for a malformed
 answer is treated as a defect; the adapter must translate such payloads into
 ``AgentRunError``/``RunIncompleteError`` or the provider's own exception type.
+Generic ``RuntimeError`` remains a compatibility exception for provider
+wrappers; #1032 tracks narrowing it after the pinned adapters are validated.
 """
 
 from __future__ import annotations
@@ -63,6 +65,8 @@ _AGENT_DEFECTS: tuple[type[BaseException], ...] = (
 #: Failure classes the boundary has always degraded. ``RuntimeError`` covers
 #: generic provider wrappers and the two core run wrappers below; a local
 #: ``RuntimeError`` must be an ``AgentInvariantError`` to be distinguished.
+#: #1032 tracks narrowing this compatibility exception once the pinned
+#: provider adapters expose typed failures.
 _EXPECTED_FAILURES: tuple[type[BaseException], ...] = (
     AgentOutputMismatch,
     AgentRunError,

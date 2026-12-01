@@ -169,20 +169,32 @@ _RATE_LIMITED_TYPE_ERROR = TypeError("429 rate limit metadata must be an int")
 _RATE_LIMITED_TYPE_ERROR.status_code = 429
 
 
+class _UnknownFailure(Exception):
+    """An exception type that is neither a provider nor a known core failure."""
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "error",
     [
         TypeError("maximum context length must be an int"),
         AttributeError("context length metadata is missing"),
+        ValueError("maximum context length must be positive"),
+        _UnknownFailure("context length exceeded"),
         _RATE_LIMITED_TYPE_ERROR,
     ],
-    ids=["type-context", "attribute-context", "type-rate-limit"],
+    ids=[
+        "type-context",
+        "attribute-context",
+        "value-context",
+        "unknown-context",
+        "type-rate-limit",
+    ],
 )
 async def test_a_defect_matching_a_retry_message_is_not_retried(
     monkeypatch, error
 ):
-    """The retry heuristics must not run before the defect policy (B1)."""
+    """The retry heuristics must not run before the failure policy (R02-01)."""
     module = importlib.import_module("acessilia_core.agents.vision_agent")
     calls = {"run": 0, "downscale": 0}
 
@@ -201,6 +213,48 @@ async def test_a_defect_matching_a_retry_message_is_not_retried(
     monkeypatch.setattr(module, "Agent", FailingAgent)
     monkeypatch.setattr(module, "get_agno_model", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(module, "_downscale_image", downscale)
+
+    with pytest.raises(type(error)):
+        await _invoke(module)
+
+    assert calls == {"run": 1, "downscale": 0}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        ValueError("maximum context length must be positive"),
+        _UnknownFailure("context length exceeded"),
+    ],
+    ids=["value-context", "unknown-context"],
+)
+async def test_a_validation_error_matching_a_context_retry_message_is_not_retried(
+    monkeypatch, error
+):
+    """The validation path applies the same policy before its context retry."""
+    module = importlib.import_module("acessilia_core.agents.vision_agent")
+    calls = {"run": 0, "downscale": 0}
+
+    class AnsweringAgent:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def run(self, **_kwargs: object) -> Any:
+            calls["run"] += 1
+            return SimpleNamespace(content={})
+
+    async def downscale(*_args, **_kwargs):
+        calls["downscale"] += 1
+        return b"smaller"
+
+    def fail_validation(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(module, "Agent", AnsweringAgent)
+    monkeypatch.setattr(module, "get_agno_model", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(module, "_downscale_image", downscale)
+    monkeypatch.setattr(module, "validate_structured_run", fail_validation)
 
     with pytest.raises(type(error)):
         await _invoke(module)

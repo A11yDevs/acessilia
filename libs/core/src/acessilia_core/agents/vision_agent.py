@@ -17,7 +17,6 @@ from acessilia_core.agents.failures import (
     AgentInvariantError,
     failure_summary,
     format_traceback,
-    is_agent_defect,
     short_validation_error,
     should_degrade,
 )
@@ -430,7 +429,7 @@ class _VisionRetryRunner(Generic[OutputModel]):
         return True
 
     async def _retry_provider_failure(self, error: BaseException) -> bool:
-        if is_agent_defect(error):
+        if not should_degrade(error):
             return False
         return await self._retry_after_context_overflow(
             error
@@ -510,7 +509,7 @@ class _VisionRetryRunner(Generic[OutputModel]):
                 return None, True
             raise
         except Exception as error:
-            if is_agent_defect(error):
+            if not should_degrade(error):
                 raise
             if await self._retry_after_context_overflow(error):
                 return None, True

@@ -14,8 +14,12 @@ ser registrado como falha de região e retornar `None`. O novo módulo
 `agents.failures` reconhece a degradação por uma allowlist positiva de falhas
 de wrappers do core, validação, transporte e pacotes de provedor; um
 `AttributeError`, `KeyError` ou `TypeError` cru de um adaptador sobe como
-defeito. O módulo também concentra o formatador de traceback usado pelos dois
-agentes, e o `DataAgent` deixa de importar `traceback` no meio do método.
+defeito. `RuntimeError` genérico permanece no caminho de compatibilidade para
+wrappers de provedor, então uma invariante local precisa levantar
+`AgentInvariantError`; restringir essa exceção de compatibilidade está
+registrado na #1032. O módulo também concentra o formatador de traceback usado
+pelos dois agentes, e o `DataAgent` deixa de importar `traceback` no meio do
+método.
 
 ## 0.3.49 — o ciclo fechado do perfil causal (#934)
 

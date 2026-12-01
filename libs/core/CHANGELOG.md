@@ -13,9 +13,11 @@ such as `MemoryError`/`SystemError` now reaches the caller instead of being
 logged as a region failure and returned as `None`. The new `agents.failures`
 module recognizes degradation through a positive allowlist of core wrappers,
 validation, transport and provider-package failures; a raw `AttributeError`,
-`KeyError` or `TypeError` from an adapter surfaces as a defect. The module also
-holds the traceback formatter both agents use, so `DataAgent` no longer imports
-`traceback` inline.
+`KeyError` or `TypeError` from an adapter surfaces as a defect. Generic
+`RuntimeError` remains on the compatibility path for provider wrappers, so a
+local invariant must raise `AgentInvariantError`; narrowing that compatibility
+exception is tracked in #1032. The module also holds the traceback formatter
+both agents use, so `DataAgent` no longer imports `traceback` inline.
 
 ## 0.3.49 — the causal profile's closed loop (#934)
 
