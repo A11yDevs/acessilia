@@ -641,7 +641,26 @@ class Settings:
     smtp_name: str = field(default_factory=lambda: os.getenv("SMTP_NAME", "Bot Acess"))
 
     def __post_init__(self) -> None:
-        # Fail at startup, not inside the first job that builds a Toolbox client.
+        """Derive the unset pending capacity, validate, then create the dirs."""
+        if self.model_call_max_pending == -1:
+            self.model_call_max_pending = max(
+                DEFAULT_MODEL_CALL_MAX_PENDING,
+                self.model_call_admission_floor(),
+            )
+        self.validate()
+        self.temp_dir.mkdir(parents=True, exist_ok=True)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.logs_dir.mkdir(parents=True, exist_ok=True)
+
+    def validate(self) -> None:
+        """Re-check the configuration invariants after a post-construction change.
+
+        ``Settings`` stays mutable because tests override individual fields.
+        Callers that consume process configuration revalidate it before use,
+        so an ordinary assignment cannot silently start a component with an
+        invalid value (#935). Raises ``ValueError`` with the same messages as
+        construction.
+        """
         if self.max_pages < 1:
             raise ValueError(f"MAX_PAGES must be positive, got {self.max_pages}")
         if self.toolbox_retries < 0:
@@ -682,22 +701,10 @@ class Settings:
                 f"VISION_CONCURRENCY must be positive, got {self.vision_concurrency}"
             )
         if self.model_call_max_pending < 0:
-            # -1 is the unset marker: derive the pending floor from the
-            # configured jobs below, instead of keeping a capacity known to be
-            # too small (#590).
-            if self.model_call_max_pending == -1:
-                self.model_call_max_pending = max(
-                    DEFAULT_MODEL_CALL_MAX_PENDING,
-                    self.model_call_admission_floor(),
-                )
-            else:
-                raise ValueError(
-                    "MODEL_CALL_MAX_PENDING must be zero or positive "
-                    f"(or unset), got {self.model_call_max_pending}"
-                )
-        self.temp_dir.mkdir(parents=True, exist_ok=True)
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.logs_dir.mkdir(parents=True, exist_ok=True)
+            raise ValueError(
+                "MODEL_CALL_MAX_PENDING must be zero or positive, "
+                f"got {self.model_call_max_pending}"
+            )
 
     def validate_queue_concurrency(self) -> None:
         """Refuse multi-job queue execution without the explicit opt-in.

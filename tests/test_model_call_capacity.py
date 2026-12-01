@@ -130,6 +130,32 @@ def test_capacity_that_covers_the_jobs_is_not_reported():
     assert configured.model_call_capacity_warning() is None
 
 
+def test_a_post_construction_mutation_is_revalidated_explicitly():
+    configured = replace(settings)
+    configured.max_pages = 0
+
+    with pytest.raises(ValueError, match="MAX_PAGES must be positive"):
+        configured.validate()
+
+
+def test_create_unified_queue_revalidates_every_invariant():
+    configured = replace(settings)
+    configured.max_pages = 0
+
+    with pytest.raises(ValueError, match="MAX_PAGES must be positive"):
+        create_unified_queue(configured)
+
+
+def test_setup_process_revalidates_the_consumed_settings(tmp_path):
+    from backend.config import process_setup
+
+    configured = replace(settings, logs_dir=tmp_path / "logs")
+    configured.max_pages = 0
+
+    with pytest.raises(ValueError, match="MAX_PAGES must be positive"):
+        process_setup.setup_process(configured, environ={})
+
+
 def test_the_queue_uses_the_configured_concurrency():
     assert unified_queue.max_concurrent == settings.queue_max_concurrent
 

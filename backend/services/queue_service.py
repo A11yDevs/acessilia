@@ -242,7 +242,7 @@ def create_unified_queue(configured: Settings | None = None) -> UnifiedQueue:
     construction (#830).
     """
     source = settings if configured is None else configured
-    source.validate_queue_concurrency()
+    source.validate()
     return UnifiedQueue(
         max_concurrent=source.queue_max_concurrent,
         allow_multi_job=source.queue_multi_job_experimental,
