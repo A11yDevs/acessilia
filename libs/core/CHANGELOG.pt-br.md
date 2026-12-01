@@ -8,19 +8,26 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 do ciclo causal nos checkpoints do job (`JobCheckpoints`), numa nova fase
 `causal` (`ports.PHASE_CAUSAL`). Essa fase é guardada pelo serviço
 (`ports.STORED_PHASES`, que os checkpoints em arquivo do serviço passam a
-aceitar), mas não é uma das fases ordenadas do run 2.4 (`CHECKPOINT_PHASES`), e o
-caminho 2.4 nunca a lê.
+aceitar), mas não é uma das fases ordenadas do run 2.4 (`CHECKPOINT_PHASES`).
+Nem o run 2.4 nem a recuperação dele a leem: `job_checkpoint.resumable` verifica
+por padrão as fases do 2.4, então uma fase causal não confiável nunca bloqueia
+uma retomada 2.4.
 
 - As escritas são atômicas: usam a substituição do serviço.
 - Um checkpoint que não é confiável, ou uma fase que o adaptador não escreveu,
   levanta erro; um save que falha também. Nenhum desses casos é lido como "sem
-  checkpoint".
+  checkpoint", nem como uma decisão `incompatible`: o ciclo propaga o erro com
+  qualquer política.
 - Um envelope traz uma geração: um save sobre uma geração que o repositório
   não viu por último levanta `CausalCheckpointConflict`, então duas execuções de
-  um job nunca intercalam escritas sem que isso seja notado.
-- `remove` é o rollback para o perfil 2.4.
-- Com `measure`, o repositório conta saves e bytes. O custo de escrita medido
-  (cerca de 5 saves por fórmula, cada um do tamanho do manifesto) é a #1055.
+  um job nunca intercalam escritas sem que isso seja notado. Um repositório só
+  grava ou remove depois de ter carregado.
+- `remove`, agora parte do port `CausalCheckpointStore`, é o rollback para o
+  perfil 2.4: verificado contra a geração, e um erro quando a fase permanece.
+  `remove(force=True)` é a saída do operador para um checkpoint não confiável.
+- Com `measure`, o repositório conta saves e os bytes gravados e lidos. O custo
+  de escrita medido (cerca de 5 saves por fórmula, cada um lendo e gravando o
+  manifesto) é a #1055.
 
 A idempotência remota (as chamadas do piloto não guardam estado remoto) e a
 confiança (sem MAC dentro do diretório de dados do job) são decisões

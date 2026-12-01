@@ -42,6 +42,9 @@ class MemoryStore:
         self.payload = copy.deepcopy(payload)
         self.saves += 1
 
+    def remove(self):
+        self.payload = None
+
 
 class Crash(Exception):
     pass

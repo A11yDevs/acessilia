@@ -49,8 +49,9 @@ accessibility (#1012).
 With a checkpoint store, the job decides first how to reuse it
 (``causal_checkpoint.decide_resume``: fresh, resumed, migrated, or the
 explicit ``incompatible`` policy) and saves its state after every step,
-accounted step by step, and every round. Nothing here is wired into the
-runtime (#934 PR 3c-3).
+accounted step by step, and every round. A store that raises on ``load``
+is not a decision: its error propagates under either policy. Nothing here is
+wired into the runtime (#934 PR 3c-3c).
 """
 
 from __future__ import annotations
@@ -371,7 +372,8 @@ def run_causal_loop(
 
     With a ``checkpoint`` store, the job first decides how to reuse what it
     holds (``decide_resume``; ``incompatible`` is the explicit policy for a
-    checkpoint it cannot reuse), then saves its state before every handler
+    checkpoint it cannot reuse; an error the store raises on ``load``
+    propagates under either policy), then saves its state before every handler
     call, after every step and round, and when it ends. A resumed or migrated
     job continues from the observed manifest it saved, which replaces
     ``manifest``'s contents; its rounds count toward ``max_replans`` across

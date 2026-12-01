@@ -7,7 +7,7 @@ import os
 import pytest
 
 from acessilia_core.execution.causal_checkpoint_store import JobCausalCheckpointStore
-from acessilia_core.ports import PHASE_CAUSAL
+from acessilia_core.ports import PHASE_CAUSAL, PHASE_MANIFEST
 from backend.config.settings import settings
 from backend.services import job_checkpoint
 from backend.services.job_checkpoint import CheckpointError, FileJobCheckpoints
@@ -30,7 +30,9 @@ def test_the_causal_checkpoint_is_a_phase_of_the_job(data_dir):
     store.save({"x": 1})
     assert _path(data_dir).is_file()
     assert JobCausalCheckpointStore(FileJobCheckpoints("task-1")).load() == {"x": 1}
-    assert job_checkpoint.resumable("task-1") is True
+    # The 2.4 recovery checks its own phases; the causal runtime (#1012) checks its own.
+    assert job_checkpoint.resumable("task-1") is False
+    assert job_checkpoint.resumable("task-1", (PHASE_CAUSAL,)) is True
     job_checkpoint.clear("task-1")
     assert JobCausalCheckpointStore(FileJobCheckpoints("task-1")).load() is None
 
@@ -51,14 +53,32 @@ def test_a_write_that_fails_leaves_the_previous_checkpoint(data_dir, monkeypatch
     assert not [p for p in _path(data_dir).parent.iterdir() if p.name.endswith(".tmp")]
 
 
-def test_a_corrupted_causal_checkpoint_is_an_error_and_the_job_is_not_resumable(data_dir):
+def _corrupted(data_dir):
     store = JobCausalCheckpointStore(FileJobCheckpoints("task-1"))
     store.load()
     store.save({"x": 1})
     _path(data_dir).write_text(_path(data_dir).read_text().replace('"x":1', '"x":2'), encoding="utf-8")
+
+
+def test_a_corrupted_causal_checkpoint_is_an_error_and_the_causal_job_is_not_resumable(data_dir):
+    _corrupted(data_dir)
     with pytest.raises(CheckpointError, match="payload hash"):
         JobCausalCheckpointStore(FileJobCheckpoints("task-1")).load()
-    assert job_checkpoint.resumable("task-1") is False
+    assert job_checkpoint.resumable("task-1", (PHASE_CAUSAL,)) is False
+
+
+def test_a_corrupted_causal_checkpoint_never_blocks_a_2_4_resumption(data_dir):
+    job_checkpoint.save("task-1", PHASE_MANIFEST, {"manifest": {}})
+    _corrupted(data_dir)
+    assert job_checkpoint.resumable("task-1") is True
+    assert job_checkpoint.load("task-1", PHASE_MANIFEST) == {"manifest": {}}
+
+
+def test_an_operator_rolls_back_a_corrupted_causal_checkpoint(data_dir):
+    _corrupted(data_dir)
+    JobCausalCheckpointStore(FileJobCheckpoints("task-1")).remove(force=True)
+    assert not _path(data_dir).exists()
+    assert JobCausalCheckpointStore(FileJobCheckpoints("task-1")).load() is None
 
 
 def test_a_rollback_removes_only_the_causal_phase(data_dir):

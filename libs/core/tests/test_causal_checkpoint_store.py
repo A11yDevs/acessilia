@@ -35,7 +35,7 @@ class MemoryCheckpoints:
         self.broken = False
 
     def load(self, phase):
-        if self.broken:
+        if self.broken and phase in self.phases:
             raise RuntimeError(f"{phase}: does not match its payload hash")
         return self.phases.get(phase)
 
@@ -101,13 +101,24 @@ def test_a_job_without_a_causal_checkpoint_loads_none_and_saves_generation_one()
     assert JobCausalCheckpointStore(checkpoints).load() == {"x": 1}
 
 
-def test_a_checkpoint_that_cannot_be_trusted_is_an_error_not_none():
+def _stored(checkpoints, checkpoint=None):
+    store = JobCausalCheckpointStore(checkpoints, writer="w1")
+    store.load()
+    store.save(checkpoint or {"x": 1})
+    return store
+
+
+@pytest.mark.parametrize("incompatible", ["reject", "restart"])
+def test_a_checkpoint_that_cannot_be_trusted_is_an_error_not_none_nor_a_restart(incompatible):
     checkpoints = MemoryCheckpoints()
+    _stored(checkpoints)
     checkpoints.broken = True
     with pytest.raises(RuntimeError, match="payload hash"):
         JobCausalCheckpointStore(checkpoints).load()
+    # Not an ``incompatible`` decision: a restart would discard paid work on what may be a transient failure.
     with pytest.raises(RuntimeError, match="payload hash"):
-        _run(_manifest(), JobCausalCheckpointStore(checkpoints))
+        _run(_manifest(), JobCausalCheckpointStore(checkpoints), incompatible=incompatible)
+    assert checkpoints.phases[PHASE_CAUSAL]["generation"] == 1
 
 
 @pytest.mark.parametrize(
@@ -117,7 +128,9 @@ def test_a_checkpoint_that_cannot_be_trusted_is_an_error_not_none():
         pytest.param({"envelope": ENVELOPE, "generation": 0, "checkpoint": {}}, id="generation-zero"),
         pytest.param({"envelope": ENVELOPE, "generation": True, "checkpoint": {}}, id="generation-bool"),
         pytest.param({"envelope": ENVELOPE, "generation": 1, "checkpoint": []}, id="checkpoint-not-an-object"),
-        pytest.param({"envelope": "other@1", "generation": 1, "checkpoint": {}}, id="other-envelope"),
+        pytest.param({"envelope": "other@1", "generation": 1, "writer": "w", "checkpoint": {}}, id="other-envelope"),
+        pytest.param({"envelope": ENVELOPE, "generation": 1, "checkpoint": {}}, id="no-writer"),
+        pytest.param({"envelope": ENVELOPE, "generation": 1, "writer": "", "checkpoint": {}}, id="empty-writer"),
     ],
 )
 def test_a_phase_this_adapter_did_not_write_is_an_error(stored):
@@ -125,6 +138,18 @@ def test_a_phase_this_adapter_did_not_write_is_an_error(stored):
     checkpoints.phases[PHASE_CAUSAL] = stored
     with pytest.raises(CausalCheckpointStoreError, match="not a causal checkpoint envelope"):
         JobCausalCheckpointStore(checkpoints).load()
+    store = _loaded_before(checkpoints)
+    with pytest.raises(CausalCheckpointStoreError, match="not a causal checkpoint envelope"):
+        store.save({"x": 2})  # a conflict check on it is an error, never a KeyError
+
+
+def _loaded_before(checkpoints):
+    """A store that loaded an empty phase, before ``checkpoints`` got what it holds now."""
+    stored = checkpoints.phases.pop(PHASE_CAUSAL)
+    store = JobCausalCheckpointStore(checkpoints)
+    store.load()
+    checkpoints.phases[PHASE_CAUSAL] = stored
+    return store
 
 
 def test_a_failed_save_is_an_error():
@@ -152,6 +177,27 @@ def test_two_runs_of_the_same_job_never_interleave_their_writes_unnoticed():
     with pytest.raises(CausalCheckpointConflict, match="generation 1 \\(written by first\\), not 0"):
         second.save({"by": "second"})
     assert checkpoints.phases[PHASE_CAUSAL]["checkpoint"] == {"by": "first"}
+
+
+@pytest.mark.parametrize("action", ["save", "remove"])
+def test_a_store_that_has_not_loaded_never_writes_over_a_checkpoint(action):
+    checkpoints = MemoryCheckpoints()
+    _stored(checkpoints)
+    store = JobCausalCheckpointStore(checkpoints)
+    with pytest.raises(CausalCheckpointStoreError, match=f"load the causal checkpoint before you {action} it"):
+        store.save({"x": 2}) if action == "save" else store.remove()
+    assert checkpoints.phases[PHASE_CAUSAL]["checkpoint"] == {"x": 1}
+
+
+def test_an_older_store_never_removes_a_checkpoint_another_run_saved():
+    checkpoints = MemoryCheckpoints()
+    old = _stored(checkpoints)
+    new = JobCausalCheckpointStore(checkpoints, writer="new")
+    new.load()
+    new.save({"by": "new"})
+    with pytest.raises(CausalCheckpointConflict, match="generation 2 \\(written by new\\), not 1"):
+        old.remove()
+    assert checkpoints.phases[PHASE_CAUSAL]["checkpoint"] == {"by": "new"}
 
 
 def test_a_run_that_resumed_after_another_saved_may_write_and_the_older_one_may_not():
@@ -192,6 +238,32 @@ def test_a_rollback_to_the_2_4_profile_removes_only_the_causal_phase():
     store.save({"x": 2})  # a later run of the causal profile starts again
 
 
+def test_a_rollback_that_leaves_the_checkpoint_is_an_error_not_a_later_conflict():
+    class Stuck(MemoryCheckpoints):
+        def remove(self, phase):
+            pass  # the service's remove is best effort: it logs an OSError and returns
+
+    checkpoints = Stuck()
+    store = _stored(checkpoints)
+    with pytest.raises(CausalCheckpointStoreError, match="was not removed"):
+        store.remove()
+    assert store.generation == 1
+    store.save({"x": 2})  # the store still knows the checkpoint it did not remove
+
+
+def test_only_a_forced_rollback_drops_a_checkpoint_that_cannot_be_trusted():
+    checkpoints = MemoryCheckpoints()
+    _stored(checkpoints)
+    checkpoints.broken = True
+    store = JobCausalCheckpointStore(checkpoints)
+    with pytest.raises(RuntimeError, match="payload hash"):
+        store.load()
+    with pytest.raises(CausalCheckpointStoreError, match="load the causal checkpoint before"):
+        store.remove()
+    store.remove(force=True)
+    assert PHASE_CAUSAL not in checkpoints.phases and store.load() is None
+
+
 def test_the_store_counts_saves_and_measures_bytes_only_when_asked():
     checkpoints = MemoryCheckpoints()
     plain, measured = JobCausalCheckpointStore(checkpoints), JobCausalCheckpointStore(MemoryCheckpoints(),
@@ -199,7 +271,9 @@ def test_the_store_counts_saves_and_measures_bytes_only_when_asked():
     report = _run(_manifest(), plain)
     _run(_manifest(), measured)
     assert report.outcome == "completed" and plain.saves == measured.saves > 0
-    assert plain.bytes_written == 0 and measured.bytes_written > 0
+    assert plain.bytes_written == plain.bytes_read == 0
+    # Each save reads the stored envelope back first: the read costs about what the previous write did.
+    assert measured.bytes_written > measured.bytes_read > 0
 
 
 # --- the closed loop on the store ------------------------------------------------------
