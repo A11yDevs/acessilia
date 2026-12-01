@@ -48,9 +48,10 @@ INCOMPLETE_EXIT_CODES = frozenset({12, 13})
 RESOURCE_LIMIT_EXIT_CODES = frozenset({20, 21, 22, 23, 24})
 #: What Fast Downward's eager search prints when its open list ran empty.
 EXHAUSTED_STATE_SPACE = "Completely explored state space -- no solution!"
-#: Time a timed-out planner has to handle SIGTERM before the process group is killed.
-#: The Docker wrapper needs this window to stop the container it started.
-TERMINATION_GRACE_SECONDS = 2.0
+#: Time a timed-out planner has to stop and let an adapter clean up before SIGKILL.
+#: This is separate from the planning timeout: a Docker wrapper uses it to remove
+#: the container it started, including a slow or cold daemon.
+CLEANUP_TIMEOUT_SECONDS = 15.0
 
 Statistics = Mapping[str, int | float | str | bool]
 
@@ -116,8 +117,11 @@ def run_fast_downward(
     """Run Fast Downward on ``domain`` (a file, or the domain text) and ``problem_text``.
 
     ``time_limit`` and ``memory_limit`` are the driver's overall limits
-    (``"60s"``, ``"2G"``); ``timeout_seconds`` bounds the whole process
-    group, which is killed when it is exceeded.
+    (``"60s"``, ``"2G"``); ``timeout_seconds`` bounds the planning call. When it
+    expires, the process group receives ``SIGTERM`` and has
+    :data:`CLEANUP_TIMEOUT_SECONDS` to exit and let an adapter clean up before
+    the group is killed. The run is classified as ``resource-limit``; a cleanup
+    diagnostic from a wrapper remains in ``detail``.
     """
     executable = executable.resolve()
     command = [sys.executable, str(executable)] if executable.suffix == ".py" else [str(executable)]
@@ -139,9 +143,13 @@ def run_fast_downward(
             returncode, stdout, stderr = _run(arguments, workdir, timeout_seconds)
         except subprocess.TimeoutExpired as exc:
             partial = exc.output if isinstance(exc.output, str) else ""
+            cleanup = exc.stderr if isinstance(exc.stderr, str) else ""
+            detail = f"timed out after {timeout_seconds}s"
+            if cleanup.strip():
+                detail += f"; cleanup: {cleanup.strip()[-500:]}"
             return FastDownwardRun(
                 "resource-limit", None, setting, statistics=MappingProxyType(parse_statistics(partial)),
-                detail=f"timed out after {timeout_seconds}s", exception=exc,
+                detail=detail, exception=exc,
             )
         except OSError as exc:
             return FastDownwardRun("error", None, setting, detail=str(exc), exception=exc)
@@ -186,7 +194,13 @@ def _run(arguments: list[str], workdir: Path, timeout_seconds: int) -> tuple[int
 
 
 def _stop(process: subprocess.Popen[str], *, posix: bool) -> tuple[str, str]:
-    """Terminate the planner's process group, escalating after the grace period."""
+    """Terminate the planner's process group, escalating after the cleanup window.
+
+    The leader exiting, or its pipes closing, is not proof that the group is
+    gone: a descendant may ignore ``SIGTERM`` and redirect its own output. The
+    group is therefore always killed once the cleanup window ends, even when
+    ``communicate`` returned. A missing group raises ``ProcessLookupError``.
+    """
     if posix:
         try:
             os.killpg(process.pid, signal.SIGTERM)
@@ -194,17 +208,25 @@ def _stop(process: subprocess.Popen[str], *, posix: bool) -> tuple[str, str]:
             pass
     else:  # pragma: no cover - Windows
         process.terminate()
+    stdout: str | None = None
+    stderr: str | None = None
     try:
-        return process.communicate(timeout=TERMINATION_GRACE_SECONDS)
+        stdout, stderr = process.communicate(timeout=CLEANUP_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
-        if posix:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:  # pragma: no cover
-                pass
-        else:  # pragma: no cover - Windows
-            process.kill()
-        return process.communicate()
+        pass
+    if posix:
+        try:
+            # start_new_session gave the planner its own process group, so this
+            # signal cannot reach the runner's group. If every member already
+            # exited, killpg raises ProcessLookupError and the call is a no-op.
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:  # pragma: no cover - no member left
+            pass
+    elif process.poll() is None:  # pragma: no cover - Windows
+        process.kill()
+    if stdout is None and stderr is None:
+        stdout, stderr = process.communicate()
+    return stdout or "", stderr or ""
 
 
 _STATISTICS: tuple[tuple[str, str, type], ...] = (

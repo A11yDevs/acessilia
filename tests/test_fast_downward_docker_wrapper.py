@@ -1,4 +1,4 @@
-"""The Docker wrapper stops its named container when the planner times out (#1027)."""
+"""The Docker wrapper owns its container, and the runner owns the process group (#1027)."""
 
 from __future__ import annotations
 
@@ -12,12 +12,14 @@ from pathlib import Path
 
 import pytest
 
+from acessilia_core.planning import fast_downward as fast_downward_module
+from acessilia_core.planning.fast_downward import run_fast_downward
+
 ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = ROOT / "scripts" / "planning" / "fast_downward_docker.sh"
 
 
-@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
-def test_the_wrapper_kills_its_named_container_on_sigterm(tmp_path: Path) -> None:
+def _fake_docker(tmp_path: Path) -> tuple[Path, Path]:
     state = tmp_path / "docker-state"
     state.mkdir()
     bin_dir = tmp_path / "bin"
@@ -28,56 +30,103 @@ def test_the_wrapper_kills_its_named_container_on_sigterm(tmp_path: Path) -> Non
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import time
 
 state = pathlib.Path(os.environ["FAKE_DOCKER_STATE"])
+args = sys.argv[1:]
 with (state / "calls.jsonl").open("a", encoding="utf-8") as handle:
-    handle.write(json.dumps(sys.argv[1:]) + "\\n")
-command = sys.argv[1:]
-if command[:1] == ["run"]:
-    name = command[command.index("--name") + 1]
-    (state / "name").write_text(name)
-    time.sleep(30)
-elif command[:1] in (["kill"], ["rm"]):
-    (state / f"{{command[0]}}.txt").write_text(command[-1])
+    handle.write(json.dumps(args) + "\\n")
+
+
+def present() -> pathlib.Path | None:
+    path = state / "present"
+    return path if path.exists() else None
+
+
+def filtered_name() -> str:
+    for argument in args:
+        if argument.startswith("name=^/") and argument.endswith("$"):
+            return argument[len("name=^/"):-1]
+    return ""
+
+
+def remove_present() -> None:
+    try:
+        (state / "present").unlink()
+    except FileNotFoundError:
+        pass
+
+
+if args[:1] == ["version"]:
+    print("fake-docker")
+    raise SystemExit(0)
+
+if args[:2] == ["container", "ls"]:
+    path = present()
+    if path and path.read_text(encoding="utf-8") == filtered_name():
+        print("fake-container-id")
+    raise SystemExit(0)
+
+if args[:1] == ["create"]:
+    name = args[args.index("--name") + 1]
+    (state / "name").write_text(name, encoding="utf-8")
+    delay = float(os.environ.get("FAKE_DOCKER_CREATE_DELAY", "0"))
+    if os.environ.get("FAKE_DOCKER_LATE_CREATE") == "1":
+        code = (
+            "import pathlib, sys, time; time.sleep(float(sys.argv[3])); "
+            "pathlib.Path(sys.argv[1], 'present').write_text(sys.argv[2])"
+        )
+        subprocess.Popen(
+            [sys.executable, "-c", code, str(state), name, str(delay)],
+            start_new_session=True,
+        )
+        time.sleep(delay)
+    else:
+        time.sleep(delay)
+        (state / "present").write_text(name, encoding="utf-8")
+    raise SystemExit(0)
+
+if args[:1] == ["start"]:
+    name = args[-1]
+    (state / "started").write_text(name, encoding="utf-8")
+    time.sleep(float(os.environ.get("FAKE_DOCKER_START_SLEEP", "30")))
+    if os.environ.get("FAKE_DOCKER_STAY_PRESENT") != "1":
+        remove_present()
+    raise SystemExit(int(os.environ.get("FAKE_DOCKER_START_STATUS", "0")))
+
+if args[:1] == ["kill"]:
+    (state / "kill.txt").write_text(args[-1], encoding="utf-8")
+    time.sleep(float(os.environ.get("FAKE_DOCKER_KILL_SLEEP", "0")))
+    if os.environ.get("FAKE_DOCKER_KILL_FAIL") != "1":
+        remove_present()
+        raise SystemExit(0)
+    raise SystemExit(1)
+
+if args[:1] == ["rm"]:
+    (state / "rm.txt").write_text(args[-1], encoding="utf-8")
+    time.sleep(float(os.environ.get("FAKE_DOCKER_RM_SLEEP", "0")))
+    if os.environ.get("FAKE_DOCKER_RM_FAIL") != "1":
+        remove_present()
+        raise SystemExit(0)
+    raise SystemExit(1)
+
+raise SystemExit(1)
 """,
         encoding="utf-8",
     )
     docker.chmod(0o755)
+    return bin_dir, state
 
+
+def _env(bin_dir: Path, state: Path, **values: str) -> dict[str, str]:
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     env["FAST_DOWNWARD_IMAGE"] = "fake/downward:test"
     env["FAKE_DOCKER_STATE"] = str(state)
-    process = subprocess.Popen(
-        [str(WRAPPER), "--search", "astar(blind())"],
-        cwd=tmp_path,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
-    try:
-        name = _wait_for(state / "name", process)
-        process.send_signal(signal.SIGTERM)
-        stdout, stderr = process.communicate(timeout=10)
-    finally:
-        if process.poll() is None:  # pragma: no cover - only on a broken trap
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
-
-    assert process.returncode == 143, (stdout, stderr)
-    calls = [
-        json.loads(line)
-        for line in (state / "calls.jsonl").read_text(encoding="utf-8").splitlines()
-    ]
-    run = next(call for call in calls if call[:1] == ["run"])
-    assert run[run.index("--name") + 1] == name
-    assert "--init" in run
-    assert (state / "kill.txt").read_text(encoding="utf-8") == name
-    assert (state / "rm.txt").read_text(encoding="utf-8") == name
+    env.update(values)
+    return env
 
 
 def _wait_for(path: Path, process: subprocess.Popen[str]) -> str:
@@ -87,3 +136,157 @@ def _wait_for(path: Path, process: subprocess.Popen[str]) -> str:
         assert time.monotonic() < deadline, "the wrapper did not start the container"
         time.sleep(0.05)
     return path.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+@pytest.mark.parametrize(("signal_number", "exit_code"), [(signal.SIGTERM, 143), (signal.SIGINT, 130)])
+def test_the_wrapper_cleans_up_and_returns_the_signal_code(
+    tmp_path: Path, signal_number: int, exit_code: int
+) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    process = subprocess.Popen(
+        [str(WRAPPER), "--search", "astar(blind())"],
+        cwd=tmp_path,
+        env=_env(bin_dir, state),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        name = _wait_for(state / "started", process)
+        process.send_signal(signal_number)
+        stdout, stderr = process.communicate(timeout=10)
+    finally:
+        if process.poll() is None:  # pragma: no cover - only on a broken trap
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+    assert process.returncode == exit_code, (stdout, stderr)
+    assert (state / "kill.txt").read_text(encoding="utf-8") == name
+    assert (state / "rm.txt").read_text(encoding="utf-8") == name
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_normal_planning_run_makes_no_cleanup_calls(tmp_path: Path) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    completed = subprocess.run(
+        [str(WRAPPER), "--search", "astar(blind())"],
+        cwd=tmp_path,
+        env=_env(bin_dir, state, FAKE_DOCKER_START_SLEEP="0"),
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert not (state / "kill.txt").exists()
+    assert not (state / "rm.txt").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_the_runner_waits_past_the_old_two_second_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 8.0)
+    monkeypatch.setenv("PATH", _env(bin_dir, state)["PATH"])
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(state))
+    monkeypatch.setenv("FAKE_DOCKER_KILL_SLEEP", "1.5")
+    monkeypatch.setenv("FAKE_DOCKER_RM_SLEEP", "1")
+    monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "6")
+    monkeypatch.setenv("FAST_DOWNWARD_IMAGE", "fake/downward:test")
+
+    started = time.monotonic()
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=2)
+
+    assert run.outcome == "resource-limit"
+    assert time.monotonic() - started >= 2.5
+    assert (state / "kill.txt").exists()
+    assert (state / "rm.txt").exists()
+    assert not (state / "present").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_hanging_cleanup_command_is_bounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 8.0)
+    for key, value in _env(bin_dir, state).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("FAKE_DOCKER_KILL_SLEEP", "5")
+    monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "6")
+
+    started = time.monotonic()
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=2)
+
+    assert run.outcome == "resource-limit"
+    assert time.monotonic() - started < 7
+    assert (state / "kill.txt").exists()
+    assert (state / "rm.txt").exists()
+    assert not (state / "present").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_cleanup_failure_reaches_the_run_detail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 3.0)
+    for key, value in _env(bin_dir, state).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("FAKE_DOCKER_KILL_FAIL", "1")
+    monkeypatch.setenv("FAKE_DOCKER_RM_FAIL", "1")
+    monkeypatch.setenv("FAKE_DOCKER_STAY_PRESENT", "1")
+    monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "1")
+
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=2)
+
+    assert run.outcome == "resource-limit"
+    assert "acessilia-fast-downward-cleanup-error:" in run.detail
+    assert (state / "kill.txt").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_container_created_after_the_timeout_is_still_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 8.0)
+    for key, value in _env(bin_dir, state).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("FAKE_DOCKER_LATE_CREATE", "1")
+    monkeypatch.setenv("FAKE_DOCKER_CREATE_DELAY", "3")
+    monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "6")
+
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=2)
+
+    assert run.outcome == "resource-limit"
+    assert (state / "rm.txt").exists()
+    assert not (state / "present").exists()
+
+
+def test_the_wrapper_records_create_before_start(tmp_path: Path) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    completed = subprocess.run(
+        [str(WRAPPER), "--search", "astar(blind())"],
+        cwd=tmp_path,
+        env=_env(bin_dir, state, FAKE_DOCKER_START_SLEEP="0"),
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    calls = [
+        json.loads(line)
+        for line in (state / "calls.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    commands = [call[:1] for call in calls]
+    assert commands.index(["create"]) < commands.index(["start"])
+    create = calls[commands.index(["create"])]
+    assert "--name" in create and "--init" in create
+    assert "--label" in create and create[create.index("--label") + 1].startswith(
+        "acessilia.fast-downward.run="
+    )

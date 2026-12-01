@@ -2,6 +2,21 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.60 — parar o contêiner do Fast Downward quando uma chamada de planejamento expira (#1027)
+
+`run_fast_downward` agora envia `SIGTERM` ao grupo de processos do planejador e
+dá ao adaptador até `CLEANUP_TIMEOUT_SECONDS` (15 s) antes de escalar para
+`SIGKILL`; a saída do líder ou o fechamento dos pipes não é tratada como prova
+de que o grupo terminou. O wrapper Docker cria o contêiner com nome e rótulo
+únicos, o inicia separadamente e, no timeout, tem seu próprio orçamento de
+limpeza de 10 s para parar, remover e confirmar a ausência desse contêiner.
+Cada requisição de limpeza ao Docker tem seu próprio limite, então um daemon
+lento não consome todo o orçamento. Falhas de limpeza são reportadas no stderr
+e chegam a `FastDownwardRun.detail`; um planejamento normal não faz chamadas
+Docker extras. O job `planning-backends` do CI verifica que o daemon real não
+deixa contêiner após um timeout forçado. O executável direto mantém o
+encerramento do grupo de processos do #1023.
+
 ## 0.3.59 — o checkpoint causal nos checkpoints do job (#1040, #934)
 
 `execution.causal_checkpoint_store.JobCausalCheckpointStore` guarda o checkpoint
