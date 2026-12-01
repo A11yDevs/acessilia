@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
+from acessilia_core.pipeline.visual_failures import _visual_failures
 from backend.services.model_call_metrics import (
     ModelCallMetrics,
     model_call_metrics,
@@ -64,6 +66,8 @@ async def test_capacity_and_shutdown_rejections_are_counted_separately():
     assert snapshot["rejections"] == 2
     assert snapshot["completed"] == 1
     assert snapshot["submitted"] == 3
+    assert snapshot["closed_total"] == 1
+    assert snapshot["abandoned_total"] == 0
 
 
 def test_metrics_count_retries_recovery_and_deferred_targets():
@@ -109,6 +113,67 @@ def test_degraded_ignores_missing_and_other_reasons():
     assert snapshot["degraded_targets"] == 0
     assert snapshot["degraded_by_kind"] == {}
     assert snapshot["degraded_by_reason"] == {}
+
+
+def test_the_payload_aggregator_projects_only_the_current_failure_per_object():
+    from tests.pddl_support import build_element
+
+    elements = [
+        build_element(
+            "p1", "picture",
+            metadata={
+                "vision_failure_reason": "model_failed",
+                "formula_recognition_failure": "admission_rejected",
+            },
+        ),
+        build_element(
+            "t1", "table",
+            metadata={
+                "table_read_failure": "admission_rejected",
+                "vision_failure_reason": "model_failed",
+            },
+        ),
+        build_element(
+            "f1", "formula",
+            metadata={"formula_recognition_failure": "admission_rejected"},
+        ),
+        # A stale-only key from a previous type is obsolete: it counts nothing,
+        # so it cannot hide or duplicate the current failure (#974/#975 review).
+        build_element(
+            "p2", "picture",
+            metadata={"formula_recognition_failure": "admission_rejected"},
+        ),
+    ]
+
+    failures = _visual_failures(SimpleNamespace(elements=elements))
+    assert failures == {
+        "pictures": {"model_failed": 1},
+        "tables": {"admission_rejected": 1},
+        "formulas": {"admission_rejected": 1},
+    }
+
+    metrics = ModelCallMetrics()
+    metrics.record_degraded(failures)
+    snapshot = metrics.snapshot()
+    assert snapshot["degraded_targets"] == 2
+    assert snapshot["degraded_by_kind"] == {"formulas": 1, "tables": 1}
+    assert snapshot["degraded_by_reason"] == {"admission_rejected": 2}
+
+
+def test_a_type_without_a_visual_category_uses_its_first_recorded_failure():
+    from tests.pddl_support import build_element
+
+    element = build_element(
+        "x1", "unknown",
+        metadata={
+            "table_read_failure": "crop_unavailable",
+            "vision_failure_reason": "model_failed",
+        },
+    )
+
+    assert _visual_failures(SimpleNamespace(elements=[element])) == {
+        "pictures": {"model_failed": 1}
+    }
 
 
 def test_unknown_degraded_categories_fold_into_one_bounded_label():
@@ -287,6 +352,23 @@ async def test_model_call_snapshot_does_not_create_an_owner(monkeypatch):
     assert snapshot["submitted"] == 0
     assert snapshot["uptime_seconds"] == 0.0
     assert module._owner is None
+
+
+def test_model_call_snapshot_field_parity(monkeypatch):
+    from backend.api.schemas import ModelCallSnapshot
+    from backend.services import model_calls as module
+
+    monkeypatch.setattr(module, "_owner", None)
+    zeros = model_call_snapshot()
+
+    executor = ModelCallExecutor(ModelCallLimits(1, 0))
+    try:
+        actual = executor.snapshot()
+    finally:
+        executor.close(wait=True)
+
+    # snapshot(), the no-owner zeros and the API model must not drift apart.
+    assert set(actual) == set(zeros) == set(ModelCallSnapshot.model_fields)
 
 
 def test_service_run_ports_exposes_the_process_metrics_sink():

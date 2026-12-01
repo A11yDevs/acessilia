@@ -18,7 +18,7 @@ from acessilia_core.agents.model_calls import (
 from acessilia_core.blocking import run_blocking
 from acessilia_core.i18n import active_locale, reset_request_locale, set_request_locale
 from acessilia_core.ports import RunPorts
-from backend.services.model_calls import ModelCallExecutor, ModelCallLimits
+from backend.services.model_calls import ModelCallExecutor, ModelCallLimits, _Call
 from tests.core_config_support import core_config, model_config, toolbox_config
 
 
@@ -120,6 +120,8 @@ async def test_running_deadline_retains_capacity_and_default_executor_stays_avai
         assert not blocked.finished.is_set()
         assert runner.snapshot()["active"] == runner.snapshot()["abandoned"] == 1
         assert runner.snapshot()["expirations"] == 1
+        assert runner.snapshot()["abandoned_total"] == 1
+        assert runner.snapshot()["cancelled_total"] == 0
         # One pending slot is allowed; fill it without letting inference start.
         pending = asyncio.create_task(runner.run(lambda: "pending", timeout=5, label="pending"))
         await until(lambda: runner.snapshot()["pending"] == 1)
@@ -129,6 +131,10 @@ async def test_running_deadline_retains_capacity_and_default_executor_stays_avai
         pending.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(pending, 2)
+        # A pending call cancelled before it starts is a cancellation, not an
+        # abandoned running reservation.
+        assert runner.snapshot()["cancelled_total"] == 1
+        assert runner.snapshot()["abandoned_total"] == 1
     finally:
         blocked.release.set()
         await asyncio.gather(call, return_exceptions=True)
@@ -157,6 +163,14 @@ async def test_pending_calls_are_removed_and_never_start_late(runner, cancel):
             assert runner.snapshot()["pending"] == 0
             assert runner.snapshot()["active"] == 1
         assert executed == []
+        snapshot = runner.snapshot()
+        if cancel:
+            assert snapshot["cancelled_total"] == 12
+            assert snapshot["expirations"] == 0
+        else:
+            assert snapshot["expirations"] == 12
+            assert snapshot["cancelled_total"] == 0
+        assert snapshot["abandoned_total"] == 0
     finally:
         blocked.release.set()
         if pending is not None:
@@ -223,6 +237,8 @@ async def test_running_cancellation_propagates_and_late_result_is_discarded(runn
             await asyncio.wait_for(call, 2)
         assert not blocked.finished.is_set()
         assert runner.snapshot()["abandoned"] == 1
+        assert runner.snapshot()["abandoned_total"] == 1
+        assert runner.snapshot()["cancelled_total"] == 1
     finally:
         blocked.release.set()
         await asyncio.gather(call, return_exceptions=True)
@@ -272,6 +288,22 @@ async def test_provider_timeout_keeps_its_original_exception(runner):
     assert type(observed.value) is TimeoutError
     assert str(observed.value) == "provider timeout"
     assert runner.snapshot()["expirations"] == 0
+
+
+@pytest.mark.asyncio
+async def test_provider_cancelled_error_is_a_failure_not_a_caller_cancellation(runner):
+    def fail():
+        raise asyncio.CancelledError("provider interrupted")
+
+    with pytest.raises(asyncio.CancelledError, match="provider interrupted"):
+        await runner.run(fail, timeout=1, label="provider-cancelled")
+
+    snapshot = runner.snapshot()
+    assert snapshot["failed"] == 1
+    assert snapshot["cancelled_total"] == 0
+    assert snapshot["abandoned_total"] == 0
+    assert snapshot["abandoned"] == 0
+    assert snapshot["active"] == 0
 
 
 @pytest.mark.asyncio
@@ -385,17 +417,91 @@ async def test_close_discards_pending_work_without_joining_running_provider(runn
         await until(lambda: runner.snapshot()["pending"] == 1)
         runner.close(wait=False)
         assert not blocked.finished.is_set()
-        assert runner.snapshot()["active"] == 1
-        assert runner.snapshot()["pending"] == 0
+        snapshot = runner.snapshot()
+        assert snapshot["active"] == 1
+        assert snapshot["pending"] == 0
+        # The running call is actually abandoned; the pending one is only closed.
+        assert snapshot["abandoned_total"] == 1
+        assert snapshot["cancelled_total"] == 0
+        assert snapshot["closed_total"] == 2
         for task in (active, pending):
             with pytest.raises(ModelCallClosed):
                 await asyncio.wait_for(task, 2)
         with pytest.raises(ModelCallClosed):
             await runner.run(lambda: None, timeout=1, label="closed")
+        assert runner.snapshot()["closed_total"] == 3
     finally:
         blocked.release.set()
         await asyncio.gather(active, *([pending] if pending else []), return_exceptions=True)
+        await drained(runner)
     assert executed == []
+    # The provider finished after close, but its result was discarded: it is
+    # not a completed or failed provider outcome.
+    assert runner.snapshot()["completed"] == 0
+    assert runner.snapshot()["failed"] == 0
+
+
+def test_close_does_not_recount_an_already_terminal_active_reservation(runner, monkeypatch):
+    entry = _Call(
+        lambda: pytest.fail("terminal reservation must not run"),
+        contextvars.copy_context(),
+        time.monotonic() + 5,
+        "expired-before-start",
+    )
+    # Keep the dispatched reservation in _active without starting inference.
+    monkeypatch.setattr(runner._pool, "submit", lambda *_args, **_kwargs: None)
+    with runner._lock:
+        runner._dispatch(entry)
+        runner._expire(entry)
+    assert entry.result.done()
+
+    runner.close(wait=False)
+
+    snapshot = runner.snapshot()
+    assert snapshot["expirations"] == 1
+    assert snapshot["closed_total"] == 0
+    assert snapshot["abandoned_total"] == 0
+
+
+def test_close_before_inference_counts_the_held_reservation_as_abandoned(runner, monkeypatch):
+    entry = _Call(
+        lambda: pytest.fail("pre-start reservation must not run"),
+        contextvars.copy_context(),
+        time.monotonic() + 5,
+        "pre-start",
+    )
+    monkeypatch.setattr(runner._pool, "submit", lambda *_args, **_kwargs: None)
+    with runner._lock:
+        runner._dispatch(entry)
+
+    runner.close(wait=False)
+
+    snapshot = runner.snapshot()
+    assert snapshot["abandoned_total"] == 1
+    assert snapshot["closed_total"] == 1
+    assert snapshot["expirations"] == 0
+    assert entry.started is None
+
+
+def test_close_does_not_recount_an_already_abandoned_reservation(runner, monkeypatch):
+    entry = _Call(
+        lambda: pytest.fail("abandoned reservation must not run"),
+        contextvars.copy_context(),
+        time.monotonic() + 5,
+        "abandoned-before-close",
+    )
+    monkeypatch.setattr(runner._pool, "submit", lambda *_args, **_kwargs: None)
+    with runner._lock:
+        runner._dispatch(entry)
+    runner._abandon(entry, expired=False)
+    assert entry.result.cancelled()
+
+    runner.close(wait=False)
+
+    snapshot = runner.snapshot()
+    assert snapshot["abandoned_total"] == 1
+    assert snapshot["cancelled_total"] == 1
+    assert snapshot["closed_total"] == 0
 
 
 @pytest.mark.parametrize("agent_kind,nested", [
@@ -534,6 +640,11 @@ async def test_process_owner_does_not_replace_a_closed_pool_with_abandoned_threa
         replacement = owner.get_model_calls()
         assert replacement is not runner
         assert owner.get_model_calls() is replacement
+        # A replacement owner is a new generation: cumulative counters reset.
+        fresh = replacement.snapshot()
+        assert fresh["submitted"] == fresh["admitted"] == 0
+        assert fresh["abandoned_total"] == fresh["cancelled_total"] == fresh["closed_total"] == 0
+        assert fresh["uptime_seconds"] >= 0
         assert await replacement.run(lambda: "new lifecycle", timeout=1, label="new") == "new lifecycle"
     finally:
         blocked.release.set()

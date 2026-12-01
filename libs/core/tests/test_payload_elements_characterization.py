@@ -454,6 +454,50 @@ class TestBuildPddlStructuredPayloadCharacterization:
             "formulas": {"recognizer_unavailable": 1, "provider_blocked": 1}
         }
 
+    def test_a_reclassified_element_counts_once_in_its_current_category(self) -> None:
+        """#975: stale failure metadata on a reclassified element must not
+        double-count the same object in two categories."""
+        picture = _element(
+            "p1",
+            "picture",
+            "A chart",
+            metadata={
+                "vision_failure_reason": "model_failed",
+                "formula_recognition_failure": "recognizer_unavailable",
+            },
+        )
+        payload = build_pddl_structured_payload(
+            file_path=Path("/tmp/doc.pdf"),
+            manifest=_manifest([picture]),
+            plan=_plan(),
+            planner_backend="heuristic",
+            execution_report=_report("completed"),
+            comparison=None,
+        )
+
+        assert payload["canonical_metadata"]["pddl_visual_failures"] == {
+            "pictures": {"model_failed": 1}
+        }
+
+    def test_a_stale_failure_from_a_previous_type_is_ignored(self) -> None:
+        """#975 review: a lone stale key is obsolete, not a second category."""
+        picture = _element(
+            "p2",
+            "picture",
+            "A chart",
+            metadata={"formula_recognition_failure": "admission_rejected"},
+        )
+        payload = build_pddl_structured_payload(
+            file_path=Path("/tmp/doc.pdf"),
+            manifest=_manifest([picture]),
+            plan=_plan(),
+            planner_backend="heuristic",
+            execution_report=_report("completed"),
+            comparison=None,
+        )
+
+        assert payload["canonical_metadata"].get("pddl_visual_failures") is None
+
 
 class TestManifestPagesToPayloadCharacterization:
     def test_with_page_descriptors_falls_back_when_element_ids_empty_and_keeps_blank_page(

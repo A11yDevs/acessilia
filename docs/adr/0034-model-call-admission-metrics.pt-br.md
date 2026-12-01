@@ -42,7 +42,11 @@ telemetria.
    pode parecer pressão de admissão. `admitted` conta chamadas que obtiveram
    worker ou vaga pendente; `completed` e `failed` são desfechos do provider,
    então `admitted` não é a soma deles quando chamadas expiram, são abandonadas
-   ou o executor fecha.
+   ou o executor fecha. `abandoned_total`, `cancelled_total` e `closed_total`
+   são desfechos acumulados que se sobrepõem por projeto: abandono é uma
+   reserva retida cujo awaiter saiu, cancelamento do chamador inclui chamadas
+   pendentes que nunca ocuparam uma reserva, e fechamento é o
+   `ModelCallClosed` que a chamada realmente recebeu.
 3. **O Core reporta eventos de política por portas, não por um global.** Um
    método que adia trabalho por `admission_rejected` chama
    `RunPorts.admission.record_deferred_step(method, kind, targets)`. Os agentes
@@ -53,10 +57,16 @@ telemetria.
    ou o replanejamento; cancelamento não é engolido.
 4. **A degradação é contada na fronteira do payload.** O serviço lê
    `canonical_metadata.pddl_visual_failures` após um run ao vivo e conta apenas
-   os objetos cujo motivo é `admission_rejected`; adiamentos transitórios são
-   contados separadamente. Um payload em cache não é recontado. É uma ocorrência
-   em um payload construído, não prova de entrega: um run que falha antes de
-   construir o payload fica visível pelos contadores de adiamento e pela falha.
+   os objetos cujo motivo terminal é `admission_rejected`; adiamentos
+   transitórios são contados separadamente. Um elemento tem uma única falha
+   terminal: a chave de falha do seu tipo atual. Uma chave restante de um tipo
+   anterior (uma fórmula depois descrita como imagem) é obsoleta e não é
+   projetada na métrica, então não pode esconder nem duplicar a falha atual. O
+   contador é uma soma de objetos únicos por payload ao vivo construído, não
+   uma contagem global de ids únicos entre jobs. Um payload em cache não é
+   recontado. É uma ocorrência em um payload construído, não prova de entrega:
+   um run que falha antes de construir o payload fica visível pelos contadores
+   de adiamento e pela falha.
 5. **Os labels permanecem limitados.** Os contadores usam o tipo de agente
    (`vision`, `data`), o método e o tipo de objeto (`pictures`, `tables`,
    `formulas`, `inspection`). Uma categoria desconhecida do payload vira
@@ -103,10 +113,13 @@ documento ou imagem é chave.
 | `model_calls.completed`/`failed` | counter | chamadas | sucesso do provider / falha do provider ou validação | troca do owner |
 | `model_calls.expirations` | counter | chamadas | expirações de prazo | troca do owner |
 | `model_calls.rejected_capacity`/`rejected_closed` | counter | chamadas | rejeição por capacidade / chamada após fechamento | troca do owner |
+| `model_calls.abandoned_total` | counter | chamadas | reservas de worker ainda ativas quando timeout em execução, cancelamento do chamador ou shutdown as abandona (best effort na fronteira de despacho; não se limita à inferência iniciada) | troca do owner |
+| `model_calls.cancelled_total` | counter | chamadas | cancelamentos do chamador, em execução ou pendentes; um `CancelledError` levantado pelo provider é falha, não cancelamento | troca do owner |
+| `model_calls.closed_total` | counter | chamadas | chamadas que realmente receberam `ModelCallClosed` (após fechamento, ou pendentes/ativas fechadas pelo shutdown); uma chamada já terminal não é contada | troca do owner |
 | `model_calls.uptime_seconds` | gauge | segundos | vida desta geração do owner | troca do owner |
 | `admission.admission_retries`/`retry_recovered` | counter | eventos | retry imediato do agente / retry que recebeu resposta | processo |
 | `admission.deferred_steps`/`deferred_targets` | counter | tentativas de passo / ocorrências de alvo | passo de método adiado / seus alvos rejeitados | processo |
-| `admission.degraded_targets` | counter | objetos | objetos terminais com `admission_rejected` em payload ao vivo construído | processo |
+| `admission.degraded_targets` | counter | objetos únicos | objetos terminais com `admission_rejected` em payload ao vivo construído | processo |
 | `queue.queued`/`active` | gauge | jobs | jobs aguardando / iniciados e não terminados | processo |
 | `queue.completed`/`failed`/`cancelled`/`interrupted` | counter | callbacks | desfecho devolvido pelo worker | processo |
 | `queue.cancelled_queued` | counter | jobs | removidos antes de a corrotina começar | processo |
@@ -123,22 +136,48 @@ de concorrência a partir do mesmo documento.
 A recuperação em `admission_retry_recovered` é o único retry imediato do
 agente. Uma passada de retry posterior no nível do documento ou um
 replanejamento recupera uma obrigação, não a mesma chamada, e continua sendo a
-proveniência entre replanejamentos da #952. `deferred_targets` conta ocorrências
-de alvos por tentativa de passo adiado, então pode exceder o número de objetos
-únicos entre replanejamentos; `degraded_targets` conta os objetos terminais de
-um payload construído. Um job que falha antes de construir o payload fica
-visível pelos contadores de adiamento e pela falha, não como degradação.
+proveniência entre replanejamentos da #952. `submitted = admitted +
+rejected_capacity + rejected_closed` para uma submissão que chega a um desfecho
+normal (uma falha de dispatch levanta de `run`). Os contadores de desfecho se
+sobrepõem: uma chamada em execução que expira conta em `expirations` e em
+`abandoned_total`; uma chamada em execução cancelada pelo chamador conta em
+`abandoned_total` e `cancelled_total`; uma chamada ativa abandonada pelo
+shutdown conta em `abandoned_total` e `closed_total`; uma chamada pendente
+cancelada antes de começar conta só em `cancelled_total`; uma chamada pendente
+cujo timer dispara conta só em `expirations` (ela nunca ocupou uma reserva,
+então não é cancelamento nem abandono), e uma pendente fechada pelo shutdown só
+em `closed_total`. `abandoned_total` mede, portanto, as reservas de worker cujo
+awaiter saiu ou que o shutdown abandonou, e `admitted` não é a soma dos
+contadores terminais.
 
-Os contadores zeram com o processo e não são persistidos; um restart perde as
-taxas, não o contrato. Agregação entre processos ou hosts precisa do coletor
-planejado na #385. O endpoint é uma nova superfície pública autenticada; seu
-modelo de resposta é versionado com o serviço e a documentação lista os campos.
-Adicionar um sinal deve manter o conjunto de labels limitado e não pode fazer
-parse de mensagens localizadas. Os testes cobrem a separação
-capacidade/encerramento, os contadores de retry, as contagens de
-adiados/degradados, o snapshot da fila e a rota autenticada.
+`abandoned_total` acompanha o gauge `abandoned` existente, então significa "a
+reserva ainda estava retida", não "a inferência começou". Na fronteira de
+despacho é best effort por projeto: um timeout do chamador pode observar a
+reserva ainda ativa (contada) ou depois de o worker expirá-la e liberá-la (não
+contada), mesmo que o provider nunca tenha rodado. O fechamento não transforma
+um desfecho já terminal em abandono ou fechamento: uma chamada cujo resultado
+já foi resolvido não recebe `ModelCallClosed` e não incrementa nenhum dos dois
+contadores. Um provider que levanta `CancelledError` é falha do provider
+(`failed`), não cancelamento do chamador; `cancelled_total` conta apenas
+cancelamentos solicitados na task do awaiter. `deferred_targets` conta
+ocorrências de alvos por tentativa de passo adiado, então pode exceder o número
+de objetos únicos entre replanejamentos; `degraded_targets` conta os objetos
+terminais únicos de cada payload ao vivo construído, um por elemento, na
+categoria do seu tipo atual; chaves de falha restantes de um tipo anterior são
+obsoletas e não são contadas. Não é uma contagem global de ids únicos entre
+jobs. Um job que falha antes de construir o payload fica visível pelos
+contadores de adiamento e pela falha, não como degradação.
 
-Follow-ups mantêm o escopo deste PR limitado: #973 conta a degradação em runs
-que falham antes do payload, #974 adiciona contadores cumulativos de abandono e
-as relações entre populações, e #975 decide a semântica de objeto único versus
-ocorrência para as categorias degradadas.
+Os contadores zeram com a geração do owner do executor e não são persistidos;
+um restart ou um owner substituto perde as taxas, não o contrato. Agregação
+entre processos ou hosts precisa do coletor planejado na #385. O endpoint é uma
+nova superfície pública autenticada; seu modelo de resposta é versionado com o
+serviço e a documentação lista os campos. Adicionar um sinal deve manter o
+conjunto de labels limitado e não pode fazer parse de mensagens localizadas. Os
+testes cobrem a separação capacidade/encerramento, os contadores de retry, as
+contagens de adiados/degradados, o snapshot da fila e a rota autenticada.
+
+Follow-ups mantêm o escopo desta PR limitado: a #973 conta degradação em runs
+que falham antes do payload e permanece aberta; a #974 (contadores acumulados
+de abandono, cancelamento e fechamento) e a #975 (semântica de objeto único
+para as categorias degradadas) são implementadas aqui.

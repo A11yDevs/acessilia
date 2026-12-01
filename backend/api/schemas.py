@@ -111,6 +111,18 @@ class ModelCallSnapshot(BaseModel):
     #: like an admission problem (#829).
     rejected_capacity: int
     rejected_closed: int
+    #: Cumulative outcomes for a call whose reservation was abandoned or that
+    #: received ``ModelCallClosed`` (#974). ``abandoned_total`` counts worker
+    #: reservations still active when a running timeout, caller cancellation or
+    #: shutdown abandoned them; it is not limited to inference that started.
+    #: ``cancelled_total`` counts caller cancellations, including pending calls
+    #: that never held a reservation, so it is not a subset of
+    #: ``abandoned_total``. ``closed_total`` counts calls that actually received
+    #: ``ModelCallClosed``: a submission after close, or a pending/active call
+    #: closed by shutdown; an already terminal call is not counted.
+    abandoned_total: int
+    cancelled_total: int
+    closed_total: int
 
 
 class AdmissionMetricsSnapshot(BaseModel):

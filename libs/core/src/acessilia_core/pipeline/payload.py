@@ -7,7 +7,6 @@ service and the exporters read. Moved verbatim from the PDDL orchestrator
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,6 +30,10 @@ from acessilia_core.pipeline.formula_conversions import project_payload_conversi
 from acessilia_core.pipeline.obligations import (
     _unsatisfied_obligations,
     _unsatisfied_summary,
+)
+from acessilia_core.pipeline.visual_failures import (
+    _visual_failures,
+    records_visual_failures,
 )
 from acessilia_core.planning.models import NominalPlan, PlanningComparison
 from acessilia_sdk.i18n.context import reset_request_locale, set_request_locale
@@ -284,85 +287,6 @@ def build_pddl_structured_payload(
             execution_report=execution_report,
         ),
     }
-
-
-#: Why a picture or table left without a description or a reading may come
-#: out differently on a rerun: the model provider or the Toolbox was down, the
-#: extraction embedded no image in a pageless picture (a Toolbox that forwards
-#: it would get the picture described), or the local model-call runner had no
-#: admission capacity (#590). An empty answer is not recorded: the output
-#: contract rejects it before any fold, and a manifest from before #681 may
-#: still carry ``empty_description``, which a rerun would answer the same; it
-#: neither counts nor keeps a run uncached.
-_RETRYABLE_VISUAL_FAILURES = frozenset(
-    {"crop_unavailable", "image_unavailable", "model_failed", "admission_rejected"}
-)
-
-#: Why a formula's classification or reading may come out differently on a
-#: rerun (#544 review): the vision model gave no answer, the shared breaker
-#: was open, the crop could not be rendered, ``math.recognize`` was down, or
-#: the local model-call runner had no admission capacity (#590). An answer
-#: (``empty_description``, ``classification_uncertain``) would come back the
-#: same and does not count.
-_RETRYABLE_FORMULA_FAILURES = frozenset(
-    {
-        "crop_unavailable",
-        "model_failed",
-        "provider_blocked",
-        "recognizer_unavailable",
-        "admission_rejected",
-    }
-)
-
-
-def _formula_failure(element: ManifestElement) -> str | None:
-    classification = element.metadata.get("formula_classification") or {}
-    if (
-        classification.get("status") == "unclassified"
-        and classification.get("reason") in _RETRYABLE_FORMULA_FAILURES
-    ):
-        return classification["reason"]
-    reason = element.metadata.get("formula_recognition_failure")
-    return reason if reason in _RETRYABLE_FORMULA_FAILURES else None
-
-
-def _visual_failures(manifest: ProcessingManifest) -> dict[str, dict[str, int]] | None:
-    """Pictures left undescribed, tables left unread and formulas left without
-    a classification or a reading by an outage, counted by reason.
-
-    A picture counts whatever its type: the vision stage also describes the
-    placeholders of a mostly visual document, and an element becomes a
-    ``picture`` only once the model answers. None when nothing failed.
-    """
-    elements = getattr(manifest, "elements", [])
-    counts = {
-        "pictures": Counter(
-            reason for element in elements
-            if (reason := element.metadata.get("vision_failure_reason")) in _RETRYABLE_VISUAL_FAILURES
-        ),
-        "tables": Counter(
-            reason for element in elements
-            if (reason := element.metadata.get("table_read_failure")) in _RETRYABLE_VISUAL_FAILURES
-        ),
-        "formulas": Counter(
-            reason for element in elements if (reason := _formula_failure(element))
-        ),
-    }
-    failures = {kind: dict(by_reason) for kind, by_reason in counts.items() if by_reason}
-    return failures or None
-
-
-def records_visual_failures(failures: Any) -> bool:
-    """Whether ``canonical_metadata.pddl_visual_failures`` records any failure.
-
-    A run that does is not cached, and a cached entry that does is not
-    replayed; both sides read the record through this one check.
-    """
-    return isinstance(failures, dict) and any(
-        isinstance(by_reason, dict)
-        and any(isinstance(count, int) and count > 0 for count in by_reason.values())
-        for by_reason in failures.values()
-    )
 
 
 def records_extraction_degradation(flag: Any) -> bool:
