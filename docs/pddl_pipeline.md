@@ -394,13 +394,14 @@ output/job-001/
 | `processing_manifest.schema.json` | structure, observations, obligations, costs and attempts |
 | `nominal_plan.schema.json` | auditable nominal plan |
 | `causal_plan.schema.json` | a plan of the causal profile: actions of a composed domain, the element ids they transform, their `capability@version` bindings and the plan's identity; validated by `planning.causal_plan.validate_causal_plan`, not yet wired into the runtime ([causal planning pilot](architecture/causal-planning-formulas.md)) |
+| `causal_checkpoint.schema.json` | the checkpoint of a causal planning job: its identity (profile, composed domain and fragments, catalogue, bindings, policy and bounds), the last observed manifest, budgets, withdrawals, confirmed deliveries and history; read by `execution.causal_checkpoint.decide_resume`, not yet wired into the runtime |
 | `planning_comparison.schema.json` | the outcome of both planners' comparison, normalized |
 | `execution_report.schema.json` | observed steps and replan decision |
 | `domain_v2.4.pddl` | general action and cost semantics |
 | `domain_description_v2.4.md` | human contract and compiler rules |
 | `planning/schemas/domain-fragment-1.schema.json` | `planning/domain-fragment@1`: a curated PDDL fragment of one capability at its exact version, or of the core; composed by `planning.fragments.compose`, not yet wired into the runtime ([ADR-0038](adr/0038-domain-fragment-contract.md)) |
 
-The five schemas of the root `schemas/` directory are generated from the Pydantic models; the fragment schema is written by hand, as package data of the core, until the Toolbox publishes it (ADR-0038):
+The six schemas of the root `schemas/` directory are generated from the Pydantic models; the fragment schema is written by hand, as package data of the core, until the Toolbox publishes it (ADR-0038):
 
 ```bash
 uv run python scripts/generate_pddl_schemas.py

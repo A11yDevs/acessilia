@@ -2,7 +2,7 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.53 — move the shared deprecation shim out of `pipeline/` (#928)
+## 0.3.54 — move the shared deprecation shim out of `pipeline/` (#928)
 
 `_deprecated_attribute` now lives in `acessilia_core._deprecations`, the neutral
 module its top-level and `pipeline/` consumers share. Warning text, category,
@@ -12,6 +12,34 @@ catching eager import cycles that the static graph cannot see (it does not model
 a package's implicit `pkg.sub -> pkg` edge); it also checks that importing
 `formula_tools` does not load `pipeline` at all. Lazy cycles remain covered by
 the static test.
+## 0.3.53 — checkpoints and resume of the causal loop (#934)
+
+`execution.causal_checkpoint` gives the causal closed loop a checkpoint
+(`CausalCheckpoint`, `schemas/causal_checkpoint.schema.json`). It belongs to
+one document (manifest id, source document id and digest) and carries the
+job's identity (ADR-0037: the profile, the checkpoint schema, the domain the
+job plans in and its fragments, the catalogue and bindings digests, the
+delivery policy and the bounds). It also holds a content digest, the last
+observed manifest, the failure counts, withdrawals and calls, the confirmed
+deliveries with their content revisions, the history of every round, the
+pending and interrupted calls, the migrations, and the terminal outcome.
+`run_causal_loop(…, checkpoint=…)` saves it before each handler call, after
+each step, accounted step by step, and round, and when the job ends.
+`decide_resume` decides how to reuse a checkpoint:
+
+- the same document and identity resume, and a finished job returns its
+  outcome without planning again;
+- a changed domain or policy migrates, the migration being recorded: a
+  domain migration drops catalogue-dependent withdrawals and deliveries,
+  and a policy migration keeps them;
+- another document, a newer manifest, another profile or schema, a
+  corrupted payload or an invalid manifest follow the explicit
+  `incompatible` policy: `reject` by default, or `restart`.
+
+Confirmed deliveries enter the problem as `formula-delivered` facts, and a
+call interrupted before its step was journaled is counted and planned
+again. Nothing is wired into the runtime (#1012, #1040).
+
 ## 0.3.52 — pin provider failures to the agent boundary contract (#1032)
 
 Generic `RuntimeError` is no longer on the agent degradation allowlist. A

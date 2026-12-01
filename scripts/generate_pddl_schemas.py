@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
 from acessilia_core.execution.schema import write_execution_report_schema  # noqa: E402
 from acessilia_core.manifest.schema import write_processing_manifest_schema  # noqa: E402
 from acessilia_core.planning.schema import (  # noqa: E402
+    write_causal_checkpoint_schema,
     write_causal_plan_schema,
     write_nominal_plan_schema,
     write_planning_comparison_schema,
@@ -23,6 +24,7 @@ if __name__ == "__main__":
         ),
         write_nominal_plan_schema(ROOT / "schemas" / "nominal_plan.schema.json"),
         write_causal_plan_schema(ROOT / "schemas" / "causal_plan.schema.json"),
+        write_causal_checkpoint_schema(ROOT / "schemas" / "causal_checkpoint.schema.json"),
         write_planning_comparison_schema(
             ROOT / "schemas" / "planning_comparison.schema.json"
         ),
