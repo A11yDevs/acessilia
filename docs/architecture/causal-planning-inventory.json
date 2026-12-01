@@ -205,7 +205,7 @@
         "libs/core/src/acessilia_core/pipeline/handlers/formula.py::_handle_latex_verbalizer_method"
       ],
       "summary": "mathml and latex-verbalizer are alternative methods of the legacy verbalize-formula obligation, not a PDDL conversion-to-speech chain; latex-normalizer was retired, not migrated (#804, #977).",
-      "disposition": "Pilot goals must distinguish MathML from speech and bind real capability inputs.",
+      "disposition": "Pilot goals must distinguish MathML from speech and bind real capability inputs. Pilot fragments and the causal formula problem: #934 PR 2 (docs/architecture/causal-planning-formulas.md).",
       "roles": {
         "causal": "which representation each method requires and produces (LaTeX in; MathML or speech out) and that both are alternatives of one obligation.",
         "verification": "applicability guards and acceptance of the observed result.",
@@ -296,7 +296,7 @@
         "libs/core/src/acessilia_core/pipeline/canonical_builder.py::_ToolboxMathEnricher"
       ],
       "summary": "Final canonical construction regenerates math representations that #871 invalidated, through capability calls outside ExecutorAgent.",
-      "disposition": "Measure this separately; production pilot acceptance cannot rely on hidden post-plan semantic completion."
+      "disposition": "Measure this separately; production pilot acceptance cannot rely on hidden post-plan semantic completion. The pilot plans conversion and verbalization as actions (#934 PR 2); the canonical build still regenerates them until the profile is wired (#1012)."
     },
     {
       "id": "retired-kinds",

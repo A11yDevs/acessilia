@@ -596,7 +596,6 @@
       ],
       "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py": [
         "bare_latex",
-        "has_latex_markup",
         "latex_text_agreement"
       ],
       "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [

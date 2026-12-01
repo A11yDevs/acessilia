@@ -27,9 +27,10 @@ from acessilia_core.manifest.dependencies import (
 from acessilia_core.manifest.models import Obligation, ProcessingManifest
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
-
-PDDL_SYMBOL = re.compile(r"^[a-z][a-z0-9-]*$")
-
+from acessilia_core.planning.pddl_symbols import (
+    pddl_symbol as _pddl_symbol,
+    symbol_table as _symbol_table,
+)
 
 #: A Toolbox requirement: ``(capability id, provider)``.
 Requirement = tuple[str, str]
@@ -823,31 +824,6 @@ def _render_catalogue(projection: PlanningProjection) -> tuple[list[str], list[s
     return objects, facts
 
 
-def _symbol_table(
-    values: Iterable[str],
-    namespace: str,
-    taken: dict[str, tuple[str, str]],
-) -> dict[str, str]:
-    """PDDL symbols for ``values``, unique across the whole problem.
-
-    PDDL objects share one namespace whatever their type, so ``taken`` (symbol
-    -> namespace and value) is shared by every table of a problem. A value
-    whose symbol is already taken gets a hash suffix: within one type from the
-    value alone, as before domain 2.4, and across types from the type too, so
-    a method and a provider both called ``docling`` stay distinct.
-    """
-    result: dict[str, str] = {}
-    for value in sorted(set(values)):
-        symbol = _pddl_symbol(value)
-        owner = taken.get(symbol)
-        if owner is not None and owner != (namespace, value):
-            seed = value if owner[0] == namespace else f"{namespace}:{value}"
-            symbol = f"{symbol}-{hashlib.sha256(seed.encode()).hexdigest()[:8]}"
-        taken[symbol] = (namespace, value)
-        result[value] = symbol
-    return result
-
-
 def _taken_symbols(projection: PlanningProjection) -> dict[str, tuple[str, str]]:
     """The symbols the projection's obligations, kinds and methods hold."""
     return {
@@ -859,16 +835,6 @@ def _taken_symbols(projection: PlanningProjection) -> dict[str, tuple[str, str]]
         )
         for value, symbol in table.items()
     }
-
-
-def _pddl_symbol(value: str) -> str:
-    normalized = re.sub(r"[^a-z0-9-]+", "-", value.lower().replace("_", "-"))
-    normalized = re.sub(r"-+", "-", normalized).strip("-")
-    if not normalized or not normalized[0].isalpha():
-        normalized = f"x-{normalized or 'item'}"
-    if not PDDL_SYMBOL.fullmatch(normalized):
-        raise ValueError(f"Não foi possível gerar símbolo PDDL para: {value!r}")
-    return normalized
 
 
 def _duplicated_objects(problem_text: str) -> list[str]:

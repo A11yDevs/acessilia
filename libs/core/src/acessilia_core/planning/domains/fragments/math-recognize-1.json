@@ -1,0 +1,45 @@
+{
+  "schema": "planning/domain-fragment@1",
+  "description": "math.recognize v1 reads a rendered formula region and produces LaTeX. Like the handler (_record_formula_recognition -> invalidate_derived_results), the new LaTeX drops the MathML and speech of the old content, and the region is consumed: recognition is recorded once. Cost: DEFAULT_METHOD_COSTS['formula-recognizer']. Curated in the core until the Toolbox serves it (acessilia-toolbox#221).",
+  "owner": {
+    "capability": "math.recognize",
+    "version": 1
+  },
+  "revision": 1,
+  "requirements": [
+    ":strips",
+    ":typing",
+    ":action-costs"
+  ],
+  "types": {
+    "element": "object",
+    "formula": "element"
+  },
+  "predicates": {
+    "has-region": [
+      "formula"
+    ],
+    "has-latex": [
+      "formula"
+    ],
+    "has-mathml": [
+      "formula"
+    ],
+    "has-speech": [
+      "formula"
+    ]
+  },
+  "functions": {
+    "total-cost": []
+  },
+  "actions": [
+    {
+      "name": "recognize-formula",
+      "binding": {
+        "capability": "math.recognize",
+        "version": 1
+      },
+      "pddl": "(:action recognize-formula\n  :parameters (?f - formula)\n  :precondition (has-region ?f)\n  :effect (and (has-latex ?f) (not (has-region ?f)) (not (has-mathml ?f)) (not (has-speech ?f)) (increase (total-cost) 15)))"
+    }
+  ]
+}

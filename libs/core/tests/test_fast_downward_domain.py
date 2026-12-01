@@ -227,23 +227,15 @@ def test_fast_downward_marks_the_inline_math_before_the_formula_conversions():
 _FRAGMENTS = Path(__file__).parent / "fixtures" / "fragments"
 
 
-def _composed_plan(problem: str, tmp_path: Path) -> list[str]:
+def _solve(domain_text: str, problem_text: str, tmp_path: Path) -> list[str] | None:
+    """The action names of Fast Downward's plan, or ``None`` when it finds none."""
     import subprocess
     import sys
 
-    from acessilia_core.planning.fragments import DomainFragment, compose
-
-    base = DomainFragment.load(_FRAGMENTS / "core-workflow-test.json")
-    fragments = [
-        DomainFragment.load(_FRAGMENTS / f"math-{name}-1.json")
-        for name in ("recognize", "convert", "verbalize")
-    ]
     domain = tmp_path / "domain.pddl"
-    # The catalogue snapshot is explicit, as on any production path.
-    snapshot = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
-    domain.write_text(compose(base, fragments, offered=snapshot).text, encoding="utf-8")
+    domain.write_text(domain_text, encoding="utf-8")
     problem_path = tmp_path / "problem.pddl"
-    problem_path.write_text((_FRAGMENTS / f"problem-{problem}.pddl").read_text(encoding="utf-8"), encoding="utf-8")
+    problem_path.write_text(problem_text, encoding="utf-8")
     executable = Path(EXECUTABLE).resolve()
     command = [sys.executable, str(executable)] if executable.suffix == ".py" else [str(executable)]
     completed = subprocess.run(
@@ -251,12 +243,32 @@ def _composed_plan(problem: str, tmp_path: Path) -> list[str]:
         cwd=tmp_path, capture_output=True, text=True, timeout=300, check=False,
     )
     plans = sorted(tmp_path.glob("sas_plan*"))
+    # Fast Downward's exit codes for a task proved unsolvable (translator or
+    # search) or left unsolved; any other failure is an error, not "no plan".
+    if completed.returncode in {10, 11, 12} and not plans:
+        return None
     assert completed.returncode == 0 and plans, (completed.stderr or completed.stdout)[-2000:]
     return [
         line.strip("()").split()[0]
         for line in plans[-1].read_text(encoding="utf-8").splitlines()
         if line.startswith("(")
     ]
+
+
+def _composed_plan(problem: str, tmp_path: Path) -> list[str]:
+    from acessilia_core.planning.fragments import DomainFragment, compose
+
+    base = DomainFragment.load(_FRAGMENTS / "core-workflow-test.json")
+    fragments = [
+        DomainFragment.load(_FRAGMENTS / f"math-{name}-1.json")
+        for name in ("recognize", "convert", "verbalize")
+    ]
+    # The catalogue snapshot is explicit, as on any production path.
+    snapshot = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+    domain_text = compose(base, fragments, offered=snapshot).text
+    actions = _solve(domain_text, (_FRAGMENTS / f"problem-{problem}.pddl").read_text(encoding="utf-8"), tmp_path)
+    assert actions is not None, f"no plan for {problem}"
+    return actions
 
 
 def test_fast_downward_composes_and_recognizes_a_formula_without_latex(tmp_path):
@@ -274,3 +286,116 @@ def test_fast_downward_reuses_latex_already_present(tmp_path):
 
 def test_fast_downward_calls_no_capability_when_every_representation_holds(tmp_path):
     assert _composed_plan("all-valid", tmp_path) == ["record-accessible-formula"]
+
+
+# --- The causal formula pilot (#934 PR 2) ----------------------------------
+# Problems compiled from manifests by planning.causal_formulas, over the
+# production fragments: no obligation, no imposed order.
+
+_FULL = frozenset({"math.recognize@1", "math.convert@1", "math.verbalize@1"})
+_PARTIAL = frozenset({"math.recognize@1", "math.convert@1"})
+
+
+def _pilot_plan(elements, tmp_path, *, offered=_FULL, allow=True) -> list[str] | None:
+    from pddl_support import build_manifest
+
+    from acessilia_core.planning.causal_formulas import compile_formula_problem
+
+    problem = compile_formula_problem(
+        build_manifest(list(elements), []), offered=offered, allow_degraded_delivery=allow
+    )
+    return _solve(problem.domain.text, problem.text, tmp_path)
+
+
+def _pilot_formula(element_id="f1", text=r"a(b+c) = \frac{1}{2}", *, box=True, reading_order=1, **metadata):
+    from pddl_support import build_element
+
+    from acessilia_core.manifest.models import BoundingBox, Provenance
+
+    formula = build_element(element_id, "formula", text=text, metadata=metadata, reading_order=reading_order)
+    if box:
+        formula.provenance = [
+            Provenance(page_number=1, bbox=BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT"))
+        ]
+    return formula
+
+
+def _pilot_converted(formula, key, value):
+    from pddl_support import build_manifest
+
+    from acessilia_core.pipeline.formula_conversions import (
+        document_variables,
+        record_conversion,
+    )
+
+    formula.metadata[key] = value
+    record_conversion(formula, key, value, document_variables(build_manifest([formula], [])))
+    return formula
+
+
+def test_fast_downward_pilot_recognizes_converts_and_verbalizes_a_formula_without_latex(tmp_path):
+    actions = _pilot_plan([_pilot_formula(text="a mais b")], tmp_path)
+    assert actions is not None and actions[0] == "recognize-formula"
+    assert sorted(actions[1:3]) == ["convert-formula-to-mathml", "verbalize-formula"]
+    assert actions[3:] == ["deliver-formula"]
+
+
+def test_fast_downward_pilot_does_not_reuse_results_recognition_replaces(tmp_path):
+    # The extractor's MathML belongs to the old content. Speech needs LaTeX, so
+    # the formula is recognized, and recognition drops that MathML, as the
+    # handler does: it is converted again instead of being reused.
+    stale = _pilot_formula(text="a mais b", mathml="<math>old</math>")
+    actions = _pilot_plan([stale], tmp_path)
+    assert actions is not None and actions[0] == "recognize-formula"
+    assert sorted(actions[1:]) == ["convert-formula-to-mathml", "deliver-formula", "verbalize-formula"]
+
+
+def test_fast_downward_pilot_does_not_recognize_a_formula_with_latex(tmp_path):
+    actions = _pilot_plan([_pilot_formula()], tmp_path)
+    assert actions is not None
+    assert sorted(actions) == ["convert-formula-to-mathml", "deliver-formula", "verbalize-formula"]
+
+
+def test_fast_downward_pilot_only_delivers_when_every_result_is_current(tmp_path):
+    formula = _pilot_converted(_pilot_formula(), "mathml", "<math/>")
+    _pilot_converted(formula, "verbalization", "a vezes b mais c")
+    assert _pilot_plan([formula], tmp_path) == ["deliver-formula"]
+
+
+def test_fast_downward_pilot_reuses_the_current_result_and_redoes_the_stale_one(tmp_path):
+    formula = _pilot_converted(_pilot_formula(), "verbalization", "a vezes b mais c")
+    formula.metadata["mathml"] = "<math/>"  # unknown origin: kept
+    variable = _pilot_formula("f2", text="a = 3", reading_order=2, mathml="<math/>", verbalization="a igual a 3")
+    # The new variable a changes the LaTeX the speech was made from.
+    actions = _pilot_plan([formula, variable], tmp_path)
+    assert actions is not None
+    assert sorted(actions) == ["deliver-formula", "deliver-formula", "verbalize-formula"]
+
+
+def test_fast_downward_pilot_degrades_only_when_the_full_route_is_not_offered(tmp_path):
+    assert _pilot_plan([_pilot_formula()], tmp_path, offered=_PARTIAL - {"math.recognize@1"}) == [
+        "deliver-formula-degraded"
+    ]
+
+
+def test_fast_downward_pilot_recognizes_then_degrades_without_the_full_route(tmp_path):
+    assert _pilot_plan([_pilot_formula(text="a mais b")], tmp_path, offered=_PARTIAL) == [
+        "recognize-formula",
+        "deliver-formula-degraded",
+    ]
+
+
+def test_fast_downward_pilot_finds_no_plan_when_the_policy_forbids_degradation(tmp_path):
+    assert _pilot_plan([_pilot_formula(text="a mais b")], tmp_path, offered=_PARTIAL, allow=False) is None
+
+
+def test_fast_downward_pilot_finds_no_plan_without_latex_or_a_crop(tmp_path):
+    no_crop = _pilot_formula(text="a mais b", box=False)
+    no_crop.page_number = None
+    assert _pilot_plan([no_crop], tmp_path) is None
+
+
+def test_fast_downward_pilot_solves_a_document_without_formulas(tmp_path):
+    from pddl_support import build_element
+
+    assert _pilot_plan([build_element("p", "paragraph", text="Texto.")], tmp_path) == []
