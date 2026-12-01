@@ -198,7 +198,10 @@ def test_a_legacy_plan_checkpoint_keeps_its_hash_and_the_real_binding() -> None:
         state.planning_manifest.extractor.configuration
     )
     # A real executor can still bind the plan to the untouched manifest.
-    build_orchestrator().executor._validate_binding(state.plan, state.planning_manifest)
+    from acessilia_core.execution.binding import validate_binding
+
+    executor = build_orchestrator().executor
+    validate_binding(executor.domain, state.plan, state.planning_manifest)
     # Execution paths use the job config, not the absent recorded field.
     assert inline_math_detection_status(state.planning_manifest, config.document) == "off"
 
@@ -441,7 +444,9 @@ def test_a_replan_binds_to_the_manifest_that_records_the_job_policy() -> None:
     replan_needed(False, SimpleNamespace(replan_required=False), manifest, config)
     assert manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] == "off"
     plan, _ = orchestrator._build_plan(manifest)
-    orchestrator.executor._validate_binding(plan, manifest)
+    from acessilia_core.execution.binding import validate_binding
+
+    validate_binding(orchestrator.executor.domain, plan, manifest)
     assert _binding_sha256(manifest) == plan.manifest_sha256
 
 

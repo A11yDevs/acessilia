@@ -232,7 +232,7 @@ class ExecutorAgent:
         when the caller passes the job's effective policy, so a legacy manifest
         without the field keeps its hash and still records the policy (#1054).
         """
-        self._validate_binding(plan, manifest)
+        validate_binding(self.domain, plan, manifest)
         if resume is not None and dry_run:
             raise ValueError("A dry run has no checkpoint to resume")
         working, results, replan_required = self._initial_working_state(
@@ -410,18 +410,6 @@ class ExecutorAgent:
                 artifact_ids=artifact_ids,
             )
         )
-
-    def _validate_binding(
-        self,
-        plan: NominalPlan,
-        manifest: ProcessingManifest,
-    ) -> None:
-        """Validate that the plan is bound to this manifest and domain (#1054).
-
-        Kept as a method for the executor's callers and tests; the checks live
-        in :func:`acessilia_core.execution.binding.validate_binding`.
-        """
-        validate_binding(self.domain, plan, manifest)
 
     def _execute_step(
         self,
