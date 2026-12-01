@@ -41,6 +41,7 @@ from acessilia_core.i18n.stage_messages import (
     STAGE_VALIDATING_PLAN_DRY_RUN,
 )
 from acessilia_core.logger import logger
+from acessilia_core.manifest.inline_math_policy import record_inline_math_policy
 from acessilia_core.manifest.models import (
     ProcessingManifest,
     validate_delivered_manifest,
@@ -56,10 +57,6 @@ from acessilia_core.pipeline.checkpointing import (
     resumed_manifest,
 )
 from acessilia_core.pipeline.document_obligations import reconcile_document_steps
-from acessilia_core.pipeline.enrichment.inline_math import (
-    inherit_inline_math_policy,
-    record_inline_math_policy,
-)
 from acessilia_core.pipeline.enrichment.pictures import (
     _prepare_pictures,
     media_facts_from_inspection,
@@ -392,6 +389,7 @@ class PddlAccessibilityOrchestrator:
             status_callback,
             loop,
             executor=executor,
+            inline_math_detection=ctx.config.document.inline_math_detection,
         )
         manifest, execution_report, plan, comparison, availability = await self._replan_until_done(
             manifest,
@@ -597,12 +595,14 @@ class PddlAccessibilityOrchestrator:
         loop: asyncio.AbstractEventLoop,
         *,
         executor: ExecutorAgent,
+        inline_math_detection: str,
     ) -> tuple[ProcessingManifest, ExecutionReport]:
-        """Execute ``plan``, continuing from ``execution_state`` when it exists."""
+        """Execute ``plan``; the executor's copy carries the job policy (#1054)."""
+        # ``planning_manifest`` is the binding and the goals/applicability
+        # baseline; every mutation happens on the executor's own copy.
         resume = None
         if execution_state is not None:
             resumed = resumed_without_retired(ProcessingManifest.model_validate(resumed_manifest(execution_state, plan)))
-            inherit_inline_math_policy(resumed, planning_manifest)
             # A checkpoint from before #847 gets the facts the plan's manifest records.
             if (facts := planning_manifest.extractor.configuration.get("media_facts")) is not None:
                 resumed.extractor.configuration["media_facts"] = dict(facts)
@@ -628,6 +628,7 @@ class PddlAccessibilityOrchestrator:
             executor.execute,
             plan,
             planning_manifest,
+            inline_math_policy=inline_math_detection,
             dry_run=self.execute_dry_run,
             progress=_plan_progress(planning_manifest, status_callback, loop),
             resume=resume,
@@ -804,6 +805,7 @@ class PddlAccessibilityOrchestrator:
                 status_callback,
                 loop,
                 executor=executor,
+                inline_math_detection=config.document.inline_math_detection,
             )
         availability = refresh_availability(availability, manifest, config)
         return manifest, execution_report, plan, comparison, availability

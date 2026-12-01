@@ -104,6 +104,11 @@ a reportada:
   (`problem_sha256`). O coordenador o confere desde o #744.
 - `manifest_sha256` é o hash do manifesto inteiro, inclusive do que não é
   projetado.
+- A política de matemática inline do job não faz parte desse vínculo. O
+  executor valida o plano contra o manifesto que recebe e aplica a política
+  à própria cópia de trabalho (#1054), então um checkpoint legado sem o
+  campo mantém o hash e ainda executa com o valor do job. Um chamador não
+  pode substituir o manifesto inicial do vínculo por outro.
 - A identidade do checkpoint de planejamento inclui os hashes do domínio. O
   executor recusa um plano feito com outro domínio, então, depois de uma
   mudança de domínio (2.3 → 2.4), um job retomado planeja de novo em vez de

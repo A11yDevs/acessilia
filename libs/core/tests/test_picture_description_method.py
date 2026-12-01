@@ -960,6 +960,7 @@ def test_an_execution_checkpoint_from_before_the_facts_gets_them_on_resume() -> 
     resumed, _ = asyncio.run(orchestrator._run_plan(
         plan, manifest, execution_state, RunCheckpoints(None, CONFIG), None,
         asyncio.new_event_loop(), executor=orchestrator.executor,
+        inline_math_detection=CONFIG.document.inline_math_detection,
     ))
 
     assert resumed.extractor.configuration["media_facts"] == {

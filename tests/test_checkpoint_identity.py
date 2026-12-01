@@ -198,60 +198,290 @@ def test_a_legacy_plan_checkpoint_keeps_its_hash_and_the_real_binding() -> None:
         state.planning_manifest.extractor.configuration
     )
     # A real executor can still bind the plan to the untouched manifest.
-    build_orchestrator().executor._validate_binding(state.plan, state.planning_manifest)
+    from acessilia_core.execution.binding import validate_binding
+
+    executor = build_orchestrator().executor
+    validate_binding(executor.domain, state.plan, state.planning_manifest)
     # Execution paths use the job config, not the absent recorded field.
     assert inline_math_detection_status(state.planning_manifest, config.document) == "off"
 
 
+def _binding_sha256(manifest) -> str:
+    """The hash the plan binds: the canonical manifest payload, not the id."""
+    from acessilia_core.hashing import json_sha256
+
+    return json_sha256(manifest.model_dump(mode="json", by_alias=True))
+
+
+def _two_obligation_manifest():
+    from tests.pddl_support import build_obligation
+
+    obligations = []
+    for index, target in enumerate(("p-1", "p-2"), start=1):
+        obligation = build_obligation("review-paragraph", [target], ["human-review"])
+        obligation.id = f"o-{index}"
+        obligations.append(obligation)
+    return build_manifest(
+        [
+            build_element("p-1", "paragraph", text="One."),
+            build_element("p-2", "paragraph", text="Two."),
+        ],
+        obligations,
+    )
+
+
 @pytest.mark.asyncio
-async def test_a_legacy_execution_checkpoint_inherits_the_plan_policy() -> None:
-    """The execution checkpoint's manifest is another copy; a legacy one
-    without the policy gets it from the plan's manifest before resuming."""
+async def test_a_legacy_plan_and_execution_checkpoint_resume_with_the_job_policy() -> None:
+    """#1054/R03: neither saved manifest has the policy and the execution has
+    recorded progress. The job's policy reaches the resumed copy, the plan
+    keeps the hash it was built with, and no recorded step runs again."""
+    import asyncio
+
+    from acessilia_core.execution.models import MethodResult
+    from acessilia_core.pipeline.enrichment.inline_math import INLINE_MATH_POLICY_KEY
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    manifest = _two_obligation_manifest()
+    _, plan = PlannerAgent().plan(manifest, selected_roots=["o-1", "o-2"])
+    orchestrator = build_orchestrator()
+    calls: list[str] = []
+
+    def handler(_manifest, obligation_id: str) -> MethodResult:
+        calls.append(obligation_id)
+        return MethodResult(success=True, validated=True)
+
+    orchestrator.executor.registry.register("human-review", handler)
+
+    class Crash(BaseException):
+        """A process death between plan steps."""
+
+    snapshots: list[dict] = []
+
+    def save(snapshot: dict) -> None:
+        snapshots.append(snapshot)
+        # start-job and the first obligation were recorded.
+        if len(snapshot["results"]) == 2:
+            raise Crash()
+
+    with pytest.raises(Crash):
+        orchestrator.executor.execute(plan, manifest, on_step=save)
+
+    legacy = snapshots[-1]
+    assert INLINE_MATH_POLICY_KEY not in legacy["manifest"]["extractor"]["configuration"]
+    assert calls == ["o-1"]
+    before = manifest.model_dump(mode="json", by_alias=True)
+    config = core_config(document={"inline_math_detection": "off"})
+
+    working, report = await orchestrator._run_plan(
+        plan, manifest, legacy, RunCheckpoints(None, config), None,
+        asyncio.get_running_loop(),
+        executor=orchestrator.executor,
+        inline_math_detection="off",
+    )
+
+    assert report.status == "completed"
+    assert report.manifest_id == manifest.manifest_id
+    assert report.manifest_revision_before == manifest.revision
+    assert report.manifest_revision_after == manifest.revision + 1
+    assert calls == ["o-1", "o-2"], "the recorded obligation must not run again"
+    assert [step.index for step in report.steps] == list(range(len(plan.steps)))
+    assert working.extractor.configuration[INLINE_MATH_POLICY_KEY] == "off"
+    assert manifest.model_dump(mode="json", by_alias=True) == before
+    assert _binding_sha256(manifest) == plan.manifest_sha256
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("recorded", "job"), [("fonts", "off"), ("off", "fonts")])
+async def test_a_divergent_recorded_policy_is_replaced_only_on_the_working_copy(
+    recorded: str, job: str
+) -> None:
+    """#1054/R03: a divergent value already recorded (the plan, or the
+    restored checkpoint) is replaced by the job's policy on the work copy;
+    the binding keeps its bytes and its hash."""
+    import asyncio
+
+    from acessilia_core.manifest.models import BoundingBox, Provenance
+    from acessilia_core.pipeline.enrichment.inline_math import (
+        INLINE_MATH_POLICY_KEY,
+        inline_math_detection_status,
+        inline_math_policy,
+        inline_math_reads_spans,
+    )
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    paragraph = build_element("p-1", "paragraph", text="Text.")
+    paragraph.provenance = [
+        Provenance(
+            page_number=1,
+            bbox=BoundingBox(left=50, top=100, right=500, bottom=120, coord_origin="TOPLEFT"),
+        )
+    ]
+    manifest = build_manifest([paragraph], [])
+    manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] = recorded
+    _, plan = PlannerAgent().plan(manifest)
+    before = manifest.model_dump(mode="json", by_alias=True)
+    config = core_config(document={"inline_math_detection": job})
+    orchestrator = build_orchestrator()
+
+    working, _ = await orchestrator._run_plan(
+        plan, manifest, None, RunCheckpoints(None, config), None,
+        asyncio.get_running_loop(),
+        executor=orchestrator.executor,
+        inline_math_detection=job,
+    )
+
+    assert manifest.model_dump(mode="json", by_alias=True) == before
+    assert manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] == recorded
+    assert _binding_sha256(manifest) == plan.manifest_sha256
+    # The selector, the handler-facing status and the span gate follow the job
+    # on the copy; the handlers read the same DocumentConfig.
+    assert working.extractor.configuration[INLINE_MATH_POLICY_KEY] == job
+    assert inline_math_policy(working) == job
+    assert inline_math_detection_status(working, config.document) == job
+    assert inline_math_reads_spans(working, config.document) is (job == "fonts")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recorded", [None, "fonts"], ids=["legacy", "divergent"])
+async def test_a_restored_checkpoint_gets_the_job_policy(recorded: str | None) -> None:
+    """#1054/R03: the execution checkpoint's manifest is another copy. A
+    legacy one without the policy, or one whose value diverges, gets the
+    job's value before resuming; the plan still binds to its own manifest."""
     import asyncio
 
     from acessilia_core.pipeline.enrichment.inline_math import INLINE_MATH_POLICY_KEY
     from acessilia_core.planning.planner_agent import PlannerAgent
 
-    planning_manifest = build_manifest(
-        [build_element("p-1", "paragraph", text="Text.")], []
-    )
-    planning_manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] = "off"
-    _, plan = PlannerAgent().plan(planning_manifest)
-
-    legacy = planning_manifest.model_copy(deep=True)
-    legacy.extractor.configuration.pop(INLINE_MATH_POLICY_KEY, None)
-    captured = {}
-
-    class Executor:
-        def execute(self, plan, manifest, *, resume=None, **_kwargs):
-            captured["policy"] = resume.manifest.extractor.configuration.get(
-                INLINE_MATH_POLICY_KEY
-            )
-            return resume.manifest, SimpleNamespace(status="completed", steps=[])
-
-    class Checkpoints:
-        active = False
-
-        def accept(self, _phase):
-            pass
-
+    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    _, plan = PlannerAgent().plan(manifest)
+    legacy = manifest.model_copy(deep=True)
+    if recorded is not None:
+        legacy.extractor.configuration[INLINE_MATH_POLICY_KEY] = recorded
+    config = core_config(document={"inline_math_detection": "off"})
     orchestrator = build_orchestrator()
-    await orchestrator._run_plan(
+
+    working, _ = await orchestrator._run_plan(
         plan,
-        planning_manifest,
+        manifest,
         {
             "plan_id": plan.plan_id,
             "manifest": manifest_payload(legacy),
             "results": [],
             "replan_required": False,
         },
-        Checkpoints(),
+        RunCheckpoints(None, config),
         None,
         asyncio.get_running_loop(),
-        executor=Executor(),
+        executor=orchestrator.executor,
+        inline_math_detection="off",
     )
 
-    assert captured["policy"] == "off"
+    assert working.extractor.configuration[INLINE_MATH_POLICY_KEY] == "off"
+    if recorded is None:
+        assert INLINE_MATH_POLICY_KEY not in legacy.extractor.configuration
+    else:
+        assert legacy.extractor.configuration[INLINE_MATH_POLICY_KEY] == recorded
+    assert _binding_sha256(manifest) == plan.manifest_sha256
+
+
+@pytest.mark.parametrize(
+    "change", ["payload", "manifest-id", "revision"], ids=["payload", "manifest", "revision"]
+)
+def test_a_divergent_initial_manifest_is_rejected_despite_the_policy(
+    change: str,
+) -> None:
+    """#1054/R01: only the executor's internal copy may carry the job policy.
+    A caller cannot trade a modified initial manifest for a valid binding, so
+    the previous guarantee of ``EXE_MANIFEST_CHANGED_AFTER_PLANNING`` stays."""
+    from acessilia_core.execution.messages import (
+        EXE_MANIFEST_CHANGED_AFTER_PLANNING,
+        EXE_PLAN_OTHER_MANIFEST,
+        EXE_PLAN_REVISION_MISMATCH,
+    )
+    from acessilia_core.i18n import t
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    _, plan = PlannerAgent().plan(manifest)
+    changed = manifest.model_copy(deep=True)
+    if change == "payload":
+        changed.elements[0].text = "Changed after planning."
+        expected = t(EXE_MANIFEST_CHANGED_AFTER_PLANNING)
+    elif change == "manifest-id":
+        changed.manifest_id = "another-manifest"
+        expected = t(EXE_PLAN_OTHER_MANIFEST)
+    else:
+        changed.revision += 1
+        expected = t(EXE_PLAN_REVISION_MISMATCH).format(
+            plan_revision=plan.manifest_revision,
+            manifest_revision=changed.revision,
+        )
+    orchestrator = build_orchestrator()
+
+    with pytest.raises(ValueError) as error:
+        orchestrator.executor.execute(plan, changed, inline_math_policy="fonts")
+
+    assert str(error.value) == expected
+
+
+def test_a_dry_run_accepts_the_job_policy_and_delivers_the_binding_unchanged() -> None:
+    """#1054/R01: a dry run validates the same binding; the policy only lives
+    on the executor's copy, so the delivered manifest keeps its bytes."""
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    _, plan = PlannerAgent().plan(manifest)
+    before = manifest.model_dump(mode="json", by_alias=True)
+
+    returned, report = build_orchestrator().executor.execute(
+        plan, manifest, inline_math_policy="off", dry_run=True
+    )
+
+    assert report.status == "dry-run-completed"
+    assert returned.model_dump(mode="json", by_alias=True) == before
+
+
+def test_a_direct_caller_without_the_job_policy_keeps_the_previous_behavior() -> None:
+    """#1054/R01: ``inline_math_policy`` is optional for direct callers; with
+    no policy the executor still validates the binding, runs a copy and adds
+    no field to the delivered manifest."""
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    _, plan = PlannerAgent().plan(manifest)
+    before = _binding_sha256(manifest)
+
+    returned, report = build_orchestrator().executor.execute(plan, manifest)
+
+    assert report.status == "completed"
+    assert "inline_math_detection_policy" not in returned.extractor.configuration
+    assert _binding_sha256(manifest) == before == plan.manifest_sha256
+
+
+def test_a_replan_binds_to_the_manifest_that_records_the_job_policy() -> None:
+    """#1054/R03: the discovery check records the job policy before the
+    replan, so the new plan validates against its own manifest and hash. The
+    discovery policy itself is covered by
+    ``libs/core/tests/test_inline_math_policy.py::
+    test_the_discovery_check_records_the_policy_before_reconciling``; the
+    previous plan's execution checkpoint is not reused for it (covered by
+    ``test_an_execution_checkpoint_from_another_plan_is_not_reused``), and
+    the checkpoint format is unchanged (``tests/test_retired_checkpoint_upgrade.py``)."""
+    from acessilia_core.pipeline.enrichment.inline_math import INLINE_MATH_POLICY_KEY
+    from acessilia_core.pipeline.replanning import replan_needed
+
+    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    config = core_config(document={"inline_math_detection": "off"})
+    orchestrator = build_orchestrator()
+
+    # The discovery check records the policy while reconciling, before the replan.
+    replan_needed(False, SimpleNamespace(replan_required=False), manifest, config)
+    assert manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] == "off"
+    plan, _ = orchestrator._build_plan(manifest)
+    from acessilia_core.execution.binding import validate_binding
+
+    validate_binding(orchestrator.executor.domain, plan, manifest)
+    assert _binding_sha256(manifest) == plan.manifest_sha256
 
 
 @pytest.mark.asyncio
@@ -633,7 +863,9 @@ async def test_a_matching_execution_checkpoint_is_reused_only_when_resume_is_val
     state = load_execution_state(reader, plan)
     assert state == payload and outcome.reused_phases == []
     _, report = await orchestrator._run_plan(
-        plan, manifest, state, reader, None, asyncio.get_running_loop(), executor=orchestrator.executor
+        plan, manifest, state, reader, None, asyncio.get_running_loop(),
+        executor=orchestrator.executor,
+        inline_math_detection=core_config().document.inline_math_detection,
     )
     assert report.status == "completed"
     assert outcome.reused_phases == [PHASE_EXECUTION]
@@ -666,7 +898,9 @@ async def test_matching_plan_with_invalid_resume_content_is_not_provenance(inval
     state = load_execution_state(reader, plan)
     with pytest.raises((ValidationError, ValueError)):
         await orchestrator._run_plan(
-            plan, manifest, state, reader, None, asyncio.get_running_loop(), executor=orchestrator.executor
+            plan, manifest, state, reader, None, asyncio.get_running_loop(),
+            executor=orchestrator.executor,
+            inline_math_detection=core_config().document.inline_math_detection,
         )
     assert outcome.reused_phases == []
 

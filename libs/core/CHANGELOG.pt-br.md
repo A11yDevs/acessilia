@@ -2,6 +2,21 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.61 — o manifesto de trabalho da execução carrega a política do job (#1054)
+
+`ExecutorAgent.execute` valida o plano contra o manifesto que recebe e executa
+as etapas em uma cópia profunda própria, gravando nela a
+`inline_math_detection_policy` do job pela nova opção `inline_math_policy`. O
+vínculo validado pelo `manifest_sha256` do plano nunca é alterado, então um
+checkpoint de plano legado sem o campo pode carregar a política efetiva sem
+mudar o hash nem descartar o progresso salvo. Uma execução retomada aplica a
+mesma política ao manifesto restaurado, e o registro da política vive em
+`manifest/inline_math_policy.py` para o executor não importar a etapa de
+enriquecimento. As verificações de vínculo do plano passaram para
+`execution/binding.py`. O gate de chamadas opcionais e os handlers de
+prosa/tabela já leem o `DocumentConfig` do job diretamente. Nenhum contrato de
+tool, SDK ou domínio muda.
+
 ## 0.3.60 — parar o contêiner do Fast Downward quando uma chamada de planejamento expira (#1027)
 
 `run_fast_downward` agora envia `SIGTERM` ao grupo de processos do planejador e

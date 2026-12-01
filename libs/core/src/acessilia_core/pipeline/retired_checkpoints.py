@@ -40,10 +40,10 @@ from typing import Any
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
+from acessilia_core.manifest.inline_math_policy import record_inline_math_policy
 from acessilia_core.manifest.models import ProcessingManifest, validate_obligation_graph
 from acessilia_core.manifest.retired import retire_obligations, retired_kinds
 from acessilia_core.pipeline.checkpointing import restored_admission_deferred_ids
-from acessilia_core.pipeline.enrichment.inline_math import record_inline_math_policy
 from acessilia_core.planning import toolbox_gate
 from acessilia_core.planning.models import NominalPlan
 

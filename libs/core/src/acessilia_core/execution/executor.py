@@ -8,15 +8,13 @@ from typing import Any, Callable, NamedTuple
 
 from acessilia_core.agents.agno_support import require_workflow_classes
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
+from acessilia_core.execution.binding import validate_binding
 from acessilia_core.execution.messages import (
     EXE_COMPLETED_OBLIGATIONS_UNSATISFIED,
     EXE_DEPENDENCY_REMOVED,
     EXE_DISCOVERED_OBLIGATIONS_OPEN,
-    EXE_DOMAIN_DESCRIPTION_CHANGED,
-    EXE_DOMAIN_PDDL_CHANGED,
     EXE_DRY_RUN_SIMULATED,
     EXE_JOB_NOT_PROCESSING,
-    EXE_MANIFEST_CHANGED_AFTER_PLANNING,
     EXE_METHOD_ALREADY_TRIED,
     EXE_METHOD_NAME_REQUIRED,
     EXE_METHOD_NOT_ADMISSIBLE,
@@ -28,11 +26,6 @@ from acessilia_core.execution.messages import (
     EXE_OBLIGATION_NOT_SELECTED,
     EXE_OBLIGATION_REMOVED,
     EXE_OBLIGATION_WAITS_FOR_OPEN,
-    EXE_PLAN_DIFFERENT_DOMAIN,
-    EXE_PLAN_DOMAIN_VERSION_INCOMPATIBLE,
-    EXE_PLAN_OTHER_MANIFEST,
-    EXE_PLAN_REVISION_MISMATCH,
-    EXE_PLAN_UNKNOWN_OBLIGATIONS,
     EXE_PREDECESSORS_UNSATISFIED,
     EXE_RESULT_REJECTED,
     EXE_START_JOB_INVALID_STATE,
@@ -53,6 +46,7 @@ from acessilia_core.manifest.derived import (
     run_with_derived_writes,
     snapshot_derived_results,
 )
+from acessilia_core.manifest.inline_math_policy import record_inline_math_policy
 from acessilia_core.manifest.models import (
     AttemptStatus,
     Obligation,
@@ -225,17 +219,27 @@ class ExecutorAgent:
         plan: NominalPlan,
         manifest: ProcessingManifest,
         *,
+        inline_math_policy: str | None = None,
         dry_run: bool = False,
         progress: StepProgress | None = None,
         resume: ExecutionResume | None = None,
         on_step: StepCheckpoint | None = None,
     ) -> tuple[ProcessingManifest, ExecutionReport]:
-        self._validate_binding(plan, manifest)
+        """Run ``plan`` against the manifest it was planned from.
+
+        ``manifest`` is the binding the plan hash validates; it is never
+        mutated. The steps run on a deep copy that carries ``inline_math_policy``
+        when the caller passes the job's effective policy, so a legacy manifest
+        without the field keeps its hash and still records the policy (#1054).
+        """
+        validate_binding(self.domain, plan, manifest)
         if resume is not None and dry_run:
             raise ValueError("A dry run has no checkpoint to resume")
         working, results, replan_required = self._initial_working_state(
             plan, manifest, resume
         )
+        if inline_math_policy is not None:
+            record_inline_math_policy(working, inline_math_policy)
         replan_required = self._sync_goals(plan, manifest, working) or replan_required
         # The splits and joins of this execution, recorded by
         # ``remap_references`` (#843); a resume continues its own record.
@@ -406,55 +410,6 @@ class ExecutorAgent:
                 artifact_ids=artifact_ids,
             )
         )
-
-    def _validate_binding(
-        self,
-        plan: NominalPlan,
-        manifest: ProcessingManifest,
-    ) -> None:
-        """Validate that the plan is bound to this manifest, domain, and revision.
-
-        Args:
-            plan (NominalPlan): Plan whose domain name/version/hashes and manifest
-                id/revision/sha are checked against the execution domain and manifest.
-            manifest (ProcessingManifest): Manifest whose identity and payload hash must
-                match what the plan captured at planning time.
-
-        Raises:
-            ValueError: When any binding check fails, carrying the localized message.
-        """
-        if plan.domain.name != self.domain.name:
-            raise ValueError(t(EXE_PLAN_DIFFERENT_DOMAIN))
-        if plan.domain.version != self.domain.version:
-            raise ValueError(t(EXE_PLAN_DOMAIN_VERSION_INCOMPATIBLE))
-        if plan.domain.domain_sha256 != self.domain.domain_sha256:
-            raise ValueError(t(EXE_DOMAIN_PDDL_CHANGED))
-        if (
-            plan.domain.description_sha256
-            != self.domain.description_sha256
-        ):
-            raise ValueError(t(EXE_DOMAIN_DESCRIPTION_CHANGED))
-        if plan.manifest_id != manifest.manifest_id:
-            raise ValueError(t(EXE_PLAN_OTHER_MANIFEST))
-        if plan.manifest_revision != manifest.revision:
-            raise ValueError(
-                t(EXE_PLAN_REVISION_MISMATCH).format(
-                    plan_revision=plan.manifest_revision,
-                    manifest_revision=manifest.revision,
-                )
-            )
-        payload = manifest.model_dump(mode="json", by_alias=True)
-        actual_hash = _json_sha256(payload)
-        if plan.manifest_sha256 != actual_hash:
-            raise ValueError(t(EXE_MANIFEST_CHANGED_AFTER_PLANNING))
-        known = {item.id for item in manifest.obligations}
-        unknown = set(plan.selected_obligations) - known
-        if unknown:
-            raise ValueError(
-                t(EXE_PLAN_UNKNOWN_OBLIGATIONS).format(unknown=sorted(unknown))
-            )
-        # Revalidate unchecked copies/mutations, including each step's declared scope.
-        NominalPlan.model_validate(plan.model_dump())
 
     def _execute_step(
         self,
@@ -891,9 +846,3 @@ def _execution_snapshot(plan: NominalPlan, state: _ExecutionState) -> dict[str, 
         # The splits and joins so far, so a resume tells them from a retarget (#843).
         "remaps": structural_remaps(state.manifest),
     }
-
-
-def _json_sha256(payload: dict) -> str:
-    from acessilia_core.hashing import json_sha256
-
-    return json_sha256(payload)

@@ -2,6 +2,21 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.61 — the execution work manifest carries the job policy (#1054)
+
+`ExecutorAgent.execute` validates the plan against the manifest it receives and
+runs the steps on its own deep copy, recording the job's
+`inline_math_detection_policy` on that copy through the new
+`inline_math_policy` option. The binding the plan's `manifest_sha256` validates
+is never mutated, so a legacy plan checkpoint without the field can carry the
+effective policy without changing the hash or discarding saved progress. A
+resumed execution applies the same policy to its restored manifest, and the
+policy recorder lives in `manifest/inline_math_policy.py` so the executor does
+not import the enrichment stage. The plan binding checks moved to
+`execution/binding.py`. The optional-call gate and the prose/table handlers
+already read the job's `DocumentConfig` directly. No tool, SDK or domain
+contract changes.
+
 ## 0.3.60 — stop the Fast Downward container when a planning call times out (#1027)
 
 `run_fast_downward` now sends `SIGTERM` to the planner's process group and gives

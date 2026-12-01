@@ -102,6 +102,11 @@ checks run in this order, and the first one that fails is the one reported:
   (`problem_sha256`). The coordinator checks it since #744.
 - `manifest_sha256` is the hash of the whole manifest, including what is not
   projected.
+- The job's inline-math policy is not part of that binding. The executor
+  validates the plan against the manifest it receives and applies the policy
+  to its own working copy (#1054), so a legacy checkpoint without the field
+  keeps the hash and still runs with the job's value. A caller cannot
+  substitute a different initial manifest for the binding.
 - The planning checkpoint's identity includes the domain's hashes. The
   executor refuses a plan built under another domain, so after a domain
   change (2.3 → 2.4) a resumed job plans again instead of failing.

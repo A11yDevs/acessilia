@@ -9,6 +9,7 @@ from core_config_support import core_config
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.logger import logger
+from acessilia_core.manifest.inline_math_policy import record_inline_math_policy
 from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.enrichment.inline_math import (
     inline_math_detection_status,
@@ -16,7 +17,6 @@ from acessilia_core.pipeline.enrichment.inline_math import (
     inline_math_policy,
     inline_math_reads_spans,
     inline_math_renewed,
-    record_inline_math_policy,
     table_enrichment_reads_spans,
 )
 from acessilia_core.pipeline.replanning import replan_needed

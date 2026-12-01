@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from acessilia_core.config import CoreConfig
 from acessilia_core.execution.models import ExecutionReport
+from acessilia_core.manifest.inline_math_policy import record_inline_math_policy
 from acessilia_core.manifest.models import ProcessingManifest
-from acessilia_core.pipeline.enrichment.inline_math import record_inline_math_policy
 from acessilia_core.pipeline.obligations import _document_work_found
 
 
