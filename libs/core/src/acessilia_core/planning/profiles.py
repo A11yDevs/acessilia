@@ -24,7 +24,7 @@ class PlanningProfile:
     @property
     def key(self) -> str:
         """``name@version``, as plans, checkpoints and errors name the profile."""
-        return f"{self.name}@{self.version}"
+        return "@".join((self.name, self.version))
 
 
 #: The obligations profile: domain 2.4, today's default.

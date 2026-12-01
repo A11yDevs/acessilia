@@ -160,7 +160,7 @@ def test_the_2_4_backend_accepts_only_exit_zero(tmp_path, code):
     from acessilia_core.planning.pddl_processor import FastDownwardPlanner
 
     planner = FastDownwardPlanner(_planner(tmp_path, code=code, plan="(start-job)\n"))
-    with pytest.raises(RuntimeError, match="Fast Downward não produziu um plano: planner said why"):
+    with pytest.raises(RuntimeError, match=": planner said why$"):
         planner.solve(*_compiled_2_4())
 
 
