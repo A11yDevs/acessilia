@@ -4,12 +4,16 @@
 how a job reuses it, behind a port (``CausalCheckpointStore``). This module
 is the adapter the runtime wiring plugs in: it keeps the checkpoint in the
 job's own checkpoints (``ports.JobCheckpoints``), in the ``causal`` phase,
-which the 2.4 path never reads. The gates of #1040:
+which neither the 2.4 run nor its recovery reads. The gates of #1040:
 
 - **Atomicity.** ``JobCheckpoints.save`` replaces a phase atomically (the
   service's files: a temporary file, ``fsync``, then ``os.replace``), so a
-  crash leaves the previous checkpoint, never a partial one. The checkpoint's
-  content digest still detects a partial or corrupted payload.
+  process that stops mid-write leaves the previous checkpoint, never a
+  partial one. That is atomic replacement, not durability: the service does
+  not ``fsync`` the directory after the rename, so a power loss may keep
+  the previous checkpoint, and a killed process may leave an orphan
+  temporary file. The checkpoint's content digest still detects a partial or
+  corrupted payload.
 - **Failures are errors.** A checkpoint that exists but cannot be trusted
   raises on ``load``, as ``JobCheckpoints.load`` does, and so does an envelope
   this adapter did not write; a failed ``save`` raises too. Neither is ever
@@ -19,32 +23,41 @@ which the 2.4 path never reads. The gates of #1040:
   (``job_checkpoint.resumable``), so an untrusted causal phase never blocks a
   2.4 resumption.
 - **Isolation.** One store per job: the job's checkpoints are keyed by the
-  job, not by the document. Writes are checked optimistically: the envelope
-  carries a generation, and a ``save`` whose previous generation is not the
-  one this store last loaded or saved raises
-  :class:`CausalCheckpointConflict`, so two runs of the same job never
-  interleave their writes unnoticed. A store saves or removes only after it
-  has loaded, so a new store never overwrites a checkpoint it has not seen.
-  The check reads before it writes; the
-  file store has no compare-and-swap, so two writers racing within that
-  window are not detected. The service runs a job in one worker at a time
-  (one in-process queue); a deployment with several workers on one data
-  directory needs a lock per job before it runs the causal profile.
+  job, not by the document. Writes are checked optimistically, and only
+  optimistically. The envelope carries a generation and a revision, a random
+  token drawn for every write, so a checkpoint removed and written again is
+  never taken for the one a store saw before (the ABA case). A ``save`` or
+  ``remove`` raises :class:`CausalCheckpointConflict` when the stored
+  envelope is not the one this store last loaded or saved, and a store does
+  either only after it has loaded. That detects another run's write made
+  between two of this store's operations. It does not exclude it: the check
+  reads before it writes, and the port has no compare-and-swap, so two
+  writers inside that window are not detected. Exclusive execution of a job,
+  rollback included, is therefore a gate of the runtime wiring (#1012,
+  #934 PR 3c-3c), not something this store provides. Today the service runs
+  a job in one worker at a time (one in-process queue); the wiring must keep
+  that guarantee, or take a lock per job, for the whole run and its
+  rollback.
 - **Phase and rollback.** The checkpoint lives only in ``causal``; a job that
-  rolls back to the 2.4 profile (ADR-0037) removes it (:meth:`remove`), under
-  the same generation check, and the service's sweep of a terminal job
-  removes every phase. The service's ``remove`` is best effort, so the store
-  checks that the phase is gone and raises when it stays. A checkpoint that
-  cannot be trusted has no generation to check: only an operator's
-  ``remove(force=True)`` drops it, outside the isolation guarantee.
+  rolls back to the 2.4 profile (ADR-0037) removes it (:meth:`remove`, the
+  port's rollback), under the same check, and the service's sweep of a
+  terminal job removes every phase. The service's ``remove`` is best effort,
+  so the store checks that the phase is gone and raises when it stays. A
+  checkpoint that cannot be trusted has no generation to check: only
+  ``remove(force=True)`` drops it. ``force`` is on this adapter only, not on
+  the port: it is an administrative action, outside the isolation
+  guarantee, that an authorized operator takes (#1012), never an automatic
+  fallback.
 - **Write cost.** Every save writes the whole observed manifest and history
   (before each call, after each step and round, at the end), and first reads
   the stored envelope back (the generation check), which the file store
   parses and hashes whole. The store counts the saves and, with ``measure``,
-  the bytes it wrote and read (``saves``, ``bytes_written``, ``bytes_read``),
-  for the measurement on long documents (#1010, #1055) that decides whether a
-  delta or a compacted history is needed. Measuring serializes each envelope
-  once more, so it is off by default.
+  an estimate of the bytes it wrote and read (``saves``, ``bytes_written``,
+  ``bytes_read``): the size of each envelope serialized compactly, not the
+  service's document around it nor physical I/O. That is for the
+  measurement on long documents (#1010, #1055) that decides whether a delta
+  or a compacted history is needed. Measuring serializes each envelope once
+  more, so it is off by default.
 - **Remote idempotency.** A call interrupted between its handler and its
   journal is counted, recorded as interrupted and planned again; its remote
   side is not reconciled. The pilot's capabilities hold no remote state (a
@@ -87,6 +100,8 @@ class JobCausalCheckpointStore:
         self.writer = writer or uuid.uuid4().hex
         #: The generation this store last loaded or saved; ``None`` before either.
         self.generation: int | None = None
+        #: The revision of that envelope, ``None`` when there was none.
+        self.revision: str | None = None
         self.measure = measure
         self.saves = 0
         self.bytes_written = 0
@@ -96,10 +111,10 @@ class JobCausalCheckpointStore:
         stored = self.checkpoints.load(PHASE_CAUSAL)
         if stored is None:
             return None
-        generation, writer = stored.get("generation"), stored.get("writer")
+        generation = stored.get("generation")
         if (stored.get("envelope") != ENVELOPE or not isinstance(stored.get("checkpoint"), dict)
                 or not isinstance(generation, int) or isinstance(generation, bool) or generation < 1
-                or not isinstance(writer, str) or not writer):
+                or not all(isinstance(stored.get(key), str) and stored[key] for key in ("writer", "revision"))):
             raise CausalCheckpointStoreError(
                 f"job {self.checkpoints.job_id}: the {PHASE_CAUSAL} phase is not a causal checkpoint envelope"
             )
@@ -108,17 +123,19 @@ class JobCausalCheckpointStore:
         return stored
 
     def _current(self, action: str) -> int:
-        """The stored generation, when it is still the one this store last loaded or saved."""
+        """The stored generation, when the envelope is still the one this store last loaded or saved."""
         if self.generation is None:
             raise CausalCheckpointStoreError(
                 f"job {self.checkpoints.job_id}: load the causal checkpoint before you {action} it"
             )
         stored = self._envelope()
         current = 0 if stored is None else stored["generation"]
-        if current != self.generation:
+        revision = None if stored is None else stored["revision"]
+        if (current, revision) != (self.generation, self.revision):
             raise CausalCheckpointConflict(
-                f"job {self.checkpoints.job_id}: the causal checkpoint is at generation {current} "
-                f"(written by {stored['writer'] if stored else 'nobody'}), not {self.generation}: "
+                f"job {self.checkpoints.job_id}: the causal checkpoint is at generation {current}, "
+                f"revision {revision} (written by {stored['writer'] if stored else 'nobody'}), "
+                f"not generation {self.generation}, revision {self.revision}: "
                 "another run of this job saved or removed it"
             )
         return current
@@ -127,14 +144,16 @@ class JobCausalCheckpointStore:
         """The saved checkpoint, or ``None`` when the job has none; raises when it cannot be trusted."""
         stored = self._envelope()
         self.generation = 0 if stored is None else stored["generation"]
+        self.revision = None if stored is None else stored["revision"]
         return None if stored is None else stored["checkpoint"]
 
     def save(self, payload: dict[str, Any]) -> None:
         """Replace the checkpoint, unless another run saved it since this store last saw it."""
-        generation = self._current("save") + 1
-        envelope = {"envelope": ENVELOPE, "generation": generation, "writer": self.writer, "checkpoint": payload}
+        generation, revision = self._current("save") + 1, uuid.uuid4().hex
+        envelope = {"envelope": ENVELOPE, "generation": generation, "revision": revision, "writer": self.writer,
+                    "checkpoint": payload}
         self.checkpoints.save(PHASE_CAUSAL, envelope)
-        self.generation = generation
+        self.generation, self.revision = generation, revision
         self.saves += 1
         if self.measure:
             self.bytes_written += _size(envelope)
@@ -143,19 +162,21 @@ class JobCausalCheckpointStore:
         """Drop the causal checkpoint (a rollback to the 2.4 profile); raises when it stays.
 
         Unless another run saved it since this store last saw it. ``force``
-        drops it unchecked, even when it cannot be trusted: an operator's
-        action, outside the isolation guarantee.
+        drops it unchecked, even when it cannot be trusted: an authorized
+        operator's administrative action, outside the isolation guarantee,
+        never an automatic fallback.
         """
         if not force:
             self._current("remove")
         self.checkpoints.remove(PHASE_CAUSAL)
+        not_removed = f"job {self.checkpoints.job_id}: the causal checkpoint was not removed"
         try:
-            stays = self.checkpoints.load(PHASE_CAUSAL) is not None
-        except Exception:  # noqa: BLE001 - an untrusted payload that stays is still there
-            stays = True
-        if stays:
-            raise CausalCheckpointStoreError(f"job {self.checkpoints.job_id}: the causal checkpoint was not removed")
-        self.generation = 0
+            stays = self.checkpoints.load(PHASE_CAUSAL)
+        except Exception as exc:  # an untrusted payload that stays is still there
+            raise CausalCheckpointStoreError(not_removed) from exc
+        if stays is not None:
+            raise CausalCheckpointStoreError(not_removed)
+        self.generation, self.revision = 0, None
 
 
 def _size(envelope: Mapping[str, Any]) -> int:

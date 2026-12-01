@@ -95,9 +95,11 @@ def test_a_job_without_a_causal_checkpoint_loads_none_and_saves_generation_one()
     store = JobCausalCheckpointStore(checkpoints, writer="w1")
     assert store.load() is None and store.generation == 0
     store.save({"x": 1})
-    assert checkpoints.phases[PHASE_CAUSAL] == {
-        "envelope": ENVELOPE, "generation": 1, "writer": "w1", "checkpoint": {"x": 1},
+    stored = checkpoints.phases[PHASE_CAUSAL]
+    assert stored == {
+        "envelope": ENVELOPE, "generation": 1, "revision": store.revision, "writer": "w1", "checkpoint": {"x": 1},
     }
+    assert len(stored["revision"]) == 32
     assert JobCausalCheckpointStore(checkpoints).load() == {"x": 1}
 
 
@@ -121,16 +123,28 @@ def test_a_checkpoint_that_cannot_be_trusted_is_an_error_not_none_nor_a_restart(
     assert checkpoints.phases[PHASE_CAUSAL]["generation"] == 1
 
 
+VALID = {"envelope": ENVELOPE, "generation": 1, "revision": "r1", "writer": "w", "checkpoint": {}}
+
+
+def test_the_valid_envelope_of_these_cases_is_a_causal_checkpoint():
+    checkpoints = MemoryCheckpoints()
+    checkpoints.phases[PHASE_CAUSAL] = VALID
+    assert JobCausalCheckpointStore(checkpoints).load() == {}
+
+
 @pytest.mark.parametrize(
     "stored",
     [
         pytest.param({"x": 1}, id="no-envelope"),
         pytest.param({"envelope": ENVELOPE, "generation": 0, "checkpoint": {}}, id="generation-zero"),
         pytest.param({"envelope": ENVELOPE, "generation": True, "checkpoint": {}}, id="generation-bool"),
-        pytest.param({"envelope": ENVELOPE, "generation": 1, "checkpoint": []}, id="checkpoint-not-an-object"),
-        pytest.param({"envelope": "other@1", "generation": 1, "writer": "w", "checkpoint": {}}, id="other-envelope"),
-        pytest.param({"envelope": ENVELOPE, "generation": 1, "checkpoint": {}}, id="no-writer"),
-        pytest.param({"envelope": ENVELOPE, "generation": 1, "writer": "", "checkpoint": {}}, id="empty-writer"),
+        pytest.param({**VALID, "checkpoint": []}, id="checkpoint-not-an-object"),
+        pytest.param({**VALID, "envelope": "other@1"}, id="other-envelope"),
+        pytest.param({key: value for key, value in VALID.items() if key != "writer"}, id="no-writer"),
+        pytest.param({**VALID, "writer": ""}, id="empty-writer"),
+        pytest.param({**VALID, "writer": 7}, id="writer-not-a-string"),
+        pytest.param({key: value for key, value in VALID.items() if key != "revision"}, id="no-revision"),
+        pytest.param({**VALID, "revision": ""}, id="empty-revision"),
     ],
 )
 def test_a_phase_this_adapter_did_not_write_is_an_error(stored):
@@ -174,7 +188,7 @@ def test_two_runs_of_the_same_job_never_interleave_their_writes_unnoticed():
     first.load()
     second.load()
     first.save({"by": "first"})
-    with pytest.raises(CausalCheckpointConflict, match="generation 1 \\(written by first\\), not 0"):
+    with pytest.raises(CausalCheckpointConflict, match="generation 1, revision \\w+ \\(written by first\\), not generation 0, revision None"):
         second.save({"by": "second"})
     assert checkpoints.phases[PHASE_CAUSAL]["checkpoint"] == {"by": "first"}
 
@@ -195,9 +209,36 @@ def test_an_older_store_never_removes_a_checkpoint_another_run_saved():
     new = JobCausalCheckpointStore(checkpoints, writer="new")
     new.load()
     new.save({"by": "new"})
-    with pytest.raises(CausalCheckpointConflict, match="generation 2 \\(written by new\\), not 1"):
+    with pytest.raises(CausalCheckpointConflict, match="generation 2, revision \\w+ \\(written by new\\), not generation 1"):
         old.remove()
     assert checkpoints.phases[PHASE_CAUSAL]["checkpoint"] == {"by": "new"}
+
+
+@pytest.mark.parametrize("action", ["save", "remove"])
+def test_a_checkpoint_removed_and_written_again_is_not_the_one_a_store_saw(action):
+    # ABA: the generation alone would match again; the revision drawn for every write does not.
+    checkpoints = MemoryCheckpoints()
+    old = _stored(checkpoints)
+    other = JobCausalCheckpointStore(checkpoints, writer="other")
+    other.load()
+    other.remove()
+    other.save({"by": "other"})
+    assert checkpoints.phases[PHASE_CAUSAL]["generation"] == old.generation == 1
+    with pytest.raises(CausalCheckpointConflict, match="generation 1, revision \\w+ \\(written by other\\)"):
+        old.save({"by": "old"}) if action == "save" else old.remove()
+    assert checkpoints.phases[PHASE_CAUSAL]["checkpoint"] == {"by": "other"}
+
+
+def test_the_same_store_writing_a_checkpoint_again_is_still_detected():
+    # Comparing the writer would not do: the same store may write the checkpoint again after a removal.
+    checkpoints = MemoryCheckpoints()
+    first = _stored(checkpoints)
+    seen = JobCausalCheckpointStore(checkpoints)
+    seen.load()
+    first.remove()
+    first.save({"x": 2})
+    with pytest.raises(CausalCheckpointConflict):
+        seen.save({"x": 3})
 
 
 def test_a_run_that_resumed_after_another_saved_may_write_and_the_older_one_may_not():
@@ -247,7 +288,7 @@ def test_a_rollback_that_leaves_the_checkpoint_is_an_error_not_a_later_conflict(
     store = _stored(checkpoints)
     with pytest.raises(CausalCheckpointStoreError, match="was not removed"):
         store.remove()
-    assert store.generation == 1
+    assert store.generation == 1 and store.revision == checkpoints.phases[PHASE_CAUSAL]["revision"]
     store.save({"x": 2})  # the store still knows the checkpoint it did not remove
 
 
@@ -294,3 +335,16 @@ def test_the_loop_resumes_from_the_job_checkpoints_and_writes_only_the_causal_ph
     assert set(checkpoints.saved) == {PHASE_CAUSAL}
     # Each call ran once across the stop: the first step was journaled before it.
     assert report.calls == {"math.convert@1": 1, "math.verbalize@1": 1}
+
+
+def test_an_untrusted_checkpoint_that_stays_after_a_forced_rollback_keeps_its_cause():
+    class Stuck(MemoryCheckpoints):
+        def remove(self, phase):
+            pass
+
+    checkpoints = Stuck()
+    _stored(checkpoints)
+    checkpoints.broken = True
+    with pytest.raises(CausalCheckpointStoreError, match="was not removed") as raised:
+        JobCausalCheckpointStore(checkpoints).remove(force=True)
+    assert "payload hash" in str(raised.value.__cause__)

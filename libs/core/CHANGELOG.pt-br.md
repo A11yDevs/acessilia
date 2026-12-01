@@ -13,19 +13,28 @@ Nem o run 2.4 nem a recuperação dele a leem: `job_checkpoint.resumable` verifi
 por padrão as fases do 2.4, então uma fase causal não confiável nunca bloqueia
 uma retomada 2.4.
 
-- As escritas são atômicas: usam a substituição do serviço.
+- As escritas substituem a fase de forma atômica, com a substituição do
+  serviço. Isso não é durabilidade numa queda de energia: o diretório não
+  recebe `fsync`.
 - Um checkpoint que não é confiável, ou uma fase que o adaptador não escreveu,
   levanta erro; um save que falha também. Nenhum desses casos é lido como "sem
   checkpoint", nem como uma decisão `incompatible`: o ciclo propaga o erro com
   qualquer política.
-- Um envelope traz uma geração: um save sobre uma geração que o repositório
-  não viu por último levanta `CausalCheckpointConflict`, então duas execuções de
-  um job nunca intercalam escritas sem que isso seja notado. Um repositório só
-  grava ou remove depois de ter carregado.
+- Um envelope traz uma geração e uma revisão sorteada a cada escrita. Um save
+  ou remove sobre um envelope que o repositório não viu por último levanta
+  `CausalCheckpointConflict`, mesmo quando o checkpoint foi removido e escrito
+  de novo (ABA), e um repositório só faz qualquer um dos dois depois de ter
+  carregado. A verificação é otimista: detecta a escrita de outra execução
+  entre duas operações, mas dois escritores dentro da janela de leitura e
+  escrita não são detectados. A execução exclusiva de um job, durante o run e
+  o rollback, é um gate de ativação da #1012.
 - `remove`, agora parte do port `CausalCheckpointStore`, é o rollback para o
-  perfil 2.4: verificado contra a geração, e um erro quando a fase permanece.
-  `remove(force=True)` é a saída do operador para um checkpoint não confiável.
-- Com `measure`, o repositório conta saves e os bytes gravados e lidos. O custo
+  perfil 2.4: sob a mesma verificação, e um erro quando a fase permanece.
+  `remove(force=True)`, só no adaptador, é a saída administrativa de um
+  operador autorizado para um checkpoint não confiável, nunca um fallback
+  automático.
+- Com `measure`, o repositório conta saves e estima os bytes gravados e lidos
+  (os envelopes serializados, não o I/O físico). O custo
   de escrita medido (cerca de 5 saves por fórmula, cada um lendo e gravando o
   manifesto) é a #1055.
 

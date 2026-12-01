@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
-from acessilia_core.execution.causal_checkpoint_store import JobCausalCheckpointStore
+from acessilia_core.execution.causal_checkpoint_store import (
+    CausalCheckpointStoreError,
+    JobCausalCheckpointStore,
+)
 from acessilia_core.ports import PHASE_CAUSAL, PHASE_MANIFEST
 from backend.config.settings import settings
 from backend.services import job_checkpoint
@@ -89,3 +93,21 @@ def test_a_rollback_removes_only_the_causal_phase(data_dir):
     store.remove()
     assert not _path(data_dir).exists()
     assert job_checkpoint.load("task-1", "execution") == {"kept": True}
+
+
+def test_a_rollback_the_service_could_not_do_is_an_error_and_keeps_the_generation(data_dir, monkeypatch):
+    store = JobCausalCheckpointStore(FileJobCheckpoints("task-1"))
+    store.load()
+    store.save({"x": 1})
+
+    def denied(self, missing_ok=False):
+        raise PermissionError("read-only data directory")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", denied)
+        # The service logs the OSError and returns (best effort); the store checks the phase is gone.
+        with pytest.raises(CausalCheckpointStoreError, match="was not removed"):
+            store.remove()
+    assert _path(data_dir).is_file() and store.generation == 1
+    store.save({"x": 2})
+    assert JobCausalCheckpointStore(FileJobCheckpoints("task-1")).load() == {"x": 2}
