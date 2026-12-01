@@ -34,8 +34,10 @@ same payload the canonical build reads.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable
 from typing import Any
+from xml.etree import ElementTree
 
 from acessilia_core.manifest.derived import (
     FORMULA_CONVERSION_CONTEXT,
@@ -181,6 +183,33 @@ def _still_this_core(context: dict[str, object], key: str, value: object) -> boo
     return isinstance(entry, dict) and entry.get("sha256") == conversion_digest(value)
 
 
+#: The MathML namespace; a root without a namespace is accepted too.
+MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML"
+#: Longer text is not read as MathML evidence.
+MAX_MATHML_LENGTH = 1_000_000
+_DECLARATION = re.compile(r"<!\s*(DOCTYPE|ENTITY)", re.IGNORECASE)
+
+
+def is_mathml(value: object) -> bool:
+    """Whether ``value`` is structurally MathML: well-formed XML whose root is ``<math>``.
+
+    The root may carry the MathML namespace or none. A document type or an
+    entity declaration is refused before parsing, so no entity is ever
+    expanded, and text longer than :data:`MAX_MATHML_LENGTH` is refused.
+    This is a structural check, deterministic and local; it says nothing of
+    whether the MathML means what the LaTeX means.
+    """
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_MATHML_LENGTH:
+        return False
+    if _DECLARATION.search(value):
+        return False
+    try:
+        root = ElementTree.fromstring(value.strip())  # noqa: S314 - declarations refused above
+    except ElementTree.ParseError:
+        return False
+    return root.tag in {"math", f"{{{MATHML_NAMESPACE}}}math"}
+
+
 def conversion_is_current(
     element: ManifestElement,
     key: str,
@@ -201,12 +230,15 @@ def conversion_is_current(
 
     The presence of the key alone is not evidence, and only non-empty text
     is a representation: a boolean, a list or a dict under the key is not.
-    Structural validity of the MathML is the executor's observation (#1012).
+    MathML must also be structurally MathML (:func:`is_mathml`), whatever
+    produced it; its semantic equivalence to the LaTeX is not checked.
     The content revision is not checked here: it relies on the executor's
     #840 invalidation having dropped results of replaced content.
     """
     value = element.metadata.get(key)
     if not isinstance(value, str) or not value.strip():
+        return False
+    if key == "mathml" and not is_mathml(value):
         return False
     context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
     if not isinstance(context, dict) or not _still_this_core(context, key, value):
@@ -292,6 +324,7 @@ __all__ = [
     "carries_inline_math",
     "conversion_digest",
     "conversion_is_current",
+    "is_mathml",
     "document_variables",
     "invalidate_affected_conversions",
     "marked_latex",

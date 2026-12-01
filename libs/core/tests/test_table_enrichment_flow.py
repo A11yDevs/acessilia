@@ -43,7 +43,10 @@ def run(monkeypatch):
             async def process_region(self, **kwargs):
                 calls.append(kwargs["fallback_text"])
                 queue = answers.setdefault("_queue", list(answers.get("all", [])))
-                return queue.pop(0) if queue else None
+                answer = queue.pop(0) if queue else None
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
 
         async def run_inline(function, *args, **kwargs):
             return function(*args, **kwargs)
@@ -160,6 +163,18 @@ def test_no_image_is_a_crop_failure_and_is_not_retried(run) -> None:
 
     assert calls == []
     assert table.metadata["table_read_failure"] == "crop_unavailable"
+
+
+def test_a_programming_error_aborts_the_stage_without_opening_the_breaker(run) -> None:
+    """A defect is neither a successful fallback nor a provider failure (#1025)."""
+    table = build_element("t", "table", text="")
+    breaker = ProviderBreaker(1)
+
+    with pytest.raises(TypeError, match="agent defect"):
+        run([table], {"all": [TypeError("agent defect")]}, breaker=breaker)
+
+    assert not breaker.open
+    assert "table_read_failure" not in table.metadata
 
 
 def test_a_breaker_that_opens_between_readings_stops_the_rereads(run) -> None:

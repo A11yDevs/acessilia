@@ -50,6 +50,56 @@ class Blocked:
             self.finished.set()
 
 
+class _GatedTimeout:
+    """An async timeout that expires only when the test releases its gate."""
+
+    def __init__(self, gate: threading.Event) -> None:
+        self._gate = gate
+        self._expired = False
+        self._task = None
+        self._waiter = None
+
+    async def __aenter__(self):
+        self._task = asyncio.current_task()
+        self._waiter = asyncio.create_task(self._expire())
+        return self
+
+    async def _expire(self) -> None:
+        while not self._gate.is_set():
+            await asyncio.sleep(0.01)
+        self._expired = True
+        assert self._task is not None
+        self._task.cancel()
+
+    async def __aexit__(self, exc_type, exc, tb) -> bool:
+        if self._waiter is not None:
+            self._waiter.cancel()
+            try:
+                await self._waiter
+            except asyncio.CancelledError:
+                # The helper task is cancelled during teardown by design.
+                pass
+        if self._expired and exc_type is asyncio.CancelledError:
+            raise TimeoutError
+        return False
+
+    def expired(self) -> bool:
+        return self._expired
+
+
+class _GatedAsyncio:
+    """The executor's asyncio surface, with only ``timeout`` replaced."""
+
+    def __init__(self, gate: threading.Event) -> None:
+        self._gate = gate
+
+    def timeout(self, _delay: float) -> _GatedTimeout:
+        return _GatedTimeout(self._gate)
+
+    def __getattr__(self, name):
+        return getattr(asyncio, name)
+
+
 @pytest.fixture
 def runner():
     service = ModelCallExecutor(ModelCallLimits(workers=1, max_pending=1))
@@ -358,6 +408,7 @@ def test_sync_call_returns_while_provider_stays_blocked(monkeypatch, runner, age
         _inspect_page,
         _inspect_region,
     )
+    from backend.services import model_calls
 
     blocked = Blocked(SimpleNamespace(content=None))
     for module in (data_agent, vision_agent):
@@ -367,6 +418,22 @@ def test_sync_call_returns_while_provider_stays_blocked(monkeypatch, runner, age
     models = model_config(data_agent_timeout_seconds=0, model_call_timeout_seconds=0)
     toolbox = toolbox_config()
     monkeypatch.setattr(model_call_policy, "CALL_DEADLINE_GRACE_SECONDS", 0.05)
+    # Freeze the executor's clock while the worker starts: submission and the
+    # pre-start deadline check see the same instant, so provider startup under
+    # a loaded worker cannot expire the call before Blocked is invoked. The
+    # awaiter still uses the real event-loop clock and times out.
+    monkeypatch.setattr(model_calls, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    expire = threading.Event()
+    monkeypatch.setattr(model_calls, "asyncio", _GatedAsyncio(expire))
+    # Exercise a worker start later than the 50 ms margin: the frozen admission
+    # clock keeps the call admissible, and expiry is released only after start.
+    original_invoke = runner._invoke
+
+    def delayed_invoke(entry):
+        time.sleep(0.1)
+        return original_invoke(entry)
+
+    monkeypatch.setattr(runner, "_invoke", delayed_invoke)
     # The VisionAgent retries once; allow the second attempt to remain pending
     # and expire behind the first, still-blocked attempt.
     returned = threading.Event()
@@ -405,13 +472,15 @@ def test_sync_call_returns_while_provider_stays_blocked(monkeypatch, runner, age
     thread = threading.Thread(target=sync_handler, daemon=True)
     thread.start()
     try:
-        assert blocked.started.wait(2)
-        assert returned.wait(2), "asyncio.run joined the blocked provider"
+        assert blocked.started.wait(30), "the provider did not start"
+        expire.set()
+        assert returned.wait(30), "asyncio.run joined the blocked provider"
         assert not blocked.finished.is_set()
         assert results == [None]
         assert locales == ["pt_BR"]
         assert blocked.locales == ["pt_BR"]
     finally:
+        expire.set()
         blocked.release.set()
         thread.join(2)
     assert not thread.is_alive()

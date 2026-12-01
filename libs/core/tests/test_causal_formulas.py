@@ -12,6 +12,7 @@ from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.formula_conversions import (
     conversion_is_current,
     document_variables,
+    is_mathml,
     record_conversion,
 )
 from acessilia_core.planning.causal_formulas import (
@@ -210,7 +211,7 @@ def test_results_of_unknown_or_corrected_origin_are_kept(origin):
     assert "(has-mathml f1)" in _facts(formula, variable)
 
 
-@pytest.mark.parametrize("value", ["  ", True, ["<math/>"], {"mathml": "<math/>"}, 1])
+@pytest.mark.parametrize("value", ["  ", True, ["<math/>"], {"mathml": "<math/>"}, 1, "not mathml at all", "<mrow/>"])
 def test_only_non_empty_text_is_a_representation(value):
     assert "(has-mathml f1)" not in _facts(_formula(mathml=value))
 
@@ -266,3 +267,21 @@ def test_the_problem_is_deterministic_and_bound_to_the_observed_state():
     assert compile_formula_problem(manifest, offered=FULL, allow_degraded_delivery=True).sha256 == first.sha256
     manifest.elements[0].metadata["mathml"] = "<math/>"
     assert compile_formula_problem(manifest, offered=FULL, allow_degraded_delivery=True).sha256 != first.sha256
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("<math/>", True),
+        ('<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>', True),
+        ('<m:math xmlns:m="http://www.w3.org/1998/Math/MathML"><m:mi>x</m:mi></m:math>', True),
+        ('<math xmlns="urn:other"/>', False),
+        ("<mrow/>", False),
+        ("<math><mi>x</math>", False),
+        ("not mathml", False),
+        ('<!DOCTYPE math [<!ENTITY a "b">]><math>&a;</math>', False),
+        ("<math>" + "x" * 1_000_001 + "</math>", False),
+    ],
+)
+def test_mathml_evidence_is_structural(value, expected):
+    assert is_mathml(value) is expected

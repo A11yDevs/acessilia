@@ -2,15 +2,57 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.49 — move the shared deprecation shim out of `pipeline/` (#928)
+## 0.3.51 — move the shared deprecation shim out of `pipeline/` (#928)
 
 `_deprecated_attribute` now lives in `acessilia_core._deprecations`, the neutral
 module its top-level and `pipeline/` consumers share. Warning text, category,
-caller `stacklevel` and the unknown-attribute error are unchanged. An
-import-order test imports `formula_tools` and the pipeline modules in both
-orders, so a future `pipeline/__init__` import cannot introduce a cycle
-unnoticed.
+caller `stacklevel` and the unknown-attribute error are unchanged. A subprocess
+test imports `formula_tools` and every `pipeline/` consumer in both orders,
+catching eager import cycles that the static graph cannot see (it does not model
+a package's implicit `pkg.sub -> pkg` edge); it also checks that importing
+`formula_tools` does not load `pipeline` at all. Lazy cycles remain covered by
+the static test.
 
+## 0.3.50 — agent defects surface instead of decaying into region degradation (#1025)
+
+`VisionAgent.describe_region` and `DataAgent.process_region` keep degrading
+when the provider fails, a call misses its deadline, admission is full, or the
+structured answer is invalid. A defect in the agent's own code — `TypeError`,
+`NameError`, `AssertionError`, `AttributeError`, `ImportError`, lookup and
+arithmetic errors, or another local invariant failure — or a fatal local error
+such as `MemoryError`/`SystemError` now reaches the caller instead of being
+logged as a region failure and returned as `None`. The new `agents.failures`
+module recognizes degradation through a positive allowlist of core wrappers,
+validation, transport and provider-package failures; a raw `AttributeError`,
+`KeyError` or `TypeError` from an adapter surfaces as a defect. Generic
+`RuntimeError` remains on the compatibility path for provider wrappers, so a
+local invariant must raise `AgentInvariantError`; narrowing that compatibility
+exception is tracked in #1032. The module also holds the traceback formatter
+both agents use, so `DataAgent` no longer imports `traceback` inline.
+
+## 0.3.49 — the causal profile's closed loop (#934)
+
+`execution.causal_loop.run_causal_loop` runs the formula pilot in rounds: it
+plans from the manifest as it is, executes the plan
+(`execution.causal_executor.execute_causal_plan`) and plans again within
+`max_replans`. The executor checks the plan with `validate_causal_plan`, runs
+nothing for a plan made for an older manifest, and checks each step against
+the observed manifest before the call (its preconditions; nothing is called
+otherwise) and after it (the representation atoms its action adds and
+deletes). Each capability is called through the handler of its binding
+(`execution.causal_actions.CausalActionRegistry`) inside the derived-write
+log (#840); a handler's exception is recorded as a defect, not a capability
+failure. `has-mathml` now needs structurally valid MathML
+(`formula_conversions.is_mathml`), in the compiler and in the observation. A
+capability that could not serve leaves the snapshot for the rest of the job,
+and one that fails spends a per-capability failure budget; degraded delivery
+then follows from the policy and the composition. The report gives each
+formula `delivered`, `delivered-degraded`, `ready`, `pending` or
+`needs-review` (`unresolved` formulas), a delivery counting only for the
+content revision it delivered. The production registry has `math.convert@1`
+and `math.verbalize@1`, through the per-formula `convert_formula` and
+`verbalize_formula` the 2.4 methods now share. Nothing is wired into the
+runtime (#1012).
 ## 0.3.48 — refresh the optional-call report from frozen job evidence (#996)
 
 The availability decision of the first plan still supplies the catalogue facts
@@ -26,7 +68,6 @@ before this version, an unavailable catalogue, or `off`), the report is marked
 partial with the reason instead of inventing availability. The plan's
 `requirements`, `offered`, `blocked`, `mode` and catalogue revision stay
 unchanged.
-
 ## 0.3.47 — causal profile planning: Fast Downward, plan contract and validator (#934)
 
 `planning.causal_engine.CausalPlanningEngine` plans the formula pilot with

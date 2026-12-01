@@ -801,6 +801,9 @@ jobs:
               "test_fast_downward_pilot_finds_no_plan_when_the_policy_forbids_degradation",
               "test_fast_downward_pilot_solves_a_document_without_formulas",
               "test_fast_downward_pilot_plans_under_explicit_limits_with_statistics",
+              "test_fast_downward_loop_completes_a_formula",
+              "test_fast_downward_loop_degrades_after_the_budget_is_spent",
+              "test_fast_downward_loop_proves_unsolvable_without_the_route_or_the_policy",
           }
           report = Path("var/test-results/planning-backends.xml")
           cases = list(ElementTree.parse(report).getroot().iter("testcase"))

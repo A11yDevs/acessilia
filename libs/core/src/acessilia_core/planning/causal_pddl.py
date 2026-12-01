@@ -386,8 +386,8 @@ def holds(condition: SExpr, binding: Mapping[str, str], state: frozenset[Atom] |
     return _ground(condition, binding) in state
 
 
-def apply(effect: SExpr, binding: Mapping[str, str], state: frozenset[Atom]) -> frozenset[Atom]:
-    """``state`` after ``effect``: deletions first, then additions (PDDL semantics)."""
+def effects(effect: SExpr, binding: Mapping[str, str]) -> tuple[frozenset[Atom], frozenset[Atom]]:
+    """The atoms ``effect`` adds and deletes, with ``binding``'s variables."""
     deleted: set[Atom] = set()
     added: set[Atom] = set()
 
@@ -402,4 +402,10 @@ def apply(effect: SExpr, binding: Mapping[str, str], state: frozenset[Atom]) -> 
             added.add(_ground(item, binding))
 
     collect(effect)
-    return frozenset((state - deleted) | added)
+    return frozenset(added), frozenset(deleted)
+
+
+def apply(effect: SExpr, binding: Mapping[str, str], state: frozenset[Atom]) -> frozenset[Atom]:
+    """``state`` after ``effect``: deletions first, then additions (PDDL semantics)."""
+    added, deleted = effects(effect, binding)
+    return (state - deleted) | added

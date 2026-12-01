@@ -46,7 +46,7 @@ O sistema opera com o motor de pipeline `pddl` (o fluxo manifest → plan → ex
 30. [Localização do runtime da Toolbox e primeiras fatias de migração](architecture/toolbox-runtime-placement.pt-br.md) — o inventário de fontes, as fronteiras de bibliotecas/implantação e os critérios de migração operacional da ADR-0032 (#913). (English: [English version](architecture/toolbox-runtime-placement.md))
 31. [Consumidor remoto de normalização](architecture/norm-fix-consumer.pt-br.md) — invariantes dos lotes, aceite, retomada, upgrade e medições da #929. (English: [English version](architecture/norm-fix-consumer.md))
 32. [Inventário causal e baseline do planejamento](architecture/causal-planning-inventory.pt-br.md) — quais regras Python decidem hoje a composição dos workflows, classificadas, com o baseline medido de onde a #934 parte (ADR-0037). (English: [English version](architecture/causal-planning-inventory.md))
-33. [Piloto do planejamento causal: fórmulas](architecture/causal-planning-formulas.pt-br.md) — a família de fórmulas no perfil causal: fragmentos de produção, os fatos e sua evidência, o snapshot do catálogo, o planejamento com Fast Downward, o contrato do plano e seu validador independente, e o que ainda não está ligado (#934 PRs 2 e 3a). (English: [English version](architecture/causal-planning-formulas.md))
+33. [Piloto do planejamento causal: fórmulas](architecture/causal-planning-formulas.pt-br.md) — a família de fórmulas no perfil causal: fragmentos de produção, os fatos e sua evidência, o snapshot do catálogo, o planejamento com Fast Downward, o contrato do plano e seu validador independente, o ciclo fechado e o que ainda não está ligado (#934 PRs 2, 3a e 3b). (English: [English version](architecture/causal-planning-formulas.md))
 
 ---
 
