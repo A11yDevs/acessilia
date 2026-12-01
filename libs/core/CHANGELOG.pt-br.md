@@ -2,6 +2,35 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.53 — checkpoints e retomada do ciclo causal (#934)
+
+`execution.causal_checkpoint` dá ao ciclo fechado causal um checkpoint
+(`CausalCheckpoint`, `schemas/causal_checkpoint.schema.json`). Ele pertence a
+um documento (id do manifesto, id e digest do documento de origem) e carrega
+a identidade do job (ADR-0037: o perfil, o schema do checkpoint, o domínio em
+que o job planeja e seus fragmentos, os digests do catálogo e dos vínculos, a
+política de entrega e os limites). Guarda também um digest do conteúdo, o
+último manifesto observado, as contagens de falha, as retiradas e as
+chamadas, as entregas confirmadas com suas revisões de conteúdo, o histórico
+de todas as rodadas, as chamadas pendentes e interrompidas, as migrações e o
+resultado terminal. `run_causal_loop(…, checkpoint=…)` o salva antes de cada
+chamada de handler, depois de cada passo, contabilizado passo a passo, e de
+cada rodada, e quando o job termina. `decide_resume` decide como reaproveitar
+um checkpoint:
+
+- o mesmo documento e a mesma identidade retomam, e um job terminado
+  devolve o seu resultado sem replanejar;
+- um domínio ou política diferente migra, e a migração é registrada: uma
+  migração de domínio descarta as retiradas que dependem do catálogo e as
+  entregas, e uma migração de política as mantém;
+- outro documento, um manifesto mais novo, outro perfil ou schema, um
+  payload corrompido ou um manifesto inválido seguem a política explícita
+  `incompatible`: `reject` por padrão, ou `restart`.
+
+As entregas confirmadas entram no problema como fatos `formula-delivered`, e
+uma chamada interrompida antes do registro do seu passo é contada e
+planejada de novo. Nada é ligado ao runtime (#1012, #1040).
+
 ## 0.3.52 — fixar falhas de provedor no contrato da fronteira dos agentes (#1032)
 
 `RuntimeError` genérico deixa de estar na allowlist de degradação dos agentes.

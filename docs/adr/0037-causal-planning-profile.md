@@ -72,7 +72,7 @@ When the formula family switches, the accepting PR records that ADR-0036 decisio
 - **Migration:** a change of profile is explicit, never implicit. The job re-plans from its latest observed manifest. It keeps the operation journal, the accepted results and the budgets. Pending operations are reconciled by operation id before planning. Evidence whose provenance is incompatible with the new profile is not reused, and no effect is applied twice.
 - **Rejection or restart:** when the latest observed state cannot be reused safely, the job is rejected or restarted, as an explicit, recorded policy, never silently.
 - **Rollback** to the 2.4 profile follows the same rules in the other direction.
-- `pipeline/retired_checkpoints.py` (#977) is a precedent, not this mechanism. It acts only when retired kinds are present, and it re-plans from the saved plan's own initial manifest, so partial progress may be lost when the plan id changes. The mechanism above is #934 PR 3, with tests for failure, partial progress and rollback.
+- `pipeline/retired_checkpoints.py` (#977) is a precedent, not this mechanism. It acts only when retired kinds are present, and it re-plans from the saved plan's own initial manifest, so partial progress may be lost when the plan id changes. The mechanism above is #934 PR 3, with tests for failure, partial progress and rollback. For the causal profile, `execution.causal_checkpoint` implements the identity, resume and migration (#934 PR 3c-1). It resumes from the latest observed manifest and never continues inside a plan; the rollback to the 2.4 profile is part of the runtime wiring (3c-3).
 
 ### Pilot and acceptance
 
@@ -108,7 +108,7 @@ This ADR stays Proposed. Open decisions:
 | Fragment schema and composition | Core and Toolbox | #640 PR 2 |
 | Search configuration, limits and absolute tolerance of the gate | Core | #1009, before the pilot is accepted |
 | Semantic comparator and volatile fields | Core | #1010 |
-| Policy to reject or restart a non-reusable checkpoint | Core | #934 PR 3 |
+| Policy to reject or restart a non-reusable checkpoint | Core | #934 PR 3c-1: `reject` by default, `restart` only explicitly (`execution.causal_checkpoint`) |
 | Format of the outside-the-plan exception list | Core | #934 PR 2 |
 
 Acceptance needs the review of the Core and Toolbox owners (ADR process, steps 4–5) in a later PR, which also turns the proposed amendments into amendments.
