@@ -13,7 +13,9 @@ default, and only Fast Downward plans this problem.
 Evidence per predicate (ADR-0037, "Semantics of facts"):
 
 - ``has-latex``: non-empty text with LaTeX markup, or with the
-  ``latex_markup`` flag (``formula_has_latex``);
+  ``latex_markup`` flag (``formula_has_latex``), or that a recorded
+  recognition accepted (``formula_recognition`` by ``math.recognize`` or
+  ``vision``, the legacy step's record included);
 - ``has-region`` / ``has-crop``: a formula without LaTeX whose reading is
   not recorded yet (a recorded reading is not retried, a recorded failure
   such as ``formula_recognition_failure`` is). ``has-crop``: its saved crop
@@ -188,8 +190,25 @@ def _refusals(element: ManifestElement) -> dict[str, object]:
     return refused if isinstance(refused, dict) else {}
 
 
+#: The readings a recorded recognition accepted (the legacy step's and the
+#: pilot's readers'); ``text-layer`` is a refusal, not one of them.
+_ACCEPTED_READINGS = frozenset({"math.recognize", "vision"})
+
+
 def _has_latex(element: ManifestElement) -> bool:
-    return isinstance(element.text, str) and bool(element.text.strip()) and formula_has_latex(element)
+    """Non-empty text that is LaTeX: by its markup or flag (``formula_has_latex``),
+    or because a recorded recognition accepted it as the formula's reading.
+
+    The pilot's readers record ``latex_markup``; a reading the legacy step
+    recorded (a manifest from before them, or from the 2.4 profile) has only
+    its ``formula_recognition``, and ``x = 1`` read and accepted is LaTeX all
+    the same. Its validity against the content and crop is #1048.
+    """
+    if not (isinstance(element.text, str) and element.text.strip()):
+        return False
+    recognition = element.metadata.get("formula_recognition")
+    accepted = isinstance(recognition, dict) and recognition.get("method") in _ACCEPTED_READINGS
+    return accepted or formula_has_latex(element)
 
 
 def formula_facts(

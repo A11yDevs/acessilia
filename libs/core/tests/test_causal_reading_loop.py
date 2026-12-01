@@ -11,6 +11,7 @@ from reading_support import (
     AGREEING,
     PLAIN,
     READERS,
+    TEXT_LAYER,
     candidate,
     formula,
     registry,
@@ -203,3 +204,103 @@ def test_a_decline_the_manifest_does_not_show_is_a_failure(tmp_path, toolbox):
     step = report.history[0].steps[0]
     assert step.status == "failed" and "still holds" in step.message
     assert report.withdrawn["pdf.render@2"] == "failures-exhausted"
+
+
+# --- readings recorded before the pilot's readers (#1043 review, round 2) ---------------
+
+
+@pytest.mark.parametrize("method", ["math.recognize", "vision"])
+@pytest.mark.parametrize(
+    ("text", "metadata"),
+    [
+        pytest.param(PLAIN, {}, id="plain"),
+        pytest.param("2^8", {}, id="power"),
+        pytest.param(PLAIN, {"equation_number": "(2)"}, id="label-removed"),
+    ],
+)
+def test_a_reading_the_legacy_step_accepted_is_delivered_without_reading_again(tmp_path, toolbox, method, text,
+                                                                                 metadata):
+    legacy = formula(text=text, formula_recognition={"method": method, "confidence": 0.9}, **metadata)
+    manifest = build_manifest([legacy], [])
+    report = _loop(manifest, registry(tmp_path, reader=_never))
+    assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
+    assert toolbox.calls == [] and "pdf.render@2" not in report.calls and "math.recognize@1" not in report.calls
+    assert _actions(report) == ["convert-formula-to-mathml", "verbalize-formula", "deliver-formula"]
+
+
+def test_neither_a_terminal_refusal_nor_raw_text_is_an_accepted_reading(tmp_path, toolbox):
+    refused = formula("f1", text=PLAIN, formula_recognition={"method": "text-layer", "rejected": {}})
+    raw = formula("f2", text=TEXT_LAYER, reading_order=2)
+    manifest = build_manifest([refused, raw], [])
+    report = _loop(manifest, registry(tmp_path, reader=_never))
+    assert report.formulas == {"f1": "needs-review", "f2": "delivered"}
+    # The raw text was read, not taken as LaTeX.
+    assert toolbox.calls == ["crop", "recognize"]
+
+
+# --- a repeated decline: the observed status and the charge (#1043 review, round 2) ------
+
+
+def test_a_repeated_decline_keeps_its_status_everywhere_and_is_charged_in_the_history(tmp_path, toolbox,
+                                                                                       monkeypatch):
+    monkeypatch.setattr(causal_actions, "write_atomic_artifact",
+                        lambda *args, **kwargs: SimpleNamespace(path=str(tmp_path / "never.png")))
+
+    class Store:
+        payload = None
+
+        def load(self):
+            return self.payload
+
+        def save(self, payload):
+            self.payload = payload
+
+    journaled, store = [], Store()
+    manifest = build_manifest([formula()], [])
+    report = _loop(manifest, registry(tmp_path), offered=READERS - {"vision.formula@1"}, failure_budget=1,
+                   max_replans=10, on_step=journaled.append, checkpoint=store)
+    reads = [step for step in journaled if step.binding == "math.recognize@1"]
+    history = [step for record in report.history for step in record.steps if step.binding == "math.recognize@1"]
+    executed = [step for run in report.rounds if run.execution
+                for step in run.execution.steps if step.binding == "math.recognize@1"]
+    saved = [step for record in store.payload["history"] for step in record["steps"]
+             if step["binding"] == "math.recognize@1"]
+    assert [step.status for step in reads] == [step.status for step in executed] == ["declined", "declined"]
+    assert [(step.status, step.charged) for step in history] == [("declined", False), ("declined", True)]
+    assert [(step["status"], step["charged"]) for step in saved] == [("declined", False), ("declined", True)]
+    assert report.withdrawn == {"math.recognize@1": "failures-exhausted"} and report.outcome == "unsolvable"
+    # The free decline ended a round max_replans does not count; the charged one did.
+    assert report.replans == 2 and "1 rounds" not in report.message
+
+
+def test_a_resumed_job_still_charges_a_decline_made_before_the_stop(tmp_path, toolbox, monkeypatch):
+    monkeypatch.setattr(causal_actions, "write_atomic_artifact",
+                        lambda *args, **kwargs: SimpleNamespace(path=str(tmp_path / "never.png")))
+
+    class Stop(Exception):
+        pass
+
+    class Store:
+        payload = None
+
+        def load(self):
+            return self.payload
+
+        def save(self, payload):
+            self.payload = payload
+
+    def stop_after_the_first_decline(step):
+        if step.status == "declined":
+            raise Stop
+
+    store = Store()
+    manifest = build_manifest([formula()], [])
+    with pytest.raises(Stop):
+        _loop(manifest, registry(tmp_path), offered=READERS - {"vision.formula@1"}, failure_budget=1,
+              max_replans=10, checkpoint=store, on_step=stop_after_the_first_decline)
+    report = _loop(manifest, registry(tmp_path), offered=READERS - {"vision.formula@1"}, failure_budget=1,
+                   max_replans=10, checkpoint=store)
+    assert report.resume.kind == "resumed"
+    assert [step.charged for record in report.history for step in record.steps
+            if step.binding == "math.recognize@1"] == [False, True]
+    assert report.withdrawn == {"math.recognize@1": "failures-exhausted"} and report.outcome == "unsolvable"

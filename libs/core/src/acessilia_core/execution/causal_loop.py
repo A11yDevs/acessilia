@@ -17,7 +17,8 @@ runs) and ends the job, or plans again:
   nothing; nor does a capability that **declined** a target for a reason
   local to it (a reader's refusal, a lost crop, a drawing), once per
   capability and target: the round it ends is not counted toward
-  ``max_replans``, and a second decline of the same target is a failure; a plan made for an older manifest is planned again; a carried-out
+  ``max_replans``. A second decline of the same target keeps its status and
+  is charged to the budget like a failure (``StepRecord.charged``); a plan made for an older manifest is planned again; a carried-out
   plan with an open goal (a formula found, a result made stale) is a
   discovery. Each of these replans.
 
@@ -56,7 +57,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal, Protocol
 
@@ -156,7 +157,11 @@ class CausalRunReport:
 
     @property
     def replans(self) -> int:
-        """The job's replans, across resumes."""
+        """The job's replans, across resumes: every round run after the first.
+
+        It measures what was run, not the ``max_replans`` budget, which does
+        not count the rounds a free decline ended.
+        """
         return max(0, len(self.history) - 1)
 
     @property
@@ -211,20 +216,25 @@ class _Loop:
             "migrations": self.migrations, "outcome": self.outcome, "message": self.message,
         }).sealed().model_dump(mode="json", by_alias=True)
 
-    def settle_decline(self, step: CausalStepResult) -> CausalStepResult:
-        """A capability declines a target once for free; a second decline is a failure.
+    def charges(self, step: CausalStepResult) -> bool:
+        """Whether ``step`` spends its capability's failure budget.
 
-        A decline changes the target's facts (``causal_executor``), so a free
-        one is progress. Declining the same target again (a crop lost twice)
-        is not: it spends the budget, which bounds the job.
+        A failure or an unobserved effect does. A decline is local to its
+        target and observed (``causal_executor``), so a capability declines a
+        target once for free; declining the same target again (a crop lost
+        twice) is no progress and is charged, which bounds the job. The step
+        keeps its observed status either way: the charge is the loop's
+        accounting, recorded beside it (``StepRecord.charged``).
         """
+        if step.binding is None:
+            return False
+        if step.status in {"failed", "effect-not-observed"}:
+            return True
         if step.status != "declined":
-            return step
+            return False
         key = (step.binding, list(step.arguments))
-        if any((past.binding, past.arguments) == key and past.status == "declined"
-               for record in self.history for past in record.steps):
-            return replace(step, status="failed", message=f"{step.message}; declined again".strip("; "))
-        return step
+        return any((past.binding, past.arguments) == key and past.status == "declined"
+                   for record in self.history for past in record.steps)
 
     def counted_rounds(self) -> int:
         """The rounds ``max_replans`` counts: all but those a free decline ended.
@@ -232,9 +242,9 @@ class _Loop:
         Free declines are at most one per capability and target, so the
         rounds they end are bounded by the job's targets and readers.
         """
-        return sum(1 for record in self.history if not (record.steps and record.steps[-1].status == "declined"))
+        return sum(1 for record in self.history if not _free_decline(record))
 
-    def record(self, step: CausalStepResult, manifest: ProcessingManifest) -> None:
+    def record(self, step: CausalStepResult, manifest: ProcessingManifest, *, charged: bool) -> None:
         """Account one journaled step: calls, confirmed deliveries, failures and withdrawals.
 
         Done step by step, before the checkpoint is saved, so a job stopped
@@ -252,9 +262,7 @@ class _Loop:
             return
         if step.status == "unavailable":
             self.withdrawn[step.binding] = "unavailable"
-        elif step.status == "declined":
-            pass  # local to its target, and observed: progress, not a failure of the capability
-        elif step.status in {"failed", "effect-not-observed"}:
+        elif charged:
             self.failures[step.binding] += 1
             if self.failures[step.binding] >= self.failure_budget:
                 self.withdrawn[step.binding] = "failures-exhausted"
@@ -291,9 +299,9 @@ class _Job:
 
     def journal(self, step: CausalStepResult) -> None:
         """Record ``step`` in the history and the checkpoint before the caller's journal sees it."""
-        step = self.loop.settle_decline(step)
-        self.loop.history[-1].steps.append(StepRecord.of(step))
-        self.loop.record(step, self.manifest)
+        charged = self.loop.charges(step)
+        self.loop.history[-1].steps.append(StepRecord.of(step, charged=charged))
+        self.loop.record(step, self.manifest, charged=charged)
         if step.status == "error":
             # A handler defect ends the job: saved in the same write as the
             # step, so a stop right after it cannot lose the outcome.
@@ -412,6 +420,11 @@ def _run(job: _Job, resumed: bool, max_replans: int, rounds: list[CausalRound]) 
         f"the replan budget is spent: {loop.counted_rounds()} rounds counted ({len(loop.history)} run), "
         f"max_replans={max_replans}",
     )
+
+
+def _free_decline(record: RoundRecord) -> bool:
+    """Whether a free decline ended ``record``: its last step, declined and not charged."""
+    return bool(record.steps) and record.steps[-1].status == "declined" and not record.steps[-1].charged
 
 
 def _adopt(manifest: ProcessingManifest, payload: Mapping[str, Any]) -> None:

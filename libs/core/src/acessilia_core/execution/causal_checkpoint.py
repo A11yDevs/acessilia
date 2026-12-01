@@ -140,14 +140,19 @@ class StepRecord(_Strict):
     message: str
     called: bool
     observed: dict[str, list[str]]
+    #: Whether the loop charged the capability's failure budget for this step:
+    #: a failure, an unobserved effect, or a repeated decline. ``status`` stays
+    #: what the executor observed.
+    charged: bool = False
 
     @classmethod
-    def of(cls, step: CausalStepResult) -> StepRecord:
+    def of(cls, step: CausalStepResult, *, charged: bool = False) -> StepRecord:
         return cls(
             plan_sha256=step.plan_sha256, index=step.index, action=step.action, arguments=list(step.arguments),
             binding=step.binding, status=step.status, started_at=step.started_at,
             completed_at=step.completed_at, message=step.message, called=step.called,
             observed={element_id: list(facts) for element_id, facts in step.observed},
+            charged=charged,
         )
 
 
@@ -197,7 +202,8 @@ class CausalCheckpoint(_Strict):
     failures: dict[str, NonNegativeInt]
     calls: dict[str, NonNegativeInt]
     deliveries: dict[str, DeliveryRecord]
-    #: Every round of the job; its length is the rounds used.
+    #: Every round the job ran. ``max_replans`` counts all but those a free
+    #: decline ended (``causal_loop._Loop.counted_rounds``).
     history: list[RoundRecord]
     pending: list[PendingCall]
     interrupted: list[PendingCall]

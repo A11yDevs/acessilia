@@ -375,6 +375,11 @@
           },
           "title": "Observed",
           "type": "object"
+        },
+        "charged": {
+          "default": false,
+          "title": "Charged",
+          "type": "boolean"
         }
       },
       "required": [

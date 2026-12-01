@@ -44,7 +44,10 @@ the gate accepts records `latex_markup`, so `x = 1` is LaTeX for the
 conversions, and drops the old content's results even when its text did not
 change. A shutdown of the model runner interrupts the job
 (`CausalCallInterrupted`) instead of ending it in `error`; admission pressure
-is no answer. Step records gained `declined`, so the checkpoint schema is
+is no answer. A repeated decline keeps its status and is charged to the budget
+(`StepRecord.charged`). A reading the legacy step recorded as accepted
+(`math.recognize`, `vision`) is LaTeX whatever its markup. Step records
+gained `declined` and `charged`, so the checkpoint schema is
 `causal-checkpoint:1.1.0`. `causal_formulas.core_capability_refs()` gives the
 vision reader's ref, which `capability_ref` cannot.
 

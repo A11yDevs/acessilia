@@ -44,8 +44,11 @@ Uma leitura aceita pelo gate registra `latex_markup`, então `x = 1` é LaTeX
 para as conversões, e remove os resultados do conteúdo antigo mesmo quando o
 texto não mudou. Um desligamento do executor de modelos interrompe o job
 (`CausalCallInterrupted`) em vez de terminá-lo em `error`; a pressão de
-admissão conta como resposta ausente. Os registros de passo ganharam
-`declined`, então o schema do checkpoint passa a `causal-checkpoint:1.1.0`.
+admissão conta como resposta ausente. Uma recusa repetida mantém o status e é
+cobrada do orçamento (`StepRecord.charged`). Uma leitura que o passo legado
+registrou como aceita (`math.recognize`, `vision`) é LaTeX, tenha ou não
+marcação. Os registros de passo ganharam `declined` e `charged`, então o
+schema do checkpoint passa a `causal-checkpoint:1.1.0`.
 `causal_formulas.core_capability_refs()` dá a referência do leitor de visão,
 que o `capability_ref` não consegue dar.
 
