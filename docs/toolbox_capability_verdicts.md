@@ -43,6 +43,7 @@ Checked against `https://www.acessilia3.inf.ufg.br/toolbox` on 2026-10-14:
 | `chem.convert`, `chem.recognize` | Exposed by the Toolbox; core client and obligation/method/handler path are missing | Pending PDDL integration | Route observed chemistry regions to conversion and validate output |
 | `code.normalize` | Exposed by the Toolbox; no core client | Not planned (#993) | The payload builder normalizes every code block with Docstruct `code_reflow` (#735 debt in the export); `code.normalize@1` runs a different algorithm. Code fidelity is tracked in #998 |
 | `text.postprocess` | Exposed by the Toolbox; core client and obligation/method/handler path are missing | Pending PDDL integration | Route text-noise signals to post-processing and validate the result |
+| `document.text.guard_repetition` | Published as deprecated for rollback (Toolbox #194); Core `rep-guard` retired in #986; no SDK registry entry | Retain the existing rollback policy | Included by the immutable snapshot refresh; do not reactivate or retire it as part of execution-flag corrections |
 | `music.omr` | Exposed by the Toolbox; core client and obligation/method/handler path are missing | Pending PDDL integration | Route detected scores to OMR transcription and validate the musical artifact |
 | `cache.get`, `cache.put` | Toolbox-internal implementation detail | Not a core capability | Keep internal; no core client is required |
 

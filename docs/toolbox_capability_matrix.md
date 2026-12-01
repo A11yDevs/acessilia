@@ -2,9 +2,10 @@
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](toolbox_capability_matrix.pt-br.md)
 
-> This is the single source of truth for the contract between the core
-> (`A11yDevs/acessilia`) and the capability gateway (`A11yDevs/acessilia-toolbox`).
-> It is verified mechanically by `scripts/check_capability_contract.py` and by
+> This records consumer integration between the core (`A11yDevs/acessilia`)
+> and the capability gateway (`A11yDevs/acessilia-toolbox`). The Toolbox owns
+> the published operational contract ([ADR-0004](adr/0004-single-source-of-truth-for-contracts.md)).
+> Consumer bindings are verified by `scripts/check_capability_contract.py` and by
 > `tests/test_toolbox_contract_drift.py`.
 
 ## Why this exists
@@ -15,7 +16,7 @@ renaming a capability on the Toolbox side produced a client that could only fail
 at runtime — the failure surfaced as a `ToolboxCapabilityError` on a customer
 document, not as a broken build.
 
-The matrix below is the *contract*. The Toolbox publishes its side as
+The matrix below records consumer expectations. The Toolbox publishes its contract as
 `contract/toolbox-contract.json`, in its repository and on every release; CI
 checks the SDK registry against the file published on the matching Toolbox
 branch. The checker also runs against a live Toolbox (`--url`) or against
@@ -72,6 +73,7 @@ Legend for **Call path**: how the core reaches the capability.
 | `image.page.orient` | `acessilia_sdk/toolbox/clients/orientation.py` | `TOOLBOX_ORIENTATION_PROVIDER=rapidocr-orient` | `rapidocr-orient` | contract-valid; PDDL trigger and production effect validation pending |
 | `document.text.normalize` | `acessilia_sdk/toolbox/clients/text_normalization.py` | `TOOLBOX_TEXT_NORMALIZE_PROVIDER=docstruct-text` | `docstruct-text` | `norm-fix`: contract 1, bounded batches and atomic acceptance per obligation; no local fallback (#929) |
 | `audio.synthesize` | **absent** | — | `edge-tts`, `piper-tts` | published; Core TTS migration pending (Toolbox #73) |
+| `document.text.guard_repetition` | **absent** | — | `docstruct-repetition` | deprecated and retained for rollback (Toolbox #194); Core `rep-guard` retired in #986; this snapshot refresh does not reactivate it |
 | `accessibility.mark` | **absent** | — | `pure-accessibility` | pending: evidence-driven client and obligation/method/handler |
 | `chem.convert` | **absent** | — | `pure-chem` | pending: evidence-driven client and obligation/method/handler |
 | `chem.recognize` | **absent** | — | `docling-chem` | pending: evidence-driven client and obligation/method/handler |
@@ -96,7 +98,9 @@ Measured against the running staging Toolbox with
    `qwen3-vl-page` and `qwen3-vl-judge`, from the experiments' 32B profile).
 3. `KNOWN_DRIFT` is empty against the Toolbox develop catalogue; staging still
    runs an image older than #50 until it is redeployed.
-4. Seven capabilities have no core client at all (see the matrix).
+4. Eight capabilities in the refreshed immutable snapshot have no SDK registry
+   entry (see the matrix), including the rollback-only repetition guard. This
+   does not infer whether external consumers use them.
 
 The orientation contract drift was resolved: the client posted to
 `document.orientation.detect` with provider `rapidocr-orientation`, neither of
