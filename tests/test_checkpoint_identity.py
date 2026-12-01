@@ -376,6 +376,12 @@ def test_a_divergent_initial_manifest_is_rejected_despite_the_policy(
     """#1054/R01: only the executor's internal copy may carry the job policy.
     A caller cannot trade a modified initial manifest for a valid binding, so
     the previous guarantee of ``EXE_MANIFEST_CHANGED_AFTER_PLANNING`` stays."""
+    from acessilia_core.execution.messages import (
+        EXE_MANIFEST_CHANGED_AFTER_PLANNING,
+        EXE_PLAN_OTHER_MANIFEST,
+        EXE_PLAN_REVISION_MISMATCH,
+    )
+    from acessilia_core.i18n import t
     from acessilia_core.planning.planner_agent import PlannerAgent
 
     manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
@@ -383,14 +389,22 @@ def test_a_divergent_initial_manifest_is_rejected_despite_the_policy(
     changed = manifest.model_copy(deep=True)
     if change == "payload":
         changed.elements[0].text = "Changed after planning."
+        expected = t(EXE_MANIFEST_CHANGED_AFTER_PLANNING)
     elif change == "manifest-id":
         changed.manifest_id = "another-manifest"
+        expected = t(EXE_PLAN_OTHER_MANIFEST)
     else:
         changed.revision += 1
+        expected = t(EXE_PLAN_REVISION_MISMATCH).format(
+            plan_revision=plan.manifest_revision,
+            manifest_revision=changed.revision,
+        )
     orchestrator = build_orchestrator()
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as error:
         orchestrator.executor.execute(plan, changed, inline_math_policy="fonts")
+
+    assert str(error.value) == expected
 
 
 def test_a_dry_run_accepts_the_job_policy_and_delivers_the_binding_unchanged() -> None:
