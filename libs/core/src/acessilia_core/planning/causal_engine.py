@@ -1,14 +1,30 @@
 """Planning under the causal profile, with Fast Downward as its backend (#934 PR 3a).
 
 ADR-0037: Fast Downward is the reference backend of the causal profile, and
-the internal planner rejects it explicitly, with no silent fallback. The
-engine compiles the formula pilot's problem, solves it, reads the plan and
-validates it apart from the search. Its result tells apart a plan, a problem
-with no solution, a run stopped by its limits, a plan the validator rejected
-and any other failure, because the closed loop handles each differently.
+the internal planner rejects it explicitly, with no silent fallback
+(``planning.profiles``). The engine compiles the formula pilot's problem,
+solves it, reads the plan and validates it apart from the search.
 
-It is not wired into the runtime (#1012) and does not implement the 2.4
-``PlanningEngine`` protocol; adapting the seam is part of the wiring.
+Outcomes, which the closed loop handles differently (#934 PR 3b):
+
+- ``solved``: a plan, validated;
+- ``solved-at-limit``: a plan a portfolio found while another component hit
+  a limit (exits 1–3), validated, and not claimed optimal;
+- ``unsolvable``: proved unsolvable (exits 10, 11), or a search that is
+  complete under this configuration (:data:`COMPLETE_SEARCHES`, no alias)
+  reported an exhausted state space (exit 12). Only this outcome is a proof;
+- ``search-incomplete``: the search ended without a plan and without proof;
+- ``resource-limit``: the time or memory limits, or the process timeout;
+- ``invalid-plan``: the planner's output is not a valid plan of the problem;
+- ``error``: any other failure of the run, including a planner that could
+  not start.
+
+Failure contract: a usage or configuration error (an unsupported backend, a
+missing planner, an invalid catalogue snapshot) raises when the engine is
+built or the problem compiled; what happens to one planning call is a
+result. Nothing here is wired into the runtime (#1012), and the engine does
+not implement the 2.4 ``PlanningEngine`` protocol: adapting that seam is part
+of the wiring (#934 PR 3c).
 """
 
 from __future__ import annotations
@@ -26,8 +42,6 @@ from acessilia_core.planning.causal_formulas import (
     compile_formula_problem,
 )
 from acessilia_core.planning.causal_plan import (
-    PROFILE,
-    PROFILE_VERSION,
     CausalPlan,
     CausalPlanError,
     build_causal_plan,
@@ -36,56 +50,48 @@ from acessilia_core.planning.causal_plan import (
 )
 from acessilia_core.planning.fast_downward import (
     DEFAULT_SEARCH,
+    FastDownwardRun,
     Statistics,
     run_fast_downward,
 )
+from acessilia_core.planning.profiles import CAUSAL_PROFILE, require_backend
 
-CausalOutcome = Literal["solved", "unsolvable", "resource-limit", "invalid-plan", "error"]
-
-#: The backends each planning profile supports (ADR-0037). The internal
-#: planner is a topological search over obligations, not a PDDL planner.
-SUPPORTED_BACKENDS: Mapping[str, frozenset[str]] = MappingProxyType({
-    "obligations-2.4": frozenset({"internal", "fast-downward", "both"}),
-    f"{PROFILE}-{PROFILE_VERSION}": frozenset({"fast-downward"}),
-})
+CausalOutcome = Literal[
+    "solved", "solved-at-limit", "unsolvable", "search-incomplete", "resource-limit", "invalid-plan", "error"
+]
+#: Searches that are complete for this profile's tasks: when one reports an
+#: exhausted state space, no plan exists. An alias (possibly a portfolio of
+#: incomplete searches) is never taken as one.
+COMPLETE_SEARCHES = frozenset({DEFAULT_SEARCH})
 #: Provisional limits of one planning call; #1009 fixes the definitive ones.
 DEFAULT_TIME_LIMIT = "60s"
 DEFAULT_MEMORY_LIMIT = "2G"
 
 
-class UnsupportedPlanningProfile(ValueError):
-    """A backend asked to plan a profile it does not support."""
-
-
-def require_backend(profile: str, backend: str) -> None:
-    """Refuse ``backend`` for ``profile`` unless the profile supports it."""
-    supported = SUPPORTED_BACKENDS.get(profile)
-    if supported is None:
-        raise UnsupportedPlanningProfile(f"unknown planning profile {profile!r}")
-    if backend not in supported:
-        raise UnsupportedPlanningProfile(
-            f"the {backend!r} backend does not support the {profile} profile; "
-            f"use one of {sorted(supported)} (no fallback, ADR-0037)"
-        )
-
-
 @dataclass(frozen=True)
 class CausalPlanningResult:
-    """How one planning call ended. ``plan`` is set, and validated, only when solved."""
+    """How one planning call ended. ``plan`` is set, and validated, only with a plan outcome."""
 
     outcome: CausalOutcome
     problem: CausalProblem
+    #: The backend and its effective configuration, limits included.
     planner: str
-    runtime_ms: int
+    #: Compilation, search (the planner process), and reading plus validation.
+    timings_ms: Mapping[str, int]
     plan: CausalPlan | None = None
     statistics: Statistics = field(default_factory=lambda: MappingProxyType({}))
     message: str = ""
+
+    @property
+    def runtime_ms(self) -> int:
+        """The whole planning latency, compilation included."""
+        return sum(self.timings_ms.values())
 
 
 class CausalPlanningEngine:
     """Plans the formula pilot with Fast Downward under explicit limits."""
 
-    profile = f"{PROFILE}-{PROFILE_VERSION}"
+    profile = CAUSAL_PROFILE.key
 
     def __init__(
         self,
@@ -99,6 +105,8 @@ class CausalPlanningEngine:
         timeout_seconds: int = 300,
     ) -> None:
         require_backend(self.profile, backend)
+        if not fast_downward.is_file():
+            raise FileNotFoundError(f"Fast Downward not found: {fast_downward}")
         self.fast_downward = fast_downward
         self.search = search
         self.alias = alias
@@ -109,27 +117,44 @@ class CausalPlanningEngine:
     def plan(
         self, manifest: ProcessingManifest, *, offered: Iterable[str], allow_degraded_delivery: bool
     ) -> CausalPlanningResult:
-        if not self.fast_downward.is_file():
-            raise FileNotFoundError(f"Fast Downward not found: {self.fast_downward}")
+        clock = perf_counter()
         problem = compile_formula_problem(manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery)
-        started = perf_counter()
+        timings = {"compile": _since(clock)}
+        clock = perf_counter()
         run = run_fast_downward(
             self.fast_downward, problem.domain.text, problem.text,
             search=self.search, alias=self.alias, time_limit=self.time_limit,
             memory_limit=self.memory_limit, timeout_seconds=self.timeout_seconds,
         )
+        timings["search"] = _since(clock)
         planner = f"fast-downward:{run.configuration}"
 
         def result(outcome: CausalOutcome, plan: CausalPlan | None = None, message: str = "") -> CausalPlanningResult:
-            runtime_ms = max(0, round((perf_counter() - started) * 1000))
-            return CausalPlanningResult(outcome, problem, planner, runtime_ms, plan, run.statistics, message)
+            return CausalPlanningResult(
+                outcome, problem, planner, MappingProxyType(timings), plan, run.statistics, message or run.detail
+            )
 
-        if run.outcome != "solved" or run.plan_text is None:
-            return result(run.outcome, message=run.detail)
+        if run.outcome not in {"solved", "solved-at-limit"} or run.plan_text is None:
+            return result(self._without_plan(run))
+        clock = perf_counter()
         try:
             steps = parse_causal_plan(run.plan_text, problem)
-            plan = build_causal_plan(manifest, problem, planner=planner, steps=steps)
+            plan = build_causal_plan(problem, planner=planner, steps=steps)
             validate_causal_plan(plan, problem)
         except (CausalPlanError, ValueError) as exc:
+            timings["validate"] = _since(clock)
             return result("invalid-plan", message=str(exc))
-        return result("solved", plan)
+        timings["validate"] = _since(clock)
+        return result("solved" if run.outcome == "solved" else "solved-at-limit", plan)
+
+    def _without_plan(self, run: FastDownwardRun) -> CausalOutcome:
+        complete = self.alias is None and self.search in COMPLETE_SEARCHES
+        if run.outcome == "search-incomplete" and run.returncode == 12 and run.exhausted and complete:
+            return "unsolvable"
+        if run.outcome in {"unsolvable", "search-incomplete", "resource-limit"}:
+            return run.outcome
+        return "error"
+
+
+def _since(clock: float) -> int:
+    return max(0, round((perf_counter() - clock) * 1000))

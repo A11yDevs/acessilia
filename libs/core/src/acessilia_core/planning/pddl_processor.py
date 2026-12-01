@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -524,8 +523,12 @@ class FastDownwardPlanner:
             self.executable, domain.domain_path, compiled.text,
             search=self.search, alias=self.alias, timeout_seconds=self.timeout_seconds,
         )
-        if run.returncode is None:
-            raise subprocess.TimeoutExpired("fast-downward", self.timeout_seconds)
+        if run.exception is not None:
+            # As before the shared runner: the timeout or the failure to start
+            # the planner propagates unchanged.
+            raise run.exception
+        # Domain 2.4 accepts only exit 0 with a plan, as it always has; plans
+        # a portfolio found at a limit (exits 1-3) stay failures here.
         if run.outcome != "solved" or run.plan_text is None:
             raise RuntimeError(
                 "Fast Downward não produziu um plano"

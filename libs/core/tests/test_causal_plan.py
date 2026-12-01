@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
+
 import pytest
 from pddl_support import build_element, build_manifest
 from pydantic import ValidationError
@@ -12,8 +15,9 @@ from acessilia_core.pipeline.formula_conversions import (
     record_conversion,
 )
 from acessilia_core.planning.causal_formulas import compile_formula_problem
-from acessilia_core.planning.causal_pddl import CausalPddlError, read_domain
 from acessilia_core.planning.causal_plan import (
+    PROFILE,
+    PROFILE_VERSION,
     CausalPlan,
     CausalPlanError,
     CausalStep,
@@ -21,6 +25,7 @@ from acessilia_core.planning.causal_plan import (
     parse_causal_plan,
     validate_causal_plan,
 )
+from acessilia_core.planning.profiles import CAUSAL_PROFILE
 
 FULL = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
 LATEX = r"\frac{a}{b}"
@@ -35,18 +40,17 @@ def _formula(element_id="Eq_1", *, text=LATEX, reading_order=1):
     return element
 
 
-def _setup(*elements, offered=FULL, allow=True):
+def _problem(*elements, offered=FULL, allow=True):
     manifest = build_manifest(list(elements), [])
-    return manifest, compile_formula_problem(manifest, offered=offered, allow_degraded_delivery=allow)
+    return compile_formula_problem(manifest, offered=offered, allow_degraded_delivery=allow)
 
 
 def _sas(*actions, symbol="eq-1"):
     return "".join(f"({action} {symbol})\n" for action in actions) + "; cost = 0 (general cost)\n"
 
 
-def _plan(manifest, problem, *actions, symbol="eq-1"):
-    steps = parse_causal_plan(_sas(*actions, symbol=symbol), problem)
-    return build_causal_plan(manifest, problem, planner="test", steps=steps)
+def _plan(problem, *actions, symbol="eq-1"):
+    return build_causal_plan(problem, planner="test", steps=parse_causal_plan(_sas(*actions, symbol=symbol), problem))
 
 
 def _rejected(plan, problem, match):
@@ -54,26 +58,37 @@ def _rejected(plan, problem, match):
         validate_causal_plan(plan, problem)
 
 
+def _resealed(problem, plan, index, **changes):
+    """``plan`` with one step changed, rebuilt so that its digest is consistent again."""
+    steps = [step.model_copy(update=changes) if step.index == index else step for step in plan.steps]
+    return build_causal_plan(problem, planner=plan.planner, steps=steps)
+
+
+def _retexted(problem, text):
+    return dataclasses.replace(problem, text=text, sha256=hashlib.sha256(text.encode()).hexdigest())
+
+
 # --- reading a plan ---------------------------------------------------------------
 
 
 def test_a_plan_maps_symbols_to_elements_and_actions_to_their_bindings():
-    manifest, problem = _setup(_formula())
-    plan = _plan(manifest, problem, *FULL_ROUTE)
+    problem = _problem(_formula())
+    plan = _plan(problem, *FULL_ROUTE)
     assert [step.arguments for step in plan.steps] == [["Eq_1"]] * 3
     assert [step.binding for step in plan.steps] == ["math.convert@1", "math.verbalize@1", None]
     assert [step.expected_cost for step in plan.steps] == [10, 20, 0]
     assert plan.expected_total_cost == 30
-    assert plan.profile == "causal" and plan.profile_version == 1
-    assert plan.snapshot_sha256 == problem.snapshot_sha256
-    assert [fragment.owner for fragment in plan.domain.fragments] == [
-        ref.owner for ref in problem.domain.fragments
-    ]
+    assert (plan.manifest_id, plan.manifest_sha256) == (problem.manifest_id, problem.manifest_sha256)
+    assert plan.problem_name == "formula-pilot" and plan.snapshot_sha256 == problem.snapshot_sha256
+    assert [fragment.owner for fragment in plan.domain.fragments] == [ref.owner for ref in problem.domain.fragments]
+
+
+def test_the_plan_profile_is_the_shared_causal_profile():
+    assert (PROFILE, str(PROFILE_VERSION)) == (CAUSAL_PROFILE.name, CAUSAL_PROFILE.version)
 
 
 def test_planner_names_are_case_insensitive():
-    manifest, problem = _setup(_formula())
-    steps = parse_causal_plan("(CONVERT-FORMULA-TO-MATHML EQ-1)\n", problem)
+    steps = parse_causal_plan("(CONVERT-FORMULA-TO-MATHML EQ-1)\n", _problem(_formula()))
     assert steps[0].action == "convert-formula-to-mathml" and steps[0].arguments == ["Eq_1"]
 
 
@@ -87,34 +102,135 @@ def test_planner_names_are_case_insensitive():
     ],
 )
 def test_output_that_is_not_a_plan_of_the_problem_is_an_error(text, match):
-    _, problem = _setup(_formula())
     with pytest.raises(CausalPlanError, match=match):
-        parse_causal_plan(text, problem)
+        parse_causal_plan(text, _problem(_formula()))
 
 
 def test_an_action_the_snapshot_does_not_offer_is_not_in_the_plan():
-    _, problem = _setup(_formula(), offered={"math.recognize@1", "math.convert@1"})
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@1"})
     with pytest.raises(CausalPlanError, match="does not compose"):
         parse_causal_plan(_sas("verbalize-formula"), problem)
+
+
+# --- identity -------------------------------------------------------------------------
+
+
+def test_the_plan_digest_identifies_the_concrete_plan():
+    problem = _problem(_formula())
+    first = _plan(problem, *FULL_ROUTE)
+    swapped = _plan(problem, "verbalize-formula", "convert-formula-to-mathml", "deliver-formula")
+    validate_causal_plan(swapped, problem)
+    assert first.plan_sha256 != swapped.plan_sha256 and first.plan_id != swapped.plan_id
+    # Rebuilt later, the same plan keeps its identity: the timestamp is not part of it.
+    assert _plan(problem, *FULL_ROUTE).plan_sha256 == first.plan_sha256
+    assert first.plan_id == f"causal-plan-{first.plan_sha256[:16]}"
+
+
+def test_manifests_with_the_same_projection_are_told_apart():
+    one = _problem(_formula(), build_element("p", "paragraph", text="one"))
+    other = _problem(_formula(), build_element("p", "paragraph", text="other"))
+    assert one.text == other.text and one.manifest_sha256 != other.manifest_sha256
+    _rejected(_plan(one, *FULL_ROUTE), other, "another manifest")
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        pytest.param({"manifest_id": "other"}, "another manifest", id="manifest-id"),
+        pytest.param({"manifest_revision": 99}, "another manifest", id="manifest-revision"),
+        pytest.param({"manifest_sha256": "0" * 64}, "another manifest", id="manifest-digest"),
+        pytest.param({"snapshot_sha256": "0" * 64}, "another catalogue snapshot", id="snapshot"),
+    ],
+)
+def test_a_plan_built_for_another_identity_is_rejected(change, match):
+    problem = _problem(_formula())
+    steps = _plan(problem, *FULL_ROUTE).steps
+    _rejected(build_causal_plan(dataclasses.replace(problem, **change), planner="test", steps=steps), problem, match)
+
+
+def test_a_plan_for_another_problem_or_fragment_revision_is_rejected():
+    problem = _problem(_formula())
+    plan = _plan(problem, *FULL_ROUTE)
+    _rejected(plan, _problem(_formula("f2")), "another manifest")
+    fragments = (dataclasses.replace(problem.domain.fragments[0], revision=9), *problem.domain.fragments[1:])
+    revised = dataclasses.replace(problem, domain=dataclasses.replace(problem.domain, fragments=fragments))
+    _rejected(plan, revised, "another composed domain")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"expected_total_cost": 999}, id="total"),
+        pytest.param({"planner": "evil"}, id="planner"),
+        pytest.param({"problem_name": "other"}, id="problem-name"),
+        pytest.param({"manifest_id": "other"}, id="manifest"),
+    ],
+)
+def test_a_plan_changed_after_it_was_built_is_rejected(change):
+    # model_copy skips the model's validators; the validator checks again.
+    problem = _problem(_formula())
+    _rejected(_plan(problem, *FULL_ROUTE).model_copy(update=change), problem, "add up to|digest")
+
+
+def test_indices_and_steps_changed_in_place_are_rejected():
+    problem = _problem(_formula())
+    plan = _plan(problem, *FULL_ROUTE)
+    plan.steps[1].index = 5
+    _rejected(plan, problem, "consecutive")
+    plan = _plan(problem, *FULL_ROUTE)
+    plan.steps.pop()
+    _rejected(plan, problem, "add up to|digest")
+
+
+def test_texts_that_do_not_match_their_digests_are_rejected():
+    problem = _problem(_formula())
+    plan = _plan(problem, *FULL_ROUTE)
+    _rejected(plan, dataclasses.replace(problem, text=problem.text + " "), "problem text does not match")
+    domain = dataclasses.replace(problem.domain, text=problem.domain.text + " ")
+    _rejected(plan, dataclasses.replace(problem, domain=domain), "domain text does not match")
+
+
+def test_a_problem_without_a_goal_is_not_trivially_solved():
+    problem = _problem(_formula())
+    plan = _plan(problem, "convert-formula-to-mathml")
+    lines = [line for line in problem.text.splitlines() if not line.strip().startswith("(:goal")]
+    _rejected(plan, _retexted(problem, "\n".join(lines)), "no :goal")
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        pytest.param("(:goal (= ?x ?x))", id="equality"),
+        pytest.param("(:goal (and (not (formula-delivered eq-1))))", id="negation"),
+        pytest.param("(:goal (and (formula-delivered f9)))", id="undeclared-object"),
+        pytest.param("(:goal (and (formula-delivered ?x)))", id="variable"),
+    ],
+)
+def test_a_goal_must_be_ground_positive_atoms_over_declared_objects(goal):
+    problem = _problem(_formula())
+    plan = _plan(problem, "convert-formula-to-mathml")
+    text = problem.text.replace("(:goal (and (formula-delivered eq-1)))", goal)
+    assert text != problem.text
+    _rejected(plan, _retexted(problem, text), "outside the supported subset")
 
 
 # --- plans the validator accepts ------------------------------------------------
 
 
 def test_valid_plans_of_the_pilot_states_pass():
-    manifest, problem = _setup(_formula())
-    validate_causal_plan(_plan(manifest, problem, *FULL_ROUTE), problem)
+    problem = _problem(_formula())
+    validate_causal_plan(_plan(problem, *FULL_ROUTE), problem)
 
-    manifest, problem = _setup(_formula(text="x mais y"))
-    validate_causal_plan(_plan(manifest, problem, "recognize-formula", *FULL_ROUTE), problem)
+    problem = _problem(_formula(text="x mais y"))
+    validate_causal_plan(_plan(problem, "recognize-formula", *FULL_ROUTE), problem)
 
-    manifest, problem = _setup(_formula(), offered={"math.recognize@1", "math.convert@1"})
-    validate_causal_plan(_plan(manifest, problem, "deliver-formula-degraded"), problem)
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@1"})
+    validate_causal_plan(_plan(problem, "deliver-formula-degraded"), problem)
 
 
 def test_a_document_without_formulas_has_a_valid_empty_plan():
-    manifest, problem = _setup(build_element("p", "paragraph", text="x"))
-    plan = build_causal_plan(manifest, problem, planner="test", steps=[])
+    problem = _problem(build_element("p", "paragraph", text="x"))
+    plan = build_causal_plan(problem, planner="test", steps=[])
     validate_causal_plan(plan, problem)
     assert plan.expected_total_cost == 0
 
@@ -124,8 +240,8 @@ def test_a_document_without_formulas_has_a_valid_empty_plan():
 
 def test_an_action_whose_precondition_does_not_hold_is_rejected():
     # Converting needs LaTeX; a formula with only a region has none yet.
-    manifest, problem = _setup(_formula(text="x mais y"))
-    _rejected(_plan(manifest, problem, *FULL_ROUTE), problem, r"step 0: the precondition of convert")
+    problem = _problem(_formula(text="x mais y"))
+    _rejected(_plan(problem, *FULL_ROUTE), problem, r"step 0: the precondition of convert")
 
 
 def test_a_result_recognition_dropped_cannot_be_delivered():
@@ -134,25 +250,20 @@ def test_a_result_recognition_dropped_cannot_be_delivered():
     for key, value in (("mathml", "<math/>"), ("verbalization", "x mais y")):
         formula.metadata[key] = value
         record_conversion(formula, key, value, variables)
-    manifest, problem = _setup(formula)
+    problem = _problem(formula)
     assert {"(has-mathml eq-1)", "(has-speech eq-1)"} <= set(problem.facts)
     # Recognition replaces the LaTeX and drops MathML and speech (its effects).
-    _rejected(_plan(manifest, problem, "recognize-formula", "deliver-formula"), problem, "step 1: the precondition")
+    _rejected(_plan(problem, "recognize-formula", "deliver-formula"), problem, "step 1: the precondition")
 
 
 def test_a_plan_that_does_not_reach_the_goal_is_rejected():
-    manifest, problem = _setup(_formula())
-    _rejected(_plan(manifest, problem, "convert-formula-to-mathml"), problem, "goal")
+    problem = _problem(_formula())
+    _rejected(_plan(problem, "convert-formula-to-mathml"), problem, "goal")
 
 
 def test_degraded_delivery_needs_the_policy():
-    manifest, problem = _setup(_formula(), offered={"math.recognize@1", "math.convert@1"}, allow=False)
-    _rejected(_plan(manifest, problem, "deliver-formula-degraded"), problem, "precondition of deliver-formula-degraded")
-
-
-def _tampered(plan, index, **changes):
-    steps = [step.model_copy(update=changes) if step.index == index else step for step in plan.steps]
-    return plan.model_copy(update={"steps": steps, "expected_total_cost": sum(s.expected_cost for s in steps)})
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@1"}, allow=False)
+    _rejected(_plan(problem, "deliver-formula-degraded"), problem, "precondition of deliver-formula-degraded")
 
 
 @pytest.mark.parametrize(
@@ -161,67 +272,39 @@ def _tampered(plan, index, **changes):
         pytest.param({"expected_cost": 1}, "costs 10, not 1", id="step-cost"),
         pytest.param({"binding": "math.verbalize@1"}, "bound to math.convert@1", id="binding"),
         pytest.param({"binding": None}, "bound to math.convert@1, not None", id="binding-dropped"),
-        pytest.param({"arguments": ["f9"]}, "not a formula of the problem", id="unknown-element"),
+        pytest.param({"arguments": ["f9"]}, "not an object of the problem", id="unknown-element"),
         pytest.param({"arguments": []}, "takes 1 arguments", id="arity"),
         pytest.param({"action": "summon-formula"}, "not an action", id="unknown-action"),
     ],
 )
 def test_a_step_that_does_not_match_the_domain_is_rejected(changes, match):
-    manifest, problem = _setup(_formula())
-    _rejected(_tampered(_plan(manifest, problem, *FULL_ROUTE), 0, **changes), problem, match)
+    problem = _problem(_formula())
+    _rejected(_resealed(problem, _plan(problem, *FULL_ROUTE), 0, **changes), problem, match)
 
 
-def test_an_element_of_another_type_is_not_a_formula():
-    manifest, problem = _setup(_formula())
-    # The symbol table only declares formulas; a paragraph id is no argument.
-    plan = _tampered(_plan(manifest, problem, *FULL_ROUTE), 0, arguments=["p"])
-    _rejected(plan, problem, "is not a formula")
-
-
-def test_a_plan_for_another_problem_snapshot_or_domain_is_rejected():
-    manifest, problem = _setup(_formula())
-    plan = _plan(manifest, problem, *FULL_ROUTE)
-    _, other = _setup(_formula("f2"))
-    _rejected(plan, other, "another problem")
-    _rejected(plan.model_copy(update={"snapshot_sha256": "0" * 64}), problem, "another catalogue snapshot")
-    fragments = [plan.domain.fragments[0].model_copy(update={"revision": 9}), *plan.domain.fragments[1:]]
-    tampered = plan.model_copy(update={"domain": plan.domain.model_copy(update={"fragments": fragments})})
-    _rejected(tampered, problem, "another composed domain")
-
-
-# --- the supported subset -----------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        pytest.param(("(:requirements :action-costs", "(:requirements :action-costs :conditional-effects"),
-                     id="requirement"),
-        pytest.param(("(:predicates", "(:constants x - formula)\n  (:predicates"), id="section"),
-        pytest.param((":precondition (has-latex ?f)", ":precondition (or (has-latex ?f))"), id="or"),
-        pytest.param(("(increase (total-cost) 10)", "(increase (total-cost) (cost ?f))"), id="numeric"),
-    ],
-)
-def test_constructions_outside_the_fragment_contract_are_rejected(change):
-    _, problem = _setup(_formula())
-    old, new = change
-    assert old in problem.domain.text
-    with pytest.raises(CausalPddlError):
-        read_domain(problem.domain.text.replace(old, new, 1))
+def test_an_object_of_another_type_is_not_an_argument():
+    problem = _problem(_formula())
+    # A problem that also declares an element that is not a formula.
+    text = problem.text.replace("(:objects eq-1 - formula)", "(:objects eq-1 - formula p - element)")
+    other = dataclasses.replace(_retexted(problem, text), objects={**problem.objects, "p": "p"})
+    plan = _resealed(other, _plan(other, *FULL_ROUTE), 0, arguments=["p"])
+    _rejected(plan, other, "'p' is a element, not a formula")
 
 
 # --- the contract ------------------------------------------------------------------
 
 
-def test_the_contract_checks_indices_and_the_total_cost():
-    manifest, problem = _setup(_formula())
-    payload = _plan(manifest, problem, *FULL_ROUTE).model_dump(by_alias=True)
+def test_the_contract_checks_its_fields():
+    payload = _plan(_problem(_formula()), *FULL_ROUTE).model_dump(by_alias=True)
     with pytest.raises(ValidationError, match="consecutive"):
         CausalPlan.model_validate({**payload, "steps": payload["steps"][1:]})
     with pytest.raises(ValidationError, match="add up to 30"):
         CausalPlan.model_validate({**payload, "expected_total_cost": 31})
+    with pytest.raises(ValidationError, match="schema"):
+        CausalPlan.model_validate({**payload, "$schema": "urn:a11y-devs:schema:nominal-plan:1.0.0"})
     with pytest.raises(ValidationError):
         CausalStep(index=0, action="verbalize-formula", arguments=["f1"], binding="math.verbalize", expected_cost=20)
-    assert CausalPlan.model_validate(payload) == CausalPlan.model_validate_json(
-        CausalPlan.model_validate(payload).model_dump_json(by_alias=True)
-    )
+    with pytest.raises(ValidationError, match="binding"):
+        CausalStep.model_validate({"index": 0, "action": "deliver-formula", "arguments": ["f1"], "expected_cost": 0})
+    plan = CausalPlan.model_validate(payload)
+    assert CausalPlan.model_validate_json(plan.model_dump_json(by_alias=True)) == plan

@@ -43,6 +43,7 @@ from functools import cache
 from pathlib import Path
 from types import MappingProxyType
 
+from acessilia_core.hashing import json_sha256
 from acessilia_core.manifest.builder import formula_has_latex
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import formula_crop_evidence
@@ -68,15 +69,23 @@ FULL_DELIVERY = ("has-mathml", "has-speech")
 class CausalProblem:
     """A composed domain, its problem, and the identity of both.
 
-    ``sha256`` identifies the problem text and ``snapshot_sha256`` the set of
-    capability refs it was composed for; neither is a hash of the manifest or
-    of the whole catalogue (provider, decision), which the wiring adds (#1012).
+    ``sha256`` identifies the problem text. ``snapshot_sha256`` identifies
+    the whole set of capability refs the snapshot offered, not only those the
+    family composed: a ref offered or withdrawn changes it. It is not a hash
+    of the whole catalogue (providers, the availability decision), which the
+    wiring adds (#1012). The manifest fields identify the manifest the
+    problem was projected from: the projection is not injective, so two
+    manifests can give the same problem text, and a plan is checked against
+    both (``validate_causal_plan``).
     """
 
     domain: ComposedDomain
     text: str
     sha256: str
     snapshot_sha256: str
+    manifest_id: str
+    manifest_revision: int
+    manifest_sha256: str
     #: PDDL object -> manifest element id.
     objects: Mapping[str, str]
     #: The initial facts, as rendered atoms, in canonical order.
@@ -195,6 +204,9 @@ def compile_formula_problem(
         text=text,
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         snapshot_sha256=hashlib.sha256("\n".join(sorted(snapshot)).encode("utf-8")).hexdigest(),
+        manifest_id=manifest.manifest_id,
+        manifest_revision=manifest.revision,
+        manifest_sha256=json_sha256(manifest.model_dump(mode="json", by_alias=True)),
         objects=MappingProxyType({symbol: element_id for element_id, symbol in symbols.items()}),
         facts=tuple(facts),
     )

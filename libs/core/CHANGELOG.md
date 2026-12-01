@@ -6,18 +6,25 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 `planning.causal_engine.CausalPlanningEngine` plans the formula pilot with
 Fast Downward under explicit time and memory limits, and refuses the internal
-planner (or `both`) for the causal profile, with no fallback. Its result tells
-apart `solved`, `unsolvable`, `resource-limit`, `invalid-plan` and `error`,
-and carries a plan only when solved and valid. `planning.causal_plan.CausalPlan`
+planner (or `both`) for the causal profile, with no fallback;
+`planning.profiles` names the profiles (`obligations@2.4`, `causal@1`) and
+their backends. Its result follows Fast Downward's documented exit codes:
+`solved`, `solved-at-limit` (a portfolio's plan, not claimed optimal),
+`unsolvable` (proved, or an exhausted complete search), `search-incomplete`
+(no plan and no proof), `resource-limit`, `invalid-plan` and `error`; a plan
+is returned only after the validator. `planning.causal_plan.CausalPlan`
 (`schemas/causal_plan.schema.json`) is the profile's plan contract: each step
-names its action, the element ids it transforms and its `capability@version`
-binding from the composition, and the identity covers the profile, the
-manifest, the composed domain and its fragments, the snapshot and the problem.
-`validate_causal_plan` replays a plan from the domain and problem text
-(`planning.causal_pddl`), apart from the search, within exactly what
-`planning/domain-fragment@1` admits. `planning.fast_downward.run_fast_downward`
-is the Fast Downward call both profiles share; the 2.4 backend keeps its
-behaviour. Nothing is wired into the runtime (#1012).
+names its action, the element ids it transforms and its explicit
+`capability@version` binding from the composition, and the plan carries the
+manifest identity recorded by `CausalProblem`, the composed domain and its
+fragments, the snapshot, the problem and a digest of the concrete plan.
+`validate_causal_plan` checks the contract, the identity and the text digests
+again, then replays the plan from the domain and problem text
+(`planning.causal_pddl`), which re-checks the invariants of the
+`planning/domain-fragment@1` subset and of the compiled problem.
+`planning.fast_downward.run_fast_downward` is the Fast Downward call both
+profiles share; it kills the planner's process group at its timeout, and the
+2.4 backend keeps its behaviour. Nothing is wired into the runtime (#1012).
 
 ## 0.3.46 — the causal formula pilot: production fragments and problem (#934)
 

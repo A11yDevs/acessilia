@@ -45,7 +45,8 @@ Uma fórmula classificada como `unresolved` fica de fora, como o passo de reconh
 `offered` é obrigatório. Ele contém as referências `capacidade@versão` do snapshot. Um fragmento que o snapshot não oferece, ou oferece em outra versão, fica de fora, então suas ações não existem para o planejador. A rota plena (os fragmentos cujas ações produzem MathML ou fala) é derivada dos fragmentos. O resultado traz:
 
 - o domínio composto, com as referências de fragmento e os vínculos das ações;
-- o digest do texto do problema e o digest das referências do snapshot (nenhum dos dois é hash do manifesto ou do catálogo inteiro);
+- o digest do texto do problema e o digest de todas as referências de capacidade que o snapshot ofereceu, compostas ou não (não é hash do catálogo inteiro: providers e a decisão de disponibilidade são um gate da #1012);
+- o id, a revisão e o digest do manifesto: a projeção não é injetiva, então dois manifestos podem gerar o mesmo texto de problema;
 - o mapa de objetos PDDL para ids de elementos.
 
 ## Resultados planejados
@@ -64,12 +65,30 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 
 ## Planejamento (#934 PR 3a)
 
-`planning.causal_engine.CausalPlanningEngine` planeja este problema com o Fast Downward, o único backend do perfil. O planejador interno, ou `both`, é recusado na construção do engine (`UnsupportedPlanningProfile`), sem fallback; `SUPPORTED_BACKENDS` lista os backends de cada perfil.
+`planning.causal_engine.CausalPlanningEngine` planeja este problema com o Fast Downward, o único backend do perfil. Os perfis e seus backends são nomeados uma só vez, em `planning.profiles` (`obligations@2.4`, `causal@1`). O planejador interno, ou `both`, é recusado na construção do engine (`UnsupportedPlanningProfile`), sem fallback.
 
-- **A execução.** `planning.fast_downward.run_fast_downward` é a chamada única que os dois perfis compartilham. Ela passa os limites globais de tempo e memória do driver e lê o último arquivo de plano e as estatísticas da busca. A busca padrão é `astar(blind())`, a do backend 2.4, para que a comparação controlada da ADR-0037 use a mesma busca. Os limites (60 s, 2 GB) são provisórios; a #1009 fixa a configuração definitiva.
-- **Resultados.** `solved`, `unsolvable` (códigos de saída 10–12), `resource-limit` (20–24, ou o timeout do processo), `invalid-plan` (um plano que o validador rejeita) e `error` (qualquer outro caso). Um plano só é devolvido quando resolvido e válido.
-- **O contrato.** `planning.causal_plan.CausalPlan` (`schemas/causal_plan.schema.json`, `urn:a11y-devs:schema:causal-plan:1.0.0`). Cada passo nomeia a ação, os ids dos elementos que ela transforma, seu vínculo (`capacidade@versão`, ou `null` para uma ação simbólica, tirado de `ComposedDomain.bindings`) e seu custo. A identidade é o perfil (`causal`, 1), o manifesto, o domínio composto e cada referência de fragmento, o digest do snapshot, o digest do problema e a configuração do planejador. O `NominalPlan` continua sendo o contrato do 2.4.
-- **O validador independente.** `validate_causal_plan` lê o domínio composto e o problema a partir do texto (`planning.causal_pddl`) e reproduz o plano: vínculo, tipos dos argumentos, pré-condições, efeitos (remoções, depois adições) e custo de cada passo, e por fim a meta e o total. Ele cobre exatamente o que `planning/domain-fragment@1` admite e rejeita qualquer outra construção.
+- **A execução.** `planning.fast_downward.run_fast_downward` é a chamada única que os dois perfis compartilham. Ela passa os limites globais de tempo e memória do driver e lê o último arquivo de plano e as estatísticas da busca. No timeout, encerra todo o grupo de processos do planejador e guarda as estatísticas parciais. A busca padrão é `astar(blind())`, a do backend 2.4, para que a comparação controlada da ADR-0037 use a mesma busca; é uma baseline controlada, não uma escolha de desempenho. Os limites (60 s, 2 GB) são provisórios; a #1009 fixa a configuração definitiva. O backend 2.4 mantém o comportamento: só aceita saída 0 com plano, e um timeout ou uma falha ao iniciar levanta a exceção original.
+- **Resultados**, segundo os códigos de saída documentados do Fast Downward:
+  - `solved`: saída 0 com plano;
+  - `solved-at-limit`: saídas 1–3 com plano, que só portfolios devolvem. O plano é validado, mas não é declarado ótimo;
+  - `unsolvable`: o problema foi provado insolúvel. São as saídas 10 e 11, ou a saída 12 quando uma busca sabidamente completa (`COMPLETE_SEARCHES`, sem alias) relatou o espaço de estados esgotado;
+  - `search-incomplete`: as saídas 12 e 13 nos demais casos. A busca terminou sem plano, e isso não é prova;
+  - `resource-limit`: saídas 20–24, ou o timeout do processo;
+  - `invalid-plan`: uma saída que não é plano válido do problema;
+  - `error`: qualquer outro caso, inclusive as saídas 30–37 (por exemplo, limite de memória no macOS) e um planejador que não inicia.
+
+  Um plano só é devolvido com `solved` ou `solved-at-limit`, depois do validador. Um erro de uso ou de configuração levanta exceção: um backend não suportado, um planejador ausente ou um snapshot inválido. O resultado cronometra separadamente a compilação, a busca e a validação.
+- **O contrato.** `planning.causal_plan.CausalPlan` (`schemas/causal_plan.schema.json`, `urn:a11y-devs:schema:causal-plan:1.0.0`). Cada passo nomeia a ação, os ids dos elementos que ela transforma, seu vínculo e seu custo. O vínculo é sempre explícito: `capacidade@versão`, ou `null` para uma ação simbólica, tirado de `ComposedDomain.bindings`. O plano traz a identidade do seu contexto:
+  - o perfil;
+  - o id, a revisão e o digest do manifesto, como o `CausalProblem` os registra ao ser compilado;
+  - o domínio composto e cada referência de fragmento;
+  - o digest do snapshot, que cobre todas as referências de capacidade oferecidas, não só as compostas;
+  - o nome e o digest do problema;
+  - a configuração do planejador.
+
+  `plan_sha256` é o digest do plano concreto, tudo menos o momento em que foi escrito, e `plan_id` é sua forma curta. Duas ordens válidas das mesmas ações são dois planos. O `NominalPlan` continua sendo o contrato do 2.4.
+- **O validador independente.** `validate_causal_plan` é a fronteira de confiança de que o executor vai depender. Seja qual for a origem do objeto do plano, ele confere de novo o contrato: o schema, o perfil, os índices, o total e o digest do plano. Depois confere que a identidade é a do problema, e que os textos do domínio e do problema batem com seus digests. Em seguida, lê os dois textos (`planning.causal_pddl`) e reproduz o plano: vínculo, tipos dos argumentos, pré-condições, efeitos (remoções, depois adições) e custo de cada passo, e por fim a meta e o total.
+- **O que o leitor aceita.** Ele aceita o subconjunto de `planning/domain-fragment@1` que uma composição validada emite, e a forma de problema que o compilador emite, e confere de novo suas invariantes: requisitos, uma hierarquia de tipos sem ciclos, assinaturas tipadas, seções únicas e uma meta de átomos positivos ground. Rejeita qualquer outra construção, e texto malformado, com `CausalPddlError`. Não é um validador PDDL genérico.
 
 ## Ainda não
 

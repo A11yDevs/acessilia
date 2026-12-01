@@ -4,14 +4,29 @@ Both the domain-2.4 backend (``FastDownwardPlanner``) and the causal profile
 (``causal_engine``) run the planner here: one command line, one reading of
 the plan files and statistics, and one classification of how the run ended.
 
-The outcome tells apart what the closed loop must handle differently
-(ADR-0037): a task proved unsolvable, a run stopped by its time or memory
-limit, and any other failure, which is an error and never read as "no plan".
+The classification follows Fast Downward's documented exit codes
+(https://www.fast-downward.org/latest/documentation/exit-codes/) and keeps
+apart what the closed loop must handle differently (ADR-0037):
+
+- ``solved``: exit 0 with a plan file;
+- ``solved-at-limit``: exits 1–3, which only portfolios return, with a plan
+  file: a plan was found while another component ran out of memory or time,
+  so the plan is not claimed optimal;
+- ``unsolvable``: exits 10 and 11, the task proved unsolvable;
+- ``search-incomplete``: exits 12 and 13, the search ended without a
+  solution, which is no proof that none exists (13 is relative to a cost
+  bound). A caller may treat it as a proof only with its own evidence;
+- ``resource-limit``: exits 20–24, or the process outliving its timeout;
+- ``error``: anything else, including 0–3 without a plan file, 30–37
+  (critical, input and unsupported-feature errors, such as a memory limit on
+  macOS) and a failure to start the process.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,15 +36,18 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
 
-FastDownwardOutcome = Literal["solved", "unsolvable", "resource-limit", "error"]
+FastDownwardOutcome = Literal[
+    "solved", "solved-at-limit", "unsolvable", "search-incomplete", "resource-limit", "error"
+]
 #: The search the 2.4 backend has always used, and the causal profile's
 #: default, so the controlled comparison of ADR-0037 runs the same search.
 DEFAULT_SEARCH = "astar(blind())"
-#: Translator or search proved the task unsolvable, or an incomplete search
-#: left it unsolved (Fast Downward's driver exit codes).
-UNSOLVABLE_EXIT_CODES = frozenset({10, 11, 12})
-#: Translator or search ran out of memory, time, or both.
+PLAN_FOUND_AT_LIMIT_EXIT_CODES = frozenset({1, 2, 3})
+UNSOLVABLE_EXIT_CODES = frozenset({10, 11})
+INCOMPLETE_EXIT_CODES = frozenset({12, 13})
 RESOURCE_LIMIT_EXIT_CODES = frozenset({20, 21, 22, 23, 24})
+#: What Fast Downward's eager search prints when its open list ran empty.
+EXHAUSTED_STATE_SPACE = "Completely explored state space -- no solution!"
 
 Statistics = Mapping[str, int | float | str | bool]
 
@@ -38,8 +56,10 @@ Statistics = Mapping[str, int | float | str | bool]
 class FastDownwardRun:
     """How one run of Fast Downward ended.
 
-    ``returncode`` is ``None`` when the run outlived ``timeout_seconds`` and
-    was killed. ``plan_text`` is the last plan file, set only when solved.
+    ``returncode`` is ``None`` when the process was killed at its timeout or
+    could not start; ``exception`` then holds what was raised, so a caller
+    can re-raise it unchanged. ``plan_text`` is the last plan file, set only
+    when a plan was found.
     """
 
     outcome: FastDownwardOutcome
@@ -49,11 +69,34 @@ class FastDownwardRun:
     statistics: Statistics = field(default_factory=lambda: MappingProxyType({}))
     #: The end of the planner's error output, for a report.
     detail: str = ""
+    #: Whether the search reported that it explored the whole state space.
+    exhausted: bool = False
+    exception: BaseException | None = field(default=None, compare=False)
 
 
-def configuration(*, search: str = DEFAULT_SEARCH, alias: str | None = None) -> str:
-    """The search configuration as plans and reports name it."""
-    return f"alias={alias}" if alias else f"search={search}"
+def configuration(
+    *, search: str = DEFAULT_SEARCH, alias: str | None = None,
+    time_limit: str | None = None, memory_limit: str | None = None,
+) -> str:
+    """The search configuration and limits, as plans and reports name them."""
+    setting = f"alias={alias}" if alias else f"search={search}"
+    limits = [f"time-limit={time_limit}" if time_limit else "", f"memory-limit={memory_limit}" if memory_limit else ""]
+    return ";".join([setting, *(limit for limit in limits if limit)])
+
+
+def classify(returncode: int, has_plan: bool) -> FastDownwardOutcome:
+    """The outcome of an exit code, given whether a plan file was written."""
+    if returncode == 0 or returncode in PLAN_FOUND_AT_LIMIT_EXIT_CODES:
+        if not has_plan:
+            return "error"
+        return "solved" if returncode == 0 else "solved-at-limit"
+    if returncode in UNSOLVABLE_EXIT_CODES:
+        return "unsolvable"
+    if returncode in INCOMPLETE_EXIT_CODES:
+        return "search-incomplete"
+    if returncode in RESOURCE_LIMIT_EXIT_CODES:
+        return "resource-limit"
+    return "error"
 
 
 def run_fast_downward(
@@ -70,14 +113,15 @@ def run_fast_downward(
     """Run Fast Downward on ``domain`` (a file, or the domain text) and ``problem_text``.
 
     ``time_limit`` and ``memory_limit`` are the driver's overall limits
-    (``"60s"``, ``"2G"``); ``timeout_seconds`` bounds the whole process.
+    (``"60s"``, ``"2G"``); ``timeout_seconds`` bounds the whole process
+    group, which is killed when it is exceeded.
     """
     executable = executable.resolve()
     command = [sys.executable, str(executable)] if executable.suffix == ".py" else [str(executable)]
     limits = [*(["--overall-time-limit", time_limit] if time_limit else []),
               *(["--overall-memory-limit", memory_limit] if memory_limit else [])]
     options = ["--alias", alias] if alias else ["--search", search]
-    setting = configuration(search=search, alias=alias)
+    setting = configuration(search=search, alias=alias, time_limit=time_limit, memory_limit=memory_limit)
     with tempfile.TemporaryDirectory(prefix="acessilia-pddl-") as temp_dir:
         workdir = Path(temp_dir)
         if isinstance(domain, str):
@@ -87,36 +131,55 @@ def run_fast_downward(
             domain_path = domain
         problem_path = workdir / "problem.pddl"
         problem_path.write_text(problem_text, encoding="utf-8")
+        arguments = [*command, *limits, str(domain_path), str(problem_path), *options]
         try:
-            completed = subprocess.run(
-                [*command, *limits, str(domain_path), str(problem_path), *options],
-                cwd=workdir, capture_output=True, text=True, timeout=timeout_seconds, check=False,
+            returncode, stdout, stderr = _run(arguments, workdir, timeout_seconds)
+        except subprocess.TimeoutExpired as exc:
+            partial = exc.output if isinstance(exc.output, str) else ""
+            return FastDownwardRun(
+                "resource-limit", None, setting, statistics=MappingProxyType(parse_statistics(partial)),
+                detail=f"timed out after {timeout_seconds}s", exception=exc,
             )
-        except subprocess.TimeoutExpired:
-            return FastDownwardRun("resource-limit", None, setting, detail=f"timed out after {timeout_seconds}s")
+        except OSError as exc:
+            return FastDownwardRun("error", None, setting, detail=str(exc), exception=exc)
         plans = sorted(
             workdir.glob("sas_plan*"),
             key=lambda path: int(path.suffix[1:]) if path.suffix[1:].isdigit() else 0,
         )
         plan_text = plans[-1].read_text(encoding="utf-8") if plans else None
-    statistics = parse_statistics(completed.stdout)
-    statistics.update(return_code=completed.returncode, configuration=setting)
-    detail = (completed.stderr or completed.stdout).strip()[-1000:]
-    code = completed.returncode
-    if code == 0 and plan_text is not None:
-        outcome: FastDownwardOutcome = "solved"
-    elif code in UNSOLVABLE_EXIT_CODES:
-        outcome = "unsolvable"
-    elif code in RESOURCE_LIMIT_EXIT_CODES:
-        outcome = "resource-limit"
-    else:
-        outcome = "error"
+    statistics = parse_statistics(stdout)
+    statistics.update(return_code=returncode, configuration=setting)
+    outcome = classify(returncode, plan_text is not None)
     return FastDownwardRun(
-        outcome, code, setting,
-        plan_text=plan_text if outcome == "solved" else None,
+        outcome, returncode, setting,
+        plan_text=plan_text if outcome in {"solved", "solved-at-limit"} else None,
         statistics=MappingProxyType(statistics),
-        detail=detail,
+        detail=(stderr or stdout).strip()[-1000:],
+        exhausted=EXHAUSTED_STATE_SPACE in stdout,
     )
+
+
+def _run(arguments: list[str], workdir: Path, timeout_seconds: int) -> tuple[int, str, str]:
+    """Run the planner in its own process group, and kill the whole group at the timeout.
+
+    The driver starts the translator and the search as child processes; killing
+    only the driver would leave them running.
+    """
+    posix = os.name == "posix"
+    with subprocess.Popen(
+        arguments, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        start_new_session=posix,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired as exc:
+            if posix:
+                os.killpg(process.pid, signal.SIGKILL)
+            else:  # pragma: no cover - Windows
+                process.kill()
+            output, _ = process.communicate()
+            raise subprocess.TimeoutExpired(exc.cmd, timeout_seconds, output=output) from None
+    return process.returncode, stdout, stderr
 
 
 _STATISTICS: tuple[tuple[str, str, type], ...] = (
