@@ -47,7 +47,7 @@ class Stop(Exception):
     pass
 
 
-def _counting_orchestrator(monkeypatch, counts, policies=None):
+def _counting_orchestrator(monkeypatch, counts):
     """Stages are stubs that count their runs; the plan run stops the job."""
 
     async def inspect(*_args, **_kwargs):
@@ -71,10 +71,6 @@ def _counting_orchestrator(monkeypatch, counts, policies=None):
         """Stands in for the executor: records whether the run resumed an
         execution, then writes one step's checkpoint and stops."""
         counts.setdefault("resumed_execution", []).append(execution_state is not None)
-        if policies is not None:
-            policies.append(
-                planning_manifest.extractor.configuration.get("inline_math_detection_policy")
-            )
         if checkpoints.active:
             checkpoints.execution_saver(plan)({
                 "plan_id": plan.plan_id, "manifest": manifest_payload(planning_manifest),
@@ -171,33 +167,40 @@ async def test_a_field_outside_the_processing_identity_changes_nothing(monkeypat
     assert counts == {"media": 0, "extraction": 0, "enrichment": 0, "planning": 0}
 
 
-@pytest.mark.asyncio
-async def test_a_legacy_plan_checkpoint_keeps_its_hash_and_falls_back_to_the_job_policy(
-    monkeypatch, tmp_path
-) -> None:
-    """A plan checkpoint written before #873 has no policy. Adding the field
-    would change the manifest hash the plan binds, so the reused plan keeps
-    its manifest untouched; the handlers fall back to the job config and a
-    replan records the policy. The job policy is still authoritative."""
-    counts = dict.fromkeys(("media", "extraction", "enrichment", "planning"), 0)
-    policies: list[str | None] = []
-    orchestrator = _counting_orchestrator(monkeypatch, counts, policies)
-    checkpoints = MemoryCheckpoints("legacy-inline-policy")
-    config = core_config(document={"inline_math_detection": "off"})
+def test_a_legacy_plan_checkpoint_keeps_its_hash_and_the_real_binding() -> None:
+    """A plan checkpoint written before #873 has no policy. The legacy plan is
+    built from that manifest, so its hash binds it; reusing it must not add
+    the field. The real binding check passes and the job config stays
+    authoritative for execution (R19/R20)."""
+    import asyncio
+    import json
 
-    await _run(orchestrator, tmp_path, config, checkpoints)
-    checkpoints.phases["plan"]["manifest"]["extractor"]["configuration"].pop(
-        "inline_math_detection_policy", None
+    from acessilia_core.pipeline.enrichment.inline_math import (
+        inline_math_detection_status,
     )
-    before = checkpoints.phases["plan"]["manifest"]
-    counts["planning"] = 0
-    policies.clear()
+    from acessilia_core.planning.planner_agent import PlannerAgent
 
-    await _run(orchestrator, tmp_path, config, checkpoints)
+    config = core_config(document={"inline_math_detection": "off"})
+    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    _, plan = PlannerAgent().plan(manifest)
+    store = MemoryCheckpoints("legacy-plan-binding")
+    checkpoints = RunCheckpoints(store, config)
+    availability = pddl.toolbox_gate.AvailabilityDecision.from_metadata({}, config.toolbox)
+    asyncio.run(checkpoints.save_plan(plan, None, manifest, availability, [], 0))
+    before = json.loads(json.dumps(store.phases["plan"]["manifest"]))
 
-    assert policies == [None]
-    assert checkpoints.phases["plan"]["manifest"] == before
-    assert counts["planning"] == 0
+    ctx = SimpleNamespace(checkpoints=checkpoints, config=config, status_callback=None)
+    state = asyncio.run(build_orchestrator()._load_or_build_plan(ctx, manifest))
+
+    assert state.plan.plan_id == plan.plan_id
+    assert json.loads(json.dumps(store.phases["plan"]["manifest"])) == before
+    assert "inline_math_detection_policy" not in (
+        state.planning_manifest.extractor.configuration
+    )
+    # A real executor can still bind the plan to the untouched manifest.
+    build_orchestrator().executor._validate_binding(state.plan, state.planning_manifest)
+    # Execution paths use the job config, not the absent recorded field.
+    assert inline_math_detection_status(state.planning_manifest, config.document) == "off"
 
 
 @pytest.mark.asyncio

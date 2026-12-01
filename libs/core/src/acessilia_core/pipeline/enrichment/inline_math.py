@@ -116,12 +116,12 @@ def run_text_spans(
 def inline_math_policy(manifest: ProcessingManifest) -> str:
     """The policy recorded when the manifest was planned, or ``fonts``.
 
-    A manifest from before #873 has no policy; the old selector treated it as
-    ``fonts``, so keeping that default preserves its obligations. An invalid
-    recorded value also falls back to ``fonts`` (the conservative choice: it
-    never silently disables the detection) and is logged. The orchestrator
-    overwrites the field with the job policy whenever it composes a work
-    manifest, so this fallback is only for legacy or malformed checkpoints."""
+    This is the pure selector's source: it has no job configuration and must
+    keep a legacy manifest's previous ``fonts`` obligations. A manifest from
+    before #873 has no policy; an invalid recorded value also falls back to
+    ``fonts`` (never silently disabling the selector) and is logged. Execution
+    paths with the job configuration use :func:`_inline_math_enabled`, where
+    the job is authoritative."""
     value = manifest.extractor.configuration.get(INLINE_MATH_POLICY_KEY)
     if value is None:
         return INLINE_MATH_LEGACY_POLICY
@@ -142,9 +142,11 @@ def record_inline_math_policy(manifest: ProcessingManifest, policy: str) -> str:
 
     The job's configuration is authoritative at every composition point (a new
     run, a recovered checkpoint, a migration seed). A different value already
-    recorded is replaced, with a warning: the selector and the handler must
-    never disagree about whether detection is enabled. An invalid job policy
-    is refused instead of silently disabling the step."""
+    recorded is replaced, with a warning, so the selector and the plan/replan
+    reconciliation agree with the job. Execution paths that receive the job's
+    ``DocumentConfig`` use it directly (:func:`_inline_math_enabled`) and are
+    never governed by a divergent recorded value. An invalid job policy is
+    refused instead of silently disabling the step."""
     if policy not in INLINE_MATH_POLICIES:
         raise ValueError(
             "inline_math_detection must be one of "
@@ -179,15 +181,18 @@ def inherit_inline_math_policy(
 
 
 def _inline_math_enabled(manifest: ProcessingManifest, document: DocumentConfig) -> bool:
-    if manifest.source.media_type != "application/pdf":
-        return False
-    recorded = manifest.extractor.configuration.get(INLINE_MATH_POLICY_KEY)
-    policy = (
-        document.inline_math_detection
-        if recorded is None
-        else inline_math_policy(manifest)
+    """Whether the job enabled the typographic detection for this source.
+
+    The job's ``DocumentConfig`` is authoritative in the execution paths that
+    receive it (the optional-call gate, the prose/table handlers and the status
+    message), so a divergent or invalid value recorded in a recovered manifest
+    cannot enable or disable work behind the job's back. The pure selector
+    (:func:`inline_math_policy`) reads the recorded field for the plan.
+    """
+    return (
+        document.inline_math_detection == "fonts"
+        and manifest.source.media_type == "application/pdf"
     )
-    return policy == "fonts"
 
 
 def inline_math_detection_status(manifest: ProcessingManifest, document: DocumentConfig) -> str:
@@ -547,6 +552,11 @@ async def _enrich_inline_math(
     The run's text-span reader (``RunPorts.services``) is the one the table
     enrichment uses, so a page already fetched is not requested again and a
     capability that failed is not asked again.
+
+    With the detection off the two mark functions do nothing, but an admitted
+    legacy target still loses its ``inline_math_stale`` flag: it records that
+    the attempt cannot mark this element again, not a typographic change. The
+    element's content and the results already recorded stay untouched.
     """
     prose = await _mark_inline_math(manifest, source_path, document, text_spans, targets=targets)
     stale = frozenset(

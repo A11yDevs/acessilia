@@ -13,7 +13,12 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   typographic prose and the prose or tables whose marks went stale. A manifest
   from before this field keeps the previous `fonts` selection; an invalid
   recorded value warns and falls back to `fonts`, and a divergent job policy
-  replaces it. The handler never drops a conversion as it marks.
+  replaces it. Execution paths that receive the job's document config use it
+  directly (the optional-call gate, the prose/table handlers and the status),
+  so a divergent recorded value cannot enable or disable their work. A legacy
+  obligation is preserved but not extended, and an attempt under `off` may
+  clear its stale flag without changing the content. The handler never drops
+  a conversion as it marks.
 - Formula classification no longer records an unreachable
   `empty_description` reason: the output contract rejects an empty
   description before the fold, and the legacy value stays tolerated by the

@@ -161,6 +161,33 @@ def test_with_the_detection_off_the_method_changes_nothing(spans) -> None:
     assert result.success and result.message.endswith("detection: off")
 
 
+def test_a_divergent_recorded_policy_does_not_enable_the_handler(spans) -> None:
+    """R19: the job config is authoritative; a recovered manifest recording
+    `fonts` cannot make an `off` job read the text layer."""
+    manifest = _manifest()
+    marking = reconcile_document_step(manifest, INLINE_MATH)
+    manifest.extractor.configuration["inline_math_detection_policy"] = "fonts"
+    off = replace(CONFIG, document=document_config(inline_math_detection="off"))
+
+    _mark(manifest, marking.id, config=off)
+
+    assert spans == []
+    assert _by_id(manifest, "p1").text == "inicial ´ e s 0 ∈ R , h = 0"
+
+
+def test_a_divergent_recorded_policy_does_not_disable_the_handler(spans) -> None:
+    """R19: a recovered manifest recording `off` cannot suppress an `fonts`
+    job that admitted this marking obligation."""
+    manifest = _manifest()
+    marking = reconcile_document_step(manifest, INLINE_MATH)
+    manifest.extractor.configuration["inline_math_detection_policy"] = "off"
+
+    _mark(manifest, marking.id)
+
+    assert spans == [[1]]
+    assert _by_id(manifest, "p1").text == MARKED
+
+
 def test_marking_leaves_the_conversion_to_the_payload_projection(spans) -> None:
     """ADR-0036: the handler never drops a conversion. The payload projection
     compares the delivered context with each result's provenance and drops

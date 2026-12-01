@@ -13,7 +13,12 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   mantém a prosa tipográfica e a prosa ou as tabelas cujas marcas ficaram
   obsoletas. Um manifesto de antes desse campo mantém a seleção anterior de
   `fonts`; um valor gravado inválido avisa e volta para `fonts`, e uma política
-  divergente do job a substitui. O handler nunca descarta uma conversão ao
+  divergente do job a substitui. Os caminhos de execução que recebem a config
+  de documento do job a usam diretamente (o gate de chamadas opcionais, os
+  handlers de prosa/tabela e o status), então um valor gravado divergente não
+  pode habilitar ou desabilitar o trabalho deles. Uma obrigação legada é
+  preservada, mas não estendida, e uma tentativa sob `off` pode limpar sua flag
+  obsoleta sem mudar o conteúdo. O handler nunca descarta uma conversão ao
   marcar.
 - A classificação de fórmulas não registra mais o motivo inalcançável
   `empty_description`: o contrato de saída rejeita uma descrição vazia antes

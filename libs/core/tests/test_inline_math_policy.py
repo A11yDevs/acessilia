@@ -11,10 +11,13 @@ from pddl_support import build_element, build_manifest
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.enrichment.inline_math import (
+    inline_math_detection_status,
     inline_math_pending,
     inline_math_policy,
+    inline_math_reads_spans,
     inline_math_renewed,
     record_inline_math_policy,
+    table_enrichment_reads_spans,
 )
 from acessilia_core.pipeline.replanning import replan_needed
 
@@ -103,6 +106,21 @@ def test_an_invalid_recorded_policy_warns_and_falls_back_to_fonts() -> None:
     assert any("invalid inline_math_detection_policy" in message for message in messages)
 
 
+def test_the_job_configuration_is_authoritative_for_execution_paths() -> None:
+    """A recovered, divergent (or invalid) recorded value cannot enable or
+    disable spans behind the job's back (R19)."""
+    for job in ("off", "fonts"):
+        document = core_config(document={"inline_math_detection": job}).document
+        for recorded in (None, "fonts", "off", "invalid"):
+            manifest = _manifest(recorded)
+            expected = job == "fonts"
+            assert inline_math_detection_status(manifest, document) == (
+                "fonts" if expected else "off"
+            )
+            assert inline_math_reads_spans(manifest, document) is expected
+            assert table_enrichment_reads_spans(manifest, document) is expected
+
+
 def test_recording_the_job_policy_replaces_a_divergent_value() -> None:
     manifest = _manifest("off")
     messages: list[str] = []
@@ -121,9 +139,11 @@ def test_recording_rejects_an_invalid_job_policy() -> None:
         record_inline_math_policy(_manifest(None), "font")
 
 
-def test_a_legacy_open_obligation_is_preserved_but_not_extended_under_off() -> None:
+@pytest.mark.parametrize("status", ["candidate", "failed", "satisfied"])
+def test_a_legacy_obligation_is_preserved_but_not_extended_under_off(status) -> None:
     """An admitted plan keeps its history; a new element under `off` gets no
-    new typographic obligation and the old targets are not reopened."""
+    new typographic obligation and the old targets are not reopened, whatever
+    the legacy obligation's state."""
     from pddl_support import build_obligation
 
     from acessilia_core.pipeline.document_obligations import reconcile_document_steps
@@ -133,7 +153,7 @@ def test_a_legacy_open_obligation_is_preserved_but_not_extended_under_off() -> N
         "mark-inline-math", ["plain"], ["inline-math-marker", "human-review"]
     )
     legacy.id = "obligation-mark-inline-math"
-    legacy.status = "failed"
+    legacy.status = status
     manifest.obligations.append(legacy)
     added = _boxed(build_element("added", "paragraph", text="new prose"))
 
