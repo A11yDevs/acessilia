@@ -280,6 +280,9 @@ async def test_a_legacy_plan_and_execution_checkpoint_resume_with_the_job_policy
     )
 
     assert report.status == "completed"
+    assert report.manifest_id == manifest.manifest_id
+    assert report.manifest_revision_before == manifest.revision
+    assert report.manifest_revision_after == manifest.revision + 1
     assert calls == ["o-1", "o-2"], "the recorded obligation must not run again"
     assert [step.index for step in report.steps] == list(range(len(plan.steps)))
     assert working.extractor.configuration[INLINE_MATH_POLICY_KEY] == "off"
@@ -297,14 +300,23 @@ async def test_a_divergent_recorded_policy_is_replaced_only_on_the_working_copy(
     the binding keeps its bytes and its hash."""
     import asyncio
 
+    from acessilia_core.manifest.models import BoundingBox, Provenance
     from acessilia_core.pipeline.enrichment.inline_math import (
         INLINE_MATH_POLICY_KEY,
         inline_math_detection_status,
         inline_math_policy,
+        inline_math_reads_spans,
     )
     from acessilia_core.planning.planner_agent import PlannerAgent
 
-    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    paragraph = build_element("p-1", "paragraph", text="Text.")
+    paragraph.provenance = [
+        Provenance(
+            page_number=1,
+            bbox=BoundingBox(left=50, top=100, right=500, bottom=120, coord_origin="TOPLEFT"),
+        )
+    ]
+    manifest = build_manifest([paragraph], [])
     manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] = recorded
     _, plan = PlannerAgent().plan(manifest)
     before = manifest.model_dump(mode="json", by_alias=True)
@@ -321,10 +333,12 @@ async def test_a_divergent_recorded_policy_is_replaced_only_on_the_working_copy(
     assert manifest.model_dump(mode="json", by_alias=True) == before
     assert manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] == recorded
     assert _binding_sha256(manifest) == plan.manifest_sha256
-    # The selector and the handler-facing status follow the job on the copy.
+    # The selector, the handler-facing status and the span gate follow the job
+    # on the copy; the handlers read the same DocumentConfig.
     assert working.extractor.configuration[INLINE_MATH_POLICY_KEY] == job
     assert inline_math_policy(working) == job
     assert inline_math_detection_status(working, config.document) == job
+    assert inline_math_reads_spans(working, config.document) is (job == "fonts")
 
 
 @pytest.mark.asyncio
@@ -427,9 +441,29 @@ def test_a_dry_run_accepts_the_job_policy_and_delivers_the_binding_unchanged() -
     assert returned.model_dump(mode="json", by_alias=True) == before
 
 
+def test_a_direct_caller_without_the_job_policy_keeps_the_previous_behavior() -> None:
+    """#1054/R01: ``inline_math_policy`` is optional for direct callers; with
+    no policy the executor still validates the binding, runs a copy and adds
+    no field to the delivered manifest."""
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    _, plan = PlannerAgent().plan(manifest)
+    before = _binding_sha256(manifest)
+
+    returned, report = build_orchestrator().executor.execute(plan, manifest)
+
+    assert report.status == "completed"
+    assert "inline_math_detection_policy" not in returned.extractor.configuration
+    assert _binding_sha256(manifest) == before == plan.manifest_sha256
+
+
 def test_a_replan_binds_to_the_manifest_that_records_the_job_policy() -> None:
     """#1054/R03: the discovery check records the job policy before the
     replan, so the new plan validates against its own manifest and hash. The
+    discovery policy itself is covered by
+    ``libs/core/tests/test_inline_math_policy.py::
+    test_the_discovery_check_records_the_policy_before_reconciling``; the
     previous plan's execution checkpoint is not reused for it (covered by
     ``test_an_execution_checkpoint_from_another_plan_is_not_reused``), and
     the checkpoint format is unchanged (``tests/test_retired_checkpoint_upgrade.py``)."""
