@@ -387,10 +387,17 @@ de um secundário antes de fazer failover para ele na execução, mas o gate nun
 une os catálogos. Com `TOOLBOX_BASE_URLS` cujos deploys publicam conjuntos
 diferentes de capacidade/provider, um método que o secundário poderia servir
 ainda é descartado quando o primário não o publica. Essa é a política
-conservadora já registrada em `toolbox_gate._catalog_endpoint` (#429); um deploy
-que dependa de secundários semanticamente diferentes precisa aceitar essa
-limitação até a política ser revista
-([#938](https://github.com/A11yDevs/acessilia/issues/938)).
+conservadora já registrada em `toolbox_gate._catalog_endpoint` (#429). A
+auditoria da #938 a manteve. Produção fixa `TOOLBOX_BASE_URL` e
+`TOOLBOX_BASE_URLS` vazio. Staging usa por padrão a Toolbox local do host, mas
+não sobrescreve a lista, então um `.env` herdado pode acrescentar secundários
+independentes; um operador que dependa de primary-only precisa mantê-la vazia.
+A arquitetura pretende réplicas compatíveis atrás de um balanceador
+(ADR-0006), mas esses arquivos provam um endpoint por padrão, não o balanceador
+nem o estado vivo dos servidores. Se a lista não estiver vazia, o gate continua
+lendo o primeiro endpoint e a limitação documentada se aplica; um teste fixa
+que uma capacidade do secundário não admite um método que o primário não
+publica.
 
 | `TOOLBOX_AVAILABILITY_GATE` | Efeito |
 |---|---|

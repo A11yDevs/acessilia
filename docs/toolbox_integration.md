@@ -385,9 +385,16 @@ catalogue before failing over to it at execution time, but the gate never
 unions the catalogues. With `TOOLBOX_BASE_URLS` whose deployments publish
 different capability/provider sets, a method the secondary could serve is still
 ruled out when the primary does not publish it. This is the conservative
-policy already recorded in `toolbox_gate._catalog_endpoint` (#429); a deployment
-that relies on semantically different secondaries must accept that limitation
-until the policy is reviewed ([#938](https://github.com/A11yDevs/acessilia/issues/938)).
+policy already recorded in `toolbox_gate._catalog_endpoint` (#429). The #938
+audit kept it. Production pins `TOOLBOX_BASE_URL` and an empty
+`TOOLBOX_BASE_URLS`. Staging defaults `TOOLBOX_BASE_URL` to the host-local
+Toolbox but does not override the list, so an inherited `.env` can add
+independent secondaries; an operator relying on primary-only must keep it
+empty. The architecture intends compatible replicas behind a load balancer
+(ADR-0006), but these files prove one endpoint by default, not the balancer or
+the live server state. If the list is non-empty, the gate still reads the first
+endpoint and the documented limitation applies; a test pins that a secondary
+capability cannot admit a method the primary does not publish.
 
 | `TOOLBOX_AVAILABILITY_GATE` | Effect |
 |---|---|

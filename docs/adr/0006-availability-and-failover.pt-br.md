@@ -64,6 +64,15 @@ chama um hook `on_failover` e o core o registra no log.
   de infraestrutura no backlog da #152.
 - **F1 da #150:** mantém o `TOOLBOX_BASE_URL` como único endpoint primário. Um
   `TOOLBOX_BASE_URLS` opcional serve só para deploys independentes.
+- **Auditoria da [#938](https://github.com/A11yDevs/acessilia/issues/938) (2026-12-01):** produção fixa `TOOLBOX_BASE_URL` e
+  `TOOLBOX_BASE_URLS` vazio; staging usa por padrão a Toolbox local do host, mas
+  não sobrescreve a lista, então um `.env` herdado pode acrescentar secundários
+  independentes. Esses arquivos provam um endpoint por padrão, não um
+  balanceador ou conjunto de réplicas vivo: réplicas compatíveis atrás de um
+  balanceador continuam a arquitetura pretendida, mas o estado dos servidores
+  não foi auditado. A inspeção só do catálogo primário fica alinhada ao
+  endpoint em que a execução começa quando a lista está vazia. Secundários
+  independentes continuam uma limitação documentada; o gate não une catálogos.
 - **Verificado hoje:** `libs/sdk/tests/test_failover.py` cobre os gatilhos de
   failover, o descarte de secundários incompatíveis, os retries limitados com
   backoff, o erro combinado e o reenvio desligado por padrão.

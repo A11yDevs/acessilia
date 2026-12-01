@@ -60,6 +60,15 @@ different implementation. Failovers are observable: the SDK calls an
   #152 backlog.
 - **#150 F1:** keeps `TOOLBOX_BASE_URL` as the single primary endpoint. An
   optional `TOOLBOX_BASE_URLS` serves only independent deployments.
+- **Audit of [#938](https://github.com/A11yDevs/acessilia/issues/938) (2026-12-01):** production pins `TOOLBOX_BASE_URL` and an
+  empty `TOOLBOX_BASE_URLS`; staging defaults the URL to the host-local Toolbox
+  but does not override the list, so an inherited `.env` can add independent
+  secondaries. These files prove one endpoint by default, not a live load
+  balancer or replica set: compatible replicas behind a balancer remain the
+  intended architecture, while the live server state was not audited.
+  Primary-only catalogue inspection is aligned with the endpoint execution
+  starts on when the list is empty. Independent secondaries remain a
+  documented limitation; the gate does not union catalogues.
 - **Verified today:** `libs/sdk/tests/test_failover.py` covers failover
   triggers, skipping incompatible secondaries, bounded retries and backoff,
   the combined error, and resend being off by default.
