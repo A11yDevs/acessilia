@@ -10,10 +10,12 @@ dá ao adaptador até `CLEANUP_TIMEOUT_SECONDS` (15 s) antes de escalar para
 de que o grupo terminou. O wrapper Docker cria o contêiner com nome e rótulo
 únicos, o inicia separadamente e, no timeout, tem seu próprio orçamento de
 limpeza de 10 s para parar, remover e confirmar a ausência desse contêiner.
-Cada requisição de limpeza ao Docker tem seu próprio limite, então um daemon
-lento não consome todo o orçamento. Falhas de limpeza são reportadas no stderr
-e chegam a `FastDownwardRun.detail`; um planejamento normal não faz chamadas
-Docker extras. O job `planning-backends` do CI verifica que o daemon real não
+Todo o trabalho de limpeza compartilha esse prazo, e cada requisição ao Docker é
+limitada pelo menor valor entre seu limite próprio e o orçamento restante, então
+um daemon lento não consome toda a janela. Uma criação pendente que não pode ser
+confirmada é reportada como resultado de limpeza incerto. Falhas de limpeza são
+reportadas no stderr e chegam a `FastDownwardRun.detail`; um planejamento normal
+não faz chamadas Docker extras. O job `planning-backends` do CI verifica que o daemon real não
 deixa contêiner após um timeout forçado. O executável direto mantém o
 encerramento do grupo de processos do #1023.
 

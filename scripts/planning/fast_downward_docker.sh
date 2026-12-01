@@ -37,11 +37,39 @@ done
 container="${ACESSILIA_FD_CONTAINER_NAME:-acessilia-fd-$(date +%s)-$$-${RANDOM}}"
 cleanup_timeout="${ACESSILIA_FD_CLEANUP_SECONDS:-10}"
 docker_pid=""
+create_attempted=0
 created=0
 cleanup_needed=1
 
 cleanup_error() {
   printf 'acessilia-fast-downward-cleanup-error: %s\n' "$*" >&2
+}
+
+cleanup_budget_exhausted() {
+  local stage=$1
+  if [ "$create_attempted" -eq 1 ] && [ "$created" -eq 0 ]; then
+    cleanup_error "cleanup budget exhausted $stage for $container; creation result is unknown"
+  else
+    cleanup_error "cleanup budget exhausted $stage for $container"
+  fi
+}
+
+# Wait for a child, escalating to SIGKILL if it ignores the cooperative signal.
+wait_limited() {
+  local pid=$1
+  local seconds=$2
+  local status=0
+  if [ "$seconds" -le 0 ]; then
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    return 143
+  fi
+  (sleep "$seconds"; kill "$pid" 2>/dev/null || true; sleep 1; kill -KILL "$pid" 2>/dev/null || true) &
+  local watcher=$!
+  wait "$pid" || status=$?
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" 2>/dev/null || true
+  return "$status"
 }
 
 # A hanging daemon request must not consume the whole cleanup budget.
@@ -50,19 +78,14 @@ docker_limited() {
   shift
   "$@" &
   local pid=$!
-  (sleep "$seconds"; kill "$pid" 2>/dev/null || true) &
-  local watcher=$!
-  local status=0
-  wait "$pid" || status=$?
-  kill "$watcher" 2>/dev/null || true
-  wait "$watcher" 2>/dev/null || true
-  return "$status"
+  wait_limited "$pid" "$seconds"
 }
 
 # 0: present, 1: confirmed absent, 2: could not ask the daemon.
 container_present() {
+  local seconds=$1
   local ids
-  ids=$(docker_limited 2 docker container ls -a \
+  ids=$(docker_limited "$seconds" docker container ls -a \
     --filter "name=^/${container}$" --format '{{.ID}}' 2>/dev/null) || return 2
   [ -n "$ids" ]
 }
@@ -70,18 +93,50 @@ container_present() {
 cleanup() {
   status=$?
   if [ "$cleanup_needed" -eq 1 ]; then
-    # Stop the client first; then reconcile the daemon-side name, including a
-    # create that completed after the timeout reached the wrapper.
+    deadline=$((SECONDS + cleanup_timeout))
+    # Stop the client first; include this wait in the same global budget.
     if [ -n "$docker_pid" ]; then
       kill "$docker_pid" 2>/dev/null || true
-      wait "$docker_pid" 2>/dev/null || true
+      remaining=$((deadline - SECONDS))
+      if [ "$remaining" -le 0 ]; then
+        cleanup_budget_exhausted "while stopping the Docker client"
+        kill -KILL "$docker_pid" 2>/dev/null || true
+      else
+        wait_limited "$docker_pid" 1 || true
+      fi
+      docker_pid=""
     fi
-    deadline=$((SECONDS + cleanup_timeout))
+    # Then reconcile the daemon-side name, including a create that completed
+    # after the timeout reached the wrapper. Every request uses the smaller of
+    # its own bound and the remaining global budget.
     while :; do
-      docker_limited 2 docker kill "$container" >/dev/null 2>&1 || true
-      docker_limited 2 docker rm -f "$container" >/dev/null 2>&1 || true
+      remaining=$((deadline - SECONDS))
+      if [ "$remaining" -le 0 ]; then
+        cleanup_budget_exhausted "before confirming removal"
+        break
+      fi
+      limit=$remaining
+      if [ "$limit" -gt 2 ]; then limit=2; fi
+      docker_limited "$limit" docker kill "$container" >/dev/null 2>&1 || true
+
+      remaining=$((deadline - SECONDS))
+      if [ "$remaining" -le 0 ]; then
+        cleanup_budget_exhausted "after docker kill"
+        break
+      fi
+      limit=$remaining
+      if [ "$limit" -gt 2 ]; then limit=2; fi
+      docker_limited "$limit" docker rm -f "$container" >/dev/null 2>&1 || true
+
+      remaining=$((deadline - SECONDS))
+      if [ "$remaining" -le 0 ]; then
+        cleanup_budget_exhausted "before checking the container"
+        break
+      fi
+      limit=$remaining
+      if [ "$limit" -gt 2 ]; then limit=2; fi
       probe=0
-      container_present || probe=$?
+      container_present "$limit" || probe=$?
       if [ "$probe" -eq 0 ]; then
         created=1
       elif [ "$probe" -eq 1 ] && [ "$created" -eq 1 ]; then
@@ -92,10 +147,12 @@ cleanup() {
           cleanup_error "container $container still exists after ${cleanup_timeout}s"
         elif [ "$probe" -eq 2 ]; then
           cleanup_error "cannot confirm removal of $container: Docker command failed"
+        elif [ "$create_attempted" -eq 1 ] && [ "$created" -eq 0 ]; then
+          cleanup_error "cannot confirm whether $container was created: cleanup budget exhausted"
         fi
         break
       fi
-      sleep 0.2
+      sleep 0.1
     done
   fi
   exit "$status"
@@ -106,6 +163,7 @@ trap 'exit 143' TERM
 
 # Create and start separately: a timeout during create is a distinct state from
 # one during the planner, and the cleanup loop above handles both.
+create_attempted=1
 docker create --rm --name "$container" \
   --label "acessilia.fast-downward.run=$container" --init \
   --platform linux/amd64 --user "$(id -u):$(id -g)" \
@@ -113,6 +171,7 @@ docker create --rm --name "$container" \
 docker_pid=$!
 create_status=0
 wait "$docker_pid" || create_status=$?
+docker_pid=""
 if [ "$create_status" -ne 0 ]; then
   cleanup_error "docker create failed with status $create_status"
   exit "$create_status"
@@ -123,6 +182,7 @@ docker start -a "$container" &
 docker_pid=$!
 status=0
 wait "$docker_pid" || status=$?
+docker_pid=""
 # 125 is the Docker CLI's daemon/command error. A container exit (including
 # Fast Downward's documented codes) removed itself because of --rm.
 if [ "$status" -ge 125 ]; then

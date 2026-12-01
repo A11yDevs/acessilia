@@ -9,9 +9,11 @@ the adapter up to `CLEANUP_TIMEOUT_SECONDS` (15 s) before escalating to
 `SIGKILL`; the leader exiting or its pipes closing is not treated as proof that
 the group is gone. The Docker wrapper creates the container under a unique name
 and label, starts it separately, and on a timeout has its own 10 s cleanup
-budget to stop, remove and confirm the absence of that container. Each Docker
-cleanup request has its own bound, so a slow daemon cannot consume the whole
-budget. Cleanup failures are reported on stderr and reach
+budget to stop, remove and confirm the absence of that container. All cleanup
+work shares that deadline, and each Docker request is bounded by the smaller of
+its own limit and the remaining budget, so a slow daemon cannot consume the
+whole window. A pending creation that cannot be confirmed is reported as an
+uncertain cleanup result. Cleanup failures are reported on stderr and reach
 `FastDownwardRun.detail`; a normal planning run makes no extra Docker calls.
 The `planning-backends` CI job verifies the real daemon leaves no container
 after a forced timeout. The direct executable keeps the process-group

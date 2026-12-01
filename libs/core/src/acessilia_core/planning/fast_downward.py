@@ -176,7 +176,7 @@ def _run(arguments: list[str], workdir: Path, timeout_seconds: int) -> tuple[int
     The driver starts the translator and the search as child processes; killing
     only the driver would leave them running. A wrapper (the Docker script) also
     needs a chance to stop the container it started, so the group receives
-    SIGTERM first and SIGKILL only after :data:`TERMINATION_GRACE_SECONDS`.
+    SIGTERM first and SIGKILL only after :data:`CLEANUP_TIMEOUT_SECONDS`.
     """
     posix = os.name == "posix"
     with subprocess.Popen(

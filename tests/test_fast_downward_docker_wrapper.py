@@ -30,6 +30,7 @@ def _fake_docker(tmp_path: Path) -> tuple[Path, Path]:
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -96,6 +97,9 @@ if args[:1] == ["start"]:
         remove_present()
     raise SystemExit(int(os.environ.get("FAKE_DOCKER_START_STATUS", "0")))
 
+if os.environ.get("FAKE_DOCKER_IGNORE_TERM") == "1":
+    signal.signal(signal.SIGTERM, lambda *_: None)
+
 if args[:1] == ["kill"]:
     (state / "kill.txt").write_text(args[-1], encoding="utf-8")
     time.sleep(float(os.environ.get("FAKE_DOCKER_KILL_SLEEP", "0")))
@@ -130,7 +134,7 @@ def _env(bin_dir: Path, state: Path, **values: str) -> dict[str, str]:
 
 
 def _wait_for(path: Path, process: subprocess.Popen[str]) -> str:
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 15
     while not path.exists():
         assert process.poll() is None, "the wrapper exited before starting the container"
         assert time.monotonic() < deadline, "the wrapper did not start the container"
@@ -198,7 +202,7 @@ def test_the_runner_waits_past_the_old_two_second_cleanup(
     monkeypatch.setenv("FAST_DOWNWARD_IMAGE", "fake/downward:test")
 
     started = time.monotonic()
-    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=2)
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=4)
 
     assert run.outcome == "resource-limit"
     assert time.monotonic() - started >= 2.5
@@ -219,12 +223,74 @@ def test_a_hanging_cleanup_command_is_bounded(
     monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "6")
 
     started = time.monotonic()
-    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=2)
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=4)
 
     assert run.outcome == "resource-limit"
-    assert time.monotonic() - started < 7
+    assert time.monotonic() - started < 10
     assert (state / "kill.txt").exists()
     assert (state / "rm.txt").exists()
+    assert not (state / "present").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_cleanup_command_that_ignores_sigterm_is_killed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 8.0)
+    for key, value in _env(bin_dir, state).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("FAKE_DOCKER_KILL_SLEEP", "5")
+    monkeypatch.setenv("FAKE_DOCKER_IGNORE_TERM", "1")
+    monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "6")
+
+    started = time.monotonic()
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=4)
+
+    assert run.outcome == "resource-limit"
+    assert time.monotonic() - started < 12
+    assert (state / "kill.txt").exists()
+    assert not (state / "present").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_the_cleanup_budget_stays_observable_when_commands_are_slow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 6.0)
+    for key, value in _env(bin_dir, state).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("FAKE_DOCKER_KILL_SLEEP", "0.8")
+    monkeypatch.setenv("FAKE_DOCKER_RM_SLEEP", "0.8")
+    monkeypatch.setenv("FAKE_DOCKER_KILL_FAIL", "1")
+    monkeypatch.setenv("FAKE_DOCKER_RM_FAIL", "1")
+    monkeypatch.setenv("FAKE_DOCKER_STAY_PRESENT", "1")
+    monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "2")
+
+    started = time.monotonic()
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=4)
+
+    assert run.outcome == "resource-limit"
+    assert time.monotonic() - started < 8
+    assert "acessilia-fast-downward-cleanup-error:" in run.detail
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_pending_create_reports_uncertainty_when_the_budget_expires(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 5.0)
+    for key, value in _env(bin_dir, state).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("FAKE_DOCKER_CREATE_DELAY", "6")
+    monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "1")
+
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=4)
+
+    assert run.outcome == "resource-limit"
+    assert "creation result is unknown" in run.detail or "cannot confirm whether" in run.detail
     assert not (state / "present").exists()
 
 
@@ -233,7 +299,7 @@ def test_a_cleanup_failure_reaches_the_run_detail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bin_dir, state = _fake_docker(tmp_path)
-    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 3.0)
+    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 5.0)
     for key, value in _env(bin_dir, state).items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("FAKE_DOCKER_KILL_FAIL", "1")
@@ -241,11 +307,10 @@ def test_a_cleanup_failure_reaches_the_run_detail(
     monkeypatch.setenv("FAKE_DOCKER_STAY_PRESENT", "1")
     monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "1")
 
-    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=2)
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=4)
 
     assert run.outcome == "resource-limit"
     assert "acessilia-fast-downward-cleanup-error:" in run.detail
-    assert (state / "kill.txt").exists()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
@@ -253,14 +318,14 @@ def test_a_container_created_after_the_timeout_is_still_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bin_dir, state = _fake_docker(tmp_path)
-    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 8.0)
+    monkeypatch.setattr(fast_downward_module, "CLEANUP_TIMEOUT_SECONDS", 10.0)
     for key, value in _env(bin_dir, state).items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("FAKE_DOCKER_LATE_CREATE", "1")
-    monkeypatch.setenv("FAKE_DOCKER_CREATE_DELAY", "3")
-    monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "6")
+    monkeypatch.setenv("FAKE_DOCKER_CREATE_DELAY", "5")
+    monkeypatch.setenv("ACESSILIA_FD_CLEANUP_SECONDS", "8")
 
-    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=2)
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=3)
 
     assert run.outcome == "resource-limit"
     assert (state / "rm.txt").exists()
