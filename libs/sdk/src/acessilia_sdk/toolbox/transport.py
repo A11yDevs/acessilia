@@ -96,20 +96,8 @@ def _raise_coded_answer(status: int, code: str, detail: str, context: str) -> No
     )
 
 
-def raise_for_error(response: httpx.Response, context: str) -> None:
-    """Converte códigos HTTP em exceções Toolbox específicas."""
-    if response.is_success:
-        return
-
-    status = response.status_code
-    code = ""
-    try:
-        body = response.json()
-        detail = body.get("detail", body.get("message", ""))
-        code = str(body.get("code", ""))
-    except Exception:
-        detail = response.text[:500]
-
+def _raise_availability_error(status: int, code: str, detail: str, context: str) -> None:
+    """Raise for the transport/provider statuses; return for any other status."""
     # 502 is the gateway failing to reach the provider; a 500 may be the
     # provider failing on this input, so it stays a plain ToolboxError. The
     # Toolbox also answers 502 with ``provider_execution_failed`` when the
@@ -125,6 +113,10 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
         raise ToolboxUnsupportedMediaType(
             f"Tipo de mídia não suportado ({context}): {detail}"
         )
+
+
+def _raise_client_error(status: int, code: str, detail: str, context: str) -> None:
+    """Raise for a status/code that has a typed client-side answer."""
     if status == 413 and code == "upload_too_large":
         _raise_coded_answer(status, code, detail, context)
     if status == 409 and code == "provider_not_bound":
@@ -144,6 +136,23 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
             f"Autenticação falhou ({context}): {detail}"
         )
 
+
+def raise_for_error(response: httpx.Response, context: str) -> None:
+    """Converte códigos HTTP em exceções Toolbox específicas."""
+    if response.is_success:
+        return
+
+    status = response.status_code
+    code = ""
+    try:
+        body = response.json()
+        detail = body.get("detail", body.get("message", ""))
+        code = str(body.get("code", ""))
+    except Exception:
+        detail = response.text[:500]
+
+    _raise_availability_error(status, code, detail, context)
+    _raise_client_error(status, code, detail, context)
     raise ToolboxError(f"Erro HTTP {status} na Toolbox ({context}): {detail}")
 
 
