@@ -269,12 +269,20 @@ class _Job:
         if self.on_step is not None:
             self.on_step(step)
 
-    def finish(self, outcome: LoopOutcome, message: str) -> None:
+    def finish(self, outcome: LoopOutcome, message: str) -> tuple[LoopOutcome, str]:
+        """End the job: the outcome is saved in the same write as what decided it."""
         self.loop.outcome, self.loop.message = outcome, message
         self.save()
+        return outcome, message
 
     def round(self, rounds: list[CausalRound]) -> tuple[LoopOutcome | None, str]:
-        """Plan and run one round; an outcome ends the loop."""
+        """Plan and run one round; an outcome ends the loop, and is already saved.
+
+        A terminal outcome is saved in the same write that records the
+        round's conclusion, so a job stopped between them cannot lose it: a
+        resume under the same identity returns it. A round that was only
+        started (planned, or with a call pending) stays recoverable.
+        """
         snapshot = frozenset(self.loop.snapshot)
         delivered = [element_id for element_id, status in _statuses(self.manifest, self.loop.deliveries).items()
                      if status in {"delivered", "delivered-degraded"}]
@@ -283,25 +291,25 @@ class _Job:
         record = RoundRecord(offered=sorted(snapshot), planning_outcome=planning.outcome,
                              plan_sha256=planning.plan.plan_sha256 if planning.plan else None)
         self.loop.history.append(record)
-        self.save()
         if planning.plan is None:
             rounds.append(CausalRound(planning, snapshot))
-            return _NO_PLAN.get(planning.outcome, "error"), planning.message
+            return self.finish(_NO_PLAN.get(planning.outcome, "error"), planning.message)
+        self.save()
         try:
             execution = execute_causal_plan(self.manifest, planning.plan, planning.problem, self.registry,
                                             on_step=self.journal, on_call=self.intend)
         except CausalPlanError as exc:
             rounds.append(CausalRound(planning, snapshot, refused=str(exc)))
             record.refused = str(exc)
-            return "invalid-plan", str(exc)
+            return self.finish("invalid-plan", str(exc))
         rounds.append(CausalRound(planning, snapshot, execution))
         record.execution_outcome = execution.outcome
-        self.save()
         failed = execution.failed_step
         if failed is not None and failed.status == "error":
-            return "error", execution.message
+            return self.finish("error", execution.message)
         if execution.outcome == "completed" and _all_delivered(self.manifest, self.loop.deliveries):
-            return "completed", ""
+            return self.finish("completed", "")
+        self.save()
         return None, ""
 
 
@@ -360,16 +368,15 @@ def _run(job: _Job, resumed: bool, max_replans: int, rounds: list[CausalRound]) 
     if loop.outcome is not None:
         return loop.outcome, loop.message
     if resumed and _all_delivered(job.manifest, loop.deliveries):
-        job.finish("completed", "every goal was already delivered")
-        return "completed", loop.message
+        return job.finish("completed", "every goal was already delivered")
     while len(loop.history) <= max_replans:
         ended, message = job.round(rounds)
         if ended is not None:
-            job.finish(ended, message)
             return ended, message
-    message = f"the replan budget is spent: {len(loop.history)} rounds used, max_replans={max_replans}"
-    job.finish("replan-limit", message)
-    return "replan-limit", message
+    # Recomputed the same way by a job stopped before this write.
+    return job.finish(
+        "replan-limit", f"the replan budget is spent: {len(loop.history)} rounds used, max_replans={max_replans}"
+    )
 
 
 def _adopt(manifest: ProcessingManifest, payload: Mapping[str, Any]) -> None:

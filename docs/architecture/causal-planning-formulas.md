@@ -165,7 +165,7 @@ Steps are accounted one at a time, so a job stopped inside a round keeps what th
 
 The policy name and the decision name differ on purpose: `restart` is what the caller allows, and `restarted` is what happened.
 
-**Terminal state.** A job that ended (any outcome) saves it. Resumed under the same identity, it returns that outcome without planning again; only a migration (a new identity) may try again. A resumed job whose goals are all delivered already completes without a new round. Confirmed deliveries of the current content enter the problem as `formula-delivered` facts, so a partially delivered job never delivers a formula twice.
+**Terminal state.** A job that ended (any outcome) saves it, in the same write that records the round that decided it, so a stop between the two cannot lose it. Resumed under the same identity, it returns that outcome without planning again; only a migration (a new identity) may try again. A resumed job whose goals are all delivered already completes without a new round. Confirmed deliveries of the current content enter the problem as `formula-delivered` facts, so a partially delivered job never delivers a formula twice.
 
 **Integrity.** `content_sha256` covers the whole payload, and the saved manifest is validated before any reuse, so a corrupted or partially written checkpoint is caught. The digest detects accidents; it is not an authentication. The store is trusted not to be forged, and its adapter (3c-3) answers for atomicity and isolation.
 

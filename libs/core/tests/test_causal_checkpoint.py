@@ -179,8 +179,8 @@ def test_the_checkpoint_is_saved_after_each_step_and_round():
     store = MemoryStore()
     _run(_manifest(), store)
     # The round planned, before each of the 2 calls, after each of the 3
-    # steps, the round's end, and the job's end.
-    assert store.saves == 8
+    # steps, and the round's end with the job's outcome, in one write.
+    assert store.saves == 7
     assert store.payload["outcome"] == "completed" and store.payload["pending"] == []
     checkpoint = CausalCheckpoint.model_validate(store.payload)
     assert checkpoint.deliveries["f1"].action == "deliver-formula"
@@ -374,3 +374,70 @@ def test_restart_is_an_explicit_policy_and_is_recorded():
     assert report.resume.kind == "restarted" and "profile" in report.resume.reason
     assert report.outcome == "completed" and len(report.history) == 1
     assert store.payload["identity"]["profile"] == "causal@1"
+
+
+# --- the terminal outcome is saved with the round that decided it (second review) --------
+
+
+class CrashingStore(MemoryStore):
+    """Saves, then stops the job at the first payload ``when`` matches (after the write is durable)."""
+
+    def __init__(self, when):
+        super().__init__()
+        self.when = when
+        self.crashed = False
+
+    def save(self, payload):
+        super().save(payload)
+        if not self.crashed and self.when(payload):
+            self.crashed = True
+            raise Crash("stopped right after a save")
+
+
+class Unsolvable(SearchPlanner):
+    def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=()):
+        result = super().plan(manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery,
+                              delivered=delivered)
+        return dataclasses.replace(result, outcome="unsolvable", plan=None, message="proved unsolvable")
+
+
+def _rounds_recorded(count):
+    return lambda payload: len(payload["history"]) == count
+
+
+@pytest.mark.parametrize("max_replans", [0, 2])
+def test_a_terminal_planning_outcome_survives_a_stop_right_after_its_round(max_replans):
+    store = CrashingStore(_rounds_recorded(1))
+    with pytest.raises(Crash):
+        run_causal_loop(_manifest(), Unsolvable(), _registry(), offered=FULL, allow_degraded_delivery=True,
+                        checkpoint=store, max_replans=max_replans)
+    assert store.payload["outcome"] == "unsolvable" and store.payload["message"] == "proved unsolvable"
+    planner = SearchPlanner()
+    report = run_causal_loop(_manifest(), planner, _registry(), offered=FULL, allow_degraded_delivery=True,
+                             checkpoint=store, max_replans=max_replans)
+    assert report.outcome == "unsolvable" and report.message == "proved unsolvable"
+    assert not planner.calls and not report.rounds and len(report.history) == 1
+
+
+def test_a_handler_defect_stays_an_error_after_a_stop_right_after_its_round():
+    def broken(manifest, ids):
+        raise RuntimeError("bug")
+
+    store = CrashingStore(lambda payload: payload["outcome"] is not None)
+    with pytest.raises(Crash):
+        _run(_manifest(), store, _registry(**{"math.verbalize@1": broken}))
+    planner = SearchPlanner()
+    report = run_causal_loop(_manifest(), planner, _registry(), offered=FULL, allow_degraded_delivery=True,
+                             checkpoint=store)
+    assert report.outcome == "error" and "RuntimeError: bug" in report.message
+    assert not planner.calls
+
+
+def test_a_round_only_started_stays_recoverable():
+    # Stopped right after the round was planned and saved, before any call.
+    store = CrashingStore(lambda payload: len(payload["history"]) == 1 and not payload["history"][0]["steps"]
+                          and payload["outcome"] is None)
+    with pytest.raises(Crash):
+        _run(_manifest(), store, max_replans=1)
+    report = _run(_manifest(), store, max_replans=1)
+    assert report.outcome == "completed" and len(report.history) == 2
