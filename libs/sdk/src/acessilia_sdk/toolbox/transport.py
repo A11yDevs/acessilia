@@ -29,6 +29,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxOperationNotFound,
     ToolboxProviderNotBound,
     ToolboxProviderNotFound,
+    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxSplitNotFound,
     ToolboxTimeout,
@@ -81,6 +82,14 @@ _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
     (409, "provider_not_bound"): (ToolboxProviderNotBound, "Provider not bound"),
     (409, "operation_cancelled"): (ToolboxOperationCancelled, "Operation cancelled"),
     (413, "upload_too_large"): (ToolboxUploadTooLarge, "Upload too large"),
+    # Output contract failures must precede status-based availability rules
+    # (``_raise_availability_error`` would otherwise read this 502 as an
+    # outage): the same bad output need not improve on a retry or another
+    # deployment, so it is looked up before that check runs (ADR-0040).
+    (502, "provider_output_invalid"): (
+        ToolboxProviderOutputInvalid,
+        "Provider output invalid",
+    ),
 }
 
 
