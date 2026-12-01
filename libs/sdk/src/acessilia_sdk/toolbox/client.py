@@ -26,8 +26,10 @@ from acessilia_sdk.toolbox.endpoints import (
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
     ToolboxCapabilityError,
+    ToolboxCapabilityNotFound,
     ToolboxError,
     ToolboxIncompatibleEndpoint,
+    ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     ToolboxUnavailable,
@@ -299,7 +301,15 @@ class ToolboxCapabilityClient:
             ToolboxIncompatibleEndpoint,
         )
         if missing_artifact_failover:
-            errors = (*errors, ToolboxArtifactNotFound)
+            # A typed configuration 404 on the artifact route says nothing
+            # about the artifact and ran nothing, so another endpoint may
+            # still serve it; ADR-0014's exception covers this 404 too (#949).
+            errors = (
+                *errors,
+                ToolboxArtifactNotFound,
+                ToolboxCapabilityNotFound,
+                ToolboxProviderNotFound,
+            )
         for endpoint, http, catalog in zip(self.endpoints, self._clients, self._catalogs):
             try:
                 if catalog is not None:

@@ -62,10 +62,24 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
 - `ToolboxProviderUnavailable` — serviço/provedor indisponível (HTTP 502, 503)
 - `ToolboxTimeout` — excedeu `toolbox_timeout_seconds`
 - `ToolboxUnsupportedMediaType` — tipo de mídia não suportado
-- `ToolboxArtifactNotFound` — artefato inexistente
+- `ToolboxArtifactNotFound` — artefato inexistente, ou 404 legado sem código tipado
 - `ToolboxContractViolation` — resposta fora do contrato (ex.: `status != "succeeded"`)
-- `ToolboxCapabilityError` — capacidade/provedor desconhecido
+- `ToolboxCapabilityError` — base para capacidade ou provider recusado pela Toolbox
+  - `ToolboxInvalidInput` — recusa 400 `invalid_input` (a requisição chegou a um provider)
+  - `ToolboxCapabilityNotFound` — capacidade não publicada (404 ou 400 legado, `capability_not_found`)
+  - `ToolboxProviderNotFound` — provider não configurado (404 ou 400 legado, `provider_not_found`)
+  - `ToolboxIncompatibleEndpoint` — catálogo secundário não publica a capacidade como esperado
 - `ToolboxAuthenticationError` — credenciais inválidas
+- `ToolboxProviderUnavailable` — HTTP 502/503 ou falha de transporte; elegível a retry
+- `ToolboxTimeout` — timeout; elegível a retry
+- `ToolboxUnavailable` — todos os endpoints falharam; `causes` mantém cada causa tipada
+
+Apenas `ToolboxTimeout` e `ToolboxProviderUnavailable` estão em `FAILOVER_ERRORS`
+e são repetidos. Um 404 tipado de capacidade/provider não sofre failover na
+execução de capacidade; o download de artefato o trata como os demais 404s
+(ADR-0014). Os demais códigos 404 conhecidos (`dataset_not_found`,
+`split_not_found`, `item_not_found`, `operation_not_found`) ainda caem em
+`ToolboxArtifactNotFound`; o mapeamento é acompanhado separadamente.
 
 ---
 

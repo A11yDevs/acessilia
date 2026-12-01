@@ -63,10 +63,24 @@ All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.t
 - `ToolboxProviderUnavailable` — service/provider unavailable (HTTP 502, 503)
 - `ToolboxTimeout` — exceeded `toolbox_timeout_seconds`
 - `ToolboxUnsupportedMediaType` — unsupported media type
-- `ToolboxArtifactNotFound` — artifact does not exist
+- `ToolboxArtifactNotFound` — artifact does not exist, or a legacy 404 without a typed code
 - `ToolboxContractViolation` — response does not meet the contract (e.g. `status != "succeeded"`)
-- `ToolboxCapabilityError` — unknown capability/provider
+- `ToolboxCapabilityError` — base for a capability or provider the Toolbox refuses
+  - `ToolboxInvalidInput` — the 400 `invalid_input` rejection (the request reached a provider)
+  - `ToolboxCapabilityNotFound` — capability not published (404 or legacy 400, `capability_not_found`)
+  - `ToolboxProviderNotFound` — provider not configured (404 or legacy 400, `provider_not_found`)
+  - `ToolboxIncompatibleEndpoint` — secondary catalogue does not publish the capability as expected
 - `ToolboxAuthenticationError` — invalid credentials
+- `ToolboxProviderUnavailable` — HTTP 502/503 or a transport failure; eligible for retry
+- `ToolboxTimeout` — timeout; eligible for retry
+- `ToolboxUnavailable` — every endpoint failed; `causes` keeps each typed cause
+
+Only `ToolboxTimeout` and `ToolboxProviderUnavailable` are in `FAILOVER_ERRORS`
+and are retried. A typed capability/provider 404 does not fail over on
+capability execution; artifact download treats it like other 404s (ADR-0014).
+Other known 404 codes (`dataset_not_found`, `split_not_found`, `item_not_found`,
+`operation_not_found`) still fall back to `ToolboxArtifactNotFound`; mapping
+them is tracked separately.
 
 ---
 

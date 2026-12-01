@@ -76,6 +76,14 @@ class ToolboxUnavailable(ToolboxProviderUnavailable):
         return (type(self), (self.causes,))
 
 
+class ToolboxCapabilityNotFound(ToolboxCapabilityError):
+    """The Toolbox does not publish the requested capability (HTTP 404, ``capability_not_found``)."""
+
+
+class ToolboxProviderNotFound(ToolboxCapabilityError):
+    """The Toolbox does not know the requested provider (HTTP 404, ``provider_not_found``)."""
+
+
 class ToolboxIncompatibleEndpoint(ToolboxCapabilityError):
     """A secondary endpoint does not publish the capability as the SDK expects."""
 
@@ -88,10 +96,12 @@ __all__ = [
     "ToolboxArtifactNotFound",
     "ToolboxAuthenticationError",
     "ToolboxCapabilityError",
+    "ToolboxCapabilityNotFound",
     "ToolboxContractViolation",
     "ToolboxError",
     "ToolboxIncompatibleEndpoint",
     "ToolboxInvalidInput",
+    "ToolboxProviderNotFound",
     "ToolboxProviderUnavailable",
     "ToolboxTimeout",
     "ToolboxUnavailable",

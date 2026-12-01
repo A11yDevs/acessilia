@@ -14,10 +14,12 @@ from acessilia_sdk.toolbox import (
     ArtifactRef,
     ToolboxArtifactNotFound,
     ToolboxCapabilityClient,
+    ToolboxCapabilityNotFound,
     ToolboxContractViolation,
     ToolboxEndpoint,
     ToolboxError,
     ToolboxIncompatibleEndpoint,
+    ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     ToolboxUnavailable,
@@ -350,6 +352,53 @@ async def test_unknown_artifact_without_file_is_raised() -> None:
             )
             with pytest.raises(ToolboxArtifactNotFound):
                 await client._execute("document.ocr", artifact_id="a1")
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [
+        ("capability_not_found", ToolboxCapabilityNotFound),
+        ("provider_not_found", ToolboxProviderNotFound),
+    ],
+    ids=["capability", "provider"],
+)
+async def test_configuration_404_is_not_retried_failed_over_or_resent(
+    code, error, sleeps
+) -> None:
+    """A typed configuration 404 is final for execution, with retries and resend on (#949)."""
+    failed_over = []
+    client = _client(
+        retries=2,
+        resend_file_on_missing_artifact=True,
+        on_failover=lambda endpoint, exc: failed_over.append((endpoint.base_url, exc)),
+    )
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            primary = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(
+                    404, json={"code": code, "message": "not configured"}
+                )
+            )
+            secondary = router.post(SECONDARY + EXECUTE)
+            catalog = router.get(SECONDARY + "/v1/capabilities")
+            with pytest.raises(error) as caught:
+                await client._execute(
+                    "document.ocr",
+                    artifact_id="a1",
+                    upload=("page.png", b"\x89PNG", "image/png"),
+                )
+        assert type(caught.value) is error
+        assert primary.call_count == 1
+        assert not secondary.called
+        assert not catalog.called
+        assert failed_over == []
+        assert sleeps == []
+        body = primary.calls.last.request.content
+        assert b"artifact_id=a1" in body
+        assert b'filename="page.png"' not in body
     finally:
         await client.close()
 
@@ -718,6 +767,37 @@ async def test_artifact_download_searches_another_endpoint_after_not_found(
                 assert destination.read_bytes() == b"previous complete file"
             assert first.call_count == second.call_count == 1
             assert list(tmp_path.iterdir()) == [destination]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "code", ["capability_not_found", "provider_not_found"], ids=["capability", "provider"]
+)
+async def test_artifact_download_searches_another_endpoint_after_a_typed_404(
+    tmp_path, code
+):
+    """ADR-0014's 404 rule also covers a typed configuration answer on the artifact route (#949)."""
+    from acessilia_sdk.toolbox.clients import ToolboxArtifactClient
+
+    client = ToolboxArtifactClient(endpoints=[PRIMARY, SECONDARY], retries=0)
+    destination = tmp_path / "result.pdf"
+    try:
+        with respx.mock() as router:
+            router.get(SECONDARY + "/v1/capabilities").respond(
+                200, json=[{"id": "artifact.retrieve", "version": 1}]
+            )
+            router.get(SECONDARY + "/v1/providers").respond(200, json=[])
+            first = router.get(f"{PRIMARY}/v1/artifacts/{PDF_ID}").respond(
+                404, json={"code": code, "message": "not configured"}
+            )
+            second = router.get(f"{SECONDARY}/v1/artifacts/{PDF_ID}").respond(
+                200, content=PDF
+            )
+            await client.download(PDF_ID, destination, magic=b"%PDF-")
+        assert destination.read_bytes() == PDF
+        assert first.call_count == second.call_count == 1
     finally:
         await client.close()
 

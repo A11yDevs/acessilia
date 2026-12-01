@@ -96,9 +96,14 @@ async def test_download_rejects_tampered_content(respx_mock, client, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_download_not_found(respx_mock, client, tmp_path):
+@pytest.mark.parametrize(
+    "body",
+    [{"detail": "gone"}, {"code": "artifact_not_found", "message": "gone"}],
+    ids=["legacy-detail", "artifact-code"],
+)
+async def test_download_not_found(respx_mock, client, tmp_path, body):
     respx_mock.get(f"{BASE_URL}/v1/artifacts/{ARTIFACT_ID}").mock(
-        return_value=httpx.Response(404, json={"detail": "gone"})
+        return_value=httpx.Response(404, json=body)
     )
     with pytest.raises(ToolboxArtifactNotFound):
         await client.download(ARTIFACT_ID, tmp_path / "out.pdf")

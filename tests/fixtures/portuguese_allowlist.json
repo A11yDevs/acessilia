@@ -123,7 +123,7 @@
     "libs/sdk/tests/clients/test_pdf_ua.py": 1,
     "libs/sdk/tests/test_catalog.py": 6,
     "libs/sdk/tests/test_failover.py": 2,
-    "libs/sdk/tests/test_transport.py": 8,
+    "libs/sdk/tests/test_transport.py": 7,
     "pyproject.toml": 6,
     "schemas/processing_manifest.schema.json": 1,
     "scripts/benchmark_formula_enrichment.py": 10,
