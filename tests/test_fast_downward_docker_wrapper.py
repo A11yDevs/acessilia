@@ -52,11 +52,20 @@ def filtered_name() -> str:
     return ""
 
 
+def current_name() -> str:
+    return (state / "present").read_text(encoding="utf-8") if (state / "present").exists() else ""
+
+
+def current_id() -> str:
+    return (state / "present_id").read_text(encoding="utf-8") if (state / "present_id").exists() else ""
+
+
 def remove_present() -> None:
-    try:
-        (state / "present").unlink()
-    except FileNotFoundError:
-        pass
+    for name in ("present", "present_id"):
+        try:
+            (state / name).unlink()
+        except FileNotFoundError:
+            pass
 
 
 if args[:1] == ["version"]:
@@ -65,21 +74,24 @@ if args[:1] == ["version"]:
 
 if args[:2] == ["container", "ls"]:
     path = present()
-    if path and path.read_text(encoding="utf-8") == filtered_name():
-        print("fake-container-id")
+    selected = filtered_name()
+    for argument in args:
+        if argument.startswith("id="):
+            selected = f"id:{argument[3:]}"
+            break
+    if path:
+        if selected.startswith("id:"):
+            if current_id() == selected[3:]:
+                print(current_id())
+        elif path.read_text(encoding="utf-8") == selected:
+            print(current_id() or "fake-container-id")
     raise SystemExit(0)
 
-if args[:2] == ["container", "inspect"]:
+if args[:2] == ["container", "inspect"] or args[:1] == ["inspect"]:
+    target = args[-1]
     path = present()
-    if path and (state / "label").exists():
-        print((state / "label").read_text(encoding="utf-8"))
-        raise SystemExit(0)
-    raise SystemExit(1)
-
-if args[:1] == ["inspect"]:
-    path = present()
-    if path and (state / "label").exists():
-        print((state / "label").read_text(encoding="utf-8"))
+    if path and (state / "label").exists() and target in {current_name(), current_id()}:
+        print(f"{current_id()}|{(state / 'label').read_text(encoding='utf-8')}")
         raise SystemExit(0)
     raise SystemExit(1)
 
@@ -90,9 +102,11 @@ if args[:1] == ["create"]:
         raise SystemExit(1)
     label = args[args.index("--label") + 1].split("=", 1)[1]
     (state / "label").write_text(label, encoding="utf-8")
+    container_id = f"fake-id-{name}"
+    (state / "present_id").write_text(container_id, encoding="utf-8")
     if "--cidfile" in args:
         cidfile = pathlib.Path(args[args.index("--cidfile") + 1])
-        cidfile.write_text(f"fake-id-{name}", encoding="utf-8")
+        cidfile.write_text(container_id, encoding="utf-8")
     delay = float(os.environ.get("FAKE_DOCKER_CREATE_DELAY", "0"))
     if os.environ.get("FAKE_DOCKER_LATE_CREATE") == "1":
         code = (
@@ -121,17 +135,24 @@ if os.environ.get("FAKE_DOCKER_IGNORE_TERM") == "1":
     signal.signal(signal.SIGTERM, lambda *_: None)
 
 if args[:1] == ["kill"]:
-    (state / "kill.txt").write_text(args[-1], encoding="utf-8")
+    target = args[-1]
+    (state / "kill.txt").write_text(target, encoding="utf-8")
+    if os.environ.get("FAKE_DOCKER_REPLACE_ON_KILL") == "1":
+        name = current_name()
+        (state / "present").write_text(name, encoding="utf-8")
+        (state / "present_id").write_text("fake-id-foreign", encoding="utf-8")
+        (state / "label").write_text("foreign-run", encoding="utf-8")
     time.sleep(float(os.environ.get("FAKE_DOCKER_KILL_SLEEP", "0")))
-    if os.environ.get("FAKE_DOCKER_KILL_FAIL") != "1":
+    if os.environ.get("FAKE_DOCKER_KILL_FAIL") != "1" and target in {current_name(), current_id()}:
         remove_present()
         raise SystemExit(0)
     raise SystemExit(1)
 
 if args[:1] == ["rm"]:
-    (state / "rm.txt").write_text(args[-1], encoding="utf-8")
+    target = args[-1]
+    (state / "rm.txt").write_text(target, encoding="utf-8")
     time.sleep(float(os.environ.get("FAKE_DOCKER_RM_SLEEP", "0")))
-    if os.environ.get("FAKE_DOCKER_RM_FAIL") != "1":
+    if os.environ.get("FAKE_DOCKER_RM_FAIL") != "1" and target in {current_name(), current_id()}:
         remove_present()
         raise SystemExit(0)
     raise SystemExit(1)
@@ -302,6 +323,36 @@ def test_a_legitimate_planner_exit_one_is_preserved(tmp_path: Path) -> None:
     assert completed.returncode == 1, completed.stderr
     assert not (state / "kill.txt").exists()
     assert not (state / "rm.txt").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_name_reused_after_ownership_check_is_not_removed(tmp_path: Path) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    process = subprocess.Popen(
+        [str(WRAPPER), "--search", "astar(blind())"],
+        cwd=tmp_path,
+        env=_env(bin_dir, state, FAKE_DOCKER_REPLACE_ON_KILL="1"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        own_name = _wait_for(state / "started", process)
+        process.send_signal(signal.SIGTERM)
+        stdout, stderr = process.communicate(timeout=15)
+    finally:
+        if process.poll() is None:  # pragma: no cover - only on a broken trap
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+    assert process.returncode == 143, (stdout, stderr)
+    assert (state / "present_id").read_text(encoding="utf-8") == "fake-id-foreign"
+    assert (state / "label").read_text(encoding="utf-8") == "foreign-run"
+    assert (state / "present").read_text(encoding="utf-8") == own_name
+    own_id = f"fake-id-{own_name}"
+    assert (state / "kill.txt").read_text(encoding="utf-8") == own_id
+    assert (state / "rm.txt").read_text(encoding="utf-8") == own_id
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")

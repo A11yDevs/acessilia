@@ -86,14 +86,6 @@ docker_limited() {
   wait_limited "$pid" "$seconds"
 }
 
-resource_ref() {
-  if [ -n "$container_id" ]; then
-    printf '%s' "$container_id"
-  else
-    printf '%s' "$container"
-  fi
-}
-
 # 0: present, 1: confirmed absent, 2: could not ask the daemon.
 container_present() {
   local seconds=$1
@@ -103,26 +95,49 @@ container_present() {
   [ -n "$ids" ]
 }
 
-container_owner() {
-  local seconds=$1
-  docker_limited "$seconds" docker inspect \
-    --format '{{ index .Config.Labels "acessilia.fast-downward.run" }}' \
-    "$(resource_ref)" 2>/dev/null
+container_present_id() {
+  local seconds=$1 ref=$2
+  local ids
+  ids=$(docker_limited "$seconds" docker container ls -a --no-trunc \
+    --filter "id=$ref" --format '{{.ID}}' 2>/dev/null) || return 2
+  [ -n "$ids" ]
 }
 
-# 0: own container present, 1: absent, 2: cannot verify, 3: another run owns it.
+# "<full id>|<ownership token>" for a name or full ID. A non-zero status means
+# the resource is absent or the daemon could not be asked; callers establish
+# absence with container_present/container_present_id before using this.
+inspect_identity() {
+  local seconds=$1 ref=$2
+  docker_limited "$seconds" docker inspect \
+    --format '{{.Id}}|{{ index .Config.Labels "acessilia.fast-downward.run" }}' \
+    "$ref" 2>/dev/null
+}
+
+# Resolve a name to a full ID and pin it only when the label proves ownership.
+# 0: pinned, 2: cannot verify, 3: another run owns it.
+resolve_identity_by_name() {
+  local seconds=$1
+  local info
+  local id
+  local owner
+  info=$(inspect_identity "$seconds" "$container") || return 2
+  id=${info%%|*}
+  owner=${info#*|}
+  if [ -z "$id" ]; then return 2; fi
+  if [ "$owner" != "$run_token" ]; then return 3; fi
+  container_id=$id
+  return 0
+}
+
+# 0: own container present (ID pinned), 1: absent, 2: cannot verify, 3: another run owns it.
 container_owned_present() {
   local seconds=2
   local probe=0
-  local owner_status=0
-  local owner
   container_present "$seconds" || probe=$?
   if [ "$probe" -eq 1 ]; then return 1; fi
   if [ "$probe" -eq 2 ]; then return 2; fi
-  owner=$(container_owner "$seconds") || owner_status=$?
-  if [ "$owner_status" -ne 0 ]; then return 2; fi
-  if [ "$owner" = "$run_token" ]; then return 0; fi
-  return 3
+  resolve_identity_by_name "$seconds" || return $?
+  return 0
 }
 
 cleanup() {
@@ -151,20 +166,42 @@ cleanup() {
       fi
       limit=$remaining
       if [ "$limit" -gt 2 ]; then limit=2; fi
+      if [ -z "$container_id" ] && [ -n "$cidfile" ] && [ -s "$cidfile" ]; then
+        container_id=$(cat "$cidfile")
+      fi
       probe=0
-      container_present "$limit" || probe=$?
+      if [ -n "$container_id" ]; then
+        container_present_id "$limit" "$container_id" || probe=$?
+      else
+        container_present "$limit" || probe=$?
+      fi
       if [ "$probe" -eq 0 ]; then
-        owner_status=0
-        owner=$(container_owner "$limit") || owner_status=$?
-        if [ "$owner_status" -ne 0 ]; then
-          cleanup_error "cannot verify ownership of $container: Docker command failed"
-          break
-        fi
-        if [ "$owner" != "$run_token" ]; then
-          cleanup_error "refusing to remove $container: it belongs to another run"
-          break
+        if [ -z "$container_id" ]; then
+          resolved=0
+          resolve_identity_by_name "$limit" || resolved=$?
+          if [ "$resolved" -eq 3 ]; then
+            cleanup_error "refusing to remove $container: it belongs to another run"
+            break
+          elif [ "$resolved" -ne 0 ]; then
+            cleanup_error "cannot verify ownership of $container: Docker command failed"
+            break
+          fi
+        else
+          info=$(inspect_identity "$limit" "$container_id") || {
+            cleanup_error "cannot verify ownership of $container: Docker command failed"
+            break
+          }
+          owner=${info#*|}
+          if [ "$owner" != "$run_token" ]; then
+            cleanup_error "refusing to remove $container: it belongs to another run"
+            break
+          fi
         fi
         created=1
+        if [ -z "$container_id" ]; then
+          cleanup_error "cannot remove $container: no owned container ID was confirmed"
+          break
+        fi
         remaining=$((deadline - SECONDS))
         if [ "$remaining" -le 0 ]; then
           cleanup_budget_exhausted "after confirming ownership"
@@ -172,7 +209,7 @@ cleanup() {
         fi
         limit=$remaining
         if [ "$limit" -gt 2 ]; then limit=2; fi
-        docker_limited "$limit" docker kill "$(resource_ref)" >/dev/null 2>&1 || true
+        docker_limited "$limit" docker kill "$container_id" >/dev/null 2>&1 || true
         remaining=$((deadline - SECONDS))
         if [ "$remaining" -le 0 ]; then
           cleanup_budget_exhausted "after docker kill"
@@ -180,7 +217,7 @@ cleanup() {
         fi
         limit=$remaining
         if [ "$limit" -gt 2 ]; then limit=2; fi
-        docker_limited "$limit" docker rm -f "$(resource_ref)" >/dev/null 2>&1 || true
+        docker_limited "$limit" docker rm -f "$container_id" >/dev/null 2>&1 || true
       elif [ "$probe" -eq 1 ] && [ "$created" -eq 1 ]; then
         break
       elif [ "$probe" -eq 2 ]; then

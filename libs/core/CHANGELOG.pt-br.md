@@ -20,7 +20,7 @@ infraestrutura (125), enquanto um encerramento legítimo do planejador sem
 recurso sobrevivente mantém o código. Uma criação pendente que não pode ser
 confirmada é reportada como resultado de limpeza incerto. Falhas de limpeza são
 reportadas no stderr e chegam a `FastDownwardRun.detail`; um planejamento normal
-não faz chamadas Docker extras. O job `planning-backends` do CI verifica que o daemon real não
+não faz chamadas Docker extras. A limpeza resolve o nome para o ID completo e fixa esse ID antes de qualquer operação destrutiva, então um contêiner que reutilize o nome nunca é tocado. O job `planning-backends` do CI verifica que o daemon real não
 deixa contêiner após um timeout forçado. O executável direto mantém o
 encerramento do grupo de processos do #1023.
 

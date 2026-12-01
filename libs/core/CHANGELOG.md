@@ -20,7 +20,7 @@ no surviving resource keeps its code. A pending creation that cannot be
 confirmed is reported as an uncertain cleanup result. Cleanup failures are
 reported on stderr and reach `FastDownwardRun.detail`; a normal planning run
 makes no extra Docker calls.
-The `planning-backends` CI job verifies the real daemon leaves no container
+The cleanup resolves a name to the full container ID and pins that ID before any destructive operation, so a container that replaces the name is never touched. The `planning-backends` CI job verifies the real daemon leaves no container
 after a forced timeout. The direct executable keeps the process-group
 termination from #1023.
 
