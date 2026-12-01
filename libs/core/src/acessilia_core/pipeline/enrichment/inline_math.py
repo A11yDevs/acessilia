@@ -24,9 +24,6 @@ from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import INLINE_MATH_CONTENT_TYPES, record_derived
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _OVERLAY_HOST_TOLERANCE, _bbox
-from acessilia_core.pipeline.formula_conversions import (
-    carries_inline_math as _carries_inline_math,
-)
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
 from docstruct.geometry.boxes import holds_point
@@ -39,6 +36,14 @@ from docstruct.text.inline_math import (
     top_left_box,
 )
 from docstruct.text.negation_overlay import is_detached_overlay
+
+#: The manifest field that records the run's inline-math detection policy
+#: (#873), the values it accepts, and the legacy default. The job configuration
+#: owns the value; a work manifest carries it so the selector never reads the
+#: ambient configuration.
+INLINE_MATH_POLICY_KEY = "inline_math_detection_policy"
+INLINE_MATH_POLICIES = frozenset({"fonts", "off"})
+INLINE_MATH_LEGACY_POLICY = "fonts"
 
 #: Element types whose text the exporters render as prose with inline math.
 _INLINE_MATH_ELEMENT_TYPES = INLINE_MATH_CONTENT_TYPES - {"table"}
@@ -108,7 +113,82 @@ def run_text_spans(
     )
 
 
+def inline_math_policy(manifest: ProcessingManifest) -> str:
+    """The policy recorded when the manifest was planned, or ``fonts``.
+
+    This is the pure selector's source: it has no job configuration and must
+    keep a legacy manifest's previous ``fonts`` obligations. A manifest from
+    before #873 has no policy; an invalid recorded value also falls back to
+    ``fonts`` (never silently disabling the selector) and is logged. Execution
+    paths with the job configuration use :func:`_inline_math_enabled`, where
+    the job is authoritative."""
+    value = manifest.extractor.configuration.get(INLINE_MATH_POLICY_KEY)
+    if value is None:
+        return INLINE_MATH_LEGACY_POLICY
+    if isinstance(value, str) and value in INLINE_MATH_POLICIES:
+        return value
+    logger.warning(
+        "Manifest {}: invalid {} {!r}; using {}",
+        manifest.manifest_id,
+        INLINE_MATH_POLICY_KEY,
+        value,
+        INLINE_MATH_LEGACY_POLICY,
+    )
+    return INLINE_MATH_LEGACY_POLICY
+
+
+def record_inline_math_policy(manifest: ProcessingManifest, policy: str) -> str:
+    """Record the run's effective policy in a work manifest (#873).
+
+    The job's configuration is authoritative at every composition point (a new
+    run, a recovered checkpoint, a migration seed). A different value already
+    recorded is replaced, with a warning, so the selector and the plan/replan
+    reconciliation agree with the job. Execution paths that receive the job's
+    ``DocumentConfig`` use it directly (:func:`_inline_math_enabled`) and are
+    never governed by a divergent recorded value. An invalid job policy is
+    refused instead of silently disabling the step."""
+    if policy not in INLINE_MATH_POLICIES:
+        raise ValueError(
+            "inline_math_detection must be one of "
+            + ", ".join(sorted(INLINE_MATH_POLICIES))
+            + f"; got {policy!r}"
+        )
+    recorded = manifest.extractor.configuration.get(INLINE_MATH_POLICY_KEY)
+    if recorded is not None and recorded != policy:
+        logger.warning(
+            "Manifest {}: {} {!r} differs from the job policy {!r}; using the "
+            "job policy",
+            manifest.manifest_id,
+            INLINE_MATH_POLICY_KEY,
+            recorded,
+            policy,
+        )
+    manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] = policy
+    return policy
+
+
+def inherit_inline_math_policy(
+    manifest: ProcessingManifest, source: ProcessingManifest
+) -> str | None:
+    """Give a recovered work manifest the policy its plan recorded.
+
+    A legacy plan manifest has no field (adding one would change the hash its
+    plan binds); the execution handlers fall back to the job's document config
+    and the replan records the policy before reconciling."""
+    if INLINE_MATH_POLICY_KEY not in source.extractor.configuration:
+        return None
+    return record_inline_math_policy(manifest, inline_math_policy(source))
+
+
 def _inline_math_enabled(manifest: ProcessingManifest, document: DocumentConfig) -> bool:
+    """Whether the job enabled the typographic detection for this source.
+
+    The job's ``DocumentConfig`` is authoritative in the execution paths that
+    receive it (the optional-call gate, the prose/table handlers and the status
+    message), so a divergent or invalid value recorded in a recovered manifest
+    cannot enable or disable work behind the job's back. The pure selector
+    (:func:`inline_math_policy`) reads the recorded field for the plan.
+    """
     return (
         document.inline_math_detection == "fonts"
         and manifest.source.media_type == "application/pdf"
@@ -406,28 +486,28 @@ async def _mark_table_inline_math(
 def inline_math_pending(manifest: ProcessingManifest) -> list[str]:
     """The elements the inline math step still has work on, in document order.
 
-    In a PDF:
+    In a PDF, only when the manifest records the ``fonts`` policy:
     - the prose elements with boxes and text that no detection has marked
       yet, which the detection marks;
-    - the prose elements without boxes that already carry a ``$…$`` span: the
-      detection cannot read them, but they are variable evidence the formula
-      conversions may not have seen, which the step's invalidation weighs;
-    - the tables whose marks went stale (``inline_math_renewed``).
+    - the prose or table elements whose marks went stale
+      (``inline_math_renewed``), which the step marks again.
 
-    A block the plan added (a ``rescue-omitted`` paragraph) is one of them,
-    so it gets the step on the replan (#640, M4b) instead of in a pass after
-    execution (#599). Whether the detection is on is the run's config, not
-    the manifest's: with it off the step marks nothing, but still weighs the
-    evidence a block already carries, as the pass after execution did.
+    With the detection ``off`` the step has no target: it cannot mark a run
+    from the fonts, and the formula conversions are invalidated by the payload
+    projection against the delivered context (ADR-0036), not by this step.
+    The policy comes from the manifest (``inline_math_detection_policy``,
+    #873), never from the ambient config. A block the plan added (a
+    ``rescue-omitted`` paragraph) is one of the candidates, so it gets the step
+    on the replan (#640, M4b) instead of in a pass after execution (#599).
     """
     if manifest.source.media_type != "application/pdf":
+        return []
+    if inline_math_policy(manifest) != "fonts":
         return []
     renewed = inline_math_renewed(manifest)
     return [
         element.id for element in manifest.elements
-        if _is_prose_inline_math_candidate(element)
-        or _carries_unread_inline_math(element)
-        or element.id in renewed
+        if _is_prose_inline_math_candidate(element) or element.id in renewed
     ]
 
 
@@ -440,8 +520,12 @@ def inline_math_renewed(manifest: ProcessingManifest) -> set[str]:
     of the step covers was changed after it: its earlier marks no longer hold,
     and it joins a new obligation (``DocumentStep.renewed``). An exhausted
     obligation still covers it, so a failed attempt cannot reopen forever.
-    """
+    With the detection off nothing can renew a mark, so the step owns no
+    stale element; the payload projection still handles the formula
+    conversions (ADR-0036)."""
     if manifest.source.media_type != "application/pdf":
+        return set()
+    if inline_math_policy(manifest) != "fonts":
         return set()
     return {
         element.id for element in manifest.elements
@@ -451,17 +535,6 @@ def inline_math_renewed(manifest: ProcessingManifest) -> set[str]:
             or _is_table_inline_math_candidate(element)
         )
     }
-
-
-def _carries_unread_inline_math(element: ManifestElement) -> bool:
-    """A prose element the detection cannot read (no boxes) that already
-    carries ``$…$``, and that no detection has marked."""
-    return (
-        element.type in _INLINE_MATH_ELEMENT_TYPES
-        and "inline_math_detection" not in element.metadata
-        and not any(provenance.bbox is not None for provenance in element.provenance)
-        and _carries_inline_math(element)
-    )
 
 
 async def _enrich_inline_math(
@@ -479,6 +552,11 @@ async def _enrich_inline_math(
     The run's text-span reader (``RunPorts.services``) is the one the table
     enrichment uses, so a page already fetched is not requested again and a
     capability that failed is not asked again.
+
+    With the detection off the two mark functions do nothing, but an admitted
+    legacy target still loses its ``inline_math_stale`` flag: it records that
+    the attempt cannot mark this element again, not a typographic change. The
+    element's content and the results already recorded stay untouched.
     """
     prose = await _mark_inline_math(manifest, source_path, document, text_spans, targets=targets)
     stale = frozenset(

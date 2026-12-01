@@ -43,6 +43,7 @@ from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ProcessingManifest, validate_obligation_graph
 from acessilia_core.manifest.retired import retire_obligations, retired_kinds
 from acessilia_core.pipeline.checkpointing import restored_admission_deferred_ids
+from acessilia_core.pipeline.enrichment.inline_math import record_inline_math_policy
 from acessilia_core.planning import toolbox_gate
 from acessilia_core.planning.models import NominalPlan
 
@@ -62,16 +63,23 @@ class PlanSeed:
 
 
 def migrate_plan_checkpoint(
-    plan_state: Mapping[str, Any], manifest: ProcessingManifest, toolbox: ToolboxConfig
+    plan_state: Mapping[str, Any],
+    manifest: ProcessingManifest,
+    toolbox: ToolboxConfig,
+    policy: str | None = None,
 ) -> PlanSeed | None:
     """The seed of the plan replacing a checkpoint with retired kinds, or ``None``.
 
     ``manifest`` is the checkpoint's manifest, already validated by the
-    caller as on any resume; it is changed in place when migrated.
+    caller as on any resume; it is changed in place when migrated. The job's
+    ``inline_math_detection`` ``policy`` is recorded before the new plan is
+    built, because the seed manifest is hashed by that plan (#1006 review).
     """
     kinds = retired_kinds(manifest)
     if not kinds:
         return None
+    if policy is not None:
+        record_inline_math_policy(manifest, policy)
     plan = NominalPlan.model_validate(plan_state["plan"])
     removed = set(retire_obligations(manifest))
     validate_obligation_graph(manifest)

@@ -2,6 +2,28 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.58 — enrichment decisions come from the manifest and validated answers (#873, #896)
+
+- The orchestrator records the effective `inline_math_detection_policy` in
+  every work manifest it composes — a new run, an enriched, plan or execution
+  checkpoint, and a migration seed — and the selector reads it instead of the
+  ambient config. With `off` the step has no target: it cannot mark a run, and
+  the formula conversions are invalidated only by the payload projection
+  against the delivered context (ADR-0036). With `fonts` it keeps the
+  typographic prose and the prose or tables whose marks went stale. A manifest
+  from before this field keeps the previous `fonts` selection; an invalid
+  recorded value warns and falls back to `fonts`, and a divergent job policy
+  replaces it. Execution paths that receive the job's document config use it
+  directly (the optional-call gate, the prose/table handlers and the status),
+  so a divergent recorded value cannot enable or disable their work. A legacy
+  obligation is preserved but not extended, and an attempt under `off` may
+  clear its stale flag without changing the content. The handler never drops
+  a conversion as it marks.
+- Formula classification no longer records an unreachable
+  `empty_description` reason: the output contract rejects an empty
+  description before the fold, and the legacy value stays tolerated by the
+  cache contract.
+
 ## 0.3.57 — validity of the causal pilot's evidence (#1048, #934)
 
 The causal formula pilot reads a crop, a refusal or a conversion as a fact

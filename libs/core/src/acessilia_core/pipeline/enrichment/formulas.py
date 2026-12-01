@@ -199,10 +199,10 @@ async def _classify_formula_regions(
     A drawing is described once and reconciled as a picture.
     A candidate the model explicitly cannot classify (``classification_uncertain``)
     keeps its source content and goes to human review. A call that gives no
-    answer (open breaker, no crop, model failure, empty description) is no
+    answer (open breaker, no crop, model failure or admission rejection) is no
     evidence against mathematics: the candidate stays ``unclassified`` and
-    takes the formula path it took before this check, whose vision fallback
-    can still reclassify it.
+    takes the formula path it took before this check, whose vision fallback can
+    still reclassify it.
     """
     candidates = [
         element for element in formulas_needing_classification(manifest)
@@ -248,13 +248,12 @@ async def _classify_formula_regions(
                     status, reason = "unresolved", "classification_uncertain"
                 elif output.kind == "formula":
                     status, reason = "math", None
-                elif output.description.strip():
+                elif output.description:
                     _reclassify_formula_picture(
                         manifest, element, output, image, source="candidate_inspection"
                     )
                     return
-                else:
-                    reason = "empty_description"
+                # A validated description has non-whitespace text; no empty_description branch (#896).
             element.metadata["formula_classification"] = {
                 "status": status,
                 "reason": reason,
@@ -294,9 +293,9 @@ def formulas_needing_classification(manifest: ProcessingManifest) -> list[Manife
       gave (#862 review).
     - **Decided or tried.** ``math`` and ``unresolved`` are decisions, and a
       drawing is a picture now. A classification that got no answer
-      (``unclassified``: no crop, an open breaker, a model failure, an empty
-      answer) is tried again when the step runs again, as the other
-      composite steps retry an object that failed; within one run the
+      (``unclassified``: no crop, an open breaker, a model failure or an
+      admission rejection) is tried again when the step runs again, as the
+      other composite steps retry an object that failed; within one run the
       obligation that tried it is closed, so it is not asked twice.
     """
     if manifest.source.media_type not in RENDER_MEDIA_TYPES:
@@ -644,9 +643,10 @@ class _FormulaEnrichment:
             return _VisionReading(latex="", confidence=None, reclassified=False)
         if (
             output.kind == "description"
-            and output.description.strip()
             and not output.classification_uncertain
         ):
+            # A validated description has non-whitespace text (#896); no strip
+            # is needed to tell it from a formula answer.
             # A non-mathematical description corrects the label.
             _reclassify_formula_picture(
                 self.manifest, element, output, image_bytes, source="recognition_fallback"

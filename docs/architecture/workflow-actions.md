@@ -72,9 +72,9 @@ the manifest carries. Since 0.3.20 (M4b) that pass is gone. A block the plan
 adds gets the `mark-inline-math` obligation through the reconciliation, and a
 run that completed with such work replans for it, as a discovery, its job
 reopened for that replan. A table adopted from the secondary provider is
-flagged `inline_math_stale`, and the same step marks it again. When the step
-marks a block after a formula conversion already ran, it drops that
-conversion, so the canonical build redoes it with the final variables.
+flagged `inline_math_stale`, and the same step marks it again. The step never
+drops a formula conversion as it marks: the payload projection decides once,
+against the delivered context (ADR-0036).
 
 The plan then works on what enrichment produced. Some methods only check that
 work: `vision-description` checks the descriptions and `pandoc-table` checks
@@ -383,11 +383,10 @@ the manifest. **The enrichment migration needs no domain change.**
      obligation. An exhausted obligation still covers it, so a degraded
      attempt is not reopened forever.
    - *Evidence the detection cannot read.* A prose block without boxes that
-     already carries `$…$` (a rescued paragraph) joins the step too: the
-     step marks nothing in it, but weighs it to drop the conversions made
-     before it, as the pass after execution of #599 did. With
-     `INLINE_MATH_DETECTION=off` the step is still planned for the same
-     reason, marks nothing and reports `detection: off`.
+     already carries `$…$` (a rescued paragraph) is not a target of this
+     step: the payload projection reads the delivered spans and drops the
+     conversions the final context changes (ADR-0036). With
+     `INLINE_MATH_DETECTION=off` the step has no target at all.
    - *A non-critical step.* `mark-inline-math` is non-critical
      (`DocumentStep.critical=False`): when it is exhausted, the conversions
      that waited for it lose that edge and run without its variables,
@@ -517,7 +516,7 @@ all of them:
 | Step | Kind and method | Targets | Dropped from its targets | Depends on it |
 |---|---|---|---|---|
 | Table enrichment (M2, 0.3.12) | `enrich-tables`, `table-enrichment` | every table | an element no longer a table | `linearize-table`, `select-table-source`, and the page obligations of a page with a table |
-| Prose inline math (M4b, 0.3.20) | `mark-inline-math`, `inline-math-marker` | in a PDF, the prose (paragraphs, list items, captions, footnotes) with boxes and text that no detection has marked, and the tables whose marks went stale (`inline_math_stale`) | an element no longer prose or a table | the page obligations of a page with such an element, and, whatever their targets, `verbalize-formula` (`waiting_kinds`) |
+| Prose inline math (M4b, 0.3.20) | `mark-inline-math`, `inline-math-marker` | in a PDF, when the manifest policy is `fonts`, the prose (paragraphs, list items, captions, footnotes) with boxes and text that no detection has marked, plus the prose or tables whose marks went stale (`inline_math_stale`); with `off`, no target | an element no longer prose or a table | the page obligations of a page with such an element, and, whatever their targets, `verbalize-formula` (`waiting_kinds`) |
 | Formula region classification (M4a, 0.3.19) | `classify-formula-regions`, `formula-region-classifier` | in a source that can be rendered, the formulas without LaTeX markup that no classification has decided, except one the descriptions turned into a formula | an element no longer a formula (a drawing it described is a picture) | `recognize-formulas` (they share the formula), `verbalize-formula`, and the page obligations of a page with a formula |
 | Formula LaTeX (M3, 0.3.15) | `recognize-formulas`, `formula-recognizer` | the formulas with an equation label to separate and, in a source that can be rendered, the ones without LaTeX that no recognition has recorded | an element no longer a formula (the recognition read it as a picture) | `verbalize-formula` and the page obligations of a page with a formula |
 | Picture descriptions (M1, 0.3.14) | `describe-images`, `picture-description` | the pictures not described yet; without pictures, in a mostly visual document, its placeholder visuals, or the first element of a one-page one; never a formula or a table | an element that became a formula or a table | `describe-image`, and the page obligations of a page with a picture |

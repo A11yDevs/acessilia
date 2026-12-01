@@ -110,9 +110,12 @@ def test_a_description_with_only_a_formula_becomes_a_formula(description: str) -
     assert VisionOutput.model_validate(output.model_dump()) == output
 
 
-def test_a_description_with_neither_text_nor_formula_is_still_rejected() -> None:
+@pytest.mark.parametrize("description", ["", "   "])
+def test_a_description_with_neither_text_nor_formula_is_still_rejected(description: str) -> None:
     with pytest.raises(ValidationError, match="description is required"):
-        validate_structured_content(_vision_json(kind="description"), VisionOutput)
+        validate_structured_content(
+            _vision_json(kind="description", description=description), VisionOutput
+        )
 
 
 def test_json_content_is_validated_into_the_requested_schema() -> None:

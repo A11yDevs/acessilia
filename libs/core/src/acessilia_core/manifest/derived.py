@@ -104,8 +104,9 @@ def record_derived(element: ManifestElement, key: str) -> None:
 def _drop_derived_key(element: ManifestElement, key: str) -> bool:
     """Remove one derived key; an inline-math mark that goes stale is re-queued.
 
-    ``inline_math_pending`` includes every unmarked prose candidate, but only
-    stale tables; any element whose mark is dropped must set
+    ``inline_math_pending`` includes the typographic prose candidates when the
+    manifest policy is ``fonts``, the unmarked prose that already carries
+    evidence, and stale tables; any element whose mark is dropped must set
     ``inline_math_stale`` so the reconciliation can renew it and the step can
     re-mark it. Exhausted obligations still cover the element, so this cannot
     reopen a failed attempt forever.

@@ -167,6 +167,93 @@ async def test_a_field_outside_the_processing_identity_changes_nothing(monkeypat
     assert counts == {"media": 0, "extraction": 0, "enrichment": 0, "planning": 0}
 
 
+def test_a_legacy_plan_checkpoint_keeps_its_hash_and_the_real_binding() -> None:
+    """A plan checkpoint written before #873 has no policy. The legacy plan is
+    built from that manifest, so its hash binds it; reusing it must not add
+    the field. The real binding check passes and the job config stays
+    authoritative for execution (R19/R20)."""
+    import asyncio
+    import json
+
+    from acessilia_core.pipeline.enrichment.inline_math import (
+        inline_math_detection_status,
+    )
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    config = core_config(document={"inline_math_detection": "off"})
+    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    _, plan = PlannerAgent().plan(manifest)
+    store = MemoryCheckpoints("legacy-plan-binding")
+    checkpoints = RunCheckpoints(store, config)
+    availability = pddl.toolbox_gate.AvailabilityDecision.from_metadata({}, config.toolbox)
+    asyncio.run(checkpoints.save_plan(plan, None, manifest, availability, [], 0))
+    before = json.loads(json.dumps(store.phases["plan"]["manifest"]))
+
+    ctx = SimpleNamespace(checkpoints=checkpoints, config=config, status_callback=None)
+    state = asyncio.run(build_orchestrator()._load_or_build_plan(ctx, manifest))
+
+    assert state.plan.plan_id == plan.plan_id
+    assert json.loads(json.dumps(store.phases["plan"]["manifest"])) == before
+    assert "inline_math_detection_policy" not in (
+        state.planning_manifest.extractor.configuration
+    )
+    # A real executor can still bind the plan to the untouched manifest.
+    build_orchestrator().executor._validate_binding(state.plan, state.planning_manifest)
+    # Execution paths use the job config, not the absent recorded field.
+    assert inline_math_detection_status(state.planning_manifest, config.document) == "off"
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_execution_checkpoint_inherits_the_plan_policy() -> None:
+    """The execution checkpoint's manifest is another copy; a legacy one
+    without the policy gets it from the plan's manifest before resuming."""
+    import asyncio
+
+    from acessilia_core.pipeline.enrichment.inline_math import INLINE_MATH_POLICY_KEY
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    planning_manifest = build_manifest(
+        [build_element("p-1", "paragraph", text="Text.")], []
+    )
+    planning_manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] = "off"
+    _, plan = PlannerAgent().plan(planning_manifest)
+
+    legacy = planning_manifest.model_copy(deep=True)
+    legacy.extractor.configuration.pop(INLINE_MATH_POLICY_KEY, None)
+    captured = {}
+
+    class Executor:
+        def execute(self, plan, manifest, *, resume=None, **_kwargs):
+            captured["policy"] = resume.manifest.extractor.configuration.get(
+                INLINE_MATH_POLICY_KEY
+            )
+            return resume.manifest, SimpleNamespace(status="completed", steps=[])
+
+    class Checkpoints:
+        active = False
+
+        def accept(self, _phase):
+            pass
+
+    orchestrator = build_orchestrator()
+    await orchestrator._run_plan(
+        plan,
+        planning_manifest,
+        {
+            "plan_id": plan.plan_id,
+            "manifest": manifest_payload(legacy),
+            "results": [],
+            "replan_required": False,
+        },
+        Checkpoints(),
+        None,
+        asyncio.get_running_loop(),
+        executor=Executor(),
+    )
+
+    assert captured["policy"] == "off"
+
+
 @pytest.mark.asyncio
 async def test_a_gate_change_plans_again_from_the_enriched_manifest(monkeypatch, tmp_path) -> None:
     counts = await _resume_counts(

@@ -229,6 +229,35 @@ async def test_the_inline_math_is_marked_inside_the_plan_before_the_formula_conv
 
 
 @pytest.mark.asyncio
+async def test_the_run_records_the_inline_math_policy_in_the_manifest(
+    monkeypatch, tmp_path
+) -> None:
+    """#873: the selector reads the effective policy from the manifest, so the
+    run records it before the document steps are reconciled."""
+    from acessilia_core.manifest.models import BoundingBox, Provenance
+
+    config = core_config(document={"inline_math_detection": "off"})
+    paragraph = build_element("p", "paragraph", text="plain prose")
+    paragraph.provenance = [
+        Provenance(
+            page_number=1,
+            bbox=BoundingBox(left=50, top=100, right=500, bottom=120, coord_origin="TOPLEFT"),
+        )
+    ]
+
+    _, _, _, manifest = await _run(
+        monkeypatch, tmp_path, config=config, elements=[paragraph]
+    )
+
+    assert manifest.extractor.configuration["inline_math_detection_policy"] == "off"
+    # If the policy were recorded after the reconciliation, this boxed plain
+    # paragraph would still get a typographic mark-inline-math obligation.
+    assert not [
+        item for item in manifest.obligations if item.kind == "mark-inline-math"
+    ]
+
+
+@pytest.mark.asyncio
 async def test_the_vision_stages_get_the_vision_config_of_the_run(monkeypatch, tmp_path) -> None:
     """ADR-0016 step 3: the run's ``VisionConfig``, not the settings, reaches each stage."""
     config = core_config(vision={"breaker_threshold": 7, "concurrency": 3})

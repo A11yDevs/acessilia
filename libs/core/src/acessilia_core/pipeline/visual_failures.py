@@ -35,8 +35,9 @@ _RETRYABLE_VISUAL_FAILURES = frozenset(
 #: rerun (#544 review): the vision model gave no answer, the shared breaker
 #: was open, the crop could not be rendered, ``math.recognize`` was down, or
 #: the local model-call runner had no admission capacity (#590). An answer
-#: (``empty_description``, ``classification_uncertain``) would come back the
-#: same and does not count.
+#: (``classification_uncertain``) would come back the same and does not count.
+#: A manifest from before #896 may still carry ``empty_description``; it is a
+#: legacy value, not a retryable outage, and does not count.
 _RETRYABLE_FORMULA_FAILURES = frozenset(
     {
         "crop_unavailable",

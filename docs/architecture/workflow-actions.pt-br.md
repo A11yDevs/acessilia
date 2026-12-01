@@ -74,9 +74,9 @@ passada não existe mais. Um bloco que o plano acrescenta ganha a obrigação
 `mark-inline-math` pela reconciliação, e uma execução que terminou com esse
 trabalho replaneja para ele, como uma descoberta, com o job reaberto para
 esse replanejamento. Uma tabela adotada do provedor secundário é marcada como
-`inline_math_stale`, e o mesmo passo a marca de novo. Quando o passo marca um
-bloco depois que uma conversão de fórmula já rodou, ele descarta essa
-conversão, para que o build canônico a refaça com as variáveis finais.
+`inline_math_stale`, e o mesmo passo a marca de novo. O passo nunca descarta
+uma conversão de fórmula ao marcar: a projeção do payload decide uma vez,
+contra o contexto entregue (ADR-0036).
 
 O plano então trabalha sobre o que o enriquecimento produziu. Alguns métodos
 só conferem esse trabalho: `vision-description` confere as descrições e
@@ -394,11 +394,10 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      de o passo marcá-la entra numa obrigação nova. Uma obrigação esgotada
      ainda a cobre, então uma tentativa degradada não é reaberta para sempre.
    - *Evidência que a detecção não lê.* Um bloco de prosa sem caixas que já
-     traz `$…$` (um parágrafo resgatado) também entra no passo: o passo não
-     marca nada nele, mas o pesa para descartar as conversões feitas antes
-     dele, como fazia a passada depois da execução da #599. Com
-     `INLINE_MATH_DETECTION=off` o passo ainda é planejado pelo mesmo motivo,
-     não marca nada e informa `detection: off`.
+     traz `$…$` (um parágrafo resgatado) não é alvo deste passo: a projeção do
+     payload lê os spans entregues e descarta as conversões que o contexto
+     final muda (ADR-0036). Com `INLINE_MATH_DETECTION=off`, o passo não tem
+     alvo algum.
    - *Um passo não crítico.* `mark-inline-math` é não crítica
      (`DocumentStep.critical=False`): quando ela se esgota, as conversões que
      esperavam por ela perdem essa aresta e rodam sem as suas variáveis, em
@@ -536,7 +535,7 @@ todos:
 | Passo | Tipo e método | Alvos | Sai dos alvos | Dependem dela |
 |---|---|---|---|---|
 | Enriquecimento de tabelas (M2, 0.3.12) | `enrich-tables`, `table-enrichment` | todas as tabelas | um elemento que deixou de ser tabela | `linearize-table`, `select-table-source` e as obrigações de página de uma página com tabela |
-| Matemática inline da prosa (M4b, 0.3.20) | `mark-inline-math`, `inline-math-marker` | num PDF, a prosa (parágrafos, itens de lista, legendas, notas de rodapé) com caixas e texto que nenhuma detecção marcou, e as tabelas cujas marcas ficaram obsoletas (`inline_math_stale`) | um elemento que deixou de ser prosa ou tabela | as obrigações de página de uma página com esse elemento e, quais forem seus alvos, `verbalize-formula` (`waiting_kinds`) |
+| Matemática inline da prosa (M4b, 0.3.20) | `mark-inline-math`, `inline-math-marker` | num PDF, quando a política do manifesto é `fonts`, a prosa (parágrafos, itens de lista, legendas, notas de rodapé) com caixas e texto que nenhuma detecção marcou, mais a prosa ou as tabelas cujas marcas ficaram obsoletas (`inline_math_stale`); com `off`, nenhum alvo | um elemento que deixou de ser prosa ou tabela | as obrigações de página de uma página com esse elemento e, quais forem seus alvos, `verbalize-formula` (`waiting_kinds`) |
 | Classificação de regiões de fórmula (M4a, 0.3.19) | `classify-formula-regions`, `formula-region-classifier` | numa fonte que pode ser renderizada, as fórmulas sem marcação LaTeX que nenhuma classificação decidiu, menos uma que as descrições transformaram em fórmula | um elemento que deixou de ser fórmula (um desenho que ela descreveu é imagem) | `recognize-formulas` (eles compartilham a fórmula), `verbalize-formula` e as obrigações de página de uma página com fórmula |
 | LaTeX das fórmulas (M3, 0.3.15) | `recognize-formulas`, `formula-recognizer` | as fórmulas com um rótulo de equação a separar e, numa fonte que pode ser renderizada, as sem LaTeX que nenhum reconhecimento registrou | um elemento que deixou de ser fórmula (o reconhecimento o leu como imagem) | `verbalize-formula` e as obrigações de página de uma página com fórmula |
 | Descrições de imagens (M1, 0.3.14) | `describe-images`, `picture-description` | as imagens ainda não descritas; sem imagens, num documento majoritariamente visual, seus visuais substitutos, ou o primeiro elemento de um documento de uma página; nunca uma fórmula nem uma tabela | um elemento que virou fórmula ou tabela | `describe-image` e as obrigações de página de uma página com imagem |
