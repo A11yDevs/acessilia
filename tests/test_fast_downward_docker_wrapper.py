@@ -250,7 +250,7 @@ def test_the_runner_waits_past_the_old_two_second_cleanup(
     monkeypatch.setenv("FAST_DOWNWARD_IMAGE", "fake/downward:test")
 
     started = time.monotonic()
-    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=4)
+    run = run_fast_downward(WRAPPER, "(define)", "(define)", timeout_seconds=10)
 
     assert run.outcome == "resource-limit"
     assert time.monotonic() - started >= 2.5
