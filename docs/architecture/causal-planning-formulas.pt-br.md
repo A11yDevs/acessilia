@@ -1,4 +1,4 @@
-# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2 e 3c-3a)
+# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a e 3c-3b)
 
 Inglês: [versão em inglês](causal-planning-formulas.md).
 
@@ -221,12 +221,26 @@ Os leitores resolvem um recorte contra o diretório de dados que receberam, recu
 
 O que o perfil causal aceita de um manifesto é o que essas verificações aceitam; todo o resto é derivado de novo.
 
+## Repositório do checkpoint (#934 PR 3c-3b, #1040)
+
+`execution.causal_checkpoint_store.JobCausalCheckpointStore` é o `CausalCheckpointStore` que a ligação ao runtime vai usar. Ele guarda o checkpoint causal nos próprios checkpoints do job (`ports.JobCheckpoints`), na fase `causal` (`ports.PHASE_CAUSAL`). Essa fase é guardada pelo serviço (`ports.STORED_PHASES`), mas não é uma das fases ordenadas do run 2.4 (`CHECKPOINT_PHASES`), e o caminho 2.4 nunca a lê.
+
+| Gate (#1040) | Decisão |
+|---|---|
+| Atomicidade | `JobCheckpoints.save` substitui uma fase de forma atômica (o serviço grava um arquivo temporário, faz `fsync` e então `os.replace`), então uma queda deixa o checkpoint anterior. O digest de conteúdo do checkpoint ainda detecta um payload parcial |
+| Falhas | Um checkpoint que não é confiável levanta erro no `load`, como `JobCheckpoints.load`, e também uma fase que este adaptador não escreveu. Um `save` que falha levanta erro. Nenhum dos dois é lido como "sem checkpoint" |
+| Isolamento | Um repositório por job, indexado pelo job. Um envelope traz uma geração: um `save` cuja geração anterior não é a que o repositório leu ou gravou por último levanta `CausalCheckpointConflict`, então duas execuções de um job nunca intercalam escritas sem que isso seja notado. A verificação lê antes de escrever, e o repositório em arquivo não tem compare-and-swap, então dois escritores em corrida dentro dessa janela não são detectados. O serviço executa um job num worker por vez; uma implantação com vários workers sobre o mesmo diretório de dados precisa antes de um lock por job |
+| Fase e rollback | Só `causal`. Um rollback para o perfil 2.4 a remove (`remove`), e a limpeza de um job terminal remove todas as fases |
+| Custo de escrita | Cada save grava o manifesto e o histórico inteiros: cerca de 5 saves por fórmula, cada um do tamanho do manifesto (0,64 MB para 1000 blocos). Com `measure`, o repositório conta saves e bytes. Gravar o manifesto só quando ele muda, e compactar o histórico, são um gate para documentos longos (#1055) |
+| Idempotência remota | Uma chamada interrompida é contada, registrada e planejada de novo, mas o lado remoto dela não é reconciliado. As capacidades do piloto não guardam estado remoto, então essa chamada pode rodar duas vezes, ao custo da chamada. Uma capacidade com estado remoto precisa antes aceitar o `operation_id` da chamada pendente como chave de idempotência |
+| Confiança | O digest de conteúdo detecta acidentes, não falsificação. O checkpoint fica no diretório de dados do job, que só o serviço escreve. Atravessar uma fronteira de confiança exige assinatura ou MAC |
+
 ## Ainda não
 
-- O rollback para o perfil 2.4, o adaptador do repositório de checkpoint e a ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c-3, #1012, #1040). Seus gates, registrados na #1012:
+- A ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c-3c, #1012, #1053). Seus gates, registrados na #1012:
   - o contexto de variáveis: a projeção lê as variáveis do manifesto, e a construção canônica, as do payload entregue;
   - as fórmulas `unresolved` ficam `pending` no relatório do ciclo; o runtime precisa encaminhá-las para revisão humana;
   - a identidade do catálogo inteiro, e oferecer `vision.formula@1` no snapshot quando o modelo de visão estiver configurado;
   - encaminhar as fórmulas `needs-review` ao fluxo de revisão humana.
-- Guardar o checkpoint do ciclo nos checkpoints do job (uma fase `causal`), e o rollback para o perfil 2.4 (#934 PR 3c-3).
+- Escolher o repositório causal e chamar seu rollback a partir do runtime (#934 PR 3c-3c); o custo de escrita em documentos longos (#1055).
 - A validação diferencial contra o perfil 2.4 e o caso `math-reference` (#934 PR 4, #1010).

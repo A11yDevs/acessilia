@@ -2,6 +2,30 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.59 — o checkpoint causal nos checkpoints do job (#1040, #934)
+
+`execution.causal_checkpoint_store.JobCausalCheckpointStore` guarda o checkpoint
+do ciclo causal nos checkpoints do job (`JobCheckpoints`), numa nova fase
+`causal` (`ports.PHASE_CAUSAL`). Essa fase é guardada pelo serviço
+(`ports.STORED_PHASES`, que os checkpoints em arquivo do serviço passam a
+aceitar), mas não é uma das fases ordenadas do run 2.4 (`CHECKPOINT_PHASES`), e o
+caminho 2.4 nunca a lê.
+
+- As escritas são atômicas: usam a substituição do serviço.
+- Um checkpoint que não é confiável, ou uma fase que o adaptador não escreveu,
+  levanta erro; um save que falha também. Nenhum desses casos é lido como "sem
+  checkpoint".
+- Um envelope traz uma geração: um save sobre uma geração que o repositório
+  não viu por último levanta `CausalCheckpointConflict`, então duas execuções de
+  um job nunca intercalam escritas sem que isso seja notado.
+- `remove` é o rollback para o perfil 2.4.
+- Com `measure`, o repositório conta saves e bytes. O custo de escrita medido
+  (cerca de 5 saves por fórmula, cada um do tamanho do manifesto) é a #1055.
+
+A idempotência remota (as chamadas do piloto não guardam estado remoto) e a
+confiança (sem MAC dentro do diretório de dados do job) são decisões
+documentadas. Nada é ligado ao runtime.
+
 ## 0.3.58 — decisões de enriquecimento vêm do manifesto e de respostas validadas (#873, #896)
 
 - O orquestrador registra no manifesto a `inline_math_detection_policy`

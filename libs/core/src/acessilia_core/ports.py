@@ -44,6 +44,12 @@ PHASE_EXECUTION = "execution"
 CHECKPOINT_PHASES: tuple[str, ...] = (
     PHASE_MEDIA, PHASE_MANIFEST, PHASE_ENRICHED, PHASE_PLAN, PHASE_EXECUTION,
 )
+#: The causal profile's closed loop (#934, ADR-0037): written only by
+#: ``execution.causal_checkpoint_store``, never read by the 2.4 path. It is
+#: not one of the 2.4 run's ordered phases.
+PHASE_CAUSAL = "causal"
+#: Every phase a service stores for a job: the 2.4 run's, and the causal loop's.
+STORED_PHASES: tuple[str, ...] = (*CHECKPOINT_PHASES, PHASE_CAUSAL)
 
 
 class JobCheckpoints(Protocol):
@@ -222,11 +228,13 @@ def region_cache_for(ports: RunPorts, vision: VisionConfig) -> RegionCache | Non
 
 __all__ = [
     "CHECKPOINT_PHASES",
+    "PHASE_CAUSAL",
     "PHASE_ENRICHED",
     "PHASE_EXECUTION",
     "PHASE_MANIFEST",
     "PHASE_MEDIA",
     "PHASE_PLAN",
+    "STORED_PHASES",
     "AdmissionObserver",
     "JobCheckpoints",
     "NoAdmissionObserver",

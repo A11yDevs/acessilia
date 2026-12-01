@@ -1,4 +1,4 @@
-# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2 and 3c-3a)
+# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a and 3c-3b)
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](causal-planning-formulas.pt-br.md)
 
@@ -221,12 +221,26 @@ The readers resolve a crop against the data directory they were given, refuse a 
 
 What the causal profile trusts from a manifest is what these checks accept; everything else is re-derived.
 
+## Checkpoint store (#934 PR 3c-3b, #1040)
+
+`execution.causal_checkpoint_store.JobCausalCheckpointStore` is the `CausalCheckpointStore` the runtime wiring plugs in. It keeps the causal checkpoint in the job's own checkpoints (`ports.JobCheckpoints`), in the `causal` phase (`ports.PHASE_CAUSAL`). That phase is stored by the service (`ports.STORED_PHASES`), but it is not one of the 2.4 run's ordered phases (`CHECKPOINT_PHASES`), and the 2.4 path never reads it.
+
+| Gate (#1040) | Decision |
+|---|---|
+| Atomicity | `JobCheckpoints.save` replaces a phase atomically (the service writes a temporary file, `fsync`s it, then `os.replace`s it), so a crash leaves the previous checkpoint. The checkpoint's content digest still detects a partial payload |
+| Failures | A checkpoint that cannot be trusted raises on `load`, as `JobCheckpoints.load` does, and so does a phase this adapter did not write. A failed `save` raises. Neither is read as "no checkpoint" |
+| Isolation | One store per job, keyed by the job. An envelope carries a generation: a `save` whose previous generation is not the one the store last loaded or saved raises `CausalCheckpointConflict`, so two runs of a job never interleave their writes unnoticed. The check reads before it writes, and the file store has no compare-and-swap, so two writers racing inside that window are not detected. The service runs a job in one worker at a time; a deployment with several workers on one data directory needs a lock per job first |
+| Phase and rollback | Only `causal`. A rollback to the 2.4 profile removes it (`remove`), and the sweep of a terminal job removes every phase |
+| Write cost | Every save writes the whole manifest and history: about 5 saves per formula, each about the size of the manifest (0.64 MB for 1000 blocks). With `measure`, the store counts saves and bytes. Writing the manifest only when it changed, and compacting the history, are a gate for long documents (#1055) |
+| Remote idempotency | An interrupted call is counted, recorded and planned again, but its remote side is not reconciled. The pilot's capabilities hold no remote state, so such a call may run twice, at the cost of the call. A capability with remote state must accept the pending call's `operation_id` as an idempotency key first |
+| Trust | The content digest detects accidents, not forgery. The checkpoint stays in the job's data directory, which only the service writes. Crossing a trust boundary needs a signature or a MAC |
+
 ## Not yet
 
-- The rollback to the 2.4 profile, the checkpoint store adapter, and the opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c-3, #1012, #1040). Its gates, recorded in #1012:
+- The opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c-3c, #1012, #1053). Its gates, recorded in #1012:
   - the variable context: the projection reads the manifest's variables, the canonical build the delivered payload's;
   - `unresolved` formulas stay `pending` in the loop's report; the runtime must route them to human review;
   - the whole catalogue identity, and offering `vision.formula@1` in the snapshot when the vision model is configured;
   - routing the `needs-review` formulas to the human review flow.
-- Storing the loop's checkpoint in the job's checkpoints (a `causal` phase), and the rollback to the 2.4 profile (#934 PR 3c-3).
+- Choosing the causal store and calling its rollback from the runtime (#934 PR 3c-3c); the write cost on long documents (#1055).
 - Differential validation against the 2.4 profile and the `math-reference` case (#934 PR 4, #1010).

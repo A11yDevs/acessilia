@@ -2,6 +2,29 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.59 — the causal checkpoint in the job's checkpoints (#1040, #934)
+
+`execution.causal_checkpoint_store.JobCausalCheckpointStore` keeps the causal
+loop's checkpoint in the job's checkpoints (`JobCheckpoints`), in a new
+`causal` phase (`ports.PHASE_CAUSAL`). That phase is stored by the service
+(`ports.STORED_PHASES`, which the service's file checkpoints now accept) but
+is not one of the 2.4 run's ordered phases (`CHECKPOINT_PHASES`), and the 2.4
+path never reads it.
+
+- Writes are atomic: they use the service's replace.
+- A checkpoint that cannot be trusted, or a phase the adapter did not write,
+  raises; so does a failed save. None of these reads as "no checkpoint".
+- An envelope carries a generation: a save over a generation the store did
+  not last see raises `CausalCheckpointConflict`, so two runs of one job never
+  interleave writes unnoticed.
+- `remove` is the rollback to the 2.4 profile.
+- With `measure`, the store counts saves and bytes. The write cost measured
+  (about 5 saves per formula, each the size of the manifest) is #1055.
+
+Remote idempotency (the pilot's calls hold no remote state) and trust (no
+MAC inside the job's data directory) are documented decisions. Nothing is
+wired into the runtime.
+
 ## 0.3.58 — enrichment decisions come from the manifest and validated answers (#873, #896)
 
 - The orchestrator records the effective `inline_math_detection_policy` in

@@ -30,15 +30,16 @@ from pathlib import Path
 from typing import Any
 
 from acessilia_core.logger import logger
-from acessilia_core.ports import CHECKPOINT_PHASES, JobCheckpoints
+from acessilia_core.ports import STORED_PHASES, JobCheckpoints
 from backend.config.settings import settings
 
 #: Version of the checkpoint document. A job never resumes on another version:
 #: the caller treats the phase as absent, or the recovery fails the job.
 CHECKPOINT_VERSION = 1
 
-#: Phase names written by the pipeline, in order; the core names them.
-PHASES = CHECKPOINT_PHASES
+#: Phase names the core writes: the 2.4 run's, in order, then the causal
+#: loop's (#934); the core names them.
+PHASES = STORED_PHASES
 
 #: Task ids reach a path, so only the shape the API generates is accepted.
 _TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
