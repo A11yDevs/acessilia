@@ -2,6 +2,16 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.51 — pin provider failures to the agent boundary contract (#1032)
+
+Generic `RuntimeError` is no longer on the agent degradation allowlist. A
+provider wrapper must expose its typed Agno, OpenAI, Ollama or HTTP/transport
+failure; a plain `RuntimeError` now propagates as a local defect instead of
+being converted to `None`. Contract tests construct the pinned adapter
+exception shapes for authentication, rate limit, timeout, connection failure,
+context overflow and malformed structured output, so the allowlist cannot
+silently widen or lose a real provider failure without a test.
+
 ## 0.3.50 — agent defects surface instead of decaying into region degradation (#1025)
 
 `VisionAgent.describe_region` and `DataAgent.process_region` keep degrading

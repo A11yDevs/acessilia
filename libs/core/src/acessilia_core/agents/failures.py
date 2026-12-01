@@ -10,8 +10,10 @@ exceptions whose type comes from a provider package. A provider adapter that
 raises a bare ``AttributeError``, ``KeyError`` or ``TypeError`` for a malformed
 answer is treated as a defect; the adapter must translate such payloads into
 ``AgentRunError``/``RunIncompleteError`` or the provider's own exception type.
-Generic ``RuntimeError`` remains a compatibility exception for provider
-wrappers; #1032 tracks narrowing it after the pinned adapters are validated.
+A plain ``RuntimeError`` is not degraded either: provider wrappers must raise a
+typed provider error (Agno, OpenAI, Ollama, HTTP/transport) so its origin is
+explicit. The pinned provider contract is covered in
+``tests/test_provider_failure_contract.py``.
 """
 
 from __future__ import annotations
@@ -62,11 +64,9 @@ _AGENT_DEFECTS: tuple[type[BaseException], ...] = (
     *_PROGRAMMING_ERRORS,
 )
 
-#: Failure classes the boundary has always degraded. ``RuntimeError`` covers
-#: generic provider wrappers and the two core run wrappers below; a local
-#: ``RuntimeError`` must be an ``AgentInvariantError`` to be distinguished.
-#: #1032 tracks narrowing this compatibility exception once the pinned
-#: provider adapters expose typed failures.
+#: Failure classes the boundary may degrade. Generic ``RuntimeError`` is not
+#: here: a provider wrapper must expose its typed failure, and a local
+#: ``RuntimeError`` is a defect the caller must see.
 _EXPECTED_FAILURES: tuple[type[BaseException], ...] = (
     AgentOutputMismatch,
     AgentRunError,
@@ -74,7 +74,6 @@ _EXPECTED_FAILURES: tuple[type[BaseException], ...] = (
     ValidationError,
     TimeoutError,
     OSError,
-    RuntimeError,
 )
 
 #: Packages whose exception types are provider/transport failures. This keeps
