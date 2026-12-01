@@ -501,18 +501,21 @@ def test_fast_downward_loop_proves_unsolvable_without_the_route_or_the_policy():
 def test_fast_downward_loop_reads_by_vision_after_math_recognize_refuses(tmp_path):
     """#934 PR 3c-2: the region is cropped once; math.recognize's refusal is observed
     and the next round plans the vision reader on the same crop."""
+    from reading_support import refuse as record_refusal, with_crop
+
     from acessilia_core.execution.causal_actions import ActionOutcome
 
     def crop(manifest, element_ids):
+        # As pdf.render records a crop: a reference still about the formula (#1048).
         for element in manifest.elements:
             if element.id in element_ids:
-                element.metadata["region_crop"] = str(tmp_path / f"{element.id}.png")
+                with_crop(element, tmp_path)
         return ActionOutcome("succeeded")
 
     def refuse(manifest, element_ids):
         for element in manifest.elements:
             if element.id in element_ids:
-                element.metadata["formula_reading_refused"] = {"math.recognize": {"math.recognize": 0.1}}
+                record_refusal(element, "math.recognize", {"math.recognize": 0.1})
         return ActionOutcome("declined", "stand-in")
 
     def read(manifest, element_ids):
