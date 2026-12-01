@@ -54,6 +54,7 @@ def _blocks_problem() -> str:
     return (
         "(define (problem blocks-timeout)\n"
         "  (:domain blocks)\n"
+        f"  (:objects {' '.join(names)})\n"
         f"  (:init {' '.join(facts)})\n"
         f"  (:goal (and {' '.join(goal)})))\n"
     )
