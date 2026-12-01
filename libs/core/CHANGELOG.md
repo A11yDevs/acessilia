@@ -2,6 +2,44 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.59 — the causal checkpoint in the job's checkpoints (#1040, #934)
+
+`execution.causal_checkpoint_store.JobCausalCheckpointStore` keeps the causal
+loop's checkpoint in the job's checkpoints (`JobCheckpoints`), in a new
+`causal` phase (`ports.PHASE_CAUSAL`). That phase is stored by the service
+(`ports.STORED_PHASES`, which the service's file checkpoints now accept) but
+is not one of the 2.4 run's ordered phases (`CHECKPOINT_PHASES`). Neither the
+2.4 run nor its recovery reads it: `job_checkpoint.resumable` checks the 2.4
+phases by default, so an untrusted causal phase never blocks a 2.4 resumption.
+
+- Writes replace the phase atomically, using the service's replace. That is
+  not durability across a power loss: the directory is not `fsync`ed.
+- A checkpoint that cannot be trusted, or a phase the adapter did not write,
+  raises; so does a failed save. None of these reads as "no checkpoint", nor
+  as an `incompatible` decision: the loop propagates the error under either
+  policy.
+- An envelope carries a generation and a revision drawn for every write. A
+  save or remove over an envelope the store did not last see raises
+  `CausalCheckpointConflict`, even when the checkpoint was removed and
+  written again (ABA), and a store does either only after it loaded. The
+  check is optimistic: it detects another run's write between two
+  operations, but two writers inside its read-then-write window are not
+  detected. Exclusive execution of a job, through its run and rollback, is
+  an activation gate of #1012.
+- `remove`, now part of the `CausalCheckpointStore` port, is the rollback to
+  the 2.4 profile: under the same check, and an error when the phase stays.
+  `remove(force=True)`, on the adapter only, is an authorized operator's
+  administrative way out of an untrusted checkpoint, never an automatic
+  fallback.
+- With `measure`, the store counts saves and estimates the bytes written and
+  read (the envelopes serialized, not physical I/O). The
+  write cost measured (about 5 saves per formula, each reading and writing
+  the manifest) is #1055.
+
+Remote idempotency (the pilot's calls hold no remote state) and trust (no
+MAC inside the job's data directory) are documented decisions. Nothing is
+wired into the runtime.
+
 ## 0.3.58 — enrichment decisions come from the manifest and validated answers (#873, #896)
 
 - The orchestrator records the effective `inline_math_detection_policy` in

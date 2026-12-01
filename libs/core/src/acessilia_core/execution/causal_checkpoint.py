@@ -33,10 +33,19 @@ The resume decision (:func:`decide_resume`):
   manifest and records why (the decision kind is ``restarted``). Restarting
   discards paid work, so it is never implicit.
 
+The policy applies to a payload the store returns. A store that raises on
+``load`` (a checkpoint it cannot trust, an envelope it did not write, an I/O
+error) is not a decision: the error propagates under either policy, as an
+untrusted 2.4 checkpoint fails its job, because the loop cannot tell a
+corrupted checkpoint from a transient failure and must not discard paid work
+on the latter. Recovering such a job is the runtime's decision (#1012): it
+fails, or an operator rolls the checkpoint back (``CausalCheckpointStore.remove``).
+
 Integrity. ``content_sha256`` covers the whole payload, so a corrupted or
 partially written checkpoint is detected. It is not an authentication: the
-store is trusted not to be forged (the adapter of #934 PR 3c-3 is
-responsible for its atomicity and isolation, #1040).
+store is trusted not to be forged (the adapter of #934 PR 3c-3b,
+``causal_checkpoint_store``, is responsible for its atomicity and isolation,
+#1040).
 
 No effect is applied twice, within what the loop persists: a resumed or
 migrated job never continues inside a plan, it plans again from the observed
@@ -244,10 +253,19 @@ class CausalCheckpointStore(Protocol):
     """Where one job's causal checkpoint lives."""
 
     def load(self) -> Mapping[str, Any] | None:
-        """The saved payload, or ``None`` when the job has none."""
+        """The saved payload, or ``None`` when the job has none.
+
+        Raises when a checkpoint exists but cannot be trusted, or cannot be
+        read; the error is never read as "no checkpoint" (see the module
+        docstring).
+        """
 
     def save(self, payload: dict[str, Any]) -> None:
         """Replace the saved payload."""
+        raise NotImplementedError
+
+    def remove(self) -> None:
+        """Drop the saved payload (a rollback to the 2.4 profile); raises when it stays."""
         raise NotImplementedError
 
 

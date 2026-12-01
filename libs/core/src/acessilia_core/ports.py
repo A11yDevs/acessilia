@@ -44,6 +44,14 @@ PHASE_EXECUTION = "execution"
 CHECKPOINT_PHASES: tuple[str, ...] = (
     PHASE_MEDIA, PHASE_MANIFEST, PHASE_ENRICHED, PHASE_PLAN, PHASE_EXECUTION,
 )
+#: The causal profile's closed loop (#934, ADR-0037): written only by
+#: ``execution.causal_checkpoint_store``. Neither the 2.4 run nor its
+#: recovery reads it (the service's recovery checks the 2.4 phases); the
+#: service only stores it and removes it with the job. It is not one of the
+#: 2.4 run's ordered phases.
+PHASE_CAUSAL = "causal"
+#: Every phase a service stores for a job: the 2.4 run's, and the causal loop's.
+STORED_PHASES: tuple[str, ...] = (*CHECKPOINT_PHASES, PHASE_CAUSAL)
 
 
 class JobCheckpoints(Protocol):
@@ -51,9 +59,10 @@ class JobCheckpoints(Protocol):
 
     Bound to the job by the service, which names and stores them; the core
     only says which phase it writes. ``job_id`` names the job in the log.
-    Methods are blocking. The core runs ``save`` off the event loop, during
-    the run; it calls ``load`` and ``remove`` directly, as it did before the
-    port, each once per phase.
+    Methods are blocking. The 2.4 run calls ``save`` off the event loop, and
+    ``load`` and ``remove`` directly, as it did before the port, each once
+    per phase. The causal loop's store (``causal_checkpoint_store``) calls
+    ``load`` before each ``save`` of its phase, to check its generation.
     """
 
     job_id: str
@@ -222,11 +231,13 @@ def region_cache_for(ports: RunPorts, vision: VisionConfig) -> RegionCache | Non
 
 __all__ = [
     "CHECKPOINT_PHASES",
+    "PHASE_CAUSAL",
     "PHASE_ENRICHED",
     "PHASE_EXECUTION",
     "PHASE_MANIFEST",
     "PHASE_MEDIA",
     "PHASE_PLAN",
+    "STORED_PHASES",
     "AdmissionObserver",
     "JobCheckpoints",
     "NoAdmissionObserver",

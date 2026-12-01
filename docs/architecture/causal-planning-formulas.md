@@ -1,4 +1,4 @@
-# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2 and 3c-3a)
+# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a and 3c-3b)
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](causal-planning-formulas.pt-br.md)
 
@@ -221,12 +221,26 @@ The readers resolve a crop against the data directory they were given, refuse a 
 
 What the causal profile trusts from a manifest is what these checks accept; everything else is re-derived.
 
+## Checkpoint store (#934 PR 3c-3b, #1040)
+
+`execution.causal_checkpoint_store.JobCausalCheckpointStore` is the `CausalCheckpointStore` the runtime wiring plugs in. It keeps the causal checkpoint in the job's own checkpoints (`ports.JobCheckpoints`), in the `causal` phase (`ports.PHASE_CAUSAL`). That phase is stored by the service (`ports.STORED_PHASES`), but it is not one of the 2.4 run's ordered phases (`CHECKPOINT_PHASES`). Neither the 2.4 run nor its recovery reads it: `job_checkpoint.resumable` checks the phases of the profile it resumes, the 2.4 ones by default.
+
+| Gate (#1040) | Decision |
+|---|---|
+| Atomicity | `JobCheckpoints.save` replaces a phase atomically: the service writes a temporary file, `fsync`s it, then `os.replace`s it. A process that stops mid-write leaves the previous checkpoint, never a partial one. That is atomic replacement, not durability: the directory is not `fsync`ed after the rename, so a power loss may keep the previous checkpoint, and a killed process may leave an orphan temporary file. The checkpoint's content digest still detects a partial payload |
+| Failures | A checkpoint that cannot be trusted raises on `load`, as `JobCheckpoints.load` does, and so does a phase this adapter did not write (an envelope, generation or writer it does not recognize). A failed `save` raises. Neither is read as "no checkpoint", nor as an `incompatible` decision: the loop propagates the error under `reject` and `restart` alike, because it cannot tell a corrupted checkpoint from a transient failure. An untrusted causal phase never blocks a 2.4 resumption |
+| Isolation | One store per job, keyed by the job. The check is optimistic, and only optimistic. An envelope carries a generation and a revision, a random token drawn for every write, so a checkpoint that was removed and written again is never taken for the one a store saw (the ABA case). A `save` or `remove` raises `CausalCheckpointConflict` when the stored envelope is not the one the store last loaded or saved, and a store does either only after it has loaded. That detects another run's write made between two of the store's operations, but does not exclude it: the check reads before it writes, and the port has no compare-and-swap, so two writers inside that window are not detected. Exclusive execution of a job, through its whole run and its rollback (forced or not), is an activation gate of the runtime wiring (#1012, #934 PR 3c-3c). Today the service runs a job in one worker at a time; the wiring must keep that guarantee, or take a lock per job |
+| Phase and rollback | Only `causal`. A rollback to the 2.4 profile removes it (`remove`, the `CausalCheckpointStore` port's rollback) under the same check, and raises when the phase stays, since the service's `remove` is best effort. Only `remove(force=True)` drops a checkpoint that cannot be trusted. `force` is on the adapter only, not on the port: it is an administrative action by an authorized operator (#1012), outside the isolation guarantee, never an automatic fallback. The sweep of a terminal job removes every phase |
+| Write cost | Every save writes the whole manifest and history: about 5 saves per formula, each about the size of the manifest (0.64 MB for 1000 blocks). Each save first reads the stored envelope back, which the file store parses and hashes whole, so a save costs about one read and one write of the manifest. With `measure`, the store counts saves and estimates the bytes written and read: the size of each envelope serialized compactly, not the service's document nor physical I/O. Writing the manifest only when it changed, and compacting the history, are a gate for long documents (#1055) |
+| Remote idempotency | An interrupted call is counted, recorded and planned again, but its remote side is not reconciled. The pilot's capabilities hold no remote state, so such a call may run twice, at the cost of the call. A capability with remote state must accept the pending call's `operation_id` as an idempotency key first |
+| Trust | The content digest detects accidents, not forgery. The checkpoint stays in the job's data directory, which only the service writes. Crossing a trust boundary needs a signature or a MAC |
+
 ## Not yet
 
-- The rollback to the 2.4 profile, the checkpoint store adapter, and the opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c-3, #1012, #1040). Its gates, recorded in #1012:
+- The opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c-3c, #1012, #1053). Its gates, recorded in #1012:
   - the variable context: the projection reads the manifest's variables, the canonical build the delivered payload's;
   - `unresolved` formulas stay `pending` in the loop's report; the runtime must route them to human review;
   - the whole catalogue identity, and offering `vision.formula@1` in the snapshot when the vision model is configured;
   - routing the `needs-review` formulas to the human review flow.
-- Storing the loop's checkpoint in the job's checkpoints (a `causal` phase), and the rollback to the 2.4 profile (#934 PR 3c-3).
+- Choosing the causal store and calling its rollback from the runtime, with exclusive execution of the job through its run and rollback, and an authorized operator for a forced rollback (#934 PR 3c-3c, #1012); the write cost on long documents (#1055).
 - Differential validation against the 2.4 profile and the `math-reference` case (#934 PR 4, #1010).
