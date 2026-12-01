@@ -441,3 +441,43 @@ def test_a_round_only_started_stays_recoverable():
         _run(_manifest(), store, max_replans=1)
     report = _run(_manifest(), store, max_replans=1)
     assert report.outcome == "completed" and len(report.history) == 2
+
+
+def _has_error_step(payload):
+    return any(step["status"] == "error" for record in payload["history"] for step in record["steps"])
+
+
+@pytest.mark.parametrize("max_replans", [0, 2])
+def test_a_handler_defect_survives_a_stop_right_after_its_step_is_journaled(max_replans):
+    calls = []
+
+    def broken(manifest, ids):
+        calls.append(ids)
+        raise RuntimeError("bug")
+
+    store = CrashingStore(_has_error_step)
+    with pytest.raises(Crash):
+        _run(_manifest(), store, _registry(**{"math.verbalize@1": broken}), max_replans=max_replans)
+    assert store.payload["outcome"] == "error" and "RuntimeError: bug" in store.payload["message"]
+    planner = SearchPlanner()
+    report = run_causal_loop(_manifest(), planner, _registry(**{"math.verbalize@1": broken}), offered=FULL,
+                             allow_degraded_delivery=True, checkpoint=store, max_replans=max_replans)
+    assert report.outcome == "error" and "RuntimeError: bug" in report.message
+    assert not planner.calls and not report.rounds and len(calls) == 1
+    assert [step.status for step in report.history[-1].steps][-1] == "error"
+    assert report.calls == {"math.convert@1": 1, "math.verbalize@1": 1}
+
+
+def test_a_pending_call_is_not_read_as_a_terminal_error():
+    class Killed(BaseException):
+        pass
+
+    def killed(manifest, ids):
+        raise Killed
+
+    store = MemoryStore()
+    with pytest.raises(Killed):
+        _run(_manifest(), store, _registry(**{"math.verbalize@1": killed}), max_replans=1)
+    assert store.payload["outcome"] is None and store.payload["pending"]
+    report = _run(_manifest(), store, max_replans=1)
+    assert report.outcome == "completed"

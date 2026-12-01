@@ -265,6 +265,10 @@ class _Job:
         """Record ``step`` in the history and the checkpoint before the caller's journal sees it."""
         self.loop.history[-1].steps.append(StepRecord.of(step))
         self.loop.record(step, self.manifest)
+        if step.status == "error":
+            # A handler defect ends the job: saved in the same write as the
+            # step, so a stop right after it cannot lose the outcome.
+            self.loop.outcome, self.loop.message = "error", step.message
         self.save()
         if self.on_step is not None:
             self.on_step(step)
