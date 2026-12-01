@@ -161,8 +161,7 @@ class CausalCheckpointStore(Protocol):
     """Where one job's causal checkpoint lives."""
 
     def load(self) -> Mapping[str, Any] | None:
-        """The saved payload, or ``None``."""
-        raise NotImplementedError
+        """The saved payload, or ``None`` when the job has none."""
 
     def save(self, payload: dict[str, Any]) -> None:
         """Replace the saved payload."""
