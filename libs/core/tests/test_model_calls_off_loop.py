@@ -8,10 +8,11 @@ Timing the loop under load measures the machine, not the contract (#1013).
 from __future__ import annotations
 
 import functools
+from collections.abc import Awaitable, Callable
 from queue import Empty, SimpleQueue
 from threading import get_ident
 from types import SimpleNamespace
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 import pytest
 from core_config_support import model_config, toolbox_config
@@ -27,18 +28,25 @@ from acessilia_core.agents.output_schemas import (
 VISION_DESCRIPTION = "A sentinel description recorded by the fake model."
 DATA_CELL_TEXT = "sentinel cell text"
 
-VISION_OUTPUT = VisionOutput(
-    kind="description",
-    description=VISION_DESCRIPTION,
-    language="en",
-    confidence=0.9,
-)
-DATA_OUTPUT = DataOutput(
-    kind="table",
-    rows=[DataRow(cells=[DataCell(text=DATA_CELL_TEXT)])],
-    language="en",
-    confidence=0.9,
-)
+
+def _vision_output() -> VisionOutput:
+    """A fresh vision result, so a test cannot mutate another test's output."""
+    return VisionOutput(
+        kind="description",
+        description=VISION_DESCRIPTION,
+        language="en",
+        confidence=0.9,
+    )
+
+
+def _data_output() -> DataOutput:
+    """A fresh data result, so a test cannot mutate another test's output."""
+    return DataOutput(
+        kind="table",
+        rows=[DataRow(cells=[DataCell(text=DATA_CELL_TEXT)])],
+        language="en",
+        confidence=0.9,
+    )
 
 
 @pytest.fixture
@@ -49,7 +57,7 @@ def recorded_threads() -> SimpleQueue[int]:
 
 def _recording_agent(
     output: VisionOutput | DataOutput, calls: SimpleQueue[int]
-):
+) -> type[Any]:
     """A fake Agno agent recording the thread of the actual synchronous call."""
 
     class RecordingAgent:
@@ -97,7 +105,7 @@ async def test_vision_inference_runs_off_event_loop_thread(
     monkeypatch, recorded_threads
 ):
     monkeypatch.setattr(
-        vision_agent, "Agent", _recording_agent(VISION_OUTPUT, recorded_threads)
+        vision_agent, "Agent", _recording_agent(_vision_output(), recorded_threads)
     )
     monkeypatch.setattr(vision_agent, "get_agno_model", lambda *_args, **_kwargs: object())
     agent = vision_agent.VisionAgent(
@@ -119,7 +127,7 @@ async def test_data_inference_runs_off_event_loop_thread(
     monkeypatch, recorded_threads
 ):
     monkeypatch.setattr(
-        data_agent, "Agent", _recording_agent(DATA_OUTPUT, recorded_threads)
+        data_agent, "Agent", _recording_agent(_data_output(), recorded_threads)
     )
     monkeypatch.setattr(data_agent, "get_agno_model", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(data_agent, "load_region_prompt", lambda _key: "prompt")
@@ -140,18 +148,15 @@ async def test_data_inference_runs_off_event_loop_thread(
 async def test_inference_on_the_event_loop_thread_is_rejected(
     monkeypatch, recorded_threads, agent_kind
 ):
-    monkeypatch.setattr(
-        vision_agent, "Agent", _recording_agent(VISION_OUTPUT, recorded_threads)
-    )
-    monkeypatch.setattr(
-        data_agent, "Agent", _recording_agent(DATA_OUTPUT, recorded_threads)
-    )
-    for module in (vision_agent, data_agent):
-        monkeypatch.setattr(module, "get_agno_model", lambda *_args, **_kwargs: object())
-    monkeypatch.setattr(data_agent, "load_region_prompt", lambda _key: "prompt")
     runner = _InlineRunner()
 
     if agent_kind == "vision":
+        monkeypatch.setattr(
+            vision_agent, "Agent", _recording_agent(_vision_output(), recorded_threads)
+        )
+        monkeypatch.setattr(
+            vision_agent, "get_agno_model", lambda *_args, **_kwargs: object()
+        )
         agent = vision_agent.VisionAgent(
             region_cache=None,
             toolbox=toolbox_config(),
@@ -161,6 +166,13 @@ async def test_inference_on_the_event_loop_thread_is_rejected(
         inference = functools.partial(agent.describe_region, b"image", "embedded_image")
         expected_type = VisionOutput
     else:
+        monkeypatch.setattr(
+            data_agent, "Agent", _recording_agent(_data_output(), recorded_threads)
+        )
+        monkeypatch.setattr(
+            data_agent, "get_agno_model", lambda *_args, **_kwargs: object()
+        )
+        monkeypatch.setattr(data_agent, "load_region_prompt", lambda _key: "prompt")
         agent = data_agent.DataAgent(
             models=model_config(), toolbox=toolbox_config(), model_calls=runner
         )
