@@ -16,6 +16,7 @@ from acessilia_core.pipeline.formula_conversions import (
     record_conversion,
 )
 from acessilia_core.planning.causal_formulas import (
+    CORE_CAPABILITIES,
     DOMAIN_NAME,
     compile_formula_problem,
     full_route,
@@ -24,8 +25,8 @@ from acessilia_core.planning.causal_formulas import (
 from acessilia_core.planning.fragments import ActionBinding
 from acessilia_core.planning.toolbox_gate import capability_ref
 
-FULL = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
-PARTIAL = {"math.recognize@1", "math.convert@1"}
+FULL = {"pdf.render@2", "math.recognize@1", "vision.formula@1", "math.convert@1", "math.verbalize@1"}
+PARTIAL = {"pdf.render@2", "math.recognize@1", "math.convert@1"}
 LATEX = r"\frac{a}{b}"
 BOX = BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT")
 
@@ -66,7 +67,10 @@ def test_production_fragments_bind_the_sdk_contract_versions():
     base, capabilities = production_fragments()
     assert base.owner.kind == "core"
     for fragment in capabilities:
-        assert fragment.owner.label == capability_ref(fragment.owner.name)
+        if fragment.owner.name not in CORE_CAPABILITIES:
+            assert fragment.owner.label == capability_ref(fragment.owner.name)
+    # The vision reader is the core's own model: no Toolbox contract version.
+    assert {fragment.owner.label for fragment in capabilities} >= {"vision.formula@1", "pdf.render@2"}
 
 
 def test_the_full_route_is_derived_from_what_the_fragments_produce():
@@ -77,6 +81,7 @@ def test_the_full_route_is_derived_from_what_the_fragments_produce():
     ("action", "cost_key"),
     [
         ("recognize-formula", "formula-recognizer"),
+        ("read-formula-by-vision", "vision-description"),
         ("convert-formula-to-mathml", "mathml"),
         ("verbalize-formula", "latex-verbalizer"),
     ],
@@ -86,12 +91,23 @@ def test_action_costs_match_the_legacy_method_costs(action, cost_key):
     assert f"(increase (total-cost) {DEFAULT_METHOD_COSTS[cost_key]})" in _action(_problem(), action)
 
 
-def test_recognition_drops_what_the_old_content_produced_as_the_handler_does():
+@pytest.mark.parametrize("action", ["recognize-formula", "read-formula-by-vision"])
+def test_recognition_drops_what_the_old_content_produced_as_the_handler_does(action):
     # _record_formula_recognition sets the new LaTeX and invalidate_derived_results
-    # drops mathml and verbalization; recognition is recorded once.
-    effect = _action(_problem(), "recognize-formula")
-    for deleted in ("(not (has-region ?f))", "(not (has-mathml ?f))", "(not (has-speech ?f))"):
-        assert deleted in effect
+    # drops mathml and verbalization; recognition is recorded once, so the crop is consumed.
+    effect = _action(_problem(), action).split(":effect", 1)[1]
+    for deleted in ("has-crop", "awaits-math-reading", "has-mathml", "has-speech"):
+        assert f"(not ({deleted} ?f))" in effect
+
+
+def test_both_readers_read_the_crop_that_rendering_makes():
+    problem = _problem()
+    assert "(has-crop ?f)" in _action(problem, "crop-formula-region").split(":effect", 1)[1]
+    for reader in ("recognize-formula", "read-formula-by-vision"):
+        assert "(has-crop ?f)" in _action(problem, reader).split(":effect", 1)[0]
+    # math.recognize is asked once per formula; vision is not gated by its refusal.
+    assert "awaits-math-reading" in _action(problem, "recognize-formula").split(":effect", 1)[0]
+    assert "awaits-math-reading" not in _action(problem, "read-formula-by-vision").split(":effect", 1)[0]
 
 
 def test_the_composed_domain_resolves_actions_to_capability_versions():
@@ -139,7 +155,7 @@ def test_the_flag_without_text_is_not_latex():
 
 
 def test_a_formula_without_latex_has_its_region_when_a_crop_is_possible():
-    assert _facts(_formula(text="x mais y")) == {"(has-region f1)"}
+    assert _facts(_formula(text="x mais y")) == {"(has-region f1)", "(awaits-math-reading f1)"}
 
 
 def test_a_formula_with_latex_has_no_region():
@@ -178,7 +194,27 @@ def test_the_crop_page_may_come_from_the_provenance_only():
 def test_no_region_in_a_source_that_cannot_be_rendered_unless_a_crop_was_saved():
     assert "(has-region f1)" not in _facts(_formula(text="x mais y"), media_type="text/html")
     saved = _formula(text="x mais y", box=None, region_crop="/tmp/crops/f1.png")
-    assert "(has-region f1)" in _facts(saved, media_type="text/html")
+    assert _facts(saved, media_type="text/html") == {"(has-crop f1)", "(awaits-math-reading f1)"}
+
+
+def test_a_saved_crop_is_the_crop_not_a_region_to_render():
+    saved = _formula(text="x mais y", region_crop="/tmp/crops/f1.png")
+    assert _facts(saved) == {"(has-crop f1)", "(awaits-math-reading f1)"}
+
+
+def test_math_recognize_is_not_asked_again_once_it_refused_the_formula():
+    refused = _formula(text="x mais y", region_crop="/tmp/crops/f1.png",
+                       formula_reading_refused={"math.recognize": {"math.recognize": 0.2}})
+    assert _facts(refused) == {"(has-crop f1)"}
+
+
+def test_a_formula_every_reader_refused_leaves_the_goals_for_review():
+    # The vision fallback's refusal is final, recorded as the legacy text-layer reading.
+    unread = _formula(text="x mais y", formula_recognition={"method": "text-layer", "rejected": {"vision": 0.1}})
+    problem = _problem(unread, _formula("f2", reading_order=2))
+    assert set(problem.objects.values()) == {"f2"}
+    recognized = _formula(text=LATEX, formula_recognition={"method": "vision", "confidence": 0.9})
+    assert set(_problem(recognized).objects.values()) == {"f1"}
 
 
 # --- has-mathml / has-speech ---------------------------------------------------------

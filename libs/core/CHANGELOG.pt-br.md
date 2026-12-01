@@ -2,6 +2,37 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.55 — reconhecimento como ação do ciclo causal (#934)
+
+O piloto causal de fórmulas lê uma fórmula sem LaTeX por ações que o
+planejador compõe, sem sequência fixa:
+
+- `pdf.render@2` (fragmento novo `pdf-render-2.json`, ação
+  `crop-formula-region`) recorta a região da fórmula e salva o recorte
+  (`region_crop`): `has-region` vira `has-crop`;
+- `math.recognize@1` (revisão 2 do fragmento) lê o recorte salvo. Ele exige
+  `has-crop` e `awaits-math-reading`: uma leitura que a camada de texto
+  recusa fica registrada em `formula_reading_refused`, e o math.recognize não
+  é chamado de novo para aquela fórmula;
+- `vision.formula@1` (fragmento novo `vision-formula-1.json`, ação
+  `read-formula-by-vision`, custo 20) é o modelo de visão lendo o mesmo
+  recorte, uma capacidade que o core serve (`causal_formulas.CORE_CAPABILITIES`).
+  Ele é planejado quando o math.recognize não é oferecido, foi retirado ou
+  recusou a fórmula. A recusa dele é definitiva: a fórmula mantém a camada de
+  texto, registrada como reconhecimento `text-layer`, e sai das metas como
+  `needs-review`, então as outras fórmulas continuam sendo entregues.
+
+O fragmento base do core (revisão 2) declara `has-crop` e
+`awaits-math-reading`, que a projeção observa;
+`enrichment.common.formula_crop_evidence` passa a ser `formula_region_evidence`
+(um recorte salvo é `has-crop`, não uma região). `formula_action_registry(config,
+source=..., vision=...)` registra sempre o `math.recognize@1`, o `pdf.render@2`
+com um `FormulaSource` e o `vision.formula@1` com uma porta de leitor de visão;
+`pipeline.enrichment.formula_readers` guarda os leitores, que incorporam a
+leitura à fórmula como o passo legado a registra, e o `vision_formula_reader`,
+o adaptador do modelo de visão e do seu breaker. Três cenários novos do Fast
+Downward rodam no CI. Nada é ligado ao runtime (#934 PR 3c-3, #1012).
+
 ## 0.3.54 — mover o shim de depreciação compartilhado para fora de `pipeline/` (#928)
 
 `_deprecated_attribute` agora vive em `acessilia_core._deprecations`, o módulo
@@ -12,6 +43,7 @@ e cada consumidor de `pipeline/` nas duas ordens, pegando ciclos eager que o
 grafo estático não vê (ele não modela a aresta implícita `pkg.sub -> pkg` de
 inicialização de pacote); ele também confere que importar `formula_tools` não
 carrega `pipeline`. Ciclos lazy continuam cobertos pelo teste estático.
+
 ## 0.3.53 — checkpoints e retomada do ciclo causal (#934)
 
 `execution.causal_checkpoint` dá ao ciclo fechado causal um checkpoint

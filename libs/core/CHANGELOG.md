@@ -2,6 +2,37 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.55 — recognition as an action of the causal loop (#934)
+
+The causal formula pilot reads a formula without LaTeX through actions the
+planner composes, with no fixed sequence:
+
+- `pdf.render@2` (new fragment `pdf-render-2.json`, action
+  `crop-formula-region`) crops the formula's region and saves the crop
+  (`region_crop`): `has-region` becomes `has-crop`;
+- `math.recognize@1` (fragment revision 2) reads the saved crop. It needs
+  `has-crop` and `awaits-math-reading`: a reading the text layer refuses is
+  recorded under `formula_reading_refused`, and math.recognize is not asked
+  again for that formula;
+- `vision.formula@1` (new fragment `vision-formula-1.json`, action
+  `read-formula-by-vision`, cost 20) is the vision model reading the same
+  crop, a capability the core serves (`causal_formulas.CORE_CAPABILITIES`).
+  It is planned when math.recognize is not offered, was withdrawn, or
+  refused the formula. Its refusal is final: the formula keeps its text
+  layer, recorded as a `text-layer` recognition, and leaves the goals as
+  `needs-review`, so the other formulas are still delivered.
+
+The core base fragment (revision 2) declares `has-crop` and
+`awaits-math-reading`, which the projection observes;
+`enrichment.common.formula_crop_evidence` becomes `formula_region_evidence`
+(a saved crop is `has-crop`, not a region). `formula_action_registry(config,
+source=..., vision=...)` registers `math.recognize@1` always, `pdf.render@2`
+with a `FormulaSource`, and `vision.formula@1` with a vision reader port;
+`pipeline.enrichment.formula_readers` holds the readers, folded into the
+formula as the legacy step records them, and `vision_formula_reader`, the
+adapter of the vision model and its breaker. Three new Fast Downward
+scenarios run in CI. Nothing is wired into the runtime (#934 PR 3c-3, #1012).
+
 ## 0.3.54 — move the shared deprecation shim out of `pipeline/` (#928)
 
 `_deprecated_attribute` now lives in `acessilia_core._deprecations`, the neutral
@@ -12,6 +43,7 @@ catching eager import cycles that the static graph cannot see (it does not model
 a package's implicit `pkg.sub -> pkg` edge); it also checks that importing
 `formula_tools` does not load `pipeline` at all. Lazy cycles remain covered by
 the static test.
+
 ## 0.3.53 — checkpoints and resume of the causal loop (#934)
 
 `execution.causal_checkpoint` gives the causal closed loop a checkpoint
