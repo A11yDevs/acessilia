@@ -25,13 +25,19 @@ Evidence per predicate (ADR-0037, "Semantics of facts"):
   (``allow_degraded_delivery``) and given only when the snapshot cannot offer
   the full route. It does not depend on the initial LaTeX: the degraded action
   requires ``has-latex``, which recognition can produce within the same plan.
-  Exhausted attempts join with the closed loop (#934 PR 3).
+  The closed loop withdraws a capability whose failure budget is spent
+  (``execution.causal_loop``), so the full route stops being offered.
+
+``unresolved`` formulas are outside the goals: the closed loop reports them
+as ``needs-review``. ``observe_formulas`` is the same projection without the
+policy facts, which the executor confirms effects with; each call reads the
+document's variables again, a cost to measure on long documents (#1010).
 
 Not yet guaranteed here, and gates of the wiring (#1012): the variable context
 is the manifest's, not the delivered payload's; a result's validity relies on
 the executor's content-revision invalidation (#840), not on a revision stored
-in its provenance; ``unresolved`` formulas are left out instead of being kept
-pending for human review.
+in its provenance; the runtime must route ``needs-review`` formulas to human
+review.
 """
 
 from __future__ import annotations
@@ -159,6 +165,37 @@ def formula_facts(
     return facts
 
 
+#: Facts the caller's policy states, not the manifest: never observed.
+POLICY_PREDICATES = frozenset({"degradation-allowed"})
+#: The predicates ``formula_facts`` observes in the manifest.
+REPRESENTATION_PREDICATES = frozenset({"has-latex", "has-region", "has-mathml", "has-speech"})
+
+
+def manifest_digest(manifest: ProcessingManifest) -> str:
+    """The manifest identity a problem and its plans carry (``CausalProblem.manifest_sha256``)."""
+    payload = manifest.model_dump(mode="json", by_alias=True)
+    return json_sha256(payload)
+
+
+def observe_formulas(manifest: ProcessingManifest, element_ids: Iterable[str]) -> dict[str, frozenset[str]]:
+    """The representation predicates the manifest supports now, per formula id.
+
+    The same projection the compiler uses (``formula_facts``), without the
+    policy facts: the closed loop confirms an action's effects with it (#934
+    PR 3b). An id that is no formula of the manifest any more observes nothing.
+    """
+    renderable = manifest.source.media_type in RENDER_MEDIA_TYPES
+    variables = document_variables(manifest)
+    wanted = set(element_ids)
+    observed = {element_id: frozenset[str]() for element_id in wanted}
+    for element in manifest.elements:
+        if element.id in wanted and element.type == "formula":
+            observed[element.id] = frozenset(
+                formula_facts(element, renderable=renderable, variables=variables, degradation_allowed=False)
+            )
+    return observed
+
+
 def compile_formula_problem(
     manifest: ProcessingManifest,
     *,
@@ -206,7 +243,7 @@ def compile_formula_problem(
         snapshot_sha256=hashlib.sha256("\n".join(sorted(snapshot)).encode("utf-8")).hexdigest(),
         manifest_id=manifest.manifest_id,
         manifest_revision=manifest.revision,
-        manifest_sha256=json_sha256(manifest.model_dump(mode="json", by_alias=True)),
+        manifest_sha256=manifest_digest(manifest),
         objects=MappingProxyType({symbol: element_id for element_id, symbol in symbols.items()}),
         facts=tuple(facts),
     )

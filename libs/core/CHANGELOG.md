@@ -2,6 +2,30 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.49 — the causal profile's closed loop (#934)
+
+`execution.causal_loop.run_causal_loop` runs the formula pilot in rounds: it
+plans from the manifest as it is, executes the plan
+(`execution.causal_executor.execute_causal_plan`) and plans again within
+`max_replans`. The executor checks the plan with `validate_causal_plan`, runs
+nothing for a plan made for an older manifest, and checks each step against
+the observed manifest before the call (its preconditions; nothing is called
+otherwise) and after it (the representation atoms its action adds and
+deletes). Each capability is called through the handler of its binding
+(`execution.causal_actions.CausalActionRegistry`) inside the derived-write
+log (#840); a handler's exception is recorded as a defect, not a capability
+failure. `has-mathml` now needs structurally valid MathML
+(`formula_conversions.is_mathml`), in the compiler and in the observation. A
+capability that could not serve leaves the snapshot for the rest of the job,
+and one that fails spends a per-capability failure budget; degraded delivery
+then follows from the policy and the composition. The report gives each
+formula `delivered`, `delivered-degraded`, `ready`, `pending` or
+`needs-review` (`unresolved` formulas), a delivery counting only for the
+content revision it delivered. The production registry has `math.convert@1`
+and `math.verbalize@1`, through the per-formula `convert_formula` and
+`verbalize_formula` the 2.4 methods now share. Nothing is wired into the
+runtime (#1012).
+
 ## 0.3.48 — refresh the optional-call report from frozen job evidence (#996)
 
 The availability decision of the first plan still supplies the catalogue facts

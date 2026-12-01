@@ -28,10 +28,7 @@ from acessilia_core.pipeline.handlers.content import (
     _handle_pandoc_table_method,
     _handle_vision_description_method,
 )
-from acessilia_core.pipeline.handlers.formula import (
-    _handle_latex_verbalizer_method,
-    _handle_mathml_method,
-)
+from acessilia_core.pipeline.handlers.formula import FORMULA_METHOD_HANDLERS
 from acessilia_core.pipeline.handlers.formula_recognition import (
     _handle_formula_recognizer_method,
 )
@@ -74,8 +71,7 @@ from acessilia_core.ports import RunPorts
 METHOD_HANDLERS: dict[str, Callable[..., MethodResult]] = {
     # Methods that call a Toolbox capability or a model and fail explicitly
     # when it is unavailable, and the provider fusion and choice.
-    "mathml": _handle_mathml_method,
-    "latex-verbalizer": _handle_latex_verbalizer_method,
+    **FORMULA_METHOD_HANDLERS,
     "dual-provider-fusion": _handle_dual_provider_fusion_method,
     "single-provider": _handle_single_provider_method,
     "vlm-pairwise-judge": _handle_vlm_pairwise_judge_method,
