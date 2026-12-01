@@ -8,6 +8,8 @@ failure shapes. The agent boundary must keep degrading those, while a plain
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import httpx
 import pytest
 from agno.exceptions import (
@@ -17,7 +19,10 @@ from agno.exceptions import (
     ModelRateLimitError,
     RemoteServerUnavailableError,
 )
+from agno.models.message import Message
+from agno.models.openai.like import OpenAILike
 from ollama import ResponseError
+from ollama._types import ChatResponse
 from openai import (
     APIConnectionError,
     APIResponseValidationError,
@@ -61,6 +66,7 @@ def _validation_error() -> ValidationError:
         lambda: ResponseError("rate limited", status_code=429),
         lambda: httpx.ReadTimeout("timed out"),
         lambda: httpx.ConnectError("connection refused"),
+        lambda: ConnectionError("socket failed"),
         _validation_error,
         lambda: TimeoutError("provider gave up"),
     ],
@@ -78,6 +84,7 @@ def _validation_error() -> ValidationError:
         "ollama-response",
         "httpx-timeout",
         "httpx-connection",
+        "builtin-connection",
         "pydantic-validation",
         "builtin-timeout",
     ],
@@ -89,3 +96,38 @@ def test_pinned_provider_failures_stay_on_the_degradation_path(factory):
 def test_a_plain_runtime_error_is_not_a_provider_failure():
     """No provider type and no status: the caller must see the local defect."""
     assert not should_degrade(RuntimeError("local invariant failed"))
+
+
+def test_a_local_file_error_is_not_a_provider_failure():
+    """OSError is not blanket-degradable: local I/O defects must surface."""
+    assert not should_degrade(FileNotFoundError("missing prompt"))
+
+
+def test_the_openai_adapter_wraps_an_empty_choices_response():
+    """The real Agno OpenAI adapter turns a malformed response into a typed error."""
+
+    class Completions:
+        def create(self, **_kwargs):
+            return SimpleNamespace(choices=[])
+
+    class Client:
+        def __init__(self) -> None:
+            self.chat = SimpleNamespace(completions=Completions())
+
+        def is_closed(self) -> bool:
+            return False
+
+    model = OpenAILike(id="contract-model", api_key="contract-key")
+    model.client = Client()
+
+    with pytest.raises(ModelProviderError):
+        model.invoke(
+            [Message(role="user", content="hello")],
+            Message(role="assistant"),
+        )
+
+
+def test_the_ollama_response_schema_requires_a_message():
+    """A malformed Ollama payload fails as a structured-output ValidationError."""
+    with pytest.raises(ValidationError):
+        ChatResponse.model_validate({"model": "llama3", "done": True})

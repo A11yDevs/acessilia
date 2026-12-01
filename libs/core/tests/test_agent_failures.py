@@ -88,7 +88,6 @@ async def _invoke(module, runner=None):
         ImportError("agent defect"),
         NotImplementedError("agent defect"),
         RecursionError("agent defect"),
-        RuntimeError("agent defect"),
         AgentInvariantError("agent defect"),
     ],
     ids=[
@@ -100,7 +99,6 @@ async def _invoke(module, runner=None):
         "import",
         "not-implemented",
         "recursion",
-        "runtime",
         "invariant",
     ],
 )
@@ -134,6 +132,18 @@ async def test_admission_rejection_and_shutdown_propagate(
 
     with pytest.raises(error_type, match="no capacity"):
         await _invoke(module, runner)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent_name", ["vision_agent", "data_agent"])
+async def test_an_unclassified_runtime_error_is_not_degraded(
+    monkeypatch, agent_name
+):
+    module = importlib.import_module(f"acessilia_core.agents.{agent_name}")
+    _install_failing_agent(monkeypatch, module, RuntimeError("agent defect"))
+
+    with pytest.raises(RuntimeError, match="agent defect"):
+        await _invoke(module)
 
 
 @pytest.mark.asyncio
@@ -305,9 +315,11 @@ def test_agent_defects_are_classified(error):
     assert not should_degrade(error)
 
 
-@pytest.mark.parametrize("error", [ValueError("x"), RuntimeError("x")])
+@pytest.mark.parametrize(
+    "error", [ValueError("x"), RuntimeError("x"), FileNotFoundError("x")]
+)
 def test_an_unclassified_local_error_does_not_degrade(error):
-    """Plain ValueError/RuntimeError are local unless explicitly classified."""
+    """Unclassified local errors propagate unless explicitly classified."""
     assert not is_agent_defect(error)
     assert not should_degrade(error)
 
@@ -319,6 +331,7 @@ def test_an_unclassified_local_error_does_not_degrade(error):
         TimeoutError("x"),
         AgentRunError("x"),
         RunIncompleteError("error", "x"),
+        ConnectionError("x"),
         httpx.ReadTimeout("x"),
         _ProviderPackageError("x"),
         _RateLimited("x"),

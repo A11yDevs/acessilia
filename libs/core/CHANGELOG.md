@@ -2,15 +2,19 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.51 — pin provider failures to the agent boundary contract (#1032)
+## 0.3.52 — pin provider failures to the agent boundary contract (#1032)
 
 Generic `RuntimeError` is no longer on the agent degradation allowlist. A
 provider wrapper must expose its typed Agno, OpenAI, Ollama or HTTP/transport
-failure; a plain `RuntimeError` now propagates as a local defect instead of
-being converted to `None`. Contract tests construct the pinned adapter
-exception shapes for authentication, rate limit, timeout, connection failure,
-context overflow and malformed structured output, so the allowlist cannot
-silently widen or lose a real provider failure without a test.
+failure; a plain `RuntimeError` now propagates as an unclassified local error
+instead of being converted to `None`. `OSError` is narrowed to
+`ConnectionError` for socket-level transport failures, so local file errors
+such as `FileNotFoundError` also propagate. Contract tests construct the pinned
+adapter exception shapes for authentication, rate limit, timeout, connection
+failure, context overflow and malformed structured output, and exercise the
+OpenAI adapter's malformed-response wrapper and the Ollama response schema, so
+the allowlist cannot silently widen or lose a real provider failure without a
+test.
 
 ## 0.3.50 — agent defects surface instead of decaying into region degradation (#1025)
 

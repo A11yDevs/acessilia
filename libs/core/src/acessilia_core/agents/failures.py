@@ -66,14 +66,16 @@ _AGENT_DEFECTS: tuple[type[BaseException], ...] = (
 
 #: Failure classes the boundary may degrade. Generic ``RuntimeError`` is not
 #: here: a provider wrapper must expose its typed failure, and a local
-#: ``RuntimeError`` is a defect the caller must see.
+#: ``RuntimeError`` is a defect the caller must see. ``ConnectionError`` keeps
+#: socket-level transport failures degradable; other ``OSError`` subclasses
+#: (``FileNotFoundError``, ``PermissionError``) are local and propagate.
 _EXPECTED_FAILURES: tuple[type[BaseException], ...] = (
     AgentOutputMismatch,
     AgentRunError,
     RunIncompleteError,
     ValidationError,
     TimeoutError,
-    OSError,
+    ConnectionError,
 )
 
 #: Packages whose exception types are provider/transport failures. This keeps
@@ -84,7 +86,11 @@ _PROVIDER_PACKAGES = frozenset({"agno", "httpcore", "httpx", "ollama", "openai"}
 
 
 def is_agent_defect(error: BaseException) -> bool:
-    """Whether ``error`` is a local code defect or a fatal local failure."""
+    """Whether ``error`` belongs to the known local-defect set.
+
+    Unclassified local errors also propagate; callers deciding whether to
+    degrade must use :func:`should_degrade`, not this predicate alone.
+    """
     return isinstance(error, _AGENT_DEFECTS)
 
 
