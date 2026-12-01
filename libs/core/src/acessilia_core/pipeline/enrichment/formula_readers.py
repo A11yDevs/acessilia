@@ -26,9 +26,9 @@ from acessilia_core.pipeline.enrichment.formulas import (
     _reclassify_formula_picture,
     _record_formula_recognition,
     _TextLayerGate,
+    normalize_latex,
 )
 from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
-from docstruct.text.latex import bare_latex as normalize_latex
 
 CropReading = Literal["recognized", "refused", "reclassified", "unanswered"]
 

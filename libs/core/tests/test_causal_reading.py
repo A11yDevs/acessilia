@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from causal_support import SearchPlanner
 from core_config_support import default_core_config
@@ -112,7 +114,8 @@ def test_rendering_saves_the_crop_the_readers_read(tmp_path, toolbox):
     assert observe_formulas(manifest, ["f1"])["f1"] == {"has-region", "awaits-math-reading"}
     assert _call(_registry(tmp_path), "pdf.render@2", manifest).status == "succeeded"
     saved = manifest.elements[0].metadata["region_crop"]
-    assert saved.startswith(str(tmp_path / "artifacts" / "regions")) and open(saved, "rb").read() == b"png"
+    assert saved.startswith(str(tmp_path / "artifacts" / "regions"))
+    assert Path(saved).read_bytes() == b"png"
     assert observe_formulas(manifest, ["f1"])["f1"] == {"has-crop", "awaits-math-reading"}
 
 
