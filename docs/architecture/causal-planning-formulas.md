@@ -1,4 +1,4 @@
-# Causal planning pilot: formulas (#934, PR 2)
+# Causal planning pilot: formulas (#934, PRs 2 and 3a)
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](causal-planning-formulas.pt-br.md)
 
@@ -62,13 +62,23 @@ The pinned Fast Downward job solves problems compiled from manifests:
 - a formula with no LaTeX and no possible crop has no plan;
 - a document without formulas has an empty plan.
 
+## Planning (#934 PR 3a)
+
+`planning.causal_engine.CausalPlanningEngine` plans this problem with Fast Downward, the profile's only backend. The internal planner, or `both`, is refused when the engine is built (`UnsupportedPlanningProfile`), with no fallback; `SUPPORTED_BACKENDS` lists each profile's backends.
+
+- **The run.** `planning.fast_downward.run_fast_downward` is the one call both profiles share. It passes the driver's overall time and memory limits and reads the last plan file and the search statistics. The search defaults to `astar(blind())`, the 2.4 backend's, so the controlled comparison of ADR-0037 runs the same search. The limits (60 s, 2 GB) are provisional; #1009 fixes the definitive configuration.
+- **Outcomes.** `solved`, `unsolvable` (exit codes 10–12), `resource-limit` (20–24, or the process timeout), `invalid-plan` (a plan the validator rejects) and `error` (anything else). A plan is returned only when solved and valid.
+- **The contract.** `planning.causal_plan.CausalPlan` (`schemas/causal_plan.schema.json`, `urn:a11y-devs:schema:causal-plan:1.0.0`). Each step names the action, the element ids it transforms, its binding (`capability@version`, or `null` for a symbolic action, from `ComposedDomain.bindings`) and its cost. The identity is the profile (`causal`, 1), the manifest, the composed domain and every fragment reference, the snapshot digest, the problem digest and the planner configuration. `NominalPlan` stays the 2.4 contract.
+- **The independent validator.** `validate_causal_plan` reads the composed domain and the problem from their text (`planning.causal_pddl`) and replays the plan: binding, argument types, preconditions, effects (deletions, then additions) and cost of each step, then the goal and the total. It covers exactly what `planning/domain-fragment@1` admits, and rejects any other construction.
+
 ## Not yet
 
-- Wiring into the planner, the executor and the checkpoints, and the fail-closed catalogue on the production path (#1012, #934 PR 3). Its gates, recorded in #1012:
+- The closed loop (#934 PR 3b): executing a plan's actions through their bindings, confirming each effect by a new projection of the observed manifest, bounded replanning and the execution outcomes.
+- Checkpoint identity, profile migration and rollback, and the opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c, #1012). Its gates, recorded in #1012:
   - the variable context: the projection reads the manifest's variables, the canonical build the delivered payload's;
   - content revision: a result's validity relies on the executor's #840 invalidation, not on a revision stored in its provenance;
   - `unresolved` formulas, left out here, must stay pending for human review;
   - the render capability a crop needs (`pdf.render`), the whole catalogue identity, and the observed effects of each action;
   - the legacy alternatives (vision fallback, human review) as fragments or as listed exceptions.
-- Exhausted attempts as degradation evidence (closed loop, #934 PR 3).
+- Exhausted attempts as degradation evidence (closed loop, #934 PR 3b).
 - Differential validation against the 2.4 profile and the `math-reference` case (#934 PR 4, #1010).

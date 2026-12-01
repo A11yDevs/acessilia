@@ -296,15 +296,27 @@ _FULL = frozenset({"math.recognize@1", "math.convert@1", "math.verbalize@1"})
 _PARTIAL = frozenset({"math.recognize@1", "math.convert@1"})
 
 
-def _pilot_plan(elements, tmp_path, *, offered=_FULL, allow=True) -> list[str] | None:
+def _pilot_result(elements, *, offered=_FULL, allow=True):
     from pddl_support import build_manifest
 
-    from acessilia_core.planning.causal_formulas import compile_formula_problem
+    from acessilia_core.planning.causal_engine import CausalPlanningEngine
 
-    problem = compile_formula_problem(
-        build_manifest(list(elements), []), offered=offered, allow_degraded_delivery=allow
-    )
-    return _solve(problem.domain.text, problem.text, tmp_path)
+    # The production engine: Fast Downward under explicit limits, the plan
+    # read back and checked by the independent validator (#934 PR 3a).
+    engine = CausalPlanningEngine(fast_downward=Path(EXECUTABLE))
+    return engine.plan(build_manifest(list(elements), []), offered=offered, allow_degraded_delivery=allow)
+
+
+def _pilot_plan(elements, tmp_path, *, offered=_FULL, allow=True) -> list[str] | None:
+    """The actions of the validated plan, or ``None`` when the task is unsolvable."""
+    from acessilia_core.planning.causal_plan import validate_causal_plan
+
+    result = _pilot_result(elements, offered=offered, allow=allow)
+    if result.outcome == "unsolvable":
+        return None
+    assert result.outcome == "solved" and result.plan is not None, (result.outcome, result.message)
+    validate_causal_plan(result.plan, result.problem)
+    return [step.action for step in result.plan.steps]
 
 
 def _pilot_formula(element_id="f1", text=r"a(b+c) = \frac{1}{2}", *, box=True, reading_order=1, **metadata):
@@ -399,3 +411,13 @@ def test_fast_downward_pilot_solves_a_document_without_formulas(tmp_path):
     from pddl_support import build_element
 
     assert _pilot_plan([build_element("p", "paragraph", text="Texto.")], tmp_path) == []
+
+
+def test_fast_downward_pilot_plans_under_explicit_limits_with_statistics():
+    result = _pilot_result([_pilot_formula()])
+    assert result.outcome == "solved" and result.plan is not None
+    assert result.statistics["return_code"] == 0
+    assert result.statistics["reported_plan_cost"] == result.plan.expected_total_cost == 30
+    assert sorted(step.binding or "symbolic" for step in result.plan.steps) == [
+        "math.convert@1", "math.verbalize@1", "symbolic"
+    ]

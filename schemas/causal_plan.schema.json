@@ -1,0 +1,236 @@
+{
+  "$defs": {
+    "CausalDomainIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "fragments": {
+          "items": {
+            "$ref": "#/$defs/FragmentIdentity"
+          },
+          "minItems": 1,
+          "title": "Fragments",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "sha256",
+        "fragments"
+      ],
+      "title": "CausalDomainIdentity",
+      "type": "object"
+    },
+    "CausalStep": {
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "action": {
+          "minLength": 1,
+          "title": "Action",
+          "type": "string"
+        },
+        "arguments": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Arguments",
+          "type": "array"
+        },
+        "binding": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9._-]*@[1-9][0-9]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Binding"
+        },
+        "expected_cost": {
+          "minimum": 0,
+          "title": "Expected Cost",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "action",
+        "arguments",
+        "expected_cost"
+      ],
+      "title": "CausalStep",
+      "type": "object"
+    },
+    "FragmentIdentity": {
+      "additionalProperties": false,
+      "description": "One fragment of the composed domain (``FragmentRef``).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "capability",
+            "core"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "owner": {
+          "minLength": 1,
+          "title": "Owner",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "owner",
+        "version",
+        "revision",
+        "sha256"
+      ],
+      "title": "FragmentIdentity",
+      "type": "object"
+    }
+  },
+  "$id": "urn:a11y-devs:schema:causal-plan:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A plan of the causal planning profile (ADR-0037): actions of a composed domain (ADR-0038), the manifest elements they transform and the capability each calls.",
+  "properties": {
+    "$schema": {
+      "default": "urn:a11y-devs:schema:causal-plan:1.0.0",
+      "title": "$Schema",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "plan_id": {
+      "minLength": 1,
+      "title": "Plan Id",
+      "type": "string"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "profile": {
+      "const": "causal",
+      "default": "causal",
+      "title": "Profile",
+      "type": "string"
+    },
+    "profile_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Profile Version",
+      "type": "integer"
+    },
+    "manifest_id": {
+      "minLength": 1,
+      "title": "Manifest Id",
+      "type": "string"
+    },
+    "manifest_revision": {
+      "minimum": 1,
+      "title": "Manifest Revision",
+      "type": "integer"
+    },
+    "manifest_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Manifest Sha256",
+      "type": "string"
+    },
+    "domain": {
+      "$ref": "#/$defs/CausalDomainIdentity"
+    },
+    "snapshot_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Snapshot Sha256",
+      "type": "string"
+    },
+    "problem_name": {
+      "minLength": 1,
+      "title": "Problem Name",
+      "type": "string"
+    },
+    "problem_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Problem Sha256",
+      "type": "string"
+    },
+    "planner": {
+      "minLength": 1,
+      "title": "Planner",
+      "type": "string"
+    },
+    "metric": {
+      "const": "minimize-total-cost",
+      "default": "minimize-total-cost",
+      "title": "Metric",
+      "type": "string"
+    },
+    "expected_total_cost": {
+      "minimum": 0,
+      "title": "Expected Total Cost",
+      "type": "integer"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/CausalStep"
+      },
+      "title": "Steps",
+      "type": "array"
+    }
+  },
+  "required": [
+    "plan_id",
+    "generated_at",
+    "manifest_id",
+    "manifest_revision",
+    "manifest_sha256",
+    "domain",
+    "snapshot_sha256",
+    "problem_name",
+    "problem_sha256",
+    "planner",
+    "expected_total_cost",
+    "steps"
+  ],
+  "title": "CausalPlan",
+  "type": "object"
+}

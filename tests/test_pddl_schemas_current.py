@@ -11,6 +11,7 @@ import acessilia_core.i18n as i8n
 from acessilia_core.execution.schema import execution_report_schema
 from acessilia_core.manifest.schema import processing_manifest_schema
 from acessilia_core.planning.schema import (
+    causal_plan_schema,
     nominal_plan_schema,
     planning_comparison_schema,
 )
@@ -19,6 +20,7 @@ from tests.locale_support import use_server_locale
 ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMAS = {
+    "causal_plan.schema.json": causal_plan_schema,
     "execution_report.schema.json": execution_report_schema,
     "nominal_plan.schema.json": nominal_plan_schema,
     "planning_comparison.schema.json": planning_comparison_schema,

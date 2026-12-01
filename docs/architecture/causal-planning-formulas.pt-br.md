@@ -1,4 +1,4 @@
-# Piloto do planejamento causal: fórmulas (#934, PR 2)
+# Piloto do planejamento causal: fórmulas (#934, PRs 2 e 3a)
 
 Inglês: [versão em inglês](causal-planning-formulas.md).
 
@@ -62,13 +62,23 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 - uma fórmula sem LaTeX e sem recorte possível não tem plano;
 - um documento sem fórmulas tem um plano vazio.
 
+## Planejamento (#934 PR 3a)
+
+`planning.causal_engine.CausalPlanningEngine` planeja este problema com o Fast Downward, o único backend do perfil. O planejador interno, ou `both`, é recusado na construção do engine (`UnsupportedPlanningProfile`), sem fallback; `SUPPORTED_BACKENDS` lista os backends de cada perfil.
+
+- **A execução.** `planning.fast_downward.run_fast_downward` é a chamada única que os dois perfis compartilham. Ela passa os limites globais de tempo e memória do driver e lê o último arquivo de plano e as estatísticas da busca. A busca padrão é `astar(blind())`, a do backend 2.4, para que a comparação controlada da ADR-0037 use a mesma busca. Os limites (60 s, 2 GB) são provisórios; a #1009 fixa a configuração definitiva.
+- **Resultados.** `solved`, `unsolvable` (códigos de saída 10–12), `resource-limit` (20–24, ou o timeout do processo), `invalid-plan` (um plano que o validador rejeita) e `error` (qualquer outro caso). Um plano só é devolvido quando resolvido e válido.
+- **O contrato.** `planning.causal_plan.CausalPlan` (`schemas/causal_plan.schema.json`, `urn:a11y-devs:schema:causal-plan:1.0.0`). Cada passo nomeia a ação, os ids dos elementos que ela transforma, seu vínculo (`capacidade@versão`, ou `null` para uma ação simbólica, tirado de `ComposedDomain.bindings`) e seu custo. A identidade é o perfil (`causal`, 1), o manifesto, o domínio composto e cada referência de fragmento, o digest do snapshot, o digest do problema e a configuração do planejador. O `NominalPlan` continua sendo o contrato do 2.4.
+- **O validador independente.** `validate_causal_plan` lê o domínio composto e o problema a partir do texto (`planning.causal_pddl`) e reproduz o plano: vínculo, tipos dos argumentos, pré-condições, efeitos (remoções, depois adições) e custo de cada passo, e por fim a meta e o total. Ele cobre exatamente o que `planning/domain-fragment@1` admite e rejeita qualquer outra construção.
+
 ## Ainda não
 
-- A ligação ao planejador, ao executor e aos checkpoints, e o catálogo fail-closed no caminho de produção (#1012, #934 PR 3). Seus gates, registrados na #1012:
+- O ciclo fechado (#934 PR 3b): executar as ações do plano pelos seus vínculos, confirmar cada efeito por uma nova projeção do manifesto observado, o replanejamento limitado e os resultados da execução.
+- A identidade de checkpoint, a migração e o rollback de perfil, e a ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c, #1012). Seus gates, registrados na #1012:
   - o contexto de variáveis: a projeção lê as variáveis do manifesto, e a construção canônica, as do payload entregue;
   - a revisão de conteúdo: a validade de um resultado depende da invalidação #840 do executor, não de uma revisão guardada na sua proveniência;
   - as fórmulas `unresolved`, deixadas de fora aqui, precisam ficar pendentes para revisão humana;
   - a capacidade de renderização de que um recorte precisa (`pdf.render`), a identidade do catálogo inteiro e os efeitos observados de cada ação;
   - as alternativas legadas (fallback visual, revisão humana) como fragmentos ou como exceções listadas.
-- Tentativas esgotadas como evidência para degradar (ciclo fechado, #934 PR 3).
+- Tentativas esgotadas como evidência para degradar (ciclo fechado, #934 PR 3b).
 - A validação diferencial contra o perfil 2.4 e o caso `math-reference` (#934 PR 4, #1010).

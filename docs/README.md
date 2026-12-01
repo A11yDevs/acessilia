@@ -41,7 +41,7 @@ The system runs the `pddl` pipeline engine (the manifest → plan → execution 
 28. [Toolbox runtime placement and first migration slices](architecture/toolbox-runtime-placement.md) — the source inventory, library/deployment boundaries and operational migration gates for ADR-0032 (#913). (Brazilian Portuguese: [pt-BR version](architecture/toolbox-runtime-placement.pt-br.md))
 29. [Remote normalization consumer](architecture/norm-fix-consumer.md) — batch invariants, acceptance, recovery, upgrade and measurements for #929. (Brazilian Portuguese: [pt-BR version](architecture/norm-fix-consumer.pt-br.md))
 30. [Causal planning inventory and baseline](architecture/causal-planning-inventory.md) — which Python rules decide the workflow composition today, classified, with the measured baseline that #934 starts from (ADR-0037). (Brazilian Portuguese: [pt-BR version](architecture/causal-planning-inventory.pt-br.md))
-31. [Causal planning pilot: formulas](architecture/causal-planning-formulas.md) — the formula family under the causal profile: production fragments, the facts and their evidence, the catalogue snapshot, and what is not wired yet (#934 PR 2). (Brazilian Portuguese: [pt-BR version](architecture/causal-planning-formulas.pt-br.md))
+31. [Causal planning pilot: formulas](architecture/causal-planning-formulas.md) — the formula family under the causal profile: production fragments, the facts and their evidence, the catalogue snapshot, planning with Fast Downward, the plan contract and its independent validator, and what is not wired yet (#934 PRs 2 and 3a). (Brazilian Portuguese: [pt-BR version](architecture/causal-planning-formulas.pt-br.md))
 
 ---
 

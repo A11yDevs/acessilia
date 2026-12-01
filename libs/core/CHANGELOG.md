@@ -2,6 +2,23 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.47 — causal profile planning: Fast Downward, plan contract and validator (#934)
+
+`planning.causal_engine.CausalPlanningEngine` plans the formula pilot with
+Fast Downward under explicit time and memory limits, and refuses the internal
+planner (or `both`) for the causal profile, with no fallback. Its result tells
+apart `solved`, `unsolvable`, `resource-limit`, `invalid-plan` and `error`,
+and carries a plan only when solved and valid. `planning.causal_plan.CausalPlan`
+(`schemas/causal_plan.schema.json`) is the profile's plan contract: each step
+names its action, the element ids it transforms and its `capability@version`
+binding from the composition, and the identity covers the profile, the
+manifest, the composed domain and its fragments, the snapshot and the problem.
+`validate_causal_plan` replays a plan from the domain and problem text
+(`planning.causal_pddl`), apart from the search, within exactly what
+`planning/domain-fragment@1` admits. `planning.fast_downward.run_fast_downward`
+is the Fast Downward call both profiles share; the 2.4 backend keeps its
+behaviour. Nothing is wired into the runtime (#1012).
+
 ## 0.3.46 — the causal formula pilot: production fragments and problem (#934)
 
 The core ships curated `planning/domain-fragment@1` fragments for the formula
