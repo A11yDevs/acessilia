@@ -27,6 +27,14 @@ class ToolboxContractViolation(ToolboxError):
     """Resposta da Toolbox violou o contrato esperado."""
 
 
+class ToolboxProviderOutputInvalid(ToolboxContractViolation):
+    """The provider's output failed its declared contract, not the request.
+
+    This is neither endpoint unavailability nor permission for automatic retry,
+    endpoint failover or direct-input resend. Recovery remains a Core decision.
+    """
+
+
 class ToolboxCapabilityError(ToolboxError):
     """Capacidade inválida ou não disponível na Toolbox."""
 
@@ -102,6 +110,7 @@ __all__ = [
     "ToolboxIncompatibleEndpoint",
     "ToolboxInvalidInput",
     "ToolboxProviderNotFound",
+    "ToolboxProviderOutputInvalid",
     "ToolboxProviderUnavailable",
     "ToolboxTimeout",
     "ToolboxUnavailable",

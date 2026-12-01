@@ -24,6 +24,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxError,
     ToolboxInvalidInput,
     ToolboxProviderNotFound,
+    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     ToolboxUnsupportedMediaType,
@@ -90,6 +91,11 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
         code = str(body.get("code", ""))
     except Exception:
         detail = response.text[:500]
+
+    # Output contract failures must precede status-based availability rules.
+    # The same bad output need not improve on a retry or another deployment.
+    if code == "provider_output_invalid":
+        raise ToolboxProviderOutputInvalid(f"Provider output violated its contract ({context})")
 
     # 502 is the gateway failing to reach the provider; a 500 may be the
     # provider failing on this input, so it stays a plain ToolboxError. The
