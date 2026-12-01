@@ -159,16 +159,6 @@ def _current_refusal(
     return reader in READERS and crop is not None and record.get("crop_sha256") == crop["sha256"]
 
 
-def current_crop(element: ManifestElement, source_sha256: str) -> dict[str, Any] | None:
-    """``element``'s crop reference while it is still a crop of it, else ``None``."""
-    return FormulaEvidence.of(element, source_sha256).crop
-
-
-def current_refusals(element: ManifestElement, source_sha256: str) -> dict[str, dict[str, Any]]:
-    """The refusals that are still about ``element`` as it is now (reader -> record)."""
-    return FormulaEvidence.of(element, source_sha256).refusals
-
-
 def forget_crop(element: ManifestElement) -> None:
     """Drop ``element``'s crop: the legacy path and the reference."""
     element.metadata.pop(CROP_REF, None)

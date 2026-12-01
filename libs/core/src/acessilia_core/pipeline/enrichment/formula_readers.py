@@ -32,7 +32,7 @@ from acessilia_core.manifest.derived import content_revision, invalidate_derived
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
 from acessilia_core.pipeline.enrichment.formula_evidence import (
-    current_refusals,
+    FormulaEvidence,
     refusal_record,
 )
 from acessilia_core.pipeline.enrichment.formulas import (
@@ -63,7 +63,7 @@ def reading_refusals(element: ManifestElement, source_sha256: str) -> dict[str, 
     """The refused readings still about the formula (reader -> its refused readings, ``formula_evidence``)."""
     return {
         reader: dict(record["rejected"]) if isinstance(record.get("rejected"), dict) else {}
-        for reader, record in current_refusals(element, source_sha256).items()
+        for reader, record in FormulaEvidence.of(element, source_sha256).refusals.items()
     }
 
 
@@ -75,7 +75,7 @@ def record_refusal(element: ManifestElement, reader: str, rejected: dict[str, An
     with no current crop) is not recorded: the step is then not a decline.
     """
     record = refusal_record(element, reader, rejected, source_sha256)
-    current = current_refusals(element, source_sha256)
+    current = FormulaEvidence.of(element, source_sha256).refusals
     element.metadata[FORMULA_READING_REFUSED] = current if record is None else {**current, reader: record}
     element.metadata.pop("formula_recognition_failure", None)
 

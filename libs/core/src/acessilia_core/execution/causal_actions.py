@@ -58,8 +58,8 @@ from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import element_crop_page
 from acessilia_core.pipeline.enrichment.formula_evidence import (
     CROP_REF,
+    FormulaEvidence,
     crop_reference,
-    current_crop,
     forget_crop,
 )
 from acessilia_core.pipeline.enrichment.formula_readers import (
@@ -264,7 +264,7 @@ def _saved_crop(manifest: ProcessingManifest, element: ManifestElement, data_dir
     the bytes must be the recorded artifact (``_read_crop``). A crop that
     fails is forgotten, so the region is cropped again.
     """
-    ref = current_crop(element, manifest.source.sha256)
+    ref = FormulaEvidence.of(element, manifest.source.sha256).crop
     content, problem = (None, "no current crop reference") if ref is None else _read_crop(data_dir, ref)
     if content is not None:
         return content

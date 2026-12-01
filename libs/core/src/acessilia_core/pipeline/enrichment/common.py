@@ -151,7 +151,7 @@ def formula_region_evidence(element: ManifestElement, *, renderable: bool) -> bo
     usable first provenance box, the checks ``_formula_recognition_crop`` and
     ``_toolbox_formula_crop`` make before rendering. It is evidence that a crop
     is possible, not that rendering will succeed: the executor observes that.
-    A current crop (``formula_evidence.current_crop``) is ``has-crop``, not this.
+    A current crop (``formula_evidence.FormulaEvidence.crop``) is ``has-crop``, not this.
     """
     provenance = element.provenance[0] if element.provenance else None
     return (
