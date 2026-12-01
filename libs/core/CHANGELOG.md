@@ -2,6 +2,43 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.62 — the causal formula stage (#934 PR 3c-3c-1, #1012, #1053)
+
+`pipeline.causal_stage.run_causal_formula_stage` runs the causal pilot on the
+manifest the 2.4 execution left, and writes the outcome back on the
+formulas' obligations. Nothing calls it yet; the orchestrator wiring is
+#934 PR 3c-3c-2.
+
+- **Catalogue.** `planning.causal_catalogue` evaluates the pilot's own calls
+  (`toolbox_gate.causal_pilot_requirements`) on the run's catalogue snapshot,
+  with the providers the run calls. `vision.formula@1` is offered only with a
+  vision reader. Without a snapshot the stage raises
+  `CausalCatalogueUnavailable` (fail-closed).
+- **Source.** `FormulaSource.bound` checks the source file against
+  `manifest.source.sha256` before any call (`FormulaSourceMismatch`).
+- **Strict evidence.** `run_causal_loop(strict_evidence=True)` records the
+  mode on the manifest (`extractor.configuration["causal_evidence"]`).
+  Conversions without provenance or revision, legacy readings and the
+  `latex_markup` flag are then no evidence, so they are derived again. The
+  mode is part of the job's identity: the checkpoint schema is
+  `causal-checkpoint:1.2.0`, and a 1.1.0 checkpoint follows the
+  `incompatible` policy. `conversion_is_current(strict=...)` and
+  `formula_has_latex(flag=...)` expose it.
+- **Review route.** The core fragment's revision 3 adds
+  `route-formula-to-review` under the `review-allowed` policy fact, at a cost
+  above every other route. With `review_allowed=True`, a formula with no
+  route left ends `needs-review`, and the others are still delivered. The
+  default is off, as before.
+- **Routing.**
+  - A `needs-review` formula's `verbalize-formula` obligation is escalated to
+    human review: it stays open, with a `human-review` attempt.
+  - A delivered formula's obligation is satisfied by a `causal@1` attempt.
+  - A formula left `ready` or `pending` keeps its 2.4 state and is listed in
+    the result.
+- **Artifact identity.** A crop is evidence only under its source's and
+  formula's scope (`formula_evidence.crop_scope`). The data-directory threat
+  model is documented.
+
 ## 0.3.61 — the execution work manifest carries the job policy (#1054)
 
 `ExecutorAgent.execute` validates the plan against the manifest it receives and
