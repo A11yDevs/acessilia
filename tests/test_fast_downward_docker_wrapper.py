@@ -24,10 +24,9 @@ def _fake_docker(tmp_path: Path) -> tuple[Path, Path]:
     state.mkdir()
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    docker = bin_dir / "docker"
-    docker.write_text(
-        f"""#!{sys.executable}
-import json
+    payload = bin_dir / "_fake_docker.py"
+    payload.write_text(
+        """import json
 import os
 import pathlib
 import signal
@@ -70,9 +69,30 @@ if args[:2] == ["container", "ls"]:
         print("fake-container-id")
     raise SystemExit(0)
 
+if args[:2] == ["container", "inspect"]:
+    path = present()
+    if path and (state / "label").exists():
+        print((state / "label").read_text(encoding="utf-8"))
+        raise SystemExit(0)
+    raise SystemExit(1)
+
+if args[:1] == ["inspect"]:
+    path = present()
+    if path and (state / "label").exists():
+        print((state / "label").read_text(encoding="utf-8"))
+        raise SystemExit(0)
+    raise SystemExit(1)
+
 if args[:1] == ["create"]:
     name = args[args.index("--name") + 1]
     (state / "name").write_text(name, encoding="utf-8")
+    if os.environ.get("FAKE_DOCKER_CREATE_CONFLICT") == "1":
+        raise SystemExit(1)
+    label = args[args.index("--label") + 1].split("=", 1)[1]
+    (state / "label").write_text(label, encoding="utf-8")
+    if "--cidfile" in args:
+        cidfile = pathlib.Path(args[args.index("--cidfile") + 1])
+        cidfile.write_text(f"fake-id-{name}", encoding="utf-8")
     delay = float(os.environ.get("FAKE_DOCKER_CREATE_DELAY", "0"))
     if os.environ.get("FAKE_DOCKER_LATE_CREATE") == "1":
         code = (
@@ -120,7 +140,13 @@ raise SystemExit(1)
 """,
         encoding="utf-8",
     )
+    docker = bin_dir / "docker"
+    docker.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" "{payload}" "$@"\n',
+        encoding="utf-8",
+    )
     docker.chmod(0o755)
+    payload.chmod(0o644)
     return bin_dir, state
 
 
@@ -167,8 +193,9 @@ def test_the_wrapper_cleans_up_and_returns_the_signal_code(
             process.wait()
 
     assert process.returncode == exit_code, (stdout, stderr)
-    assert (state / "kill.txt").read_text(encoding="utf-8") == name
-    assert (state / "rm.txt").read_text(encoding="utf-8") == name
+    targets = {name, f"fake-id-{name}"}
+    assert (state / "kill.txt").read_text(encoding="utf-8") in targets
+    assert (state / "rm.txt").read_text(encoding="utf-8") in targets
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
@@ -230,6 +257,76 @@ def test_a_hanging_cleanup_command_is_bounded(
     assert (state / "kill.txt").exists()
     assert (state / "rm.txt").exists()
     assert not (state / "present").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_failed_start_with_a_surviving_container_is_infrastructure(tmp_path: Path) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    completed = subprocess.run(
+        [str(WRAPPER), "--search", "astar(blind())"],
+        cwd=tmp_path,
+        env=_env(
+            bin_dir,
+            state,
+            FAKE_DOCKER_START_SLEEP="0",
+            FAKE_DOCKER_START_STATUS="1",
+            FAKE_DOCKER_STAY_PRESENT="1",
+        ),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    assert completed.returncode == 125, completed.stderr
+    assert not (state / "present").exists()
+    assert (state / "kill.txt").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_legitimate_planner_exit_one_is_preserved(tmp_path: Path) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    completed = subprocess.run(
+        [str(WRAPPER), "--search", "astar(blind())"],
+        cwd=tmp_path,
+        env=_env(
+            bin_dir,
+            state,
+            FAKE_DOCKER_START_SLEEP="0",
+            FAKE_DOCKER_START_STATUS="1",
+        ),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    assert completed.returncode == 1, completed.stderr
+    assert not (state / "kill.txt").exists()
+    assert not (state / "rm.txt").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_name_collision_is_not_removed(tmp_path: Path) -> None:
+    bin_dir, state = _fake_docker(tmp_path)
+    (state / "present").write_text("foreign-container", encoding="utf-8")
+    (state / "label").write_text("another-run", encoding="utf-8")
+    completed = subprocess.run(
+        [str(WRAPPER), "--search", "astar(blind())"],
+        cwd=tmp_path,
+        env=_env(
+            bin_dir,
+            state,
+            ACESSILIA_FD_CONTAINER_NAME="foreign-container",
+            FAKE_DOCKER_CREATE_CONFLICT="1",
+        ),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    assert completed.returncode == 1, completed.stderr
+    assert (state / "present").read_text(encoding="utf-8") == "foreign-container"
+    assert not (state / "kill.txt").exists()
+    assert not (state / "rm.txt").exists()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
