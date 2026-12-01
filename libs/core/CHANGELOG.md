@@ -2,6 +2,15 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.49 — move the shared deprecation shim out of `pipeline/` (#928)
+
+`_deprecated_attribute` now lives in `acessilia_core._deprecations`, the neutral
+module its top-level and `pipeline/` consumers share. Warning text, category,
+caller `stacklevel` and the unknown-attribute error are unchanged. An
+import-order test imports `formula_tools` and the pipeline modules in both
+orders, so a future `pipeline/__init__` import cannot introduce a cycle
+unnoticed.
+
 ## 0.3.48 — refresh the optional-call report from frozen job evidence (#996)
 
 The availability decision of the first plan still supplies the catalogue facts

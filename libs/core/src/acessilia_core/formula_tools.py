@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 import docstruct.text.latex as _docstruct_latex
-from acessilia_core.pipeline._deprecations import _deprecated_attribute
+from acessilia_core._deprecations import _deprecated_attribute
 
 _DEPRECATED_NAMES = ("ensure_math_delimiters", "normalize_latex")
 _DEPRECATED: dict[str, Any] = {

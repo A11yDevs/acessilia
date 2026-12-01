@@ -2,6 +2,15 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.49 — mover o shim de depreciação compartilhado para fora de `pipeline/` (#928)
+
+`_deprecated_attribute` agora vive em `acessilia_core._deprecations`, o módulo
+neutro compartilhado pelos consumidores de nível superior e de `pipeline/`.
+Texto do aviso, categoria, `stacklevel` do chamador e o erro de atributo
+desconhecido permanecem iguais. Um teste de ordem de importação importa
+`formula_tools` e os módulos de pipeline nas duas ordens, para que um futuro
+import em `pipeline/__init__` não introduza um ciclo sem ser notado.
+
 ## 0.3.48 — atualizar o relatório de chamadas opcionais com a evidência do job (#996)
 
 A decisão de disponibilidade do primeiro plano continua fornecendo os fatos de

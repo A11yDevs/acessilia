@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import inspect
+import subprocess
+import sys
 import warnings
 
 import pytest
@@ -22,7 +24,7 @@ def test_formula_tools_replacements_cover_every_deprecated_name() -> None:
 
 
 def test_a_mapping_missing_a_replacement_fails_clearly() -> None:
-    from acessilia_core.pipeline._deprecations import _deprecated_attribute
+    from acessilia_core._deprecations import _deprecated_attribute
 
     with pytest.raises(RuntimeError, match="has no replacement text"):
         _deprecated_attribute("example.module", "gone", {}, {"gone": object()})
@@ -45,3 +47,17 @@ def test_deprecation_warning_points_to_the_caller(module, name) -> None:
     assert len(caught) == 1
     assert caught[0].filename == __file__
     assert caught[0].lineno == line
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        ("acessilia_core.formula_tools", "acessilia_core.pipeline.table_ast"),
+        ("acessilia_core.pipeline.table_ast", "acessilia_core.formula_tools"),
+    ],
+    ids=["shim-first", "pipeline-first"],
+)
+def test_the_shim_imports_in_either_order(order) -> None:
+    """A future pipeline/__init__ import cannot turn the shim into a cycle."""
+    code = "\n".join(f"import {module}" for module in order)
+    subprocess.run([sys.executable, "-c", code], check=True)
