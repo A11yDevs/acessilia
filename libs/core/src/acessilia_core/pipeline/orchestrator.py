@@ -73,6 +73,7 @@ from acessilia_core.pipeline.obligations import (
     replan_roots,
 )
 from acessilia_core.pipeline.payload import build_pddl_structured_payload
+from acessilia_core.pipeline.planning_state import PlanningState, refresh_availability
 from acessilia_core.pipeline.preflight import (
     _check_page_limit,
     _check_page_limit_before_extraction,
@@ -104,6 +105,7 @@ from acessilia_core.planning.models import (
     PlannerSelection,
     PlanningComparison,
 )
+from acessilia_core.planning.optional_report import refresh_optional_report
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import (
     PHASE_ENRICHED,
@@ -145,22 +147,6 @@ class _RunContext:
 DEFAULT_MAX_DISCOVERY_REPLANS = 3
 
 
-@dataclass(frozen=True)
-class _PlanningState:
-    """The plan of a run and the planning inputs a replan reuses."""
-
-    plan: NominalPlan
-    comparison: PlanningComparison | None
-    planning_manifest: ProcessingManifest
-    availability: toolbox_gate.AvailabilityDecision
-    gated: list[str]
-    replans: int
-    #: Replans after obligations changed, apart from ``replans`` (#832).
-    discoveries: int = 0
-    #: The planning signature the last discovery replan started from (#832).
-    previous_signature: str | None = None
-    #: Admission deferrals whose recovery budget survives plan and resume (#828).
-    admission_deferred_ids: tuple[str, ...] = ()
 
 
 class PddlAccessibilityOrchestrator:
@@ -379,7 +365,6 @@ class PddlAccessibilityOrchestrator:
             ctx, manifest, media_inspection, media_configuration
         )
         planning = await self._load_or_build_plan(ctx, manifest, media_configuration)
-
         execution_state = load_execution_state(ctx.checkpoints, planning.plan)
         if status_callback and execution_state is None:
             await status_callback(
@@ -404,7 +389,7 @@ class PddlAccessibilityOrchestrator:
             loop,
             executor=executor,
         )
-        manifest, execution_report, plan, comparison = await self._replan_until_done(
+        manifest, execution_report, plan, comparison, availability = await self._replan_until_done(
             manifest,
             execution_report,
             planning.plan,
@@ -415,7 +400,7 @@ class PddlAccessibilityOrchestrator:
             checkpoints=ctx.checkpoints,
             planning_manifest=planning.planning_manifest,
             availability=planning.availability,
-            replans=planning.replans,
+            config=ctx.config, replans=planning.replans,
             discoveries=planning.discoveries,
             previous_signature=planning.previous_signature,
             admission_deferred_ids=planning.admission_deferred_ids,
@@ -430,7 +415,7 @@ class PddlAccessibilityOrchestrator:
             planner_backend=self.planning_engine.identity,
             execution_report=execution_report,
             comparison=comparison,
-            toolbox_availability=planning.availability.to_metadata(),
+            toolbox_availability=availability.to_metadata(),
         )
 
         if structured_output:
@@ -520,7 +505,7 @@ class PddlAccessibilityOrchestrator:
         ctx: _RunContext,
         manifest: ProcessingManifest,
         media_configuration: dict[str, Any] | None = None,
-    ) -> _PlanningState:
+    ) -> PlanningState:
         """The nominal plan and what it was built under, from the checkpoint or a new plan."""
         plan_state = ctx.checkpoints.load(PHASE_PLAN)
         seed: PlanSeed | None = None
@@ -543,7 +528,13 @@ class PddlAccessibilityOrchestrator:
                     availability.mode,
                     current,
                 )
-            planning = _PlanningState(
+            # The resumed plan may name optional work the first report did not
+            # see; amend it before _run_plan consumes that work (#996).
+            availability = (
+                refresh_optional_report(availability, saved, ctx.config)
+                or availability
+            )
+            planning = PlanningState(
                 plan=NominalPlan.model_validate(plan_state["plan"]),
                 comparison=(
                     PlanningComparison.model_validate(plan_state["comparison"])
@@ -568,17 +559,23 @@ class PddlAccessibilityOrchestrator:
             availability = await toolbox_gate.decide(manifest, ctx.config)
             toolbox_gate.log_decision(availability)
             seed = PlanSeed(manifest, availability, availability.unavailable_methods)
+        availability = (
+            refresh_optional_report(
+                seed.availability, seed.manifest, ctx.config
+            )
+            or seed.availability
+        )
         plan, comparison = await run_blocking(
             self._build_plan, seed.manifest, extra_unavailable=seed.gated,
             selected_roots=seed.roots, catalogue=seed.availability.catalogue_facts(),
         )
         await ctx.checkpoints.save_plan(
-            plan, comparison, seed.manifest, seed.availability, seed.gated, seed.replans,
+            plan, comparison, seed.manifest, availability, seed.gated, seed.replans,
             discoveries=seed.discoveries, admission_deferred_ids=seed.admission_deferred_ids,
         )
-        return _PlanningState(
+        return PlanningState(
             plan=plan, comparison=comparison, planning_manifest=seed.manifest,
-            availability=seed.availability, gated=seed.gated, replans=seed.replans,
+            availability=availability, gated=seed.gated, replans=seed.replans,
             discoveries=seed.discoveries, admission_deferred_ids=seed.admission_deferred_ids,
         )
 
@@ -724,20 +721,24 @@ class PddlAccessibilityOrchestrator:
         *,
         checkpoints: RunCheckpoints,
         planning_manifest: ProcessingManifest,
-        availability: Any,
+        availability: toolbox_gate.AvailabilityDecision | None,
+        config: CoreConfig,
         replans: int,
         discoveries: int = 0,
         previous_signature: str | None = None,
         admission_deferred_ids: tuple[str, ...] = (),
         executor: ExecutorAgent,
-    ) -> tuple[ProcessingManifest, ExecutionReport, Any, Any]:
+    ) -> tuple[ProcessingManifest, ExecutionReport, Any, Any, toolbox_gate.AvailabilityDecision]:
         """Plan and execute again while the report asks for it, within the
         failure and discovery budgets; a restart keeps both counts and the
-        admission deferrals from the checkpoint.
+        admission deferrals from the checkpoint. The optional-call report is
+        refreshed for the manifest each pass (#996), without changing the
+        plan's catalogue facts.
         """
         # A `replan-required` report means the executor left work for a replan;
         # admission deferrals spend the failure budget, never discovery (#828).
         deferred_ids: set[str] = set(admission_deferred_ids)
+        availability = refresh_availability(availability, manifest, config)
         while self._replan_needed(execution_report, manifest):
             # A failure replan counts toward ``max_replans``; a discovery replan
             # follows changed obligations with its own bound and signature guard.
@@ -779,6 +780,7 @@ class PddlAccessibilityOrchestrator:
             )
             # The new plan applies to the manifest the execution just produced.
             planning_manifest = manifest
+            availability = refresh_availability(availability, planning_manifest, config)
             plan, comparison = await run_blocking(
                 self._build_plan,
                 planning_manifest,
@@ -802,7 +804,8 @@ class PddlAccessibilityOrchestrator:
                 loop,
                 executor=executor,
             )
-        return manifest, execution_report, plan, comparison
+        availability = refresh_availability(availability, manifest, config)
+        return manifest, execution_report, plan, comparison, availability
 
     @staticmethod
     def _check_unsatisfied(manifest: ProcessingManifest, execution_report: ExecutionReport) -> None:

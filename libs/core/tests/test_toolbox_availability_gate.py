@@ -793,6 +793,7 @@ async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_th
         checkpoints=checkpointing,
         planning_manifest=manifest,
         availability=restored.availability,
+        config=config,
         replans=0,
         executor=orchestrator._run_executor(config, RunPorts.none()),
     )

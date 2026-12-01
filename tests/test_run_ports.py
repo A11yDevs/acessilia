@@ -416,6 +416,7 @@ async def test_a_replan_drops_the_execution_checkpoint_of_the_old_plan(monkeypat
         checkpoints=RunCheckpoints(checkpoints, core_config()),
         planning_manifest=manifest,
         availability=None,
+        config=core_config(),
         replans=0,
         executor=orchestrator._run_executor(core_config(), RunPorts.none()),
     )

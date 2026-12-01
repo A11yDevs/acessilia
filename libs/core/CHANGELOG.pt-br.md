@@ -2,6 +2,22 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.48 — atualizar o relatório de chamadas opcionais com a evidência do job (#996)
+
+A decisão de disponibilidade do primeiro plano continua fornecendo os fatos de
+catálogo para todo replan, mas o relatório de chamadas opcionais agora acompanha
+o documento sem reler o catálogo da Toolbox. A decisão captura, no início do
+job, uma projeção compacta dos motivos por capacidade/provider opcional,
+inclusive métodos que o primeiro manifesto não pediu. Um replan ou retomada que
+adiciona um elemento que o primeiro relatório não viu — por exemplo uma imagem
+lida como fórmula que passa a chamar `math.recognize` — acrescenta as novas
+chamadas e razões a `degraded_methods` a partir dessa evidência, e entradas do
+primeiro plano nunca são descartadas. Quando a evidência original não está
+disponível (checkpoint anterior a esta versão, catálogo indisponível ou modo
+`off`), o relatório é marcado como parcial com o motivo, em vez de inventar
+disponibilidade. `requirements`, `offered`, `blocked`, `mode` e a revisão do
+catálogo do plano permanecem inalterados.
+
 ## 0.3.47 — planejamento do perfil causal: Fast Downward, contrato do plano e validador (#934)
 
 `planning.causal_engine.CausalPlanningEngine` planeja o piloto de fórmulas com

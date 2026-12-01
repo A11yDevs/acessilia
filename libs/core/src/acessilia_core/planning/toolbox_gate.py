@@ -88,7 +88,7 @@ def _provider(config: CoreConfig, key: str) -> str:
     client runs with the default provider."""
     from acessilia_sdk.toolbox.capabilities import provider_default
 
-    return config.toolbox.providers[key] or provider_default(key)
+    return config.toolbox.providers.get(key) or provider_default(key)
 
 
 #: Method -> Toolbox requirements, resolved from the run's config when
@@ -354,6 +354,14 @@ class AvailabilityDecision:
     #: method, so ``degraded`` names calls the document may not make. Only
     #: serialized when true, so a per-method checkpoint keeps its old metadata.
     document_filtered: bool = False
+    #: Optional ``(capability@version, provider)`` pair -> the reasons the
+    #: plan's snapshot lacked it (empty when offered), captured once for every
+    #: optional call the configuration can make. This is the evidence a later
+    #: replan or resume uses without reading the catalogue again (#996).
+    optional_evidence: dict[tuple[str, str], list[str]] | None = None
+    #: Why the optional report could not be completed, when evidence is
+    #: missing or does not cover a later call. ``None`` means complete.
+    report_partial_reason: str | None = None
 
     @property
     def enforced(self) -> bool:
@@ -406,7 +414,7 @@ class AvailabilityDecision:
         )
 
     def to_metadata(self) -> dict[str, Any]:
-        metadata = {
+        metadata: dict[str, Any] = {
             "mode": self.mode,
             "catalog_revision": self.catalog_revision,
             "catalog_error": self.catalog_error,
@@ -423,6 +431,17 @@ class AvailabilityDecision:
         # delivered before #859; absent means not filtered.
         if self.document_filtered:
             metadata["document_filtered"] = True
+        # Kept out when absent, so a gate-off or pre-#996 decision keeps the
+        # metadata (and the differential references) it delivered before.
+        if self.optional_evidence is not None:
+            metadata["optional_evidence"] = [
+                [capability, provider, list(reasons)]
+                for (capability, provider), reasons in sorted(
+                    self.optional_evidence.items()
+                )
+            ]
+        if self.report_partial_reason is not None:
+            metadata["report_partial_reason"] = self.report_partial_reason
         return metadata
 
     @classmethod
@@ -450,6 +469,8 @@ class AvailabilityDecision:
             # A checkpoint from before #859 has no flag: its report was per
             # method, so "may run degraded" is the accurate wording for it.
             document_filtered=bool(metadata.get("document_filtered", False)),
+            optional_evidence=_restored_evidence(metadata.get("optional_evidence")),
+            report_partial_reason=metadata.get("report_partial_reason"),
         )
 
 
@@ -464,6 +485,18 @@ def _restored_pairs(raw: dict[str, Any] | None) -> dict[str, list[tuple[str, str
 def _restored_reasons(raw: dict[str, Any] | None) -> dict[str, list[str]]:
     """Method -> reasons, from a checkpoint's JSON."""
     return {str(method): [str(reason) for reason in reasons] for method, reasons in (raw or {}).items()}
+
+
+def _restored_evidence(
+    raw: list[list[Any]] | None,
+) -> dict[tuple[str, str], list[str]] | None:
+    """Optional pair -> missing reasons, from a checkpoint's JSON."""
+    if raw is None:
+        return None
+    return {
+        (str(capability), str(provider)): [str(reason) for reason in reasons]
+        for capability, provider, reasons in raw
+    }
 
 
 def capability_ref(capability_id: str) -> str:
@@ -556,6 +589,7 @@ def evaluate(
     required: dict[str, list[tuple[str, str]]] = {}
     offered: set[tuple[str, str]] = set()
     optional, degraded = _optional_calls(methods, snapshot, config, manifest)
+    evidence = _optional_evidence(snapshot, config)
     for method in methods:
         requirements = METHOD_TOOLBOX_REQUIREMENTS.get(method)
         if requirements is None:
@@ -581,6 +615,7 @@ def evaluate(
         optional=optional,
         degraded=degraded,
         document_filtered=manifest is not None,
+        optional_evidence=evidence,
     )
 
 
@@ -605,6 +640,29 @@ def _optional_calls(
         if snapshot is not None and (reasons := missing_requirements(snapshot, wanted)):
             degraded[method] = reasons
     return optional, degraded
+
+
+def _optional_evidence(
+    snapshot: CatalogSnapshot | None, config: CoreConfig
+) -> dict[tuple[str, str], list[str]] | None:
+    """Every optional call the configuration can make -> why the snapshot lacks it.
+
+    ``METHOD_OPTIONAL_CAPABILITIES`` is evaluated without a document, so the
+    result includes calls the first manifest does not request yet. The empty
+    list means the pair is offered. ``None`` means no snapshot was taken, so
+    availability is unknown, not "unavailable".
+    """
+    if snapshot is None:
+        return None
+    wanted: dict[tuple[str, str], Requirement] = {}
+    for calls in METHOD_OPTIONAL_CAPABILITIES.values():
+        for item in calls(None, config):
+            pair = (capability_ref(item.capability_id), item.provider)
+            wanted.setdefault(pair, item)
+    return {
+        pair: missing_requirements(snapshot, [item])
+        for pair, item in sorted(wanted.items())
+    }
 
 
 def _catalog_endpoint(toolbox: ToolboxConfig) -> ToolboxEndpoint:

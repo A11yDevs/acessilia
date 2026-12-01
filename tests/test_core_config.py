@@ -491,6 +491,7 @@ async def test_a_replan_runs_on_the_executor_of_its_run(monkeypatch) -> None:
         checkpoints=RunCheckpoints(None, core_config()),
         planning_manifest=manifest,
         availability=None,
+        config=core_config(),
         replans=0,
         executor=run_executor,
     )

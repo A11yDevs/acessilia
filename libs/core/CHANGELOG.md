@@ -2,6 +2,22 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.48 — refresh the optional-call report from frozen job evidence (#996)
+
+The availability decision of the first plan still supplies the catalogue facts
+for every replan, but its optional-call report now follows the document without
+re-reading the Toolbox catalogue. The decision captures, at job start, a
+compact projection of the optional capability/provider reasons, including
+methods the first manifest did not request. A replan or resume that adds an
+element the first report did not see — for example a picture read as a formula
+that now calls `math.recognize` — adds the new calls and reasons to
+`degraded_methods` from that evidence, and entries from the first plan are
+never dropped. When the original evidence is unavailable (a checkpoint from
+before this version, an unavailable catalogue, or `off`), the report is marked
+partial with the reason instead of inventing availability. The plan's
+`requirements`, `offered`, `blocked`, `mode` and catalogue revision stay
+unchanged.
+
 ## 0.3.47 — causal profile planning: Fast Downward, plan contract and validator (#934)
 
 `planning.causal_engine.CausalPlanningEngine` plans the formula pilot with

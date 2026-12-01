@@ -32,8 +32,17 @@ Para cada job de produção na janela:
    - `optional` e `degraded_methods`: as chamadas opcionais que o documento
      fará e que o snapshot não tem. `optional` é filtrado pelo documento, então
      um método sem chamada aparece com lista vazia; `document_filtered: true`
-     diz que o relatório foi filtrado (a chave fica ausente para uma decisão
-     sem manifesto, cujo relatório é por método).
+     diz que a decisão original foi filtrada (a chave fica ausente para uma
+     decisão sem manifesto, cujo relatório é por método).
+   - `optional_evidence`: o veredito do snapshot para cada par
+     capacidade/provider opcional, congelado quando o plano foi construído.
+     Replans posteriores o usam em vez de reler o catálogo.
+   - `report_partial_reason`: presente quando um manifesto posterior precisou
+     de uma chamada que a evidência congelada não cobre (checkpoint anterior a
+     0.3.48, gate `off` ou catálogo indisponível). A entrada é um limite
+     superior com status parcial explícito, não um veredito inventado.
+   - O relatório é cumulativo entre replans e retomadas: chamadas posteriores
+     são acrescentadas e entradas anteriores nunca são removidas.
 3. **Os endpoints em uso.** `TOOLBOX_BASE_URL`, `TOOLBOX_BASE_URLS` e as
    configurações de provider, sem a chave de API. Registre se o deploy usa um
    endpoint (normalmente o balanceador) ou deploys secundários independentes.
