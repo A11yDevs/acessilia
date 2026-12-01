@@ -1,0 +1,298 @@
+{
+ "_comment": "A causal checkpoint written by Core 0.3.59 (schema 1.1.0, core fragment revision 2) for the manifest beside it (#1059 review R2.1).",
+ "checkpoint": {
+  "$schema": "urn:a11y-devs:schema:causal-checkpoint:1.1.0",
+  "calls": {
+   "math.convert@1": 1,
+   "math.verbalize@1": 1
+  },
+  "content_sha256": "f02ba3a4038f50fd354ad817e0085dab1aa419644f864299f2a147f030bc046b",
+  "deliveries": {
+   "f1": {
+    "action": "deliver-formula",
+    "revision": "2758362aae0447c838a8a5f9bf764fb46e77b2f1cdccffe2e715bb4c38f57d33"
+   }
+  },
+  "failures": {},
+  "history": [
+   {
+    "execution_outcome": "completed",
+    "offered": [
+     "math.convert@1",
+     "math.verbalize@1"
+    ],
+    "plan_sha256": "b0a448552b8c779ec8a53c3869ff7fa6c01c692ff86c520bcf15fb83a990c6b6",
+    "planning_outcome": "solved",
+    "refused": "",
+    "steps": [
+     {
+      "action": "convert-formula-to-mathml",
+      "arguments": [
+       "f1"
+      ],
+      "binding": "math.convert@1",
+      "called": true,
+      "charged": false,
+      "completed_at": "2026-12-01T21:58:18.852757Z",
+      "index": 0,
+      "message": "",
+      "observed": {
+       "f1": [
+        "has-latex",
+        "has-mathml"
+       ]
+      },
+      "plan_sha256": "b0a448552b8c779ec8a53c3869ff7fa6c01c692ff86c520bcf15fb83a990c6b6",
+      "started_at": "2026-12-01T21:58:18.851005Z",
+      "status": "confirmed"
+     },
+     {
+      "action": "verbalize-formula",
+      "arguments": [
+       "f1"
+      ],
+      "binding": "math.verbalize@1",
+      "called": true,
+      "charged": false,
+      "completed_at": "2026-12-01T21:58:18.853967Z",
+      "index": 1,
+      "message": "",
+      "observed": {
+       "f1": [
+        "has-latex",
+        "has-mathml",
+        "has-speech"
+       ]
+      },
+      "plan_sha256": "b0a448552b8c779ec8a53c3869ff7fa6c01c692ff86c520bcf15fb83a990c6b6",
+      "started_at": "2026-12-01T21:58:18.853181Z",
+      "status": "confirmed"
+     },
+     {
+      "action": "deliver-formula",
+      "arguments": [
+       "f1"
+      ],
+      "binding": null,
+      "called": false,
+      "charged": false,
+      "completed_at": "2026-12-01T21:58:18.854562Z",
+      "index": 2,
+      "message": "",
+      "observed": {
+       "f1": [
+        "has-latex",
+        "has-mathml",
+        "has-speech"
+       ]
+      },
+      "plan_sha256": "b0a448552b8c779ec8a53c3869ff7fa6c01c692ff86c520bcf15fb83a990c6b6",
+      "started_at": "2026-12-01T21:58:18.854341Z",
+      "status": "confirmed"
+     }
+    ]
+   }
+  ],
+  "identity": {
+   "allow_degraded_delivery": true,
+   "bindings_sha256": "bb2da24ebe40b10af9bf7c546fbf687bd6f9c22a1004becf497d17494caee773",
+   "catalogue_sha256": "bb2da24ebe40b10af9bf7c546fbf687bd6f9c22a1004becf497d17494caee773",
+   "checkpoint_schema": "urn:a11y-devs:schema:causal-checkpoint:1.1.0",
+   "domain_sha256": "3d19eded45c1cf9fde9ba5d3b006d72b8c138b12eea0a35378af5027d247d814",
+   "failure_budget": 2,
+   "fragments": [
+    {
+     "kind": "core",
+     "owner": "causal-formulas",
+     "revision": 2,
+     "sha256": "222eb4a4e77326f12290235704e32c06c51ff777d25e3c4c445c709c0d0b3caa",
+     "version": 1
+    },
+    {
+     "kind": "capability",
+     "owner": "math.convert",
+     "revision": 1,
+     "sha256": "a0c57427ed46f1d93d30c675c00cae5876197cc837271b18736658fb0c4a9707",
+     "version": 1
+    },
+    {
+     "kind": "capability",
+     "owner": "math.verbalize",
+     "revision": 1,
+     "sha256": "ffd5d86db17ddd7925379d2eabc0e9e75ee3c1bf72a7dca93bb07bbcd62ca593",
+     "version": 1
+    }
+   ],
+   "max_replans": 2,
+   "profile": "causal@1"
+  },
+  "identity_sha256": "12551a4ad3eeae7f551dd0410ecb744626f2a56d6ac1505f9d39d0bb433e9a38",
+  "interrupted": [],
+  "manifest": {
+   "$schema": "urn:a11y-devs:schema:processing-manifest:1.1.0",
+   "artifacts": [],
+   "created_at": "2026-10-14T00:00:00Z",
+   "elements": [
+    {
+     "confidence": null,
+     "hierarchy_level": 1,
+     "id": "f1",
+     "metadata": {
+      "formula_conversion": {
+       "mathml": {
+        "revision": "2758362aae0447c838a8a5f9bf764fb46e77b2f1cdccffe2e715bb4c38f57d33",
+        "sha256": "095422958317141ae053fa942f8ed7af60d9c316682db0d4ba9d027d15dd9ed9",
+        "variables": []
+       },
+       "verbalization": {
+        "revision": "2758362aae0447c838a8a5f9bf764fb46e77b2f1cdccffe2e715bb4c38f57d33",
+        "sha256": "f0ebc32d8ec01a2e99e43d37f64faf3313cebd7f4cf6a9e51d1167695a6fa753",
+        "variables": []
+       }
+      },
+      "mathml": "<math><mi>a</mi></math>",
+      "verbalization": "a times b"
+     },
+     "page_number": 1,
+     "parent_id": null,
+     "parent_ref": null,
+     "provenance": [],
+     "raw_label": "formula",
+     "reading_order": 1,
+     "source_ref": null,
+     "text": "a(b+c) = \\frac{1}{2}",
+     "type": "formula"
+    }
+   ],
+   "extractor": {
+    "completed_at": "2026-10-14T00:00:00Z",
+    "configuration": {},
+    "duration_ms": 1,
+    "name": "docling",
+    "started_at": "2026-10-14T00:00:00Z",
+    "version": "2.0.0"
+   },
+   "language": "pt-BR",
+   "manifest_id": "manifest-actionability",
+   "obligations": [],
+   "observations": [],
+   "pages": [
+    {
+     "element_ids": [
+      "f1"
+     ],
+     "height": null,
+     "page_number": 1,
+     "width": null
+    }
+   ],
+   "revision": 1,
+   "schema_version": "1.1.0",
+   "source": {
+    "byte_size": 1,
+    "document_id": "doc-actionability",
+    "filename": "amostra.pdf",
+    "media_type": "application/pdf",
+    "path": "/tmp/amostra.pdf",
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "status": "extracted",
+   "summary": {
+    "element_count": 1,
+    "element_types": {},
+    "obligation_count": 0,
+    "observation_count": 0,
+    "page_count": 1
+   },
+   "title": "Actionability"
+  },
+  "message": "",
+  "migrations": [],
+  "outcome": "completed",
+  "pending": [],
+  "scope": {
+   "document_id": "doc-actionability",
+   "manifest_id": "manifest-actionability",
+   "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "withdrawn": {}
+ },
+ "manifest": {
+  "$schema": "urn:a11y-devs:schema:processing-manifest:1.1.0",
+  "artifacts": [],
+  "created_at": "2026-10-14T00:00:00Z",
+  "elements": [
+   {
+    "confidence": null,
+    "hierarchy_level": 1,
+    "id": "f1",
+    "metadata": {
+     "formula_conversion": {
+      "mathml": {
+       "revision": "2758362aae0447c838a8a5f9bf764fb46e77b2f1cdccffe2e715bb4c38f57d33",
+       "sha256": "095422958317141ae053fa942f8ed7af60d9c316682db0d4ba9d027d15dd9ed9",
+       "variables": []
+      },
+      "verbalization": {
+       "revision": "2758362aae0447c838a8a5f9bf764fb46e77b2f1cdccffe2e715bb4c38f57d33",
+       "sha256": "f0ebc32d8ec01a2e99e43d37f64faf3313cebd7f4cf6a9e51d1167695a6fa753",
+       "variables": []
+      }
+     },
+     "mathml": "<math><mi>a</mi></math>",
+     "verbalization": "a times b"
+    },
+    "page_number": 1,
+    "parent_id": null,
+    "parent_ref": null,
+    "provenance": [],
+    "raw_label": "formula",
+    "reading_order": 1,
+    "source_ref": null,
+    "text": "a(b+c) = \\frac{1}{2}",
+    "type": "formula"
+   }
+  ],
+  "extractor": {
+   "completed_at": "2026-10-14T00:00:00Z",
+   "configuration": {},
+   "duration_ms": 1,
+   "name": "docling",
+   "started_at": "2026-10-14T00:00:00Z",
+   "version": "2.0.0"
+  },
+  "language": "pt-BR",
+  "manifest_id": "manifest-actionability",
+  "obligations": [],
+  "observations": [],
+  "pages": [
+   {
+    "element_ids": [
+     "f1"
+    ],
+    "height": null,
+    "page_number": 1,
+    "width": null
+   }
+  ],
+  "revision": 1,
+  "schema_version": "1.1.0",
+  "source": {
+   "byte_size": 1,
+   "document_id": "doc-actionability",
+   "filename": "amostra.pdf",
+   "media_type": "application/pdf",
+   "path": "/tmp/amostra.pdf",
+   "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "status": "extracted",
+  "summary": {
+   "element_count": 1,
+   "element_types": {},
+   "obligation_count": 0,
+   "observation_count": 0,
+   "page_count": 1
+  },
+  "title": "Actionability"
+ }
+}

@@ -21,8 +21,10 @@ obrigações das fórmulas. Nada o chama ainda; a ligação ao orquestrador é a
   sem proveniência ou revisão, leituras legadas e a flag `latex_markup` deixam
   de ser evidência e são derivadas de novo. O modo faz parte da identidade do
   job, então o schema do checkpoint passa a `causal-checkpoint:1.2.0`. Um
-  checkpoint 1.1.0 é atualizado, com os campos novos nos padrões `False`, e
-  então retoma ou migra; ele não é rejeitado. O modo estrito também exige um
+  checkpoint 1.1.0 é validado como 1.1.0 (o schema da identidade, sem campos
+  posteriores, o digest da identidade que o escritor registrou), depois
+  atualizado com os campos novos nos padrões `False`, e retoma ou migra; um
+  inconsistente segue a política `incompatible`. O modo estrito também exige um
   contexto de variáveis bem formado.
   `conversion_is_current(strict=...)` e `formula_has_latex(flag=...)` expõem o
   modo.

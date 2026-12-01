@@ -368,24 +368,36 @@ def _migrate(checkpoint: CausalCheckpoint, identity: CausalJobIdentity) -> tuple
 UPGRADABLE_SCHEMA_ID = "urn:a11y-devs:schema:causal-checkpoint:1.1.0"
 
 
-def _upgraded(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """A 1.1.0 checkpoint, whose integrity was checked, as 1.2.0 (#1059 review).
+#: The identity fields 1.2.0 added; a 1.1.0 identity has none of them.
+_ADDED_IN_1_2_0 = ("strict_evidence", "review_allowed")
 
-    1.2.0 adds two policy fields to the identity, ``strict_evidence`` and
-    ``review_allowed``; a 1.1.0 job ran with neither, which is what their
-    ``False`` defaults state. The identity is re-labelled and its digest
-    recomputed, so the job resumes under an identity without them, or
-    migrates to the one it asks for (a policy migration, recorded), instead
-    of being rejected as an unknown schema.
+
+def _upgraded(payload: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """A 1.1.0 checkpoint, whose content digest was checked, as 1.2.0, or why it cannot be (#1059 reviews).
+
+    The old checkpoint is validated as 1.1.0 first, as a 1.2.0 one would be:
+    its identity states that schema, has none of the fields 1.2.0 added, and
+    matches the ``identity_sha256`` its writer recorded. Only then are the
+    two policy fields added with their ``False`` defaults (a 1.1.0 job ran
+    with neither), the identity re-labelled and the digests recomputed, so
+    the job resumes under an identity without them, or migrates to the one
+    it asks for (a policy migration, recorded), instead of being rejected as
+    an unknown schema. An inconsistent old checkpoint follows the
+    ``incompatible`` policy: it is never turned into a legitimate resume.
     """
-    upgraded = {**payload, "$schema": CHECKPOINT_SCHEMA_ID}
-    identity = {**payload["identity"], "checkpoint_schema": CHECKPOINT_SCHEMA_ID}
-    identity.setdefault("strict_evidence", False)
-    identity.setdefault("review_allowed", False)
-    upgraded["identity"] = identity
-    upgraded["identity_sha256"] = json_sha256(identity)
+    stored = payload["identity"]
+    if stored.get("checkpoint_schema") != UPGRADABLE_SCHEMA_ID:
+        return None, f"a {UPGRADABLE_SCHEMA_ID} checkpoint whose identity states {stored.get('checkpoint_schema')!r}"
+    added = [name for name in _ADDED_IN_1_2_0 if name in stored]
+    if added:
+        return None, f"a {UPGRADABLE_SCHEMA_ID} checkpoint whose identity has fields of a later schema: {added}"
+    if payload.get("identity_sha256") != json_sha256(dict(stored)):
+        return None, "its identity does not match its digest"
+    identity = {**stored, "checkpoint_schema": CHECKPOINT_SCHEMA_ID, **dict.fromkeys(_ADDED_IN_1_2_0, False)}
+    upgraded = {**payload, "$schema": CHECKPOINT_SCHEMA_ID, "identity": identity,
+                "identity_sha256": json_sha256(identity)}
     upgraded["content_sha256"] = content_digest(upgraded)
-    return upgraded
+    return upgraded, ""
 
 
 def _read(
@@ -403,7 +415,10 @@ def _read(
     if payload.get("content_sha256") != content_digest(payload):
         return None, "its content does not match its digest (corrupted or partially written)"
     if schema == UPGRADABLE_SCHEMA_ID:
-        payload = _upgraded(payload)
+        upgraded, reason = _upgraded(payload)
+        if upgraded is None:
+            return None, reason
+        payload = upgraded
     try:
         checkpoint = CausalCheckpoint.model_validate(payload)
         saved = ProcessingManifest.model_validate(checkpoint.manifest)

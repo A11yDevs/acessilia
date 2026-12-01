@@ -507,3 +507,13 @@ def test_the_strict_mode_needs_the_variable_context_a_conversion_was_made_under(
         entry["variables"] = variables
     assert conversion_is_current(element, "mathml", frozenset(), strict=True) is current
     assert conversion_is_current(element, "mathml", frozenset()) is True  # the lenient mode is unchanged
+
+
+def test_a_set_aside_never_overwrites_a_field_of_another_shape(tmp_path, calls):
+    element = _unproven(_formula(formula_classification={"status": "unresolved"}))
+    element.metadata[UNVALIDATED] = "an earlier note"
+    manifest, source = _job(tmp_path, element)
+    _stage(manifest, source, tmp_path)
+    assert element.metadata[UNVALIDATED] == {
+        "previous": "an earlier note", "mathml": MATHML, "verbalization": "a times b",
+    }

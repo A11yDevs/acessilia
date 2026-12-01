@@ -21,9 +21,10 @@ formulas' obligations. Nothing calls it yet; the orchestrator wiring is
   Conversions without provenance or revision, legacy readings and the
   `latex_markup` flag are then no evidence, so they are derived again. The
   mode is part of the job's identity, so the checkpoint schema is
-  `causal-checkpoint:1.2.0`. A 1.1.0 checkpoint is upgraded, with the new
-  fields at their `False` defaults, and then resumes or migrates; it is not
-  rejected. The strict mode also requires a well-formed variable context.
+  `causal-checkpoint:1.2.0`. A 1.1.0 checkpoint is validated as 1.1.0 (its
+  identity schema, no later fields, the identity digest its writer recorded),
+  then upgraded with the new fields at their `False` defaults, and resumes or
+  migrates; an inconsistent one follows the `incompatible` policy. The strict mode also requires a well-formed variable context.
   `conversion_is_current(strict=...)` and `formula_has_latex(flag=...)`
   expose it.
 - **Review route.** The core fragment's revision 3 adds

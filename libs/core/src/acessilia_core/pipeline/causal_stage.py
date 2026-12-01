@@ -184,11 +184,14 @@ def run_causal_formula_stage(
 def set_aside_unvalidated(manifest: ProcessingManifest) -> tuple[str, ...]:
     """Move every formula conversion the strict mode does not accept under ``formula_unvalidated``.
 
-    Kept as history (the value and the key it was under), never deleted:
-    it may be a human correction. It is no longer the formula's
-    representation, so neither the readability gate nor the export takes it
-    for a validated result; the canonical build converts the formula again,
-    or exports its LaTeX.
+    Kept, never deleted: it may be a human correction. It is no longer the
+    formula's representation, so neither the readability gate nor the
+    export takes it for a validated result; the canonical build converts
+    the formula again, or exports its LaTeX. ``formula_unvalidated`` is a
+    reserved field, ``{key: value}``: it holds the rejected result that
+    remained under each key when the stage ran, the latest one, not a
+    history of every conversion replaced. A value already there that is not
+    that shape is kept under ``"previous"``, never overwritten.
     """
     variables = document_variables(manifest)
     moved: list[str] = []
@@ -199,11 +202,20 @@ def set_aside_unvalidated(manifest: ProcessingManifest) -> tuple[str, ...]:
             value = element.metadata.get(key)
             if value is None or conversion_is_current(element, key, variables, strict=True):
                 continue
-            element.metadata.setdefault(UNVALIDATED, {})[key] = value
+            _unvalidated(element.metadata)[key] = value
             del element.metadata[key]
             if element.id not in moved:
                 moved.append(element.id)
     return tuple(moved)
+
+
+def _unvalidated(metadata: dict[str, Any]) -> dict[str, Any]:
+    """The formula's ``formula_unvalidated`` record; an existing value of another shape is kept under ``previous``."""
+    record = metadata.get(UNVALIDATED)
+    if not isinstance(record, dict):
+        record = {} if record is None else {"previous": record}
+        metadata[UNVALIDATED] = record
+    return record
 
 
 def route_causal_report(manifest: ProcessingManifest, report: CausalRunReport) -> CausalRouting:

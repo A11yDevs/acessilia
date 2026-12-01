@@ -206,6 +206,26 @@ def test_a_legacy_formula_whose_only_content_is_latex_normalized_is_not_readable
     assert not _formula_has_readable_content(verbalize, manifest)
 
 
+@pytest.mark.parametrize(
+    ("text", "mathml", "readable"),
+    [
+        pytest.param("", "<math><mi>x</mi></math>", True, id="valid-mathml-alone"),
+        pytest.param("", "<p>not MathML</p>", False, id="invalid-mathml-alone"),
+        pytest.param("", "   ", False, id="blank-mathml-alone"),
+        pytest.param("x + y", "<p>not MathML</p>", True, id="invalid-mathml-with-text"),
+        pytest.param("x + y", "<math><mi>x</mi></math>", True, id="valid-mathml-with-text"),
+    ],
+)
+def test_the_2_4_readability_gate_counts_mathml_only_when_it_is_mathml(text, mathml, readable) -> None:
+    """#1059 review: a non-empty value that is not MathML exports nothing readable, in the 2.4 profile too."""
+    formula = build_element("f1", "formula", text=text)
+    formula.metadata["mathml"] = mathml
+    verbalize = build_obligation("verbalize-formula", ["f1"], ["mathml", "human-review"])
+    manifest = build_manifest([formula], [verbalize])
+
+    assert _formula_has_readable_content(verbalize, manifest) is readable
+
+
 def _plan_state(manifest: ProcessingManifest, selected: list[str], **recovery) -> dict:
     plan = NominalPlan(
         plan_id="plan-legacy",

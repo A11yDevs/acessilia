@@ -484,3 +484,62 @@ def test_a_pending_call_is_not_read_as_a_terminal_error():
     assert store.payload["outcome"] is None and store.payload["pending"]
     report = _run(_manifest(), store, max_replans=1)
     assert report.outcome == "completed"
+
+
+# --- the 1.1.0 upgrade (#1059 reviews) -------------------------------------------------------------
+
+
+def _core_0_3_59():
+    """The checkpoint Core 0.3.59 wrote (schema 1.1.0, core fragment revision 2), and its manifest."""
+    import json
+    from pathlib import Path
+
+    from acessilia_core.manifest.models import ProcessingManifest
+
+    fixture = json.loads((Path(__file__).parent / "fixtures/causal-checkpoint-core-0.3.59.json").read_text())
+    return fixture["checkpoint"], ProcessingManifest.model_validate(fixture["manifest"])
+
+
+def _current_identity(**policy):
+    from acessilia_core.execution.causal_checkpoint import causal_job_identity
+
+    registry = CausalActionRegistry({"math.convert@1": None, "math.verbalize@1": None})
+    return causal_job_identity(offered={"math.convert@1", "math.verbalize@1"}, registry=registry,
+                               allow_degraded_delivery=True, max_replans=2, failure_budget=2, **policy)
+
+
+def _resealed(payload):
+    from acessilia_core.execution.causal_checkpoint import content_digest
+
+    payload["content_sha256"] = content_digest(payload)
+    return payload
+
+
+def test_a_checkpoint_core_0_3_59_wrote_is_upgraded_and_migrated():
+    payload, manifest = _core_0_3_59()
+    assert payload["$schema"].endswith(":1.1.0")
+    decision, kept = decide_resume(payload, _current_identity(strict_evidence=True, review_allowed=True), manifest)
+    # The core fragment went from revision 2 to 3: a domain migration, which also records the policy fields.
+    assert decision.kind == "migrated" and kept is not None
+    assert "fragments" in decision.reason and "strict_evidence" in decision.reason
+    assert kept.migrations[-1].kind == "domain"
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    [
+        pytest.param(lambda p: p.update(identity_sha256="0" * 64), id="wrong-identity-digest"),
+        pytest.param(lambda p: p["identity"].update(checkpoint_schema="urn:a11y-devs:schema:causal-checkpoint:1.2.0"),
+                     id="identity-states-another-schema"),
+        pytest.param(lambda p: p["identity"].update(strict_evidence=True), id="a-later-field"),
+        pytest.param(lambda p: p["identity"].update(review_allowed=False), id="a-later-field-even-false"),
+    ],
+)
+def test_an_inconsistent_1_1_0_checkpoint_follows_the_incompatible_policy(corrupt):
+    payload, manifest = _core_0_3_59()
+    corrupt(payload)
+    _resealed(payload)  # the content digest is coherent: only the old identity is not
+    with pytest.raises(CausalCheckpointRejected):
+        decide_resume(payload, _current_identity(), manifest)
+    decision, kept = decide_resume(payload, _current_identity(), manifest, incompatible="restart")
+    assert decision.kind == "restarted" and kept is None
