@@ -16,6 +16,7 @@ from pddl_support import (
 )
 
 from acessilia_core.agents.output_schemas import VisionOutput
+from acessilia_core.agents.provider_breaker import ProviderBreaker
 from acessilia_core.i18n import t
 from acessilia_core.pipeline.elements import (
     MSG_UNDESCRIBED_PICTURE_ALT,
@@ -33,8 +34,12 @@ _DESCRIPTION = VisionOutput(
 )
 
 
-def _patch(monkeypatch, answer, *, image=b"image-bytes", error=None):
-    """Answer every call with ``answer`` (``error`` reported when it is None)."""
+def _patch(monkeypatch, answer, *, image=b"image-bytes", error=None, raises=None):
+    """Answer every call with ``answer`` (``error`` reported when it is None).
+
+    ``raises`` makes the fake agent raise instead, for a defect that must not
+    be degraded by the stage.
+    """
     calls = []
 
     class FakeVision:
@@ -43,6 +48,8 @@ def _patch(monkeypatch, answer, *, image=b"image-bytes", error=None):
 
         async def describe_region(self, *, errors=None, **kwargs):
             calls.append(kwargs)
+            if raises is not None:
+                raise raises
             if answer is None and error and errors is not None:
                 errors.append(error)
             return answer
@@ -80,6 +87,33 @@ async def test_a_failed_call_records_the_reason_and_the_error(monkeypatch, tmp_p
     result = _handle_vision_description_method(manifest, "o-1")
     assert not result.success
     assert "pic-1 (model_failed)" in result.message
+
+
+@pytest.mark.asyncio
+async def test_a_programming_error_aborts_the_stage_without_opening_the_breaker(
+    monkeypatch, tmp_path
+):
+    """A defect is neither a successful fallback nor a provider failure (#1025)."""
+    _patch(monkeypatch, None, raises=TypeError("agent defect"))
+    manifest = _manifest([_element("pic-1", "picture")], [])
+    breaker = ProviderBreaker(1)
+
+    with pytest.raises(ExceptionGroup) as raised:
+        await _enrich_picture_descriptions(
+            manifest,
+            tmp_path / "doc.pdf",
+            mode="medio",
+            vision=vision_config(breaker_threshold=1),
+            toolbox=toolbox_config(),
+            models=model_config(),
+            region_cache=None,
+            breaker=breaker,
+        )
+
+    assert [type(error) for error in raised.value.exceptions] == [TypeError]
+    assert "agent defect" in str(raised.value.exceptions[0])
+    assert not breaker.open
+    assert "vision_failure_reason" not in manifest.elements[0].metadata
 
 
 @pytest.mark.asyncio

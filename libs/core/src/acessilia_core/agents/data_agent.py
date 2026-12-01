@@ -18,6 +18,11 @@ from agno.agent import Agent
 from agno.media import Image
 
 from acessilia_core.agents.ai_client import get_agno_model
+from acessilia_core.agents.failures import (
+    AgentOutputMismatch,
+    format_traceback,
+    should_degrade,
+)
 from acessilia_core.agents.model_call_policy import (
     ADMISSION_RETRIES,
     ADMISSION_RETRY_SECONDS,
@@ -65,6 +70,25 @@ class DataAgent:
         self.toolbox = toolbox
         self.model_calls = model_calls if model_calls is not None else current_model_calls()
 
+    def _build_agent(self, classification: str, timeout_seconds: int) -> Agent:
+        """The provider agent for one region kind and call deadline."""
+        return Agent(
+            name="DataAgent",
+            model=get_agno_model(
+                self.models,
+                self.toolbox,
+                max_tokens=(
+                    self.models.data_agent_max_tokens
+                    if classification == "table"
+                    else None
+                ),
+                timeout_seconds=timeout_seconds,
+                max_retries=0,
+            ),
+            output_schema=DataOutput,
+            telemetry=False,
+        )
+
     async def process_region(
         self,
         image_bytes: bytes,
@@ -77,6 +101,11 @@ class DataAgent:
         ``fallback_text`` remains in the public signature for compatibility;
         the orchestrator applies that trusted extractor text only when this
         method returns ``None``.
+
+        Returns:
+            The validated extraction, or ``None`` when the provider call or
+            the answer validation fails. A defect in this agent's own code,
+            or a fatal local failure, propagates instead of becoming ``None``.
         """
         prompt_key = DATA_PROMPT_KEY_MAP.get(classification, "")
         prompt = load_region_prompt(prompt_key)
@@ -102,22 +131,7 @@ class DataAgent:
             )
 
             timeout_seconds = self.models.data_agent_timeout_seconds
-            agent = Agent(
-                name="DataAgent",
-                model=get_agno_model(
-                    self.models,
-                    self.toolbox,
-                    max_tokens=(
-                        self.models.data_agent_max_tokens
-                        if classification == "table"
-                        else None
-                    ),
-                    timeout_seconds=timeout_seconds,
-                    max_retries=0,
-                ),
-                output_schema=DataOutput,
-                telemetry=False,
-            )
+            agent = self._build_agent(classification, timeout_seconds)
 
             def _run_data():
                 return agent.run(
@@ -144,7 +158,7 @@ class DataAgent:
                     await asyncio.sleep(ADMISSION_RETRY_SECONDS)
             result = validate_structured_run(response, DataOutput)
             if result.kind != classification:
-                raise ValueError(
+                raise AgentOutputMismatch(
                     f"DataAgent returned kind={result.kind!r} for classification={classification!r}"
                 )
             return result
@@ -152,14 +166,14 @@ class DataAgent:
         except ModelCallRejected:
             raise
         except Exception as error:
-            import traceback
-            tb = traceback.format_exc()
+            if not should_degrade(error):
+                raise
             logger.critical(
                 t(LOG_DATA_AGENT_REGION_ERROR).format(
                     page_num=page_num,
                     type=classification,
                     error=error,
-                    tb=tb,
+                    tb=format_traceback(error),
                 )
             )
             return None

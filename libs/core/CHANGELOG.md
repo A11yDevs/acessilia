@@ -2,6 +2,23 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.50 — agent defects surface instead of decaying into region degradation (#1025)
+
+`VisionAgent.describe_region` and `DataAgent.process_region` keep degrading
+when the provider fails, a call misses its deadline, admission is full, or the
+structured answer is invalid. A defect in the agent's own code — `TypeError`,
+`NameError`, `AssertionError`, `AttributeError`, `ImportError`, lookup and
+arithmetic errors, or another local invariant failure — or a fatal local error
+such as `MemoryError`/`SystemError` now reaches the caller instead of being
+logged as a region failure and returned as `None`. The new `agents.failures`
+module recognizes degradation through a positive allowlist of core wrappers,
+validation, transport and provider-package failures; a raw `AttributeError`,
+`KeyError` or `TypeError` from an adapter surfaces as a defect. Generic
+`RuntimeError` remains on the compatibility path for provider wrappers, so a
+local invariant must raise `AgentInvariantError`; narrowing that compatibility
+exception is tracked in #1032. The module also holds the traceback formatter
+both agents use, so `DataAgent` no longer imports `traceback` inline.
+
 ## 0.3.49 — the causal profile's closed loop (#934)
 
 `execution.causal_loop.run_causal_loop` runs the formula pilot in rounds: it
@@ -25,7 +42,6 @@ content revision it delivered. The production registry has `math.convert@1`
 and `math.verbalize@1`, through the per-formula `convert_formula` and
 `verbalize_formula` the 2.4 methods now share. Nothing is wired into the
 runtime (#1012).
-
 ## 0.3.48 — refresh the optional-call report from frozen job evidence (#996)
 
 The availability decision of the first plan still supplies the catalogue facts
@@ -41,7 +57,6 @@ before this version, an unavailable catalogue, or `off`), the report is marked
 partial with the reason instead of inventing availability. The plan's
 `requirements`, `offered`, `blocked`, `mode` and catalogue revision stay
 unchanged.
-
 ## 0.3.47 — causal profile planning: Fast Downward, plan contract and validator (#934)
 
 `planning.causal_engine.CausalPlanningEngine` plans the formula pilot with

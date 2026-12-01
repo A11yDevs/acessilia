@@ -5,7 +5,6 @@ import functools
 import hashlib
 import json
 import re
-import traceback
 from collections.abc import Sequence
 from typing import Any, Generic, cast
 
@@ -14,6 +13,13 @@ from agno.media import Image
 from pydantic import ValidationError
 
 from acessilia_core.agents.ai_client import active_model_name, get_agno_model
+from acessilia_core.agents.failures import (
+    AgentInvariantError,
+    failure_summary,
+    format_traceback,
+    short_validation_error,
+    should_degrade,
+)
 
 from acessilia_core.agents.model_call_policy import ADMISSION_RETRIES, ADMISSION_RETRY_SECONDS, model_call_deadline  # isort: skip
 from acessilia_core.agents.model_calls import AdmissionRetryTracker, ModelCallClosed, ModelCallRejected, ModelCallRunner, current_model_calls  # isort: skip
@@ -178,13 +184,13 @@ def _handle_describe_region_error(
         )
         return salvaged
     if errors is not None:
-        errors.append(_failure_summary(error))
+        errors.append(failure_summary(error))
     logger.critical(
         t(LOG_VISION_AGENT_REGION_ERROR).format(
             page_num=page_num,
             type=classification,
             error=error,
-            tb="".join(traceback.format_exception(error)),
+            tb=format_traceback(error),
         )
     )
     return None
@@ -251,7 +257,8 @@ class VisionAgent:
         Returns:
             A validated visual result, or None when inference or validation fails.
             Descriptions above the region token budget are truncated with a warning;
-            ``full_budget`` regions are never truncated.
+            ``full_budget`` regions are never truncated. A defect in this agent's
+            own code, or a fatal local failure, propagates instead of becoming None.
         """
         effective_mode = mode or self.mode
         prompt = _build_region_prompt(
@@ -300,6 +307,8 @@ class VisionAgent:
         except ModelCallRejected:
             raise  # local admission pressure: the stage records its own reason (#590)
         except Exception as error:
+            if not should_degrade(error):
+                raise
             return _handle_describe_region_error(
                 error,
                 classification=classification,
@@ -404,7 +413,7 @@ class _VisionRetryRunner(Generic[OutputModel]):
                 max_tokens=(
                     self.max_tokens if self.max_tokens is not None else "provider default"
                 ),
-                error=_failure_summary(error),
+                error=failure_summary(error),
             )
         )
         return True
@@ -420,6 +429,8 @@ class _VisionRetryRunner(Generic[OutputModel]):
         return True
 
     async def _retry_provider_failure(self, error: BaseException) -> bool:
+        if not should_degrade(error):
+            return False
         return await self._retry_after_context_overflow(
             error
         ) or await self._retry_after_rate_limit(error)
@@ -489,7 +500,7 @@ class _VisionRetryRunner(Generic[OutputModel]):
                     type=self.label,
                     attempt=self.attempt + 1,
                     attempts=REGION_ATTEMPTS,
-                    error=_short_error(error),
+                    error=short_validation_error(error),
                 )
             )
             return None, True
@@ -498,6 +509,8 @@ class _VisionRetryRunner(Generic[OutputModel]):
                 return None, True
             raise
         except Exception as error:
+            if not should_degrade(error):
+                raise
             if await self._retry_after_context_overflow(error):
                 return None, True
             raise
@@ -524,7 +537,7 @@ class _VisionRetryRunner(Generic[OutputModel]):
             if should_retry:
                 continue
             if output is None:
-                raise RuntimeError("Vision validation returned no output")
+                raise AgentInvariantError("Vision validation returned no output")
             if self.attempt > 1:
                 logger.info(
                     t(LOG_VISION_AGENT_REGION_RECOVERED).format(
@@ -875,25 +888,3 @@ def _json_string_prefix(rest: str) -> tuple[str, bool]:
             continue
         index += 1
     return json.loads(f'"{rest[:index]}"', strict=False), False
-
-
-def _failure_summary(error: BaseException, limit: int = 300) -> str:
-    """One line naming a failed call's error, short enough for element metadata."""
-    if isinstance(error, ValidationError):
-        return f"{type(error).__name__}: {_short_error(error, limit)}"
-    text = " ".join(f"{type(error).__name__}: {error}".split())
-    return text if len(text) <= limit else f"{text[:limit]}…"
-
-
-def _short_error(error: ValidationError, limit: int = 300) -> str:
-    """The causes of a validation error on one line, without the rejected answer.
-
-    ``str(error)`` starts with a bare header ("1 validation error for ...") and
-    embeds the answer itself, which can be 10 kB long.
-    """
-    causes = "; ".join(
-        f"{'.'.join(map(str, item['loc']))}: {item['msg']}" if item["loc"] else item["msg"]
-        for item in error.errors(include_url=False, include_input=False)
-    )
-    text = " ".join(causes.split()) or type(error).__name__
-    return text if len(text) <= limit else f"{text[:limit]}…"
