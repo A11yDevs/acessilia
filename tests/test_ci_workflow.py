@@ -234,6 +234,10 @@ def test_both_planning_backends_run_on_the_current_domain() -> None:
     assert 'mkdir -p "$GITHUB_WORKSPACE/var/test-results"' in compare["run"]
     assert report in compare["run"]
 
+    timeout = steps["Verify a planning timeout removes the container"]
+    assert "check_fast_downward_timeout.py" in timeout["run"]
+    assert "fast_downward_docker.sh" in timeout["env"]["ACESSILIA_FAST_DOWNWARD"]
+
     reject = steps["Reject skipped or missing backend tests"]["run"]
     assert report in reject
     assert "raise SystemExit" in reject

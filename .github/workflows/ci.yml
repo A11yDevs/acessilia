@@ -769,6 +769,15 @@ jobs:
             --junitxml="$GITHUB_WORKSPACE/var/test-results/planning-backends.xml" \
             tests/test_fast_downward_domain.py
 
+      # #1027: a planning timeout through the real wrapper must leave no
+      # container behind, not merely report resource-limit.
+      - name: Verify a planning timeout removes the container
+        working-directory: libs/core
+        env:
+          ACESSILIA_FAST_DOWNWARD: ${{ github.workspace }}/scripts/planning/fast_downward_docker.sh
+        run: |
+          uv run --locked --extra dev python "$GITHUB_WORKSPACE/scripts/ci/check_fast_downward_timeout.py"
+
       # Every situation the projection page lists must have run and passed:
       # a deleted case fails here, not only a skipped one.
       - name: Reject skipped or missing backend tests

@@ -2,7 +2,7 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.60 — the execution work manifest carries the job policy (#1054)
+## 0.3.61 — the execution work manifest carries the job policy (#1054)
 
 `_run_plan` now gives the executor a working copy of the manifest carrying the
 job's `inline_math_detection_policy`, while the original manifest remains the
@@ -12,6 +12,28 @@ the hash or discarding saved progress; `ExecutorAgent.execute` accepts the
 optional `binding_manifest` and direct callers keep their previous behavior.
 The optional-call gate and the prose/table handlers already read the job's
 `DocumentConfig` directly. No tool, SDK or domain contract changes.
+
+## 0.3.60 — stop the Fast Downward container when a planning call times out (#1027)
+
+`run_fast_downward` now sends `SIGTERM` to the planner's process group and gives
+the adapter up to `CLEANUP_TIMEOUT_SECONDS` (15 s) before escalating to
+`SIGKILL`; the leader exiting or its pipes closing is not treated as proof that
+the group is gone. The Docker wrapper creates the container under a unique name,
+a per-run ownership label and a container-ID file, starts it separately, and on
+a timeout has its own 10 s cleanup budget to stop, remove and confirm the
+absence of that container. All cleanup work shares that deadline, and each
+Docker request is bounded by the smaller of its own limit and the remaining
+budget, so a slow daemon cannot consume the whole window. Cleanup only touches a
+container whose ownership label matches this run; a name collision is refused.
+An ambiguous non-zero `docker start -a` status with a surviving container is
+reported as infrastructure failure (125), while a legitimate planner exit with
+no surviving resource keeps its code. A pending creation that cannot be
+confirmed is reported as an uncertain cleanup result. Cleanup failures are
+reported on stderr and reach `FastDownwardRun.detail`; a normal planning run
+makes no extra Docker calls.
+The cleanup resolves a name to the full container ID and pins that ID before any destructive operation, so a container that replaces the name is never touched. The `planning-backends` CI job verifies the real daemon leaves no container
+after a forced timeout. The direct executable keeps the process-group
+termination from #1023.
 
 ## 0.3.59 — the causal checkpoint in the job's checkpoints (#1040, #934)
 
