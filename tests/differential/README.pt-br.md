@@ -160,13 +160,16 @@ não garante ordem semântica. As gravações brutas foram preservadas. Testes
 específicos comparam os multiconjuntos de respostas, incluindo multiplicidade,
 às observações congeladas anteriores à #929; os demais campos e os 40
 documentos canônicos existentes permaneceram idênticos.
+A regravação da #926 (JSON estrito) também mudou apenas a ordem de conclusão
+em duas referências de `formulas` e uma de `mostly-visual`; todos os
+documentos canônicos permaneceram idênticos.
 
 **`SOURCE.json`** registra o commit, a versão do core e a identidade do
-harness (`runner.identity`): os SHA-256 do runner, do falso, dos casos e do
-PDF de origem, e as versões dos pacotes que o falso acrescenta (Pillow e
-jsonschema, fixadas). O teste recusa uma referência cuja identidade difere da
-desta árvore, então mudar o harness exige gravar de novo. A comparação
-(`compare.py`) não faz parte da identidade.
+harness (`runner.identity`): os SHA-256 do runner, do falso, dos auxiliares de
+JSON estrito (`jsonio.py`), dos casos e do PDF de origem, e as versões dos
+pacotes que o falso acrescenta (Pillow e jsonschema, fixadas). O teste recusa
+uma referência cuja identidade difere da desta árvore, então mudar o harness
+exige gravar de novo. A comparação (`compare.py`) não faz parte da identidade.
 
 ## Diferenças declaradas
 
@@ -266,10 +269,15 @@ objeto não importa; a ordem dos arrays importa. O alinhamento por identidade
 e a detecção de reordenação de listas continuam aplicáveis.
 Essa regra pressupõe valores JSON válidos após a desserialização. Ela não
 acrescenta arredondamento: o decodificador JSON pode já converter
-`0.10000000000000001` e `0.1` no mesmo float. Precisão decimal arbitrária,
-números não finitos e objetos Python arbitrários ficam fora dessa garantia.
-O tratamento estrito de números JSON nas fronteiras de entrada e saída das
-evidências está registrado na [#926](https://github.com/A11yDevs/acessilia/issues/926).
+`0.10000000000000001` e `0.1` no mesmo float. Precisão decimal arbitrária e
+objetos Python arbitrários ficam fora dessa garantia.
+
+As fronteiras das fixtures são estritas (#926). `jsonio.py` recusa `NaN`,
+`Infinity`, `-Infinity` e um float que desserializa para infinito (como
+`1e9999`), nomeando o arquivo de origem no erro, e os escritores usam
+`allow_nan=False`, então uma referência ou caso nunca carrega um número não
+finito. Inteiros e floats finitos mantêm o tipo e o valor exatos que o
+decodificador devolveu.
 
 Uma diferença não declarada falha. Uma declaração específica que nada
 explica naquele caso falha; uma declaração comum que nenhum caso usa

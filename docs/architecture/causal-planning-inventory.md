@@ -157,7 +157,7 @@ Wall-clock medians are in the JSON. They vary between runs of the simulator and 
 
 ### Between 0.3.34 and 0.3.43
 
-Eight of the nine cases keep the same canonical output; their calls differ only by `document.text.normalize`, after `norm-fix` moved to the Toolbox (#804). In `dual-provider`, the canonical output changes and `math.convert` drops from 5 to 4 calls. That is the change #871 intended and recorded in the differential references (`intended.json`, "core 0.3.40 (#871)"): the conversion of the routed page's formula is now preserved instead of redone. Its case description still says the opposite, which is #1005. So the two baselines are not equivalent in output, and the difference is explained, not hidden.
+Eight of the nine cases keep the same canonical output; their calls differ only by `document.text.normalize`, after `norm-fix` moved to the Toolbox (#804). In `dual-provider`, the canonical output changes and `math.convert` drops from 5 to 4 calls. That is the change #871 intended and recorded in the differential references (`intended.json`, "core 0.3.40 (#871)"): the conversion of the routed page's formula is now preserved instead of redone. The case description now says the same, as #1005 resolved; the two baselines are not equivalent in output, and the difference is explained, not hidden.
 
 ## Limits
 

@@ -8,10 +8,11 @@ this file and rebuild, then record the references again
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 from typing import Any
+
+from tests.differential.jsonio import dump
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "libs" / "core" / "tests"))
@@ -171,8 +172,10 @@ CASES: dict[str, dict[str, Any]] = {
             "marks again (inline_math_stale, M4b). Page 3: both providers have math, so the page is "
             "routed to the secondary (both_formula->mineru): its formula is read from the "
             "secondary's region, and rescue-omitted puts back the sentence with inline math only "
-            "the primary kept (#887), which the inline math marks on the replan, dropping the "
-            "conversions made before it."
+            "the primary kept (#887); the inline math marks it on the replan, and the formula "
+            "conversion is preserved because the rescued evidence changes no implicit product, so "
+            "the MathML the plan produced reaches the canonical document instead of being dropped "
+            "and regenerated (#871)."
         ),
         "environment": {"FUSION_MODE": "dual"},
         "elements": [
@@ -266,7 +269,7 @@ def main() -> None:
     for name, spec in CASES.items():
         target = HERE / "cases" / name / "case.json"
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(build(name, spec), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        dump(build(name, spec), target, indent=2)
         print(target.relative_to(HERE))
 
 
