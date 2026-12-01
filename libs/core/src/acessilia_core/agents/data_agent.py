@@ -18,6 +18,7 @@ from agno.agent import Agent
 from agno.media import Image
 
 from acessilia_core.agents.ai_client import get_agno_model
+from acessilia_core.agents.failures import format_traceback, is_programming_error
 from acessilia_core.agents.model_call_policy import (
     ADMISSION_RETRIES,
     ADMISSION_RETRY_SECONDS,
@@ -152,14 +153,14 @@ class DataAgent:
         except ModelCallRejected:
             raise
         except Exception as error:
-            import traceback
-            tb = traceback.format_exc()
+            if is_programming_error(error):
+                raise
             logger.critical(
                 t(LOG_DATA_AGENT_REGION_ERROR).format(
                     page_num=page_num,
                     type=classification,
                     error=error,
-                    tb=tb,
+                    tb=format_traceback(error),
                 )
             )
             return None

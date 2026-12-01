@@ -24,6 +24,11 @@
     "class": "operational",
     "lifecycle": "legacy"
   },
+  "failures": {
+    "kind": "support",
+    "class": "operational",
+    "lifecycle": "legacy"
+  },
   "fusion_agent": {
     "kind": "agent",
     "class": "operational",

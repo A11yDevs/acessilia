@@ -2,6 +2,18 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.50 — defeitos dos agentes sobem ao chamador em vez de virarem degradação de região (#1025)
+
+`VisionAgent.describe_region` e `DataAgent.process_region` continuam degradando
+quando o provedor falha, a chamada perde o prazo, a admissão está cheia ou a
+resposta estruturada é inválida. Um defeito no próprio código do agente —
+`TypeError`, `NameError`, `AssertionError`, `AttributeError`, `ImportError`,
+erros de busca e aritméticos, ou outra falha de invariante local — agora chega
+ao chamador em vez de ser registrado como falha de região e retornar `None`.
+O novo módulo `agents.failures` concentra essa política e o formatador de
+traceback usado pelos dois agentes, e o `DataAgent` deixa de importar
+`traceback` no meio do método.
+
 ## 0.3.49 — o ciclo fechado do perfil causal (#934)
 
 `execution.causal_loop.run_causal_loop` executa o piloto de fórmulas em
@@ -24,7 +36,6 @@ então da política e da composição. O relatório dá a cada fórmula
 entregou. O registro de produção tem `math.convert@1` e `math.verbalize@1`,
 pelas funções por fórmula `convert_formula` e `verbalize_formula`, que os
 métodos do 2.4 agora compartilham. Nada é ligado ao runtime (#1012).
-
 ## 0.3.48 — atualizar o relatório de chamadas opcionais com a evidência do job (#996)
 
 A decisão de disponibilidade do primeiro plano continua fornecendo os fatos de
@@ -40,7 +51,6 @@ disponível (checkpoint anterior a esta versão, catálogo indisponível ou modo
 `off`), o relatório é marcado como parcial com o motivo, em vez de inventar
 disponibilidade. `requirements`, `offered`, `blocked`, `mode` e a revisão do
 catálogo do plano permanecem inalterados.
-
 ## 0.3.47 — planejamento do perfil causal: Fast Downward, contrato do plano e validador (#934)
 
 `planning.causal_engine.CausalPlanningEngine` planeja o piloto de fórmulas com
