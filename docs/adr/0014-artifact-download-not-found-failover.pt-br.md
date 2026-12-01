@@ -29,6 +29,16 @@ endpoints, pois o segundo não respondeu. Esse erro não deve disparar uma
 política de reenvio restrita a arquivos ausentes. Há testes para o caso misto,
 todos os endpoints com 404 e conteúdo corrompido.
 
+## Emenda — 404 tipado de capacidade/provider (#949, 2026-12-01)
+
+Um 404 de artefato agora pode chegar como `ToolboxCapabilityNotFound` ou
+`ToolboxProviderNotFound`. Nenhum executou nada, então ambos avançam para o
+próximo endpoint compatível como `ToolboxArtifactNotFound`. Quando todos os
+endpoints que responderam retornam apenas `ToolboxArtifactNotFound`, o agregado
+continua `ToolboxArtifactNotFound`; qualquer outra combinação mantém cada causa
+tipada no erro combinado. A execução de capacidade não sofre failover por esses
+404 tipados; esta exceção continua limitada a downloads de artefato por ID.
+
 ## Consequências
 
 Downloads ausentes podem exigir mais requisições. Verificações de hash/assinatura

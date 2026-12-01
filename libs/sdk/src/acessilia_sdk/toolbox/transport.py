@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 import httpx
 
@@ -19,9 +19,11 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
     ToolboxAuthenticationError,
     ToolboxCapabilityError,
+    ToolboxCapabilityNotFound,
     ToolboxContractViolation,
     ToolboxError,
     ToolboxInvalidInput,
+    ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     ToolboxUnsupportedMediaType,
@@ -56,6 +58,25 @@ def media_type_for(path: Path) -> str:
     return _MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
 
 
+def _raise_coded_answer(status: int, code: str, detail: str, context: str) -> NoReturn:
+    """Map a 404 or a legacy 400 by its published code (#949)."""
+    if code == "capability_not_found":
+        raise ToolboxCapabilityNotFound(
+            f"Capability not found ({context}): {detail}"
+        )
+    if code == "provider_not_found":
+        raise ToolboxProviderNotFound(f"Provider not found ({context}): {detail}")
+    if status == 404:
+        # A 404 without one of those codes keeps the historical artifact
+        # classification, including ``artifact_not_found`` and a bare detail.
+        raise ToolboxArtifactNotFound(
+            f"Artefato não encontrado ({context}): {detail}"
+        )
+    raise ToolboxCapabilityError(
+        f"Capacidade inválida ({context}): {detail}"
+    )
+
+
 def raise_for_error(response: httpx.Response, context: str) -> None:
     """Converte códigos HTTP em exceções Toolbox específicas."""
     if response.is_success:
@@ -86,9 +107,7 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
             f"Tipo de mídia não suportado ({context}): {detail}"
         )
     if status == 404:
-        raise ToolboxArtifactNotFound(
-            f"Artefato não encontrado ({context}): {detail}"
-        )
+        _raise_coded_answer(status, code, detail, context)
     if status == 422:
         raise ToolboxContractViolation(
             f"Requisição inválida ({context}): {detail}"
@@ -96,9 +115,7 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
     if status == 400 and code == "invalid_input":
         raise ToolboxInvalidInput(f"Entrada inválida ({context}): {detail}")
     if status == 400:
-        raise ToolboxCapabilityError(
-            f"Capacidade inválida ({context}): {detail}"
-        )
+        _raise_coded_answer(status, code, detail, context)
     if status == 401:
         raise ToolboxAuthenticationError(
             f"Autenticação falhou ({context}): {detail}"

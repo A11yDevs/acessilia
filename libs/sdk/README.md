@@ -304,10 +304,14 @@ a capability or change a client's return type.
 cd libs/sdk && python -m pytest
 ```
 
-Artifact downloads by ID also try the next compatible endpoint after a 404.
-This exception is limited to `ToolboxArtifactClient.download`: other 4xx errors
-and capability calls keep their existing behavior. When every endpoint returns
-404, the SDK raises `ToolboxArtifactNotFound`; integrity failures are not retried.
+Artifact downloads by ID also try the next compatible endpoint after a 404,
+including a typed 404 for `capability_not_found`/`provider_not_found` on the
+artifact route. This exception is limited to `ToolboxArtifactClient.download`:
+other 4xx errors and capability calls keep their existing behavior, and
+capability execution does not fail over on the typed configuration 404s. When
+every endpoint returns artifact-not-found, the SDK raises
+`ToolboxArtifactNotFound`; mixed answers keep each typed cause. Integrity
+failures are not retried.
 
 ## Text normalization
 

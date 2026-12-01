@@ -10,14 +10,17 @@ import pytest
 import respx
 
 from acessilia_sdk.toolbox import (
+    FAILOVER_ERRORS,
     TOOLBOX_CAPABILITIES,
     ToolboxArtifactNotFound,
     ToolboxAuthenticationError,
     ToolboxCapabilityClient,
     ToolboxCapabilityError,
+    ToolboxCapabilityNotFound,
     ToolboxContractViolation,
     ToolboxError,
     ToolboxInvalidInput,
+    ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     execute_capability,
@@ -112,6 +115,28 @@ async def test_file_upload_uses_the_extension_media_type(tmp_path: Path) -> None
         (httpx.Response(200, json={"status": "failed"}), ToolboxContractViolation, "OCR falhou"),
         (httpx.Response(401, json={"detail": "no"}), ToolboxAuthenticationError, "Autenticação"),
         (httpx.Response(404, json={"detail": "x"}), ToolboxArtifactNotFound, "não encontrado"),
+        (
+            httpx.Response(404, json={"code": "artifact_not_found", "message": "gone"}),
+            ToolboxArtifactNotFound,
+            "gone",
+        ),
+        (
+            httpx.Response(404, json={"code": "capability_not_found", "message": "unknown capability"}),
+            ToolboxCapabilityNotFound,
+            "Capability not found",
+        ),
+        (
+            httpx.Response(404, json={"code": "provider_not_found", "message": "unknown provider"}),
+            ToolboxProviderNotFound,
+            "Provider not found",
+        ),
+        (
+            httpx.Response(404, json={"code": "dataset_not_found", "message": "legacy gap"}),
+            ToolboxArtifactNotFound,
+            "legacy gap",
+        ),
+        (httpx.Response(404, text="<html>proxy</html>"), ToolboxArtifactNotFound, "html"),
+        (httpx.Response(404, json=["x"]), ToolboxArtifactNotFound, r"\[\"x\"\]"),
         (httpx.Response(502, json={"detail": "gateway"}), ToolboxProviderUnavailable, "gateway"),
         (
             httpx.Response(
@@ -129,8 +154,13 @@ async def test_file_upload_uses_the_extension_media_type(tmp_path: Path) -> None
         ),
         (
             httpx.Response(400, json={"code": "capability_not_found", "message": "x"}),
-            ToolboxCapabilityError,
-            "Capacidade inválida",
+            ToolboxCapabilityNotFound,
+            "Capability not found",
+        ),
+        (
+            httpx.Response(400, json={"code": "provider_not_found", "message": "x"}),
+            ToolboxProviderNotFound,
+            "Provider not found",
         ),
     ],
 )
@@ -142,6 +172,13 @@ async def test_maps_failures_to_toolbox_errors(response, error, message) -> None
                 await execute_capability(
                     http, "document.ocr", provider="p", artifact_id="a1"
                 )
+
+
+def test_missing_capability_and_provider_are_not_retried_or_failed_over() -> None:
+    """A 404 capability/provider is a configuration answer, not a transient one (#949)."""
+    for error in (ToolboxCapabilityNotFound, ToolboxProviderNotFound):
+        assert not any(issubclass(error, candidate) for candidate in FAILOVER_ERRORS)
+        assert issubclass(error, ToolboxCapabilityError)
 
 
 @pytest.mark.asyncio

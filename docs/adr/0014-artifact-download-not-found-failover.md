@@ -29,6 +29,16 @@ both causes retained. It does not prove the artifact is absent everywhere;
 the second endpoint could not answer. It must not trigger a not-found-only
 re-upload policy. Tests cover this mixed case, all-404, and corrupt downloads.
 
+## Amendment — typed capability/provider 404 (#949, 2026-12-01)
+
+An artifact 404 may now arrive as `ToolboxCapabilityNotFound` or
+`ToolboxProviderNotFound`. Neither executed anything, so both advance to the
+next compatible endpoint like `ToolboxArtifactNotFound`. When every answering
+endpoint returns only `ToolboxArtifactNotFound`, the aggregate remains
+`ToolboxArtifactNotFound`; any other combination keeps each typed cause in the
+combined error. Capability execution does not fail over on these typed 404s;
+this exception remains limited to artifact downloads by ID.
+
 ## Consequences
 
 Missing downloads may require more requests. Hash/signature checks and atomic

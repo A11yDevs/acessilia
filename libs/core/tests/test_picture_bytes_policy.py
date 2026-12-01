@@ -20,7 +20,12 @@ from pddl_support import build_element
 
 from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.enrichment import common as enrichment_common
-from acessilia_sdk.toolbox import ToolboxCapabilityError, ToolboxIncompatibleEndpoint
+from acessilia_sdk.toolbox import (
+    ToolboxCapabilityError,
+    ToolboxCapabilityNotFound,
+    ToolboxIncompatibleEndpoint,
+    ToolboxProviderNotFound,
+)
 from acessilia_sdk.toolbox.clients.pdf import RenderedPage
 from docstruct.data_uri import decode_data_uri
 from docstruct.geometry.boxes import best_effort_clip
@@ -85,6 +90,22 @@ def test_an_incompatible_endpoint_is_not_a_refusal(monkeypatch) -> None:
     _Renders(monkeypatch, clip_error=ToolboxIncompatibleEndpoint("old toolbox"))
 
     assert _extract(_picture((10, 20, 110, 220))) == (None, 2)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ToolboxCapabilityNotFound("unknown capability"),
+        ToolboxProviderNotFound("unknown provider"),
+    ],
+    ids=["capability", "provider"],
+)
+def test_a_configuration_404_is_not_a_refused_box(monkeypatch, error) -> None:
+    """A missing capability/provider must not trigger a second page render (#949)."""
+    renders = _Renders(monkeypatch, clip_error=error)
+
+    assert _extract(_picture((10, 20, 110, 220))) == (None, 2)
+    assert len(renders.calls) == 1
 
 
 @pytest.mark.parametrize(("applied", "expected"), [

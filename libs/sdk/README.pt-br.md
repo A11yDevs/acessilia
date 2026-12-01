@@ -311,9 +311,13 @@ cd libs/sdk && python -m pytest
 ```
 
 Downloads por identificador também procuram no próximo endpoint compatível após
-um 404. Essa exceção vale somente para `ToolboxArtifactClient.download`: outros
-erros 4xx e chamadas de capacidade mantêm seu comportamento. Se todos retornarem
-404, o SDK lança `ToolboxArtifactNotFound`; falhas de integridade não são repetidas.
+um 404, incluindo o 404 tipado de `capability_not_found`/`provider_not_found` na
+rota de artefato. Essa exceção vale somente para
+`ToolboxArtifactClient.download`: outros erros 4xx e chamadas de capacidade
+mantêm seu comportamento, e a execução de capacidade não sofre failover pelos
+404 tipados de configuração. Se todos retornarem artefato inexistente, o SDK
+lança `ToolboxArtifactNotFound`; respostas mistas mantêm cada causa tipada.
+Falhas de integridade não são repetidas.
 
 ## Normalização de texto
 

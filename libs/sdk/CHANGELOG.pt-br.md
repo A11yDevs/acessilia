@@ -7,6 +7,16 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Alterado** Um HTTP 404 com `capability_not_found` agora levanta
+  `ToolboxCapabilityNotFound`, e um com `provider_not_found` levanta
+  `ToolboxProviderNotFound`; ambos herdam de `ToolboxCapabilityError`. As
+  respostas 400 legadas com esses códigos passam pelos mesmos tipos. Um 404
+  sem eles, incluindo `artifact_not_found`, continua
+  `ToolboxArtifactNotFound`. Nenhum dos erros tipados de configuração é
+  repetido. A execução de capacidade não sofre failover por eles; o download de
+  artefato avança para o próximo endpoint compatível, como a ADR-0014 define
+  para 404, e uma falha mista em todos os endpoints mantém cada causa tipada
+  (#949).
 - **Corrigido** `plan_downscale` recusa qualquer inteiro positivo antes de
   convertê-lo para float, então um inteiro fora do intervalo de float não
   levanta mais `OverflowError`; escalas não positivas e não finitas continuam

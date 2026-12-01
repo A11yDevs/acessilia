@@ -192,7 +192,9 @@ def _extract_picture_bytes(
     """
     from acessilia_sdk.toolbox import (
         ToolboxCapabilityError,
+        ToolboxCapabilityNotFound,
         ToolboxIncompatibleEndpoint,
+        ToolboxProviderNotFound,
     )
 
     provenance = element.provenance[0] if element.provenance else None
@@ -218,7 +220,9 @@ def _extract_picture_bytes(
             return render().image, page_number
         try:
             page = render(clip, origin)
-        except ToolboxIncompatibleEndpoint:
+        except (ToolboxIncompatibleEndpoint, ToolboxCapabilityNotFound, ToolboxProviderNotFound):
+            # A missing capability/provider is configuration, not a refused
+            # box: a second render cannot help (#949).
             raise
         except ToolboxCapabilityError:
             # The Toolbox refuses (HTTP 400) a box that does not intersect the page.

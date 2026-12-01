@@ -7,6 +7,15 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** An HTTP 404 carrying `capability_not_found` now raises
+  `ToolboxCapabilityNotFound`, and one carrying `provider_not_found` raises
+  `ToolboxProviderNotFound`; both subclass `ToolboxCapabilityError`. The legacy
+  400 responses with those codes map to the same types. A 404 without them,
+  including `artifact_not_found`, keeps `ToolboxArtifactNotFound`. Neither
+  typed configuration error is retried. Capability execution does not fail over
+  on them; artifact download advances to the next compatible endpoint, as
+  ADR-0014 defines for 404, and a mixed all-endpoint failure keeps each typed
+  cause (#949).
 - **Fixed** `plan_downscale` declines any positive integer before converting it
   to a float, so an integer beyond the float range no longer raises
   `OverflowError`; non-positive and non-finite scales keep the documented
