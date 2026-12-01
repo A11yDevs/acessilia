@@ -91,12 +91,18 @@ from acessilia_core.hashing import json_sha256
 from acessilia_core.manifest.derived import content_revision
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.planning.causal_engine import CausalPlanningResult
-from acessilia_core.planning.causal_formulas import observe_formulas, pilot_formulas
+from acessilia_core.planning.causal_formulas import (
+    observe_formulas,
+    pilot_formulas,
+    set_evidence_mode,
+)
 from acessilia_core.planning.causal_plan import CausalPlanError, CausalStep
 
 FormulaStatus = Literal["delivered", "delivered-degraded", "ready", "pending", "needs-review"]
 FULL_DELIVERY = "deliver-formula"
 DEGRADED_DELIVERY = "deliver-formula-degraded"
+#: The review route (core fragment revision 3): a formula with no route left, delivered for human review.
+REVIEW_ROUTE = "route-formula-to-review"
 #: A planning outcome without a plan ends the loop with the same name.
 _NO_PLAN: Mapping[str, LoopOutcome] = MappingProxyType({
     "unsolvable": "unsolvable",
@@ -117,10 +123,12 @@ class CausalPlanner(Protocol):
         offered: Iterable[str],
         allow_degraded_delivery: bool,
         delivered: Iterable[str] = (),
+        review_allowed: bool = False,
     ) -> CausalPlanningResult:
         """The planning result for ``manifest`` under the snapshot ``offered``.
 
-        ``delivered`` holds the formulas whose delivery is already confirmed.
+        ``delivered`` holds the formulas whose delivery is already confirmed;
+        ``review_allowed`` lets the plan route a formula to human review.
         """
         raise NotImplementedError
 
@@ -278,6 +286,7 @@ class _Job:
     planner: CausalPlanner
     registry: CausalActionRegistry
     allow_degraded_delivery: bool
+    review_allowed: bool
     scope: JobScope
     identity: CausalJobIdentity
     store: CausalCheckpointStore | None
@@ -326,10 +335,10 @@ class _Job:
         started (planned, or with a call pending) stays recoverable.
         """
         snapshot = frozenset(self.loop.snapshot)
-        delivered = [element_id for element_id, status in _statuses(self.manifest, self.loop.deliveries).items()
-                     if status in {"delivered", "delivered-degraded"}]
+        delivered = _confirmed(self.manifest, self.loop.deliveries)
         planning = self.planner.plan(self.manifest, offered=snapshot,
-                                     allow_degraded_delivery=self.allow_degraded_delivery, delivered=delivered)
+                                     allow_degraded_delivery=self.allow_degraded_delivery, delivered=delivered,
+                                     review_allowed=self.review_allowed)
         record = RoundRecord(offered=sorted(snapshot), planning_outcome=planning.outcome,
                              plan_sha256=planning.plan.plan_sha256 if planning.plan else None)
         self.loop.history.append(record)
@@ -367,6 +376,8 @@ def run_causal_loop(
     on_step: StepJournal | None = None,
     checkpoint: CausalCheckpointStore | None = None,
     incompatible: IncompatiblePolicy = "reject",
+    strict_evidence: bool = False,
+    review_allowed: bool = False,
 ) -> CausalRunReport:
     """Run the pilot on ``manifest`` (changed in place) until it is delivered or a bound is reached.
 
@@ -379,6 +390,15 @@ def run_causal_loop(
     ``manifest``'s contents; its rounds count toward ``max_replans`` across
     resumes; a job that already ended returns its outcome without planning
     again; one whose goals are all delivered completes without a new round.
+
+    ``strict_evidence`` projects the manifest under the strict evidence mode
+    (#1053, ``causal_formulas.strict_evidence``): the loop states it on the
+    manifest, after a resume replaced its contents, and it is part of the
+    job's identity, so turning it on migrates a job and forgets its
+    deliveries. ``review_allowed`` lets a plan route a formula with no
+    route left to human review (``route-formula-to-review``), at a cost above
+    every other route; such a formula ends ``needs-review``, and the others
+    are still delivered (#1012).
     """
     if offered is None:
         raise ValueError("The catalogue snapshot is required (#1012)")
@@ -386,7 +406,8 @@ def run_causal_loop(
         raise ValueError(f"max_replans must be >= 0 and failure_budget >= 1, got {max_replans}, {failure_budget}")
     requested = frozenset(offered)
     identity = causal_job_identity(offered=requested, registry=registry, allow_degraded_delivery=allow_degraded_delivery,
-                                   max_replans=max_replans, failure_budget=failure_budget)
+                                   max_replans=max_replans, failure_budget=failure_budget,
+                                   strict_evidence=strict_evidence, review_allowed=review_allowed)
     decision, kept = decide_resume(checkpoint.load() if checkpoint else None, identity, manifest,
                                    incompatible=incompatible)
     loop = _Loop(set(requested & registry.refs()), {ref: "no-handler" for ref in sorted(requested - registry.refs())},
@@ -394,8 +415,9 @@ def run_causal_loop(
     if kept is not None:
         _adopt(manifest, kept.manifest)
         loop.restore(kept)
-    job = _Job(manifest, planner, registry, allow_degraded_delivery, JobScope.of(manifest), identity, checkpoint,
-               on_step, loop)
+    set_evidence_mode(manifest, strict=strict_evidence)
+    job = _Job(manifest, planner, registry, allow_degraded_delivery, review_allowed, JobScope.of(manifest), identity,
+               checkpoint, on_step, loop)
     rounds: list[CausalRound] = []
     outcome, message = _run(job, kept is not None, max_replans, rounds)
     return CausalRunReport(
@@ -444,6 +466,8 @@ def _status(delivery: Delivery | None, revision: str, facts: frozenset[str]) -> 
             return "delivered"
         if delivery.action == DEGRADED_DELIVERY and "has-latex" in facts:
             return "delivered-degraded"
+        if delivery.action == REVIEW_ROUTE:
+            return "needs-review"
     return "ready" if full else "pending"
 
 
@@ -461,6 +485,13 @@ def _statuses(manifest: ProcessingManifest, deliveries: Mapping[str, Delivery]) 
     }
 
 
-def _all_delivered(manifest: ProcessingManifest, deliveries: Mapping[str, Delivery]) -> bool:
+def _confirmed(manifest: ProcessingManifest, deliveries: Mapping[str, Delivery]) -> list[str]:
+    """The goal formulas whose delivery, or routing to review, of the current content is confirmed."""
     statuses = _statuses(manifest, deliveries)
-    return all(statuses[element.id] in {"delivered", "delivered-degraded"} for element in pilot_formulas(manifest))
+    return [element.id for element in pilot_formulas(manifest)
+            if statuses[element.id] in {"delivered", "delivered-degraded"}
+            or (statuses[element.id] == "needs-review" and element.id in deliveries)]
+
+
+def _all_delivered(manifest: ProcessingManifest, deliveries: Mapping[str, Delivery]) -> bool:
+    return len(_confirmed(manifest, deliveries)) == len(pilot_formulas(manifest))

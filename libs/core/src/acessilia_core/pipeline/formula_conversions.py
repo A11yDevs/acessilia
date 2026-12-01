@@ -219,6 +219,8 @@ def conversion_is_current(
     key: str,
     variables: frozenset[str],
     marked: dict[frozenset[str], str] | None = None,
+    *,
+    strict: bool = False,
 ) -> bool:
     """Whether ``element``'s ``key`` result is valid evidence under ``variables``.
 
@@ -241,6 +243,11 @@ def conversion_is_current(
     without the #840 invalidation (a restored manifest, an external edit).
     A record from before the revision was recorded is read as before,
     relying on that invalidation (#1012).
+
+    ``strict`` (the causal profile's strict evidence mode, #1053) keeps only
+    what this core produced for the current content: a result without
+    provenance, corrected outside the core, or recorded without a content
+    revision is no evidence, so it is derived again.
     """
     value = element.metadata.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -249,9 +256,9 @@ def conversion_is_current(
         return False
     context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
     if not isinstance(context, dict) or not _still_this_core(context, key, value):
-        return True
+        return not strict
     revision = context[key].get("revision")
-    if revision is not None and revision != content_revision(element):
+    if (revision is None and strict) or (revision is not None and revision != content_revision(element)):
         return False
     old = _recorded_variables(context, key)
     return not _affected_by(element, old, variables, {} if marked is None else marked)

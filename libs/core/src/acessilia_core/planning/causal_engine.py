@@ -121,10 +121,12 @@ class CausalPlanningEngine:
         offered: Iterable[str],
         allow_degraded_delivery: bool,
         delivered: Iterable[str] = (),
+        review_allowed: bool = False,
     ) -> CausalPlanningResult:
         clock = perf_counter()
         problem = compile_formula_problem(
-            manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery, delivered=delivered
+            manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery, delivered=delivered,
+            review_allowed=review_allowed,
         )
         timings = {"compile": _since(clock)}
         clock = perf_counter()

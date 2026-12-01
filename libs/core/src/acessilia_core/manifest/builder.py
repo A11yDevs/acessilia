@@ -269,14 +269,15 @@ def build_processing_manifest(
     )
 
 
-def formula_has_latex(element: ManifestElement) -> bool:
+def formula_has_latex(element: ManifestElement, *, flag: bool = True) -> bool:
     """Whether a formula already carries LaTeX: markup in its text, or the
     ``latex_markup`` flag :func:`separate_equation_number` leaves.
 
     The recognition selection and the causal pilot's ``has-latex`` fact
-    (#934) read the same evidence.
+    (#934) read the same evidence. ``flag=False`` reads the text's markup
+    alone (the causal profile's strict evidence mode, #1053).
     """
-    return has_latex_markup(element.text) or bool(element.metadata.get("latex_markup"))
+    return has_latex_markup(element.text) or (flag and bool(element.metadata.get("latex_markup")))
 
 
 def separate_equation_number(element: ManifestElement) -> None:

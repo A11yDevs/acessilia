@@ -21,6 +21,7 @@ from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
 from acessilia_core.pipeline.enrichment.formula_evidence import (
     CROP_REF,
     crop_reference,
+    crop_scope,
     refusal_record,
 )
 from acessilia_sdk.operations.formula import FormulaCrop
@@ -47,7 +48,7 @@ SOURCE = "a" * 64
 
 def crop_path(element, content=b"png"):
     """Where ``pdf.render`` saves a crop of ``element``: a content-addressed artifact path."""
-    return f"artifacts/regions/{element.id}/{hashlib.sha256(content).hexdigest()}.png"
+    return f"artifacts/regions/{crop_scope(SOURCE, element.id)}/{hashlib.sha256(content).hexdigest()}.png"
 
 
 def with_crop(element, tmp_path, *, content=b"png", write=True):
@@ -137,9 +138,9 @@ def toolbox(monkeypatch):
 def crops_never_written(tmp_path):
     """A ``write_atomic_artifact`` that records a crop artifact but writes no file: a crop lost every time."""
     content = b"png"
-    relative = f"artifacts/regions/lost/{hashlib.sha256(content).hexdigest()}.png"
 
-    def write(*args, **kwargs):
+    def write(*args, scope, **kwargs):
+        relative = f"artifacts/regions/{scope}/{hashlib.sha256(content).hexdigest()}.png"
         return SimpleNamespace(id="artifact-formula-crop-lost", path=str(tmp_path / relative),
                                sha256=hashlib.sha256(content).hexdigest())
 

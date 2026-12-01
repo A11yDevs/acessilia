@@ -297,7 +297,7 @@ _PARTIAL = frozenset({"pdf.render@2", "math.recognize@1", "math.convert@1"})
 _READERS = _FULL | {"vision.formula@1"}
 
 
-def _pilot_result(elements, *, offered=_FULL, allow=True):
+def _pilot_result(elements, *, offered=_FULL, allow=True, review=False):
     from pddl_support import build_manifest
 
     from acessilia_core.planning.causal_engine import CausalPlanningEngine
@@ -305,14 +305,15 @@ def _pilot_result(elements, *, offered=_FULL, allow=True):
     # The production engine: Fast Downward under explicit limits, the plan
     # read back and checked by the independent validator (#934 PR 3a).
     engine = CausalPlanningEngine(fast_downward=Path(EXECUTABLE))
-    return engine.plan(build_manifest(list(elements), []), offered=offered, allow_degraded_delivery=allow)
+    return engine.plan(build_manifest(list(elements), []), offered=offered, allow_degraded_delivery=allow,
+                       review_allowed=review)
 
 
-def _pilot_plan(elements, tmp_path, *, offered=_FULL, allow=True) -> list[str] | None:
+def _pilot_plan(elements, tmp_path, *, offered=_FULL, allow=True, review=False) -> list[str] | None:
     """The actions of the validated plan, or ``None`` when the task is unsolvable."""
     from acessilia_core.planning.causal_plan import validate_causal_plan
 
-    result = _pilot_result(elements, offered=offered, allow=allow)
+    result = _pilot_result(elements, offered=offered, allow=allow, review=review)
     if result.outcome == "unsolvable":
         return None
     assert result.outcome == "solved" and result.plan is not None, (result.outcome, result.message)
@@ -422,6 +423,20 @@ def test_fast_downward_pilot_finds_no_plan_without_latex_or_a_crop(tmp_path):
     no_crop = _pilot_formula(text="a mais b", box=False)
     no_crop.page_number = None
     assert _pilot_plan([no_crop], tmp_path) is None
+
+
+def test_fast_downward_pilot_routes_only_the_formula_without_a_route_to_review(tmp_path):
+    # Under the review policy, a formula with no route left is reviewed, the
+    # other is still delivered in full, and the review never wins over a route.
+    no_crop = _pilot_formula("f2", text="a plus b", box=False, reading_order=2)
+    no_crop.page_number = None
+    plan = _pilot_plan([_pilot_formula(), no_crop], tmp_path, review=True)
+    assert plan is not None and sorted(plan) == sorted([
+        "convert-formula-to-mathml", "verbalize-formula", "deliver-formula", "route-formula-to-review",
+    ])
+    assert _pilot_plan([_pilot_formula()], tmp_path, review=True) == [
+        "convert-formula-to-mathml", "verbalize-formula", "deliver-formula",
+    ]
 
 
 def test_fast_downward_pilot_solves_a_document_without_formulas(tmp_path):

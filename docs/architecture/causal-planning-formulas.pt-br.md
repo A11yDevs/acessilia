@@ -1,4 +1,4 @@
-# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a e 3c-3b)
+# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a, 3c-3b e 3c-3c-1)
 
 Inglês: [versão em inglês](causal-planning-formulas.md).
 
@@ -235,12 +235,29 @@ O que o perfil causal aceita de um manifesto é o que essas verificações aceit
 | Idempotência remota | Uma chamada interrompida é contada, registrada e planejada de novo, mas o lado remoto dela não é reconciliado. As capacidades do piloto não guardam estado remoto, então essa chamada pode rodar duas vezes, ao custo da chamada. Uma capacidade com estado remoto precisa antes aceitar o `operation_id` da chamada pendente como chave de idempotência |
 | Confiança | O digest de conteúdo detecta acidentes, não falsificação. O checkpoint fica no diretório de dados do job, que só o serviço escreve. Atravessar uma fronteira de confiança exige assinatura ou MAC |
 
+## O estágio de fórmulas (#934 PR 3c-3c-1)
+
+`pipeline.causal_stage.run_causal_formula_stage` é como um job roda o piloto. O run 2.4 continua como está (ADR-0037): o estágio roda sobre o manifesto que a execução 2.4 deixou, antes de verificar as obrigações não satisfeitas e de exportar o documento. Os resultados que ele grava carregam a proveniência, então a construção canônica os reaproveita em vez de chamar a Toolbox de novo. Nada o chama ainda; a ligação ao orquestrador é a #934 PR 3c-3c-2.
+
+| Passo | Decisão |
+|---|---|
+| Catálogo (#1012) | A decisão de disponibilidade do run só cobre os métodos 2.4. `planning.causal_catalogue` avalia as chamadas do próprio piloto (`toolbox_gate.causal_pilot_requirements`: `pdf.render`, `math.recognize`, `math.convert`, `math.verbalize`, nos providers que o run chama) sobre o **mesmo** snapshot do catálogo, com a mesma verificação. Cada capacidade oferecida é uma ref `capacidade@versão`; as outras ficam retidas, com os motivos. `vision.formula@1` só é oferecida quando o run tem um leitor de visão. Sem snapshot, o estágio levanta `CausalCatalogueUnavailable`: nunca recorre a um catálogo não verificado |
+| Fonte (#1053) | `FormulaSource.bound` verifica, antes de qualquer chamada, que o arquivo de onde os recortes saem tem o digest que o manifesto registra (`manifest.source.sha256`). Outro arquivo, ou um manifesto sem digest, levanta `FormulaSourceMismatch` |
+| Evidência estrita (#1053) | O estágio roda o ciclo com `strict_evidence=True`, que o ciclo registra no manifesto (`extractor.configuration["causal_evidence"]`), então o planejador e o executor projetam da mesma forma. Só conta como evidência o que este core produziu para o conteúdo atual. Não contam e são derivados de novo: uma conversão sem proveniência, uma corrigida fora do core, uma sem revisão de conteúdo, uma leitura aceita registrada sem revisão e a flag `latex_markup` da extração. A marcação no próprio texto da fórmula continua sendo LaTeX. O modo faz parte da identidade do job (`strict_evidence`, schema do checkpoint `causal-checkpoint:1.2.0`), então ligá-lo migra um job e esquece as entregas dele |
+| Rota de revisão (#1012) | O fragmento core, revisão 3, acrescenta `route-formula-to-review`. Ela entrega uma fórmula para revisão humana sob o fato de política `review-allowed`, a um custo (10000) acima de qualquer outra rota. Assim, uma fórmula sem rota é revisada e as outras continuam sendo entregues: uma fórmula nunca torna o problema inteiro insolúvel. O ciclo a reporta como `needs-review`. A política é o `review_allowed` do ciclo (desligado por padrão, como antes); o estágio a liga |
+| Roteamento (#1012) | O relatório do ciclo é gravado de volta na obrigação `verbalize-formula` de cada fórmula. Uma fórmula `needs-review` (não resolvida, recusada por todos os leitores ou roteada para revisão) é escalada para revisão humana, como o perfil 2.4 escala uma fórmula que não consegue classificar: a obrigação fica aberta e a última tentativa é `human-review`. É um aviso enquanto a fórmula mantém o LaTeX; sem nada legível, ainda falha o job, como no 2.4. A obrigação de uma fórmula entregue fica satisfeita, com uma tentativa do perfil `causal@1`, e uma entrega degradada diz isso. Uma fórmula que ficou `ready` ou `pending` (o ciclo parou num limite) fica como o run 2.4 a deixou e é listada no resultado, então um plano vazio ou parcial nunca passa por acessibilidade completa |
+| Identidade do artefato (#1053) | Um recorte só é evidência quando o escopo do caminho é o desta fonte e desta fórmula (`formula_evidence.crop_scope`), então um artefato de recorte de outra fórmula ou fonte não é recorte desta, mesmo com os mesmos bytes |
+| Diretório de dados (#1053) | Um recorte é resolvido dentro do diretório de dados do run, e o confinamento e o digest dele são verificados antes da leitura. Um arquivo trocado entre essa verificação e a leitura fica fora do modelo de ameaça do piloto, porque só o serviço que roda o job escreve no diretório de dados dele. O diretório não é aberto por um handle (`openat`/`O_NOFOLLOW`); uma implantação que o compartilhe com um escritor não confiável precisa mudar isso antes |
+| Erros do repositório (#1012) | O estágio usa o repositório do job com `incompatible="reject"`. Um erro que o repositório levanta se propaga |
+
 ## Ainda não
 
-- A ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c-3c, #1012, #1053). Seus gates, registrados na #1012:
+- A ligação ao orquestrador e ao serviço (#934 PR 3c-3c-2, #1012):
+  - a configuração opt-in;
+  - rodar o estágio fora do event loop, com o `JobCausalCheckpointStore` do job;
+  - a recuperação por fase (`job_checkpoint.resumable(task_id, (PHASE_CAUSAL,))`);
+  - a execução exclusiva do job durante o run e o rollback, e um operador autorizado para o rollback forçado;
+  - os metadados do estágio no payload;
   - o contexto de variáveis: a projeção lê as variáveis do manifesto, e a construção canônica, as do payload entregue;
-  - as fórmulas `unresolved` ficam `pending` no relatório do ciclo; o runtime precisa encaminhá-las para revisão humana;
-  - a identidade do catálogo inteiro, e oferecer `vision.formula@1` no snapshot quando o modelo de visão estiver configurado;
-  - encaminhar as fórmulas `needs-review` ao fluxo de revisão humana.
-- Escolher o repositório causal e chamar seu rollback a partir do runtime, com execução exclusiva do job durante o run e o rollback, e um operador autorizado para o rollback forçado (#934 PR 3c-3c, #1012); o custo de escrita em documentos longos (#1055).
-- A validação diferencial contra o perfil 2.4 e o caso `math-reference` (#934 PR 4, #1010).
+  - o custo de escrita em documentos longos (#1055).
+- A validação diferencial contra o perfil 2.4 e o caso `math-reference`, e o custo em chamadas do modo estrito em documentos reais (#934 PR 4, #1010).

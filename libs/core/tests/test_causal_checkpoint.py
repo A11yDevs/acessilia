@@ -398,7 +398,7 @@ class CrashingStore(MemoryStore):
 
 
 class Unsolvable(SearchPlanner):
-    def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=()):
+    def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=(), review_allowed=False):
         result = super().plan(manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery,
                               delivered=delivered)
         return dataclasses.replace(result, outcome="unsolvable", plan=None, message="proved unsolvable")

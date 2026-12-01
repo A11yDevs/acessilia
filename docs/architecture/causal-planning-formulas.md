@@ -1,4 +1,4 @@
-# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a and 3c-3b)
+# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a, 3c-3b and 3c-3c-1)
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](causal-planning-formulas.pt-br.md)
 
@@ -235,12 +235,29 @@ What the causal profile trusts from a manifest is what these checks accept; ever
 | Remote idempotency | An interrupted call is counted, recorded and planned again, but its remote side is not reconciled. The pilot's capabilities hold no remote state, so such a call may run twice, at the cost of the call. A capability with remote state must accept the pending call's `operation_id` as an idempotency key first |
 | Trust | The content digest detects accidents, not forgery. The checkpoint stays in the job's data directory, which only the service writes. Crossing a trust boundary needs a signature or a MAC |
 
+## The formula stage (#934 PR 3c-3c-1)
+
+`pipeline.causal_stage.run_causal_formula_stage` is how a job runs the pilot. The 2.4 run stays as it is (ADR-0037): the stage runs on the manifest the 2.4 execution left, before the unsatisfied obligations are checked and the document is exported. The results it writes carry their provenance, so the canonical build reuses them instead of calling the Toolbox again. Nothing calls it yet; the orchestrator wiring is #934 PR 3c-3c-2.
+
+| Step | Decision |
+|---|---|
+| Catalogue (#1012) | The run's availability decision only covers the 2.4 methods. `planning.causal_catalogue` evaluates the pilot's own calls (`toolbox_gate.causal_pilot_requirements`: `pdf.render`, `math.recognize`, `math.convert`, `math.verbalize`, on the providers the run calls) on the **same** catalogue snapshot, with the same check. Each offered capability is a `capability@version` ref; the others are withheld with their reasons. `vision.formula@1` is offered only when the run has a vision reader. Without a snapshot the stage raises `CausalCatalogueUnavailable`: it never falls back to an unchecked catalogue |
+| Source (#1053) | `FormulaSource.bound` checks, before any call, that the file the crops are cut from has the digest the manifest records (`manifest.source.sha256`). A different file, or a manifest without a digest, raises `FormulaSourceMismatch` |
+| Strict evidence (#1053) | The stage runs the loop with `strict_evidence=True`, which the loop records on the manifest (`extractor.configuration["causal_evidence"]`), so the planner and the executor project it the same way. Only what this core produced for the current content counts as evidence. A conversion without provenance, one corrected outside the core, one without a content revision, an accepted reading recorded without a revision, and the extraction's `latex_markup` flag do not count, so they are derived again. Markup in the formula's own text is still LaTeX. The mode is part of the job's identity (`strict_evidence`, checkpoint schema `causal-checkpoint:1.2.0`), so turning it on migrates a job and forgets its deliveries |
+| Review route (#1012) | The core fragment, revision 3, adds `route-formula-to-review`. It delivers a formula for human review under the `review-allowed` policy fact, at a cost (10000) above every other route. A formula with no route left is therefore reviewed, and the others are still delivered: one formula never makes the whole problem unsolvable. The loop reports it as `needs-review`. The policy is the loop's `review_allowed` (default off, as before); the stage turns it on |
+| Routing (#1012) | The loop's report is written back on each formula's `verbalize-formula` obligation. A `needs-review` formula (unresolved, refused by every reader, or routed to review) is escalated to human review, as the 2.4 profile escalates a formula it cannot classify: the obligation stays open and its last attempt is `human-review`. It is a warning while the formula keeps its LaTeX; with nothing readable it still fails the job, as in 2.4. A delivered formula's obligation is satisfied with an attempt of the `causal@1` profile, and a degraded delivery says so. A formula left `ready` or `pending` (the loop stopped at a bound) is left as the 2.4 run left it and listed in the result, so an empty or partial plan never reads as full accessibility |
+| Artifact identity (#1053) | A crop is evidence only when its path's scope is this source's and this formula's (`formula_evidence.crop_scope`), so a crop artifact of another formula or source is not a crop of this one, even with the same bytes |
+| Data directory (#1053) | A crop is resolved inside the run's data directory and its confinement and digest are checked before it is read. A file swapped between that check and the read is outside the pilot's threat model, because only the service that runs the job writes its data directory. The directory is not opened through a handle (`openat`/`O_NOFOLLOW`); a deployment that shares it with an untrusted writer must change that first |
+| Store errors (#1012) | The stage uses the job's store with `incompatible="reject"`. An error the store raises propagates |
+
 ## Not yet
 
-- The opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c-3c, #1012, #1053). Its gates, recorded in #1012:
+- The orchestrator and service wiring (#934 PR 3c-3c-2, #1012):
+  - the opt-in configuration;
+  - running the stage off the event loop with the job's `JobCausalCheckpointStore`;
+  - the recovery by phase (`job_checkpoint.resumable(task_id, (PHASE_CAUSAL,))`);
+  - exclusive execution of the job through its run and rollback, and an authorized operator for a forced rollback;
+  - the stage's metadata in the payload;
   - the variable context: the projection reads the manifest's variables, the canonical build the delivered payload's;
-  - `unresolved` formulas stay `pending` in the loop's report; the runtime must route them to human review;
-  - the whole catalogue identity, and offering `vision.formula@1` in the snapshot when the vision model is configured;
-  - routing the `needs-review` formulas to the human review flow.
-- Choosing the causal store and calling its rollback from the runtime, with exclusive execution of the job through its run and rollback, and an authorized operator for a forced rollback (#934 PR 3c-3c, #1012); the write cost on long documents (#1055).
-- Differential validation against the 2.4 profile and the `math-reference` case (#934 PR 4, #1010).
+  - the write cost on long documents (#1055).
+- Differential validation against the 2.4 profile and the `math-reference` case, and the call cost of the strict mode on real documents (#934 PR 4, #1010).

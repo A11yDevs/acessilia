@@ -23,7 +23,9 @@ The resume decision (:func:`decide_resume`):
   domain changed (catalogue, bindings or fragments), withdrawals for
   unavailability or a missing handler, and the deliveries, belong to the old
   domain and are dropped. When only the policy or the bounds changed they
-  are kept, except degraded deliveries once the policy forbids them. The new
+  are kept, except degraded deliveries, or routings to review, once the
+  policy forbids them, and every delivery once the strict evidence mode is
+  turned on (#1053). The new
   failure budget applies to the restored counts. A terminal outcome is
   cleared: the new identity may do better;
 - otherwise (another document, a newer manifest, another profile, an unknown
@@ -82,8 +84,8 @@ from acessilia_core.planning.causal_formulas import compose_pilot_domain, refs_d
 from acessilia_core.planning.causal_plan import FragmentIdentity, domain_identity
 from acessilia_core.planning.profiles import CAUSAL_PROFILE
 
-CHECKPOINT_SCHEMA_ID: Literal["urn:a11y-devs:schema:causal-checkpoint:1.1.0"] = (
-    "urn:a11y-devs:schema:causal-checkpoint:1.1.0"
+CHECKPOINT_SCHEMA_ID: Literal["urn:a11y-devs:schema:causal-checkpoint:1.2.0"] = (
+    "urn:a11y-devs:schema:causal-checkpoint:1.2.0"
 )
 IncompatiblePolicy = Literal["reject", "restart"]
 ResumeKind = Literal["fresh", "resumed", "migrated", "restarted"]
@@ -95,6 +97,7 @@ KEPT_ON_MIGRATION = frozenset({"failures-exhausted"})
 #: The identity fields that describe the domain; the others are policy and bounds.
 DOMAIN_FIELDS = frozenset({"domain_sha256", "fragments", "catalogue_sha256", "bindings_sha256"})
 DEGRADED_DELIVERY = "deliver-formula-degraded"
+REVIEW_ROUTE = "route-formula-to-review"
 _SHA256 = r"^[a-f0-9]{64}$"
 
 
@@ -119,7 +122,7 @@ class CausalJobIdentity(_Strict):
     """What a causal job's checkpoint is valid for (ADR-0037)."""
 
     profile: str = Field(min_length=1)
-    checkpoint_schema: Literal["urn:a11y-devs:schema:causal-checkpoint:1.1.0"] = CHECKPOINT_SCHEMA_ID
+    checkpoint_schema: Literal["urn:a11y-devs:schema:causal-checkpoint:1.2.0"] = CHECKPOINT_SCHEMA_ID
     #: The domain the job plans in: composed for the requested refs it has handlers for.
     domain_sha256: str = Field(pattern=_SHA256)
     fragments: list[FragmentIdentity]
@@ -128,6 +131,10 @@ class CausalJobIdentity(_Strict):
     #: The capability refs the job has handlers for.
     bindings_sha256: str = Field(pattern=_SHA256)
     allow_degraded_delivery: bool
+    #: The evidence mode the job projects under (#1053, ``causal_formulas.strict_evidence``).
+    strict_evidence: bool = False
+    #: Whether a plan may route a formula with no route left to human review (#1012).
+    review_allowed: bool = False
     max_replans: int = Field(ge=0)
     failure_budget: int = Field(ge=1)
 
@@ -199,7 +206,7 @@ class MigrationRecord(_Strict):
 
 
 class CausalCheckpoint(_Strict):
-    schema_ref: Literal["urn:a11y-devs:schema:causal-checkpoint:1.1.0"] = Field(alias="$schema")
+    schema_ref: Literal["urn:a11y-devs:schema:causal-checkpoint:1.2.0"] = Field(alias="$schema")
     scope: JobScope
     identity: CausalJobIdentity
     identity_sha256: str = Field(pattern=_SHA256)
@@ -286,6 +293,8 @@ def causal_job_identity(
     allow_degraded_delivery: bool,
     max_replans: int,
     failure_budget: int,
+    strict_evidence: bool = False,
+    review_allowed: bool = False,
 ) -> CausalJobIdentity:
     """The identity of a causal job asked for ``offered`` with ``registry``'s handlers."""
     requested = frozenset(offered)
@@ -297,6 +306,8 @@ def causal_job_identity(
         catalogue_sha256=refs_digest(requested),
         bindings_sha256=refs_digest(registry.refs()),
         allow_degraded_delivery=allow_degraded_delivery,
+        strict_evidence=strict_evidence,
+        review_allowed=review_allowed,
         max_replans=max_replans,
         failure_budget=failure_budget,
     )
@@ -335,8 +346,12 @@ def _migrate(checkpoint: CausalCheckpoint, identity: CausalJobIdentity) -> tuple
     if kind == "domain":
         withdrawn = {ref: why for ref, why in withdrawn.items() if why in KEPT_ON_MIGRATION}
         deliveries = {}
-    elif not identity.allow_degraded_delivery:
-        deliveries = {key: record for key, record in deliveries.items() if record.action != DEGRADED_DELIVERY}
+    elif identity.strict_evidence and not checkpoint.identity.strict_evidence:
+        deliveries = {}  # confirmed on evidence the strict mode no longer accepts
+    else:
+        forbidden = ({DEGRADED_DELIVERY} if not identity.allow_degraded_delivery else set()) | (
+            {REVIEW_ROUTE} if not identity.review_allowed else set())
+        deliveries = {key: record for key, record in deliveries.items() if record.action not in forbidden}
     for ref, count in checkpoint.failures.items():
         if count >= identity.failure_budget:
             withdrawn[ref] = "failures-exhausted"

@@ -53,6 +53,7 @@ from typing import Literal
 from acessilia_core.agents.model_calls import ModelCallClosed
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.config import CoreConfig
+from acessilia_core.hashing import file_sha256
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import element_crop_page
@@ -60,6 +61,7 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
     CROP_REF,
     FormulaEvidence,
     crop_reference,
+    crop_scope,
     forget_crop,
 )
 from acessilia_core.pipeline.enrichment.formula_readers import (
@@ -130,12 +132,34 @@ class CausalActionRegistry(Mapping[str, CausalActionHandler]):
 FormulaVisionReader = Callable[[bytes, int], VisionOutput | None]
 
 
+class FormulaSourceMismatch(RuntimeError):
+    """The file the pilot would crop from is not the document the manifest describes."""
+
+
 @dataclass(frozen=True)
 class FormulaSource:
     """What ``pdf.render`` crops from, and where the crops are saved."""
 
     source_file: Path
     data_dir: Path
+
+    @classmethod
+    def bound(cls, manifest: ProcessingManifest, source_file: Path, data_dir: Path) -> FormulaSource:
+        """The source of ``manifest``, once ``source_file`` is the document it records (#1053).
+
+        Crops and refusals are bound to ``manifest.source.sha256``; cropping
+        another file would record evidence about a document the manifest is
+        not about. Checked once, before the first render.
+        """
+        expected = manifest.source.sha256
+        if not expected:
+            raise FormulaSourceMismatch("the manifest records no source digest to check the source file against")
+        actual = file_sha256(source_file)
+        if actual != expected:
+            raise FormulaSourceMismatch(
+                f"{source_file.name} has digest {actual}, but the manifest is about the document {expected}"
+            )
+        return cls(source_file, data_dir)
 
 
 def _each_formula(
@@ -212,7 +236,7 @@ def _render_crops(source: FormulaSource, config: CoreConfig) -> CausalActionHand
         if not result.image:
             record_refusal(element, "pdf.render", {"reason": result.reason or "no crop"}, manifest.source.sha256)
             return "declined"
-        scope = hashlib.sha256(f"{manifest.source.sha256}\n{element.id}".encode()).hexdigest()
+        scope = crop_scope(manifest.source.sha256, element.id)
         saved = write_atomic_artifact(
             result.image, category="regions", scope=scope, kind="formula-crop", suffix="png",
             media_type="image/png", data_dir=source.data_dir,

@@ -36,7 +36,11 @@ Evidence per predicate (ADR-0037, "Semantics of facts"):
   the full route. It does not depend on the initial LaTeX: the degraded action
   requires ``has-latex``, which recognition can produce within the same plan.
   The closed loop withdraws a capability whose failure budget is spent
-  (``execution.causal_loop``), so the full route stops being offered.
+  (``execution.causal_loop``), so the full route stops being offered;
+- ``review-allowed``: policy, stated by the caller (``review_allowed``): a
+  goal formula may be routed to human review (``route-formula-to-review``,
+  core fragment revision 3), at a cost above every other route. The closed
+  loop reports such a formula ``needs-review`` (#1012).
 
 ``unresolved`` formulas, and formulas with no reading left (no LaTeX, and a
 current refusal by the vision reader, or by the renderer with no current
@@ -171,13 +175,42 @@ def pilot_formulas(manifest: ProcessingManifest) -> list[ManifestElement]:
         classification = element.metadata.get("formula_classification")
         return isinstance(classification, dict) and classification.get("status") == "unresolved"
 
+    strict = strict_evidence(manifest)
     return [
         element for element in manifest.elements
-        if element.type == "formula" and not unresolved(element) and not _unread(element, manifest.source.sha256)
+        if element.type == "formula" and not unresolved(element)
+        and not _unread(element, manifest.source.sha256, strict=strict)
     ]
 
 
-def _unread(element: ManifestElement, source_sha256: str) -> bool:
+#: Where a manifest states the evidence mode it is projected under (#1053).
+EVIDENCE_MODE = "causal_evidence"
+
+
+def strict_evidence(manifest: ProcessingManifest) -> bool:
+    """Whether ``manifest`` is projected under the strict evidence mode (#1053).
+
+    The closed loop states it on the manifest it runs on
+    (``extractor.configuration``), so every projection of that manifest, the
+    planner's and the executor's, reads the same mode from the manifest alone
+    (ADR-0037). Strict, only what this core produced for the current content
+    is evidence: a conversion without provenance or revision, an accepted
+    reading recorded without a revision, and the extraction's
+    ``latex_markup`` flag are not, and are derived again. Markup in the
+    formula's own text is still LaTeX: it is the content.
+    """
+    return manifest.extractor.configuration.get(EVIDENCE_MODE) == "strict"
+
+
+def set_evidence_mode(manifest: ProcessingManifest, *, strict: bool) -> None:
+    """State the evidence mode ``manifest`` is projected under."""
+    if strict:
+        manifest.extractor.configuration[EVIDENCE_MODE] = "strict"
+    else:
+        manifest.extractor.configuration.pop(EVIDENCE_MODE, None)
+
+
+def _unread(element: ManifestElement, source_sha256: str, *, strict: bool = False) -> bool:
     """No LaTeX, and no reading left by current evidence (``formula_evidence``):
     the vision reader refused this content and crop, or the renderer refused
     this source and region and there is no current crop.
@@ -187,7 +220,7 @@ def _unread(element: ManifestElement, source_sha256: str) -> bool:
     crop) is read again. A reading that was produced is never this, whatever
     its markup.
     """
-    if _has_latex(element):
+    if _has_latex(element, strict=strict):
         return False
     evidence = FormulaEvidence.of(element, source_sha256)
     return "vision.formula" in evidence.refusals or (evidence.crop is None and RENDERER in evidence.refusals)
@@ -198,7 +231,7 @@ def _unread(element: ManifestElement, source_sha256: str) -> bool:
 _ACCEPTED_READINGS = frozenset({"math.recognize", "vision"})
 
 
-def _has_latex(element: ManifestElement) -> bool:
+def _has_latex(element: ManifestElement, *, strict: bool = False) -> bool:
     """Non-empty text that is LaTeX: because a recorded recognition accepted it
     as the formula's reading, or by its markup or flag (``formula_has_latex``).
 
@@ -206,15 +239,18 @@ def _has_latex(element: ManifestElement) -> bool:
     readers record the revision the reading left, so an accepted reading
     stops being evidence once the content is edited (it is LaTeX again only
     by its markup); a legacy record without a revision is read as before
-    (``formula_evidence.accepted_reading_is_current``).
+    (``formula_evidence.accepted_reading_is_current``). Under the strict
+    evidence mode, neither that legacy record nor the ``latex_markup`` flag
+    is evidence: only a current reading or the text's own markup is.
     """
     if not (isinstance(element.text, str) and element.text.strip()):
         return False
     recognition = element.metadata.get("formula_recognition")
     if (isinstance(recognition, dict) and recognition.get("method") in _ACCEPTED_READINGS
+            and (recognition.get("revision") is not None or not strict)
             and accepted_reading_is_current(recognition, element)):
         return True
-    return formula_has_latex(element)
+    return formula_has_latex(element, flag=not strict)
 
 
 def formula_facts(
@@ -224,16 +260,20 @@ def formula_facts(
     variables: frozenset[str],
     degradation_allowed: bool,
     source_sha256: str,
+    strict: bool = False,
 ) -> list[str]:
-    """The representation predicates ``element``'s observed state supports, in a source of ``source_sha256``."""
+    """The representation predicates ``element``'s observed state supports, in a source of ``source_sha256``.
+
+    ``strict`` is the manifest's evidence mode (:func:`strict_evidence`).
+    """
     facts = []
-    if _has_latex(element):
+    if _has_latex(element, strict=strict):
         facts.append("has-latex")
     else:
         facts.extend(_reading_facts(element, renderable=renderable, source_sha256=source_sha256))
     marked: dict[frozenset[str], str] = {}
     for key, predicate in (("mathml", "has-mathml"), ("verbalization", "has-speech")):
-        if conversion_is_current(element, key, variables, marked):
+        if conversion_is_current(element, key, variables, marked, strict=strict):
             facts.append(predicate)
     if degradation_allowed:
         facts.append("degradation-allowed")
@@ -262,7 +302,7 @@ def _reading_facts(element: ManifestElement, *, renderable: bool, source_sha256:
 
 
 #: Facts the caller's policy states, not the manifest: never observed.
-POLICY_PREDICATES = frozenset({"degradation-allowed"})
+POLICY_PREDICATES = frozenset({"degradation-allowed", "review-allowed"})
 #: The predicates ``formula_facts`` observes in the manifest: the representations,
 #: and the recognition facts (a region, a crop, a reader still to ask).
 REPRESENTATION_PREDICATES = frozenset(
@@ -286,12 +326,13 @@ def observe_formulas(manifest: ProcessingManifest, element_ids: Iterable[str]) -
     renderable = manifest.source.media_type in RENDER_MEDIA_TYPES
     variables = document_variables(manifest)
     wanted = set(element_ids)
+    strict = strict_evidence(manifest)
     observed = {element_id: frozenset[str]() for element_id in wanted}
     for element in manifest.elements:
         if element.id in wanted and element.type == "formula":
             observed[element.id] = frozenset(
                 formula_facts(element, renderable=renderable, variables=variables, degradation_allowed=False,
-                              source_sha256=manifest.source.sha256)
+                              source_sha256=manifest.source.sha256, strict=strict)
             )
     return observed
 
@@ -328,6 +369,7 @@ def compile_formula_problem(
     offered: Iterable[str],
     allow_degraded_delivery: bool,
     delivered: Iterable[str] = (),
+    review_allowed: bool = False,
 ) -> CausalProblem:
     """The pilot problem for ``manifest`` under the catalogue snapshot ``offered``.
 
@@ -340,7 +382,11 @@ def compile_formula_problem(
     action is a preference, not this authorization. ``delivered`` holds the
     formulas whose delivery of the current content the closed loop already
     confirmed: their goal holds in the initial state, so a resumed job does
-    not deliver them again (#934 PR 3c-1).
+    not deliver them again (#934 PR 3c-1). ``review_allowed`` is the review
+    policy (#1012): every goal formula may be routed to human review
+    (``route-formula-to-review``), at a cost above every other route, so a
+    formula with no route left is reviewed instead of making the whole
+    problem unsolvable.
     """
     if offered is None:
         raise ValueError("The catalogue snapshot is required (#1012)")
@@ -351,15 +397,17 @@ def compile_formula_problem(
     renderable = manifest.source.media_type in RENDER_MEDIA_TYPES
     variables = document_variables(manifest)
     degradation_allowed = allow_degraded_delivery and not full_route() <= snapshot
+    strict = strict_evidence(manifest)
     done = set(delivered)
     facts = sorted(
         [f"({predicate} {symbols[element.id]})"
          for element in formulas
          for predicate in formula_facts(
              element, renderable=renderable, variables=variables, degradation_allowed=degradation_allowed,
-             source_sha256=manifest.source.sha256,
+             source_sha256=manifest.source.sha256, strict=strict,
          )]
         + [f"(formula-delivered {symbols[element.id]})" for element in formulas if element.id in done]
+        + [f"(review-allowed {symbols[element.id]})" for element in formulas if review_allowed]
     )
     objects = sorted(symbols.values())
     text = _render_problem(objects, facts)
