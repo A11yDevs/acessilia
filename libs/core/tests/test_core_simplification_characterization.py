@@ -16,12 +16,9 @@ import pytest
 from core_config_support import fusion_config, toolbox_config
 from pddl_support import NOW, build_element, build_manifest, build_obligation
 
-from acessilia_core.execution.executor import (
-    ExecutorAgent,
-    MethodRegistry,
-    _json_sha256,
-)
+from acessilia_core.execution.executor import ExecutorAgent, MethodRegistry
 from acessilia_core.execution.models import MethodResult
+from acessilia_core.hashing import json_sha256 as _json_sha256
 from acessilia_core.manifest import toolbox_extractor as extractor_module
 from acessilia_core.manifest.models import (
     Artifact,

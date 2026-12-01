@@ -22,6 +22,11 @@ from typing import Any
 from acessilia_core.config import DocumentConfig, ToolboxConfig
 from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import INLINE_MATH_CONTENT_TYPES, record_derived
+from acessilia_core.manifest.inline_math_policy import (
+    INLINE_MATH_LEGACY_POLICY,
+    INLINE_MATH_POLICIES,
+    INLINE_MATH_POLICY_KEY,
+)
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _OVERLAY_HOST_TOLERANCE, _bbox
 from acessilia_core.pipeline.toolbox import _source_artifact_id
@@ -38,13 +43,8 @@ from docstruct.text.inline_math import (
 from docstruct.text.negation_overlay import is_detached_overlay
 
 #: The manifest field that records the run's inline-math detection policy
-#: (#873), the values it accepts, and the legacy default. The job configuration
-#: owns the value; a work manifest carries it so the selector never reads the
-#: ambient configuration.
-INLINE_MATH_POLICY_KEY = "inline_math_detection_policy"
-INLINE_MATH_POLICIES = frozenset({"fonts", "off"})
-INLINE_MATH_LEGACY_POLICY = "fonts"
-
+#: (#873). The constants live in ``acessilia_core.manifest.inline_math_policy``
+#: so the executor applies the job policy without importing this stage.
 #: Element types whose text the exporters render as prose with inline math.
 _INLINE_MATH_ELEMENT_TYPES = INLINE_MATH_CONTENT_TYPES - {"table"}
 
@@ -135,48 +135,6 @@ def inline_math_policy(manifest: ProcessingManifest) -> str:
         INLINE_MATH_LEGACY_POLICY,
     )
     return INLINE_MATH_LEGACY_POLICY
-
-
-def record_inline_math_policy(manifest: ProcessingManifest, policy: str) -> str:
-    """Record the run's effective policy in a work manifest (#873).
-
-    The job's configuration is authoritative at every composition point (a new
-    run, a recovered checkpoint, a migration seed). A different value already
-    recorded is replaced, with a warning, so the selector and the plan/replan
-    reconciliation agree with the job. Execution paths that receive the job's
-    ``DocumentConfig`` use it directly (:func:`_inline_math_enabled`) and are
-    never governed by a divergent recorded value. An invalid job policy is
-    refused instead of silently disabling the step."""
-    if policy not in INLINE_MATH_POLICIES:
-        raise ValueError(
-            "inline_math_detection must be one of "
-            + ", ".join(sorted(INLINE_MATH_POLICIES))
-            + f"; got {policy!r}"
-        )
-    recorded = manifest.extractor.configuration.get(INLINE_MATH_POLICY_KEY)
-    if recorded is not None and recorded != policy:
-        logger.warning(
-            "Manifest {}: {} {!r} differs from the job policy {!r}; using the "
-            "job policy",
-            manifest.manifest_id,
-            INLINE_MATH_POLICY_KEY,
-            recorded,
-            policy,
-        )
-    manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] = policy
-    return policy
-
-
-def working_with_inline_math_policy(
-    manifest: ProcessingManifest, policy: str
-) -> ProcessingManifest:
-    """A deep copy of ``manifest`` carrying the job's policy (#1054).
-
-    The executor validates the plan against the original binding manifest and
-    runs the steps on this copy, so the policy never changes the plan hash."""
-    working = manifest.model_copy(deep=True)
-    record_inline_math_policy(working, policy)
-    return working
 
 
 def _inline_math_enabled(manifest: ProcessingManifest, document: DocumentConfig) -> bool:

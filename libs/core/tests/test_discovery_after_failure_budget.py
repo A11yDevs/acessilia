@@ -221,6 +221,7 @@ def test_a_resumed_discovery_plan_keeps_the_goals_and_the_counters(checkpoint_sh
     resumed, _ = asyncio.run(orchestrator._run_plan(
         state.plan, state.planning_manifest, snapshots[-1], RunCheckpoints(None, config), None,
         asyncio.new_event_loop(), executor=orchestrator.executor,
+        inline_math_detection=config.document.inline_math_detection,
     ))
 
     assert (state.replans, state.discoveries, state.previous_signature) == (0, 1, "sig")
