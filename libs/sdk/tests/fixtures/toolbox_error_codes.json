@@ -1,0 +1,19 @@
+{
+  "400": {
+    "invalid_input": "ToolboxInvalidInput"
+  },
+  "404": {
+    "capability_not_found": "ToolboxCapabilityNotFound",
+    "provider_not_found": "ToolboxProviderNotFound",
+    "dataset_not_found": "ToolboxDatasetNotFound",
+    "split_not_found": "ToolboxSplitNotFound",
+    "item_not_found": "ToolboxItemNotFound",
+    "operation_not_found": "ToolboxOperationNotFound"
+  },
+  "409": {
+    "provider_not_bound": "ToolboxProviderNotBound"
+  },
+  "413": {
+    "upload_too_large": "ToolboxUploadTooLarge"
+  }
+}

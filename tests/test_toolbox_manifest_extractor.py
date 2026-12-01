@@ -899,7 +899,7 @@ def test_dual_extraction_handles_each_provider_independently(
 
 @pytest.mark.parametrize("failure_name", [
     "ToolboxUnsupportedMediaType", "ToolboxInvalidInput",
-    "ToolboxAuthenticationError",
+    "ToolboxAuthenticationError", "ToolboxProviderNotBound",
 ])
 def test_dual_mode_preserves_permanent_primary_error(mock_client, monkeypatch, failure_name):
     from acessilia_sdk.toolbox import errors

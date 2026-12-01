@@ -18,12 +18,20 @@ from acessilia_sdk.toolbox import (
     ToolboxCapabilityError,
     ToolboxCapabilityNotFound,
     ToolboxContractViolation,
+    ToolboxDatasetNotFound,
     ToolboxError,
     ToolboxInvalidInput,
+    ToolboxItemNotFound,
+    ToolboxOperationNotFound,
+    ToolboxProviderNotBound,
     ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
+    ToolboxSplitNotFound,
     ToolboxTimeout,
+    ToolboxUploadTooLarge,
+    errors as toolbox_errors,
     execute_capability,
+    raise_for_error,
 )
 
 BASE_URL = "http://toolbox.test"
@@ -132,8 +140,8 @@ async def test_file_upload_uses_the_extension_media_type(tmp_path: Path) -> None
         ),
         (
             httpx.Response(404, json={"code": "dataset_not_found", "message": "legacy gap"}),
-            ToolboxArtifactNotFound,
-            "legacy gap",
+            ToolboxDatasetNotFound,
+            "Dataset not found",
         ),
         (httpx.Response(404, text="<html>proxy</html>"), ToolboxArtifactNotFound, "html"),
         (httpx.Response(404, json=["x"]), ToolboxArtifactNotFound, r"\[\"x\"\]"),
@@ -172,6 +180,44 @@ async def test_maps_failures_to_toolbox_errors(response, error, message) -> None
                 await execute_capability(
                     http, "document.ocr", provider="p", artifact_id="a1"
                 )
+
+
+def test_every_published_toolbox_code_has_a_deliberate_typed_mapping() -> None:
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures" / "toolbox_error_codes.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    expected: dict[str, type[ToolboxError]] = {
+        code: getattr(toolbox_errors, error)
+        for status_codes in fixture.values()
+        for code, error in status_codes.items()
+    }
+    from acessilia_sdk.toolbox.transport import _CODED_ERRORS
+
+    assert set(_CODED_ERRORS) == set(expected)
+    for status_text, status_codes in fixture.items():
+        for code, error_name in status_codes.items():
+            response = httpx.Response(
+                int(status_text), json={"code": code, "message": "mapped"}
+            )
+            with pytest.raises(expected[code]):
+                raise_for_error(response, "contract")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ToolboxDatasetNotFound,
+        ToolboxSplitNotFound,
+        ToolboxItemNotFound,
+        ToolboxOperationNotFound,
+        ToolboxProviderNotBound,
+        ToolboxUploadTooLarge,
+    ],
+)
+def test_new_typed_errors_are_not_failover_errors(error: type[ToolboxError]) -> None:
+    assert not issubclass(error, FAILOVER_ERRORS)
 
 
 def test_missing_capability_and_provider_are_not_retried_or_failed_over() -> None:

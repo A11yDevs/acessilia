@@ -63,11 +63,14 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
 - `ToolboxTimeout` — excedeu `toolbox_timeout_seconds`
 - `ToolboxUnsupportedMediaType` — tipo de mídia não suportado
 - `ToolboxArtifactNotFound` — artefato inexistente, ou 404 legado sem código tipado
+- `ToolboxDatasetNotFound`, `ToolboxSplitNotFound`, `ToolboxItemNotFound`, `ToolboxOperationNotFound` — recursos que não são artefatos e não existem (HTTP 404 com o código publicado)
+- `ToolboxUploadTooLarge` — o upload excede o limite da Toolbox (HTTP 413, `upload_too_large`)
 - `ToolboxContractViolation` — resposta fora do contrato (ex.: `status != "succeeded"`)
 - `ToolboxCapabilityError` — base para capacidade ou provider recusado pela Toolbox
   - `ToolboxInvalidInput` — recusa 400 `invalid_input` (a requisição chegou a um provider)
   - `ToolboxCapabilityNotFound` — capacidade não publicada (404 ou 400 legado, `capability_not_found`)
   - `ToolboxProviderNotFound` — provider não configurado (404 ou 400 legado, `provider_not_found`)
+  - `ToolboxProviderNotBound` — provider existe, mas não está vinculado à capacidade (HTTP 409, `provider_not_bound`)
   - `ToolboxIncompatibleEndpoint` — catálogo secundário não publica a capacidade como esperado
 - `ToolboxAuthenticationError` — credenciais inválidas
 - `ToolboxProviderUnavailable` — HTTP 502/503 ou falha de transporte; elegível a retry
@@ -77,9 +80,10 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
 Apenas `ToolboxTimeout` e `ToolboxProviderUnavailable` estão em `FAILOVER_ERRORS`
 e são repetidos. Um 404 tipado de capacidade/provider não sofre failover na
 execução de capacidade; o download de artefato o trata como os demais 404s
-(ADR-0014). Os demais códigos 404 conhecidos (`dataset_not_found`,
-`split_not_found`, `item_not_found`, `operation_not_found`) ainda caem em
-`ToolboxArtifactNotFound`; o mapeamento é acompanhado separadamente.
+(ADR-0014). Cada código publicado tem um mapeamento tipado; 404 sem código ou legados
+continuam em `ToolboxArtifactNotFound`. Um novo código da Toolbox precisa entrar
+na fixture de contrato e no mapeamento do SDK antes de o teste de transporte
+passar.
 
 ---
 

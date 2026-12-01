@@ -229,6 +229,14 @@ def _without(key: str) -> dict:
         ({**_DOCUMENT, "clip": {**_DOCUMENT["clip"], "bottom": None}}, "applied clip"),
         ({**_DOCUMENT, "clip": {**_DOCUMENT["clip"], "bottom": "842"}}, "applied clip"),
         (
+            {**_DOCUMENT, "clip": {**_DOCUMENT["clip"], "right": 10**400}},
+            "applied clip",
+        ),
+        (
+            {**_DOCUMENT, "clip": {**_DOCUMENT["clip"], "left": -(10**400)}},
+            "applied clip",
+        ),
+        (
             {**_DOCUMENT, "clip": {**_DOCUMENT["clip"], "origin": "BOTTOMLEFT"}},
             "applied clip",
         ),
@@ -363,6 +371,22 @@ async def test_text_spans_sends_the_pages_and_returns_the_document(respx_mock, c
 async def test_text_spans_refuses_a_malformed_span(respx_mock, client, missing):
     page = SAMPLE_SPANS_RESPONSE["document"]["pages"][0]
     span = {key: value for key, value in page["lines"][0]["spans"][0].items() if key != missing}
+    malformed = {**page, "lines": [{**page["lines"][0], "spans": [span]}]}
+    _mock_spans(
+        respx_mock,
+        {**SAMPLE_SPANS_RESPONSE, "document": {**SAMPLE_SPANS_RESPONSE["document"], "pages": [malformed]}},
+    )
+
+    with pytest.raises(ToolboxContractViolation):
+        await client.text_spans(file_path=FIXTURE_PDF)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["size", "bbox"])
+async def test_text_spans_refuses_oversized_json_numbers(respx_mock, client, field):
+    page = SAMPLE_SPANS_RESPONSE["document"]["pages"][0]
+    span = dict(page["lines"][0]["spans"][0])
+    span[field] = 10**400 if field == "size" else [10**400, 0, 0, 0]
     malformed = {**page, "lines": [{**page["lines"][0], "spans": [span]}]}
     _mock_spans(
         respx_mock,

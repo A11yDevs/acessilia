@@ -21,12 +21,18 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxCapabilityError,
     ToolboxCapabilityNotFound,
     ToolboxContractViolation,
+    ToolboxDatasetNotFound,
     ToolboxError,
     ToolboxInvalidInput,
+    ToolboxItemNotFound,
+    ToolboxOperationNotFound,
+    ToolboxProviderNotBound,
     ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
+    ToolboxSplitNotFound,
     ToolboxTimeout,
     ToolboxUnsupportedMediaType,
+    ToolboxUploadTooLarge,
 )
 from acessilia_sdk.toolbox.operation import operation_headers
 
@@ -58,16 +64,29 @@ def media_type_for(path: Path) -> str:
     return _MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
 
 
+#: Published Toolbox codes with a deliberate typed mapping. Keep in sync with
+#: the Toolbox taxonomy (ADR-0004); the SDK contract fixture pins this table.
+_CODED_ERRORS: dict[str, tuple[type[ToolboxError], str]] = {
+    "capability_not_found": (ToolboxCapabilityNotFound, "Capability not found"),
+    "provider_not_found": (ToolboxProviderNotFound, "Provider not found"),
+    "provider_not_bound": (ToolboxProviderNotBound, "Provider not bound"),
+    "dataset_not_found": (ToolboxDatasetNotFound, "Dataset not found"),
+    "split_not_found": (ToolboxSplitNotFound, "Split not found"),
+    "item_not_found": (ToolboxItemNotFound, "Item not found"),
+    "operation_not_found": (ToolboxOperationNotFound, "Operation not found"),
+    "upload_too_large": (ToolboxUploadTooLarge, "Upload too large"),
+    "invalid_input": (ToolboxInvalidInput, "Invalid input"),
+}
+
+
 def _raise_coded_answer(status: int, code: str, detail: str, context: str) -> NoReturn:
-    """Map a 404 or a legacy 400 by its published code (#949)."""
-    if code == "capability_not_found":
-        raise ToolboxCapabilityNotFound(
-            f"Capability not found ({context}): {detail}"
-        )
-    if code == "provider_not_found":
-        raise ToolboxProviderNotFound(f"Provider not found ({context}): {detail}")
+    """Map a published error code from a 404/400/409/413 answer."""
+    coded = _CODED_ERRORS.get(code)
+    if coded is not None:
+        error, label = coded
+        raise error(f"{label} ({context}): {detail}")
     if status == 404:
-        # A 404 without one of those codes keeps the historical artifact
+        # A 404 without a typed code keeps the historical artifact
         # classification, including ``artifact_not_found`` and a bare detail.
         raise ToolboxArtifactNotFound(
             f"Artefato não encontrado ({context}): {detail}"
@@ -106,6 +125,10 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
         raise ToolboxUnsupportedMediaType(
             f"Tipo de mídia não suportado ({context}): {detail}"
         )
+    if status == 413 and code == "upload_too_large":
+        _raise_coded_answer(status, code, detail, context)
+    if status == 409 and code == "provider_not_bound":
+        _raise_coded_answer(status, code, detail, context)
     if status == 404:
         _raise_coded_answer(status, code, detail, context)
     if status == 422:
