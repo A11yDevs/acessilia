@@ -71,6 +71,47 @@ def _arguments(tmp_path: Path) -> list[str]:
     return json.loads((tmp_path / "argv.json").read_text(encoding="utf-8"))
 
 
+def _signal_planner(tmp_path: Path, *, ignore: bool = False) -> tuple[Path, Path]:
+    """A stand-in that records SIGTERM, and optionally ignores it until SIGKILL."""
+    marker = tmp_path / "sigterm"
+    script = tmp_path / "signal-downward.py"
+    script.write_text(textwrap.dedent(f"""
+        import pathlib, signal, time
+        marker = pathlib.Path({str(marker)!r})
+        def handle(signum, frame):
+            marker.write_text("term")
+            if {ignore!r}:
+                return
+            raise SystemExit(143)
+        signal.signal(signal.SIGTERM, handle)
+        time.sleep(30)
+    """), encoding="utf-8")
+    return script, marker
+
+
+def _resistant_child_planner(tmp_path: Path) -> tuple[Path, Path]:
+    """A leader that exits on SIGTERM while a redirecting child ignores it."""
+    marker = tmp_path / "resistant-child"
+    script = tmp_path / "resistant-child-downward.py"
+    script.write_text(textwrap.dedent(f"""
+        import subprocess, sys, time
+        child = (
+            "import pathlib, signal, time; "
+            "signal.signal(signal.SIGTERM, lambda *_: None); "
+            "time.sleep(1.5); "
+            f"pathlib.Path({str(marker)!r}).write_text('alive')"
+        )
+        subprocess.Popen(
+            [sys.executable, "-c", child],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        time.sleep(30)
+    """), encoding="utf-8")
+    return script, marker
+
+
 # --- the shared run ------------------------------------------------------------------
 
 
@@ -117,6 +158,35 @@ def test_a_timeout_kills_the_process_group_and_keeps_the_exception(tmp_path):
     if os.name == "posix":
         time.sleep(3)
         assert not (tmp_path / "orphan").exists(), "the planner's child outlived the timeout"
+
+
+def test_a_timeout_lets_the_planner_handle_sigterm_before_sigkill(tmp_path):
+    executable, marker = _signal_planner(tmp_path)
+    started = time.monotonic()
+    run = run_fast_downward(executable, "(define)", "(define)", timeout_seconds=2)
+    assert (run.outcome, run.returncode) == ("resource-limit", None)
+    assert marker.read_text(encoding="utf-8") == "term"
+    assert time.monotonic() - started < 5
+
+
+def test_a_timeout_escalates_when_sigterm_does_not_stop_the_planner(tmp_path, monkeypatch):
+    from acessilia_core.planning import fast_downward as module
+
+    monkeypatch.setattr(module, "CLEANUP_TIMEOUT_SECONDS", 0.2)
+    executable, marker = _signal_planner(tmp_path, ignore=True)
+    started = time.monotonic()
+    run = run_fast_downward(executable, "(define)", "(define)", timeout_seconds=2)
+    assert (run.outcome, run.returncode) == ("resource-limit", None)
+    assert marker.read_text(encoding="utf-8") == "term"
+    assert time.monotonic() - started < 4
+
+
+def test_a_timeout_kills_a_descendant_that_ignores_sigterm(tmp_path):
+    executable, marker = _resistant_child_planner(tmp_path)
+    run = run_fast_downward(executable, "(define)", "(define)", timeout_seconds=1)
+    assert (run.outcome, run.returncode) == ("resource-limit", None)
+    time.sleep(2)
+    assert not marker.exists(), "a descendant outlived the planner's process group"
 
 
 def test_a_planner_that_cannot_start_is_an_error(tmp_path):

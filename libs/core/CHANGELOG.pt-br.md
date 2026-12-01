@@ -2,6 +2,28 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.60 — parar o contêiner do Fast Downward quando uma chamada de planejamento expira (#1027)
+
+`run_fast_downward` agora envia `SIGTERM` ao grupo de processos do planejador e
+dá ao adaptador até `CLEANUP_TIMEOUT_SECONDS` (15 s) antes de escalar para
+`SIGKILL`; a saída do líder ou o fechamento dos pipes não é tratada como prova
+de que o grupo terminou. O wrapper Docker cria o contêiner com nome, rótulo de
+propriedade por execução e arquivo de ID, o inicia separadamente e, no timeout,
+tem seu próprio orçamento de limpeza de 10 s para parar, remover e confirmar a
+ausência desse contêiner. Todo o trabalho de limpeza compartilha esse prazo, e
+cada requisição ao Docker é limitada pelo menor valor entre seu limite próprio e
+o orçamento restante, então um daemon lento não consome toda a janela. A
+limpeza só toca um contêiner cujo rótulo de propriedade corresponde a esta
+execução; uma colisão de nome é recusada. Um status ambíguo não zero de
+`docker start -a` com contêiner sobrevivente é reportado como falha de
+infraestrutura (125), enquanto um encerramento legítimo do planejador sem
+recurso sobrevivente mantém o código. Uma criação pendente que não pode ser
+confirmada é reportada como resultado de limpeza incerto. Falhas de limpeza são
+reportadas no stderr e chegam a `FastDownwardRun.detail`; um planejamento normal
+não faz chamadas Docker extras. A limpeza resolve o nome para o ID completo e fixa esse ID antes de qualquer operação destrutiva, então um contêiner que reutilize o nome nunca é tocado. O job `planning-backends` do CI verifica que o daemon real não
+deixa contêiner após um timeout forçado. O executável direto mantém o
+encerramento do grupo de processos do #1023.
+
 ## 0.3.59 — o checkpoint causal nos checkpoints do job (#1040, #934)
 
 `execution.causal_checkpoint_store.JobCausalCheckpointStore` guarda o checkpoint
