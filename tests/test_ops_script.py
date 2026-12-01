@@ -658,10 +658,11 @@ TMPDIR="${OPS_TEST_GIT_TMPDIR:?}" exec "$OPS_TEST_GIT_LAUNCHER" "$@"
         "ls-remote", "--exit-code", "--heads", str(toolbox_repo), "release/0.3.0",
     ]
     assert "The Toolbox has no release/0.3.0 yet" not in result.stdout
+    assert attempted_worktree.is_file(), result.stderr
     worktree = Path(attempted_worktree.read_text().strip())
     assert worktree.parent == temp
     assert worktree.name.startswith("bhs-worktree.")
-    assert attempted_partial.is_file()
+    assert attempted_partial.is_file(), result.stderr
     partial = Path(attempted_partial.read_text().strip())
     assert partial == worktree / "partial-checkout"
     assert not partial.exists()
