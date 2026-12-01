@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
+from agno.exceptions import ModelProviderError
 from core_config_support import model_config, toolbox_config
 from pydantic import ValidationError
 
@@ -135,10 +136,22 @@ async def test_admission_rejection_and_shutdown_propagate(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("agent_name", ["vision_agent", "data_agent"])
-async def test_a_provider_runtime_error_still_degrades(monkeypatch, agent_name):
+async def test_an_unclassified_runtime_error_is_not_degraded(
+    monkeypatch, agent_name
+):
+    module = importlib.import_module(f"acessilia_core.agents.{agent_name}")
+    _install_failing_agent(monkeypatch, module, RuntimeError("agent defect"))
+
+    with pytest.raises(RuntimeError, match="agent defect"):
+        await _invoke(module)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent_name", ["vision_agent", "data_agent"])
+async def test_a_typed_provider_error_still_degrades(monkeypatch, agent_name):
     module = importlib.import_module(f"acessilia_core.agents.{agent_name}")
     _install_failing_agent(
-        monkeypatch, module, RuntimeError("HTTP 500 from the provider")
+        monkeypatch, module, ModelProviderError("HTTP 500 from the provider")
     )
 
     assert await _invoke(module) is None
@@ -302,9 +315,11 @@ def test_agent_defects_are_classified(error):
     assert not should_degrade(error)
 
 
-@pytest.mark.parametrize("error", [ValueError("x")])
+@pytest.mark.parametrize(
+    "error", [ValueError("x"), RuntimeError("x"), FileNotFoundError("x")]
+)
 def test_an_unclassified_local_error_does_not_degrade(error):
-    """A plain ValueError is local unless it is a validation/mismatch type."""
+    """Unclassified local errors propagate unless explicitly classified."""
     assert not is_agent_defect(error)
     assert not should_degrade(error)
 
@@ -316,8 +331,8 @@ def test_an_unclassified_local_error_does_not_degrade(error):
         TimeoutError("x"),
         AgentRunError("x"),
         RunIncompleteError("error", "x"),
+        ConnectionError("x"),
         httpx.ReadTimeout("x"),
-        RuntimeError("x"),
         _ProviderPackageError("x"),
         _RateLimited("x"),
         _ResponseRateLimited("x"),

@@ -2,6 +2,20 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.52 — fixar falhas de provedor no contrato da fronteira dos agentes (#1032)
+
+`RuntimeError` genérico deixa de estar na allowlist de degradação dos agentes.
+Um wrapper de provedor precisa expor sua falha tipada de Agno, OpenAI, Ollama
+ou HTTP/transporte; um `RuntimeError` simples agora sobe como erro local não
+classificado em vez de virar `None`. `OSError` é restrito a `ConnectionError`
+para falhas de transporte de socket, então erros locais de arquivo como
+`FileNotFoundError` também sobem. Testes de contrato constroem as formas de
+exceção dos adaptadores fixados para autenticação, rate limit, timeout, falha
+de conexão, estouro de contexto e saída estruturada malformada, e exercitam o
+wrapper do adaptador OpenAI para resposta malformada e o schema de resposta do
+Ollama, para que a allowlist não possa ser ampliada ou perder uma falha real de
+provedor sem teste.
+
 ## 0.3.50 — defeitos dos agentes sobem ao chamador em vez de virarem degradação de região (#1025)
 
 `VisionAgent.describe_region` e `DataAgent.process_region` continuam degradando
