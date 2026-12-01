@@ -19,7 +19,7 @@ from pathlib import Path
 from acessilia_core.planning.fast_downward import run_fast_downward
 
 NAME = f"acessilia-ci-fd-timeout-{os.getpid()}-{int(time.time())}"
-BLOCKS = 10
+BLOCKS = 30
 DOMAIN = """
 (define (domain blocks)
   (:requirements :strips)
