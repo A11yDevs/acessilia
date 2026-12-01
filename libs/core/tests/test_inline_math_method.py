@@ -10,6 +10,8 @@ gets it on a replan, and the formula conversions wait for it.
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from core_config_support import core_config, document_config
@@ -31,7 +33,10 @@ from acessilia_core.pipeline.document_obligations import (
     reconcile_document_step,
     reconcile_document_steps,
 )
-from acessilia_core.pipeline.enrichment.inline_math import _carries_inline_math
+from acessilia_core.pipeline.formula_conversions import (
+    carries_inline_math,
+    record_conversion,
+)
 from acessilia_core.pipeline.handlers.messages import MSG_INLINE_MATH_MARKED
 from acessilia_core.pipeline.handlers.registry import build_method_registry
 from acessilia_core.pipeline.obligations import _document_work_found, _reopen
@@ -156,14 +161,52 @@ def test_with_the_detection_off_the_method_changes_nothing(spans) -> None:
     assert result.success and result.message.endswith("detection: off")
 
 
+def test_marking_leaves_the_conversion_to_the_payload_projection(spans) -> None:
+    """ADR-0036: the handler never drops a conversion. The payload projection
+    compares the delivered context with each result's provenance and drops
+    only the one the final variables change."""
+    from acessilia_core.pipeline.payload import build_pddl_structured_payload
+
+    manifest = _manifest()
+    paragraph = _by_id(manifest, "p1")
+    paragraph.text = "seja $h \\neq 0$"
+    formula = _by_id(manifest, "f1")
+    formula.text = "h(12+h)"
+    formula.metadata.update({"mathml": "<math/>", "verbalization": "h doze"})
+    record_conversion(formula, "mathml", "<math/>", frozenset())
+    record_conversion(formula, "verbalization", "h doze", frozenset())
+    marking = reconcile_document_step(manifest, INLINE_MATH)
+
+    off = replace(CONFIG, document=document_config(inline_math_detection="off"))
+    _mark(manifest, marking.id, config=off)
+
+    # The marking step did not touch the conversions, even with the detection
+    # off; the final context decides at delivery.
+    assert formula.metadata["mathml"] == "<math/>"
+    assert formula.metadata["verbalization"] == "h doze"
+
+    build_pddl_structured_payload(
+        file_path=Path("/tmp/doc.pdf"),
+        manifest=manifest,
+        plan=SimpleNamespace(plan_id="p", planner="internal", expected_total_cost=0),
+        planner_backend="internal",
+        execution_report=SimpleNamespace(status="completed", execution_id="e"),
+        comparison=None,
+    )
+
+    assert "mathml" not in formula.metadata
+    assert "verbalization" not in formula.metadata
+    assert "formula_conversion" not in formula.metadata
+
+
 def test_currency_is_not_inline_math_evidence() -> None:
     """``R$ 10,00`` has the ``$`` character but no inline math span: it must
     not make the step weigh a block as variable evidence (#871)."""
     currency = build_element("p-money", "paragraph", text="Custa R$ 10,00")
     prose = build_element("p-formula", "paragraph", text="seja $h \\neq 0$")
 
-    assert not _carries_inline_math(currency)
-    assert _carries_inline_math(prose)
+    assert not carries_inline_math(currency)
+    assert carries_inline_math(prose)
 
 
 def test_a_table_whose_marks_went_stale_is_marked_again(monkeypatch) -> None:
@@ -282,7 +325,7 @@ def test_a_critical_step_found_with_the_budget_spent_fails_the_job(monkeypatch, 
 def test_a_refinement_found_with_the_budget_spent_is_delivered_as_completed(monkeypatch, tmp_path) -> None:
     """Only the non-critical inline math is found: the document is delivered
     (with a warning), and the job keeps the completed status."""
-    evidence = build_element("p-added", "paragraph", text="com $h \\neq 0$ aqui", reading_order=2)
+    evidence = _element("p-added", "paragraph", "com $h \\neq 0$ aqui", 210, 232, reading_order=2)
 
     manifest = _finding_run(monkeypatch, tmp_path, evidence)
 
@@ -383,27 +426,19 @@ def test_a_stale_table_an_exhausted_obligation_covers_is_not_reopened(monkeypatc
     assert [item.id for item in manifest.obligations if item.kind == INLINE_MATH.kind] == [first.id]
 
 
-# Evidence the detection cannot read (#867 review: the cases of #599).
-
-
-def test_a_block_without_boxes_that_carries_inline_math_is_weighed(spans) -> None:
-    """A block added without boxes (a rescued paragraph) that already carries
-    ``$…$`` is variable evidence: it joins the step, which marks nothing in
-    it. The payload projection, not the step, decides the conversion later
-    (#871, ADR-0036)."""
+def test_a_block_without_boxes_that_carries_inline_math_is_not_a_target() -> None:
+    """With ADR-0036 the payload projection reads the delivered spans; a
+    rescued paragraph without boxes has nothing the step can mark."""
     manifest = _manifest()
-    for element in manifest.elements:
-        element.metadata["inline_math_detection"] = {"marked": 0, "unmatched": 0}
     added = build_element("p-added", "paragraph", text="com $h \\neq 0$", reading_order=4)
     manifest.elements.append(added)
     manifest.pages[0].element_ids.append("p-added")
     manifest.summary.element_count = len(manifest.elements)
 
     marking = reconcile_document_step(manifest, INLINE_MATH, replan=True)
-    _mark(manifest, marking.id)
 
-    assert marking.target_ids == ["p-added"]
-    assert spans == []  # nothing to read: the block has no boxes
+    assert marking is not None
+    assert "p-added" not in marking.target_ids
 
 
 def test_a_block_without_boxes_or_inline_math_is_not_a_target() -> None:

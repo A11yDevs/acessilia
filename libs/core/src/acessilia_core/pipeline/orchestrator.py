@@ -56,6 +56,10 @@ from acessilia_core.pipeline.checkpointing import (
     resumed_manifest,
 )
 from acessilia_core.pipeline.document_obligations import reconcile_document_steps
+from acessilia_core.pipeline.enrichment.inline_math import (
+    inherit_inline_math_policy,
+    record_inline_math_policy,
+)
 from acessilia_core.pipeline.enrichment.pictures import (
     _prepare_pictures,
     media_facts_from_inspection,
@@ -63,7 +67,6 @@ from acessilia_core.pipeline.enrichment.pictures import (
 from acessilia_core.pipeline.handlers.registry import bind_run, build_method_registry
 from acessilia_core.pipeline.obligations import (
     _blocks_delivery,
-    _document_work_found,
     _reopen,
     _unsatisfied_selected_obligations,
     _unsatisfied_summary,
@@ -82,6 +85,7 @@ from acessilia_core.pipeline.preflight import (
     _with_media_facts,
 )
 from acessilia_core.pipeline.progress import _plan_progress, _thread_status
+from acessilia_core.pipeline.replanning import replan_needed
 from acessilia_core.pipeline.retired_checkpoints import (
     PlanSeed,
     migrate_plan_checkpoint,
@@ -442,10 +446,6 @@ class PddlAccessibilityOrchestrator:
         )
         return media_inspection, media_configuration
 
-    def _record_inline_math_policy(self, manifest: ProcessingManifest, config: CoreConfig) -> None:
-        """Record the policy the inline-math selector reads (#873)."""
-        manifest.extractor.configuration["inline_math_detection_policy"] = config.document.inline_math_detection
-
     async def _load_or_extract_manifest(
         self,
         ctx: _RunContext,
@@ -491,13 +491,13 @@ class PddlAccessibilityOrchestrator:
             # configuration is re-applied so a changed default is still visible.
             manifest.extractor.configuration["region_inspection_mode"] = ctx.effective_mode
             manifest.extractor.configuration.update(media_configuration)
-            self._record_inline_math_policy(manifest, ctx.config)
+            record_inline_math_policy(manifest, ctx.config.document.inline_math_detection)
             # Saved before a kind was retired, it may still plan one (#804).
             retire_obligations(manifest)
             ctx.checkpoints.accept(PHASE_ENRICHED)
             return manifest
         await self._enrich_before_planning(manifest, media_inspection, ctx.checkpoints)
-        self._record_inline_math_policy(manifest, ctx.config)
+        record_inline_math_policy(manifest, ctx.config.document.inline_math_detection)
         # The formula regions (#640, M4a), the pictures (M1), the formula
         # LaTeX (M3) and the tables (M2) are enriched inside the plan. A
         # checkpoint from before that already has them enriched, so it gets
@@ -520,7 +520,9 @@ class PddlAccessibilityOrchestrator:
             if media_configuration is not None:
                 saved.extractor.configuration.update(media_configuration)
             # A plan with a retired kind is migrated, not reused (#804).
-            seed = migrate_plan_checkpoint(plan_state, saved, ctx.config.toolbox)
+            seed = migrate_plan_checkpoint(
+                plan_state, saved, ctx.config.toolbox, ctx.config.document.inline_math_detection
+            )
         if plan_state is not None and seed is None:
             availability = toolbox_gate.AvailabilityDecision.from_metadata(
                 plan_state.get("availability") or {}, ctx.config.toolbox
@@ -600,6 +602,7 @@ class PddlAccessibilityOrchestrator:
         resume = None
         if execution_state is not None:
             resumed = resumed_without_retired(ProcessingManifest.model_validate(resumed_manifest(execution_state, plan)))
+            inherit_inline_math_policy(resumed, planning_manifest)
             # A checkpoint from before #847 gets the facts the plan's manifest records.
             if (facts := planning_manifest.extractor.configuration.get("media_facts")) is not None:
                 resumed.extractor.configuration["media_facts"] = dict(facts)
@@ -681,14 +684,6 @@ class PddlAccessibilityOrchestrator:
         _prepare_pictures(manifest, media_inspection)
         await checkpoints.save_manifest(manifest, enriching=True)
 
-    def _replan_needed(self, report: ExecutionReport, manifest: ProcessingManifest) -> bool:
-        """Whether the run plans again: the executor asked for it, or a run
-        that completed left work for the document steps (#640, M4b). A dry
-        run never replans."""
-        if self.execute_dry_run:
-            return False
-        return report.replan_required or _document_work_found(manifest)
-
     def _replan_kind(
         self,
         failure: bool,
@@ -745,7 +740,7 @@ class PddlAccessibilityOrchestrator:
         # admission deferrals spend the failure budget, never discovery (#828).
         deferred_ids: set[str] = set(admission_deferred_ids)
         availability = refresh_availability(availability, manifest, config)
-        while self._replan_needed(execution_report, manifest):
+        while replan_needed(self.execute_dry_run, execution_report, manifest, config):
             # A failure replan counts toward ``max_replans``; a discovery replan
             # follows changed obligations with its own bound and signature guard.
             failure = any(step.status == "failed" for step in execution_report.steps)

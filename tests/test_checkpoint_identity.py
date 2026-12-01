@@ -47,7 +47,7 @@ class Stop(Exception):
     pass
 
 
-def _counting_orchestrator(monkeypatch, counts):
+def _counting_orchestrator(monkeypatch, counts, policies=None):
     """Stages are stubs that count their runs; the plan run stops the job."""
 
     async def inspect(*_args, **_kwargs):
@@ -71,6 +71,10 @@ def _counting_orchestrator(monkeypatch, counts):
         """Stands in for the executor: records whether the run resumed an
         execution, then writes one step's checkpoint and stops."""
         counts.setdefault("resumed_execution", []).append(execution_state is not None)
+        if policies is not None:
+            policies.append(
+                planning_manifest.extractor.configuration.get("inline_math_detection_policy")
+            )
         if checkpoints.active:
             checkpoints.execution_saver(plan)({
                 "plan_id": plan.plan_id, "manifest": manifest_payload(planning_manifest),
@@ -165,6 +169,86 @@ async def test_a_field_outside_the_processing_identity_changes_nothing(monkeypat
     )
 
     assert counts == {"media": 0, "extraction": 0, "enrichment": 0, "planning": 0}
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_plan_checkpoint_keeps_its_hash_and_falls_back_to_the_job_policy(
+    monkeypatch, tmp_path
+) -> None:
+    """A plan checkpoint written before #873 has no policy. Adding the field
+    would change the manifest hash the plan binds, so the reused plan keeps
+    its manifest untouched; the handlers fall back to the job config and a
+    replan records the policy. The job policy is still authoritative."""
+    counts = dict.fromkeys(("media", "extraction", "enrichment", "planning"), 0)
+    policies: list[str | None] = []
+    orchestrator = _counting_orchestrator(monkeypatch, counts, policies)
+    checkpoints = MemoryCheckpoints("legacy-inline-policy")
+    config = core_config(document={"inline_math_detection": "off"})
+
+    await _run(orchestrator, tmp_path, config, checkpoints)
+    checkpoints.phases["plan"]["manifest"]["extractor"]["configuration"].pop(
+        "inline_math_detection_policy", None
+    )
+    before = checkpoints.phases["plan"]["manifest"]
+    counts["planning"] = 0
+    policies.clear()
+
+    await _run(orchestrator, tmp_path, config, checkpoints)
+
+    assert policies == [None]
+    assert checkpoints.phases["plan"]["manifest"] == before
+    assert counts["planning"] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_execution_checkpoint_inherits_the_plan_policy() -> None:
+    """The execution checkpoint's manifest is another copy; a legacy one
+    without the policy gets it from the plan's manifest before resuming."""
+    import asyncio
+
+    from acessilia_core.pipeline.enrichment.inline_math import INLINE_MATH_POLICY_KEY
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    planning_manifest = build_manifest(
+        [build_element("p-1", "paragraph", text="Text.")], []
+    )
+    planning_manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] = "off"
+    _, plan = PlannerAgent().plan(planning_manifest)
+
+    legacy = planning_manifest.model_copy(deep=True)
+    legacy.extractor.configuration.pop(INLINE_MATH_POLICY_KEY, None)
+    captured = {}
+
+    class Executor:
+        def execute(self, plan, manifest, *, resume=None, **_kwargs):
+            captured["policy"] = resume.manifest.extractor.configuration.get(
+                INLINE_MATH_POLICY_KEY
+            )
+            return resume.manifest, SimpleNamespace(status="completed", steps=[])
+
+    class Checkpoints:
+        active = False
+
+        def accept(self, _phase):
+            pass
+
+    orchestrator = build_orchestrator()
+    await orchestrator._run_plan(
+        plan,
+        planning_manifest,
+        {
+            "plan_id": plan.plan_id,
+            "manifest": manifest_payload(legacy),
+            "results": [],
+            "replan_required": False,
+        },
+        Checkpoints(),
+        None,
+        asyncio.get_running_loop(),
+        executor=Executor(),
+    )
+
+    assert captured["policy"] == "off"
 
 
 @pytest.mark.asyncio

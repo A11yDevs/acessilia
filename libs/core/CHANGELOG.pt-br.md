@@ -5,10 +5,16 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 ## 0.3.58 — decisões de enriquecimento vêm do manifesto e de respostas validadas (#873, #896)
 
 - O orquestrador registra no manifesto a `inline_math_detection_policy`
-  efetiva, e `inline_math_pending` a lê: com a detecção desligada, só blocos
-  que já carregam evidência `$…$` (e tabelas obsoletas) recebem uma obrigação
-  `mark-inline-math`, então o seletor não depende mais da config ambiente. Um
-  manifesto de antes desse campo mantém o comportamento anterior de `fonts`.
+  efetiva em toda cópia de trabalho que compõe — execução nova, checkpoint de
+  enriquecimento, plano ou execução, e semente de migração —, e o seletor a lê
+  em vez da config ambiente. Com `off` o passo não tem alvo: ele não pode
+  marcar um trecho, e as conversões de fórmula são invalidadas apenas pela
+  projeção do payload contra o contexto entregue (ADR-0036). Com `fonts` ele
+  mantém a prosa tipográfica e a prosa ou as tabelas cujas marcas ficaram
+  obsoletas. Um manifesto de antes desse campo mantém a seleção anterior de
+  `fonts`; um valor gravado inválido avisa e volta para `fonts`, e uma política
+  divergente do job a substitui. O handler nunca descarta uma conversão ao
+  marcar.
 - A classificação de fórmulas não registra mais o motivo inalcançável
   `empty_description`: o contrato de saída rejeita uma descrição vazia antes
   do fold, e o valor legado continua tolerado pelo contrato de cache.

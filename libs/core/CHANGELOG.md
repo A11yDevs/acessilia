@@ -4,12 +4,16 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## 0.3.58 — enrichment decisions come from the manifest and validated answers (#873, #896)
 
-- The orchestrator records the effective `inline_math_detection_policy` in the
-  manifest, and `inline_math_pending` reads it: with the detection off only
-  blocks that already carry `$…$` evidence (and stale tables) get a
-  `mark-inline-math` obligation, so the selector no longer depends on the
-  ambient config. A manifest from before this field keeps the previous
-  `fonts` behaviour.
+- The orchestrator records the effective `inline_math_detection_policy` in
+  every work manifest it composes — a new run, an enriched, plan or execution
+  checkpoint, and a migration seed — and the selector reads it instead of the
+  ambient config. With `off` the step has no target: it cannot mark a run, and
+  the formula conversions are invalidated only by the payload projection
+  against the delivered context (ADR-0036). With `fonts` it keeps the
+  typographic prose and the prose or tables whose marks went stale. A manifest
+  from before this field keeps the previous `fonts` selection; an invalid
+  recorded value warns and falls back to `fonts`, and a divergent job policy
+  replaces it. The handler never drops a conversion as it marks.
 - Formula classification no longer records an unreachable
   `empty_description` reason: the output contract rejects an empty
   description before the fold, and the legacy value stays tolerated by the

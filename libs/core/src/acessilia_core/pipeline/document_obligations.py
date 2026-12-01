@@ -236,12 +236,17 @@ FORMULA_CLASSIFICATION = DocumentStep(
     pending=formulas_to_classify,
 )
 
-#: The document's prose inline math (M4b): in a PDF, the prose elements no
-#: detection has marked yet and the prose or tables whose marks went stale. A
-#: block the plan adds gets it on the replan, which replaced the pass after
-#: execution of #599. The formula conversions wait for it whatever their
-#: targets (``waiting_kinds``): they mark implicit products with the
-#: variables the prose's inline math gives, as before planning until 0.3.19.
+#: The document's prose inline math (M4b): in a PDF, when the manifest policy
+#: is ``fonts``, the prose elements no detection has marked yet and the prose
+#: or tables whose marks went stale. A block the plan adds gets it on the
+#: replan, which replaced the pass after execution of #599. With ``off`` a new
+#: plan creates no obligation: the step cannot mark anything, and the payload
+#: projection owns conversion invalidation (ADR-0036). An obligation already
+#: admitted by an older plan is kept on recovery, preserving its history and
+#: targets; the reconciliation does not reopen or extend it. The formula
+#: conversions wait for it whatever their targets (``waiting_kinds``): they
+#: mark implicit products with the variables the prose's inline math gives, as
+#: before planning until 0.3.19.
 INLINE_MATH = DocumentStep(
     kind="mark-inline-math",
     method="inline-math-marker",
