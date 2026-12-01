@@ -31,8 +31,17 @@ For each production job in the window:
    - `optional` and `degraded_methods`: the optional calls the document will
      make and the snapshot lacks. `optional` is filtered by the document, so a
      method that makes no call appears with an empty list; `document_filtered:
-     true` says the report was filtered (the key is absent for a decision
-     built without a manifest, whose report is per method).
+     true` says the original decision was filtered (the key is absent for a
+     decision built without a manifest, whose report is per method).
+   - `optional_evidence`: the snapshot's verdict for every optional
+     capability/provider pair, frozen when the plan was built. Later replans
+     use it instead of reading the catalogue again.
+   - `report_partial_reason`: present when a later manifest needed a call the
+     frozen evidence does not cover (a pre-0.3.48 checkpoint, gate `off`, or an
+     unavailable catalogue). The entry is an upper bound with an explicit
+     partial status, not an invented verdict.
+   - The report is cumulative across replans and resumes: later calls are
+     added and earlier entries are never removed.
 3. **The endpoints in use.** `TOOLBOX_BASE_URL`, `TOOLBOX_BASE_URLS` and the
    provider settings, without the API key. Record whether the deployment uses
    one endpoint (normally the load balancer) or independent secondary

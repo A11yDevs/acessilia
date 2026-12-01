@@ -10,6 +10,7 @@ document will not make is not reported (#859).
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -20,7 +21,7 @@ from pddl_support import build_element, build_manifest, build_obligation
 
 from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
-from acessilia_core.planning import toolbox_gate
+from acessilia_core.planning import optional_report, toolbox_gate
 from acessilia_sdk.toolbox import TOOLBOX_CAPABILITIES, snapshot_from_payloads
 
 CONTRACT_SNAPSHOT = Path(__file__).parent / "fixtures" / "toolbox-contract.json"
@@ -257,6 +258,350 @@ async def test_off_reads_no_catalogue_for_optional_calls(monkeypatch) -> None:
     decision = await toolbox_gate.decide(build_manifest([build_element("p-1", "picture")], [describe]), _config("off"))
 
     assert reads == [] and decision.degraded == {}
+
+
+@pytest.mark.asyncio
+async def test_a_replan_report_adds_the_calls_of_its_new_elements(monkeypatch) -> None:
+    """#996: a picture read as a formula adds ``math.recognize`` on the replan."""
+    _cache(monkeypatch, without=("math.recognize",))
+    config = _config("enforce")
+    picture = _boxed(build_element("p-1", "picture", text="A chart"))
+    initial_obligations = [
+        build_obligation(
+            "describe-images", ["p-1"], ["picture-description", "human-review"]
+        )
+    ]
+    initial = _manifest("application/pdf", [picture], initial_obligations)
+    decision = await toolbox_gate.decide(initial, config)
+
+    assert decision.degraded == {}
+
+    formula = _boxed(build_element("f-1", "formula", text="x = 1"))
+    updated = _manifest(
+        "application/pdf",
+        [picture, formula],
+        [
+            *initial_obligations,
+            build_obligation(
+                "recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]
+            ),
+        ],
+    )
+
+    refreshed = optional_report.refresh_optional_report(decision, updated, config)
+
+    assert refreshed is not None
+    assert "formula-recognizer" in refreshed.degraded
+    assert any(
+        "math.recognize" in reason
+        for reason in refreshed.degraded["formula-recognizer"]
+    )
+    assert "picture-description" in refreshed.optional
+    assert refreshed.catalog_revision == decision.catalog_revision
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_plan_is_amended_before_execution(monkeypatch) -> None:
+    """#996: the restored planning state already carries the new degradation."""
+    from types import SimpleNamespace
+
+    from pddl_support import build_orchestrator
+
+    from acessilia_core.pipeline.checkpointing import PHASE_PLAN, manifest_payload
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    _cache(monkeypatch, without=("math.recognize",))
+    config = _config("enforce")
+    picture = _boxed(build_element("p-1", "picture", text="A chart"))
+    picture_obligation = build_obligation(
+        "describe-images", ["p-1"], ["picture-description", "human-review"]
+    )
+    initial = _manifest("application/pdf", [picture], [picture_obligation])
+    decision = await toolbox_gate.decide(initial, config)
+    assert "formula-recognizer" not in decision.degraded
+
+    formula = _boxed(build_element("f-1", "formula", text="x = 1"))
+    formula_obligation = build_obligation(
+        "recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]
+    )
+    formula_obligation.selected = True
+    updated = _manifest(
+        "application/pdf", [picture, formula], [picture_obligation, formula_obligation]
+    )
+    _, plan = PlannerAgent().plan(updated, catalogue=decision.catalogue_facts())
+    state = {
+        "plan": plan.model_dump(mode="json", by_alias=True),
+        "manifest": manifest_payload(updated),
+        "availability": decision.to_metadata(),
+    }
+    ctx = SimpleNamespace(
+        checkpoints=SimpleNamespace(
+            load=lambda phase: state if phase == PHASE_PLAN else None,
+            accept=lambda phase: None,
+        ),
+        config=config,
+    )
+
+    planning = await build_orchestrator()._load_or_build_plan(ctx, updated)
+
+    assert "formula-recognizer" in planning.availability.degraded
+    assert any(
+        "math.recognize" in reason
+        for reason in planning.availability.degraded["formula-recognizer"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_replan_delivers_the_new_optional_call(monkeypatch) -> None:
+    """#996: the report returned by the replan loop names the new formula method."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from pddl_support import build_orchestrator
+
+    from acessilia_core.pipeline.checkpointing import RunCheckpoints
+    from acessilia_core.ports import RunPorts
+
+    _cache(monkeypatch, without=("math.recognize",))
+    config = _config("enforce")
+    picture = _boxed(build_element("p-1", "picture", text="A chart"))
+    initial_obligation = build_obligation(
+        "describe-images", ["p-1"], ["picture-description", "human-review"]
+    )
+    initial_obligation.selected = True
+    initial = _manifest("application/pdf", [picture], [initial_obligation])
+    decision = await toolbox_gate.decide(initial, config)
+
+    formula = _boxed(build_element("f-1", "formula", text="x = 1"))
+    formula_obligation = build_obligation(
+        "recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]
+    )
+    formula_obligation.selected = True
+    updated = _manifest(
+        "application/pdf", [picture, formula], [initial_obligation, formula_obligation]
+    )
+    failed = SimpleNamespace(
+        replan_required=True,
+        status="replan-required",
+        steps=[SimpleNamespace(status="failed")],
+    )
+    completed = SimpleNamespace(replan_required=False, status="completed", steps=[])
+    calls = []
+
+    async def run_plan(*_args, **_kwargs):
+        calls.append(1)
+        return updated, completed
+
+    async def no_save(*_args, **_kwargs):
+        return None
+
+    orchestrator = build_orchestrator(max_replans=1)
+    orchestrator.max_discovery_replans = 0
+    monkeypatch.setattr(orchestrator, "_run_plan", run_plan)
+    monkeypatch.setattr(orchestrator, "_build_plan", lambda *args, **kwargs: ("plan", None))
+    monkeypatch.setattr(RunCheckpoints, "save_plan", no_save)
+
+    result = await orchestrator._replan_until_done(
+        initial,
+        failed,
+        "first-plan",
+        None,
+        [],
+        None,
+        asyncio.get_running_loop(),
+        checkpoints=RunCheckpoints(None, config),
+        planning_manifest=initial,
+        availability=decision,
+        config=config,
+        replans=0,
+        executor=orchestrator._run_executor(config, RunPorts.none()),
+    )
+
+    availability = result[4]
+    degraded = availability.to_metadata()["degraded_methods"]
+    assert len(calls) == 1
+    assert "formula-recognizer" in degraded
+    assert any("math.recognize" in reason for reason in degraded["formula-recognizer"])
+
+
+@pytest.mark.asyncio
+async def test_refresh_uses_the_frozen_evidence_without_deciding_again(
+    monkeypatch,
+) -> None:
+    """#996: the refresh must not read the current catalogue or network."""
+    _cache(monkeypatch, without=("math.recognize",))
+    config = _config("enforce")
+    picture = _boxed(build_element("p-1", "picture", text="A chart"))
+    initial = _manifest(
+        "application/pdf",
+        [picture],
+        [
+            build_obligation(
+                "describe-images", ["p-1"], ["picture-description", "human-review"]
+            )
+        ],
+    )
+    decision = await toolbox_gate.decide(initial, config)
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("the refresh consulted the catalogue again")
+
+    monkeypatch.setattr(toolbox_gate, "decide", fail)
+    formula = _boxed(build_element("f-1", "formula", text="x = 1"))
+    updated = _manifest(
+        "application/pdf",
+        [picture, formula],
+        [
+            build_obligation(
+                "describe-images", ["p-1"], ["picture-description", "human-review"]
+            ),
+            build_obligation(
+                "recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]
+            ),
+        ],
+    )
+
+    refreshed = optional_report.refresh_optional_report(decision, updated, config)
+
+    assert refreshed is not None
+    assert "formula-recognizer" in refreshed.degraded
+
+
+def test_the_optional_evidence_survives_the_checkpoint() -> None:
+    config = _config("enforce")
+    snapshot = _snapshot(without=("math.recognize",))
+    decision = toolbox_gate.evaluate(
+        ["picture-description"], snapshot, mode="enforce", config=config
+    )
+    restored = toolbox_gate.AvailabilityDecision.from_metadata(
+        json.loads(json.dumps(decision.to_metadata())), config.toolbox
+    )
+
+    assert restored.optional_evidence == decision.optional_evidence
+    assert restored.optional_evidence is not None
+    assert any(
+        "math.recognize" in reason
+        for reasons in restored.optional_evidence.values()
+        for reason in reasons
+    )
+
+
+def test_a_missing_evidence_marks_the_report_partial(monkeypatch) -> None:
+    """A plan with no Toolbox method cannot invent the snapshot it never read (#996)."""
+    _cache(monkeypatch, without=("math.recognize",))
+    config = _config("enforce")
+    picture = _boxed(build_element("p-1", "picture", text="A chart"))
+    initial = _manifest(
+        "application/pdf",
+        [picture],
+        [build_obligation("tailjoin", ["p-1"], ["tailjoin", "human-review"])],
+    )
+    decision = asyncio.run(toolbox_gate.decide(initial, config))
+    assert decision.optional_evidence is None
+
+    formula = _boxed(build_element("f-1", "formula", text="x = 1"))
+    updated = _manifest(
+        "application/pdf",
+        [picture, formula],
+        [
+            build_obligation("tailjoin", ["p-1"], ["tailjoin", "human-review"]),
+            build_obligation(
+                "recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]
+            ),
+        ],
+    )
+
+    refreshed = optional_report.refresh_optional_report(decision, updated, config)
+
+    assert refreshed is not None
+    assert refreshed.degraded == {}
+    assert refreshed.report_partial_reason is not None
+    assert "math.recognize" in refreshed.report_partial_reason
+    assert "formula-recognizer" in refreshed.optional
+
+
+def test_refresh_is_idempotent_and_keeps_the_planning_facts(monkeypatch) -> None:
+    _cache(monkeypatch, without=("math.recognize",))
+    config = _config("enforce")
+    picture = _boxed(build_element("p-1", "picture", text="A chart"))
+    initial = _manifest(
+        "application/pdf",
+        [picture],
+        [
+            build_obligation(
+                "describe-images", ["p-1"], ["picture-description", "human-review"]
+            )
+        ],
+    )
+    decision = asyncio.run(toolbox_gate.decide(initial, config))
+    formula = _boxed(build_element("f-1", "formula", text="x = 1"))
+    updated = _manifest(
+        "application/pdf",
+        [picture, formula],
+        [
+            build_obligation(
+                "describe-images", ["p-1"], ["picture-description", "human-review"]
+            ),
+            build_obligation(
+                "recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]
+            ),
+        ],
+    )
+
+    first = optional_report.refresh_optional_report(decision, updated, config)
+    second = optional_report.refresh_optional_report(first, updated, config)
+
+    assert first is not None and second is not None
+    assert second.optional == first.optional
+    assert second.degraded == first.degraded
+    assert second.report_partial_reason == first.report_partial_reason
+    assert second.catalogue_facts() == decision.catalogue_facts()
+    assert (
+        second.blocked,
+        second.requirements,
+        second.offered,
+        second.catalog_revision,
+    ) == (
+        decision.blocked,
+        decision.requirements,
+        decision.offered,
+        decision.catalog_revision,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_manifest_less_report_is_amended_without_a_filter_flag(
+    monkeypatch,
+) -> None:
+    """A pre-#859 checkpoint keeps its per-method wording but learns the new call (#996)."""
+    _cache(monkeypatch, without=("math.recognize",))
+    config = _config("enforce")
+    decision = toolbox_gate.evaluate(
+        ["picture-description"],
+        _snapshot(without=("math.recognize",)),
+        mode="enforce",
+        config=config,
+    )
+    picture = _boxed(build_element("p-1", "picture", text="A chart"))
+    formula = _boxed(build_element("f-1", "formula", text="x = 1"))
+    updated = _manifest(
+        "application/pdf",
+        [picture, formula],
+        [
+            build_obligation(
+                "describe-images", ["p-1"], ["picture-description", "human-review"]
+            ),
+            build_obligation(
+                "recognize-formulas", ["f-1"], ["formula-recognizer", "human-review"]
+            ),
+        ],
+    )
+
+    refreshed = optional_report.refresh_optional_report(decision, updated, config)
+
+    assert refreshed is not None
+    assert refreshed.document_filtered is False
+    assert "formula-recognizer" in refreshed.degraded
 
 
 @pytest.mark.asyncio

@@ -359,6 +359,18 @@ that answers "will this document make the call" (`pictures_need_crop`,
 truth. `evaluate` without a manifest has no document to filter by and reports
 every optional call, with `document_filtered` false and the log saying *may*.
 
+The delivered report is cumulative across replans and resumes (#996): a later
+manifest adds calls, and an entry from the first plan is never removed. The
+decision freezes `optional_evidence` from the plan's snapshot, so refreshing
+the report does not read the catalogue or the network. New degraded entries
+are logged incrementally. When that evidence is absent (a checkpoint from
+before 0.3.48, `TOOLBOX_AVAILABILITY_GATE=off`, or an unavailable catalogue),
+the new calls are still listed but receive no availability verdict and
+`report_partial_reason` names the missing evidence. `document_filtered`
+describes the original decision; a cumulative report can contain both
+per-document and per-method entries, so it is an upper bound, not an execution
+log.
+
 The snapshot is read from the capability clients' primary endpoint: the first
 of `TOOLBOX_BASE_URLS`, else `TOOLBOX_BASE_URL`. Every capability call goes
 there first, and the clients do not check it themselves; they check a

@@ -361,6 +361,18 @@ fonte de verdade. `evaluate` sem manifesto não tem documento para filtrar e
 informa toda chamada opcional, com `document_filtered` falso e o log dizendo
 *pode*.
 
+O relatório entregue é cumulativo entre replans e retomadas (#996): um manifesto
+posterior acrescenta chamadas, e uma entrada do primeiro plano nunca é
+removida. A decisão congela `optional_evidence` a partir do snapshot do plano,
+então atualizar o relatório não lê o catálogo nem a rede. Novas entradas
+degradadas são logadas de forma incremental. Quando essa evidência não existe
+(checkpoint anterior a 0.3.48, `TOOLBOX_AVAILABILITY_GATE=off` ou catálogo
+indisponível), as novas chamadas ainda são listadas, mas não recebem veredito
+de disponibilidade, e `report_partial_reason` nomeia a evidência ausente.
+`document_filtered` descreve a decisão original; um relatório cumulativo pode
+conter entradas por documento e por método, então é um limite superior, não um
+registro de execução.
+
 O snapshot é lido do endpoint primário dos clientes de capacidade: o primeiro
 de `TOOLBOX_BASE_URLS`, ou então `TOOLBOX_BASE_URL`. Toda chamada de capacidade
 vai primeiro para ele, e os clientes não o conferem por conta própria; eles
