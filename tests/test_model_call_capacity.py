@@ -55,21 +55,66 @@ def test_the_default_pending_capacity_covers_the_configured_jobs(monkeypatch, tm
 
 
 def test_an_explicit_pending_capacity_too_small_for_the_jobs_is_reported():
+    jobs, vision, workers, pending = 5, 2, 4, 4
+    configured = replace(
+        settings,
+        queue_max_concurrent=jobs,
+        queue_multi_job_experimental=True,
+        vision_concurrency=vision,
+        model_call_workers=workers,
+        model_call_max_pending=pending,
+    )
+
+    warning = configured.model_call_capacity_warning()
+
+    assert configured.model_call_admission_floor() == jobs * vision - workers
+    assert warning is not None
+    assert "nominal model-call admission capacity" in warning
+    assert f"{jobs * vision} calls" in warning
+    assert f"Raise MODEL_CALL_MAX_PENDING to at least {jobs * vision - workers}" in warning
+    assert (
+        f"cancellation overlap can present up to {(jobs + 1) * vision} calls"
+        in warning
+    )
+    assert "not covered" in warning
+
+
+def test_nominal_capacity_that_covers_the_jobs_does_not_warn_about_overlap():
+    """#968: nominal cover is accepted; overlap remains a degraded mode."""
+    configured = replace(
+        settings,
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=False,
+        vision_concurrency=2,
+        model_call_workers=2,
+        model_call_max_pending=0,
+    )
+
+    # W + P == J * V (2 + 0 == 1 * 2), while overlap = (J + 1) * V == 4.
+    assert configured.model_call_workers + configured.model_call_max_pending == (
+        configured.queue_max_concurrent * configured.vision_concurrency
+    )
+    assert (configured.queue_max_concurrent + 1) * configured.vision_concurrency == 4
+    assert configured.model_call_admission_floor() == 0
+    assert configured.model_call_capacity_warning() is None
+
+
+def test_the_warning_uses_the_effective_jobs_override():
     configured = replace(
         settings,
         queue_max_concurrent=5,
         queue_multi_job_experimental=True,
         vision_concurrency=2,
-        model_call_workers=4,
-        model_call_max_pending=4,
+        model_call_workers=1,
+        model_call_max_pending=0,
     )
 
-    warning = configured.model_call_capacity_warning()
+    warning = configured.model_call_capacity_warning(jobs_at_once=1)
 
-    assert configured.model_call_admission_floor() == 6
     assert warning is not None
-    assert "10 calls" in warning
-    assert "Raise MODEL_CALL_MAX_PENDING to at least 6" in warning
+    assert "1 job(s)" in warning
+    assert "2 calls" in warning
+    assert "cancellation overlap can present up to 4 calls" in warning
 
 
 def test_capacity_that_covers_the_jobs_is_not_reported():
@@ -339,6 +384,28 @@ def test_the_startup_warning_is_logged_once_per_process(monkeypatch):
 
     assert len(warned) == 1
     assert "MODEL_CALL_MAX_PENDING" in warned[0]
+
+
+def test_the_startup_wrapper_stays_silent_when_nominal_is_covered(monkeypatch):
+    from acessilia_core import logger as core_logger
+    from backend.config import process_setup
+
+    warned: list[str] = []
+    monkeypatch.setattr(process_setup, "_LOGGED_CONFIGURATION_WARNINGS", set())
+    monkeypatch.setattr(core_logger, "logger", SimpleNamespace(warning=warned.append))
+    configured = replace(
+        settings,
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=False,
+        vision_concurrency=2,
+        model_call_workers=2,
+        model_call_max_pending=0,
+    )
+
+    process_setup.warn_model_call_capacity(configured)
+
+    # Nominal demand is covered; the overlap warning is deliberately absent.
+    assert warned == []
 
 
 def test_the_multi_job_startup_warning_is_logged_once_per_process(monkeypatch):

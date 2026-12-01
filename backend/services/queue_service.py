@@ -66,7 +66,7 @@ class UnifiedQueue:
 
     @property
     def max_concurrent(self) -> int:
-        """How many jobs may run at once; the model-call capacity is sized for it."""
+        """The nominal, queue-local job limit the model-call capacity is sized for."""
         return self._max_concurrent
 
     def start_worker(self):

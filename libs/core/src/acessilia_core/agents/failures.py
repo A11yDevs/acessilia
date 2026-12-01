@@ -10,8 +10,10 @@ exceptions whose type comes from a provider package. A provider adapter that
 raises a bare ``AttributeError``, ``KeyError`` or ``TypeError`` for a malformed
 answer is treated as a defect; the adapter must translate such payloads into
 ``AgentRunError``/``RunIncompleteError`` or the provider's own exception type.
-Generic ``RuntimeError`` remains a compatibility exception for provider
-wrappers; #1032 tracks narrowing it after the pinned adapters are validated.
+A plain ``RuntimeError`` is not degraded either: provider wrappers must raise a
+typed provider error (Agno, OpenAI, Ollama, HTTP/transport) so its origin is
+explicit. The pinned provider contract is covered in
+``tests/test_provider_failure_contract.py``.
 """
 
 from __future__ import annotations
@@ -62,19 +64,18 @@ _AGENT_DEFECTS: tuple[type[BaseException], ...] = (
     *_PROGRAMMING_ERRORS,
 )
 
-#: Failure classes the boundary has always degraded. ``RuntimeError`` covers
-#: generic provider wrappers and the two core run wrappers below; a local
-#: ``RuntimeError`` must be an ``AgentInvariantError`` to be distinguished.
-#: #1032 tracks narrowing this compatibility exception once the pinned
-#: provider adapters expose typed failures.
+#: Failure classes the boundary may degrade. Generic ``RuntimeError`` is not
+#: here: a provider wrapper must expose its typed failure, and a local
+#: ``RuntimeError`` is a defect the caller must see. ``ConnectionError`` keeps
+#: socket-level transport failures degradable; other ``OSError`` subclasses
+#: (``FileNotFoundError``, ``PermissionError``) are local and propagate.
 _EXPECTED_FAILURES: tuple[type[BaseException], ...] = (
     AgentOutputMismatch,
     AgentRunError,
     RunIncompleteError,
     ValidationError,
     TimeoutError,
-    OSError,
-    RuntimeError,
+    ConnectionError,
 )
 
 #: Packages whose exception types are provider/transport failures. This keeps
@@ -85,7 +86,11 @@ _PROVIDER_PACKAGES = frozenset({"agno", "httpcore", "httpx", "ollama", "openai"}
 
 
 def is_agent_defect(error: BaseException) -> bool:
-    """Whether ``error`` is a local code defect or a fatal local failure."""
+    """Whether ``error`` belongs to the known local-defect set.
+
+    Unclassified local errors also propagate; callers deciding whether to
+    degrade must use :func:`should_degrade`, not this predicate alone.
+    """
     return isinstance(error, _AGENT_DEFECTS)
 
 

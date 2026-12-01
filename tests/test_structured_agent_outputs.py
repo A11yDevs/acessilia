@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from agno.exceptions import ModelProviderError
 from agno.run.base import RunStatus
 from pydantic import ValidationError
 
@@ -516,7 +517,7 @@ async def test_vision_agent_does_not_retry_a_provider_failure(monkeypatch) -> No
     # A timeout gets one more try (see the timeout tests below); any other
     # provider error may be permanent and fails at once.
     vision_module, calls = _scripted_vision_agent(
-        monkeypatch, [RuntimeError("HTTP 500 from the provider"), VALID_FORMULA]
+        monkeypatch, [ModelProviderError("HTTP 500 from the provider"), VALID_FORMULA]
     )
 
     result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(

@@ -2,7 +2,7 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.51 — move the shared deprecation shim out of `pipeline/` (#928)
+## 0.3.53 — move the shared deprecation shim out of `pipeline/` (#928)
 
 `_deprecated_attribute` now lives in `acessilia_core._deprecations`, the neutral
 module its top-level and `pipeline/` consumers share. Warning text, category,
@@ -12,6 +12,19 @@ catching eager import cycles that the static graph cannot see (it does not model
 a package's implicit `pkg.sub -> pkg` edge); it also checks that importing
 `formula_tools` does not load `pipeline` at all. Lazy cycles remain covered by
 the static test.
+## 0.3.52 — pin provider failures to the agent boundary contract (#1032)
+
+Generic `RuntimeError` is no longer on the agent degradation allowlist. A
+provider wrapper must expose its typed Agno, OpenAI, Ollama or HTTP/transport
+failure; a plain `RuntimeError` now propagates as an unclassified local error
+instead of being converted to `None`. `OSError` is narrowed to
+`ConnectionError` for socket-level transport failures, so local file errors
+such as `FileNotFoundError` also propagate. Contract tests construct the pinned
+adapter exception shapes for authentication, rate limit, timeout, connection
+failure, context overflow and malformed structured output, and exercise the
+OpenAI adapter's malformed-response wrapper and the Ollama response schema, so
+the allowlist cannot silently widen or lose a real provider failure without a
+test.
 
 ## 0.3.50 — agent defects surface instead of decaying into region degradation (#1025)
 
