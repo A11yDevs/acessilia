@@ -10,9 +10,10 @@ the executor observes the manifest afterwards and confirms it (ADR-0037).
 The production registry has the pilot's readers (#934 PR 3c-2) and its
 conversions (#934 PR 3b):
 
-- ``pdf.render@2`` crops a formula's region and saves the crop
-  (``region_crop``), given where the source is and where crops go
-  (:class:`FormulaSource`);
+- ``pdf.render@2`` crops a formula's region and saves the crop as an artifact
+  of the run's data directory, recorded as ``region_crop_ref``
+  (``pipeline.enrichment.formula_evidence``), given where the source is and
+  where crops go (:class:`FormulaSource`);
 - ``math.recognize@1`` and ``vision.formula@1`` read a saved crop as LaTeX,
   folded into the formula as the legacy step records it. The vision reader is
   given as a port (:data:`FormulaVisionReader`;
@@ -180,7 +181,8 @@ def _per_formula(
 
 
 def _render_crops(source: FormulaSource, config: CoreConfig) -> CausalActionHandler:
-    """``pdf.render@2``: crop each formula's region and save it as its ``region_crop``.
+    """``pdf.render@2``: crop each formula's region, save it as a content-addressed artifact,
+    and record it: ``region_crop_ref`` (``formula_evidence``) and the legacy ``region_crop``.
 
     No crop of a box (a sliver, a box or source the Toolbox refuses) is
     declined and recorded, so the region is not rendered again; a source that
@@ -217,9 +219,8 @@ def _render_crops(source: FormulaSource, config: CoreConfig) -> CausalActionHand
         )
         element.metadata["region_crop"] = saved.path
         element.metadata[CROP_REF] = crop_reference(
-            element, path=Path(saved.path).relative_to(source.data_dir).as_posix(),
-            sha256=hashlib.sha256(result.image).hexdigest(),
-            source_sha256=manifest.source.sha256,
+            element, artifact_id=saved.id, path=Path(saved.path).relative_to(source.data_dir).as_posix(),
+            sha256=saved.sha256 or hashlib.sha256(result.image).hexdigest(), source_sha256=manifest.source.sha256,
         )
         return "produced"
 
@@ -229,27 +230,44 @@ def _render_crops(source: FormulaSource, config: CoreConfig) -> CausalActionHand
     return handler
 
 
+#: A crop larger than this is not read: no formula crop is that large.
+MAX_CROP_BYTES = 32 * 1024 * 1024
+
+
+def _read_crop(data_dir: Path, ref: dict[str, object]) -> tuple[bytes | None, str]:
+    """The crop's bytes if they are the recorded artifact, else ``None`` and why.
+
+    The path is resolved inside the data directory (a symbolic link out of it
+    is refused) and the bytes must have the recorded digest. Every expected
+    failure of a path from the manifest (a NUL byte, a link loop, a missing
+    file) is a crop that cannot be read, never an error of the handler.
+    """
+    try:
+        root = data_dir.resolve()
+        path = (root / str(ref["path"])).resolve()
+        if not path.is_relative_to(root):
+            return None, "outside the data directory"
+        if path.stat().st_size > MAX_CROP_BYTES:
+            return None, "larger than a formula crop"
+        content = path.read_bytes()
+    except (OSError, ValueError, RuntimeError) as exc:
+        return None, f"{type(exc).__name__}: {exc}"
+    if hashlib.sha256(content).hexdigest() != ref["sha256"]:
+        return None, "its digest does not match"
+    return content, ""
+
+
 def _saved_crop(manifest: ProcessingManifest, element: ManifestElement, data_dir: Path) -> bytes | None:
     """The formula's crop, checked against its reference (#1048); else ``None``, and the crop is forgotten.
 
-    The reference must still be about this formula (``formula_evidence``), its
-    path must resolve inside the data directory, and the bytes must have its
-    digest. A crop that fails any of these is forgotten, so the region is
-    cropped again.
+    The reference must still be about this formula (``formula_evidence``) and
+    the bytes must be the recorded artifact (``_read_crop``). A crop that
+    fails is forgotten, so the region is cropped again.
     """
     ref = current_crop(element, manifest.source.sha256)
-    problem = "no current crop reference"
-    if ref is not None:
-        root = data_dir.resolve()
-        path = (root / ref["path"]).resolve()
-        try:
-            content = path.read_bytes() if path.is_relative_to(root) else None
-        except OSError as exc:
-            content, problem = None, str(exc)
-        else:
-            problem = "outside the data directory" if content is None else "its digest does not match"
-        if content is not None and hashlib.sha256(content).hexdigest() == ref["sha256"]:
-            return content
+    content, problem = (None, "no current crop reference") if ref is None else _read_crop(data_dir, ref)
+    if content is not None:
+        return content
     logger.warning("Formula crop of {} forgotten: {}", element.id, problem)
     forget_crop(element)
     return None

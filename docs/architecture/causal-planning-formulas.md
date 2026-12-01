@@ -34,10 +34,10 @@ The fragments are package data in `libs/core/src/acessilia_core/planning/domains
 
 | Predicate | Evidence |
 |---|---|
-| `has-latex` | non-empty text with LaTeX markup, or with `metadata.latex_markup` (`manifest.builder.formula_has_latex`), or that a recorded recognition accepted (`formula_recognition` by `math.recognize` or `vision`, the legacy step's record included; `text-layer` is a refusal) |
-| `has-crop` | no LaTeX, no recognition recorded, and a crop reference still about the formula (`metadata.region_crop_ref`, see *Evidence validity*) |
-| `has-region` | no LaTeX, no recognition recorded, no saved crop, and a crop page and a usable provenance box in a renderable source (`enrichment.common.formula_region_evidence`), and the renderer has not refused it. A recorded failure (`formula_recognition_failure`) keeps it, as the step retries |
-| `awaits-math-reading` | `has-crop` or `has-region`, and `math.recognize` has not refused this formula (`metadata.formula_reading_refused`) |
+| `has-latex` | non-empty text that a recorded recognition accepted (`formula_recognition` by `math.recognize` or `vision`, while it is about the current content; see *Evidence validity*), or with LaTeX markup or `metadata.latex_markup` (`manifest.builder.formula_has_latex`) |
+| `has-crop` | no LaTeX, a crop reference still about the formula (`metadata.region_crop_ref`, see *Evidence validity*), and no current final refusal by the vision reader |
+| `has-region` | no LaTeX, no current crop, and a crop page and a usable provenance box in a renderable source (`enrichment.common.formula_region_evidence`) that the renderer has not refused for this source and region. A recorded failure (`formula_recognition_failure`) keeps it, as the step retries |
+| `awaits-math-reading` | `has-crop` or `has-region`, and no current refusal by `math.recognize` (`metadata.formula_reading_refused`, about this source, content and crop) |
 | `has-mathml`, `has-speech` | a non-empty text result that is still current under the document's variables (`formula_conversions.conversion_is_current`) |
 | `degradation-allowed` | policy: the caller allows degraded delivery (`allow_degraded_delivery`, as the legacy `delivery-policy` does) and the snapshot cannot offer the full route. It does not depend on the initial LaTeX: recognition can produce it in the same plan, and the degraded action still requires `has-latex` |
 
@@ -102,7 +102,7 @@ The pinned Fast Downward job solves problems compiled from manifests:
 
 - **Actions by binding.** `execution.causal_actions.CausalActionRegistry` is a read-only map from a capability binding (`capability@version`, version ≥ 1) to its handler, never from an action name. The production registry (`formula_action_registry`) holds:
   - `math.convert@1` and `math.verbalize@1`, through the same per-formula functions as the 2.4 methods (`convert_formula`, `verbalize_formula`);
-  - no recognition yet: the legacy step adds the vision fallback, which is not a fragment (#1012).
+  - with a `FormulaSource`, the crop actions: `pdf.render@2`, `math.recognize@1` and, with a vision reader, `vision.formula@1` (#934 PR 3c-2, *Recognition as an action*).
 
   A capability without a handler is not offered to the planner. A handler states an expected failure as its outcome: `failed` (no result) or `unavailable` (ADR-0007).
 - **Execution.** `execution.causal_executor.execute_causal_plan` first passes the plan through `validate_causal_plan`, and runs nothing for a plan made for an older manifest (`stale-plan`). It then checks each step twice, against the observed state (`observe_formulas`, the compiler's projection, plus the problem's policy facts):
@@ -208,11 +208,16 @@ The projection reads facts from the manifest alone, and a manifest may be restor
 
 | Evidence | Recorded | A fact while |
 |---|---|---|
-| a crop (`has-crop`) | `region_crop_ref`: the path relative to the run's data directory, the SHA-256 of the bytes, and the source digest, content revision and region (page and box) it was cut from | the source, the formula's content and its region are the same, and the path is relative without `..`. The legacy `region_crop` (an absolute path) stays beside it for the legacy step but is no evidence: a formula with only that is cropped again |
-| a refusal (`awaits-math-reading`, a refused region) | `formula_reading_refused`, reader → the refused readings, the content revision, and the crop digest (a reader) or the region (the renderer) | the content and that crop or region are the same; a refusal of older content or of another crop is no reason not to ask again |
-| a conversion (`has-mathml`, `has-speech`) | `formula_conversion[key].revision`: the content revision the conversion read, beside the variables and the digest | the content revision is the current one, so a result of replaced content is stale even when the #840 invalidation did not run. A record from before the revision was recorded is read as before |
+| a crop (`has-crop`) | `region_crop_ref`: the artifact id, the path relative to the run's data directory, the SHA-256 of the bytes, and the source digest, content revision and region (page and box) it was cut from | the source, the formula's content and its region are the same, and the path is the content-addressed crop artifact of that digest (`artifacts/regions/<scope>/<sha256>.png`: relative, no `..`, `.` or NUL). The legacy `region_crop` (an absolute path) stays beside it for the legacy step but is no evidence: a formula with only that is cropped again |
+| a refusal (`awaits-math-reading`, a refused region, a final refusal) | `formula_reading_refused`, reader → the refused readings, the source digest, the content revision, and the crop digest (a reader) or the region (the renderer) | the source, the content and that crop or region are the same. A refusal of another source, older content or another crop is no reason not to ask again. Records from before 0.3.57 (`{reader: rejected}`) carry no identity, so those readers are asked again |
+| an accepted reading (`has-latex`) | `formula_recognition` by `math.recognize` or `vision`, with the content revision the reading left | the content is that revision. A record without a revision (the legacy step, the 2.4 profile) is read as before |
+| a conversion (`has-mathml`, `has-speech`) | `formula_conversion[key].revision`: the content revision the conversion read, beside the variables and the digest | the content revision is the current one, so a result of replaced content is stale even when the #840 invalidation did not run. A null revision (a record from before) is read as before; a malformed one is stale |
 
-The readers resolve a crop against the data directory they were given, refuse a path that resolves outside it (a symbolic link included), and check the bytes against the recorded digest. A crop that fails any check is forgotten and declined, and the region is cropped again. A checkpoint resumed with another data directory therefore costs one free decline and one render. The crop actions (`pdf.render@2`, `math.recognize@1`, `vision.formula@1`) are registered only with a `FormulaSource`, whose data directory they read from.
+Every identity field is required: a missing or null one is no evidence, so two absent values never match. The legacy `text-layer` record is history, not a refusal: the pilot's final refusal is the vision reader's current refusal, and a formula with only the legacy record is read again.
+
+The readers resolve a crop against the data directory they were given, refuse a path that resolves outside it (a symbolic link included), refuse a file larger than a formula crop, and check the bytes against the recorded digest. Any expected failure of a path from the manifest (a NUL byte, a link loop, a missing file) is a crop that cannot be read, never a handler error: the crop is forgotten and declined, and the region is cropped again. A checkpoint resumed with another data directory therefore costs one free decline and one render. The crop actions (`pdf.render@2`, `math.recognize@1`, `vision.formula@1`) are registered only with a `FormulaSource`, whose data directory they read from.
+
+**Policy.** Evidence is validated when it is read, not erased when the content changes: a record that becomes current again (the same source, content, region and crop) is reused, which is correct, since it is about exactly that. The records stay in the manifest as history for audit. For compatibility, results without provenance (extraction), results corrected outside the core, and legacy records without a revision are kept; whether the profile needs a strict mode before activation, and binding the source file to the manifest's digest, are #1053.
 
 What the causal profile trusts from a manifest is what these checks accept; everything else is re-derived.
 

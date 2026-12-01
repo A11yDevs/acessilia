@@ -27,6 +27,22 @@ como fato enquanto ele ainda se refere à fórmula
 As ações de recorte (`pdf.render@2`, `math.recognize@1`, `vision.formula@1`)
 só são registradas com um `FormulaSource`. Nada é ligado ao runtime.
 
+Todo campo de identidade é obrigatório (um campo ausente ou nulo não é
+evidência). Uma referência de recorte registra o id do artefato, e o caminho
+precisa ser o artefato endereçado por conteúdo do seu digest
+(`artifacts/regions/<escopo>/<sha256>.png`, sem NUL, `.` ou `..`); um caminho de
+recorte que os leitores não conseguem resolver (um byte NUL, um ciclo de
+links) é um recorte que não pode ser lido, recusado, e não um erro do handler.
+As recusas também registram a fonte, então uma região que o renderizador
+recusou numa fonte pode ser renderizada em outra. Uma leitura aceita registra a
+revisão de conteúdo que deixou, em vez de `latex_markup`, e deixa de ser LaTeX
+quando o conteúdo é editado; registros legados sem revisão são lidos como
+antes. A recusa final do piloto é a recusa atual do leitor de visão: um
+registro legado `text-layer` sozinho é histórico, e a fórmula é lida de novo.
+**Migração:** recusas registradas antes da 0.3.57 (`{leitor: rejeitadas}`) não
+têm identidade e são consultadas de novo. Evidência estrita e vínculo da fonte
+antes da ativação: #1053.
+
 ## 0.3.56 — objetos degradados são contados uma vez (#975)
 
 `pddl_visual_failures` agora conta cada elemento no máximo uma vez, na categoria

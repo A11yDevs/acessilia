@@ -10,9 +10,10 @@ it as they read the step's. The legacy step's pieces are reused, not copied;
 they are private there, a transitional coupling to promote to a public
 reading contract if it grows.
 
-A reading the gate accepts is LaTeX by evidence, whatever its markup: the
-reader records ``latex_markup`` (the flag ``formula_has_latex`` already
-reads), so ``x = 1`` read and accepted is LaTeX for the conversions. A
+A reading the gate accepts is LaTeX by evidence, whatever its markup: its
+``formula_recognition`` record carries the content revision the reading
+left, so ``x = 1`` read and accepted is LaTeX for the conversions until the
+content is edited (``formula_evidence.accepted_reading_is_current``). A
 reading is a new content: the results of the old one are dropped even when
 the text did not change, as the action's effect states.
 """
@@ -27,7 +28,7 @@ from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.config import ToolboxConfig
-from acessilia_core.manifest.derived import invalidate_derived_results
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
 from acessilia_core.pipeline.enrichment.formula_evidence import (
@@ -69,12 +70,13 @@ def reading_refusals(element: ManifestElement, source_sha256: str) -> dict[str, 
 def record_refusal(element: ManifestElement, reader: str, rejected: dict[str, Any], source_sha256: str) -> None:
     """Record that ``reader`` gave no reading of ``element`` as it is now, so it is not asked again.
 
-    Refusals no longer about the formula (older content, another crop) are dropped.
+    Refusals no longer about the formula (another source, older content,
+    another crop) are dropped. A refusal with nothing to be about (a reader
+    with no current crop) is not recorded: the step is then not a decline.
     """
-    element.metadata[FORMULA_READING_REFUSED] = {
-        **current_refusals(element, source_sha256),
-        reader: refusal_record(element, reader, rejected, source_sha256),
-    }
+    record = refusal_record(element, reader, rejected, source_sha256)
+    current = current_refusals(element, source_sha256)
+    element.metadata[FORMULA_READING_REFUSED] = current if record is None else {**current, reader: record}
     element.metadata.pop("formula_recognition_failure", None)
 
 
@@ -92,7 +94,7 @@ def _accept(
         original_text=original_text, gate=gate, page_number=page,
     )
     invalidate_derived_results(element)
-    element.metadata["latex_markup"] = True
+    element.metadata["formula_recognition"]["revision"] = content_revision(element)
     element.metadata.pop("formula_recognition_failure", None)
 
 

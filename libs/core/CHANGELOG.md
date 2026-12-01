@@ -27,6 +27,21 @@ only while it is still about the formula
 The crop actions (`pdf.render@2`, `math.recognize@1`, `vision.formula@1`)
 are registered only with a `FormulaSource`. Nothing is wired into the runtime.
 
+Every identity field is required (a missing or null one is no evidence). A
+crop reference records the artifact id, and its path must be the
+content-addressed artifact of its digest (`artifacts/regions/<scope>/<sha256>.png`,
+no NUL, `.` or `..`); a crop path the readers cannot resolve (a NUL byte, a
+link loop) is a crop that cannot be read, declined, not a handler error.
+Refusals also record the source, so a region the renderer refused in one
+source can be rendered in another. An accepted reading records the content
+revision it left instead of `latex_markup`, and stops being LaTeX once the
+content is edited; legacy records without one are read as before. The
+pilot's final refusal is the vision reader's current refusal: a legacy
+`text-layer` record alone is history, and the formula is read again.
+**Migration:** refusals recorded before 0.3.57 (`{reader: rejected}`) carry no
+identity and are asked again. Strict evidence and source binding before
+activation: #1053.
+
 ## 0.3.56 — degraded objects are counted once (#975)
 
 `pddl_visual_failures` now counts each element at most once, in the category of
