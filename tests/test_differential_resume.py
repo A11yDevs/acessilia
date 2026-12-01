@@ -18,7 +18,6 @@ any kind (the formula case's VLM classifications too), nothing missing.
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
@@ -27,7 +26,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tests.differential import build_cases
+from tests.differential import build_cases, jsonio
 from tests.differential.fake_toolbox import FakeToolbox, Interrupted
 from tests.differential.runner import run_case
 
@@ -206,7 +205,7 @@ def test_multibatch_page_resume_never_applies_a_successful_prefix(tmp_path, job_
 def _case(tmp_path: Path, name: str, spec: dict[str, Any]) -> Path:
     target = tmp_path / name / "case.json"
     target.parent.mkdir(parents=True)
-    target.write_text(json.dumps(build_cases.build(name, spec), ensure_ascii=False), encoding="utf-8")
+    jsonio.dump(build_cases.build(name, spec), target, indent=None)
     return target
 
 

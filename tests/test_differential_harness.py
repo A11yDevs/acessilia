@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.differential import fake_toolbox
+from tests.differential import fake_toolbox, jsonio
 from tests.differential.compare import differences, explain
 from tests.differential.fake_toolbox import FakeToolbox
 from tests.differential.runner import CASES, hermetic_environment, normalize, run_case
@@ -123,7 +123,7 @@ def test_only_the_volatile_pointers_are_dropped() -> None:
 
 
 def _case() -> dict:
-    return json.loads((CASES / "text-and-picture" / "case.json").read_text(encoding="utf-8"))
+    return jsonio.load(CASES / "text-and-picture" / "case.json")
 
 
 def _render(fake: FakeToolbox, clip: dict) -> bytes:
@@ -182,7 +182,7 @@ def test_the_fake_refuses_what_the_case_does_not_answer(problem) -> None:
 
 
 def test_a_whole_page_is_not_taken_for_the_element_at_its_centre() -> None:
-    case = json.loads((CASES / "formulas" / "case.json").read_text(encoding="utf-8"))
+    case = jsonio.load(CASES / "formulas" / "case.json")
     fake = FakeToolbox(case)
     page = _render(fake, {"left": 0, "top": 0, "right": 612, "bottom": 792, "origin": "TOPLEFT"})
 
@@ -267,7 +267,11 @@ def _recorder():
 def _outputs(directory: Path, cases: dict[str, list]) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     for case, unhandled in cases.items():
-        (directory / f"{case}.json").write_text(json.dumps({"canonical": {"case": case}, "unhandled": unhandled}))
+        jsonio.dump(
+            {"canonical": {"case": case}, "unhandled": unhandled},
+            directory / f"{case}.json",
+            indent=None,
+        )
     return directory
 
 
@@ -276,7 +280,7 @@ def _reference(target: Path, source: dict) -> None:
     for name in ("a", "gone"):
         (target / f"{name}.json").write_text("old")
     (target / "intended.json").write_text("{}")
-    (target / "SOURCE.json").write_text(json.dumps(source))
+    jsonio.dump(source, target / "SOURCE.json")
 
 
 def test_a_failed_case_publishes_nothing(tmp_path) -> None:
@@ -292,6 +296,22 @@ def test_a_failed_case_publishes_nothing(tmp_path) -> None:
     assert (target / "a.json").read_text() == "old"
 
 
+def test_a_non_finite_outcome_publishes_nothing(tmp_path) -> None:
+    recorder = _recorder()
+    target = tmp_path / "references" / "core-x"
+    _reference(target, {"commit": "c"})
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "a.json").write_text(
+        '{"canonical": {"x": NaN}, "unhandled": []}', encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="NaN"):
+        recorder.publish(out, target, {"commit": "d"}, ["a"], complete=True)
+
+    assert (target / "a.json").read_text() == "old"
+
+
 def test_a_complete_recording_replaces_the_reference_and_keeps_the_declarations(tmp_path) -> None:
     recorder = _recorder()
     target = tmp_path / "references" / "core-x"
@@ -300,7 +320,7 @@ def test_a_complete_recording_replaces_the_reference_and_keeps_the_declarations(
     recorder.publish(_outputs(tmp_path / "out", {"a": [], "b": []}), target, {"commit": "d"}, ["a", "b"], complete=True)
 
     assert sorted(path.name for path in target.iterdir()) == ["SOURCE.json", "a.json", "b.json", "intended.json"]
-    assert json.loads((target / "SOURCE.json").read_text()) == {"commit": "d"}
+    assert jsonio.load(target / "SOURCE.json") == {"commit": "d"}
     assert not any(path.name.startswith(".") for path in target.parent.iterdir())
 
 
@@ -328,7 +348,7 @@ def test_a_partial_recording_needs_the_same_commit_and_harness(tmp_path) -> None
         recorder.publish(out, target, {"commit": "d"}, ["a"], complete=False)
     recorder.publish(out, target, {"commit": "c"}, ["a"], complete=False)
 
-    assert json.loads((target / "a.json").read_text()) == {"canonical": {"case": "a"}, "unhandled": []}
+    assert jsonio.load(target / "a.json") == {"canonical": {"case": "a"}, "unhandled": []}
     assert (target / "gone.json").read_text() == "old"
 
 
@@ -345,7 +365,7 @@ def _execute(fake: FakeToolbox, capability: str, provider: str = "fake") -> http
 
 
 def test_the_secondary_provider_gets_the_secondary_document() -> None:
-    case = json.loads((CASES / "dual-provider" / "case.json").read_text(encoding="utf-8"))
+    case = jsonio.load(CASES / "dual-provider" / "case.json")
     fake = FakeToolbox(case)
 
     primary = _execute(fake, "document.structure.extract", "docling").json()["document"]
@@ -375,7 +395,7 @@ def _judge(fake: FakeToolbox, image: bytes) -> httpx.Response:
 
 
 def _dual() -> dict:
-    return json.loads((CASES / "dual-provider" / "case.json").read_text(encoding="utf-8"))
+    return jsonio.load(CASES / "dual-provider" / "case.json")
 
 
 def test_a_page_judgement_answers_the_page_it_was_asked_about() -> None:

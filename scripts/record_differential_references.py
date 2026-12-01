@@ -3,10 +3,11 @@
     uv run python scripts/record_differential_references.py --ref 9d433476 --label core-0.3.11
 
 checks ``--ref`` out in a temporary git worktree, copies this tree's harness
-(``tests/differential``: the runner, the fake Toolbox, the cases and the
-source PDF) into it, and runs the cases there with that tree's own locked
-environment, plus the packages the fake needs at pinned versions
-(``runner.PINNED``). The run is hermetic (``runner.hermetic_environment``).
+(``tests/differential``: the runner, the fake Toolbox, the strict JSON helpers,
+the cases and the source PDF) into it, and runs the cases there with that
+tree's own locked environment, plus the packages the fake needs at pinned
+versions (``runner.PINNED``). The run is hermetic
+(``runner.hermetic_environment``).
 
 Nothing is published until every case ran and the fake answered every call.
 Then ``tests/differential/references/<label>`` gets the cases' normalized

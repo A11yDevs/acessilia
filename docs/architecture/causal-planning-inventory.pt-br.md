@@ -157,7 +157,7 @@ As medianas de tempo de relógio estão no JSON. Elas variam entre execuções d
 
 ### Entre a 0.3.34 e a 0.3.43
 
-Oito dos nove casos mantêm a mesma saída canônica; suas chamadas diferem só em `document.text.normalize`, depois que o `norm-fix` foi para a Toolbox (#804). Em `dual-provider`, a saída canônica muda e `math.convert` cai de 5 para 4 chamadas. É a mudança que a #871 pretendia e registrou nas referências diferenciais (`intended.json`, "core 0.3.40 (#871)"): a conversão da fórmula da página roteada agora é preservada em vez de refeita. A descrição do caso ainda diz o contrário, o que é a #1005. Portanto os dois baselines não são equivalentes na saída, e a diferença está explicada, não escondida.
+Oito dos nove casos mantêm a mesma saída canônica; suas chamadas diferem só em `document.text.normalize`, depois que o `norm-fix` foi para a Toolbox (#804). Em `dual-provider`, a saída canônica muda e `math.convert` cai de 5 para 4 chamadas. É a mudança que a #871 pretendia e registrou nas referências diferenciais (`intended.json`, "core 0.3.40 (#871)"): a conversão da fórmula da página roteada agora é preservada em vez de refeita. A descrição do caso agora diz o mesmo, com a #1005 resolvida; os dois baselines não são equivalentes na saída, e a diferença está explicada, não escondida.
 
 ## Limites
 
