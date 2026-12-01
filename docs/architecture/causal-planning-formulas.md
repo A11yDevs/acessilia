@@ -1,4 +1,4 @@
-# Causal planning pilot: formulas (#934, PRs 2 and 3a)
+# Causal planning pilot: formulas (#934, PRs 2, 3a and 3b)
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](causal-planning-formulas.pt-br.md)
 
@@ -90,14 +90,37 @@ The pinned Fast Downward job solves problems compiled from manifests:
 - **The independent validator.** `validate_causal_plan` is the trust boundary the executor will rely on. Whatever built the plan object, it checks the contract again: the schema, the profile, the indices, the total and the plan digest. It then checks that the identity is the problem's, and that the domain and problem texts match their digests. Next, it reads both texts (`planning.causal_pddl`) and replays the plan: binding, argument types, preconditions, effects (deletions, then additions) and cost of each step, then the goal and the total.
 - **What the reader accepts.** It accepts the subset of `planning/domain-fragment@1` that a validated composition emits, and the problem form the compiler emits, and checks their invariants again: requirements, a type hierarchy without cycles, typed signatures, unique sections, and a goal of ground positive atoms. It rejects any other construction, and malformed text, with `CausalPddlError`. It is not a general PDDL validator.
 
+## Closed loop (#934 PR 3b)
+
+`execution.causal_loop.run_causal_loop` plans, executes and observes in rounds, within bounds.
+
+- **Actions by binding.** `execution.causal_actions.CausalActionRegistry` maps a capability binding (`capability@version`) to its handler, never an action name. The production registry (`formula_action_registry`) holds:
+  - `math.convert@1` and `math.verbalize@1`, through the same per-formula functions as the 2.4 methods (`convert_formula`, `verbalize_formula`);
+  - no recognition yet: the legacy step adds the vision fallback, which is not a fragment (#1012).
+
+  A capability without a handler is not offered to the planner.
+- **Execution.** `execution.causal_executor.execute_causal_plan` first passes the plan through `validate_causal_plan`, and runs nothing for a plan made for an older manifest (`stale-plan`). Each capability step runs inside the derived-write log, so a content change invalidates the old results (#840). Each step is then confirmed by observation (`observe_formulas`, the compiler's projection without the policy facts):
+  - a capability step is confirmed when the atoms its action adds are observed and the ones it deletes are not;
+  - a delivery is confirmed when its preconditions hold.
+
+  A handler that reports success without the result is `effect-not-observed`. The first step that is not confirmed (`failed`, `unavailable`, `effect-not-observed`) stops the run. Each step is journaled with the plan digest (`on_step`).
+- **Rounds.** These rules are Python policy; what to call and in which order is the plan's:
+  - a capability that could not serve leaves the catalogue snapshot for the rest of the job;
+  - one that failed, or whose effect was not observed, spends an attempt, and leaves at `attempt_budget`;
+  - a carried-out plan with an open goal (a formula found, a result made stale) is a discovery;
+  - every replan counts toward `max_replans` (`replan-limit`);
+  - a planning outcome without a plan ends the loop with its name.
+
+  Without the full route, degraded delivery is planned when the policy allows it, and the problem is unsolvable when it does not.
+- **Report.** The rounds (snapshot, planning result, execution), the withdrawn capabilities and why, the calls per capability, and each formula's final status from the last observation: `delivered`, `delivered-degraded` or `pending`. A formula classified `unresolved` stays `pending` for human review, so an empty plan never reads as full accessibility.
+
 ## Not yet
 
-- The closed loop (#934 PR 3b): executing a plan's actions through their bindings, confirming each effect by a new projection of the observed manifest, bounded replanning and the execution outcomes.
 - Checkpoint identity, profile migration and rollback, and the opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c, #1012). Its gates, recorded in #1012:
   - the variable context: the projection reads the manifest's variables, the canonical build the delivered payload's;
   - content revision: a result's validity relies on the executor's #840 invalidation, not on a revision stored in its provenance;
-  - `unresolved` formulas, left out here, must stay pending for human review;
-  - the render capability a crop needs (`pdf.render`), the whole catalogue identity, and the observed effects of each action;
+  - `unresolved` formulas stay `pending` in the loop's report; the runtime must route them to human review;
+  - recognition as an action (with the render capability a crop needs, `pdf.render`), and the whole catalogue identity;
   - the legacy alternatives (vision fallback, human review) as fragments or as listed exceptions.
-- Exhausted attempts as degradation evidence (closed loop, #934 PR 3b).
+- Persisting the loop's journal and rounds in checkpoints, and resuming them (#934 PR 3c).
 - Differential validation against the 2.4 profile and the `math-reference` case (#934 PR 4, #1010).

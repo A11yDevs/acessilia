@@ -2,6 +2,25 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.49 — the causal profile's closed loop (#934)
+
+`execution.causal_loop.run_causal_loop` runs the formula pilot in rounds: it
+plans from the manifest as it is, executes the plan
+(`execution.causal_executor.execute_causal_plan`) and plans again within
+`max_replans`. The executor checks the plan with `validate_causal_plan`, runs
+nothing for a plan made for an older manifest, calls each capability through
+the handler of its binding (`execution.causal_actions.CausalActionRegistry`)
+inside the derived-write log (#840), and confirms each effect by observing
+the manifest again (`causal_formulas.observe_formulas`); a step that is not
+confirmed stops the run. A capability that could not serve leaves the
+snapshot for the rest of the job, and one that fails spends attempts up to
+`attempt_budget`; degraded delivery then follows from the policy and the
+composition. The report gives each formula `delivered`, `delivered-degraded`
+or `pending`, with `unresolved` formulas pending for human review. The
+production registry has `math.convert@1` and `math.verbalize@1`, through the
+per-formula `convert_formula` and `verbalize_formula` the 2.4 methods now
+share. Nothing is wired into the runtime (#1012).
+
 ## 0.3.48 — refresh the optional-call report from frozen job evidence (#996)
 
 The availability decision of the first plan still supplies the catalogue facts

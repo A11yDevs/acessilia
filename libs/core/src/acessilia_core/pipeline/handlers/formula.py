@@ -15,13 +15,13 @@ no consumer, and both conversions strip the delimiters from their own input.
 
 from __future__ import annotations
 
-from acessilia_core.config import CoreConfig
+from acessilia_core.config import CoreConfig, ToolboxConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.formula_tools import label_spoken_formula
 from acessilia_core.i18n import n, t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import record_derived
-from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _formula_elements_for_obligation
 from acessilia_core.pipeline.formula_conversions import (
     document_variables,
@@ -39,6 +39,46 @@ from acessilia_core.toolbox.toolbox_math_tools import (
 from docstruct.text.named_operators import speak_named_operators
 
 
+def _record(element: ManifestElement, key: str, value: str, variables: frozenset[str]) -> None:
+    element.metadata[key] = value
+    record_conversion(element, key, value, variables)
+    record_derived(element, key)
+
+
+def convert_formula(element: ManifestElement, variables: frozenset[str], *, toolbox: ToolboxConfig) -> str:
+    """Convert ``element``'s marked LaTeX to MathML via ``math.convert`` and record it.
+
+    Returns the MathML, or ``""`` when the formula has no LaTeX or the
+    Toolbox rejected it (nothing is recorded then). Raises
+    :class:`MathCapabilityUnavailable` when the capability cannot serve.
+    Shared by the ``mathml`` method and the causal profile's
+    ``math.convert@1`` action (#934).
+    """
+    latex = marked_latex(element, variables)
+    mathml = toolbox_convert_latex(latex, toolbox=toolbox) if latex else ""
+    if mathml:
+        _record(element, "mathml", mathml, variables)
+    return mathml
+
+
+def verbalize_formula(element: ManifestElement, variables: frozenset[str], *, toolbox: ToolboxConfig) -> str:
+    """Speak ``element``'s marked LaTeX (pt-BR) via ``math.verbalize`` and record it.
+
+    Same contract as :func:`convert_formula`, for ``metadata.verbalization``:
+    shared by the ``latex-verbalizer`` method and the ``math.verbalize@1``
+    action (#934).
+    """
+    latex = marked_latex(element, variables)
+    spoken = (
+        label_spoken_formula(toolbox_verbalize_latex(speak_named_operators(latex), toolbox=toolbox))
+        if latex
+        else ""
+    )
+    if spoken:
+        _record(element, "verbalization", spoken, variables)
+    return spoken
+
+
 def _handle_mathml_method(
     manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
 ) -> MethodResult:
@@ -53,9 +93,8 @@ def _handle_mathml_method(
     converted = 0
     variables = document_variables(manifest)
     for element in elements:
-        latex = marked_latex(element, variables)
         try:
-            mathml = toolbox_convert_latex(latex, toolbox=config.toolbox) if latex else ""
+            mathml = convert_formula(element, variables, toolbox=config.toolbox)
         except MathCapabilityUnavailable as exc:
             logger.warning("Handler mathml: {}", exc)
             return MethodResult(
@@ -64,9 +103,6 @@ def _handle_mathml_method(
                 message=t(MSG_MATHML_UNAVAILABLE).format(reason=exc.reason),
             )
         if mathml:
-            element.metadata["mathml"] = mathml
-            record_conversion(element, "mathml", mathml, variables)
-            record_derived(element, "mathml")
             converted += 1
     if converted == len(elements):
         return MethodResult(
@@ -97,15 +133,8 @@ def _handle_latex_verbalizer_method(
     verbalized = 0
     variables = document_variables(manifest)
     for element in elements:
-        latex = marked_latex(element, variables)
         try:
-            spoken = (
-                label_spoken_formula(
-                    toolbox_verbalize_latex(speak_named_operators(latex), toolbox=config.toolbox)
-                )
-                if latex
-                else ""
-            )
+            spoken = verbalize_formula(element, variables, toolbox=config.toolbox)
         except MathCapabilityUnavailable as exc:
             logger.warning("Handler latex-verbalizer: {}", exc)
             return MethodResult(
@@ -114,9 +143,6 @@ def _handle_latex_verbalizer_method(
                 message=t(MSG_SPEECH_UNAVAILABLE).format(reason=exc.reason),
             )
         if spoken:
-            element.metadata["verbalization"] = spoken
-            record_conversion(element, "verbalization", spoken, variables)
-            record_derived(element, "verbalization")
             verbalized += 1
     if verbalized == len(elements):
         return MethodResult(

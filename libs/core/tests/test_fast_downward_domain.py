@@ -421,3 +421,61 @@ def test_fast_downward_pilot_plans_under_explicit_limits_with_statistics():
     assert sorted(step.binding or "symbolic" for step in result.plan.steps) == [
         "math.convert@1", "math.verbalize@1", "symbolic"
     ]
+
+
+# --- The causal closed loop (#934 PR 3b) ------------------------------------
+# The production engine plans every round; the handlers are deterministic
+# stand-ins for the Toolbox, so each scenario is reproducible.
+
+
+def _loop(handlers, *, allow=True, **kwargs):
+    from pddl_support import build_manifest
+
+    from acessilia_core.execution.causal_actions import CausalActionRegistry
+    from acessilia_core.execution.causal_loop import run_causal_loop
+    from acessilia_core.planning.causal_engine import CausalPlanningEngine
+
+    manifest = build_manifest([_pilot_formula()], [])
+    engine = CausalPlanningEngine(fast_downward=Path(EXECUTABLE))
+    return run_causal_loop(
+        manifest, engine, CausalActionRegistry(handlers), offered=_FULL, allow_degraded_delivery=allow, **kwargs
+    )
+
+
+def _recording(key, value):
+    from acessilia_core.execution.causal_actions import ActionOutcome
+
+    def handler(manifest, element_ids):
+        for element in manifest.elements:
+            if element.id in element_ids:
+                _pilot_converted(element, key, value)
+        return ActionOutcome("succeeded")
+
+    return handler
+
+
+def _refusing(status):
+    from acessilia_core.execution.causal_actions import ActionOutcome
+
+    return lambda manifest, element_ids: ActionOutcome(status, "stand-in")
+
+
+def test_fast_downward_loop_completes_a_formula():
+    report = _loop({"math.convert@1": _recording("mathml", "<math/>"),
+                    "math.verbalize@1": _recording("verbalization", "a vezes b mais c")})
+    assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
+    assert report.calls == {"math.convert@1": 1, "math.verbalize@1": 1}
+
+
+def test_fast_downward_loop_degrades_after_the_budget_is_spent():
+    report = _loop({"math.convert@1": _recording("mathml", "<math/>"), "math.verbalize@1": _refusing("failed")},
+                   attempt_budget=2)
+    assert report.withdrawn["math.verbalize@1"] == "attempts-exhausted"
+    assert report.outcome == "completed" and report.formulas == {"f1": "delivered-degraded"}
+
+
+def test_fast_downward_loop_proves_unsolvable_without_the_route_or_the_policy():
+    report = _loop({"math.convert@1": _recording("mathml", "<math/>"), "math.verbalize@1": _refusing("unavailable")},
+                   allow=False)
+    assert report.withdrawn["math.verbalize@1"] == "unavailable"
+    assert report.outcome == "unsolvable" and report.formulas == {"f1": "pending"}

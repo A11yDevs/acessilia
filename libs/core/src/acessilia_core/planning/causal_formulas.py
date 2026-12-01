@@ -159,6 +159,36 @@ def formula_facts(
     return facts
 
 
+#: Facts the caller's policy states, not the manifest: never observed.
+POLICY_PREDICATES = frozenset({"degradation-allowed"})
+#: The predicates ``formula_facts`` observes in the manifest.
+REPRESENTATION_PREDICATES = frozenset({"has-latex", "has-region", "has-mathml", "has-speech"})
+
+
+def manifest_digest(manifest: ProcessingManifest) -> str:
+    """The manifest identity a problem and its plans carry (``CausalProblem.manifest_sha256``)."""
+    return json_sha256(manifest.model_dump(mode="json", by_alias=True))
+
+
+def observe_formulas(manifest: ProcessingManifest, element_ids: Iterable[str]) -> dict[str, frozenset[str]]:
+    """The representation predicates the manifest supports now, per formula id.
+
+    The same projection the compiler uses (``formula_facts``), without the
+    policy facts: the closed loop confirms an action's effects with it (#934
+    PR 3b). An id that is no formula of the manifest any more observes nothing.
+    """
+    renderable = manifest.source.media_type in RENDER_MEDIA_TYPES
+    variables = document_variables(manifest)
+    wanted = set(element_ids)
+    observed = {element_id: frozenset[str]() for element_id in wanted}
+    for element in manifest.elements:
+        if element.id in wanted and element.type == "formula":
+            observed[element.id] = frozenset(
+                formula_facts(element, renderable=renderable, variables=variables, degradation_allowed=False)
+            )
+    return observed
+
+
 def compile_formula_problem(
     manifest: ProcessingManifest,
     *,
@@ -206,7 +236,7 @@ def compile_formula_problem(
         snapshot_sha256=hashlib.sha256("\n".join(sorted(snapshot)).encode("utf-8")).hexdigest(),
         manifest_id=manifest.manifest_id,
         manifest_revision=manifest.revision,
-        manifest_sha256=json_sha256(manifest.model_dump(mode="json", by_alias=True)),
+        manifest_sha256=manifest_digest(manifest),
         objects=MappingProxyType({symbol: element_id for element_id, symbol in symbols.items()}),
         facts=tuple(facts),
     )

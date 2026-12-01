@@ -1,4 +1,4 @@
-# Piloto do planejamento causal: fórmulas (#934, PRs 2 e 3a)
+# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a e 3b)
 
 Inglês: [versão em inglês](causal-planning-formulas.md).
 
@@ -90,14 +90,37 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 - **O validador independente.** `validate_causal_plan` é a fronteira de confiança de que o executor vai depender. Seja qual for a origem do objeto do plano, ele confere de novo o contrato: o schema, o perfil, os índices, o total e o digest do plano. Depois confere que a identidade é a do problema, e que os textos do domínio e do problema batem com seus digests. Em seguida, lê os dois textos (`planning.causal_pddl`) e reproduz o plano: vínculo, tipos dos argumentos, pré-condições, efeitos (remoções, depois adições) e custo de cada passo, e por fim a meta e o total.
 - **O que o leitor aceita.** Ele aceita o subconjunto de `planning/domain-fragment@1` que uma composição validada emite, e a forma de problema que o compilador emite, e confere de novo suas invariantes: requisitos, uma hierarquia de tipos sem ciclos, assinaturas tipadas, seções únicas e uma meta de átomos positivos ground. Rejeita qualquer outra construção, e texto malformado, com `CausalPddlError`. Não é um validador PDDL genérico.
 
+## Ciclo fechado (#934 PR 3b)
+
+`execution.causal_loop.run_causal_loop` planeja, executa e observa em rodadas, dentro de limites.
+
+- **Ações por vínculo.** `execution.causal_actions.CausalActionRegistry` associa um vínculo de capacidade (`capacidade@versão`) ao seu handler, nunca um nome de ação. O registro de produção (`formula_action_registry`) contém:
+  - `math.convert@1` e `math.verbalize@1`, pelas mesmas funções por fórmula dos métodos do 2.4 (`convert_formula`, `verbalize_formula`);
+  - ainda nenhum reconhecimento: o passo legado acrescenta o fallback visual, que não é fragmento (#1012).
+
+  Uma capacidade sem handler não é oferecida ao planejador.
+- **Execução.** `execution.causal_executor.execute_causal_plan` primeiro passa o plano por `validate_causal_plan`, e não executa nada de um plano feito para um manifesto anterior (`stale-plan`). Cada passo de capacidade roda dentro do log de escritas derivadas, então uma mudança de conteúdo invalida os resultados antigos (#840). Cada passo é então confirmado por observação (`observe_formulas`, a projeção do compilador sem os fatos de política):
+  - um passo de capacidade se confirma quando os átomos que sua ação adiciona são observados e os que ela remove não são;
+  - uma entrega se confirma quando suas pré-condições valem.
+
+  Um handler que relata sucesso sem o resultado termina em `effect-not-observed`. O primeiro passo não confirmado (`failed`, `unavailable`, `effect-not-observed`) interrompe a execução. Cada passo vai para o journal com o digest do plano (`on_step`).
+- **Rodadas.** Estas regras são política do Python; o que chamar e em que ordem é do plano:
+  - uma capacidade que não pôde atender sai do snapshot do catálogo até o fim do job;
+  - uma que falhou, ou cujo efeito não foi observado, gasta uma tentativa, e sai ao atingir `attempt_budget`;
+  - um plano cumprido com uma meta ainda aberta (uma fórmula encontrada, um resultado desatualizado) é uma descoberta;
+  - todo replanejamento conta para `max_replans` (`replan-limit`);
+  - um resultado de planejamento sem plano encerra o ciclo com o mesmo nome.
+
+  Sem a rota plena, a entrega degradada é planejada quando a política a permite, e o problema é insolúvel quando não permite.
+- **Relatório.** As rodadas (snapshot, resultado do planejamento, execução), as capacidades retiradas e o motivo, as chamadas por capacidade e o estado final de cada fórmula pela última observação: `delivered`, `delivered-degraded` ou `pending`. Uma fórmula classificada como `unresolved` fica `pending` para revisão humana, então um plano vazio nunca é lido como acessibilidade plena.
+
 ## Ainda não
 
-- O ciclo fechado (#934 PR 3b): executar as ações do plano pelos seus vínculos, confirmar cada efeito por uma nova projeção do manifesto observado, o replanejamento limitado e os resultados da execução.
 - A identidade de checkpoint, a migração e o rollback de perfil, e a ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c, #1012). Seus gates, registrados na #1012:
   - o contexto de variáveis: a projeção lê as variáveis do manifesto, e a construção canônica, as do payload entregue;
   - a revisão de conteúdo: a validade de um resultado depende da invalidação #840 do executor, não de uma revisão guardada na sua proveniência;
-  - as fórmulas `unresolved`, deixadas de fora aqui, precisam ficar pendentes para revisão humana;
-  - a capacidade de renderização de que um recorte precisa (`pdf.render`), a identidade do catálogo inteiro e os efeitos observados de cada ação;
+  - as fórmulas `unresolved` ficam `pending` no relatório do ciclo; o runtime precisa encaminhá-las para revisão humana;
+  - o reconhecimento como ação (com a capacidade de renderização de que um recorte precisa, `pdf.render`), e a identidade do catálogo inteiro;
   - as alternativas legadas (fallback visual, revisão humana) como fragmentos ou como exceções listadas.
-- Tentativas esgotadas como evidência para degradar (ciclo fechado, #934 PR 3b).
+- Persistir o journal e as rodadas do ciclo em checkpoints, e retomá-los (#934 PR 3c).
 - A validação diferencial contra o perfil 2.4 e o caso `math-reference` (#934 PR 4, #1010).

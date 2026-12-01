@@ -2,6 +2,26 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.49 — o ciclo fechado do perfil causal (#934)
+
+`execution.causal_loop.run_causal_loop` executa o piloto de fórmulas em
+rodadas: planeja a partir do manifesto como ele está, executa o plano
+(`execution.causal_executor.execute_causal_plan`) e replaneja dentro de
+`max_replans`. O executor confere o plano com `validate_causal_plan`, não
+executa nada de um plano feito para um manifesto anterior, chama cada
+capacidade pelo handler do seu vínculo
+(`execution.causal_actions.CausalActionRegistry`) dentro do log de escritas
+derivadas (#840) e confirma cada efeito observando de novo o manifesto
+(`causal_formulas.observe_formulas`); um passo não confirmado interrompe a
+execução. Uma capacidade que não pôde atender sai do snapshot até o fim do
+job, e uma que falha gasta tentativas até `attempt_budget`; a entrega
+degradada decorre então da política e da composição. O relatório dá a cada
+fórmula `delivered`, `delivered-degraded` ou `pending`, com as fórmulas
+`unresolved` pendentes para revisão humana. O registro de produção tem
+`math.convert@1` e `math.verbalize@1`, pelas funções por fórmula
+`convert_formula` e `verbalize_formula`, que os métodos do 2.4 agora
+compartilham. Nada é ligado ao runtime (#1012).
+
 ## 0.3.48 — atualizar o relatório de chamadas opcionais com a evidência do job (#996)
 
 A decisão de disponibilidade do primeiro plano continua fornecendo os fatos de
