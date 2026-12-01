@@ -48,6 +48,9 @@ INCOMPLETE_EXIT_CODES = frozenset({12, 13})
 RESOURCE_LIMIT_EXIT_CODES = frozenset({20, 21, 22, 23, 24})
 #: What Fast Downward's eager search prints when its open list ran empty.
 EXHAUSTED_STATE_SPACE = "Completely explored state space -- no solution!"
+#: Time a timed-out planner has to handle SIGTERM before the process group is killed.
+#: The Docker wrapper needs this window to stop the container it started.
+TERMINATION_GRACE_SECONDS = 2.0
 
 Statistics = Mapping[str, int | float | str | bool]
 
@@ -160,10 +163,12 @@ def run_fast_downward(
 
 
 def _run(arguments: list[str], workdir: Path, timeout_seconds: int) -> tuple[int, str, str]:
-    """Run the planner in its own process group, and kill the whole group at the timeout.
+    """Run the planner in its own process group, and stop the whole group at the timeout.
 
     The driver starts the translator and the search as child processes; killing
-    only the driver would leave them running.
+    only the driver would leave them running. A wrapper (the Docker script) also
+    needs a chance to stop the container it started, so the group receives
+    SIGTERM first and SIGKILL only after :data:`TERMINATION_GRACE_SECONDS`.
     """
     posix = os.name == "posix"
     with subprocess.Popen(
@@ -173,13 +178,33 @@ def _run(arguments: list[str], workdir: Path, timeout_seconds: int) -> tuple[int
         try:
             stdout, stderr = process.communicate(timeout=timeout_seconds)
         except subprocess.TimeoutExpired as exc:
-            if posix:
-                os.killpg(process.pid, signal.SIGKILL)
-            else:  # pragma: no cover - Windows
-                process.kill()
-            output, _ = process.communicate()
-            raise subprocess.TimeoutExpired(exc.cmd, timeout_seconds, output=output) from None
+            stdout, stderr = _stop(process, posix=posix)
+            raise subprocess.TimeoutExpired(
+                exc.cmd, timeout_seconds, output=stdout, stderr=stderr
+            ) from None
     return process.returncode, stdout, stderr
+
+
+def _stop(process: subprocess.Popen[str], *, posix: bool) -> tuple[str, str]:
+    """Terminate the planner's process group, escalating after the grace period."""
+    if posix:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:  # pragma: no cover - exited between timeout and signal
+            pass
+    else:  # pragma: no cover - Windows
+        process.terminate()
+    try:
+        return process.communicate(timeout=TERMINATION_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        if posix:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:  # pragma: no cover
+                pass
+        else:  # pragma: no cover - Windows
+            process.kill()
+        return process.communicate()
 
 
 _STATISTICS: tuple[tuple[str, str, type], ...] = (

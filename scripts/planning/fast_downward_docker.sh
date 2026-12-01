@@ -32,5 +32,28 @@ for arg in "$@"; do
 done
 
 # Files written in the mounted working directory belong to the caller.
-exec docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
-  "${mounts[@]}" -w "$PWD" "$FAST_DOWNWARD_IMAGE" "$@"
+# Keep the container name so a timeout can stop the daemon-side container even
+# after the docker client is gone (the client's process group does not own it).
+container="acessilia-fd-$(date +%s)-$$-${RANDOM}"
+docker_pid=""
+
+cleanup() {
+  status=$?
+  docker kill "$container" >/dev/null 2>&1 || true
+  if [ -n "$docker_pid" ]; then
+    kill "$docker_pid" 2>/dev/null || true
+    wait "$docker_pid" 2>/dev/null || true
+  fi
+  # The container may have appeared after the first kill; remove it if so.
+  docker rm -f "$container" >/dev/null 2>&1 || true
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 143' INT TERM
+
+docker run --rm --name "$container" --init --platform linux/amd64 \
+  --user "$(id -u):$(id -g)" "${mounts[@]}" -w "$PWD" "$FAST_DOWNWARD_IMAGE" "$@" &
+docker_pid=$!
+status=0
+wait "$docker_pid" || status=$?
+exit "$status"
