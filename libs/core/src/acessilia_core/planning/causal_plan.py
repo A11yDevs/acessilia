@@ -43,6 +43,7 @@ from acessilia_core.planning.causal_pddl import (
     read_domain,
     read_problem,
 )
+from acessilia_core.planning.fragments import ComposedDomain
 from acessilia_core.planning.profiles import CAUSAL_PROFILE
 
 CAUSAL_PLAN_SCHEMA_VERSION: Literal["1.0.0"] = "1.0.0"
@@ -223,15 +224,20 @@ def build_causal_plan(problem: CausalProblem, *, planner: str, steps: list[Causa
 
 
 def _domain_identity(problem: CausalProblem) -> CausalDomainIdentity:
+    return domain_identity(problem.domain)
+
+
+def domain_identity(domain: ComposedDomain) -> CausalDomainIdentity:
+    """The identity of a composed domain: its name and digest, and every fragment reference."""
     return CausalDomainIdentity(
-        name=problem.domain.name,
-        sha256=problem.domain.sha256,
+        name=domain.name,
+        sha256=domain.sha256,
         fragments=[
             FragmentIdentity.model_validate(
                 {"kind": ref.kind, "owner": ref.owner, "version": ref.version, "revision": ref.revision,
                  "sha256": ref.sha256}
             )
-            for ref in problem.domain.fragments
+            for ref in domain.fragments
         ],
     )
 

@@ -1,4 +1,4 @@
-# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a e 3b)
+# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b e 3c-1)
 
 Inglês: [versão em inglês](causal-planning-formulas.md).
 
@@ -126,6 +126,34 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 
   `completed` significa que as metas do piloto foram entregues; `needs_review` lista o que fica para uma pessoa, então um plano vazio nunca é lido como acessibilidade plena.
 
+## Checkpoints e retomada (#934 PR 3c-1)
+
+Com um repositório de checkpoint (`run_causal_loop(…, checkpoint=…)`), o ciclo salva seu estado depois de cada passo e de cada rodada. Os passos são contabilizados um a um, então um job interrompido no meio de uma rodada guarda o que essa rodada gastou. O contrato é `execution.causal_checkpoint.CausalCheckpoint` (`schemas/causal_checkpoint.schema.json`). Ele guarda:
+
+- a identidade do job;
+- o último manifesto observado;
+- as contagens de falha, as retiradas e as chamadas;
+- as entregas confirmadas, cada uma com sua revisão de conteúdo;
+- as rodadas usadas e o histórico (o snapshot, o resultado do planejamento, o digest do plano e os passos registrados de cada rodada).
+
+**Identidade** (ADR-0037). A identidade do job é composta por:
+
+- o perfil (`causal@1`) e o schema do checkpoint;
+- o domínio composto sob o catálogo que o job pediu, e cada referência de fragmento;
+- o digest das referências de capacidade do catálogo, e o digest das referências com handler (os vínculos);
+- a política de entrega e os limites (`max_replans`, `failure_budget`).
+
+**Decisão de retomada** (`decide_resume`):
+
+| Checkpoint | Decisão | O que se mantém |
+|---|---|---|
+| nenhum | `fresh` | nada |
+| mesma identidade | `resumed` | tudo |
+| mesmo perfil e schema, outra identidade | `migrated` | o manifesto observado (resultados aceitos), o histórico, as contagens de falha e as retiradas por `failures-exhausted`, as chamadas e as rodadas usadas. As retiradas por indisponibilidade ou falta de handler e as entregas pertencem ao catálogo, ao registro e ao domínio antigos, e são descartadas |
+| outro perfil, schema desconhecido, payload ilegível | a política explícita `incompatible` | `reject` (padrão) levanta `CausalCheckpointRejected`; `restart` começa do manifesto do chamador e registra o motivo |
+
+**Nenhum efeito duas vezes.** Um job retomado ou migrado nunca continua no meio de um plano: ele replaneja a partir do manifesto observado, que substitui o do chamador. Um passo que estava em execução na interrupção é reconciliado pela observação. Se o resultado dele já é fato, não é refeito; se não é, é planejado de novo. Um handler interrompido antes de o passo entrar no journal pode ser chamado de novo, mas o resultado é gravado uma vez só. As rodadas contam para `max_replans` através das retomadas. Um checkpoint causal fica num repositório próprio, que o caminho 2.4 nunca lê. O adaptador para os checkpoints do job e o rollback para o perfil 2.4 fazem parte da ligação ao runtime (3c-3).
+
 ## Ainda não
 
 - A identidade de checkpoint, a migração e o rollback de perfil, e a ligação opt-in ao runtime com o catálogo fail-closed no caminho de produção (#934 PR 3c, #1012). Seus gates, registrados na #1012:
@@ -134,5 +162,5 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
   - as fórmulas `unresolved` ficam `pending` no relatório do ciclo; o runtime precisa encaminhá-las para revisão humana;
   - o reconhecimento como ação (com a capacidade de renderização de que um recorte precisa, `pdf.render`), e a identidade do catálogo inteiro;
   - as alternativas legadas (fallback visual, revisão humana) como fragmentos ou como exceções listadas.
-- Persistir o journal e as rodadas do ciclo em checkpoints, e retomá-los (#934 PR 3c).
+- Guardar o checkpoint do ciclo nos checkpoints do job (uma fase `causal`), e o rollback para o perfil 2.4 (#934 PR 3c-3).
 - A validação diferencial contra o perfil 2.4 e o caso `math-reference` (#934 PR 4, #1010).

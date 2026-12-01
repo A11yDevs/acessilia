@@ -72,7 +72,7 @@ Quando a família de fórmulas mudar, o PR de aceite registra que a decisão 1 d
 - **Migração:** uma troca de perfil é explícita, nunca implícita. O job replaneja a partir do seu último manifesto observado. Ele mantém o journal de operações, os resultados aceitos e os orçamentos. As operações pendentes são reconciliadas pelo id da operação antes de planejar. Evidência cuja proveniência seja incompatível com o novo perfil não é reaproveitada, e nenhum efeito é aplicado duas vezes.
 - **Rejeição ou reinício:** quando o último estado observado não pode ser reaproveitado com segurança, o job é rejeitado ou reiniciado, por uma política explícita e registrada, nunca em silêncio.
 - **Rollback** para o perfil 2.4 segue as mesmas regras no sentido inverso.
-- `pipeline/retired_checkpoints.py` (#977) é um precedente, não este mecanismo. Ele só age quando há kinds aposentados e replaneja a partir do manifesto inicial do próprio plano salvo, então o progresso parcial pode se perder quando o id do plano muda. O mecanismo acima é a #934 PR 3, com testes de falha, progresso parcial e rollback.
+- `pipeline/retired_checkpoints.py` (#977) é um precedente, não este mecanismo. Ele só age quando há kinds aposentados e replaneja a partir do manifesto inicial do próprio plano salvo, então o progresso parcial pode se perder quando o id do plano muda. O mecanismo acima é a #934 PR 3, com testes de falha, progresso parcial e rollback. Para o perfil causal, `execution.causal_checkpoint` implementa a identidade, a retomada e a migração (#934 PR 3c-1). Ele retoma a partir do último manifesto observado e nunca continua no meio de um plano; o rollback para o perfil 2.4 faz parte da ligação ao runtime (3c-3).
 
 ### Piloto e aceite
 
@@ -108,7 +108,7 @@ Esta ADR continua como Proposta. Decisões em aberto:
 | Schema e composição de fragmentos | Core e Toolbox | #640 PR 2 |
 | Configuração de busca, limites e tolerância absoluta do critério | Core | #1009, antes do aceite do piloto |
 | Comparador semântico e campos voláteis | Core | #1010 |
-| Política de rejeitar ou reiniciar um checkpoint não reaproveitável | Core | #934 PR 3 |
+| Política de rejeitar ou reiniciar um checkpoint não reaproveitável | Core | #934 PR 3c-1: `reject` por padrão, `restart` só explicitamente (`execution.causal_checkpoint`) |
 | Formato da lista de exceções fora do plano | Core | #934 PR 2 |
 
 O aceite exige a revisão dos responsáveis pelo Core e pela Toolbox (processo de ADR, passos 4–5) num PR posterior, que também transforma as emendas propostas em emendas.

@@ -196,6 +196,22 @@ def observe_formulas(manifest: ProcessingManifest, element_ids: Iterable[str]) -
     return observed
 
 
+def refs_digest(refs: Iterable[str]) -> str:
+    """The digest of a set of ``capability@version`` refs, whatever their order."""
+    return hashlib.sha256("\n".join(sorted(set(refs))).encode("utf-8")).hexdigest()
+
+
+def compose_pilot_domain(snapshot: frozenset[str]) -> ComposedDomain:
+    """The pilot's domain composed for ``snapshot``: the core base and the capability fragments it offers."""
+    base, capabilities = production_fragments()
+    return compose(
+        base,
+        [fragment for fragment in capabilities if fragment.owner.label in snapshot],
+        offered=snapshot,
+        name=DOMAIN_NAME,
+    )
+
+
 def compile_formula_problem(
     manifest: ProcessingManifest,
     *,
@@ -215,13 +231,7 @@ def compile_formula_problem(
     if offered is None:
         raise ValueError("The catalogue snapshot is required (#1012)")
     snapshot = frozenset(offered)
-    base, capabilities = production_fragments()
-    domain = compose(
-        base,
-        [fragment for fragment in capabilities if fragment.owner.label in snapshot],
-        offered=snapshot,
-        name=DOMAIN_NAME,
-    )
+    domain = compose_pilot_domain(snapshot)
     formulas = pilot_formulas(manifest)
     symbols = symbol_table([element.id for element in formulas], "formula", {})
     renderable = manifest.source.media_type in RENDER_MEDIA_TYPES
@@ -240,7 +250,7 @@ def compile_formula_problem(
         domain=domain,
         text=text,
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        snapshot_sha256=hashlib.sha256("\n".join(sorted(snapshot)).encode("utf-8")).hexdigest(),
+        snapshot_sha256=refs_digest(snapshot),
         manifest_id=manifest.manifest_id,
         manifest_revision=manifest.revision,
         manifest_sha256=manifest_digest(manifest),

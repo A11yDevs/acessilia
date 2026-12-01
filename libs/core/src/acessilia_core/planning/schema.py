@@ -34,3 +34,15 @@ def causal_plan_schema() -> dict[str, Any]:
 
 def write_causal_plan_schema(destination: Path) -> Path:
     return write_schema(causal_plan_schema(), destination)
+
+
+def causal_checkpoint_schema() -> dict[str, Any]:
+    """The causal loop's checkpoint contract (#934 PR 3c-1), in its validation form."""
+    from acessilia_core.execution.causal_checkpoint import CausalCheckpoint
+
+    document: dict[str, Any] = CausalCheckpoint.model_json_schema(by_alias=True, mode="validation")
+    return document
+
+
+def write_causal_checkpoint_schema(destination: Path) -> Path:
+    return write_schema(causal_checkpoint_schema(), destination)

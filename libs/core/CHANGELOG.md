@@ -2,6 +2,26 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.53 — checkpoints and resume of the causal loop (#934)
+
+`execution.causal_checkpoint` gives the causal closed loop a checkpoint
+(`CausalCheckpoint`, `schemas/causal_checkpoint.schema.json`). It holds the
+job's identity (ADR-0037: the profile, the checkpoint schema, the domain
+composed for the requested catalogue and its fragments, the catalogue and
+bindings digests, the delivery policy and the bounds), the last observed
+manifest, the failure counts, withdrawals and calls, the confirmed deliveries
+with their content revisions, and the history of every round.
+`run_causal_loop(…, checkpoint=…)` saves it after each step, accounted step
+by step, and each round, and first decides how to reuse what the store holds
+(`decide_resume`). The same identity resumes everything. A changed
+catalogue, set of bindings, fragment, policy or bound migrates, keeping the
+accepted results, failure counts and history and dropping
+catalogue-dependent withdrawals and deliveries. Anything else follows the
+explicit `incompatible` policy: `reject` by default, or `restart`. A resumed
+job never continues inside a plan: it plans again from the observed
+manifest, so no effect is applied twice. Nothing is wired into the runtime
+(#1012).
+
 ## 0.3.52 — pin provider failures to the agent boundary contract (#1032)
 
 Generic `RuntimeError` is no longer on the agent degradation allowlist. A

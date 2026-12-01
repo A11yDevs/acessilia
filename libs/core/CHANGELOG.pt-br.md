@@ -2,6 +2,26 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.53 — checkpoints e retomada do ciclo causal (#934)
+
+`execution.causal_checkpoint` dá ao ciclo fechado causal um checkpoint
+(`CausalCheckpoint`, `schemas/causal_checkpoint.schema.json`). Ele guarda a
+identidade do job (ADR-0037: o perfil, o schema do checkpoint, o domínio
+composto para o catálogo pedido e seus fragmentos, os digests do catálogo e
+dos vínculos, a política de entrega e os limites), o último manifesto
+observado, as contagens de falha, as retiradas e as chamadas, as entregas
+confirmadas com suas revisões de conteúdo e o histórico de todas as rodadas.
+`run_causal_loop(…, checkpoint=…)` o salva depois de cada passo, contabilizado
+passo a passo, e de cada rodada, e antes decide como reaproveitar o que o
+repositório guarda (`decide_resume`). A mesma identidade retoma tudo. Um
+catálogo, conjunto de vínculos, fragmento, política ou limite diferente
+migra: mantém os resultados aceitos, as contagens de falha e o histórico, e
+descarta as retiradas que dependem do catálogo e as entregas. Qualquer outro
+caso segue a política explícita `incompatible`: `reject` por padrão, ou
+`restart`. Um job retomado nunca continua no meio de um plano: ele replaneja
+a partir do manifesto observado, então nenhum efeito é aplicado duas vezes.
+Nada é ligado ao runtime (#1012).
+
 ## 0.3.52 — fixar falhas de provedor no contrato da fronteira dos agentes (#1032)
 
 `RuntimeError` genérico deixa de estar na allowlist de degradação dos agentes.

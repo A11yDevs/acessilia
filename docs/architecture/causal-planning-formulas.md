@@ -1,4 +1,4 @@
-# Causal planning pilot: formulas (#934, PRs 2, 3a and 3b)
+# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b and 3c-1)
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](causal-planning-formulas.pt-br.md)
 
@@ -126,6 +126,34 @@ The pinned Fast Downward job solves problems compiled from manifests:
 
   `completed` means the pilot's goals were delivered; `needs_review` lists what is left for a person, so an empty plan never reads as full accessibility.
 
+## Checkpoints and resume (#934 PR 3c-1)
+
+With a checkpoint store (`run_causal_loop(…, checkpoint=…)`), the loop saves its state after every step and every round. Steps are accounted one at a time, so a job stopped inside a round keeps what that round spent. The contract is `execution.causal_checkpoint.CausalCheckpoint` (`schemas/causal_checkpoint.schema.json`). It holds:
+
+- the job's identity;
+- the last observed manifest;
+- the failure counts, withdrawals and calls;
+- the confirmed deliveries, each with its content revision;
+- the rounds used and the history (every round's snapshot, planning outcome, plan digest and journaled steps).
+
+**Identity** (ADR-0037). The job's identity is made of:
+
+- the profile (`causal@1`) and the checkpoint schema;
+- the domain composed under the catalogue the job asked for, and every fragment reference;
+- the digest of the catalogue's capability refs, and the digest of the refs with a handler (the bindings);
+- the delivery policy and the bounds (`max_replans`, `failure_budget`).
+
+**Resume decision** (`decide_resume`):
+
+| Checkpoint | Decision | Kept |
+|---|---|---|
+| none | `fresh` | nothing |
+| same identity | `resumed` | everything |
+| same profile and schema, another identity | `migrated` | the observed manifest (accepted results), the history, the failure counts and the `failures-exhausted` withdrawals, the calls and the rounds used. Withdrawals for unavailability or a missing handler and the deliveries belong to the old catalogue, registry and domain, and are dropped |
+| another profile, an unknown schema, an unreadable payload | the explicit `incompatible` policy | `reject` (the default) raises `CausalCheckpointRejected`; `restart` starts from the caller's manifest and records why |
+
+**No effect twice.** A resumed or migrated job never continues inside a plan: it plans again from the observed manifest, which replaces the caller's. A step that was running when the job stopped is reconciled by observation. If its result is a fact, it is not redone; if not, it is planned again. A handler interrupted before its step was journaled may be called again, but its result is written once. Rounds count toward `max_replans` across resumes. A causal checkpoint lives in its own store, which the 2.4 path never reads. The adapter to the job's checkpoints, and the rollback to the 2.4 profile, are part of the runtime wiring (3c-3).
+
 ## Not yet
 
 - Checkpoint identity, profile migration and rollback, and the opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c, #1012). Its gates, recorded in #1012:
@@ -134,5 +162,5 @@ The pinned Fast Downward job solves problems compiled from manifests:
   - `unresolved` formulas stay `pending` in the loop's report; the runtime must route them to human review;
   - recognition as an action (with the render capability a crop needs, `pdf.render`), and the whole catalogue identity;
   - the legacy alternatives (vision fallback, human review) as fragments or as listed exceptions.
-- Persisting the loop's journal and rounds in checkpoints, and resuming them (#934 PR 3c).
+- Storing the loop's checkpoint in the job's checkpoints (a `causal` phase), and the rollback to the 2.4 profile (#934 PR 3c-3).
 - Differential validation against the 2.4 profile and the `math-reference` case (#934 PR 4, #1010).
