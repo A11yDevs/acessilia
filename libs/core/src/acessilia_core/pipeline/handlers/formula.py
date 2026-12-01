@@ -131,23 +131,32 @@ def _run_formula_method(
     )
 
 
-def _handle_mathml_method(
-    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
-) -> MethodResult:
+def _formula_method_handler(method: _FormulaMethod, name: str, doc: str) -> Callable[..., MethodResult]:
+    """The executor handler of ``method``, under its historical name."""
+
+    def handler(manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig) -> MethodResult:
+        return _run_formula_method(method, manifest, obligation_id, config)
+
+    handler.__name__ = handler.__qualname__ = name
+    handler.__doc__ = doc
+    return handler
+
+
+_handle_mathml_method = _formula_method_handler(
+    _MATHML,
+    "_handle_mathml_method",
     """Convert the target formulas' LaTeX to MathML (metadata.mathml) via math.convert.
 
     An unavailable math.convert fails the method explicitly (no local
     conversion, ADR-0007), so the executor can try another method or replan.
-    """
-    return _run_formula_method(_MATHML, manifest, obligation_id, config)
-
-
-def _handle_latex_verbalizer_method(
-    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
-) -> MethodResult:
+    """,
+)
+_handle_latex_verbalizer_method = _formula_method_handler(
+    _SPEECH,
+    "_handle_latex_verbalizer_method",
     """Generate the pt-BR verbalization of the formulas (metadata.verbalization) via math.verbalize.
 
     An unavailable math.verbalize fails the method explicitly (no local
     verbalizer, ADR-0007).
-    """
-    return _run_formula_method(_SPEECH, manifest, obligation_id, config)
+    """,
+)
