@@ -2,6 +2,17 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.60 — the execution work manifest carries the job policy (#1054)
+
+`_run_plan` now gives the executor a working copy of the manifest carrying the
+job's `inline_math_detection_policy`, while the original manifest remains the
+binding the plan's `manifest_sha256` validates. A legacy plan checkpoint
+without the field can therefore carry the effective policy without changing
+the hash or discarding saved progress; `ExecutorAgent.execute` accepts the
+optional `binding_manifest` and direct callers keep their previous behavior.
+The optional-call gate and the prose/table handlers already read the job's
+`DocumentConfig` directly. No tool, SDK or domain contract changes.
+
 ## 0.3.59 — the causal checkpoint in the job's checkpoints (#1040, #934)
 
 `execution.causal_checkpoint_store.JobCausalCheckpointStore` keeps the causal

@@ -225,12 +225,13 @@ class ExecutorAgent:
         plan: NominalPlan,
         manifest: ProcessingManifest,
         *,
-        dry_run: bool = False,
+        binding_manifest: ProcessingManifest | None = None, dry_run: bool = False,
         progress: StepProgress | None = None,
         resume: ExecutionResume | None = None,
         on_step: StepCheckpoint | None = None,
     ) -> tuple[ProcessingManifest, ExecutionReport]:
-        self._validate_binding(plan, manifest)
+        # ``manifest`` is the working copy; ``binding_manifest`` keeps the plan hash (#1054).
+        self._validate_binding(plan, binding_manifest or manifest)
         if resume is not None and dry_run:
             raise ValueError("A dry run has no checkpoint to resume")
         working, results, replan_required = self._initial_working_state(

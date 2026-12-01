@@ -167,17 +167,16 @@ def record_inline_math_policy(manifest: ProcessingManifest, policy: str) -> str:
     return policy
 
 
-def inherit_inline_math_policy(
-    manifest: ProcessingManifest, source: ProcessingManifest
-) -> str | None:
-    """Give a recovered work manifest the policy its plan recorded.
+def working_with_inline_math_policy(
+    manifest: ProcessingManifest, policy: str
+) -> ProcessingManifest:
+    """A deep copy of ``manifest`` carrying the job's policy (#1054).
 
-    A legacy plan manifest has no field (adding one would change the hash its
-    plan binds); the execution handlers fall back to the job's document config
-    and the replan records the policy before reconciling."""
-    if INLINE_MATH_POLICY_KEY not in source.extractor.configuration:
-        return None
-    return record_inline_math_policy(manifest, inline_math_policy(source))
+    The executor validates the plan against the original binding manifest and
+    runs the steps on this copy, so the policy never changes the plan hash."""
+    working = manifest.model_copy(deep=True)
+    record_inline_math_policy(working, policy)
+    return working
 
 
 def _inline_math_enabled(manifest: ProcessingManifest, document: DocumentConfig) -> bool:

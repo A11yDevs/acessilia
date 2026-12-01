@@ -2,6 +2,18 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.60 — o manifesto de trabalho da execução carrega a política do job (#1054)
+
+`_run_plan` agora entrega ao executor uma cópia de trabalho do manifesto com a
+`inline_math_detection_policy` do job, enquanto o manifesto original continua
+sendo o vínculo validado pelo `manifest_sha256` do plano. Um checkpoint de
+plano legado sem o campo pode, portanto, carregar a política efetiva sem mudar
+o hash nem descartar o progresso salvo; `ExecutorAgent.execute` aceita o
+`binding_manifest` opcional e chamadores diretos mantêm o comportamento
+anterior. O gate de chamadas opcionais e os handlers de prosa/tabela já leem o
+`DocumentConfig` do job diretamente. Nenhum contrato de tool, SDK ou domínio
+muda.
+
 ## 0.3.59 — o checkpoint causal nos checkpoints do job (#1040, #934)
 
 `execution.causal_checkpoint_store.JobCausalCheckpointStore` guarda o checkpoint

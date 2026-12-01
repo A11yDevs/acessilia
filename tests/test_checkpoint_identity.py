@@ -249,9 +249,41 @@ async def test_a_legacy_execution_checkpoint_inherits_the_plan_policy() -> None:
         None,
         asyncio.get_running_loop(),
         executor=Executor(),
+        inline_math_detection="off",
     )
 
     assert captured["policy"] == "off"
+
+
+@pytest.mark.asyncio
+async def test_the_execution_working_copy_carries_the_job_policy_without_touching_the_binding():
+    """#1054: the job policy goes to the working copy; the original manifest
+    keeps the hash the plan binds."""
+    import asyncio
+
+    from acessilia_core.pipeline.enrichment.inline_math import INLINE_MATH_POLICY_KEY
+    from acessilia_core.planning.planner_agent import PlannerAgent
+
+    manifest = build_manifest([build_element("p-1", "paragraph", text="Text.")], [])
+    _, plan = PlannerAgent().plan(manifest)
+    orchestrator = build_orchestrator()
+
+    class Checkpoints:
+        active = False
+
+        def accept(self, _phase):
+            pass
+
+    working, report = await orchestrator._run_plan(
+        plan, manifest, None, Checkpoints(), None, asyncio.new_event_loop(),
+        executor=orchestrator.executor, inline_math_detection="off",
+    )
+
+    assert report.status == "completed"
+    assert working.extractor.configuration[INLINE_MATH_POLICY_KEY] == "off"
+    assert INLINE_MATH_POLICY_KEY not in manifest.extractor.configuration
+    # The real executor validated the plan against the untouched binding.
+    assert working.manifest_id == manifest.manifest_id
 
 
 @pytest.mark.asyncio
