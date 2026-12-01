@@ -30,6 +30,10 @@ from acessilia_core.config import ToolboxConfig
 from acessilia_core.manifest.derived import invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
+from acessilia_core.pipeline.enrichment.formula_evidence import (
+    current_refusals,
+    refusal_record,
+)
 from acessilia_core.pipeline.enrichment.formulas import (
     _first_agreeing_candidate,
     _formula_by_vision,
@@ -54,26 +58,34 @@ class ReaderUnavailable(RuntimeError):
         self.reason = reason
 
 
-def reading_refusals(element: ManifestElement) -> dict[str, dict[str, Any]]:
-    """The formula's recorded refusals (reader -> its refused readings); a malformed record reads as none."""
-    refused = element.metadata.get(FORMULA_READING_REFUSED)
-    if not isinstance(refused, dict):
-        return {}
-    return {reader: dict(value) if isinstance(value, dict) else {} for reader, value in refused.items()}
+def reading_refusals(element: ManifestElement, source_sha256: str) -> dict[str, dict[str, Any]]:
+    """The refused readings still about the formula (reader -> its refused readings, ``formula_evidence``)."""
+    return {
+        reader: dict(record["rejected"]) if isinstance(record.get("rejected"), dict) else {}
+        for reader, record in current_refusals(element, source_sha256).items()
+    }
 
 
-def record_refusal(element: ManifestElement, reader: str, rejected: dict[str, Any]) -> None:
-    """Record that ``reader`` gave no reading of ``element``, so it is not asked again."""
-    element.metadata[FORMULA_READING_REFUSED] = {**reading_refusals(element), reader: dict(rejected)}
+def record_refusal(element: ManifestElement, reader: str, rejected: dict[str, Any], source_sha256: str) -> None:
+    """Record that ``reader`` gave no reading of ``element`` as it is now, so it is not asked again.
+
+    Refusals no longer about the formula (older content, another crop) are dropped.
+    """
+    element.metadata[FORMULA_READING_REFUSED] = {
+        **current_refusals(element, source_sha256),
+        reader: refusal_record(element, reader, rejected, source_sha256),
+    }
     element.metadata.pop("formula_recognition_failure", None)
 
 
 def _accept(
-    element: ManifestElement, gate: _TextLayerGate, latex: str, method: str, confidence: Any, rank: int, page: int
+    element: ManifestElement, gate: _TextLayerGate, reading: tuple[str, str, Any, int], page: int, source_sha256: str
 ) -> None:
-    """Fold an accepted reading: the legacy record, the LaTeX evidence, and a new content."""
+    """Fold an accepted reading (latex, method, confidence, rank): the legacy record, the LaTeX evidence,
+    and a new content."""
+    latex, method, confidence, rank = reading
     original_text = element.text or ""
-    for refusals in reading_refusals(element).values():
+    for refusals in reading_refusals(element, source_sha256).values():
         gate.rejected = {**refusals, **gate.rejected}
     _record_formula_recognition(
         element, latex=latex, method=method, confidence=confidence, rank=rank,
@@ -91,6 +103,7 @@ def recognize_formula_crop(
     *,
     toolbox: ToolboxConfig,
     agreement_min: float,
+    source_sha256: str,
 ) -> CropReading:
     """``math.recognize`` on a formula's saved crop, folded into ``element``.
 
@@ -104,9 +117,9 @@ def recognize_formula_crop(
     candidates = toolbox_recognize_formula(image_bytes, toolbox=toolbox, raise_on_unavailable=True)
     latex, confidence, rank = _first_agreeing_candidate(candidates, gate, "math.recognize")
     if not latex:
-        record_refusal(element, "math.recognize", gate.rejected)
+        record_refusal(element, "math.recognize", gate.rejected, source_sha256)
         return "refused"
-    _accept(element, gate, latex, "math.recognize", confidence, rank, page_number)
+    _accept(element, gate, (latex, "math.recognize", confidence, rank), page_number, source_sha256)
     return "recognized"
 
 
@@ -137,13 +150,13 @@ def fold_vision_formula_reading(
     gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
     latex = gate.accept("vision", normalize_latex(output.formula_latex or ""))
     if latex:
-        _accept(element, gate, latex, "vision", output.confidence, 1, page_number)
+        _accept(element, gate, (latex, "vision", output.confidence, 1), page_number, manifest.source.sha256)
         return "recognized"
     rejected: dict[str, Any] = {}
-    for refusals in reading_refusals(element).values():
+    for refusals in reading_refusals(element, manifest.source.sha256).values():
         rejected.update(refusals)
     rejected.update(gate.rejected)
-    record_refusal(element, "vision.formula", gate.rejected)
+    record_refusal(element, "vision.formula", gate.rejected, manifest.source.sha256)
     element.metadata["formula_recognition"] = {"method": "text-layer", "rejected": rejected}
     return "refused"
 

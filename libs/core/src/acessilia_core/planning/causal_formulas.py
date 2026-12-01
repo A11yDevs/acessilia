@@ -61,10 +61,11 @@ from types import MappingProxyType
 from acessilia_core.hashing import json_sha256
 from acessilia_core.manifest.builder import formula_has_latex
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.pipeline.enrichment.common import (
-    FORMULA_READING_REFUSED,
-    formula_region_evidence,
-    saved_crop_path,
+from acessilia_core.pipeline.enrichment.common import formula_region_evidence
+from acessilia_core.pipeline.enrichment.formula_evidence import (
+    RENDERER,
+    current_crop,
+    current_refusals,
 )
 from acessilia_core.pipeline.formula_conversions import (
     conversion_is_current,
@@ -169,11 +170,11 @@ def pilot_formulas(manifest: ProcessingManifest) -> list[ManifestElement]:
 
     return [
         element for element in manifest.elements
-        if element.type == "formula" and not unresolved(element) and not _unread(element)
+        if element.type == "formula" and not unresolved(element) and not _unread(element, manifest.source.sha256)
     ]
 
 
-def _unread(element: ManifestElement) -> bool:
+def _unread(element: ManifestElement, source_sha256: str) -> bool:
     """No LaTeX, and no reading left: every reader refused it (the legacy
     ``text-layer`` record), or the renderer refused its region and no crop was
     saved. A reading that was produced is never this, whatever its markup."""
@@ -182,12 +183,7 @@ def _unread(element: ManifestElement) -> bool:
     recognition = element.metadata.get("formula_recognition")
     if isinstance(recognition, dict) and recognition.get("method") == "text-layer":
         return True
-    return saved_crop_path(element) is None and "pdf.render" in _refusals(element)
-
-
-def _refusals(element: ManifestElement) -> dict[str, object]:
-    refused = element.metadata.get(FORMULA_READING_REFUSED)
-    return refused if isinstance(refused, dict) else {}
+    return current_crop(element, source_sha256) is None and RENDERER in current_refusals(element, source_sha256)
 
 
 #: The readings a recorded recognition accepted (the legacy step's and the
@@ -217,13 +213,14 @@ def formula_facts(
     renderable: bool,
     variables: frozenset[str],
     degradation_allowed: bool,
+    source_sha256: str,
 ) -> list[str]:
-    """The representation predicates ``element``'s observed state supports."""
+    """The representation predicates ``element``'s observed state supports, in a source of ``source_sha256``."""
     facts = []
     if _has_latex(element):
         facts.append("has-latex")
     elif "formula_recognition" not in element.metadata:
-        facts.extend(_reading_facts(element, renderable=renderable))
+        facts.extend(_reading_facts(element, renderable=renderable, source_sha256=source_sha256))
     marked: dict[frozenset[str], str] = {}
     for key, predicate in (("mathml", "has-mathml"), ("verbalization", "has-speech")):
         if conversion_is_current(element, key, variables, marked):
@@ -233,12 +230,17 @@ def formula_facts(
     return facts
 
 
-def _reading_facts(element: ManifestElement, *, renderable: bool) -> list[str]:
-    """What a formula with no LaTeX and no recorded reading can still be read from."""
-    refused = _refusals(element)
-    if saved_crop_path(element) is not None:
+def _reading_facts(element: ManifestElement, *, renderable: bool, source_sha256: str) -> list[str]:
+    """What a formula with no LaTeX and no recorded reading can still be read from.
+
+    Only evidence still about the formula counts (``formula_evidence``, #1048):
+    a crop of another source, content or region, or a refusal of older
+    content or another crop, is none.
+    """
+    refused = current_refusals(element, source_sha256)
+    if current_crop(element, source_sha256) is not None:
         facts = ["has-crop"]
-    elif "pdf.render" not in refused and formula_region_evidence(element, renderable=renderable):
+    elif RENDERER not in refused and formula_region_evidence(element, renderable=renderable):
         facts = ["has-region"]
     else:
         return []
@@ -276,7 +278,8 @@ def observe_formulas(manifest: ProcessingManifest, element_ids: Iterable[str]) -
     for element in manifest.elements:
         if element.id in wanted and element.type == "formula":
             observed[element.id] = frozenset(
-                formula_facts(element, renderable=renderable, variables=variables, degradation_allowed=False)
+                formula_facts(element, renderable=renderable, variables=variables, degradation_allowed=False,
+                              source_sha256=manifest.source.sha256)
             )
     return observed
 
@@ -341,7 +344,8 @@ def compile_formula_problem(
         [f"({predicate} {symbols[element.id]})"
          for element in formulas
          for predicate in formula_facts(
-             element, renderable=renderable, variables=variables, degradation_allowed=degradation_allowed
+             element, renderable=renderable, variables=variables, degradation_allowed=degradation_allowed,
+             source_sha256=manifest.source.sha256,
          )]
         + [f"(formula-delivered {symbols[element.id]})" for element in formulas if element.id in done]
     )

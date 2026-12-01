@@ -16,6 +16,7 @@ from reading_support import (
     formula,
     registry,
     vision,
+    with_crop,
 )
 
 from acessilia_core.agents.model_calls import ModelCallClosed
@@ -154,8 +155,10 @@ def test_an_outage_of_the_vision_reader_withdraws_it(tmp_path, toolbox):
 
 
 def test_a_lost_crop_is_cropped_again_without_withdrawing_the_reader(tmp_path, toolbox):
-    manifest = build_manifest([formula(region_crop=str(tmp_path / "gone.png"))], [])
+    manifest = build_manifest([with_crop(formula(), tmp_path, write=False)], [])
     report = _loop(manifest, registry(tmp_path), offered=READERS - {"vision.formula@1"}, failure_budget=1)
+    assert report.history[0].steps[0].action == "recognize-formula"
+    assert report.history[0].steps[0].status == "declined"
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
     assert report.withdrawn == {} and toolbox.calls == ["crop", "recognize"]
 
@@ -304,3 +307,15 @@ def test_a_resumed_job_still_charges_a_decline_made_before_the_stop(tmp_path, to
     assert [step.charged for record in report.history for step in record.steps
             if step.binding == "math.recognize@1"] == [False, True]
     assert report.withdrawn == {"math.recognize@1": "failures-exhausted"} and report.outcome == "unsolvable"
+
+
+def test_a_job_resumed_with_another_data_directory_crops_again(tmp_path, toolbox):
+    # #1048: the crop is recorded relative to the data directory; a checkpoint
+    # restored elsewhere finds no crop there, declines it once and crops again.
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    manifest = build_manifest([with_crop(formula(), first)], [])
+    report = _loop(manifest, registry(second), offered=READERS - {"vision.formula@1"}, failure_budget=1)
+    assert report.outcome == "completed" and report.withdrawn == {}
+    assert manifest.elements[0].metadata["region_crop"].startswith(str(second))

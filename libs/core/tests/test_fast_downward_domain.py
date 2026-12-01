@@ -360,9 +360,9 @@ def test_fast_downward_pilot_prefers_math_recognize_to_the_vision_reader(tmp_pat
 
 def test_fast_downward_pilot_reads_by_vision_once_math_recognize_refused(tmp_path):
     # #934 PR 3c-2: the saved crop is read again, by the other reader; it is not rendered twice.
-    refused = _pilot_formula(
-        text="a mais b", region_crop=str(tmp_path / "f1.png"), formula_reading_refused={"math.recognize": {}}
-    )
+    from reading_support import refuse, with_crop
+
+    refused = refuse(with_crop(_pilot_formula(text="a mais b"), tmp_path, write=False), "math.recognize")
     actions = _pilot_plan([refused], tmp_path, offered=_READERS)
     assert actions is not None and actions[0] == "read-formula-by-vision"
     assert "crop-formula-region" not in actions and "recognize-formula" not in actions

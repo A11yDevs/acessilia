@@ -2,6 +2,31 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.57 — validity of the causal pilot's evidence (#1048, #934)
+
+The causal formula pilot reads a crop, a refusal or a conversion as a fact
+only while it is still about the formula
+(`pipeline.enrichment.formula_evidence`, no I/O):
+
+- `pdf.render@2` records `region_crop_ref`: the crop's path relative to the
+  run's data directory, its SHA-256, and the source digest, content revision
+  and region it was cut from. A crop of another source, content or region,
+  or with a path outside the data directory, is no crop; the legacy
+  `region_crop` path alone is no evidence, and the region is cropped again.
+  The readers resolve the path inside their data directory (a symbolic link
+  out of it included) and check the bytes' digest; a crop that fails is
+  forgotten and declined.
+- `formula_reading_refused` records, per reader, the content revision and
+  the crop (or, for the renderer, the region) it refused; a refusal of older
+  content or of another crop is ignored.
+- `record_conversion` records the content revision the conversion read, and
+  `conversion_is_current` reads a result of replaced content as stale even
+  when the #840 invalidation did not run (#1012). Records from before are
+  read as before.
+
+The crop actions (`pdf.render@2`, `math.recognize@1`, `vision.formula@1`)
+are registered only with a `FormulaSource`. Nothing is wired into the runtime.
+
 ## 0.3.56 — degraded objects are counted once (#975)
 
 `pddl_visual_failures` now counts each element at most once, in the category of
@@ -14,6 +39,7 @@ without a visual category falls back to its first recorded failure. The reason
 counts of elements with a single failure are unchanged. ADR-0034 documents the
 semantics, and the model-call metrics also expose cumulative abandonment,
 cancellation and shutdown counters (#974).
+
 
 ## 0.3.55 — recognition as an action of the causal loop (#934)
 

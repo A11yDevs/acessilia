@@ -2,6 +2,31 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.57 — validade da evidência do piloto causal (#1048, #934)
+
+O piloto causal de fórmulas só lê um recorte, uma recusa ou uma conversão
+como fato enquanto ele ainda se refere à fórmula
+(`pipeline.enrichment.formula_evidence`, sem I/O):
+
+- o `pdf.render@2` registra `region_crop_ref`: o caminho do recorte relativo ao
+  diretório de dados do run, o SHA-256, e o digest da fonte, a revisão de
+  conteúdo e a região de onde ele foi recortado. Um recorte de outra fonte,
+  outro conteúdo ou outra região, ou com caminho fora do diretório de dados,
+  não é recorte; o caminho legado `region_crop` sozinho não é evidência, e a
+  região é recortada de novo. Os leitores resolvem o caminho dentro do seu
+  diretório de dados (inclusive um link simbólico para fora dele) e conferem
+  o digest dos bytes; um recorte que falha é esquecido e recusado;
+- `formula_reading_refused` registra, por leitor, a revisão de conteúdo e o
+  recorte (ou, para o renderizador, a região) que ele recusou; uma recusa de
+  conteúdo antigo ou de outro recorte é ignorada;
+- `record_conversion` registra a revisão de conteúdo que a conversão leu, e
+  `conversion_is_current` lê um resultado de conteúdo substituído como
+  desatualizado mesmo quando a invalidação #840 não rodou (#1012). Registros
+  anteriores são lidos como antes.
+
+As ações de recorte (`pdf.render@2`, `math.recognize@1`, `vision.formula@1`)
+só são registradas com um `FormulaSource`. Nada é ligado ao runtime.
+
 ## 0.3.56 — objetos degradados são contados uma vez (#975)
 
 `pddl_visual_failures` agora conta cada elemento no máximo uma vez, na categoria
@@ -14,6 +39,7 @@ tipo sem categoria visual usa sua primeira falha registrada. As contagens por
 motivo de elementos com uma única falha não mudam. A ADR-0034 documenta a
 semântica, e as métricas de chamadas de modelo também expõem contadores
 cumulativos de abandono, cancelamento e fechamento (#974).
+
 
 ## 0.3.55 — reconhecimento como ação do ciclo causal (#934)
 

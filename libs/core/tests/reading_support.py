@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 from core_config_support import default_core_config
 from pddl_support import build_element
@@ -14,6 +16,12 @@ from acessilia_core.execution.causal_actions import (
 )
 from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.enrichment import formula_readers
+from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
+from acessilia_core.pipeline.enrichment.formula_evidence import (
+    CROP_REF,
+    crop_reference,
+    refusal_record,
+)
 from acessilia_sdk.operations.formula import FormulaCrop
 
 BOX = BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT")
@@ -32,10 +40,34 @@ def formula(element_id="f1", *, text=TEXT_LAYER, reading_order=1, **metadata):
     return element
 
 
-def cropped(tmp_path, element_id="f1", **kwargs):
-    crop = tmp_path / f"{element_id}.png"
-    crop.write_bytes(b"png")
-    return formula(element_id, region_crop=str(crop), **kwargs)
+#: The source digest ``build_manifest`` gives every manifest.
+SOURCE = "a" * 64
+
+
+def with_crop(element, tmp_path, *, content=b"png", write=True):
+    """Give ``element`` a crop under ``tmp_path`` (the run's data directory), as ``pdf.render`` records it."""
+    crop = tmp_path / f"{element.id}.png"
+    if write:
+        crop.write_bytes(content)
+    element.metadata["region_crop"] = str(crop)
+    element.metadata[CROP_REF] = crop_reference(
+        element, path=crop.name, sha256=hashlib.sha256(content).hexdigest(), source_sha256=SOURCE
+    )
+    return element
+
+
+def refuse(element, reader, rejected=None):
+    """Record a refusal by ``reader`` of ``element`` as it is now."""
+    refused = element.metadata.setdefault(FORMULA_READING_REFUSED, {})
+    refused[reader] = refusal_record(element, reader, rejected or {}, SOURCE)
+    return element
+
+
+def cropped(tmp_path, element_id="f1", *, refused=None, **kwargs):
+    element = with_crop(formula(element_id, **kwargs), tmp_path)
+    for reader, rejected in (refused or {}).items():
+        refuse(element, reader, rejected)
+    return element
 
 
 def vision(kind="formula", latex=AGREEING, description="", uncertain=False):

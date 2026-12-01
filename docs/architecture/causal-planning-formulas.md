@@ -1,4 +1,4 @@
-# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1 and 3c-2)
+# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2 and 3c-3a)
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](causal-planning-formulas.pt-br.md)
 
@@ -35,7 +35,7 @@ The fragments are package data in `libs/core/src/acessilia_core/planning/domains
 | Predicate | Evidence |
 |---|---|
 | `has-latex` | non-empty text with LaTeX markup, or with `metadata.latex_markup` (`manifest.builder.formula_has_latex`), or that a recorded recognition accepted (`formula_recognition` by `math.recognize` or `vision`, the legacy step's record included; `text-layer` is a refusal) |
-| `has-crop` | no LaTeX, no recognition recorded, and a saved crop (`metadata.region_crop`) |
+| `has-crop` | no LaTeX, no recognition recorded, and a crop reference still about the formula (`metadata.region_crop_ref`, see *Evidence validity*) |
 | `has-region` | no LaTeX, no recognition recorded, no saved crop, and a crop page and a usable provenance box in a renderable source (`enrichment.common.formula_region_evidence`), and the renderer has not refused it. A recorded failure (`formula_recognition_failure`) keeps it, as the step retries |
 | `awaits-math-reading` | `has-crop` or `has-region`, and `math.recognize` has not refused this formula (`metadata.formula_reading_refused`) |
 | `has-mathml`, `has-speech` | a non-empty text result that is still current under the document's variables (`formula_conversions.conversion_is_current`) |
@@ -202,11 +202,24 @@ The planner decides that vision follows a refusal of `math.recognize`, through t
 
 A formula turned into a picture leaves the formula goals without spending the vision reader's budget; that the picture's own goals are met is the per-family observer contract (#1034). Without the vision reader offered, a formula `math.recognize` refused has no reading left, and the job is unsolvable, as any goal without a route is; routing such formulas to human review is a gate of the wiring (#1012).
 
+## Evidence validity (#934 PR 3c-3a, #1048)
+
+The projection reads facts from the manifest alone, and a manifest may be restored from a checkpoint or edited outside the core. So the evidence the pilot reads records what it is about, and is a fact only while that still holds. Reading it does no I/O (`pipeline.enrichment.formula_evidence`).
+
+| Evidence | Recorded | A fact while |
+|---|---|---|
+| a crop (`has-crop`) | `region_crop_ref`: the path relative to the run's data directory, the SHA-256 of the bytes, and the source digest, content revision and region (page and box) it was cut from | the source, the formula's content and its region are the same, and the path is relative without `..`. The legacy `region_crop` (an absolute path) stays beside it for the legacy step but is no evidence: a formula with only that is cropped again |
+| a refusal (`awaits-math-reading`, a refused region) | `formula_reading_refused`, reader → the refused readings, the content revision, and the crop digest (a reader) or the region (the renderer) | the content and that crop or region are the same; a refusal of older content or of another crop is no reason not to ask again |
+| a conversion (`has-mathml`, `has-speech`) | `formula_conversion[key].revision`: the content revision the conversion read, beside the variables and the digest | the content revision is the current one, so a result of replaced content is stale even when the #840 invalidation did not run. A record from before the revision was recorded is read as before |
+
+The readers resolve a crop against the data directory they were given, refuse a path that resolves outside it (a symbolic link included), and check the bytes against the recorded digest. A crop that fails any check is forgotten and declined, and the region is cropped again. A checkpoint resumed with another data directory therefore costs one free decline and one render. The crop actions (`pdf.render@2`, `math.recognize@1`, `vision.formula@1`) are registered only with a `FormulaSource`, whose data directory they read from.
+
+What the causal profile trusts from a manifest is what these checks accept; everything else is re-derived.
+
 ## Not yet
 
 - The rollback to the 2.4 profile, the checkpoint store adapter, and the opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c-3, #1012, #1040). Its gates, recorded in #1012:
   - the variable context: the projection reads the manifest's variables, the canonical build the delivered payload's;
-  - content revision: a result's validity relies on the executor's #840 invalidation, not on a revision stored in its provenance;
   - `unresolved` formulas stay `pending` in the loop's report; the runtime must route them to human review;
   - the whole catalogue identity, and offering `vision.formula@1` in the snapshot when the vision model is configured;
   - routing the `needs-review` formulas to the human review flow.
