@@ -16,7 +16,7 @@ not offer it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal
@@ -46,29 +46,28 @@ class ActionOutcome:
 CausalActionHandler = Callable[[ProcessingManifest, tuple[str, ...]], ActionOutcome]
 
 
-class CausalActionRegistry:
-    """Handlers by capability binding (``capability@version``)."""
+class CausalActionRegistry(Mapping[str, CausalActionHandler]):
+    """Handlers by capability binding (``capability@version``), read-only once built."""
 
     def __init__(self, handlers: Mapping[str, CausalActionHandler] | None = None) -> None:
-        self._handlers: dict[str, CausalActionHandler] = {}
-        for binding, handler in (handlers or {}).items():
-            self.register(binding, handler)
+        for binding in handlers or {}:
+            name, _, version = binding.partition("@")
+            if not name or not version.isdigit():
+                raise ValueError(f"a handler is registered for capability@version, got {binding!r}")
+        self._handlers: Mapping[str, CausalActionHandler] = MappingProxyType(dict(handlers or {}))
 
-    def register(self, binding: str, handler: CausalActionHandler) -> None:
-        name, _, version = binding.partition("@")
-        if not name or not version.isdigit():
-            raise ValueError(f"a handler is registered for capability@version, got {binding!r}")
-        self._handlers[binding] = handler
+    def __getitem__(self, binding: str) -> CausalActionHandler:
+        return self._handlers[binding]
 
-    def get(self, binding: str) -> CausalActionHandler | None:
-        return self._handlers.get(binding)
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._handlers)
+
+    def __len__(self) -> int:
+        return len(self._handlers)
 
     def refs(self) -> frozenset[str]:
         """The capability refs that have a handler."""
         return frozenset(self._handlers)
-
-    def handlers(self) -> Mapping[str, CausalActionHandler]:
-        return MappingProxyType(dict(self._handlers))
 
 
 def _per_formula(

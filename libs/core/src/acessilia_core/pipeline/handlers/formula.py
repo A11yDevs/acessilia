@@ -15,6 +15,9 @@ no consumer, and both conversions strip the delimiters from their own input.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+
 from acessilia_core.config import CoreConfig, ToolboxConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.formula_tools import label_spoken_formula
@@ -79,6 +82,55 @@ def verbalize_formula(element: ManifestElement, variables: frozenset[str], *, to
     return spoken
 
 
+@dataclass(frozen=True)
+class _FormulaMethod:
+    """What tells the ``mathml`` and ``latex-verbalizer`` methods apart."""
+
+    name: str
+    produce: Callable[..., str]
+    unavailable: str
+    generated: tuple[str, str]
+    partial: tuple[str, str]
+
+
+_MATHML = _FormulaMethod(
+    "mathml", convert_formula, MSG_MATHML_UNAVAILABLE,
+    step_messages.MSG_MATHML_GENERATED, step_messages.MSG_MATHML_GENERATED_PARTIAL,
+)
+_SPEECH = _FormulaMethod(
+    "latex-verbalizer", verbalize_formula, MSG_SPEECH_UNAVAILABLE,
+    step_messages.MSG_VERBALIZATION_GENERATED, step_messages.MSG_VERBALIZATION_GENERATED_PARTIAL,
+)
+
+
+def _run_formula_method(
+    method: _FormulaMethod, manifest: ProcessingManifest, obligation_id: str, config: CoreConfig
+) -> MethodResult:
+    """Run ``method`` on each target formula; an unavailable capability fails it (ADR-0007)."""
+    elements = _formula_elements_for_obligation(manifest, obligation_id)
+    if not elements:
+        return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
+    produced = 0
+    variables = document_variables(manifest)
+    for element in elements:
+        try:
+            produced += bool(method.produce(element, variables, toolbox=config.toolbox))
+        except MathCapabilityUnavailable as exc:
+            logger.warning("Handler {}: {}", method.name, exc)
+            return MethodResult(
+                success=False, validated=False, message=t(method.unavailable).format(reason=exc.reason)
+            )
+    if produced == len(elements):
+        return MethodResult(
+            success=True, validated=True, message=n(*method.generated, produced).format(count=produced)
+        )
+    return MethodResult(
+        success=False,
+        validated=False,
+        message=n(*method.partial, len(elements)).format(done=produced, total=len(elements)),
+    )
+
+
 def _handle_mathml_method(
     manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
 ) -> MethodResult:
@@ -87,36 +139,7 @@ def _handle_mathml_method(
     An unavailable math.convert fails the method explicitly (no local
     conversion, ADR-0007), so the executor can try another method or replan.
     """
-    elements = _formula_elements_for_obligation(manifest, obligation_id)
-    if not elements:
-        return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
-    converted = 0
-    variables = document_variables(manifest)
-    for element in elements:
-        try:
-            mathml = convert_formula(element, variables, toolbox=config.toolbox)
-        except MathCapabilityUnavailable as exc:
-            logger.warning("Handler mathml: {}", exc)
-            return MethodResult(
-                success=False,
-                validated=False,
-                message=t(MSG_MATHML_UNAVAILABLE).format(reason=exc.reason),
-            )
-        if mathml:
-            converted += 1
-    if converted == len(elements):
-        return MethodResult(
-            success=True,
-            validated=True,
-            message=n(*step_messages.MSG_MATHML_GENERATED, converted).format(count=converted),
-        )
-    return MethodResult(
-        success=False,
-        validated=False,
-        message=n(*step_messages.MSG_MATHML_GENERATED_PARTIAL, len(elements)).format(
-            done=converted, total=len(elements)
-        ),
-    )
+    return _run_formula_method(_MATHML, manifest, obligation_id, config)
 
 
 def _handle_latex_verbalizer_method(
@@ -127,35 +150,4 @@ def _handle_latex_verbalizer_method(
     An unavailable math.verbalize fails the method explicitly (no local
     verbalizer, ADR-0007).
     """
-    elements = _formula_elements_for_obligation(manifest, obligation_id)
-    if not elements:
-        return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
-    verbalized = 0
-    variables = document_variables(manifest)
-    for element in elements:
-        try:
-            spoken = verbalize_formula(element, variables, toolbox=config.toolbox)
-        except MathCapabilityUnavailable as exc:
-            logger.warning("Handler latex-verbalizer: {}", exc)
-            return MethodResult(
-                success=False,
-                validated=False,
-                message=t(MSG_SPEECH_UNAVAILABLE).format(reason=exc.reason),
-            )
-        if spoken:
-            verbalized += 1
-    if verbalized == len(elements):
-        return MethodResult(
-            success=True,
-            validated=True,
-            message=n(*step_messages.MSG_VERBALIZATION_GENERATED, verbalized).format(
-                count=verbalized
-            ),
-        )
-    return MethodResult(
-        success=False,
-        validated=False,
-        message=n(*step_messages.MSG_VERBALIZATION_GENERATED_PARTIAL, len(elements)).format(
-            done=verbalized, total=len(elements)
-        ),
-    )
+    return _run_formula_method(_SPEECH, manifest, obligation_id, config)

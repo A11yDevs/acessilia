@@ -167,7 +167,8 @@ REPRESENTATION_PREDICATES = frozenset({"has-latex", "has-region", "has-mathml", 
 
 def manifest_digest(manifest: ProcessingManifest) -> str:
     """The manifest identity a problem and its plans carry (``CausalProblem.manifest_sha256``)."""
-    return json_sha256(manifest.model_dump(mode="json", by_alias=True))
+    payload = manifest.model_dump(mode="json", by_alias=True)
+    return json_sha256(payload)
 
 
 def observe_formulas(manifest: ProcessingManifest, element_ids: Iterable[str]) -> dict[str, frozenset[str]]:
