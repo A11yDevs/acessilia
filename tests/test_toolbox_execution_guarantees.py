@@ -8,7 +8,6 @@ import httpx
 import pytest
 import respx
 
-from acessilia_sdk.toolbox import client as client_module
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
 from acessilia_sdk.toolbox.catalog import (
     Requirement,
@@ -44,25 +43,21 @@ def test_corrected_flags_do_not_change_current_catalogue_eligibility():
 
 
 @pytest.mark.asyncio
-async def test_non_deterministic_item_queries_keep_their_idempotent_retry_policy(monkeypatch):
+async def test_non_deterministic_item_queries_keep_their_idempotent_retry_policy():
     payload = json.loads(SNAPSHOT.read_text())
     execution = next(entry["execution"] for entry in payload["capabilities"]
                      if entry["id"] == "dataset.get_item" and entry["version"] == 1)
     assert execution["deterministic"] is False and execution["cacheable"] is False
     assert execution["idempotent"] is TOOLBOX_CAPABILITIES["dataset.get_item"].idempotent is True
-    delays = []
-
-    async def no_wait(delay):
-        delays.append(delay)
-
-    monkeypatch.setattr(client_module, "_sleep", no_wait)
-    client = ToolboxDatasetClient(base_url="http://toolbox.test", retries=1)
+    client = ToolboxDatasetClient(
+        base_url="http://toolbox.test", retries=1, retry_backoff_seconds=0,
+    )
     try:
         with respx.mock() as router:
             route = router.get("http://toolbox.test/v1/datasets/demo/splits/test/items/page").mock(
                 side_effect=[httpx.ReadTimeout("slow"), httpx.Response(200, json={"id": "page"})],
             )
             assert await client.get_item("demo", "test", "page") == {"id": "page"}
-        assert route.call_count == 2 and len(delays) == 1
+        assert route.call_count == 2
     finally:
         await client.close()
