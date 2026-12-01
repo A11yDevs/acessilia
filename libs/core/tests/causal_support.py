@@ -71,11 +71,13 @@ class SearchPlanner:
         offered: Iterable[str],
         allow_degraded_delivery: bool,
         delivered: Iterable[str] = (),
+        review_allowed: bool = False,
     ) -> CausalPlanningResult:
         snapshot = frozenset(offered)
         self.calls.append(snapshot)
         problem = compile_formula_problem(
-            manifest, offered=snapshot, allow_degraded_delivery=allow_degraded_delivery, delivered=delivered
+            manifest, offered=snapshot, allow_degraded_delivery=allow_degraded_delivery, delivered=delivered,
+            review_allowed=review_allowed,
         )
         lines = search(problem)
         timings = MappingProxyType({"compile": 0, "search": 0})

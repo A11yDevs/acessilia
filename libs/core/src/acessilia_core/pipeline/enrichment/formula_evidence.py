@@ -14,7 +14,9 @@ handlers that read the crop file check its bytes.
   while the manifest's source, the formula's content and its region are the
   same, and only when its path is a content-addressed crop artifact of the
   data directory: ``artifacts/regions/<scope>/<sha256>.png``, relative,
-  without ``..`` or NUL. The legacy ``region_crop`` (an absolute path) is kept
+  without ``..`` or NUL, whose scope is this source's and this formula's
+  (:func:`crop_scope`): a crop artifact of another formula or source is no
+  crop of this one, even with the same bytes. The legacy ``region_crop`` (an absolute path) is kept
   beside it for the legacy step, but is no evidence here: a formula with only
   that is cropped again.
 - **A refusal** (``formula_reading_refused``, reader -> record): the refused
@@ -35,10 +37,19 @@ crop) is reused, which is correct, since it is about exactly that.
 
 What the causal profile trusts from a manifest is what these checks and
 ``formula_conversions.conversion_is_current`` accept; the rest is re-derived.
+
+The data directory (#1053). The handlers resolve a crop inside the run's
+data directory, check its confinement and its digest, then read it. A file
+swapped between that check and the read (a concurrent writer, a symbolic
+link) is outside the pilot's threat model: the job's data directory is
+written only by the service that runs the job. It is not opened through a
+directory handle (``openat``/``O_NOFOLLOW``); a deployment that shares it
+with an untrusted writer must change that first.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -75,6 +86,11 @@ def region_identity(element: ManifestElement) -> dict[str, Any] | None:
         "page": element_crop_page(element, element.page_number),
         "bbox": provenance.bbox.model_dump(mode="json"),
     }
+
+
+def crop_scope(source_sha256: str, element_id: str) -> str:
+    """The artifact scope of a crop of ``element_id`` cut from the source ``source_sha256``."""
+    return hashlib.sha256(f"{source_sha256}\n{element_id}".encode()).hexdigest()
 
 
 def crop_path_is_confined(path: object, sha256: object) -> bool:
@@ -117,7 +133,7 @@ class FormulaEvidence:
     @classmethod
     def of(cls, element: ManifestElement, source_sha256: str) -> FormulaEvidence:
         revision, region = content_revision(element), region_identity(element)
-        crop = _current_crop(element.metadata.get(CROP_REF), source_sha256, revision, region)
+        crop = _current_crop(element, source_sha256, revision, region)
         refused = element.metadata.get(FORMULA_READING_REFUSED)
         refusals = {
             reader: record
@@ -128,13 +144,15 @@ class FormulaEvidence:
 
 
 def _current_crop(
-    ref: object, source_sha256: str, revision: str, region: dict[str, Any] | None
+    element: ManifestElement, source_sha256: str, revision: str, region: dict[str, Any] | None
 ) -> dict[str, Any] | None:
+    ref = element.metadata.get(CROP_REF)
     if not isinstance(ref, dict) or region is None:
         return None
     valid = (
         isinstance(ref.get("artifact_id"), str) and bool(ref["artifact_id"])
         and crop_path_is_confined(ref.get("path"), ref.get("sha256"))
+        and PurePosixPath(ref["path"]).parts[2] == crop_scope(source_sha256, element.id)
         and ref.get("source_sha256") == source_sha256
         and ref.get("revision") == revision
         and ref.get("region") == region

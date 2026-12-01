@@ -2,6 +2,58 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.62 — the causal formula stage (#934 PR 3c-3c-1, #1012, #1053)
+
+`pipeline.causal_stage.run_causal_formula_stage` runs the causal pilot on the
+manifest the 2.4 execution left, and writes the outcome back on the
+formulas' obligations. Nothing calls it yet; the orchestrator wiring is
+#934 PR 3c-3c-2.
+
+- **Catalogue.** `planning.causal_catalogue` evaluates the pilot's own calls
+  (`toolbox_gate.causal_pilot_requirements`) on the run's catalogue snapshot,
+  with the providers the run calls. `vision.formula@1` is offered only with a
+  vision reader. Without a snapshot the stage raises
+  `CausalCatalogueUnavailable` (fail-closed).
+- **Source.** `FormulaSource.bound` checks the source file against
+  `manifest.source.sha256` before any call (`FormulaSourceMismatch`).
+- **Strict evidence.** `run_causal_loop(strict_evidence=True)` records the
+  mode on the manifest (`extractor.configuration["causal_evidence"]`).
+  Conversions without provenance or revision, legacy readings and the
+  `latex_markup` flag are then no evidence, so they are derived again. The
+  mode is part of the job's identity, so the checkpoint schema is
+  `causal-checkpoint:1.2.0`. A 1.1.0 checkpoint is validated as 1.1.0 (its
+  identity schema, no later fields, the identity digest its writer recorded),
+  then upgraded with the new fields at their `False` defaults, and resumes or
+  migrates; an inconsistent one follows the `incompatible` policy. The strict mode also requires a well-formed variable context.
+  `conversion_is_current(strict=...)` and `formula_has_latex(flag=...)`
+  expose it.
+- **Review route.** The core fragment's revision 3 adds
+  `route-formula-to-review` under the `review-allowed` policy fact, at a cost
+  above every other route. With `review_allowed=True`, a formula with no
+  route left ends `needs-review`, and the others are still delivered. The
+  default is off, as before. The cost is a preference, not a proof: only an
+  optimal search guarantees the route is a last resort.
+- **Routing.** The causal profile is authoritative for the formulas of a job
+  that opts in. Routing is idempotent: an attempt equal to the last one is
+  not added again.
+  - A `needs-review` formula's `verbalize-formula` obligation is escalated to
+    human review: it stays open, with a `human-review` attempt, and any
+    deferral is cleared.
+  - A delivered formula's obligation is satisfied by a `causal@1` attempt.
+  - A degraded delivery stays open, as a warning.
+  - A formula left `ready` or `pending` reopens its obligation, even one the
+    2.4 run had satisfied.
+- **Unvalidated results.** A conversion the strict mode does not accept and
+  the loop did not derive again is moved under `formula_unvalidated` (kept
+  as history). The readability gate counts MathML only when it is
+  structurally MathML, in both profiles.
+- **Errors.** A loop that ends in `error` raises `CausalStageFailed`, and
+  nothing is written back. A missing or unreadable source file is a
+  `FormulaSourceMismatch`, with its cause.
+- **Artifact identity.** A crop is evidence only under its source's and
+  formula's scope (`formula_evidence.crop_scope`). The data-directory threat
+  model is documented.
+
 ## 0.3.61 — the execution work manifest carries the job policy (#1054)
 
 `ExecutorAgent.execute` validates the plan against the manifest it receives and

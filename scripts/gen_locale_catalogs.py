@@ -1095,6 +1095,10 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
         "Escalonado para revisão humana: nenhum método automático satisfez "
         "{kind} ({obligation_id})"
     ),
+    handler_messages.MSG_CAUSAL_DEGRADED: "Perfil causal: a fórmula foi entregue só como LaTeX ({outcome})",
+    handler_messages.MSG_CAUSAL_UNDELIVERED: (
+        "Perfil causal: a fórmula não foi entregue ({status}; o ciclo terminou em {outcome})"
+    ),
     handler_messages.MSG_SKELETON_NO_MATCH: "Esqueleto do provider secundário não casou com a página",
     handler_messages.MSG_SKELETON_APPLIED: "Ordem do esqueleto aplicada nas páginas {pages}",
     handler_messages.MSG_SKELETON_CONFIRMED: "Ordem do esqueleto confirmada nas páginas {pages}",

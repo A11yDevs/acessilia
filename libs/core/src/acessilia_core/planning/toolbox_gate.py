@@ -221,6 +221,21 @@ def _formula_recognizer_calls(
     ]
 
 
+def causal_pilot_requirements(config: CoreConfig) -> list[Requirement]:
+    """The causal formula pilot's Toolbox calls, on the providers the run calls them on (#934, #1012).
+
+    The same providers as the 2.4 methods that make these calls: the crop
+    (``pdf.render``), the reading (``math.recognize``) and the conversions.
+    ``causal_catalogue`` evaluates them on the run's catalogue snapshot.
+    """
+    return [
+        Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
+        Requirement("math.recognize", _provider(config, "toolbox_math_recognize_provider")),
+        Requirement("math.convert", _provider(config, "toolbox_math_provider")),
+        Requirement("math.verbalize", _provider(config, "toolbox_math_provider")),
+    ]
+
+
 def _table_enrichment_calls(
     manifest: ProcessingManifest | None, config: CoreConfig
 ) -> list[Requirement]:
@@ -794,6 +809,7 @@ __all__ = [
     "catalog_cache",
     "decide",
     "capability_ref",
+    "causal_pilot_requirements",
     "evaluate",
     "gate_mode",
     "log_decision",

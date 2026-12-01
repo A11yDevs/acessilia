@@ -160,7 +160,7 @@ def test_only_unresolved_formulas_is_not_full_accessibility():
 @pytest.mark.parametrize("outcome", ["search-incomplete", "resource-limit", "invalid-plan", "error"])
 def test_a_planning_outcome_without_a_plan_ends_the_loop_with_its_name(outcome):
     class Stuck:
-        def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=()):
+        def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=(), review_allowed=False):
             problem = SearchPlanner().plan(manifest, offered=offered, allow_degraded_delivery=True).problem
             return CausalPlanningResult(outcome, problem, "stuck", MappingProxyType({}))
 
@@ -187,7 +187,7 @@ def test_legacy_text_that_is_not_mathml_is_converted_again():
 
 def test_a_plan_the_executor_refuses_ends_the_loop_with_invalid_plan():
     class Tampering(SearchPlanner):
-        def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=()):
+        def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=(), review_allowed=False):
             result = super().plan(manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery,
                                   delivered=delivered)
             return replace(result, plan=result.plan.model_copy(update={"expected_total_cost": 0}))
@@ -200,7 +200,7 @@ def test_a_plan_the_executor_refuses_ends_the_loop_with_invalid_plan():
 
 def test_a_planner_error_propagates():
     class Broken:
-        def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=()):
+        def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=(), review_allowed=False):
             raise FileNotFoundError("planner")
 
     with pytest.raises(FileNotFoundError):
@@ -210,7 +210,7 @@ def test_a_planner_error_propagates():
 
 def test_a_plan_for_an_older_manifest_is_planned_again():
     class Racing(SearchPlanner):
-        def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=()):
+        def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=(), review_allowed=False):
             result = super().plan(manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery,
                                   delivered=delivered)
             if len(self.calls) == 1:

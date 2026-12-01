@@ -2389,6 +2389,18 @@ msgstr ""
 "Escalonado para revisão humana: nenhum método automático satisfez {kind} "
 "({obligation_id})"
 
+#, python-brace-format
+msgid "Causal profile: the formula was delivered only as its LaTeX ({outcome})"
+msgstr "Perfil causal: a fórmula foi entregue só como LaTeX ({outcome})"
+
+#, python-brace-format
+msgid ""
+"Causal profile: the formula was not delivered ({status}; the loop ended "
+"{outcome})"
+msgstr ""
+"Perfil causal: a fórmula não foi entregue ({status}; o ciclo terminou em "
+"{outcome})"
+
 msgid "The secondary provider's skeleton did not match the page"
 msgstr "Esqueleto do provider secundário não casou com a página"
 

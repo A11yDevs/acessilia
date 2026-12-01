@@ -219,6 +219,8 @@ def conversion_is_current(
     key: str,
     variables: frozenset[str],
     marked: dict[frozenset[str], str] | None = None,
+    *,
+    strict: bool = False,
 ) -> bool:
     """Whether ``element``'s ``key`` result is valid evidence under ``variables``.
 
@@ -241,6 +243,14 @@ def conversion_is_current(
     without the #840 invalidation (a restored manifest, an external edit).
     A record from before the revision was recorded is read as before,
     relying on that invalidation (#1012).
+
+    ``strict`` (the causal profile's strict evidence mode, #1053) keeps only
+    what this core produced for the current content: a result without
+    provenance, corrected outside the core, recorded without a content
+    revision, or without a well-formed variable context (a list of names;
+    an empty list is a valid empty context) is no evidence, so it is derived
+    again. The check is structural: the hashes say this core produced the
+    result for this content, not that it is mathematically equivalent.
     """
     value = element.metadata.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -249,12 +259,29 @@ def conversion_is_current(
         return False
     context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
     if not isinstance(context, dict) or not _still_this_core(context, key, value):
-        return True
-    revision = context[key].get("revision")
-    if revision is not None and revision != content_revision(element):
+        return not strict
+    if not _provenance_holds(element, context[key], strict=strict):
         return False
     old = _recorded_variables(context, key)
     return not _affected_by(element, old, variables, {} if marked is None else marked)
+
+
+def _provenance_holds(element: ManifestElement, entry: dict[str, Any], *, strict: bool) -> bool:
+    """Whether a result this core produced was produced for ``element``'s current content.
+
+    Its recorded revision must be the current one; a record without one is
+    read as before, unless ``strict``. Strict, the variables it was converted
+    under must be recorded as a list of names (an empty list is a valid
+    empty context): unknown variables are no evidence that it still holds.
+    """
+    revision = entry.get("revision")
+    if revision is None:
+        if strict:
+            return False
+    elif revision != content_revision(element):
+        return False
+    names = entry.get("variables")
+    return not strict or (isinstance(names, list) and all(isinstance(item, str) for item in names))
 
 
 def invalidate_affected_conversions(

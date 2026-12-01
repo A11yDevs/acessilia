@@ -2,6 +2,60 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.62 — o estágio causal de fórmulas (#934 PR 3c-3c-1, #1012, #1053)
+
+`pipeline.causal_stage.run_causal_formula_stage` roda o piloto causal sobre o
+manifesto que a execução 2.4 deixou e grava o resultado de volta nas
+obrigações das fórmulas. Nada o chama ainda; a ligação ao orquestrador é a
+#934 PR 3c-3c-2.
+
+- **Catálogo.** `planning.causal_catalogue` avalia as chamadas do próprio
+  piloto (`toolbox_gate.causal_pilot_requirements`) sobre o snapshot do
+  catálogo do run, com os providers que o run chama. `vision.formula@1` só é
+  oferecida com um leitor de visão. Sem snapshot, o estágio levanta
+  `CausalCatalogueUnavailable` (fail-closed).
+- **Fonte.** `FormulaSource.bound` confere o arquivo de origem com
+  `manifest.source.sha256` antes de qualquer chamada (`FormulaSourceMismatch`).
+- **Evidência estrita.** `run_causal_loop(strict_evidence=True)` registra o
+  modo no manifesto (`extractor.configuration["causal_evidence"]`). Conversões
+  sem proveniência ou revisão, leituras legadas e a flag `latex_markup` deixam
+  de ser evidência e são derivadas de novo. O modo faz parte da identidade do
+  job, então o schema do checkpoint passa a `causal-checkpoint:1.2.0`. Um
+  checkpoint 1.1.0 é validado como 1.1.0 (o schema da identidade, sem campos
+  posteriores, o digest da identidade que o escritor registrou), depois
+  atualizado com os campos novos nos padrões `False`, e retoma ou migra; um
+  inconsistente segue a política `incompatible`. O modo estrito também exige um
+  contexto de variáveis bem formado.
+  `conversion_is_current(strict=...)` e `formula_has_latex(flag=...)` expõem o
+  modo.
+- **Rota de revisão.** A revisão 3 do fragmento core acrescenta
+  `route-formula-to-review` sob o fato de política `review-allowed`, a um custo
+  acima de qualquer outra rota. Com `review_allowed=True`, uma fórmula sem
+  rota termina `needs-review`, e as outras continuam sendo entregues. O padrão
+  continua desligado, como antes. O custo é uma preferência, não uma prova:
+  só uma busca ótima garante que a rota seja o último recurso.
+- **Roteamento.** O perfil causal é autoritativo para as fórmulas de um job
+  que opta por ele. O roteamento é idempotente: uma tentativa igual à última
+  não é acrescentada de novo.
+  - A obrigação `verbalize-formula` de uma fórmula `needs-review` é escalada
+    para revisão humana: fica aberta, com uma tentativa `human-review`, e um
+    adiamento é limpo.
+  - A obrigação de uma fórmula entregue é satisfeita por uma tentativa
+    `causal@1`.
+  - Uma entrega degradada fica aberta, como aviso.
+  - Uma fórmula que ficou `ready` ou `pending` reabre a obrigação, mesmo uma
+    que o run 2.4 tinha satisfeito.
+- **Resultados não validados.** Uma conversão que o modo estrito não aceita e
+  que o ciclo não derivou de novo vai para `formula_unvalidated` (fica como
+  histórico). O gate de legibilidade só conta MathML quando ele é
+  estruturalmente MathML, nos dois perfis.
+- **Erros.** Um ciclo que termina em `error` levanta `CausalStageFailed`, e
+  nada é gravado de volta. Um arquivo de origem ausente ou ilegível é um
+  `FormulaSourceMismatch`, com a causa.
+- **Identidade do artefato.** Um recorte só é evidência sob o escopo da fonte
+  e da fórmula (`formula_evidence.crop_scope`). O modelo de ameaça do
+  diretório de dados está documentado.
+
 ## 0.3.61 — o manifesto de trabalho da execução carrega a política do job (#1054)
 
 `ExecutorAgent.execute` valida o plano contra o manifesto que recebe e executa

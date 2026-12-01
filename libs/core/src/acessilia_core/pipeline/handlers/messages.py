@@ -110,6 +110,11 @@ MSG_HUMAN_REVIEW = (
     "({obligation_id})"
 )
 
+#: The causal formula stage (#934 PR 3c-3c-1): a formula delivered only as its LaTeX.
+MSG_CAUSAL_DEGRADED = "Causal profile: the formula was delivered only as its LaTeX ({outcome})"
+#: The causal formula stage: a formula the loop did not deliver before it ended.
+MSG_CAUSAL_UNDELIVERED = "Causal profile: the formula was not delivered ({status}; the loop ended {outcome})"
+
 MSG_SKELETON_NO_MATCH = "The secondary provider's skeleton did not match the page"
 MSG_SKELETON_APPLIED = "Skeleton order applied on pages {pages}"
 MSG_SKELETON_CONFIRMED = "Skeleton order confirmed on pages {pages}"
@@ -232,6 +237,8 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_TAILJOIN_MISMATCH,
     MSG_HEADING_NONE,
     MSG_HUMAN_REVIEW,
+    MSG_CAUSAL_DEGRADED,
+    MSG_CAUSAL_UNDELIVERED,
     MSG_SKELETON_NO_MATCH,
     MSG_SKELETON_APPLIED,
     MSG_SKELETON_CONFIRMED,

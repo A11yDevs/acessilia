@@ -810,6 +810,7 @@ jobs:
               "test_fast_downward_pilot_does_not_reuse_results_recognition_replaces",
               "test_fast_downward_pilot_recognizes_then_degrades_without_the_full_route",
               "test_fast_downward_pilot_finds_no_plan_when_the_policy_forbids_degradation",
+              "test_fast_downward_pilot_routes_only_the_formula_without_a_route_to_review",
               "test_fast_downward_pilot_solves_a_document_without_formulas",
               "test_fast_downward_pilot_plans_under_explicit_limits_with_statistics",
               "test_fast_downward_loop_completes_a_formula",
