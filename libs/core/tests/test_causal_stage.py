@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
+from dataclasses import dataclass, field
 
 import pytest
 from causal_support import SearchPlanner
@@ -17,11 +19,19 @@ from acessilia_core.execution.causal_actions import (
     CausalActionRegistry,
     FormulaSourceMismatch,
 )
+from acessilia_core.execution.causal_checkpoint import content_digest
 from acessilia_core.execution.causal_checkpoint_store import JobCausalCheckpointStore
 from acessilia_core.execution.causal_loop import run_causal_loop
+from acessilia_core.hashing import json_sha256
 from acessilia_core.manifest.models import Obligation, Provenance
 from acessilia_core.pipeline import causal_stage
-from acessilia_core.pipeline.causal_stage import CAUSAL_METHOD, run_causal_formula_stage
+from acessilia_core.pipeline.causal_stage import (
+    CAUSAL_METHOD,
+    UNVALIDATED,
+    CausalStageFailed,
+    route_causal_report,
+    run_causal_formula_stage,
+)
 from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
 from acessilia_core.pipeline.enrichment.formula_evidence import (
     CROP_REF,
@@ -30,12 +40,23 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
     refusal_record,
 )
 from acessilia_core.pipeline.formula_conversions import (
+    FORMULA_CONVERSION_CONTEXT,
+    conversion_is_current,
     document_variables,
     record_conversion,
 )
-from acessilia_core.pipeline.obligations import _unsatisfied_obligations
+from acessilia_core.pipeline.obligations import (
+    _blocks_delivery,
+    _unsatisfied_obligations,
+)
 from acessilia_core.planning.causal_catalogue import CausalCatalogueUnavailable
-from acessilia_core.planning.causal_formulas import formula_facts, strict_evidence
+from acessilia_core.planning.causal_engine import CausalPlanningResult
+from acessilia_core.planning.causal_formulas import (
+    compile_formula_problem,
+    formula_facts,
+    strict_evidence,
+)
+from acessilia_core.ports import PHASE_CAUSAL
 
 LATEX = r"a(b+c) = \frac{1}{2}"
 MATHML = "<math><mi>a</mi></math>"
@@ -54,28 +75,39 @@ def _writer(key, value, calls):
     return handler
 
 
-@pytest.fixture
-def calls(monkeypatch):
-    """The conversions the stage's registry made; the production registry is replaced by stand-ins."""
-    made = Calls()
+@dataclass
+class Registry:
+    """The stand-in for the production registry: the conversions it made, and what it was built with."""
 
-    def registry(config, *, source=None, vision=None):
-        made.seen.update(source=source, vision=vision)
+    made: list[str] = field(default_factory=list)
+    seen: dict = field(default_factory=dict)
+    failing: bool = False
+
+
+@pytest.fixture
+def registry(monkeypatch):
+    """The stage's registry, replaced by stand-ins that record their calls."""
+    stand_in = Registry()
+
+    def build(config, *, source=None, vision=None):
+        stand_in.seen.update(source=source, vision=vision)
+        convert = _writer("mathml", MATHML, stand_in.made)
+        if stand_in.failing:
+            def convert(manifest, element_ids):
+                raise RuntimeError("a handler defect")
         return CausalActionRegistry({
-            "math.convert@1": _writer("mathml", MATHML, made),
-            "math.verbalize@1": _writer("verbalization", "a times b", made),
+            "math.convert@1": convert,
+            "math.verbalize@1": _writer("verbalization", "a times b", stand_in.made),
         })
 
-    monkeypatch.setattr(causal_stage, "formula_action_registry", registry)
-    return made
+    monkeypatch.setattr(causal_stage, "formula_action_registry", build)
+    return stand_in
 
 
-class Calls(list):
-    """The conversions made, and what the registry was built with (``seen``)."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.seen: dict = {}
+@pytest.fixture
+def calls(registry):
+    """The conversions the stage's registry made."""
+    return registry.made
 
 
 def _obligation(element_id, status="failed"):
@@ -123,6 +155,8 @@ def _unread_formula(manifest, element_id, tmp_path):
     }
     manifest.elements.append(element)
     manifest.obligations.append(_obligation(element_id))
+    manifest.summary.element_count = len(manifest.elements)
+    manifest.summary.obligation_count = len(manifest.obligations)
     return element
 
 
@@ -141,7 +175,7 @@ def test_a_source_file_that_is_not_the_manifests_document_calls_nothing(tmp_path
     source.write_bytes(b"%PDF- another document")
     with pytest.raises(FormulaSourceMismatch, match="is about the document"):
         _stage(manifest, source, tmp_path)
-    assert calls == [] and calls.seen == {}
+    assert calls == []
 
 
 def test_a_manifest_without_a_source_digest_has_no_source_to_bind(tmp_path, calls):
@@ -154,7 +188,8 @@ def test_a_manifest_without_a_source_digest_has_no_source_to_bind(tmp_path, call
 # --- the run and its routing --------------------------------------------------------------
 
 
-def test_a_formula_is_delivered_and_its_obligation_satisfied_by_the_causal_profile(tmp_path, calls):
+def test_a_formula_is_delivered_and_its_obligation_satisfied_by_the_causal_profile(tmp_path, registry):
+    calls = registry.made
     manifest, source = _job(tmp_path, _formula())
     result = _stage(manifest, source, tmp_path)
     assert result.report.outcome == "completed" and result.report.formulas == {"f1": "delivered"}
@@ -165,7 +200,7 @@ def test_a_formula_is_delivered_and_its_obligation_satisfied_by_the_causal_profi
     metadata = result.to_metadata()
     assert metadata["profile"] == "causal@1" and metadata["formulas"] == {"f1": "delivered"}
     assert metadata["catalogue"]["withheld"] == {"vision.formula@1": ["no vision reader for formulas is configured"]}
-    assert calls.seen["source"].source_file == source and calls.seen["vision"] is None
+    assert registry.seen["source"].source_file == source and registry.seen["vision"] is None
 
 
 def test_a_formula_without_a_route_is_reviewed_and_never_blocks_the_others(tmp_path, calls):
@@ -290,3 +325,185 @@ def test_a_crop_artifact_of_another_formula_is_no_crop_of_this_one(tmp_path):
     facts = formula_facts(element, renderable=True, variables=frozenset(), degradation_allowed=False,
                           source_sha256=manifest.source.sha256)
     assert "has-crop" not in facts
+
+
+# --- #1059 review: source, error, checkpoint upgrade ---------------------------------------
+
+
+def test_a_missing_source_file_is_a_mismatch_with_its_cause(tmp_path, calls):
+    manifest, source = _job(tmp_path, _formula())
+    source.unlink()
+    with pytest.raises(FormulaSourceMismatch, match="cannot be read") as raised:
+        _stage(manifest, source, tmp_path)
+    assert isinstance(raised.value.__cause__, OSError) and calls == []
+
+
+def test_a_loop_that_ends_in_error_raises_and_writes_nothing_back(tmp_path, registry):
+    registry.failing = True
+    manifest, source = _job(tmp_path, _formula())
+    before = manifest.obligations[0].model_copy(deep=True)
+    with pytest.raises(CausalStageFailed, match="ended in error") as raised:
+        _stage(manifest, source, tmp_path)
+    assert raised.value.report.outcome == "error"
+    assert manifest.obligations[0] == before
+
+
+def _as_1_1_0(payload):
+    """``payload`` as Core 0.3.59 wrote it: schema 1.1.0, an identity without the 1.2.0 policy fields."""
+    old = copy.deepcopy(payload)
+    old["$schema"] = "urn:a11y-devs:schema:causal-checkpoint:1.1.0"
+    identity = {key: value for key, value in old["identity"].items() if key not in {"strict_evidence", "review_allowed"}}
+    identity["checkpoint_schema"] = old["$schema"]
+    old["identity"] = identity
+    old["identity_sha256"] = json_sha256(identity)
+    old["content_sha256"] = content_digest(old)
+    return old
+
+
+def test_a_1_1_0_checkpoint_is_upgraded_and_migrated_not_rejected(tmp_path, calls):
+    manifest, source = _job(tmp_path, _formula())
+    checkpoints = MemoryCheckpoints()
+    registry_ = CausalActionRegistry({"math.convert@1": _writer("mathml", MATHML, []),
+                                      "math.verbalize@1": _writer("verbalization", "x", [])})
+    run_causal_loop(manifest, SearchPlanner(), registry_, offered={"math.convert@1", "math.verbalize@1"},
+                    allow_degraded_delivery=True, checkpoint=JobCausalCheckpointStore(checkpoints))
+    envelope = checkpoints.phases[PHASE_CAUSAL]
+    envelope["checkpoint"] = _as_1_1_0(envelope["checkpoint"])
+    result = _stage(manifest, source, tmp_path, store=JobCausalCheckpointStore(checkpoints))
+    assert result.report.resume.kind == "migrated"
+    assert "review_allowed" in result.report.resume.reason and "strict_evidence" in result.report.resume.reason
+
+
+# --- #1059 review: routing --------------------------------------------------------------------
+
+
+def _unproven(element):
+    element.metadata.update(mathml=MATHML, verbalization="a times b")  # no provenance
+    return element
+
+
+class NoPlan:
+    """A planner that ends at a limit without a plan."""
+
+    def plan(self, manifest, *, offered, allow_degraded_delivery, delivered=(), review_allowed=False):
+        problem = compile_formula_problem(manifest, offered=offered, allow_degraded_delivery=allow_degraded_delivery,
+                                          delivered=delivered, review_allowed=review_allowed)
+        return CausalPlanningResult("resource-limit", problem, "test:none", {}, message="the limit was reached")
+
+
+@pytest.mark.parametrize("proven", [False, True], ids=["pending", "ready"])
+def test_a_formula_the_loop_did_not_deliver_reopens_an_obligation_2_4_satisfied(tmp_path, calls, proven):
+    element = _formula()
+    manifest, source = _job(tmp_path, element)
+    if proven:  # every representation current, but no delivery confirmed: ready
+        for key, value in (("mathml", MATHML), ("verbalization", "a times b")):
+            element.metadata[key] = value
+            record_conversion(element, key, value, document_variables(manifest))
+    else:
+        _unproven(element)
+    obligation = manifest.obligations[0]
+    obligation.status = "satisfied"
+    config = default_core_config()
+    result = run_causal_formula_stage(manifest, config=config, snapshot=pilot_snapshot(config), source_file=source,
+                                      data_dir=tmp_path, planner=NoPlan(),
+                                      store=JobCausalCheckpointStore(MemoryCheckpoints()))
+    status = "ready" if proven else "pending"
+    assert result.report.formulas == {"f1": status} and result.routing.undelivered == ("f1",)
+    assert obligation.status == "failed" and obligation.attempts[-1].method == CAUSAL_METHOD
+    assert status in obligation.attempts[-1].message and "resource-limit" in obligation.attempts[-1].message
+    [open_item] = _unsatisfied_obligations(manifest)
+    assert open_item["target_ids"] == ["f1"]
+    # The unproven results are kept as history, no longer as the formula's representation.
+    assert ("mathml" in element.metadata) is proven
+    assert result.routing.set_aside == (() if proven else ("f1",))
+    if not proven:
+        assert element.metadata[UNVALIDATED] == {"mathml": MATHML, "verbalization": "a times b"}
+
+
+def test_a_degraded_delivery_stays_open_as_a_warning(tmp_path, calls):
+    config = default_core_config()
+    manifest, source = _job(tmp_path, _formula())
+    result = run_causal_formula_stage(
+        manifest, config=config, snapshot=pilot_snapshot(config, without=("math.convert",)), source_file=source,
+        data_dir=tmp_path, planner=SearchPlanner(), store=JobCausalCheckpointStore(MemoryCheckpoints()),
+    )
+    assert result.report.formulas == {"f1": "delivered-degraded"} and result.routing.degraded == ("f1",)
+    obligation = manifest.obligations[0]
+    assert obligation.status == "failed" and "only as its LaTeX" in obligation.attempts[-1].message
+    assert [item["target_ids"] for item in _unsatisfied_obligations(manifest)] == [["f1"]]
+    assert not _blocks_delivery(obligation, manifest)  # the LaTeX is readable: a warning
+
+
+def test_a_formula_with_only_invalid_mathml_has_nothing_readable(tmp_path, calls):
+    unreadable = _formula(text="", formula_classification={"status": "unresolved"})
+    unreadable.metadata["mathml"] = "<p>not MathML</p>"
+    manifest, source = _job(tmp_path, unreadable)
+    result = _stage(manifest, source, tmp_path)
+    assert result.report.formulas == {"f1": "needs-review"} and result.routing.set_aside == ("f1",)
+    assert _blocks_delivery(manifest.obligations[0], manifest)
+
+
+def test_a_stale_conversion_is_derived_again_and_a_current_one_is_kept(tmp_path, calls):
+    stale, current = _formula(), _formula("f2", text=r"x^2", reading_order=2)
+    manifest, source = _job(tmp_path, stale, current)
+    variables = document_variables(manifest)
+    for element in (stale, current):
+        for key, value in (("mathml", MATHML), ("verbalization", "old")):
+            element.metadata[key] = value
+            record_conversion(element, key, value, variables)
+    stale.text = r"a(b+c) = \frac{1}{3}"  # replaced without the invalidation
+    result = _stage(manifest, source, tmp_path)
+    assert result.report.formulas == {"f1": "delivered", "f2": "delivered"}
+    assert sorted(calls) == ["mathml", "verbalization"]  # f1 only
+    assert current.metadata["verbalization"] == "old" and result.routing.set_aside == ()
+
+
+def test_routing_applied_again_adds_no_attempt_and_clears_a_deferral(tmp_path, calls):
+    manifest, source = _job(tmp_path, _formula(formula_classification={"status": "unresolved"}))
+    obligation = manifest.obligations[0]
+    obligation.deferred_reason = "failure-budget-exhausted"
+    result = _stage(manifest, source, tmp_path)
+    attempts = list(obligation.attempts)
+    assert obligation.deferred_reason is None
+    route_causal_report(manifest, result.report)
+    assert obligation.attempts == attempts
+
+
+def test_a_resumed_stage_with_a_reviewed_formula_repeats_no_history(tmp_path, calls):
+    manifest, source = _job(tmp_path, _formula())
+    _unread_formula(manifest, "f2", tmp_path)
+    checkpoints = MemoryCheckpoints()
+    _stage(manifest, source, tmp_path, store=JobCausalCheckpointStore(checkpoints))
+    attempts = {item.id: len(item.attempts) for item in manifest.obligations}
+    again = _stage(manifest, source, tmp_path, store=JobCausalCheckpointStore(checkpoints))
+    assert again.report.resume.kind == "resumed"
+    assert again.report.formulas == {"f1": "delivered", "f2": "needs-review"}
+    assert {item.id: len(item.attempts) for item in manifest.obligations} == attempts
+
+
+def test_an_obligation_created_for_a_delivered_formula_admits_the_causal_profile(tmp_path, calls):
+    manifest, source = _job(tmp_path, _formula())
+    manifest.obligations = []
+    manifest.summary.obligation_count = 0
+    _stage(manifest, source, tmp_path)
+    [obligation] = manifest.obligations
+    assert obligation.status == "satisfied" and CAUSAL_METHOD in obligation.admissible_methods
+    assert obligation.attempts[-1].method == CAUSAL_METHOD
+
+
+@pytest.mark.parametrize(
+    ("variables", "current"),
+    [pytest.param(None, False, id="missing"), pytest.param("x", False, id="not-a-list"),
+     pytest.param([1], False, id="not-names"), pytest.param([], True, id="empty-is-valid")],
+)
+def test_the_strict_mode_needs_the_variable_context_a_conversion_was_made_under(variables, current):
+    element = _formula()
+    record_conversion(element, "mathml", MATHML, frozenset())
+    element.metadata["mathml"] = MATHML
+    entry = element.metadata[FORMULA_CONVERSION_CONTEXT]["mathml"]
+    if variables is None:
+        del entry["variables"]
+    else:
+        entry["variables"] = variables
+    assert conversion_is_current(element, "mathml", frozenset(), strict=True) is current
+    assert conversion_is_current(element, "mathml", frozenset()) is True  # the lenient mode is unchanged

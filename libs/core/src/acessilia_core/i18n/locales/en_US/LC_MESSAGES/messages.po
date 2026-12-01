@@ -2350,6 +2350,18 @@ msgstr ""
 "Escalated to human review: no automated method satisfied {kind} "
 "({obligation_id})"
 
+#, python-brace-format
+msgid "Causal profile: the formula was delivered only as its LaTeX ({outcome})"
+msgstr "Causal profile: the formula was delivered only as its LaTeX ({outcome})"
+
+#, python-brace-format
+msgid ""
+"Causal profile: the formula was not delivered ({status}; the loop ended "
+"{outcome})"
+msgstr ""
+"Causal profile: the formula was not delivered ({status}; the loop ended "
+"{outcome})"
+
 msgid "The secondary provider's skeleton did not match the page"
 msgstr "The secondary provider's skeleton did not match the page"
 

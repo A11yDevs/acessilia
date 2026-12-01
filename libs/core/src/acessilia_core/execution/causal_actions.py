@@ -149,12 +149,16 @@ class FormulaSource:
 
         Crops and refusals are bound to ``manifest.source.sha256``; cropping
         another file would record evidence about a document the manifest is
-        not about. Checked once, before the first render.
+        not about. Checked once, before the first render; a source file that
+        is missing or cannot be read is a mismatch too, with its cause.
         """
         expected = manifest.source.sha256
         if not expected:
             raise FormulaSourceMismatch("the manifest records no source digest to check the source file against")
-        actual = file_sha256(source_file)
+        try:
+            actual = file_sha256(source_file)
+        except OSError as exc:
+            raise FormulaSourceMismatch(f"the source file {source_file} cannot be read: {exc}") from exc
         if actual != expected:
             raise FormulaSourceMismatch(
                 f"{source_file.name} has digest {actual}, but the manifest is about the document {expected}"

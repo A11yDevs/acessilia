@@ -13,20 +13,35 @@ unsatisfied obligations are checked and the document is exported:
    what this core produced for the current content is evidence, #1053) and
    the review policy (a formula with no route left is routed to human
    review, so it never blocks the others), with the job's checkpoint store.
-   An error the store raises propagates (#1012, "Store errors").
-4. **Routing.** The loop's report is written back on the manifest's
-   ``verbalize-formula`` obligations (:func:`route_causal_report`):
+   An error the store raises propagates (#1012, "Store errors"); a loop that
+   ends in ``error`` (a handler defect) raises :class:`CausalStageFailed`,
+   before anything is written back.
+4. **Unvalidated results.** A conversion the strict mode does not accept and
+   the loop did not derive again (no provenance, stale, corrected outside
+   the core) is set aside under ``formula_unvalidated``, kept as history but
+   no longer delivered as the formula's representation
+   (:func:`set_aside_unvalidated`).
+5. **Routing.** The causal profile is authoritative for the formulas once a
+   job opts in, so the loop's report is written back on each formula's
+   ``verbalize-formula`` obligation (:func:`route_causal_report`), whatever
+   the 2.4 run had left there; its attempts stay as history:
 
+   - ``delivered``: satisfied, with an attempt of the causal profile;
+   - ``delivered-degraded``: open, as the 2.4 profile leaves a formula
+     exported as its LaTeX: a warning, not a failure, while the LaTeX is
+     readable (``obligations._blocks_delivery``);
    - ``needs-review``: escalated to human review, as the 2.4 profile
-     escalates a formula it cannot classify: the obligation stays open with
-     a ``human-review`` attempt, so the payload reports it as escalated. A
-     formula that keeps its LaTeX is a warning; one with nothing readable
-     still fails the job (``obligations._blocks_delivery``), as in 2.4;
-   - ``delivered`` / ``delivered-degraded``: satisfied, with an attempt of
-     the causal profile; a degraded delivery says so in its message;
-   - ``ready`` / ``pending`` (the loop stopped at a bound): left as the 2.4
-     run left them, and listed in the stage's result, so an empty or partial
-     plan never reads as full accessibility.
+     escalates a formula it cannot classify: open, its last attempt
+     ``human-review``. A formula that keeps its LaTeX is a warning; one with
+     nothing readable still fails the job, as in 2.4;
+   - ``ready`` / ``pending`` (the loop ended without delivering it): open,
+     with an attempt that says how the loop ended, so an empty or partial
+     plan never reads as full accessibility, even where the 2.4 run had
+     satisfied the obligation.
+
+   Routing is idempotent: an attempt equal to the obligation's last one is
+   not added again, so a stage resumed from its checkpoint (which holds the
+   manifest before routing) does not repeat the history.
 
 The results the loop writes carry their provenance
 (``formula_conversions.record_conversion``), so the canonical build reuses
@@ -36,7 +51,7 @@ orchestrator yet: the wiring is #934 PR 3c-3c-2.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -54,23 +69,42 @@ from acessilia_core.execution.causal_loop import (
     run_causal_loop,
 )
 from acessilia_core.i18n import t
+from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
 from acessilia_core.manifest.models import (
     Obligation,
     ObligationAttempt,
     ProcessingManifest,
 )
-from acessilia_core.pipeline.handlers.messages import MSG_HUMAN_REVIEW
+from acessilia_core.pipeline.formula_conversions import (
+    conversion_is_current,
+    document_variables,
+)
+from acessilia_core.pipeline.handlers.messages import (
+    MSG_CAUSAL_DEGRADED,
+    MSG_CAUSAL_UNDELIVERED,
+    MSG_HUMAN_REVIEW,
+)
 from acessilia_core.planning.causal_catalogue import CausalCatalogue, causal_catalogue
 from acessilia_core.planning.profiles import CAUSAL_PROFILE
 from acessilia_sdk.toolbox import CatalogSnapshot
 
 #: The obligation every formula carries (``manifest.builder``), which the stage routes.
 FORMULA_OBLIGATION = "verbalize-formula"
-#: The attempt method a delivery by the causal profile records.
+#: The method the causal profile's attempts record: the profile, as one
+#: aggregate method (it is admissible on the obligations the stage creates).
 CAUSAL_METHOD = CAUSAL_PROFILE.key
 HUMAN_REVIEW = "human-review"
-#: The cost the 2.4 profile gives a formula escalated to human review.
-_REVIEW_COST = 100
+#: Where a conversion the strict mode did not accept is kept, as history.
+UNVALIDATED = "formula_unvalidated"
+_CONVERSIONS = ("mathml", "verbalization")
+
+
+class CausalStageFailed(RuntimeError):
+    """The loop ended in ``error`` (a handler defect): nothing was written back on the obligations."""
+
+    def __init__(self, report: CausalRunReport) -> None:
+        super().__init__(f"the causal formula stage ended in error: {report.message}")
+        self.report = report
 
 
 @dataclass(frozen=True)
@@ -80,8 +114,10 @@ class CausalRouting:
     escalated: tuple[str, ...] = ()
     satisfied: tuple[str, ...] = ()
     degraded: tuple[str, ...] = ()
-    #: Goals the loop left undelivered (it stopped at a bound): left as the 2.4 run left them.
+    #: Goals the loop ended without delivering: their obligations are open.
     undelivered: tuple[str, ...] = ()
+    #: Formulas whose unvalidated conversions were set aside.
+    set_aside: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -108,6 +144,7 @@ class CausalStageResult:
                 "satisfied": list(routing.satisfied),
                 "degraded": list(routing.degraded),
                 "undelivered": list(routing.undelivered),
+                "set_aside": list(routing.set_aside),
             },
         }
 
@@ -137,30 +174,63 @@ def run_causal_formula_stage(
         manifest, planner, registry, offered=catalogue.offered, allow_degraded_delivery=allow_degraded_delivery,
         checkpoint=store, incompatible="reject", strict_evidence=True, review_allowed=True,
     )
-    return CausalStageResult(report, catalogue, route_causal_report(manifest, report))
+    if report.outcome == "error":
+        raise CausalStageFailed(report)
+    set_aside = set_aside_unvalidated(manifest)
+    routing = route_causal_report(manifest, report)
+    return CausalStageResult(report, catalogue, replace(routing, set_aside=set_aside))
+
+
+def set_aside_unvalidated(manifest: ProcessingManifest) -> tuple[str, ...]:
+    """Move every formula conversion the strict mode does not accept under ``formula_unvalidated``.
+
+    Kept as history (the value and the key it was under), never deleted:
+    it may be a human correction. It is no longer the formula's
+    representation, so neither the readability gate nor the export takes it
+    for a validated result; the canonical build converts the formula again,
+    or exports its LaTeX.
+    """
+    variables = document_variables(manifest)
+    moved: list[str] = []
+    for element in manifest.elements:
+        if element.type != "formula":
+            continue
+        for key in _CONVERSIONS:
+            value = element.metadata.get(key)
+            if value is None or conversion_is_current(element, key, variables, strict=True):
+                continue
+            element.metadata.setdefault(UNVALIDATED, {})[key] = value
+            del element.metadata[key]
+            if element.id not in moved:
+                moved.append(element.id)
+    return tuple(moved)
 
 
 def route_causal_report(manifest: ProcessingManifest, report: CausalRunReport) -> CausalRouting:
-    """Write the loop's per-formula outcome back on the formulas' obligations."""
+    """Write the loop's per-formula outcome back on the formulas' obligations (idempotent)."""
     escalated: list[str] = []
     satisfied: list[str] = []
     degraded: list[str] = []
     undelivered: list[str] = []
     now = datetime.now(UTC)
     for element_id, status in report.formulas.items():
+        obligation = _obligation(manifest, element_id)
         if status == "needs-review":
-            _escalate(_obligation(manifest, element_id), now)
+            _reopen(obligation, HUMAN_REVIEW, now,
+                    t(MSG_HUMAN_REVIEW).format(kind=obligation.kind, obligation_id=obligation.id))
             escalated.append(element_id)
-        elif status in {"delivered", "delivered-degraded"}:
-            obligation = _obligation(manifest, element_id)
+        elif status == "delivered":
             obligation.status = "satisfied"
             obligation.deferred_reason = None
-            obligation.attempts.append(ObligationAttempt(
-                method=CAUSAL_METHOD, status="succeeded", started_at=now, completed_at=now,
-                message="degraded: delivered as its LaTeX" if status == "delivered-degraded" else None,
-            ))
-            (degraded if status == "delivered-degraded" else satisfied).append(element_id)
+            _record(obligation, ObligationAttempt(method=CAUSAL_METHOD, status="succeeded", started_at=now,
+                                                  completed_at=now))
+            satisfied.append(element_id)
+        elif status == "delivered-degraded":
+            _reopen(obligation, CAUSAL_METHOD, now, t(MSG_CAUSAL_DEGRADED).format(outcome=report.outcome))
+            degraded.append(element_id)
         else:
+            _reopen(obligation, CAUSAL_METHOD, now,
+                    t(MSG_CAUSAL_UNDELIVERED).format(status=status, outcome=report.outcome))
             undelivered.append(element_id)
     manifest.summary.obligation_count = len(manifest.obligations)
     return CausalRouting(tuple(escalated), tuple(satisfied), tuple(degraded), tuple(undelivered))
@@ -172,22 +242,36 @@ def _obligation(manifest: ProcessingManifest, element_id: str) -> Obligation:
         if obligation.kind == FORMULA_OBLIGATION and obligation.target_ids == [element_id]:
             return obligation
     obligation = Obligation(
-        id=f"obligation-causal-{FORMULA_OBLIGATION}-{element_id}", kind=FORMULA_OBLIGATION,
-        target_ids=[element_id], admissible_methods=[HUMAN_REVIEW], method_costs={HUMAN_REVIEW: _REVIEW_COST},
+        id=f"obligation-causal-{FORMULA_OBLIGATION}-{element_id}", kind=FORMULA_OBLIGATION, selected=True,
+        target_ids=[element_id], admissible_methods=[CAUSAL_METHOD, HUMAN_REVIEW],
+        method_costs={HUMAN_REVIEW: DEFAULT_METHOD_COSTS[HUMAN_REVIEW]},
         rationale=f"{CAUSAL_PROFILE.key}: the formula pilot routed this formula",
     )
     manifest.obligations.append(obligation)
     return obligation
 
 
-def _escalate(obligation: Obligation, now: datetime) -> None:
-    """Hand the formula to a person: open, selected, its last attempt ``human-review``."""
-    if HUMAN_REVIEW not in obligation.admissible_methods:
+def _reopen(obligation: Obligation, method: str, now: datetime, message: str) -> None:
+    """Leave the obligation open, a job goal, its last attempt ``method`` (``human-review`` escalates).
+
+    The causal profile's own attempts are recorded as a marker of the
+    profile; only ``human-review`` is made admissible, as the 2.4
+    escalation does.
+    """
+    if method == HUMAN_REVIEW and HUMAN_REVIEW not in obligation.admissible_methods:
         obligation.admissible_methods.append(HUMAN_REVIEW)
-        obligation.method_costs.setdefault(HUMAN_REVIEW, _REVIEW_COST)
+        obligation.method_costs.setdefault(HUMAN_REVIEW, DEFAULT_METHOD_COSTS[HUMAN_REVIEW])
     obligation.status = "failed"
     obligation.selected = True
-    obligation.attempts.append(ObligationAttempt(
-        method=HUMAN_REVIEW, status="failed", started_at=now, completed_at=now,
-        message=t(MSG_HUMAN_REVIEW).format(kind=obligation.kind, obligation_id=obligation.id),
-    ))
+    obligation.deferred_reason = None  # reopened by the causal profile, not deferred
+    _record(obligation, ObligationAttempt(method=method, status="failed", started_at=now, completed_at=now,
+                                          message=message))
+
+
+def _record(obligation: Obligation, attempt: ObligationAttempt) -> None:
+    """Add ``attempt``, unless it repeats the obligation's last one (a routing applied again)."""
+    last = obligation.attempts[-1] if obligation.attempts else None
+    if last is not None and (last.method, last.status, last.message) == (attempt.method, attempt.status,
+                                                                        attempt.message):
+        return
+    obligation.attempts.append(attempt)

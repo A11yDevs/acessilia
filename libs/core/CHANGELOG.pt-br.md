@@ -20,22 +20,36 @@ obrigações das fórmulas. Nada o chama ainda; a ligação ao orquestrador é a
   modo no manifesto (`extractor.configuration["causal_evidence"]`). Conversões
   sem proveniência ou revisão, leituras legadas e a flag `latex_markup` deixam
   de ser evidência e são derivadas de novo. O modo faz parte da identidade do
-  job: o schema do checkpoint passa a `causal-checkpoint:1.2.0`, e um
-  checkpoint 1.1.0 segue a política `incompatible`.
+  job, então o schema do checkpoint passa a `causal-checkpoint:1.2.0`. Um
+  checkpoint 1.1.0 é atualizado, com os campos novos nos padrões `False`, e
+  então retoma ou migra; ele não é rejeitado. O modo estrito também exige um
+  contexto de variáveis bem formado.
   `conversion_is_current(strict=...)` e `formula_has_latex(flag=...)` expõem o
   modo.
 - **Rota de revisão.** A revisão 3 do fragmento core acrescenta
   `route-formula-to-review` sob o fato de política `review-allowed`, a um custo
   acima de qualquer outra rota. Com `review_allowed=True`, uma fórmula sem
   rota termina `needs-review`, e as outras continuam sendo entregues. O padrão
-  continua desligado, como antes.
-- **Roteamento.**
+  continua desligado, como antes. O custo é uma preferência, não uma prova:
+  só uma busca ótima garante que a rota seja o último recurso.
+- **Roteamento.** O perfil causal é autoritativo para as fórmulas de um job
+  que opta por ele. O roteamento é idempotente: uma tentativa igual à última
+  não é acrescentada de novo.
   - A obrigação `verbalize-formula` de uma fórmula `needs-review` é escalada
-    para revisão humana: fica aberta, com uma tentativa `human-review`.
+    para revisão humana: fica aberta, com uma tentativa `human-review`, e um
+    adiamento é limpo.
   - A obrigação de uma fórmula entregue é satisfeita por uma tentativa
     `causal@1`.
-  - Uma fórmula que ficou `ready` ou `pending` mantém o estado do 2.4 e é
-    listada no resultado.
+  - Uma entrega degradada fica aberta, como aviso.
+  - Uma fórmula que ficou `ready` ou `pending` reabre a obrigação, mesmo uma
+    que o run 2.4 tinha satisfeito.
+- **Resultados não validados.** Uma conversão que o modo estrito não aceita e
+  que o ciclo não derivou de novo vai para `formula_unvalidated` (fica como
+  histórico). O gate de legibilidade só conta MathML quando ele é
+  estruturalmente MathML, nos dois perfis.
+- **Erros.** Um ciclo que termina em `error` levanta `CausalStageFailed`, e
+  nada é gravado de volta. Um arquivo de origem ausente ou ilegível é um
+  `FormulaSourceMismatch`, com a causa.
 - **Identidade do artefato.** Um recorte só é evidência sob o escopo da fonte
   e da fórmula (`formula_evidence.crop_scope`). O modelo de ameaça do
   diretório de dados está documentado.

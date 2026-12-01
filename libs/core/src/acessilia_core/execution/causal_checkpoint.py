@@ -364,12 +364,36 @@ def _migrate(checkpoint: CausalCheckpoint, identity: CausalJobIdentity) -> tuple
     return ResumeDecision("migrated", reason), migrated
 
 
+#: The previous schema, read by upgrading it (:func:`_upgraded`).
+UPGRADABLE_SCHEMA_ID = "urn:a11y-devs:schema:causal-checkpoint:1.1.0"
+
+
+def _upgraded(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """A 1.1.0 checkpoint, whose integrity was checked, as 1.2.0 (#1059 review).
+
+    1.2.0 adds two policy fields to the identity, ``strict_evidence`` and
+    ``review_allowed``; a 1.1.0 job ran with neither, which is what their
+    ``False`` defaults state. The identity is re-labelled and its digest
+    recomputed, so the job resumes under an identity without them, or
+    migrates to the one it asks for (a policy migration, recorded), instead
+    of being rejected as an unknown schema.
+    """
+    upgraded = {**payload, "$schema": CHECKPOINT_SCHEMA_ID}
+    identity = {**payload["identity"], "checkpoint_schema": CHECKPOINT_SCHEMA_ID}
+    identity.setdefault("strict_evidence", False)
+    identity.setdefault("review_allowed", False)
+    upgraded["identity"] = identity
+    upgraded["identity_sha256"] = json_sha256(identity)
+    upgraded["content_sha256"] = content_digest(upgraded)
+    return upgraded
+
+
 def _read(
     payload: Mapping[str, Any], identity: CausalJobIdentity, manifest: ProcessingManifest
 ) -> tuple[CausalCheckpoint | None, str]:
     """The checkpoint in ``payload`` when this job can reuse it, or why not."""
     schema = payload.get("$schema")
-    if schema != CHECKPOINT_SCHEMA_ID:
+    if schema not in (CHECKPOINT_SCHEMA_ID, UPGRADABLE_SCHEMA_ID):
         return None, f"unknown checkpoint schema {schema!r}"
     stored = payload.get("identity")
     if not isinstance(stored, Mapping):
@@ -378,6 +402,8 @@ def _read(
         return None, f"it was written for profile {stored.get('profile')!r}, not {identity.profile}"
     if payload.get("content_sha256") != content_digest(payload):
         return None, "its content does not match its digest (corrupted or partially written)"
+    if schema == UPGRADABLE_SCHEMA_ID:
+        payload = _upgraded(payload)
     try:
         checkpoint = CausalCheckpoint.model_validate(payload)
         saved = ProcessingManifest.model_validate(checkpoint.manifest)

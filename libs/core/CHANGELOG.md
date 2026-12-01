@@ -20,21 +20,35 @@ formulas' obligations. Nothing calls it yet; the orchestrator wiring is
   mode on the manifest (`extractor.configuration["causal_evidence"]`).
   Conversions without provenance or revision, legacy readings and the
   `latex_markup` flag are then no evidence, so they are derived again. The
-  mode is part of the job's identity: the checkpoint schema is
-  `causal-checkpoint:1.2.0`, and a 1.1.0 checkpoint follows the
-  `incompatible` policy. `conversion_is_current(strict=...)` and
-  `formula_has_latex(flag=...)` expose it.
+  mode is part of the job's identity, so the checkpoint schema is
+  `causal-checkpoint:1.2.0`. A 1.1.0 checkpoint is upgraded, with the new
+  fields at their `False` defaults, and then resumes or migrates; it is not
+  rejected. The strict mode also requires a well-formed variable context.
+  `conversion_is_current(strict=...)` and `formula_has_latex(flag=...)`
+  expose it.
 - **Review route.** The core fragment's revision 3 adds
   `route-formula-to-review` under the `review-allowed` policy fact, at a cost
   above every other route. With `review_allowed=True`, a formula with no
   route left ends `needs-review`, and the others are still delivered. The
-  default is off, as before.
-- **Routing.**
+  default is off, as before. The cost is a preference, not a proof: only an
+  optimal search guarantees the route is a last resort.
+- **Routing.** The causal profile is authoritative for the formulas of a job
+  that opts in. Routing is idempotent: an attempt equal to the last one is
+  not added again.
   - A `needs-review` formula's `verbalize-formula` obligation is escalated to
-    human review: it stays open, with a `human-review` attempt.
+    human review: it stays open, with a `human-review` attempt, and any
+    deferral is cleared.
   - A delivered formula's obligation is satisfied by a `causal@1` attempt.
-  - A formula left `ready` or `pending` keeps its 2.4 state and is listed in
-    the result.
+  - A degraded delivery stays open, as a warning.
+  - A formula left `ready` or `pending` reopens its obligation, even one the
+    2.4 run had satisfied.
+- **Unvalidated results.** A conversion the strict mode does not accept and
+  the loop did not derive again is moved under `formula_unvalidated` (kept
+  as history). The readability gate counts MathML only when it is
+  structurally MathML, in both profiles.
+- **Errors.** A loop that ends in `error` raises `CausalStageFailed`, and
+  nothing is written back. A missing or unreadable source file is a
+  `FormulaSourceMismatch`, with its cause.
 - **Artifact identity.** A crop is evidence only under its source's and
   formula's scope (`formula_evidence.crop_scope`). The data-directory threat
   model is documented.

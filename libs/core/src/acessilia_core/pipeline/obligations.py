@@ -24,6 +24,7 @@ from acessilia_core.pipeline.document_obligations import (
     reconcile_document_steps,
 )
 from acessilia_core.pipeline.elements import _formula_elements_for_obligation
+from acessilia_core.pipeline.formula_conversions import is_mathml
 from acessilia_core.pipeline.page_labels import _pages_label
 from docstruct.text.latex import bare_latex as normalize_latex
 
@@ -95,12 +96,14 @@ def _formula_has_readable_content(
     its obligation stays critical. A legacy ``latex_normalized`` is not read
     (#804): it only passes through to the canonical block metadata and no
     renderer shows it, so a formula whose only content is that field has
-    nothing to deliver either.
+    nothing to deliver either. MathML counts only when it is structurally
+    MathML (``formula_conversions.is_mathml``, #1059 review): a non-empty
+    value that is not would export nothing readable.
     """
     targets = _formula_elements_for_obligation(manifest, obligation.id)
     return bool(targets) and all(
         bool(normalize_latex(element.text or ""))
-        or bool(str(element.metadata.get("mathml") or "").strip())
+        or is_mathml(element.metadata.get("mathml"))
         or bool(str(element.metadata.get("verbalization") or "").strip())
         for element in targets
     )
