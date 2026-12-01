@@ -27,7 +27,9 @@ def write_planning_comparison_schema(destination: Path) -> Path:
 
 
 def causal_plan_schema() -> dict[str, Any]:
-    return CausalPlan.model_json_schema(by_alias=True, mode="validation")
+    """The causal profile's plan contract (#934), in its validation form."""
+    schema: dict[str, Any] = CausalPlan.model_json_schema(by_alias=True, mode="validation")
+    return schema
 
 
 def write_causal_plan_schema(destination: Path) -> Path:
