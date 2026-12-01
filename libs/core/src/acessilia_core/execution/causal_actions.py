@@ -16,6 +16,7 @@ not offer it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -28,6 +29,8 @@ from acessilia_core.pipeline.handlers.formula import convert_formula, verbalize_
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 
 ActionStatus = Literal["succeeded", "failed", "unavailable"]
+#: The binding form a plan step carries (``CausalStep.binding``).
+_BINDING = re.compile(r"[a-z][a-z0-9._-]*@[1-9][0-9]*")
 
 
 @dataclass(frozen=True)
@@ -51,9 +54,8 @@ class CausalActionRegistry(Mapping[str, CausalActionHandler]):
 
     def __init__(self, handlers: Mapping[str, CausalActionHandler] | None = None) -> None:
         for binding in handlers or {}:
-            name, _, version = binding.partition("@")
-            if not name or not version.isdigit():
-                raise ValueError(f"a handler is registered for capability@version, got {binding!r}")
+            if not _BINDING.fullmatch(binding):
+                raise ValueError(f"a handler is registered for capability@version (version >= 1), got {binding!r}")
         self._handlers: Mapping[str, CausalActionHandler] = MappingProxyType(dict(handlers or {}))
 
     def __getitem__(self, binding: str) -> CausalActionHandler:

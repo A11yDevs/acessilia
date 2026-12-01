@@ -469,8 +469,8 @@ def test_fast_downward_loop_completes_a_formula():
 
 def test_fast_downward_loop_degrades_after_the_budget_is_spent():
     report = _loop({"math.convert@1": _recording("mathml", "<math/>"), "math.verbalize@1": _refusing("failed")},
-                   attempt_budget=2)
-    assert report.withdrawn["math.verbalize@1"] == "attempts-exhausted"
+                   failure_budget=2)
+    assert report.withdrawn["math.verbalize@1"] == "failures-exhausted"
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered-degraded"}
 
 

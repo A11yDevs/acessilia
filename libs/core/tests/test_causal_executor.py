@@ -12,13 +12,20 @@ from acessilia_core.execution.causal_actions import (
     CausalActionRegistry,
     formula_action_registry,
 )
-from acessilia_core.execution.causal_executor import execute_causal_plan
+from acessilia_core.execution.causal_executor import _confirm, execute_causal_plan
+from acessilia_core.manifest.derived import record_derived
 from acessilia_core.pipeline.formula_conversions import (
     document_variables,
     record_conversion,
 )
 from acessilia_core.pipeline.handlers import formula as formula_handlers
-from acessilia_core.planning.causal_plan import CausalPlanError
+from acessilia_core.planning.causal_formulas import compile_formula_problem
+from acessilia_core.planning.causal_pddl import CausalAction
+from acessilia_core.planning.causal_plan import (
+    CausalPlanError,
+    build_causal_plan,
+    parse_causal_plan,
+)
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox.errors import ToolboxError
 
@@ -101,7 +108,7 @@ def test_a_plan_runs_and_each_effect_is_confirmed_by_observation():
     plan, problem = _planned(manifest)
     journal = []
     execution = execute_causal_plan(manifest, plan, problem, _registry(), on_step=journal.append)
-    assert execution.outcome == "completed" and execution.deliveries == {"f1": "deliver-formula"}
+    assert execution.outcome == "completed" and execution.deliveries["f1"].action == "deliver-formula"
     assert [step.status for step in execution.steps] == ["confirmed"] * 3
     assert journal == list(execution.steps) and {step.plan_sha256 for step in journal} == {plan.plan_sha256}
     assert ("f1", ("has-latex", "has-mathml", "has-speech")) in execution.steps[-1].observed
@@ -122,7 +129,7 @@ def test_a_handler_that_claims_success_without_the_result_is_not_believed():
     [
         pytest.param(lambda manifest, ids: ActionOutcome("unavailable", "down"), "unavailable", id="unavailable"),
         pytest.param(lambda manifest, ids: ActionOutcome("failed", "rejected"), "failed", id="failed"),
-        pytest.param(lambda manifest, ids: 1 / 0, "failed", id="raises"),
+        pytest.param(lambda manifest, ids: 1 / 0, "error", id="raises-is-a-defect"),
     ],
 )
 def test_a_step_that_does_not_succeed_stops_the_run(handler, status):
@@ -136,7 +143,7 @@ def test_a_step_that_does_not_succeed_stops_the_run(handler, status):
 def test_a_binding_without_a_handler_is_unavailable():
     manifest = _manifest()
     plan, problem = _planned(manifest)
-    execution = execute_causal_plan(manifest, plan, problem, CausalActionRegistry({"math.convert@1": _writer("mathml")}))
+    execution = execute_causal_plan(manifest, plan, problem, CausalActionRegistry({"math.convert@1": _writer("mathml", "<math/>")}))
     assert execution.failed_step.status == "unavailable" and "no handler" in execution.failed_step.message
 
 
@@ -153,7 +160,7 @@ def test_a_tampered_plan_is_refused_before_any_call():
     plan, problem = _planned(manifest)
     calls = []
     registry = _registry(**{"math.convert@1": lambda manifest, ids: calls.append(ids) or ActionOutcome("succeeded")})
-    with pytest.raises(CausalPlanError):
+    with pytest.raises(CausalPlanError, match="add up to"):
         execute_causal_plan(manifest, plan.model_copy(update={"expected_total_cost": 0}), problem, registry)
     assert not calls
 
@@ -163,7 +170,7 @@ def test_a_degraded_delivery_is_confirmed_by_its_preconditions():
     plan, problem = _planned(manifest, offered=frozenset({"math.convert@1"}))
     assert [step.action for step in plan.steps] == ["deliver-formula-degraded"]
     execution = execute_causal_plan(manifest, plan, problem, _registry())
-    assert execution.outcome == "completed" and execution.deliveries == {"f1": "deliver-formula-degraded"}
+    assert execution.outcome == "completed" and execution.deliveries["f1"].action == "deliver-formula-degraded"
 
 
 def test_a_content_change_during_a_step_invalidates_the_old_results():
@@ -180,3 +187,56 @@ def test_a_content_change_during_a_step_invalidates_the_old_results():
     execution = execute_causal_plan(manifest, plan, problem, registry)
     assert execution.outcome == "replan-required" and execution.failed_step.status == "effect-not-observed"
     assert "verbalization" not in manifest.elements[0].metadata
+
+
+# --- review of #1030 ---------------------------------------------------------------------
+
+
+def _explicit(manifest, *actions, offered=FULL - {"math.recognize@1"}):
+    """A plan of ``actions`` in this order, for the formula f1."""
+    problem = compile_formula_problem(manifest, offered=offered, allow_degraded_delivery=True)
+    lines = "\n".join(f"({action} f1)" for action in actions)
+    return build_causal_plan(problem, planner="test", steps=parse_causal_plan(lines, problem)), problem
+
+
+def test_a_precondition_an_earlier_step_removed_stops_the_run_before_the_call():
+    manifest = _manifest()
+    called = []
+
+    def convert_and_lose_the_latex(manifest, ids):
+        element = manifest.elements[0]
+        element.text = "x mais y"
+        outcome = _writer("mathml", "<math/>")(manifest, ids)
+        record_derived(element, "mathml")
+        return outcome
+
+    def verbalize(manifest, ids):
+        called.append(ids)
+        return _writer("verbalization", "fala")(manifest, ids)
+
+    plan, problem = _explicit(manifest, "convert-formula-to-mathml", "verbalize-formula", "deliver-formula")
+    registry = _registry(**{"math.convert@1": convert_and_lose_the_latex, "math.verbalize@1": verbalize})
+    execution = execute_causal_plan(manifest, plan, problem, registry)
+    assert [step.status for step in execution.steps] == ["confirmed", "precondition-not-observed"]
+    assert not called and not execution.steps[1].called and execution.steps[0].called
+    assert execution.outcome == "replan-required" and not execution.deliveries
+
+
+@pytest.mark.parametrize("value", ["not mathml at all", "<mrow><mi>x</mi></mrow>", "<math><mi>x</math>"])
+def test_text_that_is_not_mathml_is_not_the_effect_of_a_conversion(value):
+    manifest = _manifest()
+    plan, problem = _planned(manifest)
+    execution = execute_causal_plan(manifest, plan, problem, _registry(**{"math.convert@1": _writer("mathml", value)}))
+    assert execution.failed_step.status == "effect-not-observed"
+    assert execution.failed_step.binding == "math.convert@1"
+
+
+def test_an_action_without_an_observable_effect_is_never_confirmed():
+    action = CausalAction("noop", (("?f", "formula"),), ("and",), ("increase", ("total-cost",), "1"), 1)
+    assert _confirm(action, {"?f": "f1"}, frozenset()) == "effect-not-observed"
+
+
+def test_the_registry_takes_the_binding_form_of_a_plan_step():
+    for binding in ("math.convert@0", "math.convert@01", "Math.convert@1", "math.convert"):
+        with pytest.raises(ValueError, match="capability@version"):
+            CausalActionRegistry({binding: _writer("mathml")})

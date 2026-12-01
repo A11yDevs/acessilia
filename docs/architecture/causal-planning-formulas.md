@@ -94,25 +94,37 @@ The pinned Fast Downward job solves problems compiled from manifests:
 
 `execution.causal_loop.run_causal_loop` plans, executes and observes in rounds, within bounds.
 
-- **Actions by binding.** `execution.causal_actions.CausalActionRegistry` maps a capability binding (`capability@version`) to its handler, never an action name. The production registry (`formula_action_registry`) holds:
+- **Actions by binding.** `execution.causal_actions.CausalActionRegistry` is a read-only map from a capability binding (`capability@version`, version ≥ 1) to its handler, never from an action name. The production registry (`formula_action_registry`) holds:
   - `math.convert@1` and `math.verbalize@1`, through the same per-formula functions as the 2.4 methods (`convert_formula`, `verbalize_formula`);
   - no recognition yet: the legacy step adds the vision fallback, which is not a fragment (#1012).
 
-  A capability without a handler is not offered to the planner.
-- **Execution.** `execution.causal_executor.execute_causal_plan` first passes the plan through `validate_causal_plan`, and runs nothing for a plan made for an older manifest (`stale-plan`). Each capability step runs inside the derived-write log, so a content change invalidates the old results (#840). Each step is then confirmed by observation (`observe_formulas`, the compiler's projection without the policy facts):
-  - a capability step is confirmed when the atoms its action adds are observed and the ones it deletes are not;
-  - a delivery is confirmed when its preconditions hold.
+  A capability without a handler is not offered to the planner. A handler states an expected failure as its outcome: `failed` (no result) or `unavailable` (ADR-0007).
+- **Execution.** `execution.causal_executor.execute_causal_plan` first passes the plan through `validate_causal_plan`, and runs nothing for a plan made for an older manifest (`stale-plan`). It then checks each step twice, against the observed state (`observe_formulas`, the compiler's projection, plus the problem's policy facts):
+  - **before the call:** the step's preconditions must hold. An earlier step may have changed what the plan assumed; the step then calls nothing and ends as `precondition-not-observed`.
+  - **after the call:** a capability step is confirmed when the representation atoms its action adds are observed and the ones it deletes are not. An action with no observable effect is never confirmed. A handler that reports success without the result ends as `effect-not-observed`. A delivery calls nothing, and records the formula's content revision.
 
-  A handler that reports success without the result is `effect-not-observed`. The first step that is not confirmed (`failed`, `unavailable`, `effect-not-observed`) stops the run. Each step is journaled with the plan digest (`on_step`).
+  Each capability step runs inside the derived-write log, so a content change invalidates the old results (#840). An exception a handler raises is a defect (`error`), never a capability failure. Exceptions of the journal callback and of the observation propagate. The first unconfirmed step stops the run. Each step is journaled with the plan digest, and whether a handler was called (`on_step`).
+- **MathML evidence is structural.** In both the compiler and the observation, `has-mathml` needs well-formed XML whose root is `<math>`, with the MathML namespace or none (`formula_conversions.is_mathml`). Document types and entity declarations are refused before parsing. MathML is not checked for equivalence to the LaTeX. Legacy text that is not MathML is converted again.
 - **Rounds.** These rules are Python policy; what to call and in which order is the plan's:
   - a capability that could not serve leaves the catalogue snapshot for the rest of the job;
-  - one that failed, or whose effect was not observed, spends an attempt, and leaves at `attempt_budget`;
+  - a capability that failed, or whose effect was not observed, spends its **failure budget** (`failure_budget` ≥ 1). The budget is per capability, across all the job's formulas, so one formula it cannot handle may stop it for the others. This granularity is deliberate, and #1010 measures its cost;
+  - a lost precondition or a stale plan spends nothing and replans;
   - a carried-out plan with an open goal (a formula found, a result made stale) is a discovery;
-  - every replan counts toward `max_replans` (`replan-limit`);
-  - a planning outcome without a plan ends the loop with its name.
+  - every replan counts toward `max_replans` (≥ 0), and the loop then ends with `replan-limit`;
+  - a planning outcome without a plan ends the loop with its name;
+  - a plan the executor's validator refuses ends it with `invalid-plan`;
+  - a handler's exception ends it with `error`;
+  - a planner's exception (a usage or configuration error) propagates.
 
   Without the full route, degraded delivery is planned when the policy allows it, and the problem is unsolvable when it does not.
-- **Report.** The rounds (snapshot, planning result, execution), the withdrawn capabilities and why, the calls per capability, and each formula's final status from the last observation: `delivered`, `delivered-degraded` or `pending`. A formula classified `unresolved` stays `pending` for human review, so an empty plan never reads as full accessibility.
+- **Report.** It holds the rounds (snapshot, planning result, execution, or the reason the plan was refused), the withdrawn capabilities and why, and the calls per capability. Each formula gets a final status:
+  - `delivered`: a confirmed full delivery of its current content, with MathML and speech still observed;
+  - `delivered-degraded`: a confirmed degraded delivery of its current content, with LaTeX still observed;
+  - `ready`: the representations are observed, but no delivery of this content was confirmed;
+  - `pending`: none of the above;
+  - `needs-review`: classified `unresolved` and outside the pilot's goals.
+
+  `completed` means the pilot's goals were delivered; `needs_review` lists what is left for a person, so an empty plan never reads as full accessibility.
 
 ## Not yet
 

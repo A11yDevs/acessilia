@@ -15,8 +15,10 @@ no consumer, and both conversions strip the delimiters from their own input.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Protocol
 
 from acessilia_core.config import CoreConfig, ToolboxConfig
 from acessilia_core.execution.models import MethodResult
@@ -82,12 +84,24 @@ def verbalize_formula(element: ManifestElement, variables: frozenset[str], *, to
     return spoken
 
 
+class FormulaProduction(Protocol):
+    """A per-formula production: :func:`convert_formula` or :func:`verbalize_formula`."""
+
+    def __call__(self, element: ManifestElement, variables: frozenset[str], *, toolbox: ToolboxConfig) -> str: ...
+
+
+class FormulaMethodHandler(Protocol):
+    """An executor handler of a formula method, bound to the run's config."""
+
+    def __call__(self, manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig) -> MethodResult: ...
+
+
 @dataclass(frozen=True)
 class _FormulaMethod:
     """What tells the ``mathml`` and ``latex-verbalizer`` methods apart."""
 
     name: str
-    produce: Callable[..., str]
+    produce: FormulaProduction
     unavailable: str
     generated: tuple[str, str]
     partial: tuple[str, str]
@@ -103,7 +117,7 @@ _SPEECH = _FormulaMethod(
 )
 
 
-def _formula_method_handler(method: _FormulaMethod, name: str, doc: str) -> Callable[..., MethodResult]:
+def _formula_method_handler(method: _FormulaMethod, name: str, doc: str) -> FormulaMethodHandler:
     """The executor handler of ``method``, under its historical name."""
 
     def handler(manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig) -> MethodResult:
@@ -154,3 +168,9 @@ _handle_latex_verbalizer_method = _formula_method_handler(
     verbalizer, ADR-0007).
     """,
 )
+
+#: The formula methods by name, as the executor's registry binds them.
+FORMULA_METHOD_HANDLERS: Mapping[str, FormulaMethodHandler] = MappingProxyType({
+    "mathml": _handle_mathml_method,
+    "latex-verbalizer": _handle_latex_verbalizer_method,
+})

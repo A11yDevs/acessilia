@@ -25,13 +25,19 @@ Evidence per predicate (ADR-0037, "Semantics of facts"):
   (``allow_degraded_delivery``) and given only when the snapshot cannot offer
   the full route. It does not depend on the initial LaTeX: the degraded action
   requires ``has-latex``, which recognition can produce within the same plan.
-  Exhausted attempts join with the closed loop (#934 PR 3).
+  The closed loop withdraws a capability whose failure budget is spent
+  (``execution.causal_loop``), so the full route stops being offered.
+
+``unresolved`` formulas are outside the goals: the closed loop reports them
+as ``needs-review``. ``observe_formulas`` is the same projection without the
+policy facts, which the executor confirms effects with; each call reads the
+document's variables again, a cost to measure on long documents (#1010).
 
 Not yet guaranteed here, and gates of the wiring (#1012): the variable context
 is the manifest's, not the delivered payload's; a result's validity relies on
 the executor's content-revision invalidation (#840), not on a revision stored
-in its provenance; ``unresolved`` formulas are left out instead of being kept
-pending for human review.
+in its provenance; the runtime must route ``needs-review`` formulas to human
+review.
 """
 
 from __future__ import annotations

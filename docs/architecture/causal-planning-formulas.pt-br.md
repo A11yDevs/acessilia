@@ -94,25 +94,37 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 
 `execution.causal_loop.run_causal_loop` planeja, executa e observa em rodadas, dentro de limites.
 
-- **Ações por vínculo.** `execution.causal_actions.CausalActionRegistry` associa um vínculo de capacidade (`capacidade@versão`) ao seu handler, nunca um nome de ação. O registro de produção (`formula_action_registry`) contém:
+- **Ações por vínculo.** `execution.causal_actions.CausalActionRegistry` é um mapa somente-leitura de um vínculo de capacidade (`capacidade@versão`, versão ≥ 1) para o seu handler, nunca de um nome de ação. O registro de produção (`formula_action_registry`) contém:
   - `math.convert@1` e `math.verbalize@1`, pelas mesmas funções por fórmula dos métodos do 2.4 (`convert_formula`, `verbalize_formula`);
   - ainda nenhum reconhecimento: o passo legado acrescenta o fallback visual, que não é fragmento (#1012).
 
-  Uma capacidade sem handler não é oferecida ao planejador.
-- **Execução.** `execution.causal_executor.execute_causal_plan` primeiro passa o plano por `validate_causal_plan`, e não executa nada de um plano feito para um manifesto anterior (`stale-plan`). Cada passo de capacidade roda dentro do log de escritas derivadas, então uma mudança de conteúdo invalida os resultados antigos (#840). Cada passo é então confirmado por observação (`observe_formulas`, a projeção do compilador sem os fatos de política):
-  - um passo de capacidade se confirma quando os átomos que sua ação adiciona são observados e os que ela remove não são;
-  - uma entrega se confirma quando suas pré-condições valem.
+  Uma capacidade sem handler não é oferecida ao planejador. Um handler declara uma falha esperada como seu resultado: `failed` (sem resultado) ou `unavailable` (ADR-0007).
+- **Execução.** `execution.causal_executor.execute_causal_plan` primeiro passa o plano por `validate_causal_plan`, e não executa nada de um plano feito para um manifesto anterior (`stale-plan`). Depois confere cada passo duas vezes, contra o estado observado (`observe_formulas`, a projeção do compilador, mais os fatos de política do problema):
+  - **antes da chamada:** as pré-condições do passo precisam valer. Um passo anterior pode ter mudado o que o plano supunha; então o passo não chama nada e termina em `precondition-not-observed`.
+  - **depois da chamada:** um passo de capacidade se confirma quando os átomos de representação que sua ação adiciona são observados e os que ela remove não são. Uma ação sem efeito observável nunca se confirma. Um handler que relata sucesso sem o resultado termina em `effect-not-observed`. Uma entrega não chama nada e registra a revisão de conteúdo da fórmula.
 
-  Um handler que relata sucesso sem o resultado termina em `effect-not-observed`. O primeiro passo não confirmado (`failed`, `unavailable`, `effect-not-observed`) interrompe a execução. Cada passo vai para o journal com o digest do plano (`on_step`).
+  Cada passo de capacidade roda dentro do log de escritas derivadas, então uma mudança de conteúdo invalida os resultados antigos (#840). Uma exceção levantada por um handler é um defeito (`error`), nunca uma falha da capacidade. Exceções do callback do journal e da observação se propagam. O primeiro passo não confirmado interrompe a execução. Cada passo vai para o journal com o digest do plano e com a indicação de se um handler foi chamado (`on_step`).
+- **A evidência de MathML é estrutural.** Tanto no compilador quanto na observação, `has-mathml` exige XML bem formado cuja raiz é `<math>`, com o namespace do MathML ou sem namespace (`formula_conversions.is_mathml`). Tipos de documento e declarações de entidade são recusados antes da análise. A equivalência do MathML com o LaTeX não é verificada. Um texto legado que não é MathML é convertido de novo.
 - **Rodadas.** Estas regras são política do Python; o que chamar e em que ordem é do plano:
   - uma capacidade que não pôde atender sai do snapshot do catálogo até o fim do job;
-  - uma que falhou, ou cujo efeito não foi observado, gasta uma tentativa, e sai ao atingir `attempt_budget`;
+  - uma capacidade que falhou, ou cujo efeito não foi observado, gasta o seu **orçamento de falhas** (`failure_budget` ≥ 1). O orçamento é por capacidade, somando todas as fórmulas do job, então uma fórmula que ela não consegue tratar pode bloqueá-la para as outras. Essa granularidade é deliberada, e a #1010 mede o seu custo;
+  - uma pré-condição perdida ou um plano desatualizado não gasta nada e replaneja;
   - um plano cumprido com uma meta ainda aberta (uma fórmula encontrada, um resultado desatualizado) é uma descoberta;
-  - todo replanejamento conta para `max_replans` (`replan-limit`);
-  - um resultado de planejamento sem plano encerra o ciclo com o mesmo nome.
+  - todo replanejamento conta para `max_replans` (≥ 0), e o ciclo termina então em `replan-limit`;
+  - um resultado de planejamento sem plano encerra o ciclo com o mesmo nome;
+  - um plano recusado pelo validador do executor o encerra com `invalid-plan`;
+  - a exceção de um handler o encerra com `error`;
+  - uma exceção do planejador (erro de uso ou de configuração) se propaga.
 
   Sem a rota plena, a entrega degradada é planejada quando a política a permite, e o problema é insolúvel quando não permite.
-- **Relatório.** As rodadas (snapshot, resultado do planejamento, execução), as capacidades retiradas e o motivo, as chamadas por capacidade e o estado final de cada fórmula pela última observação: `delivered`, `delivered-degraded` ou `pending`. Uma fórmula classificada como `unresolved` fica `pending` para revisão humana, então um plano vazio nunca é lido como acessibilidade plena.
+- **Relatório.** Ele traz as rodadas (snapshot, resultado do planejamento, execução, ou o motivo da recusa do plano), as capacidades retiradas e o motivo, e as chamadas por capacidade. Cada fórmula recebe um estado final:
+  - `delivered`: uma entrega plena confirmada do seu conteúdo atual, com MathML e fala ainda observados;
+  - `delivered-degraded`: uma entrega degradada confirmada do seu conteúdo atual, com o LaTeX ainda observado;
+  - `ready`: as representações são observadas, mas nenhuma entrega desse conteúdo foi confirmada;
+  - `pending`: nenhum dos casos acima;
+  - `needs-review`: classificada como `unresolved` e fora das metas do piloto.
+
+  `completed` significa que as metas do piloto foram entregues; `needs_review` lista o que fica para uma pessoa, então um plano vazio nunca é lido como acessibilidade plena.
 
 ## Ainda não
 
