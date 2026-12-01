@@ -256,6 +256,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_WORKER_TASK_COMPLETED,
     LOG_WORKER_TASK_ERROR,
     LOG_WORKER_TASK_STARTING,
+    MSG_CAUSAL_FORMULAS_FELL_BACK,
     MSG_HEADING_GAP,
     MSG_MANIFEST_ATTEMPT_METHOD_NOT_ADMISSIBLE,
     MSG_MANIFEST_ATTEMPT_UNKNOWN_ARTIFACTS,
@@ -1063,6 +1064,7 @@ MESSAGES: tuple[str, ...] = (
     MSG_PROVENANCE_UNKNOWN_PAGE,
     MSG_CHAR_RANGE_REVERSED,
     MSG_STRUCTURAL_EXTRACTION_DEGRADED,
+    MSG_CAUSAL_FORMULAS_FELL_BACK,
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
     # Method results of the deterministic handlers and the VLM judge (#410).
     *handler_messages.SINGLE_MESSAGES,
@@ -2105,6 +2107,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # Delivered warning: {provider} supplied the only available structural extraction.
         MSG_TOOLBOX_EXTRACTION_TIMEOUT: (
             "A extração estrutural da Toolbox excedeu o orçamento de {seconds} segundos"
+        ),
+        # Delivered warning: the opted-in causal formula stage fell back; {reason} names why.
+        MSG_CAUSAL_FORMULAS_FELL_BACK: (
+            "O perfil causal de fórmulas não pôde rodar ({reason}); as fórmulas foram entregues pelo perfil 2.4."
         ),
         MSG_STRUCTURAL_EXTRACTION_DEGRADED: (
             "A extração estrutural usou apenas {provider} porque o outro provedor falhou. "

@@ -15,6 +15,7 @@ from acessilia_core.execution.models import ExecutionReport
 from acessilia_core.i18n import locale_for_user, n, t
 from acessilia_core.i18n.log_messages import (
     LOG_PDDL_EMPTY_LIST_ITEMS_DROPPED,
+    MSG_CAUSAL_FORMULAS_FELL_BACK,
     MSG_STRUCTURAL_EXTRACTION_DEGRADED,
 )
 from acessilia_core.logger import logger
@@ -255,8 +256,15 @@ def build_pddl_structured_payload(
     execution_report: ExecutionReport | None,
     comparison: PlanningComparison | None,
     toolbox_availability: dict[str, Any] | None = None,
+    causal_formulas: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Project the final formula variables, then build the delivered payload (#871)."""
+    """Project the final formula variables, then build the delivered payload (#871).
+
+    ``causal_formulas`` is what the opted-in causal formula stage recorded
+    (``pipeline.causal_runtime``, #934 PR 3c-3c-2), ``None`` in a 2.4 run. A
+    stage that fell back to the 2.4 delivery adds a warning, and the result
+    is not cached: the next job may run the stage.
+    """
     pages_payload = project_payload_conversions(manifest, _manifest_pages_to_payload)
     text_output = pages_text(pages_payload)
     facts = _extract_payload_facts(manifest)
@@ -274,6 +282,12 @@ def build_pddl_structured_payload(
         comparison=comparison,
         toolbox_availability=toolbox_availability,
     )
+    fell_back = False
+    if causal_formulas is not None:
+        canonical_metadata["pddl_causal_formulas"] = causal_formulas
+        if causal_formulas.get("fallback") is not None:
+            fell_back = True
+            technical_warnings.append(t(MSG_CAUSAL_FORMULAS_FELL_BACK).format(reason=causal_formulas["reason"]))
     return {
         "text": text_output,
         "pages": pages_payload,
@@ -282,7 +296,7 @@ def build_pddl_structured_payload(
         "source_path": str(file_path),
         "canonical_metadata": canonical_metadata,
         "technical_warnings": technical_warnings,
-        "cacheable": _is_payload_cacheable(
+        "cacheable": not fell_back and _is_payload_cacheable(
             facts=facts,
             execution_report=execution_report,
         ),

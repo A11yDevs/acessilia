@@ -70,6 +70,7 @@ from acessilia_core.execution.causal_loop import (
 )
 from acessilia_core.i18n import t
 from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
+from acessilia_core.manifest.derived import FORMULA_UNVALIDATED
 from acessilia_core.manifest.models import (
     Obligation,
     ObligationAttempt,
@@ -94,8 +95,8 @@ FORMULA_OBLIGATION = "verbalize-formula"
 #: aggregate method (it is admissible on the obligations the stage creates).
 CAUSAL_METHOD = CAUSAL_PROFILE.key
 HUMAN_REVIEW = "human-review"
-#: Where a conversion the strict mode did not accept is kept, as history.
-UNVALIDATED = "formula_unvalidated"
+#: Where a conversion the strict mode did not accept is kept (internal: never exported).
+UNVALIDATED = FORMULA_UNVALIDATED
 _CONVERSIONS = ("mathml", "verbalization")
 
 
@@ -157,7 +158,7 @@ def run_causal_formula_stage(
     source_file: Path,
     data_dir: Path,
     planner: CausalPlanner,
-    store: CausalCheckpointStore,
+    store: CausalCheckpointStore | None,
     vision: FormulaVisionReader | None = None,
     allow_degraded_delivery: bool = True,
 ) -> CausalStageResult:
@@ -165,7 +166,8 @@ def run_causal_formula_stage(
 
     Blocking: the orchestrator runs it off the event loop.
     ``allow_degraded_delivery`` defaults to what the 2.4 profile does: a
-    formula without MathML or speech is exported as its LaTeX.
+    formula without MathML or speech is exported as its LaTeX. ``store`` is
+    the job's checkpoint store; ``None`` outside a job (nothing resumes).
     """
     catalogue = causal_catalogue(snapshot, config, vision_reader=vision is not None)
     source = FormulaSource.bound(manifest, source_file, data_dir)

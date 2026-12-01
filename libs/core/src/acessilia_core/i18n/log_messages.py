@@ -667,6 +667,10 @@ LOG_ARTIFACT_STORE_DIRECT_INPUT: str = (
 MSG_TOOLBOX_EXTRACTION_TIMEOUT: str = (
     "Toolbox structural extraction exceeded its {seconds}-second budget"
 )
+#: Delivered document warning when the opted-in causal formula stage fell back to the 2.4 delivery (#934 PR 3c-3c-2); {reason} names why.
+MSG_CAUSAL_FORMULAS_FELL_BACK: str = (
+    "The causal formula profile could not run ({reason}); the formulas were delivered by the 2.4 profile."
+)
 #: Delivered document warning when only one structural provider succeeded; {provider} is its identifier.
 MSG_STRUCTURAL_EXTRACTION_DEGRADED: str = (
     "Structural extraction used only {provider} because the other provider failed. "

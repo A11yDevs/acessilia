@@ -352,6 +352,17 @@ def core_capability_refs() -> frozenset[str]:
     return frozenset(f.owner.label for f in capabilities if f.owner.name in CORE_CAPABILITIES)
 
 
+@cache
+def pilot_domain_sha256() -> str:
+    """The digest of the pilot domain composed with every production fragment.
+
+    What the processing cache keys a causal job on (#934 PR 3c-3c-2): a new
+    fragment revision changes it.
+    """
+    _, capabilities = production_fragments()
+    return compose_pilot_domain(frozenset(fragment.owner.label for fragment in capabilities)).sha256
+
+
 def compose_pilot_domain(snapshot: frozenset[str]) -> ComposedDomain:
     """The pilot's domain composed for ``snapshot``: the core base and the capability fragments it offers."""
     base, capabilities = production_fragments()

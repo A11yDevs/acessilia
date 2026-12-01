@@ -2,6 +2,34 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.63 — o estágio causal de fórmulas no runtime, opt-in (#934 PR 3c-3c-2, #1012)
+
+Um job roda o estágio causal de fórmulas quando o serviço opta por ele:
+`PDDL_PLANNING_PROFILE=causal@1`. O padrão, `obligations@2.4`, não muda.
+
+- **Opt-in.** `PddlAccessibilityOrchestrator(planning_profile=...)` recusa,
+  na construção, um perfil desconhecido ou `causal@1` sem Fast Downward, então
+  o serviço não sobe.
+- **Estágio.** `pipeline.causal_runtime` roda o estágio depois da execução
+  2.4 e antes de verificar as obrigações não satisfeitas. Ele roda fora do
+  event loop sobre uma cópia do manifesto, com estas entradas: o snapshot do
+  catálogo, a origem e o diretório de dados do run; o modelo de visão e o
+  disjuntor do run; o repositório de checkpoint do job; e a busca ótima do
+  próprio motor causal. Só um estágio que termina é adotado.
+- **Recuo.** Um estágio que não pode rodar ou falha deixa o manifesto 2.4
+  como estava. O payload registra o recuo em
+  `canonical_metadata.pddl_causal_formulas`, acrescenta um aviso técnico
+  (`MSG_CAUSAL_FORMULAS_FELL_BACK`) e não vai para o cache. Um conflito de
+  checkpoint (outra execução do job) falha o job.
+- **Rollback.** Um run 2.4 remove a fase `causal` que um run causal deixou;
+  uma não confiável é mantida para um operador.
+- **Identidade.** `planning_profile` entra nas opções do checkpoint só quando
+  não é o padrão. O cache de processamento acrescenta o perfil e
+  `causal_formulas.pilot_domain_sha256()`.
+- **Fronteira de entrega.** `formula_unvalidated`
+  (`manifest.derived.FORMULA_UNVALIDATED`) é metadado interno e fica fora dos
+  blocos entregues.
+
 ## 0.3.62 — o estágio causal de fórmulas (#934 PR 3c-3c-1, #1012, #1053)
 
 `pipeline.causal_stage.run_causal_formula_stage` roda o piloto causal sobre o

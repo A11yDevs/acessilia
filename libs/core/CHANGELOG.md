@@ -2,6 +2,34 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.63 — the causal formula stage in the runtime, opt-in (#934 PR 3c-3c-2, #1012)
+
+A job runs the causal formula stage when the service opts in:
+`PDDL_PLANNING_PROFILE=causal@1`. The default, `obligations@2.4`, is unchanged.
+
+- **Opt-in.** `PddlAccessibilityOrchestrator(planning_profile=...)` refuses
+  an unknown profile, or `causal@1` without Fast Downward, when it is built,
+  so the service does not start.
+- **Stage.** `pipeline.causal_runtime` runs the stage after the 2.4
+  execution and before the unsatisfied obligations are checked. It runs off
+  the event loop on a copy of the manifest, with these inputs: the run's
+  catalogue snapshot, source and data directory; the vision model and the
+  run's breaker; the job's checkpoint store; and the causal engine's own
+  optimal search. Only a stage that ends is adopted.
+- **Fallback.** A stage that cannot run or fails leaves the 2.4 manifest as
+  it was. The payload records the fallback in
+  `canonical_metadata.pddl_causal_formulas`, adds a technical warning
+  (`MSG_CAUSAL_FORMULAS_FELL_BACK`), and is not cached. A checkpoint conflict
+  (another run of the job) fails the job instead.
+- **Rollback.** A 2.4 run removes a `causal` phase a causal run left; one
+  that cannot be trusted is kept for an operator.
+- **Identity.** `planning_profile` enters the checkpoint options only when it
+  is not the default. The processing cache adds the profile and
+  `causal_formulas.pilot_domain_sha256()`.
+- **Delivery boundary.** `formula_unvalidated`
+  (`manifest.derived.FORMULA_UNVALIDATED`) is internal metadata, left out of
+  the delivered blocks.
+
 ## 0.3.62 — the causal formula stage (#934 PR 3c-3c-1, #1012, #1053)
 
 `pipeline.causal_stage.run_causal_formula_stage` runs the causal pilot on the

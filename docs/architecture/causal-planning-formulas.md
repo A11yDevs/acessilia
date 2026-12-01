@@ -1,4 +1,4 @@
-# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a, 3c-3b and 3c-3c-1)
+# Causal planning pilot: formulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a, 3c-3b, 3c-3c-1 and 3c-3c-2)
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](causal-planning-formulas.pt-br.md)
 
@@ -252,16 +252,28 @@ What the causal profile trusts from a manifest is what these checks accept; ever
 | Data directory (#1053) | A crop is resolved inside the run's data directory and its confinement and digest are checked before it is read. A file swapped between that check and the read is outside the pilot's threat model, because only the service that runs the job writes its data directory. The directory is not opened through a handle (`openat`/`O_NOFOLLOW`); a deployment that shares it with an untrusted writer must change that first |
 | Store errors (#1012) | The stage uses the job's store with `incompatible="reject"`. An error the store raises propagates |
 
+## Runtime wiring (#934 PR 3c-3c-2)
+
+The stage runs in a job when the service opts in: `PDDL_PLANNING_PROFILE=causal@1`. The default, `obligations@2.4`, runs as before. `pipeline.causal_runtime` gives the stage the run's inputs and decides what a failure means; the orchestrator calls it after the 2.4 execution and its replans, before the unsatisfied obligations are checked and the payload is built.
+
+| Gate (#1012) | Decision |
+|---|---|
+| Opt-in | `Settings.pddl_planning_profile` is passed to `PddlAccessibilityOrchestrator(planning_profile=...)`. An unknown profile, or `causal@1` without Fast Downward (`PDDL_FAST_DOWNWARD`), is refused when the orchestrator is built, so the service does not start rather than failing a job |
+| Inputs | The run's catalogue snapshot (`toolbox_gate.catalog_cache`; none when the gate is `off` or the catalogue cannot be read), the run's source file and data directory, the vision model as a formula reader with the run's provider breaker, and the job's `JobCausalCheckpointStore` (none outside a job: nothing resumes) |
+| Search | `CausalPlanningEngine` with its own optimal search (`astar(blind())`). The 2.4 alias and search options (`PDDL_FAST_DOWNWARD_ALIAS`, `PDDL_FAST_DOWNWARD_SEARCH`) do not apply, so the review route stays a last resort |
+| Isolation | The stage runs off the event loop on a deep copy of the manifest; only a stage that ends is adopted |
+| Fallback | Any of the following leaves the 2.4 manifest as it was: no catalogue; a source that is not the manifest's document; a handler defect; a checkpoint that cannot be trusted or reused; an I/O error. The job then delivers what the 2.4 profile delivers. The payload records the fallback and its reason (`canonical_metadata.pddl_causal_formulas`, with `fallback: obligations@2.4`) and adds a technical warning. That result is not cached, so the next job may run the stage. An opt-in never makes a document worse than the 2.4 profile would |
+| Not a fallback | `CausalCheckpointConflict` fails the job: another run of the same job saved the causal checkpoint, so exclusivity was broken. A shutdown of the model runner interrupts the job, as in 2.4 |
+| Exclusivity | The service runs a job in one worker at a time, and the stage runs inside that job's run; the conflict above detects a violation |
+| Recovery | The service's recovery checks the 2.4 phases (`job_checkpoint.resumable`). A causal phase that cannot be trusted does not block it: the resumed run's stage falls back |
+| Rollback | A 2.4 run removes a `causal` phase a causal run left (`discard_causal_checkpoint`, checked against its generation). One that cannot be trusted is kept and logged: only an operator drops it (`remove(force=True)`). The sweep of a terminal job removes every phase |
+| Routed manifest | The stage's checkpoint holds the manifest before routing. Routing is idempotent, so a resumed stage routes again and repeats no history; the routed manifest is not persisted separately |
+| Identity | `planning_profile` enters the checkpoint options only when it is not the default, so 2.4 checkpoints keep their identity. The processing cache adds the profile and the composed pilot domain digest (`causal_formulas.pilot_domain_sha256`), so a 2.4 document is never served to a causal job and a new fragment revision processes again. A provider change alone does not migrate a job (the decision of 3c-3c-1) |
+| Variable context | The stage converts under the manifest's variables. The payload then invalidates, under the delivered payload's variables, every conversion they affect (`project_payload_conversions`, #871), and the canonical build converts it again: a mismatch costs a call, never a wrong result |
+| Delivery boundary | `formula_unvalidated` is internal metadata (`manifest.derived.FORMULA_UNVALIDATED`). It stays in the manifest but is left out of the delivered blocks, like the conversion provenance |
+
 ## Not yet
 
-- The orchestrator and service wiring (#934 PR 3c-3c-2, #1012):
-  - the opt-in configuration;
-  - running the stage off the event loop with the job's `JobCausalCheckpointStore`;
-  - the recovery by phase (`job_checkpoint.resumable(task_id, (PHASE_CAUSAL,))`);
-  - exclusive execution of the job through its run and rollback, and an authorized operator for a forced rollback;
-  - the stage's metadata in the payload;
-  - persisting the routed manifest, or saving it atomically with the stage's end;
-  - the search configuration (an optimal search for the review route) and whether a provider change migrates a job;
-  - the variable context: the projection reads the manifest's variables, the canonical build the delivered payload's;
-  - the write cost on long documents (#1055).
-- Differential validation against the 2.4 profile and the `math-reference` case, and the call cost of the strict mode on real documents (#934 PR 4, #1010).
+Activating the profile by default:
+- differential validation against the 2.4 profile and the `math-reference` case, and the call cost of the strict mode on real documents (#934 PR 4, #1010);
+- the checkpoint write cost on long documents (#1055).

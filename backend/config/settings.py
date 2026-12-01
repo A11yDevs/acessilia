@@ -589,6 +589,12 @@ class Settings:
             "astar(blind())",
         )
     )
+    # The planning profile (ADR-0037, #934 PR 3c-3c-2): ``obligations@2.4`` (the
+    # default) or ``causal@1``, which runs the causal formula stage after the
+    # 2.4 execution. Opt-in; it needs ``PDDL_FAST_DOWNWARD``.
+    pddl_planning_profile: str = field(
+        default_factory=lambda: os.getenv("PDDL_PLANNING_PROFILE", "obligations@2.4").strip()
+    )
 
     # Interface Settings
     enabled_interfaces: str = field(

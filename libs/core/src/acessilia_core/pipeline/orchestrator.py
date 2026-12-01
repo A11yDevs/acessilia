@@ -49,6 +49,7 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.manifest.retired import retire_obligations
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
+from acessilia_core.pipeline import causal_runtime
 from acessilia_core.pipeline.checkpointing import (
     RunCheckpoints,
     load_execution_state,
@@ -169,6 +170,7 @@ class PddlAccessibilityOrchestrator:
         max_replans (int): How many times a run plans again after a failed step, when the executor reports `replan-required`; negative values count as 0; defaults to 2.
         max_discovery_replans (int): How many times a run plans again after a run that changed the obligations without failing (found, removed or replaced, #832); a chain of discoveries longer than this ends the job with `replan-required`. Negative values count as 0; defaults to 3.
         planning_engine (PlanningEngine | None): The engine that produces the plans (#632, PR 3). Defaults to None: a `PddlPlanningEngine` built from `planner_backend`, `preferred_plan` and the Fast Downward options at each planning call. Can also be set later through the `planning_engine` property.
+        planning_profile (str): The planning profile (ADR-0037): `obligations@2.4` (the default) or `causal@1`, which runs the causal formula stage after the 2.4 execution (`pipeline.causal_runtime`, #934 PR 3c-3c-2) and needs `fast_downward`.
     """
 
     # Class defaults, so an instance built without ``__init__`` (the test
@@ -176,6 +178,7 @@ class PddlAccessibilityOrchestrator:
     _planner: PlannerAgent | None = None
     _planning_engine: PlanningEngine | None = None
     max_discovery_replans: int = DEFAULT_MAX_DISCOVERY_REPLANS
+    planning_profile: str = causal_runtime.DEFAULT_PROFILE
 
     def __init__(
         self,
@@ -191,7 +194,9 @@ class PddlAccessibilityOrchestrator:
         max_replans: int = 2,
         planning_engine: PlanningEngine | None = None,
         max_discovery_replans: int = DEFAULT_MAX_DISCOVERY_REPLANS,
+        planning_profile: str = causal_runtime.DEFAULT_PROFILE,
     ) -> None:
+        self.planning_profile = causal_runtime.require_profile(planning_profile, fast_downward=fast_downward)
         self.planning_engine = planning_engine
         self.planner_backend = planner_backend
         self.preferred_plan = preferred_plan
@@ -283,6 +288,7 @@ class PddlAccessibilityOrchestrator:
         # Likewise the default bound keeps the checkpoints of 0.3.12.
         if self.max_discovery_replans != DEFAULT_MAX_DISCOVERY_REPLANS:
             planner["max_discovery_replans"] = self.max_discovery_replans
+        planner.update(causal_runtime.profile_options(self.planning_profile))
         return {"planning": planner, "execution": {**planner, "dry_run": self.execute_dry_run}}
 
     @staticmethod
@@ -368,11 +374,7 @@ class PddlAccessibilityOrchestrator:
         planning = await self._load_or_build_plan(ctx, manifest, media_configuration)
         execution_state = load_execution_state(ctx.checkpoints, planning.plan)
         if status_callback and execution_state is None:
-            await status_callback(
-                t(STAGE_VALIDATING_PLAN_DRY_RUN)
-                if self.execute_dry_run
-                else t(STAGE_EXECUTING_PLAN)
-            )
+            await status_callback(t(STAGE_VALIDATING_PLAN_DRY_RUN if self.execute_dry_run else STAGE_EXECUTING_PLAN))
         # `execute_dry_run` selects the *mode* of execution; it used to also gate
         # whether the executor ran at all, so setting it to false produced a plan
         # that was never executed and a report of None. Real execution is now the
@@ -382,14 +384,8 @@ class PddlAccessibilityOrchestrator:
         # runs on the executor's worker thread (#640, M2).
         ports.services.progress = _thread_status(status_callback, loop)
         manifest, execution_report = await self._run_plan(
-            planning.plan,
-            planning.planning_manifest,
-            execution_state,
-            ctx.checkpoints,
-            status_callback,
-            loop,
-            executor=executor,
-            inline_math_detection=ctx.config.document.inline_math_detection,
+            planning.plan, planning.planning_manifest, execution_state, ctx.checkpoints, status_callback, loop,
+            executor=executor, inline_math_detection=ctx.config.document.inline_math_detection,
         )
         manifest, execution_report, plan, comparison, availability = await self._replan_until_done(
             manifest,
@@ -408,6 +404,7 @@ class PddlAccessibilityOrchestrator:
             admission_deferred_ids=planning.admission_deferred_ids,
             executor=executor,
         )
+        causal_formulas = await causal_runtime.profile_stage(self.planning_profile, manifest, ctx, fast_downward=self.fast_downward)
         self._check_unsatisfied(manifest, execution_report)
 
         payload = build_pddl_structured_payload(
@@ -418,6 +415,7 @@ class PddlAccessibilityOrchestrator:
             execution_report=execution_report,
             comparison=comparison,
             toolbox_availability=availability.to_metadata(),
+            causal_formulas=causal_formulas,
         )
 
         if structured_output:

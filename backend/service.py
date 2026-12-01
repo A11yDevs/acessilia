@@ -73,6 +73,7 @@ def _build_orchestrator():
             extractor_backend="toolbox",
             max_replans=settings.pddl_max_replans,
             max_discovery_replans=settings.pddl_max_discovery_replans,
+            planning_profile=settings.pddl_planning_profile,
         )
     raise RuntimeError("Pipeline legado desativado — use PIPELINE_ENGINE=pddl")
 

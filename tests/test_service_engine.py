@@ -85,6 +85,30 @@ def test_build_orchestrator_returns_pddl_when_configured(monkeypatch):
     assert isinstance(orchestrator, PddlAccessibilityOrchestrator)
 
 
+def test_build_orchestrator_passes_the_planning_profile(monkeypatch, tmp_path):
+    """#934 PR 3c-3c-2: the causal profile is opt-in and needs Fast Downward."""
+    planner = tmp_path / "fast-downward.py"
+    planner.write_text("")
+    monkeypatch.setattr(settings, "pddl_fast_downward", str(planner))
+    monkeypatch.setattr(settings, "pddl_fast_downward_alias", "")
+    monkeypatch.setattr(settings, "pddl_planning_profile", "causal@1")
+    svc = _reimport_service(monkeypatch, "pddl")
+    assert svc._build_orchestrator().planning_profile == "causal@1"
+
+
+def test_the_causal_profile_without_fast_downward_fails_at_start(monkeypatch):
+    import backend.service as svc
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings, "pddl_fast_downward", "")
+        patch.setattr(settings, "pddl_fast_downward_alias", "")
+        patch.setattr(settings, "pddl_planning_profile", "causal@1")
+        # The service builds its orchestrator on import: the service does not start.
+        with pytest.raises(ValueError, match="needs Fast Downward"):
+            _reimport_service(patch, "pddl")
+    importlib.reload(svc)  # back to a service built with the original settings
+
+
 # ---------------------------------------------------------------------------
 # Toolbox backend
 # ---------------------------------------------------------------------------
@@ -165,6 +189,7 @@ def test_settings_pddl_defaults():
         "PDDL_FAST_DOWNWARD",
         "PDDL_FAST_DOWNWARD_ALIAS",
         "PDDL_FAST_DOWNWARD_SEARCH",
+        "PDDL_PLANNING_PROFILE",
     ):
         os.environ.pop(key, None)
 
@@ -179,6 +204,7 @@ def test_settings_pddl_defaults():
     assert fresh.pddl_fast_downward == ""
     assert fresh.pddl_fast_downward_alias == ""
     assert fresh.pddl_fast_downward_search == "astar(blind())"
+    assert fresh.pddl_planning_profile == "obligations@2.4"
 
 
 def test_settings_pmv_aliases_reflect_pddl_values(monkeypatch):

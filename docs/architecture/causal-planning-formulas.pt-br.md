@@ -1,4 +1,4 @@
-# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a, 3c-3b e 3c-3c-1)
+# Piloto do planejamento causal: fórmulas (#934, PRs 2, 3a, 3b, 3c-1, 3c-2, 3c-3a, 3c-3b, 3c-3c-1 e 3c-3c-2)
 
 Inglês: [versão em inglês](causal-planning-formulas.md).
 
@@ -252,16 +252,28 @@ O que o perfil causal aceita de um manifesto é o que essas verificações aceit
 | Diretório de dados (#1053) | Um recorte é resolvido dentro do diretório de dados do run, e o confinamento e o digest dele são verificados antes da leitura. Um arquivo trocado entre essa verificação e a leitura fica fora do modelo de ameaça do piloto, porque só o serviço que roda o job escreve no diretório de dados dele. O diretório não é aberto por um handle (`openat`/`O_NOFOLLOW`); uma implantação que o compartilhe com um escritor não confiável precisa mudar isso antes |
 | Erros do repositório (#1012) | O estágio usa o repositório do job com `incompatible="reject"`. Um erro que o repositório levanta se propaga |
 
+## Ligação ao runtime (#934 PR 3c-3c-2)
+
+O estágio roda num job quando o serviço opta por ele: `PDDL_PLANNING_PROFILE=causal@1`. O padrão, `obligations@2.4`, roda como antes. `pipeline.causal_runtime` dá ao estágio as entradas do run e decide o que uma falha significa; o orquestrador o chama depois da execução 2.4 e dos replanejamentos, antes de verificar as obrigações não satisfeitas e de montar o payload.
+
+| Gate (#1012) | Decisão |
+|---|---|
+| Opt-in | `Settings.pddl_planning_profile` é repassado para `PddlAccessibilityOrchestrator(planning_profile=...)`. Um perfil desconhecido, ou `causal@1` sem Fast Downward (`PDDL_FAST_DOWNWARD`), é recusado na construção do orquestrador, então o serviço não sobe, em vez de falhar um job |
+| Entradas | O snapshot do catálogo do run (`toolbox_gate.catalog_cache`; nenhum quando o gate é `off` ou o catálogo não pode ser lido), o arquivo de origem e o diretório de dados do run, o modelo de visão como leitor de fórmulas com o disjuntor de provedor do run, e o `JobCausalCheckpointStore` do job (nenhum fora de um job: nada retoma) |
+| Busca | `CausalPlanningEngine` com a própria busca ótima (`astar(blind())`). O alias e as opções de busca do 2.4 (`PDDL_FAST_DOWNWARD_ALIAS`, `PDDL_FAST_DOWNWARD_SEARCH`) não valem aqui, então a rota de revisão continua sendo o último recurso |
+| Isolamento | O estágio roda fora do event loop sobre uma cópia profunda do manifesto; só um estágio que termina é adotado |
+| Recuo | Qualquer um destes casos deixa o manifesto 2.4 como estava: sem catálogo; uma fonte que não é o documento do manifesto; um defeito de handler; um checkpoint que não é confiável ou não pode ser reaproveitado; um erro de I/O. O job então entrega o que o perfil 2.4 entrega. O payload registra o recuo e o motivo (`canonical_metadata.pddl_causal_formulas`, com `fallback: obligations@2.4`) e acrescenta um aviso técnico. Esse resultado não vai para o cache, então o próximo job pode rodar o estágio. Um opt-in nunca deixa um documento pior do que o perfil 2.4 deixaria |
+| Não é recuo | `CausalCheckpointConflict` falha o job: outra execução do mesmo job gravou o checkpoint causal, então a exclusividade foi quebrada. Um desligamento do runner do modelo interrompe o job, como no 2.4 |
+| Exclusividade | O serviço executa um job num worker por vez, e o estágio roda dentro do run desse job; o conflito acima detecta uma violação |
+| Recuperação | A recuperação do serviço verifica as fases 2.4 (`job_checkpoint.resumable`). Uma fase causal não confiável não a bloqueia: o estágio do run retomado recua |
+| Rollback | Um run 2.4 remove a fase `causal` que um run causal deixou (`discard_causal_checkpoint`, verificada contra a geração). Uma não confiável é mantida e registrada no log: só um operador a descarta (`remove(force=True)`). A limpeza de um job terminal remove todas as fases |
+| Manifesto roteado | O checkpoint do estágio guarda o manifesto antes do roteamento. O roteamento é idempotente, então um estágio retomado roteia de novo e não repete histórico; o manifesto roteado não é persistido à parte |
+| Identidade | `planning_profile` entra nas opções do checkpoint só quando não é o padrão, então os checkpoints 2.4 mantêm a identidade. O cache de processamento acrescenta o perfil e o digest do domínio piloto composto (`causal_formulas.pilot_domain_sha256`), então um documento 2.4 nunca é servido a um job causal, e uma nova revisão de fragmento processa de novo. Só uma troca de provider não migra um job (a decisão da 3c-3c-1) |
+| Contexto de variáveis | O estágio converte sob as variáveis do manifesto. Depois, o payload invalida, sob as variáveis do payload entregue, toda conversão afetada por elas (`project_payload_conversions`, #871), e a construção canônica converte de novo: uma divergência custa uma chamada, nunca um resultado errado |
+| Fronteira de entrega | `formula_unvalidated` é metadado interno (`manifest.derived.FORMULA_UNVALIDATED`). Fica no manifesto, mas não sai nos blocos entregues, como a proveniência das conversões |
+
 ## Ainda não
 
-- A ligação ao orquestrador e ao serviço (#934 PR 3c-3c-2, #1012):
-  - a configuração opt-in;
-  - rodar o estágio fora do event loop, com o `JobCausalCheckpointStore` do job;
-  - a recuperação por fase (`job_checkpoint.resumable(task_id, (PHASE_CAUSAL,))`);
-  - a execução exclusiva do job durante o run e o rollback, e um operador autorizado para o rollback forçado;
-  - os metadados do estágio no payload;
-  - persistir o manifesto roteado, ou gravá-lo de forma atômica com o fim do estágio;
-  - a configuração da busca (uma busca ótima para a rota de revisão) e se uma troca de provider migra um job;
-  - o contexto de variáveis: a projeção lê as variáveis do manifesto, e a construção canônica, as do payload entregue;
-  - o custo de escrita em documentos longos (#1055).
-- A validação diferencial contra o perfil 2.4 e o caso `math-reference`, e o custo em chamadas do modo estrito em documentos reais (#934 PR 4, #1010).
+Para ativar o perfil por padrão:
+- a validação diferencial contra o perfil 2.4 e o caso `math-reference`, e o custo em chamadas do modo estrito em documentos reais (#934 PR 4, #1010);
+- o custo de escrita do checkpoint em documentos longos (#1055).

@@ -2288,6 +2288,14 @@ msgstr ""
 "available."
 
 #, python-brace-format
+msgid ""
+"The causal formula profile could not run ({reason}); the formulas were "
+"delivered by the 2.4 profile."
+msgstr ""
+"The causal formula profile could not run ({reason}); the formulas were "
+"delivered by the 2.4 profile."
+
+#, python-brace-format
 msgid "Toolbox structural extraction exceeded its {seconds}-second budget"
 msgstr "Toolbox structural extraction exceeded its {seconds}-second budget"
 

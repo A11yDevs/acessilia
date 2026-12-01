@@ -49,7 +49,9 @@ def processing_cache_configuration(
     values a test replaces.
     """
     from acessilia_core.pipeline.orchestrator import DEFAULT_MAX_DISCOVERY_REPLANS
+    from acessilia_core.planning.causal_formulas import pilot_domain_sha256
     from acessilia_core.planning.domain_bundle import DomainBundle
+    from acessilia_core.planning.profiles import OBLIGATIONS_PROFILE
     from backend.config.settings import settings as default_settings
 
     service_settings = default_settings if settings is None else settings
@@ -63,6 +65,12 @@ def processing_cache_configuration(
         configuration["pddl_max_discovery_replans"] = (
             service_settings.pddl_max_discovery_replans
         )
+    # Likewise only the causal profile enters it, with its composed pilot
+    # domain, so a 2.4 document is never served to a causal job and a new
+    # fragment revision processes again (#934 PR 3c-3c-2).
+    if service_settings.pddl_planning_profile != OBLIGATIONS_PROFILE.key:
+        configuration["pddl_planning_profile"] = service_settings.pddl_planning_profile
+        configuration["causal_pilot_domain"] = pilot_domain_sha256()
     configuration["manifest_invariant_revision"] = MANIFEST_INVARIANT_REVISION
     domain = DomainBundle.load()
     configuration["pddl_domain"] = (domain.domain_sha256, domain.description_sha256)
