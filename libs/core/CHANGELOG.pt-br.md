@@ -15,7 +15,13 @@ obrigação intermediária e sem ordem imposta. Um snapshot de catálogo
 obrigatório decide quais fragmentos de capacidade são compostos.
 `formula_conversions.conversion_is_current` é a forma somente leitura da
 política de invalidação da #871 que a projeção usa. Nada é ligado ao runtime:
-o domínio 2.4 continua padrão (#1012).
+o domínio 2.4 continua padrão (#1012). O reconhecimento remove as
+representações do conteúdo que substitui, como seu handler; uma região só é
+fato com evidência de recorte (`enrichment.common.formula_crop_evidence`); a
+entrega degradada é uma política que quem chama declara
+(`allow_degraded_delivery`). `planning.pddl_symbols` reúne os helpers de
+símbolos PDDL que os dois compiladores compartilham.
+
 ## 0.3.45 — recusar qualquer escala inteira positiva de downscale (#864)
 
 `plan_downscale` retorna `None` para qualquer inteiro positivo antes de

@@ -292,22 +292,32 @@ def test_fast_downward_calls_no_capability_when_every_representation_holds(tmp_p
 # Problems compiled from manifests by planning.causal_formulas, over the
 # production fragments: no obligation, no imposed order.
 
-_FULL = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+_FULL = frozenset({"math.recognize@1", "math.convert@1", "math.verbalize@1"})
+_PARTIAL = frozenset({"math.recognize@1", "math.convert@1"})
 
 
-def _pilot_plan(elements, tmp_path, *, offered=frozenset(_FULL)) -> list[str] | None:
+def _pilot_plan(elements, tmp_path, *, offered=_FULL, allow=True) -> list[str] | None:
     from pddl_support import build_manifest
 
     from acessilia_core.planning.causal_formulas import compile_formula_problem
 
-    problem = compile_formula_problem(build_manifest(list(elements), []), offered=offered)
+    problem = compile_formula_problem(
+        build_manifest(list(elements), []), offered=offered, allow_degraded_delivery=allow
+    )
     return _solve(problem.domain.text, problem.text, tmp_path)
 
 
-def _pilot_formula(text=r"a(b+c) = \frac{1}{2}", **metadata):
+def _pilot_formula(element_id="f1", text=r"a(b+c) = \frac{1}{2}", *, box=True, reading_order=1, **metadata):
     from pddl_support import build_element
 
-    return build_element("f1", "formula", text=text, metadata=metadata)
+    from acessilia_core.manifest.models import BoundingBox, Provenance
+
+    formula = build_element(element_id, "formula", text=text, metadata=metadata, reading_order=reading_order)
+    if box:
+        formula.provenance = [
+            Provenance(page_number=1, bbox=BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT"))
+        ]
+    return formula
 
 
 def _pilot_converted(formula, key, value):
@@ -330,6 +340,16 @@ def test_fast_downward_pilot_recognizes_converts_and_verbalizes_a_formula_withou
     assert actions[3:] == ["deliver-formula"]
 
 
+def test_fast_downward_pilot_does_not_reuse_results_recognition_replaces(tmp_path):
+    # The extractor's MathML belongs to the old content. Speech needs LaTeX, so
+    # the formula is recognized, and recognition drops that MathML, as the
+    # handler does: it is converted again instead of being reused.
+    stale = _pilot_formula(text="a mais b", mathml="<math>old</math>")
+    actions = _pilot_plan([stale], tmp_path)
+    assert actions is not None and actions[0] == "recognize-formula"
+    assert sorted(actions[1:]) == ["convert-formula-to-mathml", "deliver-formula", "verbalize-formula"]
+
+
 def test_fast_downward_pilot_does_not_recognize_a_formula_with_latex(tmp_path):
     actions = _pilot_plan([_pilot_formula()], tmp_path)
     assert actions is not None
@@ -343,12 +363,9 @@ def test_fast_downward_pilot_only_delivers_when_every_result_is_current(tmp_path
 
 
 def test_fast_downward_pilot_reuses_the_current_result_and_redoes_the_stale_one(tmp_path):
-    from pddl_support import build_element
-
     formula = _pilot_converted(_pilot_formula(), "verbalization", "a vezes b mais c")
     formula.metadata["mathml"] = "<math/>"  # unknown origin: kept
-    variable = build_element("f2", "formula", text="a = 3", reading_order=2)
-    variable.metadata.update(mathml="<math/>", verbalization="a igual a 3")
+    variable = _pilot_formula("f2", text="a = 3", reading_order=2, mathml="<math/>", verbalization="a igual a 3")
     # The new variable a changes the LaTeX the speech was made from.
     actions = _pilot_plan([formula, variable], tmp_path)
     assert actions is not None
@@ -356,10 +373,29 @@ def test_fast_downward_pilot_reuses_the_current_result_and_redoes_the_stale_one(
 
 
 def test_fast_downward_pilot_degrades_only_when_the_full_route_is_not_offered(tmp_path):
-    actions = _pilot_plan([_pilot_formula()], tmp_path, offered=frozenset(_FULL - {"math.verbalize@1"}))
-    assert actions == ["deliver-formula-degraded"]
+    assert _pilot_plan([_pilot_formula()], tmp_path, offered=_PARTIAL - {"math.recognize@1"}) == [
+        "deliver-formula-degraded"
+    ]
 
 
-def test_fast_downward_pilot_finds_no_plan_for_a_formula_it_cannot_read(tmp_path):
-    unreadable = _pilot_formula(text="a mais b", formula_recognition={"status": "failed"})
-    assert _pilot_plan([unreadable], tmp_path) is None
+def test_fast_downward_pilot_recognizes_then_degrades_without_the_full_route(tmp_path):
+    assert _pilot_plan([_pilot_formula(text="a mais b")], tmp_path, offered=_PARTIAL) == [
+        "recognize-formula",
+        "deliver-formula-degraded",
+    ]
+
+
+def test_fast_downward_pilot_finds_no_plan_when_the_policy_forbids_degradation(tmp_path):
+    assert _pilot_plan([_pilot_formula(text="a mais b")], tmp_path, offered=_PARTIAL, allow=False) is None
+
+
+def test_fast_downward_pilot_finds_no_plan_without_latex_or_a_crop(tmp_path):
+    no_crop = _pilot_formula(text="a mais b", box=False)
+    no_crop.page_number = None
+    assert _pilot_plan([no_crop], tmp_path) is None
+
+
+def test_fast_downward_pilot_solves_a_document_without_formulas(tmp_path):
+    from pddl_support import build_element
+
+    assert _pilot_plan([build_element("p", "paragraph", text="Texto.")], tmp_path) == []

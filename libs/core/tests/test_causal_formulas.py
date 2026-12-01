@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
+from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.formula_conversions import (
     conversion_is_current,
     document_variables,
@@ -14,27 +17,45 @@ from acessilia_core.pipeline.formula_conversions import (
 from acessilia_core.planning.causal_formulas import (
     DOMAIN_NAME,
     compile_formula_problem,
+    full_route,
     production_fragments,
 )
 from acessilia_core.planning.fragments import ActionBinding
 from acessilia_core.planning.toolbox_gate import capability_ref
 
 FULL = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+PARTIAL = {"math.recognize@1", "math.convert@1"}
 LATEX = r"\frac{a}{b}"
+BOX = BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT")
 
 
-def _formula(element_id="f1", *, text=LATEX, reading_order=1, **metadata):
-    return build_element(element_id, "formula", text=text, metadata=metadata, reading_order=reading_order)
+def _formula(element_id="f1", *, text=LATEX, reading_order=1, box=BOX, page=1, **metadata):
+    element = build_element(element_id, "formula", text=text, metadata=metadata, reading_order=reading_order)
+    element.page_number = page
+    if box is not None:
+        element.provenance = [Provenance(page_number=page or 1, bbox=box)]
+    return element
 
 
-def _facts(*elements, offered=FULL):
-    return set(compile_formula_problem(build_manifest(list(elements), []), offered=offered).facts)
+def _problem(*elements, offered=FULL, allow=True, media_type=None):
+    manifest = build_manifest(list(elements), [])
+    if media_type:
+        manifest.source.media_type = media_type
+    return compile_formula_problem(manifest, offered=offered, allow_degraded_delivery=allow)
+
+
+def _facts(*elements, **kwargs):
+    return set(_problem(*elements, **kwargs).facts)
 
 
 def _converted(element, variables, *, key="mathml", value="<math/>"):
     element.metadata[key] = value
     record_conversion(element, key, value, variables)
     return element
+
+
+def _action(problem, name):
+    return problem.domain.text.split(f"(:action {name}", 1)[1].split("\n  )", 1)[0]
 
 
 # --- production fragments -------------------------------------------------
@@ -47,6 +68,10 @@ def test_production_fragments_bind_the_sdk_contract_versions():
         assert fragment.owner.label == capability_ref(fragment.owner.name)
 
 
+def test_the_full_route_is_derived_from_what_the_fragments_produce():
+    assert full_route() == {"math.convert@1", "math.verbalize@1"}
+
+
 @pytest.mark.parametrize(
     ("action", "cost_key"),
     [
@@ -57,31 +82,47 @@ def test_production_fragments_bind_the_sdk_contract_versions():
 )
 def test_action_costs_match_the_legacy_method_costs(action, cost_key):
     # The legacy route stays comparable: the same preference, stated as action costs.
-    text = compile_formula_problem(build_manifest([], []), offered=FULL).domain.text
-    block = text.split(f"(:action {action}", 1)[1].split("\n  )", 1)[0]
-    assert f"(increase (total-cost) {DEFAULT_METHOD_COSTS[cost_key]})" in block
+    assert f"(increase (total-cost) {DEFAULT_METHOD_COSTS[cost_key]})" in _action(_problem(), action)
+
+
+def test_recognition_drops_what_the_old_content_produced_as_the_handler_does():
+    # _record_formula_recognition sets the new LaTeX and invalidate_derived_results
+    # drops mathml and verbalization; recognition is recorded once.
+    effect = _action(_problem(), "recognize-formula")
+    for deleted in ("(not (has-region ?f))", "(not (has-mathml ?f))", "(not (has-speech ?f))"):
+        assert deleted in effect
 
 
 def test_the_composed_domain_resolves_actions_to_capability_versions():
-    problem = compile_formula_problem(build_manifest([], []), offered=FULL)
+    problem = _problem()
     assert problem.domain.name == DOMAIN_NAME
     assert problem.domain.bindings["verbalize-formula"] == ActionBinding("math.verbalize", 1)
     assert problem.domain.bindings["deliver-formula"] is None
 
 
-# --- facts and goals ------------------------------------------------------------
+# --- goals ----------------------------------------------------------------------
 
 
 def test_one_goal_per_formula_and_no_obligation_or_order():
-    manifest = build_manifest([_formula("f1"), _formula("f2", reading_order=2), build_element("p", "paragraph", text="x")], [])
-    problem = compile_formula_problem(manifest, offered=FULL)
+    problem = _problem(_formula("f1"), _formula("f2", reading_order=2), build_element("p", "paragraph", text="x"))
     assert "(:goal (and (formula-delivered f1) (formula-delivered f2)))" in problem.text
     assert dict(problem.objects) == {"f1": "f1", "f2": "f2"}
     assert "obligation" not in problem.text
 
 
-def test_a_formula_without_latex_has_only_its_region():
-    assert _facts(_formula(text="x mais y")) == {"(has-region f1)"}
+def test_an_unresolved_formula_is_left_out():
+    # A gate of the wiring (#1012): it must stay pending for human review there.
+    problem = _problem(_formula(formula_classification={"status": "unresolved"}))
+    assert not problem.objects and "(:goal (and))" in problem.text
+
+
+def test_element_ids_become_unique_pddl_symbols():
+    problem = _problem(_formula("Eq_1"), _formula("eq-1", reading_order=2))
+    assert sorted(problem.objects.values()) == ["Eq_1", "eq-1"]
+    assert len(set(problem.objects)) == 2
+
+
+# --- has-latex ---------------------------------------------------------------------
 
 
 def test_latex_comes_from_the_markup_or_the_recorded_flag():
@@ -89,28 +130,61 @@ def test_latex_comes_from_the_markup_or_the_recorded_flag():
     assert "(has-latex f1)" in _facts(_formula(text="x = y", latex_markup=True))
 
 
-def test_no_region_once_recognized_or_without_a_page():
-    assert "(has-region f1)" not in _facts(_formula(text="x", formula_recognition={"status": "failed"}))
-    page_less = _formula(text="x")
-    page_less.page_number = None
-    assert "(has-region f1)" not in _facts(page_less)
+def test_the_flag_without_text_is_not_latex():
+    assert "(has-latex f1)" not in _facts(_formula(text="  ", latex_markup=True))
 
 
-def test_no_region_in_a_source_that_cannot_be_rendered():
-    manifest = build_manifest([_formula(text="x")], [])
-    manifest.source.media_type = "text/html"
-    assert "(has-region f1)" not in compile_formula_problem(manifest, offered=FULL).facts
+# --- has-region ---------------------------------------------------------------------
 
 
-def test_an_unresolved_formula_is_left_out():
-    problem = compile_formula_problem(
-        build_manifest([_formula(formula_classification={"status": "unresolved"})], []), offered=FULL
-    )
-    assert not problem.objects and "(:goal (and))" in problem.text
+def test_a_formula_without_latex_has_its_region_when_a_crop_is_possible():
+    assert _facts(_formula(text="x mais y")) == {"(has-region f1)"}
+
+
+def test_a_formula_with_latex_has_no_region():
+    # As formulas_needing_recognition: only formulas without LaTeX are recognized.
+    assert "(has-region f1)" not in _facts(_formula())
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda e: setattr(e, "provenance", []), id="no-provenance-box"),
+        pytest.param(lambda e: setattr(e, "provenance", [Provenance(page_number=1)]), id="box-missing"),
+        pytest.param(
+            lambda e: setattr(e, "provenance", [Provenance(page_number=1, bbox=BOX.model_copy(update={"left": math.nan}))]),
+            id="box-not-finite",
+        ),
+        pytest.param(lambda e: e.metadata.update(formula_recognition={"method": "math.recognize", "confidence": 0.4}),
+                     id="already-recognized"),
+    ],
+)
+def test_no_region_without_crop_evidence_or_once_recognized(change):
+    formula = _formula(text="x mais y")
+    change(formula)
+    assert "(has-region f1)" not in _facts(formula)
+
+
+def test_a_recorded_recognition_failure_keeps_the_region_as_the_step_retries():
+    formula = _formula(text="x mais y", formula_recognition_failure="model_failed")
+    assert "(has-region f1)" in _facts(formula)
+
+
+def test_the_crop_page_may_come_from_the_provenance_only():
+    assert "(has-region f1)" in _facts(_formula(text="x mais y", page=None))
+
+
+def test_no_region_in_a_source_that_cannot_be_rendered_unless_a_crop_was_saved():
+    assert "(has-region f1)" not in _facts(_formula(text="x mais y"), media_type="text/html")
+    saved = _formula(text="x mais y", box=None, region_crop="/tmp/crops/f1.png")
+    assert "(has-region f1)" in _facts(saved, media_type="text/html")
+
+
+# --- has-mathml / has-speech ---------------------------------------------------------
 
 
 def test_results_this_core_produced_are_facts_while_current():
-    formula = _formula(text=r"a(b+c) = 2")
+    formula = _formula(text=r"a(b+c) = \frac{1}{2}")
     variables = document_variables(build_manifest([formula], []))
     _converted(formula, variables)
     _converted(formula, variables, key="verbalization", value="a vezes b mais c")
@@ -118,7 +192,7 @@ def test_results_this_core_produced_are_facts_while_current():
 
 
 def test_a_result_a_new_variable_changes_is_not_a_fact():
-    formula = _formula(text=r"a(b+c) = 2")
+    formula = _formula(text=r"a(b+c) = \frac{1}{2}")
     _converted(formula, document_variables(build_manifest([formula], [])))
     variable = _formula("f2", text="a = 3", reading_order=2)
     assert "(has-mathml f1)" not in _facts(formula, variable)
@@ -126,7 +200,7 @@ def test_a_result_a_new_variable_changes_is_not_a_fact():
 
 @pytest.mark.parametrize("origin", ["unknown", "corrected"])
 def test_results_of_unknown_or_corrected_origin_are_kept(origin):
-    formula = _formula(text=r"a(b+c) = 2")
+    formula = _formula(text=r"a(b+c) = \frac{1}{2}")
     _converted(formula, document_variables(build_manifest([formula], [])))
     if origin == "unknown":
         del formula.metadata["formula_conversion"]
@@ -136,55 +210,59 @@ def test_results_of_unknown_or_corrected_origin_are_kept(origin):
     assert "(has-mathml f1)" in _facts(formula, variable)
 
 
-def test_an_empty_result_is_not_a_fact():
-    assert "(has-mathml f1)" not in _facts(_formula(mathml="  "))
+@pytest.mark.parametrize("value", ["  ", True, ["<math/>"], {"mathml": "<math/>"}, 1])
+def test_only_non_empty_text_is_a_representation(value):
+    assert "(has-mathml f1)" not in _facts(_formula(mathml=value))
 
 
 def test_conversion_is_current_never_changes_the_manifest():
-    formula = _formula(text=r"a(b+c) = 2")
+    formula = _formula(text=r"a(b+c) = \frac{1}{2}")
     _converted(formula, frozenset())
     before = dict(formula.metadata)
     assert not conversion_is_current(formula, "mathml", frozenset({"a"}))
     assert formula.metadata == before
 
 
-# --- snapshot, degradation and identity -----------------------------------
-
-
-def test_without_the_full_route_degradation_is_allowed_only_with_latex():
-    offered = {"math.recognize@1", "math.convert@1"}
-    problem = compile_formula_problem(build_manifest([_formula(), _formula("f2", text="x", reading_order=2)], []),
-                                      offered=offered)
-    assert "(degradation-allowed f1)" in problem.facts and "(degradation-allowed f2)" not in problem.facts
-    assert "(:action verbalize-formula" not in problem.domain.text
-    assert "verbalize-formula" not in problem.domain.bindings
+# --- snapshot, degradation policy and identity --------------------------------------
 
 
 def test_with_the_full_route_degradation_is_not_allowed():
     assert not any("degradation-allowed" in fact for fact in _facts(_formula()))
 
 
+def test_without_the_full_route_the_policy_allows_degradation_for_every_formula():
+    # Not tied to the initial LaTeX: recognition can produce it in the same plan,
+    # and deliver-formula-degraded still requires has-latex.
+    problem = _problem(_formula(), _formula("f2", text="x", reading_order=2), offered=PARTIAL)
+    assert {"(degradation-allowed f1)", "(degradation-allowed f2)"} <= set(problem.facts)
+    assert "(:action verbalize-formula" not in problem.domain.text
+    assert "verbalize-formula" not in problem.domain.bindings
+
+
+def test_a_restrictive_policy_never_allows_degradation():
+    assert not any("degradation-allowed" in fact for fact in _facts(_formula(), offered=PARTIAL, allow=False))
+
+
+def test_a_capability_at_another_version_is_not_the_one_the_fragment_binds():
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@1", "math.verbalize@2"})
+    assert "verbalize-formula" not in problem.domain.bindings
+    assert "(degradation-allowed f1)" in problem.facts
+
+
 def test_the_snapshot_is_required_and_identifies_the_problem():
     manifest = build_manifest([_formula()], [])
     with pytest.raises(ValueError, match="snapshot is required"):
-        compile_formula_problem(manifest, offered=None)  # type: ignore[arg-type]
-    full = compile_formula_problem(manifest, offered=FULL)
-    assert compile_formula_problem(manifest, offered=sorted(FULL)).snapshot_sha256 == full.snapshot_sha256
-    assert compile_formula_problem(manifest, offered=FULL - {"math.recognize@1"}).snapshot_sha256 != full.snapshot_sha256
-    empty = compile_formula_problem(manifest, offered=())
+        compile_formula_problem(manifest, offered=None, allow_degraded_delivery=True)  # type: ignore[arg-type]
+    full = _problem(_formula())
+    assert _problem(_formula(), offered=sorted(FULL)).snapshot_sha256 == full.snapshot_sha256
+    assert _problem(_formula(), offered=FULL - {"math.recognize@1"}).snapshot_sha256 != full.snapshot_sha256
+    empty = _problem(_formula(), offered=())
     assert [ref.owner for ref in empty.domain.fragments] == ["causal-formulas"]
 
 
 def test_the_problem_is_deterministic_and_bound_to_the_observed_state():
     manifest = build_manifest([_formula()], [])
-    first = compile_formula_problem(manifest, offered=FULL)
-    assert compile_formula_problem(manifest, offered=FULL).sha256 == first.sha256
+    first = compile_formula_problem(manifest, offered=FULL, allow_degraded_delivery=True)
+    assert compile_formula_problem(manifest, offered=FULL, allow_degraded_delivery=True).sha256 == first.sha256
     manifest.elements[0].metadata["mathml"] = "<math/>"
-    assert compile_formula_problem(manifest, offered=FULL).sha256 != first.sha256
-
-
-def test_element_ids_become_unique_pddl_symbols():
-    manifest = build_manifest([_formula("Eq_1"), _formula("eq-1", reading_order=2)], [])
-    problem = compile_formula_problem(manifest, offered=FULL)
-    assert sorted(problem.objects.values()) == ["Eq_1", "eq-1"]
-    assert len(set(problem.objects)) == 2
+    assert compile_formula_problem(manifest, offered=FULL, allow_degraded_delivery=True).sha256 != first.sha256

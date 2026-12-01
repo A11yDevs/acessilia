@@ -57,9 +57,13 @@ from docstruct.text.named_operators import normalize_named_operators
 def document_variables(manifest: ProcessingManifest) -> frozenset[str]:
     """The letters the document uses as variables, from all its formulas.
 
-    Read from every formula element and every inline span of the manifest, the
-    same sources the canonical build reads, so a formula converted here and
-    one converted there mark the same products.
+    Read from every formula element and every inline span of the manifest, so
+    the handlers mark products consistently during the plan. The canonical
+    build reads the delivered payload instead (``payload_math_variables`` in
+    :func:`project_payload_conversions`), which drops content the manifest
+    keeps (scene text, for example); the two contexts can differ, and the
+    causal pilot must settle which one it plans against before it is wired
+    (#1012).
     """
     sources: list[str] = []
     for element in manifest.elements:
@@ -195,10 +199,14 @@ def conversion_is_current(
       checkpoint) or it was corrected outside this core (the digest no longer
       matches): it is kept conservatively, as the invalidation keeps it.
 
-    The presence of the key alone is not evidence.
+    The presence of the key alone is not evidence, and only non-empty text
+    is a representation: a boolean, a list or a dict under the key is not.
+    Structural validity of the MathML is the executor's observation (#1012).
+    The content revision is not checked here: it relies on the executor's
+    #840 invalidation having dropped results of replaced content.
     """
     value = element.metadata.get(key)
-    if not str(value or "").strip():
+    if not isinstance(value, str) or not value.strip():
         return False
     context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
     if not isinstance(context, dict) or not _still_this_core(context, key, value):

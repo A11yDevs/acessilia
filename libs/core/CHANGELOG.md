@@ -14,7 +14,12 @@ with no intermediate obligation and no imposed order. A required catalogue
 snapshot decides which capability fragments are composed.
 `formula_conversions.conversion_is_current` is the read-only form of the
 #871 invalidation policy the projection uses. Nothing is wired into the
-runtime: domain 2.4 stays the default (#1012).
+runtime: domain 2.4 stays the default (#1012). Recognition drops the
+representations of the content it replaces, as its handler does; a region is
+a fact only with crop evidence (`enrichment.common.formula_crop_evidence`);
+degraded delivery is a policy the caller states (`allow_degraded_delivery`).
+`planning.pddl_symbols` holds the PDDL symbol helpers both compilers share.
+
 ## 0.3.45 — decline any positive integer downscale scale (#864)
 
 `plan_downscale` returns `None` for any positive integer before converting it
