@@ -14,7 +14,10 @@ runs) and ends the job, or plans again:
   degraded delivery is planned when the policy allows it, as the composition
   and the facts state (ADR-0037); the loop orders nothing;
 - a step whose preconditions no longer held called nothing and spends
-  nothing; a plan made for an older manifest is planned again; a carried-out
+  nothing; nor does a capability that **declined** a target for a reason
+  local to it (a reader's refusal, a lost crop, a drawing), once per
+  capability and target: the round it ends is not counted toward
+  ``max_replans``, and a second decline of the same target is a failure; a plan made for an older manifest is planned again; a carried-out
   plan with an open goal (a formula found, a result made stale) is a
   discovery. Each of these replans.
 
@@ -53,7 +56,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal, Protocol
 
@@ -208,6 +211,29 @@ class _Loop:
             "migrations": self.migrations, "outcome": self.outcome, "message": self.message,
         }).sealed().model_dump(mode="json", by_alias=True)
 
+    def settle_decline(self, step: CausalStepResult) -> CausalStepResult:
+        """A capability declines a target once for free; a second decline is a failure.
+
+        A decline changes the target's facts (``causal_executor``), so a free
+        one is progress. Declining the same target again (a crop lost twice)
+        is not: it spends the budget, which bounds the job.
+        """
+        if step.status != "declined":
+            return step
+        key = (step.binding, list(step.arguments))
+        if any((past.binding, past.arguments) == key and past.status == "declined"
+               for record in self.history for past in record.steps):
+            return replace(step, status="failed", message=f"{step.message}; declined again".strip("; "))
+        return step
+
+    def counted_rounds(self) -> int:
+        """The rounds ``max_replans`` counts: all but those a free decline ended.
+
+        Free declines are at most one per capability and target, so the
+        rounds they end are bounded by the job's targets and readers.
+        """
+        return sum(1 for record in self.history if not (record.steps and record.steps[-1].status == "declined"))
+
     def record(self, step: CausalStepResult, manifest: ProcessingManifest) -> None:
         """Account one journaled step: calls, confirmed deliveries, failures and withdrawals.
 
@@ -226,6 +252,8 @@ class _Loop:
             return
         if step.status == "unavailable":
             self.withdrawn[step.binding] = "unavailable"
+        elif step.status == "declined":
+            pass  # local to its target, and observed: progress, not a failure of the capability
         elif step.status in {"failed", "effect-not-observed"}:
             self.failures[step.binding] += 1
             if self.failures[step.binding] >= self.failure_budget:
@@ -263,6 +291,7 @@ class _Job:
 
     def journal(self, step: CausalStepResult) -> None:
         """Record ``step`` in the history and the checkpoint before the caller's journal sees it."""
+        step = self.loop.settle_decline(step)
         self.loop.history[-1].steps.append(StepRecord.of(step))
         self.loop.record(step, self.manifest)
         if step.status == "error":
@@ -373,13 +402,15 @@ def _run(job: _Job, resumed: bool, max_replans: int, rounds: list[CausalRound]) 
         return loop.outcome, loop.message
     if resumed and _all_delivered(job.manifest, loop.deliveries):
         return job.finish("completed", "every goal was already delivered")
-    while len(loop.history) <= max_replans:
+    while loop.counted_rounds() <= max_replans:
         ended, message = job.round(rounds)
         if ended is not None:
             return ended, message
     # Recomputed the same way by a job stopped before this write.
     return job.finish(
-        "replan-limit", f"the replan budget is spent: {len(loop.history)} rounds used, max_replans={max_replans}"
+        "replan-limit",
+        f"the replan budget is spent: {loop.counted_rounds()} rounds counted ({len(loop.history)} run), "
+        f"max_replans={max_replans}",
     )
 
 

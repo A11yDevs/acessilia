@@ -335,7 +335,7 @@ def test_the_incompatible_policy_is_checked():
 def test_the_replan_limit_says_why():
     failing = {"math.verbalize@1": lambda manifest, ids: ActionOutcome("failed", "no")}
     report = _run(_manifest(), MemoryStore(), _registry(**failing), failure_budget=9, max_replans=0)
-    assert report.outcome == "replan-limit" and "1 rounds used, max_replans=0" in report.message
+    assert report.outcome == "replan-limit" and "1 rounds counted (1 run), max_replans=0" in report.message
 
 
 # --- incompatible checkpoints -------------------------------------------------------------

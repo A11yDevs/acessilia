@@ -36,14 +36,14 @@ The fragments are package data in `libs/core/src/acessilia_core/planning/domains
 |---|---|
 | `has-latex` | non-empty text with LaTeX markup, or with `metadata.latex_markup` (`manifest.builder.formula_has_latex`) |
 | `has-crop` | no LaTeX, no recognition recorded, and a saved crop (`metadata.region_crop`) |
-| `has-region` | no LaTeX, no recognition recorded, no saved crop, and a crop page and a usable provenance box in a renderable source (`enrichment.common.formula_region_evidence`). A recorded failure (`formula_recognition_failure`) keeps it, as the step retries |
+| `has-region` | no LaTeX, no recognition recorded, no saved crop, and a crop page and a usable provenance box in a renderable source (`enrichment.common.formula_region_evidence`), and the renderer has not refused it. A recorded failure (`formula_recognition_failure`) keeps it, as the step retries |
 | `awaits-math-reading` | `has-crop` or `has-region`, and `math.recognize` has not refused this formula (`metadata.formula_reading_refused`) |
 | `has-mathml`, `has-speech` | a non-empty text result that is still current under the document's variables (`formula_conversions.conversion_is_current`) |
 | `degradation-allowed` | policy: the caller allows degraded delivery (`allow_degraded_delivery`, as the legacy `delivery-policy` does) and the snapshot cannot offer the full route. It does not depend on the initial LaTeX: recognition can produce it in the same plan, and the degraded action still requires `has-latex` |
 
 A result is current when this core produced it and the variables it used mark the same LaTeX as the document's current ones. A result of unknown origin (the extractor, a legacy checkpoint) or one corrected outside the core is kept, as ADR-0036 keeps it. The presence of a key alone is not evidence.
 
-A formula classified `unresolved` is left out, as the recognition step leaves it out: classification stays perception, in Python. So is a formula every reader refused (no LaTeX, and a recorded `formula_recognition`): it keeps its text layer. Both are reported `needs-review`.
+A formula classified `unresolved` is left out, as the recognition step leaves it out: classification stays perception, in Python. So is a formula with no reading left: no LaTeX, and either a `text-layer` recognition record (every reader refused it, so it keeps its text layer) or a region the renderer refused with no crop. A reading that was produced is never this, whatever its markup. Both are reported `needs-review`.
 
 ## Catalogue snapshot and identity
 
@@ -114,7 +114,7 @@ The pinned Fast Downward job solves problems compiled from manifests:
 - **Rounds.** These rules are Python policy; what to call and in which order is the plan's:
   - a capability that could not serve leaves the catalogue snapshot for the rest of the job;
   - a capability that failed, or whose effect was not observed, spends its **failure budget** (`failure_budget` ≥ 1). The budget is per capability, across all the job's formulas, so one formula it cannot handle may stop it for the others. This granularity is deliberate, and #1010 measures its cost;
-  - a lost precondition or a stale plan spends nothing and replans;
+  - a lost precondition or a stale plan spends nothing and replans; nor does a target a capability declined (#934 PR 3c-2, below);
   - a carried-out plan with an open goal (a formula found, a result made stale) is a discovery;
   - every replan counts toward `max_replans` (≥ 0), and the loop then ends with `replan-limit`;
   - a planning outcome without a plan ends the loop with its name;
@@ -179,24 +179,28 @@ The policy name and the decision name differ on purpose: `restart` is what the c
 
 ## Recognition as an action (#934 PR 3c-2)
 
-`execution.causal_actions.formula_action_registry(config, source=..., vision=...)` registers the readers next to the conversions. Each runs on the formulas of its step, and the executor confirms its effect by observation:
+`execution.causal_actions.formula_action_registry(config, source=..., vision=...)` registers the readers next to the conversions. Each runs on the formulas of its step, and the executor confirms its effect by observation. A handler says how each target went: `succeeded`, `declined` (no result for a reason local to the target, recorded so the action's preconditions no longer hold there), `failed` (retried within the capability's budget) or `unavailable` (the capability is down).
 
 | Binding | Handler | Outcome |
 |---|---|---|
-| `pdf.render@2` | registered with a `FormulaSource` (the source file and the run's data directory). Crops the region (`_toolbox_formula_crop`) and saves it as a content-addressed artifact, recorded as `region_crop` | a box or source the Toolbox refuses: `failed`; another Toolbox error: `unavailable` |
-| `math.recognize@1` | always registered. Reads the saved crop (`pipeline.enrichment.formula_readers.recognize_formula_crop`); the first ranked candidate the text layer accepts becomes the formula's LaTeX, recorded as the legacy step records it | no accepted candidate: `failed`, and the refusal is recorded under `formula_reading_refused`, so `awaits-math-reading` goes and the crop is left to the vision reader; an outage: `unavailable` |
-| `vision.formula@1` | registered with a vision reader port (`FormulaVisionReader`; `formula_readers.vision_formula_reader` adapts the vision model and its breaker). Folds the answer as the legacy fallback does (`fold_vision_formula_reading`) | LaTeX the text layer refuses: a final refusal, recorded as a `text-layer` recognition with every refused reading, so the formula leaves the goals as `needs-review`; a sure description of something else: the formula becomes a picture; no answer: `failed`, nothing recorded; an open breaker: `unavailable` |
+| `pdf.render@2` | registered with a `FormulaSource` (the source file and the run's data directory). Crops the region (`_toolbox_formula_crop`) and saves it as a content-addressed artifact, recorded as `region_crop` | no crop of the box (a sliver, a box, media or source the Toolbox refuses): `declined`, recorded under `formula_reading_refused`, so the region is not rendered again and the formula leaves the goals; a source that cannot be read: `failed`; another Toolbox error: `unavailable`, with its detail |
+| `math.recognize@1` | always registered. Reads the saved crop (`pipeline.enrichment.formula_readers.recognize_formula_crop`); the first ranked candidate the text layer accepts becomes the formula's LaTeX, recorded as the legacy step records it | no accepted candidate: `declined`, recorded under `formula_reading_refused`, so `awaits-math-reading` goes and the crop is left to the vision reader; an outage: `unavailable` |
+| `vision.formula@1` | registered with a vision reader port (`FormulaVisionReader`; `formula_readers.vision_formula_reader` adapts the vision model and its breaker). Folds the answer as the legacy fallback does (`fold_vision_formula_reading`) | LaTeX the text layer refuses: `declined`, a final refusal recorded as a `text-layer` recognition with every refused reading, so the formula leaves the goals as `needs-review`; a sure description of something else: `declined`, the formula becomes a picture; no answer, an uncertain one, or admission pressure on the model runner: `failed`, nothing recorded; an open breaker: `unavailable`; a shutdown of the runner: the job is interrupted (`CausalCallInterrupted`), neither failed nor in error, and its pending call is reconciled on resume |
 
-A crop that can no longer be read is forgotten, so the next round crops the region again. The vision reader is a capability the core serves, not the Toolbox (`causal_formulas.CORE_CAPABILITIES`): it has no SDK contract version, and the caller offers it in the snapshot.
+- **An accepted reading is LaTeX.** The reader records `latex_markup`, so a reading without markup (`x = 1`, `2^8`) is `has-latex` for the conversions. A reading is a new content: the results of the old one are dropped even when the text did not change, as the action's effect states. Earlier refusals are kept in the reading's `rejected`, and a stale `formula_recognition_failure` is cleared.
+- **A lost crop** (its file cannot be read) is forgotten and the step is `declined`: the next round crops the region again.
+- **The vision reader** is a capability the core serves, not the Toolbox (`causal_formulas.CORE_CAPABILITIES`). It has no SDK contract version, so `toolbox_gate.capability_ref` returns its bare name; its ref comes from its fragment (`core_capability_refs()`, `vision.formula@1`), and the caller offers it in the snapshot.
 
 The planner decides that vision follows a refusal of `math.recognize`, through the facts and the costs:
 
-- with both offered, a crop is read by `math.recognize` (15), not by vision (20);
-- a refusal of `math.recognize` removes `awaits-math-reading` and spends one unit of its failure budget, as any failure does; the next round plans the vision reader on the same crop, which is not rendered again;
+- with both offered, a crop is read by `math.recognize` (15), not by vision (20). This preference holds under an optimal search, the engine's default (`astar(blind())`); a satisficing alias may read by vision first, at a higher cost and with a correct result;
+- a refusal of `math.recognize` removes `awaits-math-reading`; the next round plans the vision reader on the same crop, which is not rendered again;
 - without `math.recognize` (not offered, withdrawn, or exhausted), the vision reader is planned at once;
 - a reading the vision reader cannot give either ends the formula's goal for review, and the job delivers the other formulas.
 
-A vision answer that turns the formula into a picture is not an effect the action promises, so the step is not confirmed and spends one unit of the vision reader's budget: the per-family observer contract is #1034. Without the vision reader offered, a formula `math.recognize` refused has no reading left, and the job is unsolvable, as any goal without a route is.
+**A decline is local.** The executor keeps a handler's `declined` only when the observation shows it: the action's precondition no longer holds for that target (a recorded refusal, a lost crop, a formula that became a picture). Otherwise it is a failure. In the loop, a decline spends no failure budget and withdraws nothing, and the round it ends is not counted toward `max_replans`, so refusals of some formulas never stop a healthy reader for the others. Each capability declines a target once for free: a second decline of the same target (a crop lost again) is a failure, which spends the budget. This bounds the free rounds to one per capability and target. Step records gained the `declined` status, so the checkpoint schema is `causal-checkpoint:1.1.0`; a 1.0.0 checkpoint follows the `incompatible` policy.
+
+A formula turned into a picture leaves the formula goals without spending the vision reader's budget; that the picture's own goals are met is the per-family observer contract (#1034). Without the vision reader offered, a formula `math.recognize` refused has no reading left, and the job is unsolvable, as any goal without a route is; routing such formulas to human review is a gate of the wiring (#1012).
 
 ## Not yet
 

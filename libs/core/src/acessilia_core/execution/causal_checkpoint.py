@@ -73,8 +73,8 @@ from acessilia_core.planning.causal_formulas import compose_pilot_domain, refs_d
 from acessilia_core.planning.causal_plan import FragmentIdentity, domain_identity
 from acessilia_core.planning.profiles import CAUSAL_PROFILE
 
-CHECKPOINT_SCHEMA_ID: Literal["urn:a11y-devs:schema:causal-checkpoint:1.0.0"] = (
-    "urn:a11y-devs:schema:causal-checkpoint:1.0.0"
+CHECKPOINT_SCHEMA_ID: Literal["urn:a11y-devs:schema:causal-checkpoint:1.1.0"] = (
+    "urn:a11y-devs:schema:causal-checkpoint:1.1.0"
 )
 IncompatiblePolicy = Literal["reject", "restart"]
 ResumeKind = Literal["fresh", "resumed", "migrated", "restarted"]
@@ -110,7 +110,7 @@ class CausalJobIdentity(_Strict):
     """What a causal job's checkpoint is valid for (ADR-0037)."""
 
     profile: str = Field(min_length=1)
-    checkpoint_schema: Literal["urn:a11y-devs:schema:causal-checkpoint:1.0.0"] = CHECKPOINT_SCHEMA_ID
+    checkpoint_schema: Literal["urn:a11y-devs:schema:causal-checkpoint:1.1.0"] = CHECKPOINT_SCHEMA_ID
     #: The domain the job plans in: composed for the requested refs it has handlers for.
     domain_sha256: str = Field(pattern=_SHA256)
     fragments: list[FragmentIdentity]
@@ -185,7 +185,7 @@ class MigrationRecord(_Strict):
 
 
 class CausalCheckpoint(_Strict):
-    schema_ref: Literal["urn:a11y-devs:schema:causal-checkpoint:1.0.0"] = Field(alias="$schema")
+    schema_ref: Literal["urn:a11y-devs:schema:causal-checkpoint:1.1.0"] = Field(alias="$schema")
     scope: JobScope
     identity: CausalJobIdentity
     identity_sha256: str = Field(pattern=_SHA256)

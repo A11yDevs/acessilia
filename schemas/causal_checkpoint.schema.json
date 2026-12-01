@@ -10,8 +10,8 @@
           "type": "string"
         },
         "checkpoint_schema": {
-          "const": "urn:a11y-devs:schema:causal-checkpoint:1.0.0",
-          "default": "urn:a11y-devs:schema:causal-checkpoint:1.0.0",
+          "const": "urn:a11y-devs:schema:causal-checkpoint:1.1.0",
+          "default": "urn:a11y-devs:schema:causal-checkpoint:1.1.0",
           "title": "Checkpoint Schema",
           "type": "string"
         },
@@ -338,6 +338,7 @@
         "status": {
           "enum": [
             "confirmed",
+            "declined",
             "failed",
             "unavailable",
             "effect-not-observed",
@@ -393,13 +394,13 @@
       "type": "object"
     }
   },
-  "$id": "urn:a11y-devs:schema:causal-checkpoint:1.0.0",
+  "$id": "urn:a11y-devs:schema:causal-checkpoint:1.1.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The checkpoint of a causal planning job (ADR-0037): the document it belongs to, its identity, the last observed manifest, the budgets, the withdrawn capabilities, the confirmed deliveries, the pending and interrupted calls, the history and the terminal outcome.",
   "properties": {
     "$schema": {
-      "const": "urn:a11y-devs:schema:causal-checkpoint:1.0.0",
+      "const": "urn:a11y-devs:schema:causal-checkpoint:1.1.0",
       "title": "$Schema",
       "type": "string"
     },

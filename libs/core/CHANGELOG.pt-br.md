@@ -33,6 +33,22 @@ leitura à fórmula como o passo legado a registra, e o `vision_formula_reader`,
 o adaptador do modelo de visão e do seu breaker. Três cenários novos do Fast
 Downward rodam no CI. Nada é ligado ao runtime (#934 PR 3c-3, #1012).
 
+Os handlers dizem como foi cada alvo: `succeeded`, `failed`, `unavailable` e
+`declined`, um resultado local ao alvo e registrado para que as pré-condições
+da ação deixem de valer ali (a recusa de um leitor, um desenho, uma caixa que
+o renderizador recusou, um recorte perdido). O executor só mantém uma recusa
+quando a observação a mostra; o ciclo não gasta orçamento com ela nem conta
+para `max_replans` a rodada que ela encerra, uma vez por capacidade e alvo,
+então recusas locais nunca retiram um leitor saudável das outras fórmulas.
+Uma leitura aceita pelo gate registra `latex_markup`, então `x = 1` é LaTeX
+para as conversões, e remove os resultados do conteúdo antigo mesmo quando o
+texto não mudou. Um desligamento do executor de modelos interrompe o job
+(`CausalCallInterrupted`) em vez de terminá-lo em `error`; a pressão de
+admissão conta como resposta ausente. Os registros de passo ganharam
+`declined`, então o schema do checkpoint passa a `causal-checkpoint:1.1.0`.
+`causal_formulas.core_capability_refs()` dá a referência do leitor de visão,
+que o `capability_ref` não consegue dar.
+
 ## 0.3.54 — mover o shim de depreciação compartilhado para fora de `pipeline/` (#928)
 
 `_deprecated_attribute` agora vive em `acessilia_core._deprecations`, o módulo

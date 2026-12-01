@@ -513,11 +513,12 @@ def test_fast_downward_loop_reads_by_vision_after_math_recognize_refuses(tmp_pat
         for element in manifest.elements:
             if element.id in element_ids:
                 element.metadata["formula_reading_refused"] = {"math.recognize": {"math.recognize": 0.1}}
-        return ActionOutcome("failed", "stand-in")
+        return ActionOutcome("declined", "stand-in")
 
     def read(manifest, element_ids):
         for element in manifest.elements:
             if element.id in element_ids:
+                # As the real readers record an accepted reading (formula_readers).
                 element.text = r"a + b"
                 element.metadata["latex_markup"] = True
                 element.metadata["formula_recognition"] = {"method": "vision", "confidence": 0.8}
@@ -530,4 +531,5 @@ def test_fast_downward_loop_reads_by_vision_after_math_recognize_refuses(tmp_pat
     )
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
     assert report.calls["pdf.render@2"] == 1 and report.calls["vision.formula@1"] == 1
-    assert report.replans == 1
+    # The refusal is local: nothing is withdrawn, and math.recognize spent no budget.
+    assert report.replans == 1 and report.withdrawn == {}

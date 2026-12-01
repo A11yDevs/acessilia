@@ -18,6 +18,12 @@ Each step is checked against the manifest twice:
   nothing: its preconditions were just observed, and it records the
   delivery with the formula's content revision.
 
+A handler's ``declined`` (no result, for a reason local to the target) is
+kept only when the observation shows it: the action's precondition no longer
+holds for that target (a recorded refusal, a lost crop, a formula that became
+a picture). Otherwise it is a failure. A declined step stops the run like any
+unconfirmed one.
+
 A capability step calls the handler of its binding
 (:class:`~acessilia_core.execution.causal_actions.CausalActionRegistry`)
 inside the derived-write log, so a content change it makes invalidates the
@@ -38,7 +44,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal
 
-from acessilia_core.execution.causal_actions import ActionStatus, CausalActionRegistry
+from acessilia_core.execution.causal_actions import (
+    ActionStatus,
+    CausalActionRegistry,
+    CausalCallInterrupted,
+)
 from acessilia_core.manifest.derived import (
     content_revision,
     run_with_derived_writes,
@@ -67,7 +77,7 @@ from acessilia_core.planning.causal_plan import (
 )
 
 StepStatus = Literal[
-    "confirmed", "failed", "unavailable", "effect-not-observed", "precondition-not-observed", "error"
+    "confirmed", "declined", "failed", "unavailable", "effect-not-observed", "precondition-not-observed", "error"
 ]
 ExecutionOutcome = Literal["completed", "replan-required", "stale-plan"]
 
@@ -192,6 +202,10 @@ def _step(
         status = _confirm(action, binding, _state(context, observed))
         if status != "confirmed":
             message = f"{message}; the effect of {step.action} was not observed".strip("; ")
+    elif status == "declined" and holds(action.precondition, binding, _state(context, observed)):
+        # A decline is local only when it shows: the target no longer offers the action.
+        status = "failed"
+        message = f"{message}; declined, but the precondition of {step.action} still holds".strip("; ")
     return CausalStepResult(
         context.plan.plan_sha256, step.index, step.action, tuple(step.arguments), step.binding, status,
         started, datetime.now(timezone.utc), message, called,
@@ -205,7 +219,9 @@ def _state(context: _Context, observed: dict[str, frozenset[str]]) -> frozenset[
     }
 
 
-_CALLED: dict[ActionStatus, StepStatus] = {"succeeded": "confirmed", "failed": "failed", "unavailable": "unavailable"}
+_CALLED: dict[ActionStatus, StepStatus] = {
+    "succeeded": "confirmed", "declined": "declined", "failed": "failed", "unavailable": "unavailable",
+}
 
 
 def _call(
@@ -223,6 +239,8 @@ def _call(
         outcome = run_with_derived_writes(
             manifest, snapshot_derived_results(manifest), lambda: handler(manifest, arguments)
         )
+    except CausalCallInterrupted:
+        raise  # a shutdown stops the job; the pending call is reconciled on resume
     except Exception as exc:  # noqa: BLE001 - recorded as a defect, never as a capability failure
         return True, ("error", f"{type(exc).__name__}: {exc}")
     return True, (_CALLED[outcome.status], outcome.message)

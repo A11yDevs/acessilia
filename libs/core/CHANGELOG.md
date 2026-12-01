@@ -33,6 +33,21 @@ formula as the legacy step records them, and `vision_formula_reader`, the
 adapter of the vision model and its breaker. Three new Fast Downward
 scenarios run in CI. Nothing is wired into the runtime (#934 PR 3c-3, #1012).
 
+Handlers say how each target went: `succeeded`, `failed`, `unavailable`, and
+`declined`, a result local to the target and recorded so the action's
+preconditions no longer hold there (a reader's refusal, a drawing, a box the
+renderer refused, a lost crop). The executor keeps a decline only when the
+observation shows it; the loop spends no budget on it and does not count the
+round it ends toward `max_replans`, once per capability and target, so local
+refusals never withdraw a healthy reader from the other formulas. A reading
+the gate accepts records `latex_markup`, so `x = 1` is LaTeX for the
+conversions, and drops the old content's results even when its text did not
+change. A shutdown of the model runner interrupts the job
+(`CausalCallInterrupted`) instead of ending it in `error`; admission pressure
+is no answer. Step records gained `declined`, so the checkpoint schema is
+`causal-checkpoint:1.1.0`. `causal_formulas.core_capability_refs()` gives the
+vision reader's ref, which `capability_ref` cannot.
+
 ## 0.3.54 — move the shared deprecation shim out of `pipeline/` (#928)
 
 `_deprecated_attribute` now lives in `acessilia_core._deprecations`, the neutral
