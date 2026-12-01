@@ -722,6 +722,64 @@ TMPDIR="${OPS_TEST_GIT_TMPDIR:?}" exec "$OPS_TEST_GIT_LAUNCHER" "$@"
         assert (git_temp / "simulated-launcher-cache").read_text() == "cache"
 
 
+@pytest.mark.parametrize("remove_fails", [False, True], ids=["remove-succeeds", "remove-fails"])
+def test_bhs_start_cleans_a_registered_worktree_when_the_worktree_fails(
+    server, tmp_path, remove_fails
+):
+    real_git = _real_git()
+    toolbox_repo = _make_toolbox_repo(server, tmp_path / "toolbox.git", real_git)
+    git_temp = tmp_path / "git-temp"
+    git_temp.mkdir()
+    attempted_worktree = tmp_path / "attempted-worktree"
+    attempted_metadata = tmp_path / "attempted-metadata"
+    (server["bin"] / "git").write_text(
+        """#!/usr/bin/env bash
+if [ "$1 $2" = "worktree add" ]; then
+  # Create a real worktree registration, then fail as a checkout failure would.
+  worktree="${@: -2:1}"
+  printf '%s\\n' "$worktree" > "$OPS_TEST_WORKTREE"
+  TMPDIR="${OPS_TEST_GIT_TMPDIR:?}" "$OPS_TEST_REAL_GIT" "$@" || exit 1
+  printf '%s\\n' "$OPS_TEST_CLONE/.git/worktrees/$(basename "$worktree")" > "$OPS_TEST_METADATA"
+  exit 1
+fi
+if [ "$1 $2" = "worktree remove" ] && [ -n "${OPS_TEST_FAIL_REMOVE:-}" ]; then
+  exit 1
+fi
+# Keep Git/xcrun's own cache separate from the BHS scratch space under test.
+TMPDIR="${OPS_TEST_GIT_TMPDIR:?}" exec "$OPS_TEST_REAL_GIT" "$@"
+"""
+    )
+    (server["bin"] / "git").chmod(0o755)
+    temp = tmp_path / "temp"
+    temp.mkdir()
+
+    run_env = {
+        "OPS_TOOLBOX_REPO": str(toolbox_repo),
+        "OPS_TEST_REAL_GIT": real_git,
+        "OPS_TEST_GIT_TMPDIR": str(git_temp),
+        "OPS_TEST_WORKTREE": str(attempted_worktree),
+        "OPS_TEST_METADATA": str(attempted_metadata),
+        "OPS_TEST_CLONE": str(server["clone"]),
+    }
+    if remove_fails:
+        run_env["OPS_TEST_FAIL_REMOVE"] = "1"
+    result = server["run"](
+        "bhs", "start", "0.3.0", check=False, TMPDIR=str(temp), **run_env
+    )
+
+    assert result.returncode != 0
+    assert attempted_worktree.is_file(), result.stderr
+    worktree = Path(attempted_worktree.read_text().strip())
+    assert worktree.parent == temp
+    assert worktree.name.startswith("bhs-worktree.")
+    assert attempted_metadata.is_file(), result.stderr
+    metadata = Path(attempted_metadata.read_text().strip())
+    assert metadata == server["clone"] / ".git" / "worktrees" / worktree.name
+    assert not metadata.exists()
+    assert not worktree.exists()
+    assert list(temp.iterdir()) == []
+
+
 def test_bhs_rejects_an_invalid_version(server):
     result = server["run"]("bhs", "start", "v0.3.0", check=False)
 
