@@ -40,7 +40,6 @@
     "libs/core/src/acessilia_core/planning/planner_agent.py": 9,
     "libs/core/tests/test_audit_validation.py": 1,
     "libs/core/tests/test_canonical_pipeline.py": 6,
-    "libs/core/tests/test_event_loop_responsiveness.py": 2,
     "libs/core/tests/test_fusion_agent.py": 10,
     "libs/core/tests/test_noncritical_obligations.py": 1,
     "libs/core/tests/test_order_adjudication_agent.py": 1,

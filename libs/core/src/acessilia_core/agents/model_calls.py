@@ -39,7 +39,10 @@ class ModelCallClosed(ModelCallRejected):
 
 class ModelCallRunner(Protocol):
     async def run(self, call: Callable[[], T], *, timeout: float, label: str) -> T:
-        """Execute one attempt; cancellation never joins an abandoned thread."""
+        """Execute one attempt off the caller's event-loop thread.
+
+        Cancellation never joins an abandoned thread.
+        """
 
 
 class AdmissionRetryObserver(Protocol):

@@ -474,6 +474,15 @@ async def test_process_owner_does_not_replace_a_closed_pool_with_abandoned_threa
 
 
 @pytest.mark.asyncio
+async def test_model_call_executes_off_event_loop_thread(runner):
+    loop_thread = threading.get_ident()
+    worker_thread = await runner.run(
+        threading.get_ident, timeout=10, label="thread-identity"
+    )
+    assert worker_thread != loop_thread
+
+
+@pytest.mark.asyncio
 async def test_serial_successes_release_capacity_before_returning():
     service = ModelCallExecutor(ModelCallLimits(1, 0))
     try:
