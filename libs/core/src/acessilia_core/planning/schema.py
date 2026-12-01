@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from acessilia_core.planning.causal_plan import CausalPlan
 from acessilia_core.planning.models import NominalPlan, PlanningComparison
 from acessilia_core.schema_files import write_schema
 
@@ -23,3 +24,13 @@ def planning_comparison_schema() -> dict[str, Any]:
 
 def write_planning_comparison_schema(destination: Path) -> Path:
     return write_schema(planning_comparison_schema(), destination)
+
+
+def causal_plan_schema() -> dict[str, Any]:
+    """The causal profile's plan contract (#934), in its validation form."""
+    schema: dict[str, Any] = CausalPlan.model_json_schema(by_alias=True, mode="validation")
+    return schema
+
+
+def write_causal_plan_schema(destination: Path) -> Path:
+    return write_schema(causal_plan_schema(), destination)

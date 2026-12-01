@@ -2,6 +2,31 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.47 — planejamento do perfil causal: Fast Downward, contrato do plano e validador (#934)
+
+`planning.causal_engine.CausalPlanningEngine` planeja o piloto de fórmulas com
+o Fast Downward sob limites explícitos de tempo e memória, e recusa o
+planejador interno (ou `both`) para o perfil causal, sem fallback;
+`planning.profiles` nomeia os perfis (`obligations@2.4`, `causal@1`) e seus
+backends. O resultado segue os códigos de saída documentados do Fast
+Downward: `solved`, `solved-at-limit` (plano de um portfolio, não declarado
+ótimo), `unsolvable` (provado, ou uma busca completa esgotada),
+`search-incomplete` (sem plano e sem prova), `resource-limit`, `invalid-plan`
+e `error`; um plano só é devolvido depois do validador.
+`planning.causal_plan.CausalPlan` (`schemas/causal_plan.schema.json`) é o
+contrato de plano do perfil: cada passo nomeia a ação, os ids dos elementos
+que ela transforma e o vínculo `capacidade@versão` explícito vindo da
+composição, e o plano traz a identidade do manifesto registrada pelo
+`CausalProblem`, o domínio composto e seus fragmentos, o snapshot, o problema
+e um digest do plano concreto. `validate_causal_plan` confere de novo o
+contrato, a identidade e os digests dos textos, e depois reproduz o plano a
+partir do texto do domínio e do problema (`planning.causal_pddl`), que
+reconfere as invariantes do subconjunto `planning/domain-fragment@1` e do
+problema compilado. `planning.fast_downward.run_fast_downward` é a chamada do
+Fast Downward que os dois perfis compartilham; ela encerra o grupo de
+processos do planejador no timeout, e o backend 2.4 mantém o comportamento.
+Nada é ligado ao runtime (#1012).
+
 ## 0.3.46 — o piloto causal de fórmulas: fragmentos de produção e problema (#934)
 
 O core passa a trazer fragmentos `planning/domain-fragment@1` curados para a

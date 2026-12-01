@@ -408,13 +408,14 @@ output/job-001/
 |---|---|
 | `processing_manifest.schema.json` | estrutura, observações, obrigações, custos e tentativas |
 | `nominal_plan.schema.json` | plano nominal auditável |
+| `causal_plan.schema.json` | um plano do perfil causal: ações de um domínio composto, os ids dos elementos que elas transformam, seus vínculos `capacidade@versão` e a identidade do plano; validado por `planning.causal_plan.validate_causal_plan`, ainda não ligado ao runtime ([piloto do planejamento causal](architecture/causal-planning-formulas.pt-br.md)) |
 | `planning_comparison.schema.json` | resultados e comparação normalizada dos dois planners |
 | `execution_report.schema.json` | passos observados e decisão de replanejamento |
 | `domain_v2.4.pddl` | semântica geral das ações e custos |
 | `domain_description_v2.4.md` | contrato humano e regras do compilador |
 | `planning/schemas/domain-fragment-1.schema.json` | `planning/domain-fragment@1`: um fragmento PDDL curado de uma capacidade na sua versão exata, ou do core; composto por `planning.fragments.compose`, ainda não ligado ao runtime ([ADR-0038](adr/0038-domain-fragment-contract.pt-br.md)) |
 
-Os quatro schemas do diretório `schemas/` da raiz são gerados dos modelos Pydantic; o schema de fragmentos é escrito à mão, como package data do core, até a Toolbox publicá-lo (ADR-0038):
+Os cinco schemas do diretório `schemas/` da raiz são gerados dos modelos Pydantic; o schema de fragmentos é escrito à mão, como package data do core, até a Toolbox publicá-lo (ADR-0038):
 
 ```bash
 uv run python scripts/generate_pddl_schemas.py

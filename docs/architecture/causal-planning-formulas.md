@@ -1,4 +1,4 @@
-# Causal planning pilot: formulas (#934, PR 2)
+# Causal planning pilot: formulas (#934, PRs 2 and 3a)
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](causal-planning-formulas.pt-br.md)
 
@@ -45,7 +45,8 @@ A formula classified `unresolved` is left out, as the recognition step leaves it
 `offered` is required. It holds the snapshot's `capability@version` refs. A fragment the snapshot does not offer, or offers at another version, is left out, so its actions do not exist for the planner. The full route (the fragments whose actions produce MathML or speech) is derived from the fragments. The result carries:
 
 - the composed domain, with its fragment references and action bindings;
-- the digest of the problem text, and the digest of the snapshot's refs (neither is a hash of the manifest or of the whole catalogue);
+- the digest of the problem text, and the digest of every capability ref the snapshot offered, composed or not (not a hash of the whole catalogue: providers and the availability decision are a gate of #1012);
+- the manifest's id, revision and digest: the projection is not injective, so two manifests can give the same problem text;
 - the map from PDDL objects to element ids.
 
 ## Planned outcomes
@@ -62,13 +63,41 @@ The pinned Fast Downward job solves problems compiled from manifests:
 - a formula with no LaTeX and no possible crop has no plan;
 - a document without formulas has an empty plan.
 
+## Planning (#934 PR 3a)
+
+`planning.causal_engine.CausalPlanningEngine` plans this problem with Fast Downward, the profile's only backend. The profiles and their backends are named once, in `planning.profiles` (`obligations@2.4`, `causal@1`). The internal planner, or `both`, is refused when the engine is built (`UnsupportedPlanningProfile`), with no fallback.
+
+- **The run.** `planning.fast_downward.run_fast_downward` is the one call both profiles share. It passes the driver's overall time and memory limits and reads the last plan file and the search statistics. At its timeout, it kills the planner's whole process group and keeps the partial statistics. The search defaults to `astar(blind())`, the 2.4 backend's, so the controlled comparison of ADR-0037 runs the same search; it is a controlled baseline, not a performance choice. The limits (60 s, 2 GB) are provisional; #1009 fixes the definitive configuration. The 2.4 backend keeps its behaviour: it accepts only exit 0 with a plan, and a timeout or a failure to start raises the original exception.
+- **Outcomes**, following Fast Downward's documented exit codes:
+  - `solved`: exit 0 with a plan;
+  - `solved-at-limit`: exits 1–3 with a plan, which only portfolios return. The plan is validated but not claimed optimal;
+  - `unsolvable`: the task is proved unsolvable. That is exits 10 and 11, or exit 12 when a search known to be complete (`COMPLETE_SEARCHES`, no alias) reported an exhausted state space;
+  - `search-incomplete`: exits 12 and 13 otherwise. The search ended without a plan, and that is no proof;
+  - `resource-limit`: exits 20–24, or the process timeout;
+  - `invalid-plan`: output that is not a valid plan of the problem;
+  - `error`: anything else, including exits 30–37 (for example, a memory limit on macOS) and a planner that cannot start.
+
+  A plan is returned only with `solved` or `solved-at-limit`, after the validator. A usage or configuration error raises instead: an unsupported backend, a missing planner, or an invalid snapshot. The result times compilation, search and validation apart.
+- **The contract.** `planning.causal_plan.CausalPlan` (`schemas/causal_plan.schema.json`, `urn:a11y-devs:schema:causal-plan:1.0.0`). Each step names the action, the element ids it transforms, its binding and its cost. The binding is always stated: `capability@version`, or `null` for a symbolic action, taken from `ComposedDomain.bindings`. The plan carries the identity of its context:
+  - the profile;
+  - the manifest's id, revision and digest, as `CausalProblem` records them when it is compiled;
+  - the composed domain and every fragment reference;
+  - the snapshot digest, which covers every offered capability ref, not only the composed ones;
+  - the problem's name and digest;
+  - the planner configuration.
+
+  `plan_sha256` is the digest of the concrete plan, everything but the time it was written, and `plan_id` is its short form. Two valid orders of the same actions are two plans. `NominalPlan` stays the 2.4 contract.
+- **The independent validator.** `validate_causal_plan` is the trust boundary the executor will rely on. Whatever built the plan object, it checks the contract again: the schema, the profile, the indices, the total and the plan digest. It then checks that the identity is the problem's, and that the domain and problem texts match their digests. Next, it reads both texts (`planning.causal_pddl`) and replays the plan: binding, argument types, preconditions, effects (deletions, then additions) and cost of each step, then the goal and the total.
+- **What the reader accepts.** It accepts the subset of `planning/domain-fragment@1` that a validated composition emits, and the problem form the compiler emits, and checks their invariants again: requirements, a type hierarchy without cycles, typed signatures, unique sections, and a goal of ground positive atoms. It rejects any other construction, and malformed text, with `CausalPddlError`. It is not a general PDDL validator.
+
 ## Not yet
 
-- Wiring into the planner, the executor and the checkpoints, and the fail-closed catalogue on the production path (#1012, #934 PR 3). Its gates, recorded in #1012:
+- The closed loop (#934 PR 3b): executing a plan's actions through their bindings, confirming each effect by a new projection of the observed manifest, bounded replanning and the execution outcomes.
+- Checkpoint identity, profile migration and rollback, and the opt-in wiring into the runtime with the fail-closed catalogue on the production path (#934 PR 3c, #1012). Its gates, recorded in #1012:
   - the variable context: the projection reads the manifest's variables, the canonical build the delivered payload's;
   - content revision: a result's validity relies on the executor's #840 invalidation, not on a revision stored in its provenance;
   - `unresolved` formulas, left out here, must stay pending for human review;
   - the render capability a crop needs (`pdf.render`), the whole catalogue identity, and the observed effects of each action;
   - the legacy alternatives (vision fallback, human review) as fragments or as listed exceptions.
-- Exhausted attempts as degradation evidence (closed loop, #934 PR 3).
+- Exhausted attempts as degradation evidence (closed loop, #934 PR 3b).
 - Differential validation against the 2.4 profile and the `math-reference` case (#934 PR 4, #1010).

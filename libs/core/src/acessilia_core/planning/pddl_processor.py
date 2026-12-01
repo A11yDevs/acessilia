@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import subprocess
-import sys
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +23,7 @@ from acessilia_core.manifest.dependencies import (
 )
 from acessilia_core.manifest.models import Obligation, ProcessingManifest
 from acessilia_core.planning.domain_bundle import DomainBundle
+from acessilia_core.planning.fast_downward import run_fast_downward
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
 from acessilia_core.planning.pddl_symbols import (
     pddl_symbol as _pddl_symbol,
@@ -521,56 +519,23 @@ class FastDownwardPlanner:
             raise FileNotFoundError(
                 f"Fast Downward não encontrado: {self.executable}"
             )
-        with tempfile.TemporaryDirectory(prefix="acessilia-pddl-") as temp_dir:
-            workdir = Path(temp_dir)
-            problem_path = workdir / "problem.pddl"
-            problem_path.write_text(compiled.text, encoding="utf-8")
-            planner_options = (
-                ["--alias", self.alias]
-                if self.alias
-                else ["--search", self.search]
+        run = run_fast_downward(
+            self.executable, domain.domain_path, compiled.text,
+            search=self.search, alias=self.alias, timeout_seconds=self.timeout_seconds,
+        )
+        if run.exception is not None:
+            # As before the shared runner: the timeout or the failure to start
+            # the planner propagates unchanged.
+            raise run.exception
+        # Domain 2.4 accepts only exit 0 with a plan, as it always has; plans
+        # a portfolio found at a limit (exits 1-3) stay failures here.
+        if run.outcome != "solved" or run.plan_text is None:
+            raise RuntimeError(
+                "Fast Downward não produziu um plano"
+                + (f": {run.detail}" if run.detail else "")
             )
-            executable_command = (
-                [sys.executable, str(self.executable)]
-                if self.executable.suffix == ".py"
-                else [str(self.executable)]
-            )
-            completed = subprocess.run(
-                [
-                    *executable_command,
-                    str(domain.domain_path),
-                    str(problem_path),
-                    *planner_options,
-                ],
-                cwd=workdir,
-                capture_output=True,
-                text=True,
-                timeout=self.timeout_seconds,
-                check=False,
-            )
-            plan_paths = sorted(
-                workdir.glob("sas_plan*"),
-                key=lambda p: int(p.suffix[1:]) if p.suffix and p.suffix[1:].isdigit() else 0,
-            )
-            if completed.returncode != 0 or not plan_paths:
-                detail = (completed.stderr or completed.stdout).strip()
-                raise RuntimeError(
-                    "Fast Downward não produziu um plano"
-                    + (f": {detail[-1000:]}" if detail else "")
-                )
-            self.last_statistics = _parse_fast_downward_statistics(
-                completed.stdout
-            )
-            self.last_statistics["return_code"] = completed.returncode
-            self.last_statistics["configuration"] = (
-                f"alias={self.alias}"
-                if self.alias
-                else f"search={self.search}"
-            )
-            steps = _parse_fast_downward_plan(
-                plan_paths[-1].read_text(encoding="utf-8"),
-                compiled.projection,
-            )
+        self.last_statistics = dict(run.statistics)
+        steps = _parse_fast_downward_plan(run.plan_text, compiled.projection)
         return _build_plan(
             manifest=manifest,
             domain=domain,
@@ -719,27 +684,6 @@ def validate_nominal_plan(
     ):
         raise ValueError(t(LOG_PDDL_SELECTED_CLOSURE_MISMATCH))
     _validate_action_sequence(plan.steps, compiled.projection)
-
-
-def _parse_fast_downward_statistics(
-    stdout: str,
-) -> dict[str, int | float | str | bool]:
-    statistics: dict[str, int | float | str | bool] = {}
-    patterns: tuple[tuple[str, str, type], ...] = (
-        ("expanded_states", r"Expanded ([0-9]+) state", int),
-        ("evaluated_states", r"Evaluated ([0-9]+) state", int),
-        ("generated_states", r"Generated ([0-9]+) state", int),
-        ("dead_ends", r"Dead ends: ([0-9]+) state", int),
-        ("search_time_seconds", r"Search time: ([0-9.]+)s", float),
-        ("total_time_seconds", r"Total time: ([0-9.]+)s", float),
-        ("reported_plan_cost", r"Plan cost: ([0-9]+)", int),
-        ("plan_length", r"Plan length: ([0-9]+) step", int),
-    )
-    for key, pattern, converter in patterns:
-        matches = re.findall(pattern, stdout)
-        if matches:
-            statistics[key] = converter(matches[-1])
-    return statistics
 
 
 def _build_plan(
