@@ -80,6 +80,13 @@ def test_the_scan_sees_the_core_imports() -> None:
 
 
 def test_the_core_has_no_import_cycle() -> None:
+    """The static graph sees explicit imports, at any depth.
+
+    It does not model the implicit ``pkg.sub -> pkg`` edge created by package
+    initialization, so an eager cycle that runs through ``pkg/__init__`` stays
+    invisible here; ``libs/core/tests/test_deprecation_shims.py`` runs those
+    import orders in subprocesses (#928). Lazy cycles remain covered here.
+    """
     found = cycles(import_graph(CORE, SOURCE_ROOT))
     assert not found, "import cycles in libs/core/src/acessilia_core:\n" + "\n".join(
         " -> ".join([*cycle, cycle[0]]) for cycle in found
