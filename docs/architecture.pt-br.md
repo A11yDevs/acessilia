@@ -72,7 +72,10 @@ enquanto o trabalho bloqueante de um job cancelado ainda está terminando,
 nessa transição; cancelamentos repetidos continuam limitados. O dimensionamento
 de chamadas ao modelo descreve o caso nominal
 `QUEUE_MAX_CONCURRENT × VISION_CONCURRENCY`, não essa sobreposição, e uma segunda
-réplica teria sua própria fila. A configuração do processo registra um aviso quando o modo é autorizado;
+réplica teria sua própria fila. O aviso é explicitamente nominal; quando essa
+demanda está coberta, nenhum aviso adicional de sobreposição é emitido, e a
+checagem conservadora `(J + 1) × V` não foi adotada por ora (#968, #238 W1).
+A configuração do processo registra um aviso quando o modo é autorizado;
 ele não se repete por fila ou por job. `MODEL_CALL_WORKERS` (padrão 4) limita as reservas de workers
 entre jobs e loops transitórios; `MODEL_CALL_MAX_PENDING` (padrão 4, ou o maior
 valor `QUEUE_MAX_CONCURRENT × VISION_CONCURRENCY − MODEL_CALL_WORKERS` quando não

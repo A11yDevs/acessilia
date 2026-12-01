@@ -77,7 +77,11 @@ peak or an absolute process-wide worst case (#831). Cancellation overlap may
 temporarily retain one additional job, so admission rejections remain possible
 even when the nominal capacity check passes; the runner still bounds admitted
 work. This sizing is local to the queue and process, with no cross-replica
-guarantee. If PDDL execution later runs enrichment subplans in parallel, their
+guarantee. Follow-up (#968): the startup warning is explicitly nominal. A
+conservative `(J + 1) × V` check was evaluated and not adopted for now. When
+nominal demand is covered, no additional overlap warning is emitted. Revisit
+the decision under #238 W1 using measured admission rejections, queue wait,
+memory and throughput. If PDDL execution later runs enrichment subplans in parallel, their
 in-flight calls add up and this assumption stops describing demand; revisit the
 capacity model before enabling them. Prefer one aggregate per-job model-call
 budget shared by the subplans, with `MODEL_CALL_WORKERS` still bounding the

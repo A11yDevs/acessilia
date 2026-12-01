@@ -78,7 +78,11 @@ absoluto do processo (#831). A sobreposição de cancelamento pode manter
 temporariamente um job adicional, de modo que rejeições de admissão continuam
 possíveis mesmo quando a verificação nominal de capacidade é satisfeita; o
 runner continua limitando o trabalho admitido. Esse dimensionamento é local à
-fila e ao processo, sem garantia entre réplicas. Se a execução PDDL passar a
+fila e ao processo, sem garantia entre réplicas. Follow-up (#968): o aviso de
+startup é explicitamente nominal. A checagem conservadora `(J + 1) × V` foi
+avaliada e não adotada por ora. Quando a demanda nominal está coberta, nenhum
+aviso adicional de sobreposição é emitido. Revisite a decisão na #238 W1 com
+rejeições de admissão, espera na fila, memória e throughput medidos. Se a execução PDDL passar a
 rodar subplanos de enriquecimento em paralelo, as chamadas em voo deles se somam
 e a premissa deixa de descrever a demanda; revise o modelo de capacidade antes
 de habilitá-los. Prefira um único orçamento agregado de chamadas por job,
