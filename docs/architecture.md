@@ -68,7 +68,9 @@ is still joining, `_can_start_item` admits one replacement, so up to
 `QUEUE_MAX_CONCURRENT + 1` items can be counted as processing during that
 transition; repeated cancellations remain capped. The model-call sizing
 describes the nominal `QUEUE_MAX_CONCURRENT × VISION_CONCURRENCY` case, not that
-overlap, and a second replica would add its own queue.
+overlap, and a second replica would add its own queue. The warning is explicitly
+nominal; when that demand is covered no additional overlap warning is emitted,
+and a conservative `(J + 1) × V` check was not adopted for now (#968, #238 W1).
 Process setup logs one warning when the mode is authorized; it is not repeated
 per queue or job.
 `MODEL_CALL_WORKERS` (default 4) bounds worker reservations across jobs and

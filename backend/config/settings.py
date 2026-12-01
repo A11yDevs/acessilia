@@ -712,12 +712,14 @@ class Settings:
             raise ValueError(MULTI_JOB_GATE_MESSAGE)
 
     def model_call_admission_floor(self, jobs_at_once: int | None = None) -> int:
-        """Pending calls needed so ``jobs_at_once`` stages fit without rejection.
+        """Pending calls implied by the nominal ``jobs × VISION_CONCURRENCY`` demand.
 
         Each job may have up to ``VISION_CONCURRENCY`` calls in flight at one
         stage; the workers run them and the pending FIFO holds the rest. The
         value is the additional capacity beyond the workers (never negative),
-        not the total. It is the same formula the startup check enforces.
+        not the total. It sizes the default setting and the warning's
+        recommendation; it is not a startup gate, and cancellation overlap can
+        still reject calls when the nominal value is met.
         """
         jobs = self.queue_max_concurrent if jobs_at_once is None else jobs_at_once
         jobs = max(1, jobs)
@@ -726,10 +728,25 @@ class Settings:
     def model_call_capacity_warning(self, jobs_at_once: int | None = None) -> str | None:
         """Why the model-call capacity cannot admit every configured job, if so.
 
-        The queue's concurrency and ``VISION_CONCURRENCY`` are upper bounds;
-        over capacity is still a degraded mode, not an unsafe one, so the
-        caller warns instead of refusing startup. The message names the exact
-        pending capacity that removes the gap.
+        The check is deliberately **nominal**: it compares the configured jobs'
+        ``QUEUE_MAX_CONCURRENT × VISION_CONCURRENCY`` with the workers and
+        pending slots. It does not cover the queue's cancellation overlap,
+        which can present up to ``(QUEUE_MAX_CONCURRENT + 1) ×
+        VISION_CONCURRENCY`` calls while a cancelled job's blocking work is
+        still joining. Over capacity remains a degraded mode, not an unsafe
+        one, so the caller warns instead of refusing startup.
+
+        A conservative ``(J + 1) × V`` check was evaluated and explicitly not
+        adopted (#968): it would raise the recommended pending capacity for a
+        transient window without evidence that the extra memory and wait are
+        recovered as throughput. #238 W1 owns that evidence. The message names
+        the nominal pending capacity that removes the configured-jobs gap and
+        the overlap it does not cover.
+
+        ``(J + 1) × V`` estimates demand from the queue's counted jobs under
+        sequential enrichment. It is not a guarantee of runner occupancy:
+        abandoned calls from earlier jobs can retain reservations, and the
+        runner still bounds admitted work.
         """
         jobs = self.queue_max_concurrent if jobs_at_once is None else jobs_at_once
         jobs = max(1, jobs)
@@ -737,13 +754,17 @@ class Settings:
         admitted = self.model_call_workers + self.model_call_max_pending
         if required <= admitted:
             return None
+        overlap = (jobs + 1) * self.vision_concurrency
         return (
-            "model-call admission capacity is below the configured job concurrency: "
+            "nominal model-call admission capacity is below the configured job concurrency: "
             f"{jobs} job(s) x VISION_CONCURRENCY={self.vision_concurrency} = {required} calls, "
             f"but MODEL_CALL_WORKERS + MODEL_CALL_MAX_PENDING = {admitted}. "
             f"Raise MODEL_CALL_MAX_PENDING to at least {self.model_call_admission_floor(jobs)} "
-            "or lower QUEUE_MAX_CONCURRENT/VISION_CONCURRENCY; excess calls are rejected, "
-            "not queued (#590)."
+            "or lower QUEUE_MAX_CONCURRENT/VISION_CONCURRENCY. This check is nominal: "
+            f"cancellation overlap can present up to {overlap} calls from the queue's "
+            "counted jobs under sequential enrichment, and is not covered; abandoned "
+            "calls may also retain reservations. Excess calls are rejected, not queued "
+            "(#590, #968)."
         )
 
     # Deprecated aliases for the old PMV-prefixed configuration: they warn,

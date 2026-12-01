@@ -95,13 +95,17 @@ def warn_deprecated_configuration(
 def warn_model_call_capacity(
     settings: Settings | None = None, *, jobs_at_once: int | None = None
 ) -> None:
-    """Warn, once per process, when the model-call admission capacity cannot
-    cover the jobs the queue may run at once (#590).
+    """Warn, once per process, when *nominal* model-call capacity cannot cover
+    the jobs the queue may run at once (#590).
 
-    ``jobs_at_once`` defaults to ``QUEUE_MAX_CONCURRENT``. The capacity is not
-    refused at startup: over it a call is rejected and degrades only its
-    object, while refusing would take the whole service down for a worst-case
-    estimate (stages do not always reach ``VISION_CONCURRENCY``).
+    ``jobs_at_once`` defaults to ``QUEUE_MAX_CONCURRENT``. Only the nominal
+    ``jobs × VISION_CONCURRENCY`` demand is checked; absence of a warning does
+    not guarantee that no call will be rejected, because cancellation overlap
+    can retain one extra job and abandoned calls can keep reservations. The
+    capacity is not refused at startup: over it a call is rejected and
+    degrades only its object, while refusing would take the whole service down
+    for a worst-case estimate (stages do not always reach
+    ``VISION_CONCURRENCY``).
     """
     from acessilia_core.logger import logger
 
