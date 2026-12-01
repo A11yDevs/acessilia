@@ -86,11 +86,10 @@ def _container_present() -> bool:
 def _wait_running(deadline: float) -> bool:
     while time.monotonic() < deadline:
         completed = _docker("container", "inspect", "--format", "{{.State.Running}}", NAME)
-        if completed.returncode == 0:
-            if completed.stdout.strip() == "true":
-                return True
-            if completed.stdout.strip() == "false":
-                return False
+        if completed.returncode == 0 and completed.stdout.strip() == "true":
+            return True
+        # A just-created container reports Running=false until docker start
+        # attaches to it; keep polling instead of calling that a failure.
         time.sleep(0.05)
     return False
 
