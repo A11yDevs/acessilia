@@ -8,10 +8,14 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 when the provider fails, a call misses its deadline, admission is full, or the
 structured answer is invalid. A defect in the agent's own code — `TypeError`,
 `NameError`, `AssertionError`, `AttributeError`, `ImportError`, lookup and
-arithmetic errors, or another local invariant failure — now reaches the
-caller instead of being logged as a region failure and returned as `None`.
-The new `agents.failures` module holds that policy and the traceback formatter
-both agents use, so `DataAgent` no longer imports `traceback` inline.
+arithmetic errors, or another local invariant failure — or a fatal local error
+such as `MemoryError`/`SystemError` now reaches the caller instead of being
+logged as a region failure and returned as `None`. The new `agents.failures`
+module recognizes degradation through a positive allowlist of core wrappers,
+validation, transport and provider-package failures; a raw `AttributeError`,
+`KeyError` or `TypeError` from an adapter surfaces as a defect. The module also
+holds the traceback formatter both agents use, so `DataAgent` no longer imports
+`traceback` inline.
 
 ## 0.3.49 — the causal profile's closed loop (#934)
 

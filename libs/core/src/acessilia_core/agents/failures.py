@@ -1,10 +1,15 @@
 """The agent boundary's failure policy (#1025).
 
-Provider and validation failures degrade to a missing region answer; a defect
-in the agent's own code must reach the caller instead of being logged as one of
-those failures. The provider exceptions are intentionally not enumerated here:
-Agno and its model clients raise a broad, version-dependent set of types, and
-the region path must keep degrading all of them.
+The boundary degrades only failures it can attribute to the provider or to the
+answer contract. A defect in the agent's own code, or a fatal local error, must
+reach the caller instead of being logged as a missing region.
+
+Provider failures are recognized by a positive allowlist, not by a denylist of
+built-in errors: known core wrappers and validation/transport types, plus
+exceptions whose type comes from a provider package. A provider adapter that
+raises a bare ``AttributeError``, ``KeyError`` or ``TypeError`` for a malformed
+answer is treated as a defect; the adapter must translate such payloads into
+``AgentRunError``/``RunIncompleteError`` or the provider's own exception type.
 """
 
 from __future__ import annotations
@@ -13,9 +18,24 @@ import traceback
 
 from pydantic import ValidationError
 
+from acessilia_core.agents.run_helpers import AgentRunError, RunIncompleteError
+
+
+class AgentInvariantError(RuntimeError):
+    """An internal invariant of the agent did not hold: a local code defect."""
+
+
+class AgentOutputMismatch(ValueError):
+    """A valid answer that does not match the region kind that was requested."""
+
+
 #: Errors that mean the agent's own code is wrong. They are never reported as
-#: a provider failure. ``MemoryError`` and ``SystemError`` are deliberately
-#: excluded: they are local fatal errors, not code defects.
+#: a provider failure.
+#:
+#: ``RecursionError`` is included: a payload too deep to handle is a local
+#: parsing defect, not a transient provider failure. ``ImportError`` is
+#: included for the same reason: a missing optional dependency is an
+#: installation defect the caller must see.
 _PROGRAMMING_ERRORS: tuple[type[BaseException], ...] = (
     ArithmeticError,
     AssertionError,
@@ -29,10 +49,62 @@ _PROGRAMMING_ERRORS: tuple[type[BaseException], ...] = (
     TypeError,
 )
 
+#: Fatal local failures are not code defects, but they are also not a region
+#: that the pipeline may degrade over. ``CancelledError``, ``KeyboardInterrupt``
+#: and ``SystemExit`` are ``BaseException`` and never reach this boundary.
+_FATAL_LOCAL_ERRORS: tuple[type[BaseException], ...] = (MemoryError, SystemError)
 
-def is_programming_error(error: BaseException) -> bool:
-    """Whether ``error`` is a defect in the agent, not a provider failure."""
-    return isinstance(error, _PROGRAMMING_ERRORS)
+_AGENT_DEFECTS: tuple[type[BaseException], ...] = (
+    AgentInvariantError,
+    *_FATAL_LOCAL_ERRORS,
+    *_PROGRAMMING_ERRORS,
+)
+
+#: Failure classes the boundary has always degraded. ``RuntimeError`` covers
+#: generic provider wrappers and the two core run wrappers below; a local
+#: ``RuntimeError`` must be an ``AgentInvariantError`` to be distinguished.
+_EXPECTED_FAILURES: tuple[type[BaseException], ...] = (
+    AgentOutputMismatch,
+    AgentRunError,
+    RunIncompleteError,
+    ValidationError,
+    TimeoutError,
+    OSError,
+    RuntimeError,
+)
+
+#: Packages whose exception types are provider/transport failures. This keeps
+#: ``httpx.ReadTimeout``, ``openai.APIError``, ``ollama.ResponseError`` and
+#: Agno's provider exceptions degradable without importing every optional SDK
+#: client into the core's failure policy.
+_PROVIDER_PACKAGES = frozenset({"agno", "httpcore", "httpx", "ollama", "openai"})
+
+
+def is_agent_defect(error: BaseException) -> bool:
+    """Whether ``error`` is a local code defect or a fatal local failure."""
+    return isinstance(error, _AGENT_DEFECTS)
+
+
+def is_provider_failure(error: BaseException) -> bool:
+    """Whether ``error`` was raised by a provider package or transport.
+
+    A provider-operated HTTP status on the exception, directly or under its
+    ``response``, is provider evidence even when the exception type is local
+    (the tests' rate-limit doubles use this shape).
+    """
+    if type(error).__module__.partition(".")[0] in _PROVIDER_PACKAGES:
+        return True
+    return (
+        getattr(error, "status_code", None) is not None
+        or getattr(getattr(error, "response", None), "status_code", None) is not None
+    )
+
+
+def should_degrade(error: BaseException) -> bool:
+    """Whether the agent boundary may turn ``error`` into a missing region."""
+    if is_agent_defect(error):
+        return False
+    return isinstance(error, _EXPECTED_FAILURES) or is_provider_failure(error)
 
 
 def format_traceback(error: BaseException) -> str:

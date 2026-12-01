@@ -8,11 +8,14 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 quando o provedor falha, a chamada perde o prazo, a admissão está cheia ou a
 resposta estruturada é inválida. Um defeito no próprio código do agente —
 `TypeError`, `NameError`, `AssertionError`, `AttributeError`, `ImportError`,
-erros de busca e aritméticos, ou outra falha de invariante local — agora chega
-ao chamador em vez de ser registrado como falha de região e retornar `None`.
-O novo módulo `agents.failures` concentra essa política e o formatador de
-traceback usado pelos dois agentes, e o `DataAgent` deixa de importar
-`traceback` no meio do método.
+erros de busca e aritméticos, ou outra falha de invariante local — ou um erro
+local fatal como `MemoryError`/`SystemError` agora chega ao chamador em vez de
+ser registrado como falha de região e retornar `None`. O novo módulo
+`agents.failures` reconhece a degradação por uma allowlist positiva de falhas
+de wrappers do core, validação, transporte e pacotes de provedor; um
+`AttributeError`, `KeyError` ou `TypeError` cru de um adaptador sobe como
+defeito. O módulo também concentra o formatador de traceback usado pelos dois
+agentes, e o `DataAgent` deixa de importar `traceback` no meio do método.
 
 ## 0.3.49 — o ciclo fechado do perfil causal (#934)
 

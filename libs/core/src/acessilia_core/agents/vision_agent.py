@@ -14,10 +14,12 @@ from pydantic import ValidationError
 
 from acessilia_core.agents.ai_client import active_model_name, get_agno_model
 from acessilia_core.agents.failures import (
+    AgentInvariantError,
     failure_summary,
     format_traceback,
-    is_programming_error,
+    is_agent_defect,
     short_validation_error,
+    should_degrade,
 )
 
 from acessilia_core.agents.model_call_policy import ADMISSION_RETRIES, ADMISSION_RETRY_SECONDS, model_call_deadline  # isort: skip
@@ -256,7 +258,8 @@ class VisionAgent:
         Returns:
             A validated visual result, or None when inference or validation fails.
             Descriptions above the region token budget are truncated with a warning;
-            ``full_budget`` regions are never truncated.
+            ``full_budget`` regions are never truncated. A defect in this agent's
+            own code, or a fatal local failure, propagates instead of becoming None.
         """
         effective_mode = mode or self.mode
         prompt = _build_region_prompt(
@@ -305,7 +308,7 @@ class VisionAgent:
         except ModelCallRejected:
             raise  # local admission pressure: the stage records its own reason (#590)
         except Exception as error:
-            if is_programming_error(error):
+            if not should_degrade(error):
                 raise
             return _handle_describe_region_error(
                 error,
@@ -427,6 +430,8 @@ class _VisionRetryRunner(Generic[OutputModel]):
         return True
 
     async def _retry_provider_failure(self, error: BaseException) -> bool:
+        if is_agent_defect(error):
+            return False
         return await self._retry_after_context_overflow(
             error
         ) or await self._retry_after_rate_limit(error)
@@ -505,6 +510,8 @@ class _VisionRetryRunner(Generic[OutputModel]):
                 return None, True
             raise
         except Exception as error:
+            if is_agent_defect(error):
+                raise
             if await self._retry_after_context_overflow(error):
                 return None, True
             raise
@@ -531,7 +538,7 @@ class _VisionRetryRunner(Generic[OutputModel]):
             if should_retry:
                 continue
             if output is None:
-                raise RuntimeError("Vision validation returned no output")
+                raise AgentInvariantError("Vision validation returned no output")
             if self.attempt > 1:
                 logger.info(
                     t(LOG_VISION_AGENT_REGION_RECOVERED).format(

@@ -201,14 +201,17 @@ async def test_each_agent_builds_its_model_from_its_configs(monkeypatch, agent) 
         monkeypatch.setattr(module, "get_agno_model", factory)
     monkeypatch.setattr(data_agent, "load_region_prompt", lambda _key: "prompt")
 
-    if agent == "vision":
-        await vision_agent.VisionAgent(
-            region_cache=None, toolbox=TOOLBOX, models=MODELS
-        ).describe_region(b"png", "embedded_image")
-    else:
-        await data_agent.DataAgent(models=MODELS, toolbox=TOOLBOX).process_region(
-            b"png", "table"
-        )
+    # A local error while building the model is a defect, not a provider
+    # failure: it must surface instead of degrading the region (#1025).
+    with pytest.raises(Built):
+        if agent == "vision":
+            await vision_agent.VisionAgent(
+                region_cache=None, toolbox=TOOLBOX, models=MODELS
+            ).describe_region(b"png", "embedded_image")
+        else:
+            await data_agent.DataAgent(models=MODELS, toolbox=TOOLBOX).process_region(
+                b"png", "table"
+            )
 
     assert seen, "no model was built"
     assert all(models is MODELS and toolbox is TOOLBOX for models, toolbox in seen)
