@@ -2,6 +2,16 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.54 — move the shared deprecation shim out of `pipeline/` (#928)
+
+`_deprecated_attribute` now lives in `acessilia_core._deprecations`, the neutral
+module its top-level and `pipeline/` consumers share. Warning text, category,
+caller `stacklevel` and the unknown-attribute error are unchanged. A subprocess
+test imports `formula_tools` and every `pipeline/` consumer in both orders,
+catching eager import cycles that the static graph cannot see (it does not model
+a package's implicit `pkg.sub -> pkg` edge); it also checks that importing
+`formula_tools` does not load `pipeline` at all. Lazy cycles remain covered by
+the static test.
 ## 0.3.53 — checkpoints and resume of the causal loop (#934)
 
 `execution.causal_checkpoint` gives the causal closed loop a checkpoint

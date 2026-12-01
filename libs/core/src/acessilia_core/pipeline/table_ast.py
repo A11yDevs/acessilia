@@ -12,8 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 import docstruct.tables.ast as _docstruct_ast
+from acessilia_core._deprecations import _deprecated_attribute
 from acessilia_core.i18n import t
-from acessilia_core.pipeline._deprecations import _deprecated_attribute
 
 _DEPRECATED_NAMES = (
     "ALLOWED_SCOPES",

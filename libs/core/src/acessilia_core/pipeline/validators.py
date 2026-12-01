@@ -11,8 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 import docstruct.validation as _docstruct_validation
+from acessilia_core._deprecations import _deprecated_attribute
 from acessilia_core.i18n import t
-from acessilia_core.pipeline._deprecations import _deprecated_attribute
 from acessilia_sdk.i18n.translation import resolve_findings
 
 _DEPRECATED_MSGIDS = (

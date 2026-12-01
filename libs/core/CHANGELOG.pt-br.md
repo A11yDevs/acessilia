@@ -2,6 +2,16 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.54 — mover o shim de depreciação compartilhado para fora de `pipeline/` (#928)
+
+`_deprecated_attribute` agora vive em `acessilia_core._deprecations`, o módulo
+neutro compartilhado pelos consumidores de nível superior e de `pipeline/`.
+Texto do aviso, categoria, `stacklevel` do chamador e o erro de atributo
+desconhecido permanecem iguais. Um teste por subprocesso importa `formula_tools`
+e cada consumidor de `pipeline/` nas duas ordens, pegando ciclos eager que o
+grafo estático não vê (ele não modela a aresta implícita `pkg.sub -> pkg` de
+inicialização de pacote); ele também confere que importar `formula_tools` não
+carrega `pipeline`. Ciclos lazy continuam cobertos pelo teste estático.
 ## 0.3.53 — checkpoints e retomada do ciclo causal (#934)
 
 `execution.causal_checkpoint` dá ao ciclo fechado causal um checkpoint
