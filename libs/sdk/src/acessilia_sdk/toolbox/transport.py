@@ -70,7 +70,6 @@ def media_type_for(path: Path) -> str:
 #: Keep in sync with the Toolbox taxonomy snapshot (ADR-0004); the SDK contract
 #: fixture pins this table and the generic decisions separately.
 _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
-    (400, "invalid_input"): (ToolboxInvalidInput, "Entrada inválida"),
     (400, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
     (400, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
     (401, "authorization_failed"): (ToolboxAuthenticationError, "Authentication failed"),

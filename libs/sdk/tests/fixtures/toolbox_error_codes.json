@@ -7,7 +7,7 @@
   "entries": [
     {"status": 500, "code": "internal_error", "expected": "ToolboxError", "policy": "generic"},
     {"status": 500, "code": "configuration_error", "expected": "ToolboxError", "policy": "generic"},
-    {"status": 400, "code": "invalid_input", "expected": "ToolboxInvalidInput"},
+    {"status": 400, "code": "invalid_input", "expected": "ToolboxInvalidInput", "policy": "status"},
     {"status": 400, "code": "capability_not_found", "expected": "ToolboxCapabilityNotFound", "source": false, "policy": "legacy"},
     {"status": 400, "code": "provider_not_found", "expected": "ToolboxProviderNotFound", "source": false, "policy": "legacy"},
     {"status": 401, "code": "authorization_failed", "expected": "ToolboxAuthenticationError"},

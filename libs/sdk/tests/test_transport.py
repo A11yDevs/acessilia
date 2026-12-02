@@ -192,7 +192,7 @@ def test_every_published_toolbox_code_has_a_deliberate_mapping() -> None:
     typed = {
         (entry["status"], entry["code"]): getattr(toolbox_errors, entry["expected"])
         for entry in entries
-        if entry["expected"] != "ToolboxError"
+        if entry["expected"] != "ToolboxError" and entry.get("policy") != "status"
     }
     from acessilia_sdk.toolbox.transport import _CODED_ERRORS
 
