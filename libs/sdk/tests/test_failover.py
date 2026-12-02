@@ -773,7 +773,8 @@ async def test_artifact_download_searches_another_endpoint_after_not_found(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "code", ["capability_not_found", "provider_not_found"], ids=["capability", "provider"]
+    "code", ["capability_not_found", "provider_not_found", "item_not_found"],
+    ids=["capability", "provider", "item"],
 )
 async def test_artifact_download_searches_another_endpoint_after_a_typed_404(
     tmp_path, code

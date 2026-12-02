@@ -19,7 +19,11 @@ class ToolboxUnsupportedMediaType(ToolboxError):
     """Tipo de mídia não suportado pela capacidade solicitada."""
 
 
-class ToolboxArtifactNotFound(ToolboxError):
+class ToolboxResourceNotFound(ToolboxError):
+    """A requested Toolbox resource was not found (HTTP 404)."""
+
+
+class ToolboxArtifactNotFound(ToolboxResourceNotFound):
     """Artefato requisitado não foi encontrado na Toolbox."""
 
 
@@ -88,19 +92,19 @@ class ToolboxProviderNotBound(ToolboxCapabilityError):
     """The provider exists but is not bound to the requested capability (HTTP 409, ``provider_not_bound``)."""
 
 
-class ToolboxDatasetNotFound(ToolboxError):
+class ToolboxDatasetNotFound(ToolboxResourceNotFound):
     """The requested Toolbox dataset does not exist (HTTP 404, ``dataset_not_found``)."""
 
 
-class ToolboxSplitNotFound(ToolboxError):
+class ToolboxSplitNotFound(ToolboxResourceNotFound):
     """The requested Toolbox dataset split does not exist (HTTP 404, ``split_not_found``)."""
 
 
-class ToolboxItemNotFound(ToolboxError):
+class ToolboxItemNotFound(ToolboxResourceNotFound):
     """The requested Toolbox dataset item does not exist (HTTP 404, ``item_not_found``)."""
 
 
-class ToolboxOperationNotFound(ToolboxError):
+class ToolboxOperationNotFound(ToolboxResourceNotFound):
     """The requested Toolbox operation does not exist (HTTP 404, ``operation_not_found``)."""
 
 
@@ -131,6 +135,7 @@ __all__ = [
     "ToolboxProviderNotBound",
     "ToolboxProviderNotFound",
     "ToolboxProviderUnavailable",
+    "ToolboxResourceNotFound",
     "ToolboxSplitNotFound",
     "ToolboxTimeout",
     "ToolboxUnavailable",

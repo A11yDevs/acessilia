@@ -63,8 +63,9 @@ All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.t
 - `ToolboxProviderUnavailable` — service/provider unavailable (HTTP 502, 503)
 - `ToolboxTimeout` — exceeded `toolbox_timeout_seconds`
 - `ToolboxUnsupportedMediaType` — unsupported media type
-- `ToolboxArtifactNotFound` — artifact does not exist, or a legacy 404 without a typed code
-- `ToolboxDatasetNotFound`, `ToolboxSplitNotFound`, `ToolboxItemNotFound`, `ToolboxOperationNotFound` — non-artifact resources missing (HTTP 404 with their published code)
+- `ToolboxResourceNotFound` — base for a missing Toolbox resource (HTTP 404)
+  - `ToolboxArtifactNotFound` — artifact does not exist, or a legacy 404 without a typed code
+  - `ToolboxDatasetNotFound`, `ToolboxSplitNotFound`, `ToolboxItemNotFound`, `ToolboxOperationNotFound` — non-artifact resources missing (HTTP 404 with their published code)
 - `ToolboxUploadTooLarge` — the uploaded request exceeds the Toolbox limit (HTTP 413, `upload_too_large`)
 - `ToolboxContractViolation` — response does not meet the contract (e.g. `status != "succeeded"`)
 - `ToolboxCapabilityError` — base for a capability or provider the Toolbox refuses
@@ -81,9 +82,13 @@ All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.t
 Only `ToolboxTimeout` and `ToolboxProviderUnavailable` are in `FAILOVER_ERRORS`
 and are retried. A typed capability/provider 404 does not fail over on
 capability execution; artifact download treats it like other 404s (ADR-0014).
-Each published error code has a typed mapping; bare or legacy 404s keep
-`ToolboxArtifactNotFound`. A new Toolbox code must be added to the SDK contract
-fixture and mapping before the transport test passes.
+Each published `(status, code)` pair has a deliberate mapping, including the
+generic `ToolboxError` decisions for `provider_execution_failed`,
+`dataset_provider_error`, `operation_cancelled` and configuration errors; bare or legacy 404s keep
+`ToolboxArtifactNotFound`. A new pair must be added to the SDK contract fixture
+and mapping before the transport test passes. The fixture records the Toolbox
+source commit. Artifact download and artifact-id fallback treat any typed
+resource 404 as not-found, preserving ADR-0014.
 
 ---
 

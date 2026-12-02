@@ -19,6 +19,7 @@ from acessilia_sdk.toolbox import (
     ToolboxArtifactNotFound,
     ToolboxContractViolation,
     ToolboxError,
+    ToolboxItemNotFound,
     ToolboxProviderUnavailable,
 )
 from acessilia_sdk.toolbox.clients.structure import ToolboxStructureClient
@@ -376,6 +377,18 @@ async def test_an_invalid_upload_after_a_missing_artifact_keeps_both_diagnostics
     result = await extract_dual_fused(primary, secondary, "doc.pdf", artifact_id=SOURCE_ID)
 
     assert isinstance(result.failures["docling"], ToolboxContractViolation)
+    assert result.artifact_fallbacks == ("docling",)
+    assert ["artifact_id" in call for call in primary.calls] == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_a_typed_non_artifact_404_still_falls_back_to_the_source_file() -> None:
+    primary = _FakeStructureClient("docling", ToolboxItemNotFound("item gone"), _envelope([]))
+    secondary = _FakeStructureClient("mineru", _envelope([]))
+
+    result = await extract_dual_fused(primary, secondary, "doc.pdf", artifact_id=SOURCE_ID)
+
+    assert "docling" not in result.failures
     assert result.artifact_fallbacks == ("docling",)
     assert ["artifact_id" in call for call in primary.calls] == [True, False]
 

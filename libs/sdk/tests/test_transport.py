@@ -182,27 +182,45 @@ async def test_maps_failures_to_toolbox_errors(response, error, message) -> None
                 )
 
 
-def test_every_published_toolbox_code_has_a_deliberate_typed_mapping() -> None:
+def test_every_published_toolbox_code_has_a_deliberate_mapping() -> None:
     fixture = json.loads(
         (Path(__file__).parent / "fixtures" / "toolbox_error_codes.json").read_text(
             encoding="utf-8"
         )
     )
-    expected: dict[str, type[ToolboxError]] = {
-        code: getattr(toolbox_errors, error)
-        for status_codes in fixture.values()
-        for code, error in status_codes.items()
+    entries = fixture["entries"]
+    typed = {
+        (entry["status"], entry["code"]): getattr(toolbox_errors, entry["expected"])
+        for entry in entries
+        if entry["expected"] != "ToolboxError"
     }
     from acessilia_sdk.toolbox.transport import _CODED_ERRORS
 
-    assert set(_CODED_ERRORS) == set(expected)
-    for status_text, status_codes in fixture.items():
-        for code, error_name in status_codes.items():
-            response = httpx.Response(
-                int(status_text), json={"code": code, "message": "mapped"}
-            )
-            with pytest.raises(expected[code]):
-                raise_for_error(response, "contract")
+    assert set(_CODED_ERRORS) == set(typed)
+    for entry in entries:
+        error = getattr(toolbox_errors, entry["expected"])
+        response = httpx.Response(
+            entry["status"], json={"code": entry["code"], "message": "mapped"}
+        )
+        with pytest.raises(error) as caught:
+            raise_for_error(response, "contract")
+        assert type(caught.value) is error, entry
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "error"),
+    [
+        (404, "upload_too_large", ToolboxArtifactNotFound),
+        (400, "dataset_not_found", ToolboxCapabilityError),
+    ],
+)
+def test_an_incompatible_status_code_pair_does_not_gain_a_typed_class(
+    status: int, code: str, error: type[ToolboxError]
+) -> None:
+    response = httpx.Response(status, json={"code": code, "message": "mismatched"})
+    with pytest.raises(error) as caught:
+        raise_for_error(response, "contract")
+    assert type(caught.value) is error
 
 
 @pytest.mark.parametrize(

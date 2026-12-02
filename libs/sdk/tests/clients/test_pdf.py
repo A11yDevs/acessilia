@@ -382,11 +382,16 @@ async def test_text_spans_refuses_a_malformed_span(respx_mock, client, missing):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("field", ["size", "bbox"])
+@pytest.mark.parametrize("field", ["size", "bbox", "origin"])
 async def test_text_spans_refuses_oversized_json_numbers(respx_mock, client, field):
     page = SAMPLE_SPANS_RESPONSE["document"]["pages"][0]
     span = dict(page["lines"][0]["spans"][0])
-    span[field] = 10**400 if field == "size" else [10**400, 0, 0, 0]
+    if field == "size":
+        span[field] = 10**400
+    elif field == "bbox":
+        span[field] = [10**400, 0, 0, 0]
+    else:
+        span[field] = [10**400, 0]
     malformed = {**page, "lines": [{**page["lines"][0], "spans": [span]}]}
     _mock_spans(
         respx_mock,

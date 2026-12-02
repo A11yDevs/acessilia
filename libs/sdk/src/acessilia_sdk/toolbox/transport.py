@@ -66,22 +66,32 @@ def media_type_for(path: Path) -> str:
 
 #: Published Toolbox codes with a deliberate typed mapping. Keep in sync with
 #: the Toolbox taxonomy (ADR-0004); the SDK contract fixture pins this table.
-_CODED_ERRORS: dict[str, tuple[type[ToolboxError], str]] = {
-    "capability_not_found": (ToolboxCapabilityNotFound, "Capability not found"),
-    "provider_not_found": (ToolboxProviderNotFound, "Provider not found"),
-    "provider_not_bound": (ToolboxProviderNotBound, "Provider not bound"),
-    "dataset_not_found": (ToolboxDatasetNotFound, "Dataset not found"),
-    "split_not_found": (ToolboxSplitNotFound, "Split not found"),
-    "item_not_found": (ToolboxItemNotFound, "Item not found"),
-    "operation_not_found": (ToolboxOperationNotFound, "Operation not found"),
-    "upload_too_large": (ToolboxUploadTooLarge, "Upload too large"),
-    "invalid_input": (ToolboxInvalidInput, "Invalid input"),
+#: Published Toolbox (status, code) pairs with a deliberate typed mapping.
+#: Keep in sync with the Toolbox taxonomy snapshot (ADR-0004); the SDK contract
+#: fixture pins this table and the generic decisions separately.
+_CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
+    (400, "invalid_input"): (ToolboxInvalidInput, "Entrada inválida"),
+    (400, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
+    (400, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
+    (401, "authorization_failed"): (ToolboxAuthenticationError, "Authentication failed"),
+    (404, "artifact_not_found"): (ToolboxArtifactNotFound, "Artifact not found"),
+    (404, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
+    (404, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
+    (404, "dataset_not_found"): (ToolboxDatasetNotFound, "Dataset not found"),
+    (404, "split_not_found"): (ToolboxSplitNotFound, "Split not found"),
+    (404, "item_not_found"): (ToolboxItemNotFound, "Item not found"),
+    (404, "operation_not_found"): (ToolboxOperationNotFound, "Operation not found"),
+    (409, "provider_not_bound"): (ToolboxProviderNotBound, "Provider not bound"),
+    (413, "upload_too_large"): (ToolboxUploadTooLarge, "Upload too large"),
+    (415, "unsupported_media_type"): (ToolboxUnsupportedMediaType, "Unsupported media type"),
+    (503, "provider_unavailable"): (ToolboxProviderUnavailable, "Provider unavailable"),
+    (504, "provider_timeout"): (ToolboxTimeout, "Provider timeout"),
 }
 
 
 def _raise_coded_answer(status: int, code: str, detail: str, context: str) -> NoReturn:
     """Map a published error code from a 404/400/409/413 answer."""
-    coded = _CODED_ERRORS.get(code)
+    coded = _CODED_ERRORS.get((status, code))
     if coded is not None:
         error, label = coded
         raise error(f"{label} ({context}): {detail}")
@@ -103,7 +113,10 @@ def _raise_availability_error(status: int, code: str, detail: str, context: str)
     # Toolbox also answers 502 with ``provider_execution_failed`` when the
     # provider was reached and failed on the document: that is the 500 case,
     # not an unavailable one, so it is neither retried nor failed over (#608).
-    if status == 503 or (status == 502 and code != "provider_execution_failed"):
+    if status == 503 or (
+        status == 502
+        and code not in {"provider_execution_failed", "dataset_provider_error"}
+    ):
         raise ToolboxProviderUnavailable(
             f"Provedor indisponível ({context}): {detail}"
         )
@@ -151,6 +164,10 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
     except Exception:
         detail = response.text[:500]
 
+    coded = _CODED_ERRORS.get((status, code))
+    if coded is not None:
+        error, label = coded
+        raise error(f"{label} ({context}): {detail}")
     _raise_availability_error(status, code, detail, context)
     _raise_client_error(status, code, detail, context)
     raise ToolboxError(f"Erro HTTP {status} na Toolbox ({context}): {detail}")

@@ -557,6 +557,7 @@ def test_transient_upload_failure_uses_direct_extraction(
 
 @pytest.mark.parametrize("failure_name", [
     "ToolboxAuthenticationError", "ToolboxInvalidInput", "ToolboxContractViolation",
+    "ToolboxUploadTooLarge",
 ])
 def test_permanent_upload_failure_is_not_bypassed(mock_client, mock_artifact_client, failure_name):
     from acessilia_sdk.toolbox import errors

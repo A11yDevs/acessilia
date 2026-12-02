@@ -2,7 +2,7 @@
 
 Composes two :class:`~acessilia_sdk.toolbox.clients.structure.ToolboxStructureClient`
 calls (primary and secondary, reusing ``artifact_id`` when present and falling
-back to uploading ``file_path`` on :class:`~acessilia_sdk.toolbox.errors.ToolboxArtifactNotFound`)
+back to uploading ``file_path`` on :class:`~acessilia_sdk.toolbox.errors.ToolboxResourceNotFound`)
 with :func:`docstruct.fusion.payload.fuse_extraction_payloads`.
 
 The operation never logs, reads settings, or closes caller-owned clients: it
@@ -24,10 +24,10 @@ from acessilia_sdk.toolbox.clients.structure import (
     ToolboxStructureClient,
 )
 from acessilia_sdk.toolbox.errors import (
-    ToolboxArtifactNotFound,
     ToolboxContractViolation,
     ToolboxError,
     ToolboxProviderUnavailable,
+    ToolboxResourceNotFound,
 )
 from docstruct.fusion.payload import fuse_extraction_payloads
 from docstruct.policy import FusionPolicy
@@ -163,7 +163,7 @@ async def _extract_with_fallback(
                     {"language": language, "source": "artifact"},
                 )
                 return payload, None, False, step
-            except ToolboxArtifactNotFound:
+            except ToolboxResourceNotFound:
                 if source is None:
                     raise
                 fell_back = True
@@ -255,7 +255,7 @@ async def extract_dual_fused(
 
     Requires at least one of ``file_path`` or ``artifact_id``. When
     ``artifact_id`` is given and a provider answers with
-    :class:`~acessilia_sdk.toolbox.errors.ToolboxArtifactNotFound`, falls back
+    :class:`~acessilia_sdk.toolbox.errors.ToolboxResourceNotFound`, falls back
     to uploading ``file_path`` (when provided) and records that provider in
     :attr:`DualFusionResult.artifact_fallbacks`.
 
