@@ -419,20 +419,25 @@ def _read(
     """The checkpoint in ``payload`` when this job can reuse it, or why not, and whether that is its integrity.
 
     An integrity failure (an unreadable identity or checkpoint, content or an
-    identity that does not match its digest, a 1.1.0 checkpoint that is not
+    identity that does not match its digest, a saved manifest that is not
+    the document its scope records, a 1.1.0 checkpoint that is not
     consistent) is told apart from a checkpoint that is sound but not for
-    this job (another profile or schema, another document, an older
+    this job (an unknown schema, another profile, another document, an older
     manifest), so a caller may restart on the latter and keep the former for
-    diagnosis (``decide_resume``'s ``corrupted``).
+    diagnosis (``decide_resume``'s ``corrupted``). For a schema it reads,
+    integrity is checked first: a profile or a document the checkpoint
+    states is compared only once the checkpoint is known to be what its
+    writer wrote.
     """
     schema = payload.get("$schema")
     if schema not in (CHECKPOINT_SCHEMA_ID, UPGRADABLE_SCHEMA_ID):
         return None, f"unknown checkpoint schema {schema!r}", False
+    # Integrity first, for a schema it reads: what the checkpoint says about
+    # itself (its profile, its document) is only compared once it is known
+    # to be what its writer wrote (#1063 review).
     stored = payload.get("identity")
     if not isinstance(stored, Mapping):
         return None, "unreadable identity", True
-    if stored.get("profile") != identity.profile:
-        return None, f"it was written for profile {stored.get('profile')!r}, not {identity.profile}", False
     if payload.get("content_sha256") != content_digest(payload):
         return None, "its content does not match its digest (corrupted or partially written)", True
     if schema == UPGRADABLE_SCHEMA_ID:
@@ -447,7 +452,11 @@ def _read(
         return None, f"unreadable checkpoint ({exc.error_count()} errors)", True
     if checkpoint.identity_sha256 != checkpoint.identity.digest():
         return None, "its identity does not match its digest", True
-    if checkpoint.scope != JobScope.of(manifest) or JobScope.of(saved) != checkpoint.scope:
+    if JobScope.of(saved) != checkpoint.scope:
+        return None, "its manifest is not the document its scope records", True
+    if checkpoint.identity.profile != identity.profile:
+        return None, f"it was written for profile {checkpoint.identity.profile!r}, not {identity.profile}", False
+    if checkpoint.scope != JobScope.of(manifest):
         return None, "it belongs to another document", False
     if manifest.revision > saved.revision:
         return None, (f"the manifest handed in (revision {manifest.revision}) is newer than the saved one "

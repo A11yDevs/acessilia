@@ -23,7 +23,8 @@ A job runs the causal formula stage when the service opts in:
   Any other exception is a defect and propagates. A dry run does not run
   the stage. A sound checkpoint of an older manifest restarts it; one that
   fails its integrity checks is kept and falls back (`decide_resume`'s new
-  `corrupted` policy, which follows `incompatible` unless stated). An untrusted
+  `corrupted` policy, which follows `incompatible` unless stated). Integrity
+  is checked before the profile and the document a checkpoint states. An untrusted
   checkpoint is now a `CausalCheckpointStoreError`, with the service's error
   as its cause. The payload records the fallback in
   `canonical_metadata.pddl_causal_formulas`, adds a technical warning
