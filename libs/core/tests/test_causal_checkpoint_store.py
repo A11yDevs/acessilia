@@ -348,3 +348,12 @@ def test_an_untrusted_checkpoint_that_stays_after_a_forced_rollback_keeps_its_ca
     with pytest.raises(CausalCheckpointStoreError, match="was not removed") as raised:
         JobCausalCheckpointStore(checkpoints).remove(force=True)
     assert "payload hash" in str(raised.value.__cause__)
+
+
+def test_an_untrusted_checkpoint_is_the_adapters_error_with_the_services_as_its_cause():
+    checkpoints = MemoryCheckpoints()
+    _stored(checkpoints)
+    checkpoints.broken = True
+    with pytest.raises(CausalCheckpointStoreError, match="cannot be trusted: .*payload hash") as raised:
+        JobCausalCheckpointStore(checkpoints).load()
+    assert isinstance(raised.value.__cause__, RuntimeError)

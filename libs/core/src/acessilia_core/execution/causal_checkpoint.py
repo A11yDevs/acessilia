@@ -33,7 +33,12 @@ The resume decision (:func:`decide_resume`):
   explicit ``incompatible`` policy applies: ``reject`` (the default) raises
   :class:`CausalCheckpointRejected`; ``restart`` starts from the caller's
   manifest and records why (the decision kind is ``restarted``). Restarting
-  discards paid work, so it is never implicit.
+  discards paid work, so it is never implicit. A checkpoint that fails its
+  integrity checks (an unreadable or corrupted payload, an identity that
+  does not match its digest) may have its own policy, ``corrupted``, which
+  is the ``incompatible`` one unless stated: a caller may restart on a sound
+  checkpoint that is not for this job, and keep a corrupted one for
+  diagnosis (the runtime does, #1063).
 
 The policy applies to a payload the store returns. A store that raises on
 ``load`` (a checkpoint it cannot trust, an envelope it did not write, an I/O
@@ -319,15 +324,23 @@ def decide_resume(
     manifest: ProcessingManifest,
     *,
     incompatible: IncompatiblePolicy = "reject",
+    corrupted: IncompatiblePolicy | None = None,
 ) -> tuple[ResumeDecision, CausalCheckpoint | None]:
-    """How a job with ``identity`` on ``manifest`` reuses ``payload``, and what it keeps (see the module docstring)."""
-    if incompatible not in ("reject", "restart"):
-        raise ValueError(f"the incompatible policy is 'reject' or 'restart', got {incompatible!r}")
+    """How a job with ``identity`` on ``manifest`` reuses ``payload``, and what it keeps (see the module docstring).
+
+    ``corrupted`` is the policy for a checkpoint that fails its integrity
+    checks; it is ``incompatible`` unless stated (#1063 review).
+    """
+    if incompatible not in ("reject", "restart") or corrupted not in ("reject", "restart", None):
+        raise ValueError(
+            f"the incompatible and corrupted policies are 'reject' or 'restart', got {incompatible!r}, {corrupted!r}"
+        )
     if payload is None:
         return ResumeDecision("fresh"), None
-    checkpoint, reason = _read(payload, identity, manifest)
+    checkpoint, reason, integrity = _read(payload, identity, manifest)
     if checkpoint is None:
-        if incompatible == "reject":
+        policy = (corrupted or incompatible) if integrity else incompatible
+        if policy == "reject":
             raise CausalCheckpointRejected(f"the causal checkpoint cannot be reused: {reason}")
         return ResumeDecision("restarted", reason), None
     if checkpoint.identity_sha256 == identity.digest():
@@ -402,32 +415,50 @@ def _upgraded(payload: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str]:
 
 def _read(
     payload: Mapping[str, Any], identity: CausalJobIdentity, manifest: ProcessingManifest
-) -> tuple[CausalCheckpoint | None, str]:
-    """The checkpoint in ``payload`` when this job can reuse it, or why not."""
+) -> tuple[CausalCheckpoint | None, str, bool]:
+    """The checkpoint in ``payload`` when this job can reuse it, or why not, and whether that is its integrity.
+
+    An integrity failure (an unreadable identity or checkpoint, content or an
+    identity that does not match its digest, a saved manifest that is not
+    the document its scope records, a 1.1.0 checkpoint that is not
+    consistent) is told apart from a checkpoint that is sound but not for
+    this job (an unknown schema, another profile, another document, an older
+    manifest), so a caller may restart on the latter and keep the former for
+    diagnosis (``decide_resume``'s ``corrupted``). For a schema it reads,
+    integrity is checked first: a profile or a document the checkpoint
+    states is compared only once the checkpoint is known to be what its
+    writer wrote.
+    """
     schema = payload.get("$schema")
     if schema not in (CHECKPOINT_SCHEMA_ID, UPGRADABLE_SCHEMA_ID):
-        return None, f"unknown checkpoint schema {schema!r}"
+        return None, f"unknown checkpoint schema {schema!r}", False
+    # Integrity first, for a schema it reads: what the checkpoint says about
+    # itself (its profile, its document) is only compared once it is known
+    # to be what its writer wrote (#1063 review).
     stored = payload.get("identity")
     if not isinstance(stored, Mapping):
-        return None, "unreadable identity"
-    if stored.get("profile") != identity.profile:
-        return None, f"it was written for profile {stored.get('profile')!r}, not {identity.profile}"
+        return None, "unreadable identity", True
     if payload.get("content_sha256") != content_digest(payload):
-        return None, "its content does not match its digest (corrupted or partially written)"
+        return None, "its content does not match its digest (corrupted or partially written)", True
     if schema == UPGRADABLE_SCHEMA_ID:
         upgraded, reason = _upgraded(payload)
         if upgraded is None:
-            return None, reason
+            return None, reason, True
         payload = upgraded
     try:
         checkpoint = CausalCheckpoint.model_validate(payload)
         saved = ProcessingManifest.model_validate(checkpoint.manifest)
     except ValidationError as exc:
-        return None, f"unreadable checkpoint ({exc.error_count()} errors)"
+        return None, f"unreadable checkpoint ({exc.error_count()} errors)", True
     if checkpoint.identity_sha256 != checkpoint.identity.digest():
-        return None, "its identity does not match its digest"
-    if checkpoint.scope != JobScope.of(manifest) or JobScope.of(saved) != checkpoint.scope:
-        return None, "it belongs to another document"
+        return None, "its identity does not match its digest", True
+    if JobScope.of(saved) != checkpoint.scope:
+        return None, "its manifest is not the document its scope records", True
+    if checkpoint.identity.profile != identity.profile:
+        return None, f"it was written for profile {checkpoint.identity.profile!r}, not {identity.profile}", False
+    if checkpoint.scope != JobScope.of(manifest):
+        return None, "it belongs to another document", False
     if manifest.revision > saved.revision:
-        return None, f"the manifest handed in (revision {manifest.revision}) is newer than the saved one ({saved.revision})"
-    return checkpoint, ""
+        return None, (f"the manifest handed in (revision {manifest.revision}) is newer than the saved one "
+                      f"({saved.revision})"), False
+    return checkpoint, "", False

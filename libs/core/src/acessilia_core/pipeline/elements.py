@@ -14,7 +14,10 @@ from collections.abc import Callable
 from typing import Any
 
 from acessilia_core.i18n import t
-from acessilia_core.manifest.derived import FORMULA_CONVERSION_CONTEXT
+from acessilia_core.manifest.derived import (
+    FORMULA_CONVERSION_CONTEXT,
+    FORMULA_UNVALIDATED,
+)
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from docstruct.blocks.lists import marker_numbering
 from docstruct.geometry import OrientedBox
@@ -136,8 +139,9 @@ _BlockFieldBuilder = Callable[[ManifestElement, str, dict[str, Any]], dict[str, 
 
 #: Manifest metadata that stays inside the run: it describes how a result was
 #: produced, not the element the canonical document exposes. A formula's
-#: conversion provenance is read by the invalidation (#871) and then dropped.
-_INTERNAL_METADATA_KEYS = frozenset({FORMULA_CONVERSION_CONTEXT})
+#: conversion provenance is read by the invalidation (#871) and then dropped;
+#: so are the conversions the causal stage set aside (#934 PR 3c-3c-2).
+_INTERNAL_METADATA_KEYS = frozenset({FORMULA_CONVERSION_CONTEXT, FORMULA_UNVALIDATED})
 
 
 def _build_block_metadata(element: ManifestElement) -> dict[str, Any]:

@@ -43,6 +43,10 @@ from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 #: The provenance of a formula conversion (#871): the variables it used and
 #: the digest of what it produced, per result key.
 FORMULA_CONVERSION_CONTEXT = "formula_conversion"
+#: Where the causal formula stage keeps the conversions the strict evidence
+#: mode did not accept (``pipeline.causal_stage``, #934): kept in the manifest,
+#: never exported as the formula's representation nor in its block metadata.
+FORMULA_UNVALIDATED = "formula_unvalidated"
 
 #: Metadata computed from an element's content. A handler that changes the
 #: text or table AST drops these when the revision differs.
@@ -57,6 +61,8 @@ DERIVED_CONTENT_KEYS = frozenset(
         "verbalization",
         "latex_normalized",
         FORMULA_CONVERSION_CONTEXT,
+        # What the causal stage set aside was about the old content too.
+        FORMULA_UNVALIDATED,
     }
 )
 

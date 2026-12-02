@@ -144,9 +144,10 @@ NOT_RECORDED_SETTINGS: dict[str, str] = {
     "smtp_server": "notification delivery, not the run",
 }
 
-#: Processing settings the cache key omits at their default value (#832) but
-#: the record keeps, so the effective configuration is complete.
-RECORDED_PROCESSING_DEFAULTS: tuple[str, ...] = ("pddl_max_discovery_replans",)
+#: Processing settings the cache key omits at their default value (#832; the
+#: planning profile, #934 PR 3c-3c-2) but the record keeps, so the effective
+#: configuration is complete.
+RECORDED_PROCESSING_DEFAULTS: tuple[str, ...] = ("pddl_max_discovery_replans", "pddl_planning_profile")
 
 #: The suffix of a mapping key whose value is one URL or a comma-separated URL
 #: list. The audit representation sanitises both.

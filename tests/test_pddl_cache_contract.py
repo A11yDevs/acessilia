@@ -38,6 +38,22 @@ def test_execution_configuration_invalidates_document_cache(monkeypatch, field, 
     assert service._cache_version(config) != before
 
 
+def test_the_causal_profile_invalidates_the_document_cache_and_the_default_adds_nothing(monkeypatch):
+    """#934 PR 3c-3c-2: a 2.4 document is never served to a causal job; 2.4 keys keep theirs."""
+    from backend import service
+    from backend.config.processing_identity import processing_cache_configuration
+
+    config = core_config()
+    monkeypatch.setattr(service.settings, "pddl_planning_profile", "obligations@2.4")
+    default = processing_cache_configuration(config, settings=service.settings)
+    assert "pddl_planning_profile" not in default and "causal_pilot_domain" not in default
+    before = service._cache_version(config)
+    monkeypatch.setattr(service.settings, "pddl_planning_profile", "causal@1")
+    causal = processing_cache_configuration(config, settings=service.settings)
+    assert causal["pddl_planning_profile"] == "causal@1" and len(causal["causal_pilot_domain"]) == 64
+    assert service._cache_version(config) != before
+
+
 def test_domain_identity_invalidates_document_cache(monkeypatch):
     from acessilia_core.planning.domain_bundle import DomainBundle
     from backend import service

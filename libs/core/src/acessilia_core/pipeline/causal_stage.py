@@ -45,8 +45,9 @@ unsatisfied obligations are checked and the document is exported:
 
 The results the loop writes carry their provenance
 (``formula_conversions.record_conversion``), so the canonical build reuses
-them instead of calling the Toolbox again. Nothing here is called by the
-orchestrator yet: the wiring is #934 PR 3c-3c-2.
+them instead of calling the Toolbox again. The orchestrator runs the stage
+through ``pipeline.causal_runtime`` (#934 PR 3c-3c-2), which decides what
+a failure means.
 """
 
 from __future__ import annotations
@@ -62,7 +63,10 @@ from acessilia_core.execution.causal_actions import (
     FormulaVisionReader,
     formula_action_registry,
 )
-from acessilia_core.execution.causal_checkpoint import CausalCheckpointStore
+from acessilia_core.execution.causal_checkpoint import (
+    CausalCheckpointStore,
+    IncompatiblePolicy,
+)
 from acessilia_core.execution.causal_loop import (
     CausalPlanner,
     CausalRunReport,
@@ -70,6 +74,7 @@ from acessilia_core.execution.causal_loop import (
 )
 from acessilia_core.i18n import t
 from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
+from acessilia_core.manifest.derived import FORMULA_UNVALIDATED
 from acessilia_core.manifest.models import (
     Obligation,
     ObligationAttempt,
@@ -94,8 +99,8 @@ FORMULA_OBLIGATION = "verbalize-formula"
 #: aggregate method (it is admissible on the obligations the stage creates).
 CAUSAL_METHOD = CAUSAL_PROFILE.key
 HUMAN_REVIEW = "human-review"
-#: Where a conversion the strict mode did not accept is kept, as history.
-UNVALIDATED = "formula_unvalidated"
+#: Where a conversion the strict mode did not accept is kept (internal: never exported).
+UNVALIDATED = FORMULA_UNVALIDATED
 _CONVERSIONS = ("mathml", "verbalization")
 
 
@@ -157,22 +162,25 @@ def run_causal_formula_stage(
     source_file: Path,
     data_dir: Path,
     planner: CausalPlanner,
-    store: CausalCheckpointStore,
+    store: CausalCheckpointStore | None,
     vision: FormulaVisionReader | None = None,
     allow_degraded_delivery: bool = True,
+    incompatible: IncompatiblePolicy = "reject",
+    corrupted: IncompatiblePolicy | None = None,
 ) -> CausalStageResult:
     """Run the pilot on ``manifest`` (changed in place) and route its report (see the module docstring).
 
     Blocking: the orchestrator runs it off the event loop.
     ``allow_degraded_delivery`` defaults to what the 2.4 profile does: a
-    formula without MathML or speech is exported as its LaTeX.
+    formula without MathML or speech is exported as its LaTeX. ``store`` is
+    the job's checkpoint store; ``None`` outside a job (nothing resumes).
     """
     catalogue = causal_catalogue(snapshot, config, vision_reader=vision is not None)
     source = FormulaSource.bound(manifest, source_file, data_dir)
     registry = formula_action_registry(config, source=source, vision=vision)
     report = run_causal_loop(
         manifest, planner, registry, offered=catalogue.offered, allow_degraded_delivery=allow_degraded_delivery,
-        checkpoint=store, incompatible="reject", strict_evidence=True, review_allowed=True,
+        checkpoint=store, incompatible=incompatible, corrupted=corrupted, strict_evidence=True, review_allowed=True,
     )
     if report.outcome == "error":
         raise CausalStageFailed(report)

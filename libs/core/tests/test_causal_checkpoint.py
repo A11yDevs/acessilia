@@ -20,6 +20,7 @@ from acessilia_core.execution.causal_checkpoint import (
     decide_resume,
 )
 from acessilia_core.execution.causal_loop import run_causal_loop
+from acessilia_core.hashing import json_sha256
 from acessilia_core.pipeline.formula_conversions import (
     document_variables,
     record_conversion,
@@ -251,6 +252,12 @@ def _reseal(payload, **changes):
     return payload
 
 
+def _of_profile(payload, profile):
+    """``payload`` as a sound checkpoint another profile wrote: its identity and digests consistent."""
+    identity = {**payload["identity"], "profile": profile}
+    return _reseal(payload, identity=identity, identity_sha256=json_sha256(identity))
+
+
 # --- terminal state, document scope and interrupted calls --------------------------------
 
 
@@ -355,7 +362,7 @@ def _saved():
     [
         pytest.param(lambda p: p.update({"$schema": "urn:a11y-devs:schema:causal-checkpoint:2.0.0"}),
                      "unknown checkpoint schema", id="schema"),
-        pytest.param(lambda p: p["identity"].update({"profile": "obligations@2.4"}), "profile", id="profile"),
+        pytest.param(lambda p: _of_profile(p, "obligations@2.4"), "profile", id="profile"),
         pytest.param(lambda p: p.update({"failures": "many"}), "corrupted", id="corrupted"),
         pytest.param(lambda p: _reseal(p, failures={"math.convert@1": -1}), "unreadable", id="negative-count"),
         pytest.param(lambda p: _reseal(p, manifest={}), "unreadable", id="invalid-manifest"),
@@ -370,9 +377,7 @@ def test_an_incompatible_checkpoint_is_rejected_by_default(change, reason):
 
 
 def test_restart_is_an_explicit_policy_and_is_recorded():
-    payload = _saved()
-    payload["identity"]["profile"] = "obligations@2.4"
-    store = MemoryStore(payload)
+    store = MemoryStore(_of_profile(_saved(), "obligations@2.4"))
     report = _run(_manifest(), store, incompatible="restart")
     assert report.resume.kind == "restarted" and "profile" in report.resume.reason
     assert report.outcome == "completed" and len(report.history) == 1
@@ -543,3 +548,77 @@ def test_an_inconsistent_1_1_0_checkpoint_follows_the_incompatible_policy(corrup
         decide_resume(payload, _current_identity(), manifest)
     decision, kept = decide_resume(payload, _current_identity(), manifest, incompatible="restart")
     assert decision.kind == "restarted" and kept is None
+
+
+# --- integrity apart from incompatibility (#1063 review) -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    [
+        pytest.param(lambda p: p.update(identity_sha256="0" * 64), id="identity-digest"),
+        pytest.param(lambda p: p.update(identity="garbled"), id="unreadable-identity"),
+        pytest.param(lambda p: p.update(content_sha256="0" * 64), id="content-digest"),
+    ],
+)
+def test_a_corrupted_checkpoint_has_its_own_policy(corrupt):
+    from acessilia_core.execution.causal_checkpoint import content_digest
+
+    payload = _saved()
+    corrupt(payload)
+    if payload["content_sha256"] != "0" * 64:
+        payload["content_sha256"] = content_digest(payload)  # resealed: only the inside is wrong
+    with pytest.raises(CausalCheckpointRejected):
+        decide_resume(payload, _identity(), _manifest(), incompatible="restart", corrupted="reject")
+    # Unless stated, it follows the incompatible policy, as before.
+    decision, kept = decide_resume(payload, _identity(), _manifest(), incompatible="restart")
+    assert decision.kind == "restarted" and kept is None
+
+
+def test_a_sound_checkpoint_for_an_older_manifest_still_restarts():
+    payload = _saved()
+    newer = _manifest()
+    newer.revision += 1
+    decision, kept = decide_resume(payload, _identity(), newer, incompatible="restart", corrupted="reject")
+    assert decision.kind == "restarted" and "newer" in decision.reason and kept is None
+
+
+# --- integrity before what the checkpoint states (#1063 review) ---------------------------------
+
+
+def _identity_without(payload, field):
+    identity = {key: value for key, value in payload["identity"].items() if key != field}
+    return {**payload, "identity": identity}
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    [
+        # The content digest is the original one: the identity was changed after it was sealed.
+        pytest.param(lambda p: {**p, "identity": {**p["identity"], "profile": "obligations@2.4"}},
+                     id="profile-changed"),
+        pytest.param(lambda p: _identity_without(p, "profile"), id="profile-missing"),
+        # Content resealed, identity digest not: the identity is still not what its writer recorded.
+        pytest.param(lambda p: _reseal(p, identity={**p["identity"], "profile": "obligations@2.4"}),
+                     id="profile-changed-content-resealed"),
+        pytest.param(lambda p: _reseal(_identity_without(p, "profile")), id="profile-missing-content-resealed"),
+        # A saved manifest that is not the document the checkpoint's scope records.
+        pytest.param(lambda p: _reseal(p, manifest={**p["manifest"], "source": {**p["manifest"]["source"],
+                                                                             "sha256": "b" * 64}}),
+                     id="manifest-against-its-scope"),
+    ],
+)
+def test_what_a_corrupted_checkpoint_states_is_never_read_as_an_incompatibility(corrupt):
+    payload = corrupt(_saved())
+    with pytest.raises(CausalCheckpointRejected):
+        decide_resume(payload, _identity(), _manifest(), incompatible="restart", corrupted="reject")
+
+
+def test_a_sound_checkpoint_of_another_profile_or_document_still_restarts():
+    other_profile = _of_profile(_saved(), "obligations@2.4")
+    decision, _ = decide_resume(other_profile, _identity(), _manifest(), incompatible="restart", corrupted="reject")
+    assert decision.kind == "restarted" and "profile" in decision.reason
+    other_document = _manifest()
+    other_document.source.sha256 = "b" * 64
+    decision, _ = decide_resume(_saved(), _identity(), other_document, incompatible="restart", corrupted="reject")
+    assert decision.kind == "restarted" and "another document" in decision.reason

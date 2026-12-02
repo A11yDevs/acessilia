@@ -97,6 +97,7 @@ def test_processing_group_is_the_cache_configuration() -> None:
     # The cache key omits this setting at its default (#832); the record keeps
     # it, so the effective configuration is complete.
     assert "pddl_max_discovery_replans" in record["processing"]
+    assert record["processing"]["pddl_planning_profile"] == "obligations@2.4"
 
 
 def test_the_shared_identity_module_is_the_single_source() -> None:
