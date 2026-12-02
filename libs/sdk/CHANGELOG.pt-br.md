@@ -18,9 +18,9 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   artefato/id tratando qualquer 404 tipado de recurso como ausente. O
   mapeamento `(status, código)` é fixado por uma fixture anotada com a geração
   da taxonomia da Toolbox, e o CI a compara com a fonte publicada da Toolbox;
-  502 `dataset_provider_error` e 409 `operation_cancelled` permanecem decisões
-  genéricas de `ToolboxError` até seus próprios contratos mudarem (#1020,
-  #1003).
+  502 `dataset_provider_error` continua `ToolboxProviderUnavailable` para
+  preservar retry/failover, enquanto 409 `operation_cancelled` permanece
+  `ToolboxError` genérico até a #1003.
 - **Corrigido** Metadados de clip do `pdf.render@2` e números de span do
   `document.text.spans@1` agora recusam inteiros fora do intervalo finito de
   float, além de NaN e infinito nos spans, com `ToolboxContractViolation`;

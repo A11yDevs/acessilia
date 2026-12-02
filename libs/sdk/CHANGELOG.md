@@ -17,9 +17,9 @@ can see are recorded here, newest first.
   `ToolboxResourceNotFound` base keeps artifact/id fallback treating any typed
   resource 404 as not-found. The `(status, code)` mapping is pinned by a
   generation-annotated Toolbox taxonomy fixture, and CI compares it with the
-  published Toolbox source; 502 `dataset_provider_error` and 409
-  `operation_cancelled` stay generic `ToolboxError` decisions until their own
-  contracts change (#1020, #1003).
+  published Toolbox source; 502 `dataset_provider_error` remains a
+  `ToolboxProviderUnavailable` so retry/failover is preserved, while 409
+  `operation_cancelled` stays a generic `ToolboxError` until #1003.
 - **Fixed** `pdf.render@2` clip metadata and `document.text.spans@1` span
   numbers now reject integers outside the finite-float range, plus NaN and
   infinity in spans, with `ToolboxContractViolation`; no `OverflowError`

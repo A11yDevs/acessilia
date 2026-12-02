@@ -154,6 +154,33 @@ async def test_fails_over_when_an_instance_cannot_serve(failure) -> None:
 
 
 @pytest.mark.asyncio
+async def test_dataset_provider_error_keeps_provider_failover() -> None:
+    """A dataset provider's upstream 503 arrives as 502 and stays recoverable."""
+    seen: list[tuple[str, type]] = []
+    client = _client(on_failover=lambda ep, exc: seen.append((ep.base_url, type(exc))))
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(
+                    502,
+                    json={
+                        "code": "dataset_provider_error",
+                        "message": "upstream returned 503",
+                    },
+                )
+            )
+            _publish_catalog(router, SECONDARY)
+            secondary = router.post(SECONDARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            await client._execute("document.ocr", artifact_id="a1")
+        assert secondary.called
+        assert seen == [(PRIMARY, ToolboxProviderUnavailable)]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_reports_every_cause_when_all_instances_fail() -> None:
     client = _client()
     try:

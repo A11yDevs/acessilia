@@ -81,14 +81,17 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
 Apenas `ToolboxTimeout` e `ToolboxProviderUnavailable` estão em `FAILOVER_ERRORS`
 e são repetidos. Um 404 tipado de capacidade/provider não sofre failover na
 execução de capacidade; o download de artefato o trata como os demais 404s
-(ADR-0014). Cada par publicado `(status, código)` tem um mapeamento deliberado, incluindo
-as decisões genéricas de `ToolboxError` para `provider_execution_failed`,
-`dataset_provider_error`, `operation_cancelled` e erros de configuração; 404 sem código ou legados
-continuam em `ToolboxArtifactNotFound`. Um novo par precisa entrar na fixture de
-contrato e no mapeamento do SDK antes de o teste de transporte passar. A fixture
-registra o commit de origem da Toolbox. Download de artefato e fallback por
-artifact-id tratam qualquer 404 tipado de recurso como ausente, preservando a
-ADR-0014.
+(ADR-0014). Cada par publicado `(status, código)` tem um mapeamento deliberado,
+incluindo as decisões genéricas de `ToolboxError` para
+`provider_execution_failed`, `operation_cancelled` e erros de configuração.
+`dataset_provider_error` continua como 502 `ToolboxProviderUnavailable` para
+preservar retry/failover até a Toolbox separar falhas transitórias de
+permanentes do provedor de dataset. A fixture também registra as classificações
+por status (401, 415, 503, 504 e `invalid_input`). Um novo par precisa entrar na
+fixture de contrato e no mapeamento do SDK antes de o teste de transporte
+passar. A fixture registra o commit de origem da Toolbox. Download de artefato e
+fallback por artifact-id tratam qualquer 404 tipado de recurso como ausente,
+preservando a ADR-0014.
 
 ---
 

@@ -64,15 +64,12 @@ def media_type_for(path: Path) -> str:
     return _MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
 
 
-#: Published Toolbox codes with a deliberate typed mapping. Keep in sync with
-#: the Toolbox taxonomy (ADR-0004); the SDK contract fixture pins this table.
-#: Published Toolbox (status, code) pairs with a deliberate typed mapping.
-#: Keep in sync with the Toolbox taxonomy snapshot (ADR-0004); the SDK contract
-#: fixture pins this table and the generic decisions separately.
+#: Published Toolbox (status, code) pairs that need the code to pick the type.
+#: Status-only classifications (401, 415, 503, 504, invalid input) live in the
+#: helpers below; the SDK contract fixture pins both kinds of decision.
 _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
     (400, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
     (400, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
-    (401, "authorization_failed"): (ToolboxAuthenticationError, "Authentication failed"),
     (404, "artifact_not_found"): (ToolboxArtifactNotFound, "Artifact not found"),
     (404, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
     (404, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
@@ -82,9 +79,6 @@ _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
     (404, "operation_not_found"): (ToolboxOperationNotFound, "Operation not found"),
     (409, "provider_not_bound"): (ToolboxProviderNotBound, "Provider not bound"),
     (413, "upload_too_large"): (ToolboxUploadTooLarge, "Upload too large"),
-    (415, "unsupported_media_type"): (ToolboxUnsupportedMediaType, "Unsupported media type"),
-    (503, "provider_unavailable"): (ToolboxProviderUnavailable, "Provider unavailable"),
-    (504, "provider_timeout"): (ToolboxTimeout, "Provider timeout"),
 }
 
 
@@ -113,8 +107,7 @@ def _raise_availability_error(status: int, code: str, detail: str, context: str)
     # provider was reached and failed on the document: that is the 500 case,
     # not an unavailable one, so it is neither retried nor failed over (#608).
     if status == 503 or (
-        status == 502
-        and code not in {"provider_execution_failed", "dataset_provider_error"}
+        status == 502 and code != "provider_execution_failed"
     ):
         raise ToolboxProviderUnavailable(
             f"Provedor indisponível ({context}): {detail}"

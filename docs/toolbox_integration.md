@@ -84,9 +84,12 @@ and are retried. A typed capability/provider 404 does not fail over on
 capability execution; artifact download treats it like other 404s (ADR-0014).
 Each published `(status, code)` pair has a deliberate mapping, including the
 generic `ToolboxError` decisions for `provider_execution_failed`,
-`dataset_provider_error`, `operation_cancelled` and configuration errors; bare or legacy 404s keep
-`ToolboxArtifactNotFound`. A new pair must be added to the SDK contract fixture
-and mapping before the transport test passes. The fixture records the Toolbox
+`operation_cancelled` and configuration errors. `dataset_provider_error` stays
+a 502 `ToolboxProviderUnavailable` so retry/failover is preserved until the
+Toolbox separates transient from permanent dataset-provider failures. The
+fixture also records the status-only classifications (401, 415, 503, 504 and
+`invalid_input`). A new pair must be added to the SDK contract fixture and
+mapping before the transport test passes. The fixture records the Toolbox
 source commit. Artifact download and artifact-id fallback treat any typed
 resource 404 as not-found, preserving ADR-0014.
 

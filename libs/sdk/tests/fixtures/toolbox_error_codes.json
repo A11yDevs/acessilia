@@ -10,7 +10,7 @@
     {"status": 400, "code": "invalid_input", "expected": "ToolboxInvalidInput", "policy": "status"},
     {"status": 400, "code": "capability_not_found", "expected": "ToolboxCapabilityNotFound", "source": false, "policy": "legacy"},
     {"status": 400, "code": "provider_not_found", "expected": "ToolboxProviderNotFound", "source": false, "policy": "legacy"},
-    {"status": 401, "code": "authorization_failed", "expected": "ToolboxAuthenticationError"},
+    {"status": 401, "code": "authorization_failed", "expected": "ToolboxAuthenticationError", "policy": "status"},
     {"status": 404, "code": "artifact_not_found", "expected": "ToolboxArtifactNotFound"},
     {"status": 404, "code": "capability_not_found", "expected": "ToolboxCapabilityNotFound"},
     {"status": 404, "code": "provider_not_found", "expected": "ToolboxProviderNotFound"},
@@ -21,10 +21,10 @@
     {"status": 409, "code": "provider_not_bound", "expected": "ToolboxProviderNotBound"},
     {"status": 409, "code": "operation_cancelled", "expected": "ToolboxError", "policy": "generic"},
     {"status": 413, "code": "upload_too_large", "expected": "ToolboxUploadTooLarge"},
-    {"status": 415, "code": "unsupported_media_type", "expected": "ToolboxUnsupportedMediaType"},
+    {"status": 415, "code": "unsupported_media_type", "expected": "ToolboxUnsupportedMediaType", "policy": "status"},
     {"status": 502, "code": "provider_execution_failed", "expected": "ToolboxError", "policy": "generic"},
-    {"status": 502, "code": "dataset_provider_error", "expected": "ToolboxError", "policy": "generic"},
-    {"status": 503, "code": "provider_unavailable", "expected": "ToolboxProviderUnavailable"},
-    {"status": 504, "code": "provider_timeout", "expected": "ToolboxTimeout"}
+    {"status": 502, "code": "dataset_provider_error", "expected": "ToolboxProviderUnavailable", "policy": "status"},
+    {"status": 503, "code": "provider_unavailable", "expected": "ToolboxProviderUnavailable", "policy": "status"},
+    {"status": 504, "code": "provider_timeout", "expected": "ToolboxTimeout", "policy": "status"}
   ]
 }
