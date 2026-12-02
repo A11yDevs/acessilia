@@ -21,8 +21,10 @@ Um job roda o estágio causal de fórmulas quando o serviço opta por ele:
   consultado), outra fonte, um defeito de handler, um checkpoint não
   confiável, um erro de I/O, e um ciclo que termina sem completar; um
   estágio parcial não é adotado. Qualquer outra exceção é um defeito e se
-  propaga. Um dry run não roda o estágio. Um checkpoint de um manifesto mais
-  antigo o reinicia. Um checkpoint não confiável passa a ser um
+  propaga. Um dry run não roda o estágio. Um checkpoint íntegro de um manifesto
+  mais antigo o reinicia; um que falha nas verificações de integridade é
+  mantido e recua (a nova política `corrupted` de `decide_resume`, que segue
+  a `incompatible` salvo indicação). Um checkpoint não confiável passa a ser um
   `CausalCheckpointStoreError`, com o erro do serviço como causa. O payload registra o recuo em
   `canonical_metadata.pddl_causal_formulas`, acrescenta um aviso técnico
   (`MSG_CAUSAL_FORMULAS_FELL_BACK`) e não vai para o cache. Um conflito de

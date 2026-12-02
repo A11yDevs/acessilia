@@ -376,6 +376,7 @@ def run_causal_loop(
     on_step: StepJournal | None = None,
     checkpoint: CausalCheckpointStore | None = None,
     incompatible: IncompatiblePolicy = "reject",
+    corrupted: IncompatiblePolicy | None = None,
     strict_evidence: bool = False,
     review_allowed: bool = False,
 ) -> CausalRunReport:
@@ -383,7 +384,8 @@ def run_causal_loop(
 
     With a ``checkpoint`` store, the job first decides how to reuse what it
     holds (``decide_resume``; ``incompatible`` is the explicit policy for a
-    checkpoint it cannot reuse; an error the store raises on ``load``
+    checkpoint it cannot reuse, and ``corrupted`` for one that fails its
+    integrity checks, ``incompatible`` unless stated; an error the store raises on ``load``
     propagates under either policy), then saves its state before every handler
     call, after every step and round, and when it ends. A resumed or migrated
     job continues from the observed manifest it saved, which replaces
@@ -409,7 +411,7 @@ def run_causal_loop(
                                    max_replans=max_replans, failure_budget=failure_budget,
                                    strict_evidence=strict_evidence, review_allowed=review_allowed)
     decision, kept = decide_resume(checkpoint.load() if checkpoint else None, identity, manifest,
-                                   incompatible=incompatible)
+                                   incompatible=incompatible, corrupted=corrupted)
     loop = _Loop(set(requested & registry.refs()), {ref: "no-handler" for ref in sorted(requested - registry.refs())},
                  failure_budget)
     if kept is not None:

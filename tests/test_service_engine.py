@@ -105,7 +105,7 @@ def test_build_orchestrator_passes_the_planning_profile(monkeypatch, tmp_path):
     ],
 )
 def test_the_planning_profile_setting(monkeypatch, env, profile):
-    import backend.config.settings as cfg_mod
+    cfg_mod = importlib.import_module("backend.config.settings")
 
     for key in ("PDDL_PLANNING_PROFILE", "PMV_PLANNING_PROFILE"):
         monkeypatch.delenv(key, raising=False)

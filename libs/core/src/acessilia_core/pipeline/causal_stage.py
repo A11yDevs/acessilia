@@ -166,6 +166,7 @@ def run_causal_formula_stage(
     vision: FormulaVisionReader | None = None,
     allow_degraded_delivery: bool = True,
     incompatible: IncompatiblePolicy = "reject",
+    corrupted: IncompatiblePolicy | None = None,
 ) -> CausalStageResult:
     """Run the pilot on ``manifest`` (changed in place) and route its report (see the module docstring).
 
@@ -179,7 +180,7 @@ def run_causal_formula_stage(
     registry = formula_action_registry(config, source=source, vision=vision)
     report = run_causal_loop(
         manifest, planner, registry, offered=catalogue.offered, allow_degraded_delivery=allow_degraded_delivery,
-        checkpoint=store, incompatible=incompatible, strict_evidence=True, review_allowed=True,
+        checkpoint=store, incompatible=incompatible, corrupted=corrupted, strict_evidence=True, review_allowed=True,
     )
     if report.outcome == "error":
         raise CausalStageFailed(report)

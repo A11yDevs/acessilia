@@ -25,9 +25,12 @@ run's inputs and decides what a failure means:
   payload records the fallback and its reason (``causal_formulas``). An
   opt-in never makes a document worse than the 2.4 profile would; a
   completed stage is authoritative for the formulas (``causal_stage``).
-- **Restart.** A checkpoint that can be trusted but not reused (the 2.4
+- **Restart.** A sound checkpoint that is not for this run (the 2.4
   manifest moved on) restarts the stage: its work was about another
-  manifest.
+  manifest. One that fails its integrity checks inside a valid envelope (a
+  content or identity digest that does not match) is not restarted over:
+  it is rejected, the stage falls back, and the phase is kept for
+  diagnosis (#1063 review).
 - **Not a fallback.** ``CausalCheckpointConflict`` (another run of the
   same job saved the causal checkpoint) fails the job: the service runs a
   job in one worker at a time, so it means that exclusivity was broken. A
@@ -182,7 +185,7 @@ async def run_causal_formulas(
         result = await run_blocking(
             run_causal_formula_stage, work, config=config, snapshot=snapshot, source_file=source_path,
             data_dir=config.paths.data_dir, planner=CausalPlanningEngine(fast_downward=fast_downward),
-            store=store, vision=vision, incompatible="restart",
+            store=store, vision=vision, incompatible="restart", corrupted="reject",
         )
     except FALLBACKS as exc:
         outcome = "unavailable" if isinstance(exc, CausalCatalogueUnavailable) else "error"

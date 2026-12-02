@@ -321,3 +321,23 @@ def test_anything_but_an_expected_failure_propagates(tmp_path, planner, stage, m
     manifest, source = _job(tmp_path)
     with pytest.raises(type(error)):
         _run(manifest, source, tmp_path, planner)
+
+
+def test_a_corrupted_checkpoint_in_a_valid_envelope_falls_back_and_is_kept(tmp_path, planner, stage):
+    from acessilia_core.execution.causal_checkpoint import content_digest
+
+    manifest, source = _job(tmp_path)
+    checkpoints = MemoryCheckpoints()
+    assert _run(manifest, source, tmp_path, planner, checkpoints)["outcome"] == "completed"
+    envelope = checkpoints.phases[PHASE_CAUSAL]
+    inner = envelope["checkpoint"]
+    inner["identity_sha256"] = "0" * 64  # the envelope is valid; the checkpoint inside is not
+    inner["content_sha256"] = content_digest(inner)
+    kept = json.dumps(envelope, sort_keys=True)
+    made, saved = len(stage.made), len(checkpoints.saved)
+    before = manifest.model_dump(mode="json")
+    record = _run(manifest, source, tmp_path, planner, checkpoints)
+    assert record["outcome"] == "error" and record["reason"].startswith("CausalCheckpointRejected")
+    assert "identity does not match its digest" in record["reason"]
+    assert json.dumps(checkpoints.phases[PHASE_CAUSAL], sort_keys=True) == kept  # kept for diagnosis
+    assert len(stage.made) == made and len(checkpoints.saved) == saved and _unchanged(manifest, before)

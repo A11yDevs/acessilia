@@ -543,3 +543,36 @@ def test_an_inconsistent_1_1_0_checkpoint_follows_the_incompatible_policy(corrup
         decide_resume(payload, _current_identity(), manifest)
     decision, kept = decide_resume(payload, _current_identity(), manifest, incompatible="restart")
     assert decision.kind == "restarted" and kept is None
+
+
+# --- integrity apart from incompatibility (#1063 review) -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    [
+        pytest.param(lambda p: p.update(identity_sha256="0" * 64), id="identity-digest"),
+        pytest.param(lambda p: p.update(identity="garbled"), id="unreadable-identity"),
+        pytest.param(lambda p: p.update(content_sha256="0" * 64), id="content-digest"),
+    ],
+)
+def test_a_corrupted_checkpoint_has_its_own_policy(corrupt):
+    from acessilia_core.execution.causal_checkpoint import content_digest
+
+    payload = _saved()
+    corrupt(payload)
+    if payload["content_sha256"] != "0" * 64:
+        payload["content_sha256"] = content_digest(payload)  # resealed: only the inside is wrong
+    with pytest.raises(CausalCheckpointRejected):
+        decide_resume(payload, _identity(), _manifest(), incompatible="restart", corrupted="reject")
+    # Unless stated, it follows the incompatible policy, as before.
+    decision, kept = decide_resume(payload, _identity(), _manifest(), incompatible="restart")
+    assert decision.kind == "restarted" and kept is None
+
+
+def test_a_sound_checkpoint_for_an_older_manifest_still_restarts():
+    payload = _saved()
+    newer = _manifest()
+    newer.revision += 1
+    decision, kept = decide_resume(payload, _identity(), newer, incompatible="restart", corrupted="reject")
+    assert decision.kind == "restarted" and "newer" in decision.reason and kept is None
