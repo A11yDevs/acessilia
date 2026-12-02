@@ -101,7 +101,7 @@ def test_build_orchestrator_passes_the_planning_profile(monkeypatch, tmp_path):
     [
         pytest.param({"PDDL_PLANNING_PROFILE": ""}, "obligations@2.4", id="blank-is-the-default"),
         pytest.param({"PDDL_PLANNING_PROFILE": "  causal@1 "}, "causal@1", id="trimmed"),
-        pytest.param({"PMV_PLANNING_PROFILE": "causal@1"}, "causal@1", id="pmv-alias"),
+        pytest.param({"PMV_PLANNING_PROFILE": "causal@1"}, "obligations@2.4", id="no-deprecated-pmv-alias"),
     ],
 )
 def test_the_planning_profile_setting(monkeypatch, env, profile):
