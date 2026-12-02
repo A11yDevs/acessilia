@@ -301,13 +301,21 @@ async def test_contract_errors_do_not_fail_over() -> None:
 
 
 @pytest.mark.asyncio
-async def test_unknown_artifact_is_resent_as_file_when_enabled() -> None:
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"detail": "no such artifact"},
+        {"code": "item_not_found", "message": "no such artifact"},
+    ],
+    ids=["legacy", "typed"],
+)
+async def test_unknown_artifact_is_resent_as_file_when_enabled(payload) -> None:
     client = _client(resend_file_on_missing_artifact=True)
     try:
         with respx.mock() as router:
             route = router.post(PRIMARY + EXECUTE).mock(
                 side_effect=[
-                    httpx.Response(404, json={"detail": "no such artifact"}),
+                    httpx.Response(404, json=payload),
                     httpx.Response(200, json=SUCCEEDED),
                 ]
             )
