@@ -63,12 +63,16 @@ All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.t
 - `ToolboxProviderUnavailable` — service/provider unavailable (HTTP 502, 503)
 - `ToolboxTimeout` — exceeded `toolbox_timeout_seconds`
 - `ToolboxUnsupportedMediaType` — unsupported media type
-- `ToolboxArtifactNotFound` — artifact does not exist, or a legacy 404 without a typed code
+- `ToolboxResourceNotFound` — base for a missing Toolbox resource (HTTP 404)
+  - `ToolboxArtifactNotFound` — artifact does not exist, or a legacy 404 without a typed code
+  - `ToolboxDatasetNotFound`, `ToolboxSplitNotFound`, `ToolboxItemNotFound`, `ToolboxOperationNotFound` — non-artifact resources missing (HTTP 404 with their published code)
+- `ToolboxUploadTooLarge` — the uploaded request exceeds the Toolbox limit (HTTP 413, `upload_too_large`)
 - `ToolboxContractViolation` — response does not meet the contract (e.g. `status != "succeeded"`)
 - `ToolboxCapabilityError` — base for a capability or provider the Toolbox refuses
   - `ToolboxInvalidInput` — the 400 `invalid_input` rejection (the request reached a provider)
   - `ToolboxCapabilityNotFound` — capability not published (404 or legacy 400, `capability_not_found`)
   - `ToolboxProviderNotFound` — provider not configured (404 or legacy 400, `provider_not_found`)
+  - `ToolboxProviderNotBound` — provider exists but is not bound to the capability (HTTP 409, `provider_not_bound`)
   - `ToolboxIncompatibleEndpoint` — secondary catalogue does not publish the capability as expected
 - `ToolboxAuthenticationError` — invalid credentials
 - `ToolboxProviderUnavailable` — HTTP 502/503 or a transport failure; eligible for retry
@@ -78,9 +82,16 @@ All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.t
 Only `ToolboxTimeout` and `ToolboxProviderUnavailable` are in `FAILOVER_ERRORS`
 and are retried. A typed capability/provider 404 does not fail over on
 capability execution; artifact download treats it like other 404s (ADR-0014).
-Other known 404 codes (`dataset_not_found`, `split_not_found`, `item_not_found`,
-`operation_not_found`) still fall back to `ToolboxArtifactNotFound`; mapping
-them is tracked separately.
+Each published `(status, code)` pair has a deliberate mapping, including the
+generic `ToolboxError` decisions for `provider_execution_failed`,
+`operation_cancelled` and configuration errors. `dataset_provider_error` stays
+a 502 `ToolboxProviderUnavailable` so retry/failover is preserved until the
+Toolbox separates transient from permanent dataset-provider failures. The
+fixture also records the status-only classifications (401, 415, 503, 504 and
+`invalid_input`). A new pair must be added to the SDK contract fixture and
+mapping before the transport test passes. The fixture records the Toolbox
+source commit. Artifact download and artifact-id fallback treat any typed
+resource 404 as not-found, preserving ADR-0014.
 
 ---
 

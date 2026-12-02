@@ -62,12 +62,16 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
 - `ToolboxProviderUnavailable` — serviço/provedor indisponível (HTTP 502, 503)
 - `ToolboxTimeout` — excedeu `toolbox_timeout_seconds`
 - `ToolboxUnsupportedMediaType` — tipo de mídia não suportado
-- `ToolboxArtifactNotFound` — artefato inexistente, ou 404 legado sem código tipado
+- `ToolboxResourceNotFound` — base para um recurso ausente na Toolbox (HTTP 404)
+  - `ToolboxArtifactNotFound` — artefato inexistente, ou 404 legado sem código tipado
+  - `ToolboxDatasetNotFound`, `ToolboxSplitNotFound`, `ToolboxItemNotFound`, `ToolboxOperationNotFound` — recursos que não são artefatos e não existem (HTTP 404 com o código publicado)
+- `ToolboxUploadTooLarge` — o upload excede o limite da Toolbox (HTTP 413, `upload_too_large`)
 - `ToolboxContractViolation` — resposta fora do contrato (ex.: `status != "succeeded"`)
 - `ToolboxCapabilityError` — base para capacidade ou provider recusado pela Toolbox
   - `ToolboxInvalidInput` — recusa 400 `invalid_input` (a requisição chegou a um provider)
   - `ToolboxCapabilityNotFound` — capacidade não publicada (404 ou 400 legado, `capability_not_found`)
   - `ToolboxProviderNotFound` — provider não configurado (404 ou 400 legado, `provider_not_found`)
+  - `ToolboxProviderNotBound` — provider existe, mas não está vinculado à capacidade (HTTP 409, `provider_not_bound`)
   - `ToolboxIncompatibleEndpoint` — catálogo secundário não publica a capacidade como esperado
 - `ToolboxAuthenticationError` — credenciais inválidas
 - `ToolboxProviderUnavailable` — HTTP 502/503 ou falha de transporte; elegível a retry
@@ -77,9 +81,17 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
 Apenas `ToolboxTimeout` e `ToolboxProviderUnavailable` estão em `FAILOVER_ERRORS`
 e são repetidos. Um 404 tipado de capacidade/provider não sofre failover na
 execução de capacidade; o download de artefato o trata como os demais 404s
-(ADR-0014). Os demais códigos 404 conhecidos (`dataset_not_found`,
-`split_not_found`, `item_not_found`, `operation_not_found`) ainda caem em
-`ToolboxArtifactNotFound`; o mapeamento é acompanhado separadamente.
+(ADR-0014). Cada par publicado `(status, código)` tem um mapeamento deliberado,
+incluindo as decisões genéricas de `ToolboxError` para
+`provider_execution_failed`, `operation_cancelled` e erros de configuração.
+`dataset_provider_error` continua como 502 `ToolboxProviderUnavailable` para
+preservar retry/failover até a Toolbox separar falhas transitórias de
+permanentes do provedor de dataset. A fixture também registra as classificações
+por status (401, 415, 503, 504 e `invalid_input`). Um novo par precisa entrar na
+fixture de contrato e no mapeamento do SDK antes de o teste de transporte
+passar. A fixture registra o commit de origem da Toolbox. Download de artefato e
+fallback por artifact-id tratam qualquer 404 tipado de recurso como ausente,
+preservando a ADR-0014.
 
 ---
 

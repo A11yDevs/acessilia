@@ -61,8 +61,19 @@ class RenderedPage:
         return self.document["page_count"]
 
 
+def _finite_number(value: Any) -> bool:
+    """A JSON number this client can safely use as a finite float."""
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        # An arbitrarily large JSON integer is not representable as float.
+        return False
+
+
 def _number(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    return _finite_number(value)
 
 
 def _checked_render(
@@ -263,7 +274,7 @@ class ToolboxPdfClient(ToolboxCapabilityClient):
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return _finite_number(value)
 
 
 def _is_point_list(value: Any, length: int) -> bool:

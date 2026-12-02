@@ -31,6 +31,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxIncompatibleEndpoint,
     ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
+    ToolboxResourceNotFound,
     ToolboxTimeout,
     ToolboxUnavailable,
 )
@@ -306,7 +307,7 @@ class ToolboxCapabilityClient:
             # still serve it; ADR-0014's exception covers this 404 too (#949).
             errors = (
                 *errors,
-                ToolboxArtifactNotFound,
+                ToolboxResourceNotFound,
                 ToolboxCapabilityNotFound,
                 ToolboxProviderNotFound,
             )
@@ -334,7 +335,7 @@ class ToolboxCapabilityClient:
                 if not isinstance(error, ToolboxIncompatibleEndpoint)
             ]
             if answered and all(
-                isinstance(error, ToolboxArtifactNotFound) for _, error in answered
+                isinstance(error, ToolboxResourceNotFound) for _, error in answered
             ):
                 if len(answered) == 1:
                     raise answered[0][1]
@@ -378,7 +379,7 @@ class ToolboxCapabilityClient:
             return await execute_capability(
                 http, capability_id, provider=provider, **kwargs
             )
-        except ToolboxArtifactNotFound:
+        except ToolboxResourceNotFound:
             has_file = (
                 kwargs.get("file_path") is not None or kwargs.get("upload") is not None
             )

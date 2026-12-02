@@ -516,6 +516,22 @@ jobs:
           fi
           uv run --locked --extra dev python scripts/check_capability_contract.py --snapshot "$RUNNER_TEMP/toolbox-contract.json"
 
+      - name: Check the Toolbox error taxonomy
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          TOOLBOX_REF=$(uv run --locked --extra dev python scripts/toolbox_contract_ref.py "$TARGET_BRANCH")
+          url="https://raw.githubusercontent.com/A11yDevs/acessilia-toolbox/${TOOLBOX_REF}/src/acessilia_toolbox/core/errors.py"
+          echo "Toolbox error taxonomy: $url"
+          if ! curl --fail --silent --show-error --location --retry 3 \
+              --output "$RUNNER_TEMP/toolbox-errors.py" "$url"; then
+            echo "::error::Failed to download the Toolbox error taxonomy from ${TOOLBOX_REF}."
+            exit 1
+          fi
+          uv run --locked --extra dev python scripts/check_toolbox_error_taxonomy.py \
+            --source "$RUNNER_TEMP/toolbox-errors.py" \
+            --fixture libs/sdk/tests/fixtures/toolbox_error_codes.json
+
       - name: Report the Toolbox's docstruct pin
         env:
           TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}

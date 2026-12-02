@@ -154,6 +154,33 @@ async def test_fails_over_when_an_instance_cannot_serve(failure) -> None:
 
 
 @pytest.mark.asyncio
+async def test_dataset_provider_error_keeps_provider_failover() -> None:
+    """A dataset provider's upstream 503 arrives as 502 and stays recoverable."""
+    seen: list[tuple[str, type]] = []
+    client = _client(on_failover=lambda ep, exc: seen.append((ep.base_url, type(exc))))
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(
+                    502,
+                    json={
+                        "code": "dataset_provider_error",
+                        "message": "upstream returned 503",
+                    },
+                )
+            )
+            _publish_catalog(router, SECONDARY)
+            secondary = router.post(SECONDARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            await client._execute("document.ocr", artifact_id="a1")
+        assert secondary.called
+        assert seen == [(PRIMARY, ToolboxProviderUnavailable)]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_reports_every_cause_when_all_instances_fail() -> None:
     client = _client()
     try:
@@ -301,13 +328,21 @@ async def test_contract_errors_do_not_fail_over() -> None:
 
 
 @pytest.mark.asyncio
-async def test_unknown_artifact_is_resent_as_file_when_enabled() -> None:
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"detail": "no such artifact"},
+        {"code": "item_not_found", "message": "no such artifact"},
+    ],
+    ids=["legacy", "typed"],
+)
+async def test_unknown_artifact_is_resent_as_file_when_enabled(payload) -> None:
     client = _client(resend_file_on_missing_artifact=True)
     try:
         with respx.mock() as router:
             route = router.post(PRIMARY + EXECUTE).mock(
                 side_effect=[
-                    httpx.Response(404, json={"detail": "no such artifact"}),
+                    httpx.Response(404, json=payload),
                     httpx.Response(200, json=SUCCEEDED),
                 ]
             )
@@ -773,7 +808,8 @@ async def test_artifact_download_searches_another_endpoint_after_not_found(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "code", ["capability_not_found", "provider_not_found"], ids=["capability", "provider"]
+    "code", ["capability_not_found", "provider_not_found", "item_not_found"],
+    ids=["capability", "provider", "item"],
 )
 async def test_artifact_download_searches_another_endpoint_after_a_typed_404(
     tmp_path, code

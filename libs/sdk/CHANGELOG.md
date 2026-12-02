@@ -7,6 +7,23 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** The remaining published Toolbox error codes now have typed SDK
+  errors: 404 `dataset_not_found`, `split_not_found`, `item_not_found` and
+  `operation_not_found` raise their own `Toolbox*NotFound` classes instead of
+  falling back to `ToolboxArtifactNotFound`; 409 `provider_not_bound` raises
+  `ToolboxProviderNotBound` (a `ToolboxCapabilityError`); 413
+  `upload_too_large` raises `ToolboxUploadTooLarge`. None is retried or failed
+  over, and bare/legacy 404s keep `ToolboxArtifactNotFound`. A shared
+  `ToolboxResourceNotFound` base keeps artifact/id fallback treating any typed
+  resource 404 as not-found. The `(status, code)` mapping is pinned by a
+  generation-annotated Toolbox taxonomy fixture, and CI compares it with the
+  published Toolbox source; 502 `dataset_provider_error` remains a
+  `ToolboxProviderUnavailable` so retry/failover is preserved, while 409
+  `operation_cancelled` stays a generic `ToolboxError` until #1003.
+- **Fixed** `pdf.render@2` clip metadata and `document.text.spans@1` span
+  numbers now reject integers outside the finite-float range, plus NaN and
+  infinity in spans, with `ToolboxContractViolation`; no `OverflowError`
+  escapes (#1016).
 - **Changed** An HTTP 404 carrying `capability_not_found` now raises
   `ToolboxCapabilityNotFound`, and one carrying `provider_not_found` raises
   `ToolboxProviderNotFound`; both subclass `ToolboxCapabilityError`. The legacy

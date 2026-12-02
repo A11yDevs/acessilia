@@ -19,7 +19,11 @@ class ToolboxUnsupportedMediaType(ToolboxError):
     """Tipo de mídia não suportado pela capacidade solicitada."""
 
 
-class ToolboxArtifactNotFound(ToolboxError):
+class ToolboxResourceNotFound(ToolboxError):
+    """A requested Toolbox resource was not found (HTTP 404)."""
+
+
+class ToolboxArtifactNotFound(ToolboxResourceNotFound):
     """Artefato requisitado não foi encontrado na Toolbox."""
 
 
@@ -84,6 +88,30 @@ class ToolboxProviderNotFound(ToolboxCapabilityError):
     """The Toolbox does not know the requested provider (HTTP 404, ``provider_not_found``)."""
 
 
+class ToolboxProviderNotBound(ToolboxCapabilityError):
+    """The provider exists but is not bound to the requested capability (HTTP 409, ``provider_not_bound``)."""
+
+
+class ToolboxDatasetNotFound(ToolboxResourceNotFound):
+    """The requested Toolbox dataset does not exist (HTTP 404, ``dataset_not_found``)."""
+
+
+class ToolboxSplitNotFound(ToolboxResourceNotFound):
+    """The requested Toolbox dataset split does not exist (HTTP 404, ``split_not_found``)."""
+
+
+class ToolboxItemNotFound(ToolboxResourceNotFound):
+    """The requested Toolbox dataset item does not exist (HTTP 404, ``item_not_found``)."""
+
+
+class ToolboxOperationNotFound(ToolboxResourceNotFound):
+    """The requested Toolbox operation does not exist (HTTP 404, ``operation_not_found``)."""
+
+
+class ToolboxUploadTooLarge(ToolboxError):
+    """The uploaded request exceeds the Toolbox limit (HTTP 413, ``upload_too_large``)."""
+
+
 class ToolboxIncompatibleEndpoint(ToolboxCapabilityError):
     """A secondary endpoint does not publish the capability as the SDK expects."""
 
@@ -98,12 +126,19 @@ __all__ = [
     "ToolboxCapabilityError",
     "ToolboxCapabilityNotFound",
     "ToolboxContractViolation",
+    "ToolboxDatasetNotFound",
     "ToolboxError",
     "ToolboxIncompatibleEndpoint",
     "ToolboxInvalidInput",
+    "ToolboxItemNotFound",
+    "ToolboxOperationNotFound",
+    "ToolboxProviderNotBound",
     "ToolboxProviderNotFound",
     "ToolboxProviderUnavailable",
+    "ToolboxResourceNotFound",
+    "ToolboxSplitNotFound",
     "ToolboxTimeout",
     "ToolboxUnavailable",
     "ToolboxUnsupportedMediaType",
+    "ToolboxUploadTooLarge",
 ]

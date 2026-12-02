@@ -557,6 +557,7 @@ def test_transient_upload_failure_uses_direct_extraction(
 
 @pytest.mark.parametrize("failure_name", [
     "ToolboxAuthenticationError", "ToolboxInvalidInput", "ToolboxContractViolation",
+    "ToolboxUploadTooLarge",
 ])
 def test_permanent_upload_failure_is_not_bypassed(mock_client, mock_artifact_client, failure_name):
     from acessilia_sdk.toolbox import errors
@@ -899,7 +900,7 @@ def test_dual_extraction_handles_each_provider_independently(
 
 @pytest.mark.parametrize("failure_name", [
     "ToolboxUnsupportedMediaType", "ToolboxInvalidInput",
-    "ToolboxAuthenticationError",
+    "ToolboxAuthenticationError", "ToolboxProviderNotBound",
 ])
 def test_dual_mode_preserves_permanent_primary_error(mock_client, monkeypatch, failure_name):
     from acessilia_sdk.toolbox import errors
