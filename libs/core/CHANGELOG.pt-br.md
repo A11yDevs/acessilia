@@ -17,7 +17,13 @@ Um job roda o estágio causal de fórmulas quando o serviço opta por ele:
   disjuntor do run; o repositório de checkpoint do job; e a busca ótima do
   próprio motor causal. Só um estágio que termina é adotado.
 - **Recuo.** Um estágio que não pode rodar ou falha deixa o manifesto 2.4
-  como estava. O payload registra o recuo em
+  como estava. Isso cobre: sem catálogo (com o gate `off` nada é
+  consultado), outra fonte, um defeito de handler, um checkpoint não
+  confiável, um erro de I/O, e um ciclo que termina sem completar; um
+  estágio parcial não é adotado. Qualquer outra exceção é um defeito e se
+  propaga. Um dry run não roda o estágio. Um checkpoint de um manifesto mais
+  antigo o reinicia. Um checkpoint não confiável passa a ser um
+  `CausalCheckpointStoreError`, com o erro do serviço como causa. O payload registra o recuo em
   `canonical_metadata.pddl_causal_formulas`, acrescenta um aviso técnico
   (`MSG_CAUSAL_FORMULAS_FELL_BACK`) e não vai para o cache. Um conflito de
   checkpoint (outra execução do job) falha o job.

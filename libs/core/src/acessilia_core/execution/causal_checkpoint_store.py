@@ -15,7 +15,8 @@ which neither the 2.4 run nor its recovery reads. The gates of #1040:
   temporary file. The checkpoint's content digest still detects a partial or
   corrupted payload.
 - **Failures are errors.** A checkpoint that exists but cannot be trusted
-  raises on ``load``, as ``JobCheckpoints.load`` does, and so does an envelope
+  raises :class:`CausalCheckpointStoreError` on ``load``, with the error of
+  ``JobCheckpoints.load`` as its cause, and so does an envelope
   this adapter did not write; a failed ``save`` raises too. Neither is ever
   read as "no checkpoint", and neither is an ``incompatible`` decision: the
   loop propagates the error under either policy (``causal_checkpoint``), and
@@ -108,7 +109,16 @@ class JobCausalCheckpointStore:
         self.bytes_read = 0
 
     def _envelope(self) -> dict[str, Any] | None:
-        stored = self.checkpoints.load(PHASE_CAUSAL)
+        try:
+            stored = self.checkpoints.load(PHASE_CAUSAL)
+        except (RuntimeError, ValueError) as exc:
+            # The service's own error type (an untrusted checkpoint) as this
+            # adapter's, with its cause: a caller tells it from a defect
+            # without depending on the service (#1063 review). I/O errors
+            # (``OSError``) pass through as they are.
+            raise CausalCheckpointStoreError(
+                f"job {self.checkpoints.job_id}: the {PHASE_CAUSAL} checkpoint cannot be trusted: {exc}"
+            ) from exc
         if stored is None:
             return None
         generation = stored.get("generation")

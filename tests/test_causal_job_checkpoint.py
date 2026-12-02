@@ -66,8 +66,10 @@ def _corrupted(data_dir):
 
 def test_a_corrupted_causal_checkpoint_is_an_error_and_the_causal_job_is_not_resumable(data_dir):
     _corrupted(data_dir)
-    with pytest.raises(CheckpointError, match="payload hash"):
+    # The adapter's error, with the service's as its cause (#1063 review).
+    with pytest.raises(CausalCheckpointStoreError, match="payload hash") as raised:
         JobCausalCheckpointStore(FileJobCheckpoints("task-1")).load()
+    assert isinstance(raised.value.__cause__, CheckpointError)
     assert job_checkpoint.resumable("task-1", (PHASE_CAUSAL,)) is False
 
 

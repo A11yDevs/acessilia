@@ -18,7 +18,10 @@ from test_causal_checkpoint_store import MemoryCheckpoints
 from test_causal_stage import MATHML, _obligation, _writer
 from test_payload_elements_characterization import _element, _manifest, _plan, _report
 
-from acessilia_core.execution.causal_actions import CausalActionRegistry
+from acessilia_core.execution.causal_actions import (
+    CausalActionRegistry,
+    CausalCallInterrupted,
+)
 from acessilia_core.execution.causal_checkpoint_store import (
     CausalCheckpointConflict,
     JobCausalCheckpointStore,
@@ -77,12 +80,16 @@ def _job(tmp_path):
     return manifest, source
 
 
-def _run(manifest, source, tmp_path, planner, checkpoints=None):
+def _config(tmp_path, gate="enforce"):
     config = default_core_config()
-    config = dataclasses.replace(config, paths=dataclasses.replace(config.paths, data_dir=tmp_path))
+    return dataclasses.replace(config, paths=dataclasses.replace(config.paths, data_dir=tmp_path),
+                               toolbox=dataclasses.replace(config.toolbox, availability_gate=gate))
+
+
+def _run(manifest, source, tmp_path, planner, checkpoints=None, *, gate="enforce", plan_revision=None):
     ports = RunPorts(region_cache=RunPorts.none().region_cache, checkpoints=checkpoints, operations=None)
-    return asyncio.run(run_causal_formulas(manifest, config=config, ports=ports, source_path=source, mode="medio",
-                                           fast_downward=planner))
+    return asyncio.run(run_causal_formulas(manifest, config=_config(tmp_path, gate), ports=ports, source_path=source,
+                                           mode="medio", fast_downward=planner, plan_catalog_revision=plan_revision))
 
 
 # --- the profile --------------------------------------------------------------------------------
@@ -145,14 +152,14 @@ def _unchanged(manifest, before):
         pytest.param(lambda state, source, checkpoints: setattr(state, "failing", True), "error",
                      "CausalStageFailed", id="handler-defect"),
         pytest.param(lambda state, source, checkpoints: setattr(checkpoints, "broken", True), "error",
-                     "RuntimeError", id="untrusted-checkpoint"),
+                     "CausalCheckpointStoreError", id="untrusted-checkpoint"),
     ],
 )
 def test_a_stage_that_cannot_run_falls_back_to_the_2_4_delivery(tmp_path, planner, stage, setup, outcome, reason):
     manifest, source = _job(tmp_path)
     checkpoints = MemoryCheckpoints()
     checkpoints.phases[PHASE_CAUSAL] = {"anything": True}  # what an untrusted checkpoint would hold
-    if reason != "RuntimeError":
+    if reason != "CausalCheckpointStoreError":
         checkpoints.phases.clear()
     setup(stage, source, checkpoints)
     before = manifest.model_dump(mode="json")
@@ -182,7 +189,7 @@ def test_a_2_4_run_rolls_a_causal_phase_back(tmp_path, planner, stage):
     assert PHASE_CAUSAL in checkpoints.phases
     run = SimpleNamespace(config=default_core_config(), ports=SimpleNamespace(checkpoints=checkpoints),
                           source_path=source, effective_mode="medio")
-    assert asyncio.run(profile_stage("obligations@2.4", manifest, run, fast_downward=None)) is None
+    assert asyncio.run(profile_stage("obligations@2.4", manifest, run, fast_downward=None, dry_run=False)) is None
     assert checkpoints.phases == {"execution": {"kept": True}}
 
 
@@ -237,3 +244,80 @@ def test_a_set_aside_result_never_reaches_the_payload():
     )
     delivered = json.dumps(payload["pages"], ensure_ascii=False) + payload["text"]
     assert "unvalidated" not in delivered
+
+
+# --- #1063 reviews -------------------------------------------------------------------------------
+
+
+def _inputs(tmp_path, source, checkpoints):
+    return SimpleNamespace(config=_config(tmp_path), ports=SimpleNamespace(checkpoints=checkpoints),
+                           source_path=source, effective_mode="medio")
+
+
+@pytest.mark.parametrize("profile", ["causal@1", "obligations@2.4"])
+def test_a_dry_run_runs_no_stage_and_writes_nothing(tmp_path, planner, stage, profile):
+    manifest, source = _job(tmp_path)
+    checkpoints = MemoryCheckpoints()
+    checkpoints.phases[PHASE_CAUSAL] = {"left": "by a causal run"}
+    before = manifest.model_dump(mode="json")
+    record = asyncio.run(profile_stage(profile, manifest, _inputs(tmp_path, source, checkpoints),
+                                       fast_downward=planner, dry_run=True))
+    assert record == (None if profile == "obligations@2.4" else {
+        "profile": "causal@1", "outcome": "skipped", "reason": "dry run: the 2.4 execution only validated its plan"})
+    assert stage.made == [] and checkpoints.saved == [] and PHASE_CAUSAL in checkpoints.phases
+    assert _unchanged(manifest, before)
+
+
+def test_the_gate_off_is_respected_before_any_catalogue_query(tmp_path, planner, stage, monkeypatch):
+    def never(toolbox):
+        pytest.fail("the catalogue is read with the gate off")
+
+    monkeypatch.setattr(causal_runtime.toolbox_gate, "catalog_cache", never)
+    manifest, source = _job(tmp_path)
+    before = manifest.model_dump(mode="json")
+    record = _run(manifest, source, tmp_path, planner, gate="off")
+    assert record["outcome"] == "unavailable" and record["reason"].startswith("CausalCatalogueUnavailable")
+    assert stage.made == [] and _unchanged(manifest, before)
+
+
+def test_the_stage_records_its_catalogue_beside_the_2_4_plans(tmp_path, planner, stage):
+    manifest, source = _job(tmp_path)
+    record = _run(manifest, source, tmp_path, planner, plan_revision="rev-0")
+    assert record["catalogue"]["revision"] == "rev-1" and record["catalogue"]["plan_revision"] == "rev-0"
+
+
+def test_a_loop_that_does_not_complete_is_not_adopted(tmp_path, planner, stage, monkeypatch):
+    from test_causal_stage import NoPlan
+
+    monkeypatch.setattr(causal_runtime, "CausalPlanningEngine", lambda fast_downward: NoPlan())
+    manifest, source = _job(tmp_path)
+    before = manifest.model_dump(mode="json")
+    record = _run(manifest, source, tmp_path, planner)
+    assert record["outcome"] == "incomplete" and record["fallback"] == "obligations@2.4"
+    assert record["reason"].startswith("the loop ended resource-limit")
+    assert record["stage"]["formulas"] == {"f1": "pending"}
+    assert _unchanged(manifest, before)
+
+
+def test_a_checkpoint_of_an_older_manifest_restarts_the_stage(tmp_path, planner, stage):
+    manifest, source = _job(tmp_path)
+    checkpoints = MemoryCheckpoints()
+    assert _run(manifest, source, tmp_path, planner, checkpoints)["outcome"] == "completed"
+    manifest.revision += 1  # the 2.4 run moved on
+    record = _run(manifest, source, tmp_path, planner, checkpoints)
+    assert record["outcome"] == "completed" and record["resume"] == "restarted"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [pytest.param(RuntimeError("a defect in the stage"), id="unexpected-runtime-error"),
+     pytest.param(CausalCallInterrupted("the model runner closed"), id="runner-shutdown")],
+)
+def test_anything_but_an_expected_failure_propagates(tmp_path, planner, stage, monkeypatch, error):
+    def failing(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(causal_runtime, "run_causal_formula_stage", failing)
+    manifest, source = _job(tmp_path)
+    with pytest.raises(type(error)):
+        _run(manifest, source, tmp_path, planner)

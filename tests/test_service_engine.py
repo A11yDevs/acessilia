@@ -96,8 +96,26 @@ def test_build_orchestrator_passes_the_planning_profile(monkeypatch, tmp_path):
     assert svc._build_orchestrator().planning_profile == "causal@1"
 
 
+@pytest.mark.parametrize(
+    ("env", "profile"),
+    [
+        pytest.param({"PDDL_PLANNING_PROFILE": ""}, "obligations@2.4", id="blank-is-the-default"),
+        pytest.param({"PDDL_PLANNING_PROFILE": "  causal@1 "}, "causal@1", id="trimmed"),
+        pytest.param({"PMV_PLANNING_PROFILE": "causal@1"}, "causal@1", id="pmv-alias"),
+    ],
+)
+def test_the_planning_profile_setting(monkeypatch, env, profile):
+    import backend.config.settings as cfg_mod
+
+    for key in ("PDDL_PLANNING_PROFILE", "PMV_PLANNING_PROFILE"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert cfg_mod.Settings().pddl_planning_profile == profile
+
+
 def test_the_causal_profile_without_fast_downward_fails_at_start(monkeypatch):
-    import backend.service as svc
+    svc = importlib.import_module("backend.service")
 
     with monkeypatch.context() as patch:
         patch.setattr(settings, "pddl_fast_downward", "")

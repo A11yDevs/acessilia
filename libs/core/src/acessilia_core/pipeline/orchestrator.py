@@ -404,7 +404,7 @@ class PddlAccessibilityOrchestrator:
             admission_deferred_ids=planning.admission_deferred_ids,
             executor=executor,
         )
-        causal_formulas = await causal_runtime.profile_stage(self.planning_profile, manifest, ctx, fast_downward=self.fast_downward)
+        causal_formulas = await causal_runtime.profile_stage(self.planning_profile, manifest, ctx, fast_downward=self.fast_downward, dry_run=self.execute_dry_run, plan_catalog_revision=availability.catalog_revision)
         self._check_unsatisfied(manifest, execution_report)
 
         payload = build_pddl_structured_payload(

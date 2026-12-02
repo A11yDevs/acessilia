@@ -591,9 +591,13 @@ class Settings:
     )
     # The planning profile (ADR-0037, #934 PR 3c-3c-2): ``obligations@2.4`` (the
     # default) or ``causal@1``, which runs the causal formula stage after the
-    # 2.4 execution. Opt-in; it needs ``PDDL_FAST_DOWNWARD``.
+    # 2.4 execution. Opt-in; it needs ``PDDL_FAST_DOWNWARD``. A blank value
+    # (a template's empty key) means the default, as for the other PDDL options.
     pddl_planning_profile: str = field(
-        default_factory=lambda: os.getenv("PDDL_PLANNING_PROFILE", "obligations@2.4").strip()
+        default_factory=lambda: _str_from_env_alias(
+            ("PDDL_PLANNING_PROFILE", "PMV_PLANNING_PROFILE"), "obligations@2.4"
+        ).strip()
+        or "obligations@2.4"
     )
 
     # Interface Settings

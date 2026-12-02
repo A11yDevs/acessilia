@@ -61,6 +61,8 @@ DERIVED_CONTENT_KEYS = frozenset(
         "verbalization",
         "latex_normalized",
         FORMULA_CONVERSION_CONTEXT,
+        # What the causal stage set aside was about the old content too.
+        FORMULA_UNVALIDATED,
     }
 )
 

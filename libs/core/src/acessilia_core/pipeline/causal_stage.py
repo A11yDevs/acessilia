@@ -45,8 +45,9 @@ unsatisfied obligations are checked and the document is exported:
 
 The results the loop writes carry their provenance
 (``formula_conversions.record_conversion``), so the canonical build reuses
-them instead of calling the Toolbox again. Nothing here is called by the
-orchestrator yet: the wiring is #934 PR 3c-3c-2.
+them instead of calling the Toolbox again. The orchestrator runs the stage
+through ``pipeline.causal_runtime`` (#934 PR 3c-3c-2), which decides what
+a failure means.
 """
 
 from __future__ import annotations
@@ -62,7 +63,10 @@ from acessilia_core.execution.causal_actions import (
     FormulaVisionReader,
     formula_action_registry,
 )
-from acessilia_core.execution.causal_checkpoint import CausalCheckpointStore
+from acessilia_core.execution.causal_checkpoint import (
+    CausalCheckpointStore,
+    IncompatiblePolicy,
+)
 from acessilia_core.execution.causal_loop import (
     CausalPlanner,
     CausalRunReport,
@@ -161,6 +165,7 @@ def run_causal_formula_stage(
     store: CausalCheckpointStore | None,
     vision: FormulaVisionReader | None = None,
     allow_degraded_delivery: bool = True,
+    incompatible: IncompatiblePolicy = "reject",
 ) -> CausalStageResult:
     """Run the pilot on ``manifest`` (changed in place) and route its report (see the module docstring).
 
@@ -174,7 +179,7 @@ def run_causal_formula_stage(
     registry = formula_action_registry(config, source=source, vision=vision)
     report = run_causal_loop(
         manifest, planner, registry, offered=catalogue.offered, allow_degraded_delivery=allow_degraded_delivery,
-        checkpoint=store, incompatible="reject", strict_evidence=True, review_allowed=True,
+        checkpoint=store, incompatible=incompatible, strict_evidence=True, review_allowed=True,
     )
     if report.outcome == "error":
         raise CausalStageFailed(report)

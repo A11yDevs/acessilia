@@ -17,7 +17,13 @@ A job runs the causal formula stage when the service opts in:
   run's breaker; the job's checkpoint store; and the causal engine's own
   optimal search. Only a stage that ends is adopted.
 - **Fallback.** A stage that cannot run or fails leaves the 2.4 manifest as
-  it was. The payload records the fallback in
+  it was. That covers no catalogue (with the gate `off` nothing is queried),
+  another source, a handler defect, an untrusted checkpoint, an I/O error,
+  and a loop that ends without completing; a partial stage is not adopted.
+  Any other exception is a defect and propagates. A dry run does not run
+  the stage. A checkpoint of an older manifest restarts it. An untrusted
+  checkpoint is now a `CausalCheckpointStoreError`, with the service's error
+  as its cause. The payload records the fallback in
   `canonical_metadata.pddl_causal_formulas`, adds a technical warning
   (`MSG_CAUSAL_FORMULAS_FELL_BACK`), and is not cached. A checkpoint conflict
   (another run of the job) fails the job instead.
