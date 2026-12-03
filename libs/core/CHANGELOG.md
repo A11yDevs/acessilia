@@ -15,7 +15,8 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   parent when the parent was paired with a current element or rescued in the
   same batch. `parent_ref` follows that parent's `source_ref`, and the previous
   value is kept in `metadata.original_parent_ref`. An unresolved parent, a self
-  parent or a cycle stays cleared, so the delivered manifest keeps the
+  parent or a cycle stays cleared, including a cycle created when a duplicate
+  collapses two primary rows into one element; the delivered manifest keeps the
   invariants of #878.
 - Tests: duplicates in the same region, legitimate repeats in different
   regions, same-source and different-source unboxed duplicates, a matched

@@ -382,7 +382,11 @@ def _scheduled_duplicate(
 def _parent_cycle(
     element: ManifestElement, sources: Mapping[str, ManifestElement]
 ) -> bool:
-    """Whether the primary hierarchy leads from ``element`` back to it."""
+    """Whether the primary hierarchy loops anywhere above ``element``.
+
+    It is deliberately conservative: a row whose ancestry reaches an unrelated
+    cycle keeps no parent, even when the delivered edge would not close one.
+    """
     seen = {element.id}
     parent = element.parent_id
     while parent:
@@ -391,6 +395,29 @@ def _parent_cycle(
         seen.add(parent)
         parent_row = sources.get(parent)
         parent = parent_row.parent_id if parent_row is not None else None
+    return False
+
+
+def _closes_cycle(
+    element: ManifestElement,
+    parent_id: str,
+    nodes: Mapping[str, ManifestElement],
+) -> bool:
+    """Whether pointing ``element`` at ``parent_id`` closes a cycle.
+
+    The check runs on the graph the manifest will carry, not on the primary
+    rows: the current elements plus the rescued edges already assigned. A
+    duplicate collapses two primary rows into one element, so an acyclic
+    primary hierarchy can still become a cycle here.
+    """
+    seen: set[str] = set()
+    node_id: str | None = parent_id
+    while node_id is not None and node_id not in seen:
+        if node_id == element.id:
+            return True
+        seen.add(node_id)
+        node = nodes.get(node_id)
+        node_id = node.parent_id if node is not None else None
     return False
 
 
@@ -407,17 +434,20 @@ def _restore_parent(
     ``mapped_ids`` resolves a primary id to what represents it on the page: the
     current element it paired with, or the rescued block it became. A parent
     with neither (a row the manifest rejected, a structure the page lost) would
-    dangle, so the relation stays cleared. A relation that closes a cycle is
-    cleared too, since the manifest model rejects it. When the parent is a
-    current element with another ``source_ref``, ``parent_ref`` follows it and
-    the previous value is kept for traceability, as a join does in
-    :func:`remap_references`.
+    dangle, so the relation stays cleared. A relation that closes a cycle in the
+    delivered graph is cleared too, since the manifest model rejects it; this
+    includes a cycle created when a duplicate collapses two primary rows into
+    one element. When the parent is a current element with another
+    ``source_ref``, ``parent_ref`` follows it and the previous value is kept for
+    traceability, as a join does in :func:`remap_references`.
     """
     parent_key = source.parent_id
     if not parent_key or parent_key == source.id or _parent_cycle(source, sources):
         return
     parent_id = mapped_ids.get(parent_key)
     if parent_id is None or parent_id == rescued.id:
+        return
+    if _closes_cycle(rescued, parent_id, nodes):
         return
     rescued.parent_id = parent_id
     # ``_build_rescued_element`` cleared the reference; restore it from the

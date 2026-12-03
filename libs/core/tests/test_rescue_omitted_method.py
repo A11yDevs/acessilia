@@ -504,6 +504,69 @@ def test_a_primary_hierarchy_cycle_does_not_reach_the_delivered_manifest(tmp_pat
     validate_delivered_manifest(manifest)
 
 
+def test_a_duplicate_collapse_does_not_create_a_parent_cycle(tmp_path):
+    """A many-to-one duplicate can turn an acyclic primary hierarchy into a cycle."""
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "paragraph", "Repeated block", LOWER, 1, parent_id="d-3"),
+        _row("d-3", "paragraph", "The block in between", BOTTOM, 2,
+             parent_id="d-2"),
+        _row("d-2", "paragraph", "Repeated block", LOWER, 3),
+        _row("d-4", "paragraph", "The body text of the page.", MIDDLE, 4),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    rescued = [e for e in manifest.elements if e.id.startswith("element-rescued")]
+    parent = next(e for e in rescued if e.id.endswith("-d-1"))
+    middle = next(e for e in rescued if e.id.endswith("-d-3"))
+    # The second edge would close r-1 -> r-3 -> r-1; it stays cleared.
+    assert parent.parent_id == middle.id
+    assert middle.parent_id is None
+    validate_delivered_manifest(manifest)
+
+
+def test_parent_ref_follows_a_rescued_parent_from_another_source(tmp_path):
+    parent = "The first item of the list"
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "list_item", parent, LOWER, 1, source_ref="#/texts/1"),
+        _row("d-2", "list_item", LOST, BOTTOM, 2, parent_id="d-1",
+             parent_ref="#/old/parent"),
+        _row("d-3", "paragraph", "The body text of the page.", MIDDLE, 3),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    rescued_parent = next(e for e in manifest.elements if e.text == parent)
+    rescued = next(e for e in manifest.elements if e.text == LOST)
+    assert rescued.parent_id == rescued_parent.id
+    assert rescued.parent_ref == "#/texts/1"
+    assert rescued.metadata["original_parent_ref"] == "#/old/parent"
+    validate_delivered_manifest(manifest)
+
+
+def test_a_parent_that_lives_on_another_page_stays_cleared(tmp_path):
+    """Item 4.2 is page-local: a cross-page parent needs a document-wide map."""
+    elements = [
+        _el("d-1", "list_item", "The item on page one.", MIDDLE, 1),
+        _adopted("m-2", "paragraph", "The body text of page two.", MIDDLE, 2, page=2),
+    ]
+    replaced = {2: [
+        _row("d-2", "list_item", LOST, LOWER, 1, page=2, parent_id="d-1"),
+        _row("d-3", "paragraph", "The body text of page two.", MIDDLE, 2, page=2),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced, targets=["m-2"])
+
+    assert _rescue(manifest).success
+
+    rescued = next(e for e in manifest.elements if e.text == LOST)
+    assert rescued.parent_id is None
+    validate_delivered_manifest(manifest)
+
+
 def test_a_child_of_a_duplicated_parent_follows_the_block_that_represents_it(tmp_path):
     parent = "The first item of the list"
     elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]

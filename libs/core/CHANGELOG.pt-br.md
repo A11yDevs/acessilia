@@ -16,7 +16,9 @@ O `rescue-omitted` endurece as duas decisões de lote apontadas pela revisão da
   página quando o pai foi pareado com um elemento atual ou resgatado no mesmo
   lote. `parent_ref` segue o `source_ref` desse pai, e o valor anterior fica em
   `metadata.original_parent_ref`. Pai não resolvido, pai de si mesmo ou ciclo
-  continuam limpos, para o manifesto entregue manter as invariantes da #878.
+  continuam limpos, inclusive o ciclo criado quando uma duplicata colapsa duas
+  linhas primárias em um elemento; o manifesto entregue mantém as invariantes
+  da #878.
 - Testes: duplicatas na mesma região, repetições legítimas em regiões
   diferentes, duplicatas sem caixa com a mesma e com fontes diferentes, pai
   pareado, pai resgatado no mesmo lote, pai ausente, ciclo e filho de pai
