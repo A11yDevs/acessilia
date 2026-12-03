@@ -38,12 +38,12 @@ Um relatório diz se o perfil causal **de fato rodou** (`experiment`):
 | `skipped` | não | Um dry run. |
 | `missing` | não | Não há registro do estágio causal. |
 
-O documento de um experimento inválido é o documento do perfil 2.4 e não diz nada sobre o causal, então nunca conta para a aceitação. O controle `offline` é inválido por desenho.
+O documento de um experimento inválido é o documento do perfil 2.4 e não diz nada sobre o causal, então nunca conta para a aceitação. O controle `offline` é inválido por desenho. `eligible` só é verdadeiro para `completed`: uma execução `incomplete` é um resultado **negativo** válido e nunca, sozinha, um motivo para trocar uma família.
 
 ## Campos voláteis
 
 `tests/differential/profile_volatile.json` lista os campos que podem diferir sem mudar o que o leitor recebe. A lista é fixada antes de qualquer comparação; qualquer mudança vai num commit próprio, nunca depois de ver um resultado. Cada entrada é um `Volatile` e é verificada **sempre que é construída**, não só quando o arquivo é lido, então nenhum chamador consegue contornar a verificação. Uma entrada precisa:
-- nomear **um ponteiro de metadado técnico** (`/metadata/...`, sem curingas);
+- nomear **um ponteiro de metadado técnico** (`/metadata/...`, sem curingas) da lista fechada de ponteiros revisados (`REVIEWED_VOLATILE`). Qualquer outro metadado, como o status de execução, `validation_only`, o registro de disponibilidade ou o veredito da comparação de planejadores, é comparado. Um ponteiro novo entra nessa lista numa mudança própria e revisada, antes de ser usado;
 - ter uma justificativa;
 - não alcançar um campo que o leitor recebe (`PROTECTED`).
 
@@ -64,7 +64,7 @@ A comparação é estrutural. Ela não afirma equivalência matemática.
 
 Cada chamada é registrada **uma vez**, sob o lock do fake, com a fase em que o pipeline estava quando ela chegou e a resposta do transporte. As fases são enriquecimento, executor, estágio causal e build canônico. As chamadas registradas são conferidas com a contagem do próprio fake, então uma chamada perdida ou duplicada falha a execução em vez de distorcê-la. O harness roda um caso e um estágio de cada vez, então as chamadas concorrentes de um estágio compartilham a fase dele.
 
-- **Família:** `math.*` e tudo o que o estágio causal chama contam como `formulas`. `pdf.render` e `vlm` fora do estágio causal ficam como `unattributed`: a chamada sozinha não diz a qual família serve, e isso nunca é adivinhado. O relatório também traz os totais por capacidade e o total geral, para que um custo deslocado de uma família para outra fique visível.
+- **Família:** `math.recognize`, `math.convert`, `math.verbalize`, e tudo o que o estágio causal chama, contam como `formulas`. É uma lista explícita: uma capacidade nova é classificada quando é acrescentada, nunca pelo nome. `pdf.render` e `vlm` fora do estágio causal ficam como `unattributed`: a chamada sozinha não diz a qual família serve, e isso nunca é adivinhado. O relatório também traz os totais por capacidade e o total geral, para que um custo deslocado de uma família para outra fique visível.
 - **`transport_ok`:** o fake respondeu 200. **Não** é se o core aceitou o resultado, o que o simulador não consegue observar. Nunca é usado sozinho para aceitação.
 - **Fora do plano:** uma chamada em qualquer fase que não seja o executor nem o estágio causal, inclusive o enriquecimento.
 
@@ -75,12 +75,14 @@ O relatório dá cada critério em separado:
 - `do_not_grow`: se todo crescimento está explicado;
 - `outside_plan_zero_or_listed`.
 
-Uma **exceção de crescimento** nomeia a família, a capacidade, o caso e o cenário, um motivo de uma lista fechada, o maior delta que ela permite, uma justificativa e a evidência. Ela explica só aquele delta, naquele caso e cenário, e uma entrada incompleta ou desconhecida é recusada. Os motivos são:
+O crescimento é julgado **por família e capacidade**, como a ADR-0037 conta por família. Os totais por capacidade e o total geral são diagnósticos. Uma chamada deslocada entre famílias com o total da capacidade inalterado, como o `pdf.render` contado como fórmula dentro do estágio causal e como não atribuído fora dele, é marcada como `reallocated`; é crescimento de uma família, nunca escondido pelo total.
+
+Uma **exceção de crescimento** nomeia a família, a capacidade, o caso e o cenário, um motivo de uma lista fechada, o maior delta que ela permite (um inteiro positivo, nunca um booleano), uma justificativa e a evidência (texto não vazio). Ela explica só aquele delta, para aquela família e capacidade, naquele caso e cenário. Uma entrada incompleta, com tipo errado ou desconhecida é recusada. Os motivos são:
 - `strict-rederivation`: o modo estrito deriva de novo um resultado sem proveniência;
 - `recovery`: uma rota alternativa depois de uma falha;
 - `better-result`.
 
-Uma **exceção fora do plano** segue a ADR-0037. Ela traz família, capacidade, escopo, justificativa, dono e critério de saída. Os critérios são reportados aqui; se passam é julgado na 4c.
+Uma **exceção fora do plano** segue a ADR-0037. Ela traz família, capacidade, **a fase que cobre** (uma fora do plano), um escopo (a descrição dela), justificativa, dono e critério de saída. Ela lista só aquela fase: uma exceção para o build canônico não cobre a mesma capacidade no enriquecimento. Os critérios são reportados aqui; se passam é julgado na 4c.
 
 ## Identidade de um relatório
 

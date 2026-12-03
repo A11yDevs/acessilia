@@ -590,3 +590,51 @@ def test_the_causal_delivery_record_is_never_exported():
     element = _formula()
     element.metadata[FORMULA_CAUSAL_DELIVERY] = {"profile": "causal@1", "status": "delivered"}
     assert FORMULA_CAUSAL_DELIVERY not in _build_block_metadata(element)
+
+
+# --- #1065 re-review: the obligation graph stays valid whatever the routing changes ----------------
+
+
+def _graph(tmp_path, statuses, dependencies):
+    """Formulas f1..fn with their obligations in ``statuses``; ``dependencies`` maps an id to those it needs."""
+    manifest, _ = _job(tmp_path, *[_formula(element_id, reading_order=index)
+                                   for index, element_id in enumerate(statuses, 1)])
+    for obligation in manifest.obligations:
+        element_id = obligation.target_ids[0]
+        obligation.status = statuses[element_id]
+        obligation.dependencies = [f"obligation-{other}" for other in dependencies.get(element_id, [])]
+    return manifest
+
+
+def _statuses(manifest):
+    return {obligation.target_ids[0]: obligation.status for obligation in manifest.obligations}
+
+
+@pytest.mark.parametrize("order", [("f1", "f2"), ("f2", "f1")], ids=["predecessor-first", "dependent-first"])
+def test_a_reopened_predecessor_blocks_a_delivered_dependent_in_either_order(tmp_path, order):
+    manifest = _graph(tmp_path, {"f1": "satisfied", "f2": "failed"}, {"f2": ["f1"]})
+    outcomes = {"f1": "delivered-degraded", "f2": "delivered"}
+    routing = route_causal_report(manifest, _report({key: outcomes[key] for key in order}))
+    assert _statuses(manifest) == {"f1": "failed", "f2": "pending"} and routing.blocked == ("f2",)
+    validate_delivered_manifest(manifest)
+
+
+@pytest.mark.parametrize("order", [("f1", "f2"), ("f2", "f1")], ids=["predecessor-first", "dependent-first"])
+def test_a_predecessor_delivered_later_in_the_report_does_not_block_its_dependent(tmp_path, order):
+    manifest = _graph(tmp_path, {"f1": "failed", "f2": "failed"}, {"f2": ["f1"]})
+    routing = route_causal_report(manifest, _report({key: "delivered" for key in order}))
+    assert _statuses(manifest) == {"f1": "satisfied", "f2": "satisfied"} and routing.blocked == ()
+    validate_delivered_manifest(manifest)
+
+
+def test_a_dependent_the_2_4_run_satisfied_is_reopened_with_its_reopened_predecessor(tmp_path):
+    manifest = _graph(tmp_path, {"f1": "satisfied", "f2": "satisfied", "f3": "satisfied"},
+                      {"f2": ["f1"], "f3": ["f2"]})
+    # Only f1 is in the report (f2 and f3 are not goals of this run); the chain is reopened.
+    routing = route_causal_report(manifest, _report({"f1": "pending"}, outcome="replan-limit"))
+    assert _statuses(manifest) == {"f1": "failed", "f2": "pending", "f3": "pending"}
+    assert routing.reopened == ("obligation-f2", "obligation-f3")
+    validate_delivered_manifest(manifest)
+    again = route_causal_report(manifest, _report({"f1": "pending"}, outcome="replan-limit"))
+    assert _statuses(manifest) == {"f1": "failed", "f2": "pending", "f3": "pending"} and again.reopened == ()
+    ProcessingManifest.model_validate(manifest.model_dump(mode="json", by_alias=True))

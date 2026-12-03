@@ -38,12 +38,12 @@ A report says whether the causal profile **actually ran** (`experiment`):
 | `skipped` | no | A dry run. |
 | `missing` | no | No record of the causal stage. |
 
-A document from an invalid experiment is the 2.4 profile's document and says nothing about the causal one, so it never counts toward acceptance. The `offline` control is invalid by design.
+A document from an invalid experiment is the 2.4 profile's document and says nothing about the causal one, so it never counts toward acceptance. The `offline` control is invalid by design. `eligible` is true only for `completed`: an `incomplete` run is a valid **negative** result and never, by itself, a reason to switch a family.
 
 ## Volatile fields
 
 `tests/differential/profile_volatile.json` lists the fields that may differ without changing what a reader gets. The list is fixed before any comparison; any change goes in its own commit, never after seeing a result. Each entry is a `Volatile` and is checked **whenever it is built**, not only when the file is read, so no caller can bypass the check. An entry must:
-- name **one technical metadata pointer** (`/metadata/...`, no wildcards);
+- name **one technical metadata pointer** (`/metadata/...`, no wildcards) from the closed list of reviewed pointers (`REVIEWED_VOLATILE`). Any other metadata, such as the execution status, `validation_only`, the availability record or the planner comparison verdict, is compared. A new pointer is added to that list in its own reviewed change, before it is used;
 - carry a justification;
 - not reach a field a reader gets (`PROTECTED`).
 
@@ -64,7 +64,7 @@ The comparison is structural. It does not claim mathematical equivalence.
 
 Every call is recorded **once**, under the fake's lock, with the phase the pipeline was in when it arrived and its transport answer. The phases are enrichment, executor, causal stage and canonical. The recorded calls are checked against the fake's own count, so a call lost or doubled fails the run instead of skewing it. The harness runs one case and one stage at a time, so a stage's concurrent calls share its phase.
 
-- **Family:** `math.*` and anything the causal stage calls count as `formulas`. `pdf.render` and `vlm` outside the causal stage are `unattributed`: the call alone does not say which family it serves, so it is never guessed. The report also gives the totals by capability and overall, so a cost moved from one family to another is visible.
+- **Family:** `math.recognize`, `math.convert`, `math.verbalize`, and anything the causal stage calls, count as `formulas`. This is an explicit list: a new capability is classified when it is added, never by its name. `pdf.render` and `vlm` outside the causal stage are `unattributed`: the call alone does not say which family it serves, so it is never guessed. The report also gives the totals by capability and overall, so a cost moved from one family to another is visible.
 - **`transport_ok`:** the fake answered 200. This is **not** whether the core accepted the result, which the simulator cannot observe. It is never used alone for acceptance.
 - **Outside the plan:** a call in any phase other than the executor and the causal stage, enrichment included.
 
@@ -75,12 +75,14 @@ The report gives each criterion separately:
 - `do_not_grow`: whether every growth is explained;
 - `outside_plan_zero_or_listed`.
 
-A **growth exception** names its family, capability, case and scenario, a reason from a closed list, the largest delta it allows, a justification and the evidence. It explains only that delta, in that case and scenario, and an incomplete or unknown entry is refused. The reasons are:
+Growth is judged **per family and capability**, as ADR-0037 counts by family. The totals per capability and overall are diagnostics. A call moved between families with an unchanged capability total, such as `pdf.render` counted as formulas inside the causal stage and as unattributed outside it, is flagged `reallocated`; it is a family's growth, never hidden by the total.
+
+A **growth exception** names its family, capability, case and scenario, a reason from a closed list, the largest delta it allows (a positive integer, never a bool), a justification and the evidence (non-empty text). It explains only that delta, for that family and capability, in that case and scenario. An incomplete, mistyped or unknown entry is refused. The reasons are:
 - `strict-rederivation`: strict mode derives again a result that has no provenance;
 - `recovery`: an alternative route after a failure;
 - `better-result`.
 
-An **outside-the-plan exception** follows ADR-0037. It gives a family, a capability, a scope, a justification, an owner and an exit criterion. The criteria are reported here; whether they pass is judged in 4c.
+An **outside-the-plan exception** follows ADR-0037. It gives a family, a capability, **the phase it covers** (one outside the plan), a scope (its description), a justification, an owner and an exit criterion. It lists that phase only: an exception for the canonical build does not cover the same capability in enrichment. The criteria are reported here; whether they pass is judged in 4c.
 
 ## Identity of a report
 

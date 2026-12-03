@@ -111,9 +111,14 @@ INHERITED_VOLATILE = {
 }
 #: The reasons a call may grow, and only these (ADR-0037, #1010).
 EXCEPTION_REASONS = frozenset({"strict-rederivation", "recovery", "better-result"})
-_GROWTH_FIELDS = frozenset({"family", "capability", "case", "scenario", "reason", "max_delta", "justification",
-                            "evidence"})
-_OUTSIDE_FIELDS = frozenset({"family", "capability", "scope", "justification", "owner", "exit_criterion"})
+#: The families and phases a call is counted in.
+FAMILIES = ("formulas", "unattributed")
+PHASES = ("enrichment", "executor", "causal-stage", "canonical")
+#: The technical metadata pointers reviewed as volatile, and only these: a new
+#: one is added here, in its own reviewed change, before it is used (#1065 review).
+REVIEWED_VOLATILE = frozenset({"/metadata/pddl_causal_formulas"})
+_GROWTH_TEXT = ("family", "capability", "case", "scenario", "reason", "justification", "evidence")
+_OUTSIDE_TEXT = ("family", "capability", "phase", "scope", "justification", "owner", "exit_criterion")
 
 
 def family_of(capability: str, phase: str) -> str:
@@ -135,9 +140,11 @@ def family_of(capability: str, phase: str) -> str:
 class Volatile:
     """A field that may differ without changing what a reader gets; checked when it is built.
 
-    Only a named technical metadata pointer, without wildcards, that does
-    not reach :data:`PROTECTED`, with a justification. However a comparison
-    is called, no volatile field can hide an accessibility difference.
+    Only a technical metadata pointer reviewed as volatile
+    (:data:`REVIEWED_VOLATILE`: a closed list, any other metadata is compared),
+    without wildcards, that does not reach :data:`PROTECTED`, with a
+    justification. However a comparison is called, no volatile field can hide
+    an accessibility difference, nor an execution status.
     """
 
     path: str
@@ -150,6 +157,9 @@ class Volatile:
             raise ValueError(f"a volatile field names one pointer, without wildcards: {self.path}")
         if not isinstance(self.justification, str) or not self.justification.strip():
             raise ValueError(f"the volatile field {self.path} has no justification")
+        if self.path not in REVIEWED_VOLATILE:
+            raise ValueError(f"the volatile field {self.path} is not one of the reviewed technical pointers "
+                             f"(REVIEWED_VOLATILE): {sorted(REVIEWED_VOLATILE)}")
         for protected in PROTECTED:
             if self.path.startswith(protected) or protected.startswith(self.path):
                 raise ValueError(f"the volatile field {self.path} reaches {protected}, which a reader gets")
@@ -193,7 +203,7 @@ CAUSAL_RESULTS = ("completed", "incomplete", "fallback", "error", "skipped", "mi
 
 
 def experiment_of(stage: dict[str, Any] | None) -> dict[str, Any]:
-    """Whether the causal profile actually ran, and how it ended.
+    """Whether the causal profile actually ran, how it ended, and whether that may count toward acceptance.
 
     Valid: the stage planned and its loop ended, completed or not (an
     incomplete loop falls back by design, and is the causal profile's result
@@ -201,20 +211,25 @@ def experiment_of(stage: dict[str, Any] | None) -> dict[str, Any]:
     fallback because it could not run (no catalogue, an error of the
     infrastructure, a handler defect, an untrusted checkpoint). A document
     from an invalid experiment is the 2.4 profile's, and says nothing of the
-    causal one: it never counts toward an acceptance.
+    causal one. ``eligible``: only a completed run is the causal profile's
+    own delivery; an incomplete one is a valid, negative result, never by
+    itself a reason to switch the family (#1065 review).
     """
     if stage is None:
-        return {"valid": False, "causal_result": "missing", "reason": "no causal stage record"}
-    outcome = stage.get("outcome")
-    if outcome == "skipped":
-        return {"valid": False, "causal_result": "skipped", "reason": stage.get("reason", "")}
-    if stage.get("fallback") is not None:
-        if outcome == "incomplete":
-            return {"valid": True, "causal_result": "incomplete", "reason": stage.get("reason", "")}
-        return {"valid": False, "causal_result": "fallback" if outcome == "unavailable" else "error",
-                "reason": stage.get("reason", "")}
-    return {"valid": outcome == "completed", "causal_result": "completed" if outcome == "completed" else "error",
-            "reason": stage.get("message", "")}
+        result = {"valid": False, "causal_result": "missing", "reason": "no causal stage record"}
+    elif stage.get("outcome") == "skipped":
+        result = {"valid": False, "causal_result": "skipped", "reason": stage.get("reason", "")}
+    elif stage.get("fallback") is not None:
+        if stage.get("outcome") == "incomplete":
+            result = {"valid": True, "causal_result": "incomplete", "reason": stage.get("reason", "")}
+        else:
+            result = {"valid": False, "causal_result": "fallback" if stage.get("outcome") == "unavailable"
+                      else "error", "reason": stage.get("reason", "")}
+    elif stage.get("outcome") == "completed":
+        result = {"valid": True, "causal_result": "completed", "reason": stage.get("message", "")}
+    else:
+        result = {"valid": False, "causal_result": "error", "reason": stage.get("message", "")}
+    return {**result, "eligible": result["causal_result"] == "completed"}
 
 
 @dataclass(frozen=True)
@@ -244,18 +259,28 @@ def summarize(calls: list[Call]) -> dict[str, Any]:
     return {
         "by_family": table,
         "attempts": dict(sorted(Counter(call.family for call in calls).items())),
+        "by_family_capability": dict(sorted(Counter(f"{call.family}/{call.capability}" for call in calls).items())),
         "by_capability": dict(sorted(Counter(call.capability for call in calls).items())),
         "total": len(calls),
         "outside_plan": {family: dict(sorted(counts.items())) for family, counts in sorted(outside.items())},
     }
 
 
-def _checked(entries: list[dict[str, Any]], fields: frozenset[str], kind: str) -> list[dict[str, Any]]:
+def _checked(entries: list[dict[str, Any]], text: tuple[str, ...], kind: str,
+             numbers: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    """Exceptions with exactly their fields: non-empty text, and positive integers (never a bool)."""
     for entry in entries:
-        if set(entry) != fields:
-            raise ValueError(f"a {kind} exception has exactly {sorted(fields)}: {entry}")
-        if any(not str(value).strip() for value in entry.values()):
-            raise ValueError(f"a {kind} exception leaves a field empty: {entry}")
+        if set(entry) != set(text) | set(numbers):
+            raise ValueError(f"a {kind} exception has exactly {sorted(set(text) | set(numbers))}: {entry}")
+        for name in text:
+            if not isinstance(entry[name], str) or not entry[name].strip():
+                raise ValueError(f"a {kind} exception's {name} is non-empty text: {entry}")
+        for name in numbers:
+            value = entry[name]
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"a {kind} exception's {name} is a positive integer: {entry}")
+        if entry["family"] not in FAMILIES:
+            raise ValueError(f"a {kind} exception's family is one of {list(FAMILIES)}: {entry}")
     return entries
 
 
@@ -263,39 +288,59 @@ def calls_report(
     reference: dict[str, Any], candidate: dict[str, Any], *, case: str, scenario: str,
     growth: list[dict[str, Any]] | None = None, outside: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """The call criteria, each reported apart: growth by capability, and calls outside the plan.
+    """The call criteria, each reported apart.
 
-    A growth exception names its family, capability, case and scenario, one
-    of :data:`EXCEPTION_REASONS`, the largest delta it allows, a
-    justification and the evidence; it explains only that delta, in that
-    case and scenario. An outside-the-plan exception follows ADR-0037: scope,
-    justification, owner and exit criterion. Raw growth is reported whatever
-    explains it.
+    **Growth** is judged per family and capability (ADR-0037 counts by
+    family). A growth exception names its family, capability, case and
+    scenario, one of :data:`EXCEPTION_REASONS`, the largest delta it allows,
+    a justification and the evidence; it explains only that delta, for that
+    family and capability, in that case and scenario. The totals per
+    capability and overall are diagnostics: a call moved between families
+    (``pdf.render`` counted as formulas inside the causal stage, as
+    unattributed outside it) shows as ``reallocated``, never as proof that a
+    family did not grow.
+
+    **Outside the plan**, an exception follows ADR-0037 and names the family,
+    capability and the phase it covers (one outside the plan), a scope (its
+    description), a justification, an owner and an exit criterion; it lists
+    that phase only.
+
+    Raw growth is reported whatever explains it.
     """
-    growth = _checked(growth or [], _GROWTH_FIELDS, "growth")
-    outside = _checked(outside or [], _OUTSIDE_FIELDS, "outside-the-plan")
+    growth = _checked(growth or [], _GROWTH_TEXT, "growth", numbers=("max_delta",))
+    outside = _checked(outside or [], _OUTSIDE_TEXT, "outside-the-plan")
     for entry in growth:
         if entry["reason"] not in EXCEPTION_REASONS:
             raise ValueError(f"a growth exception's reason is one of {sorted(EXCEPTION_REASONS)}: {entry}")
-        if not isinstance(entry["max_delta"], int) or entry["max_delta"] < 1:
-            raise ValueError(f"a growth exception allows a positive integer delta: {entry}")
-    capabilities = sorted(set(reference["by_capability"]) | set(candidate["by_capability"]))
+    for entry in outside:
+        if entry["phase"] not in PHASES or entry["phase"] in PLANNED_PHASES:
+            raise ValueError(f"an outside-the-plan exception's phase is one outside the plan: {entry}")
+    keys = sorted(set(reference["by_family_capability"]) | set(candidate["by_family_capability"]))
     rows = {}
-    for capability in capabilities:
-        before, after = reference["by_capability"].get(capability, 0), candidate["by_capability"].get(capability, 0)
-        allowed = [entry for entry in growth if (entry["capability"], entry["case"], entry["scenario"])
-                   == (capability, case, scenario)]
+    for key in keys:
+        family, capability = key.split("/", 1)
+        before = reference["by_family_capability"].get(key, 0)
+        after = candidate["by_family_capability"].get(key, 0)
+        allowed = [entry for entry in growth if (entry["family"], entry["capability"], entry["case"],
+                                                 entry["scenario"]) == (family, capability, case, scenario)]
         delta = after - before
         explained = delta <= 0 or any(delta <= entry["max_delta"] for entry in allowed)
-        rows[capability] = {"reference": before, "candidate": after, "delta": delta, "explained": explained,
-                            "exceptions": allowed}
+        rows[key] = {"family": family, "capability": capability, "reference": before, "candidate": after,
+                     "delta": delta, "explained": explained, "exceptions": allowed}
+    capabilities = {}
+    for capability in sorted(set(reference["by_capability"]) | set(candidate["by_capability"])):
+        before, after = reference["by_capability"].get(capability, 0), candidate["by_capability"].get(capability, 0)
+        moved = any(row["delta"] != 0 for row in rows.values() if row["capability"] == capability)
+        capabilities[capability] = {"reference": before, "candidate": after, "delta": after - before,
+                                    "reallocated": before == after and moved}
     outside_rows = {}
     for family, counts in candidate["outside_plan"].items():
-        listed = {entry["capability"] for entry in outside if entry["family"] == family}
-        unlisted = {key: count for key, count in counts.items() if key.split("@")[0] not in listed}
+        listed = {f"{entry['capability']}@{entry['phase']}" for entry in outside if entry["family"] == family}
+        unlisted = {key: count for key, count in counts.items() if key not in listed}
         outside_rows[family] = {"calls": counts, "unlisted": unlisted, "zero_or_listed": not unlisted}
     return {
-        "by_capability": rows,
+        "by_family_capability": rows,
+        "by_capability": capabilities,
         "totals": {"reference": reference["total"], "candidate": candidate["total"],
                    "delta": candidate["total"] - reference["total"]},
         "grew": any(row["delta"] > 0 for row in rows.values()),

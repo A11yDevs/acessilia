@@ -29,8 +29,13 @@ def test_the_fixed_volatile_fields_load():
         pytest.param("/sections", "technical metadata", id="a-section"),
         pytest.param("/sections/0/children/1/mathml", "technical metadata", id="a-block-field"),
         pytest.param("/technical_warnings/0", "technical metadata", id="a-warning"),
-        pytest.param("/metadata/pddl_unsatisfied_obligations", "which a reader gets", id="unsatisfied"),
-        pytest.param("/metadata/pages", "which a reader gets", id="pages"),
+        pytest.param("/metadata/pddl_unsatisfied_obligations", "reviewed", id="unsatisfied"),
+        pytest.param("/metadata/pages", "reviewed", id="pages"),
+        # Metadata a reader does not get may still not be volatile unless reviewed (#1065 re-review).
+        pytest.param("/metadata/pddl_execution_status", "reviewed", id="execution-status"),
+        pytest.param("/metadata/pddl_validation_only", "reviewed", id="validation-only"),
+        pytest.param("/metadata/pddl_toolbox_availability", "reviewed", id="availability"),
+        pytest.param("/metadata/pddl_comparison_verdict", "reviewed", id="comparison-verdict"),
         pytest.param("/metadata", "technical metadata", id="the-whole-metadata"),
         pytest.param("/metadata/pddl_*", "without wildcards", id="a-glob"),
     ],
@@ -92,6 +97,8 @@ def test_a_difference_a_reader_gets_is_never_volatile():
 def test_a_fallback_or_an_error_is_never_the_causal_profiles_result(stage, valid, result):
     experiment = profiles.experiment_of(stage)
     assert (experiment["valid"], experiment["causal_result"]) == (valid, result)
+    # Only a completed run may count toward switching a family; an incomplete one is a valid negative result.
+    assert experiment["eligible"] is (result == "completed")
 
 
 # --- the calls ----------------------------------------------------------------------------------
@@ -106,13 +113,21 @@ def test_calls_are_counted_by_family_capability_and_phase_with_their_transport_a
     assert summary["by_family"]["formulas"]["pdf.render"]["causal-stage"] == {"attempts": 1, "transport_ok": 1}
     assert summary["by_family"]["unattributed"]["pdf.render"]["enrichment"] == {"attempts": 1, "transport_ok": 1}
     assert summary["total"] == 6 and summary["by_capability"]["pdf.render"] == 2
+    assert summary["by_family_capability"]["formulas/pdf.render"] == 1
+    assert summary["by_family_capability"]["unattributed/pdf.render"] == 1
     # Outside the plan: every phase but the executor and the causal stage, enrichment included.
     assert summary["outside_plan"] == {"formulas": {"math.recognize@enrichment": 1, "math.verbalize@canonical": 1},
                                        "unattributed": {"pdf.render@enrichment": 1}}
 
 
-def _summary(**by_capability):
-    return {"by_capability": by_capability, "total": sum(by_capability.values()), "outside_plan": {}}
+def _summary(**by_family_capability):
+    """A summary from ``family/capability`` counts (``formulas__math_convert`` spells ``formulas/math.convert``)."""
+    counts = {key.replace("__", "/").replace("_", "."): value for key, value in by_family_capability.items()}
+    capabilities: dict[str, int] = {}
+    for key, value in counts.items():
+        capabilities[key.split("/", 1)[1]] = capabilities.get(key.split("/", 1)[1], 0) + value
+    return {"by_family_capability": counts, "by_capability": capabilities, "total": sum(counts.values()),
+            "outside_plan": {}}
 
 
 def _growth(**changes):
@@ -123,20 +138,21 @@ def _growth(**changes):
 
 
 def test_growth_is_reported_raw_and_explained_only_within_an_exceptions_scope_and_delta():
-    reference, candidate = _summary(**{"math.convert": 1}), _summary(**{"math.convert": 3})
+    reference, candidate = _summary(formulas__math_convert=1), _summary(formulas__math_convert=3)
     plain = profiles.calls_report(reference, candidate, case="formulas", scenario="catalogue")
     assert plain["grew"] and not plain["do_not_grow"] and plain["totals"]["delta"] == 2
     explained = profiles.calls_report(reference, candidate, case="formulas", scenario="catalogue", growth=[_growth()])
     assert explained["grew"] and explained["do_not_grow"]
     for other in (_growth(case="degraded"), _growth(scenario="failing"), _growth(max_delta=1),
-                  _growth(capability="math.verbalize")):
+                  _growth(capability="math.verbalize"), _growth(family="unattributed")):
         report = profiles.calls_report(reference, candidate, case="formulas", scenario="catalogue", growth=[other])
         assert not report["do_not_grow"]
 
 
 @pytest.mark.parametrize(
     "entry",
-    [_growth(reason="because"), _growth(max_delta=0), _growth(justification=" "),
+    [_growth(reason="because"), _growth(max_delta=0), _growth(max_delta=True), _growth(max_delta="2"),
+     _growth(justification=" "), _growth(justification=None), _growth(evidence=True), _growth(family="tables"),
      {key: value for key, value in _growth().items() if key != "evidence"}, {**_growth(), "extra": "x"}],
 )
 def test_a_growth_exception_is_refused_unless_complete_and_listed(entry):
@@ -148,10 +164,28 @@ def test_calls_outside_the_plan_are_judged_apart_and_listed_with_an_owner_and_an
     candidate = {**_summary(), "outside_plan": {"formulas": {"math.verbalize@canonical": 3}}}
     report = profiles.calls_report(_summary(), candidate, case="formulas", scenario="catalogue")
     assert not report["outside_plan_zero_or_listed"]
-    listed = [{"family": "formulas", "capability": "math.verbalize", "scope": "canonical build",
+    listed = [{"family": "formulas", "capability": "math.verbalize", "phase": "canonical", "scope": "canonical build",
                "justification": "ADR-0036", "owner": "core", "exit_criterion": "#934 PR 5"}]
     report = profiles.calls_report(_summary(), candidate, case="formulas", scenario="catalogue", outside=listed)
     assert report["outside_plan_zero_or_listed"]
+    # The exception lists its phase only: the same capability in enrichment is still unlisted.
+    both = {**_summary(), "outside_plan": {"formulas": {"math.verbalize@canonical": 1,
+                                                        "math.verbalize@enrichment": 1}}}
+    report = profiles.calls_report(_summary(), both, case="formulas", scenario="catalogue", outside=listed)
+    assert not report["outside_plan_zero_or_listed"]
+    assert report["outside_plan"]["formulas"]["unlisted"] == {"math.verbalize@enrichment": 1}
+    for bad in ({**listed[0], "phase": "executor"}, {**listed[0], "owner": ""}, {**listed[0], "phase": None}):
+        with pytest.raises(ValueError):
+            profiles.calls_report(_summary(), both, case="formulas", scenario="catalogue", outside=[bad])
+
+
+def test_a_call_moved_between_families_is_a_family_growth_not_hidden_by_the_capability_total():
+    reference = _summary(unattributed__pdf_render=2)
+    candidate = _summary(unattributed__pdf_render=1, formulas__pdf_render=1)
+    report = profiles.calls_report(reference, candidate, case="formulas", scenario="catalogue")
+    assert report["by_capability"]["pdf.render"] == {"reference": 2, "candidate": 2, "delta": 0, "reallocated": True}
+    assert report["by_family_capability"]["formulas/pdf.render"]["delta"] == 1
+    assert report["grew"] and not report["do_not_grow"]
 
 
 def test_concurrent_calls_are_each_recorded_once_with_their_phase():
@@ -194,7 +228,7 @@ def test_offline_the_causal_profile_falls_back_and_the_experiment_is_invalid(tmp
     planner = tmp_path / "fast-downward.py"
     planner.write_text("")
     report = profiles.compare_case(FORMULAS, "offline", fast_downward=planner)
-    assert report["experiment"] == {"valid": False, "causal_result": "fallback",
+    assert report["experiment"] == {"valid": False, "causal_result": "fallback", "eligible": False,
                                     "reason": report["causal_stage"]["reason"]}
     assert report["documents"]["differences"] == [{"kind": "added", "path": "/technical_warnings/0"}]
     assert report["calls"]["obligations@2.4"] == report["calls"]["causal@1"] and report["unhandled"] == []

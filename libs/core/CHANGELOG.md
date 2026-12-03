@@ -19,9 +19,11 @@ manifest.
   loop's outcome, a message) is recorded on the element under
   `formula_causal_delivery` (`manifest.derived.FORMULA_CAUSAL_DELIVERY`).
   It is internal: never exported, and cleared when the content changes.
-- A delivered formula's obligation is satisfied only when the obligations
-  it depends on are. Otherwise it keeps its state and the routing lists it
-  as `blocked`.
+- The obligation graph is reconciled after the outcomes, whatever their
+  order. Any satisfied obligation with an unsatisfied predecessor is
+  reopened (`pending`) until none is left. A delivered formula that waits
+  is listed as `blocked`; another obligation reopened that way is listed
+  in `reopened`.
 - An obligation the stage creates has the 2.4 template's methods.
 
 ## 0.3.64 — the Fast Downward wrapper's cleanup probes take what Docker takes (#1061)

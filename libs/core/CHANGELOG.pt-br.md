@@ -19,9 +19,11 @@ entregue.
   ciclo, uma mensagem) fica registrado no elemento, em
   `formula_causal_delivery` (`manifest.derived.FORMULA_CAUSAL_DELIVERY`). É
   interno: nunca é exportado e é limpo quando o conteúdo muda.
-- A obrigação de uma fórmula entregue só é satisfeita quando as obrigações de
-  que ela depende estão satisfeitas. Do contrário, mantém o estado, e o
-  roteamento a lista como `blocked`.
+- O grafo de obrigações é reconciliado depois dos resultados, em qualquer
+  ordem. Toda obrigação satisfeita com uma predecessora não satisfeita é
+  reaberta (`pending`), até não sobrar nenhuma. Uma fórmula entregue que
+  espera é listada como `blocked`; outra obrigação reaberta assim é listada
+  em `reopened`.
 - Uma obrigação criada pelo estágio tem os métodos do template do 2.4.
 
 ## 0.3.64 — as sondagens de limpeza do wrapper do Fast Downward levam o que o Docker leva (#1061)

@@ -126,6 +126,8 @@ class CausalRouting:
     set_aside: tuple[str, ...] = ()
     #: Delivered formulas whose obligation waits for an unsatisfied predecessor.
     blocked: tuple[str, ...] = ()
+    #: Other obligations reopened because one they depend on was (obligation ids).
+    reopened: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -154,6 +156,7 @@ class CausalStageResult:
                 "undelivered": list(routing.undelivered),
                 "set_aside": list(routing.set_aside),
                 "blocked": list(routing.blocked),
+                "reopened": list(routing.reopened),
             },
         }
 
@@ -238,21 +241,22 @@ def route_causal_report(manifest: ProcessingManifest, report: CausalRunReport) -
     (``human-review`` when a formula is escalated). The 2.4 profile turns
     every admissible method into a method it may plan, so a ``causal@1``
     method would be planned with no handler, and the delivered manifest's
-    validation refuses an attempt whose method is not admissible. How the causal profile delivered
-    each formula is recorded on the element instead
+    validation refuses an attempt whose method is not admissible. How the
+    causal profile delivered each formula is recorded on the element instead
     (``formula_causal_delivery``: profile, status, the loop's outcome and a
-    message), internal and never exported. A delivered formula's obligation
-    is satisfied only when the obligations it depends on are: otherwise it
-    keeps its state, and the routing lists it as ``blocked``.
+    message), internal and never exported.
+
+    The outcomes are applied first, then the obligation graph is reconciled
+    whatever the order of the report: an obligation satisfied while one it
+    depends on is not is reopened (``pending``), until nothing changes. A
+    delivered formula that waits is listed as ``blocked``; any other
+    obligation reopened that way is listed in ``reopened``. The builder
+    never makes a formula's ``verbalize-formula`` a predecessor (it waits on
+    the document steps), so ``reopened`` is empty for the manifests it
+    builds; the reconciliation keeps any valid graph valid.
     """
-    escalated: list[str] = []
-    satisfied: list[str] = []
-    degraded: list[str] = []
-    undelivered: list[str] = []
-    blocked: list[str] = []
     now = datetime.now(UTC)
-    status_by_id = {obligation.id: obligation.status for obligation in manifest.obligations}
-    elements = {element.id: element for element in manifest.elements}
+    routed: dict[str, tuple[str, str, str | None]] = {}
     for element_id, status in report.formulas.items():
         obligation = _obligation(manifest, element_id)
         message: str | None = None
@@ -261,33 +265,61 @@ def route_causal_report(manifest: ProcessingManifest, report: CausalRunReport) -
             _reopen(obligation)
             _record(obligation, ObligationAttempt(method=HUMAN_REVIEW, status="failed", started_at=now,
                                                   completed_at=now, message=message))
-            escalated.append(element_id)
         elif status == "delivered":
-            waiting = [dependency for dependency in obligation.dependencies
-                       if status_by_id.get(dependency) != "satisfied"]
-            if waiting:
-                message = f"waiting for {', '.join(sorted(waiting))}"
-                blocked.append(element_id)
-            else:
-                obligation.status = "satisfied"
-                obligation.deferred_reason = None
-                status_by_id[obligation.id] = "satisfied"
-                satisfied.append(element_id)
+            obligation.status = "satisfied"
+            obligation.deferred_reason = None
         elif status == "delivered-degraded":
             message = t(MSG_CAUSAL_DEGRADED).format(outcome=report.outcome)
             _reopen(obligation)
-            degraded.append(element_id)
         else:
             message = t(MSG_CAUSAL_UNDELIVERED).format(status=status, outcome=report.outcome)
             _reopen(obligation)
-            undelivered.append(element_id)
+        routed[obligation.id] = (element_id, status, message)
+    waiting = _reconcile_dependencies(manifest)
+    elements = {element.id: element for element in manifest.elements}
+    groups: dict[str, list[str]] = {"needs-review": [], "delivered": [], "delivered-degraded": [], "other": []}
+    blocked: list[str] = []
+    for obligation_id, (element_id, outcome, note) in routed.items():
+        if outcome == "delivered" and obligation_id in waiting:
+            note = f"waiting for {', '.join(waiting[obligation_id])}"
+            blocked.append(element_id)
+        else:
+            groups[outcome if outcome in groups else "other"].append(element_id)
         if element_id in elements:
             elements[element_id].metadata[FORMULA_CAUSAL_DELIVERY] = {
-                "profile": CAUSAL_PROFILE.key, "status": status, "outcome": report.outcome, "message": message,
+                "profile": CAUSAL_PROFILE.key, "status": outcome, "outcome": report.outcome, "message": note,
             }
     manifest.summary.obligation_count = len(manifest.obligations)
-    return CausalRouting(tuple(escalated), tuple(satisfied), tuple(degraded), tuple(undelivered),
-                         blocked=tuple(blocked))
+    return CausalRouting(
+        tuple(groups["needs-review"]), tuple(groups["delivered"]), tuple(groups["delivered-degraded"]),
+        tuple(groups["other"]), blocked=tuple(blocked),
+        reopened=tuple(sorted(set(waiting) - set(routed))),
+    )
+
+
+def _reconcile_dependencies(manifest: ProcessingManifest) -> dict[str, list[str]]:
+    """Reopen every satisfied obligation with an unsatisfied predecessor, until none is left; what each waits for.
+
+    A fixpoint, so the result does not depend on the order of the
+    obligations or of the report: the manifest's rule (a satisfied
+    obligation's predecessors are satisfied) holds afterwards.
+    """
+    by_id = {obligation.id: obligation for obligation in manifest.obligations}
+    waiting: dict[str, list[str]] = {}
+    changed = True
+    while changed:
+        changed = False
+        for obligation in manifest.obligations:
+            if obligation.status != "satisfied":
+                continue
+            unsatisfied = sorted(dependency for dependency in obligation.dependencies
+                                 if dependency in by_id and by_id[dependency].status != "satisfied")
+            if unsatisfied:
+                obligation.status = "pending"
+                obligation.selected = True
+                waiting[obligation.id] = unsatisfied
+                changed = True
+    return waiting
 
 
 def _obligation(manifest: ProcessingManifest, element_id: str) -> Obligation:
