@@ -69,7 +69,11 @@ wait_limited() {
     wait "$pid" 2>/dev/null || true
     return 143
   fi
-  (sleep "$seconds"; kill "$pid" 2>/dev/null || true; sleep 1; kill -KILL "$pid" 2>/dev/null || true) &
+  # The watcher must not hold the caller's pipes: in ids=$(docker_limited ...)
+  # its orphaned sleep kept the command substitution open, so every probe cost
+  # the whole limit even when Docker answered at once (#1061).
+  (sleep "$seconds"; kill "$pid" 2>/dev/null || true; sleep 1; kill -KILL "$pid" 2>/dev/null || true) \
+    </dev/null >/dev/null 2>&1 &
   local watcher=$!
   wait "$pid" || status=$?
   kill "$watcher" 2>/dev/null || true

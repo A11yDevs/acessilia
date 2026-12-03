@@ -114,7 +114,7 @@ if args[:1] == ["create"]:
             "pathlib.Path(sys.argv[1], 'present').write_text(sys.argv[2])"
         )
         subprocess.Popen(
-            [sys.executable, "-c", code, str(state), name, str(delay)],
+            [sys.executable, "-I", "-S", "-c", code, str(state), name, str(delay)],
             start_new_session=True,
         )
         time.sleep(delay)
@@ -163,7 +163,12 @@ raise SystemExit(1)
     )
     docker = bin_dir / "docker"
     docker.write_text(
-        f'#!/bin/sh\nexec "{sys.executable}" "{payload}" "$@"\n',
+        # -I -S: the stand-in uses the standard library only, so it starts without
+        # the site hooks (editable installs, the coverage subprocess hook). Under
+        # coverage and parallel load those made one call outlast the wrapper's
+        # 2-second limit per Docker command, which the tests read as a daemon
+        # failure (#1061).
+        f'#!/bin/sh\nexec "{sys.executable}" -I -S "{payload}" "$@"\n',
         encoding="utf-8",
     )
     docker.chmod(0o755)
@@ -480,6 +485,12 @@ def test_a_container_created_after_the_timeout_is_still_removed(
     assert run.outcome == "resource-limit"
     assert (state / "rm.txt").exists()
     assert not (state / "present").exists()
+    # A probe costs what Docker takes, not its whole 2-second limit: the 8-second
+    # budget is not spent on the 2 seconds the container takes to appear (#1061).
+    assert "cleanup budget exhausted" not in run.detail
+    probes = [line for line in (state / "calls.jsonl").read_text(encoding="utf-8").splitlines()
+              if '"ls"' in line]
+    assert len(probes) > 4
 
 
 def test_the_wrapper_records_create_before_start(tmp_path: Path) -> None:

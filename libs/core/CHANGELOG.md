@@ -2,6 +2,24 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.64 — the Fast Downward wrapper's cleanup probes take what Docker takes (#1061)
+
+`scripts/planning/fast_downward_docker.sh` bounds each Docker command of its
+cleanup with a watcher, `(sleep N; kill …) &`. The watcher inherited the
+caller's pipes, so in `ids=$(docker_limited 2 docker container ls …)` its
+orphaned `sleep` kept the command substitution open. Every probe therefore
+cost its whole 2-second limit even when Docker answered at once, and a
+cleanup budget allowed a third of the probes it was meant to. A container
+that appeared late could outlive the budget. The watcher now runs with its
+standard streams on `/dev/null`.
+
+The wrapper's tests start their Docker stand-in with `python -I -S`: it uses
+the standard library only, and the site hooks (editable installs, the
+coverage subprocess hook) made one call outlast the 2-second limit under
+coverage and parallel load. The late-creation test now also checks that the
+budget is not exhausted and that the cleanup probes more than its limit
+would allow.
+
 ## 0.3.63 — the causal formula stage in the runtime, opt-in (#934 PR 3c-3c-2, #1012)
 
 A job runs the causal formula stage when the service opts in:
