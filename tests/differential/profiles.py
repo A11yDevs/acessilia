@@ -4,26 +4,30 @@ ADR-0037 ("Pilot and acceptance") lets the causal profile replace the 2.4
 default for a family only when, on equivalent cases and policies, the
 delivered documents are semantically equivalent under a comparator and a
 list of volatile fields fixed **before** comparing, and the capability calls,
-counted by family, capability, attempt and accepted result, do not grow.
+counted by family, capability, attempt and result, do not grow.
 
-This module is that method. It reuses the recorded harness
-(``runner.HARNESS_FILES``) without changing it, so the references keep their
-identity:
+This module is that method. It measures; it never turns a profile on. It
+reuses the recorded harness (``runner.HARNESS_FILES``) without editing it,
+so the references keep their identity: the orchestrator is swapped by patch,
+and :class:`CatalogueToolbox` subclasses the fake to publish a catalogue and
+record each call.
 
-- :func:`run_profile_case` runs a case as ``runner.run_case`` does, with the
-  orchestrator built for a profile and a :class:`CatalogueToolbox` that, in
-  the catalogue scenarios, publishes the versioned staging catalogue
-  (``CATALOGUE``) with the availability gate on;
-- :class:`PhaseMeter` tags every capability call with the phase it was made
-  in (enrichment, executor, causal stage, canonical build) and whether the
-  fake accepted it;
-- :func:`load_volatile` reads the volatile fields, refusing any that reaches
-  a field a reader gets (``PROTECTED``): normalization never masks an
-  accessibility difference;
-- :func:`compare_profiles` and :func:`calls_report` give the verdict.
+- :func:`run_profile_case` runs a case as ``runner.run_case`` does, for a
+  profile, in a scenario (:data:`SCENARIOS`);
+- every capability call is recorded once, under the fake's lock, with the
+  phase it was made in (:class:`PhaseMeter`) and whether the transport
+  answered 200;
+- :class:`Volatile` entries validate themselves wherever they are built:
+  never a field a reader gets (:data:`PROTECTED`), only named technical
+  metadata, with a justification;
+- :func:`experiment_of` tells a valid causal experiment from a fallback or
+  an infrastructure error, which can never count as the causal profile's
+  result;
+- :func:`compare_profiles` and :func:`calls_report` give the verdicts.
 
 The fake is a simulator: its figures say how many calls a profile makes and
-which ones it accepts, never a production latency or a provider's quality.
+how the transport answered, never a production latency, a provider's quality,
+nor whether the core accepted a result.
 """
 
 from __future__ import annotations
@@ -34,9 +38,11 @@ import copy
 import hashlib
 import json
 import shutil
+import subprocess
+import threading
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -45,7 +51,7 @@ import httpx
 
 from tests.differential import jsonio, runner
 from tests.differential.compare import differences
-from tests.differential.fake_toolbox import FakeToolbox, installed
+from tests.differential.fake_toolbox import _EXECUTE, FakeToolbox, installed
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -69,6 +75,10 @@ class Scenario:
     #: Capabilities that answer 503 (a failure while executing).
     failing: frozenset[str] = frozenset()
 
+    def describe(self) -> dict[str, Any]:
+        return {"gate": self.gate, "catalogue": self.catalogue, "withheld": sorted(self.withheld),
+                "failing": sorted(self.failing)}
+
 
 SCENARIOS: dict[str, Scenario] = {
     # The baseline's control: no catalogue, the gate off. The causal profile
@@ -79,15 +89,12 @@ SCENARIOS: dict[str, Scenario] = {
     "failing": Scenario(gate="enforce", catalogue=True, failing=frozenset({"math.verbalize"})),
 }
 
-#: The family each call belongs to. ``pdf.render`` and ``vlm`` serve several
-#: families: they count as formulas inside the causal stage, and as
-#: ``shared`` elsewhere, where the call alone does not say which.
 FORMULA_CAPABILITIES = frozenset({"math.recognize", "math.convert", "math.verbalize"})
-PHASES = ("enrichment", "executor", "causal-stage", "canonical")
-#: The phases a plan accounts for: a call elsewhere is made outside the plan.
+#: The phases a plan accounts for. A call in any other phase is outside the
+#: plan, enrichment included: 2.4 reads formulas there, before it plans.
 PLANNED_PHASES = frozenset({"executor", "causal-stage"})
 
-#: Where a reader's document lives: a volatile entry never reaches these.
+#: Where a reader's document lives: a volatile field never reaches these.
 PROTECTED = (
     "/sections", "/technical_warnings", "/accessibility", "/title", "/language", "/audit",
     "/schema_version", "/verbosity", "/audience",
@@ -95,16 +102,30 @@ PROTECTED = (
     "/metadata/pddl_visual_failures", "/metadata/accessibility_verified", "/metadata/page_count",
     "/metadata/pages",
 )
+#: The pointers the recorded harness already drops before any comparison
+#: (``runner.VOLATILE_POINTERS``): recorded with every report, as part of the method.
+INHERITED_VOLATILE = {
+    "pointers": sorted(runner.VOLATILE_POINTERS),
+    "justification": "The harness's own: the source's temporary path, and the ids and expected cost that "
+                     "identify or price the planning state rather than the document (runner.VOLATILE_POINTERS).",
+}
 #: The reasons a call may grow, and only these (ADR-0037, #1010).
 EXCEPTION_REASONS = frozenset({"strict-rederivation", "recovery", "better-result"})
+_GROWTH_FIELDS = frozenset({"family", "capability", "case", "scenario", "reason", "max_delta", "justification",
+                            "evidence"})
+_OUTSIDE_FIELDS = frozenset({"family", "capability", "scope", "justification", "owner", "exit_criterion"})
 
 
 def family_of(capability: str, phase: str) -> str:
-    if capability in FORMULA_CAPABILITIES:
+    """``formulas`` for the math capabilities and anything the causal stage calls; ``unattributed`` otherwise.
+
+    ``pdf.render`` and ``vlm`` serve several families, and outside the causal
+    stage the call alone does not say which: they are counted apart, never
+    guessed, and the totals compare every call.
+    """
+    if capability in FORMULA_CAPABILITIES or phase == "causal-stage":
         return "formulas"
-    if phase == "causal-stage":
-        return "formulas"
-    return "shared"
+    return "unattributed"
 
 
 # --- the volatile fields -------------------------------------------------------------------------
@@ -112,54 +133,41 @@ def family_of(capability: str, phase: str) -> str:
 
 @dataclass(frozen=True)
 class Volatile:
+    """A field that may differ without changing what a reader gets; checked when it is built.
+
+    Only a named technical metadata pointer, without wildcards, that does
+    not reach :data:`PROTECTED`, with a justification. However a comparison
+    is called, no volatile field can hide an accessibility difference.
+    """
+
     path: str
     justification: str
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.path, str) or not self.path.startswith("/metadata/"):
+            raise ValueError(f"a volatile field is a technical metadata pointer (/metadata/...): {self.path!r}")
+        if any(character in self.path for character in "*?["):
+            raise ValueError(f"a volatile field names one pointer, without wildcards: {self.path}")
+        if not isinstance(self.justification, str) or not self.justification.strip():
+            raise ValueError(f"the volatile field {self.path} has no justification")
+        for protected in PROTECTED:
+            if self.path.startswith(protected) or protected.startswith(self.path):
+                raise ValueError(f"the volatile field {self.path} reaches {protected}, which a reader gets")
 
-def _literal_prefix(pattern: str) -> str:
-    """The part of a pointer pattern before its first wildcard."""
-    for index, character in enumerate(pattern):
-        if character in "*?[":
-            return pattern[:index]
-    return pattern
-
-
-def _reaches_protected(pattern: str) -> str | None:
-    prefix = _literal_prefix(pattern)
-    for protected in PROTECTED:
-        if prefix.startswith(protected) or protected.startswith(prefix):
-            return protected
-    return None
+    def covers(self, pointer: str) -> bool:
+        return pointer == self.path or pointer.startswith(self.path + "/")
 
 
 def load_volatile(path: Path = VOLATILE) -> tuple[Volatile, ...]:
-    """The volatile fields; raises when one is unjustified or reaches a protected field."""
-    entries = jsonio.load(path)["volatile"]
-    volatile = []
-    for entry in entries:
-        pointer, justification = entry.get("path"), entry.get("justification")
-        if not isinstance(pointer, str) or not pointer.startswith("/"):
-            raise ValueError(f"a volatile field is a JSON pointer pattern: {pointer!r}")
-        if not isinstance(justification, str) or not justification.strip():
-            raise ValueError(f"the volatile field {pointer} has no justification")
-        protected = _reaches_protected(pointer)
-        if protected is not None:
-            raise ValueError(f"the volatile field {pointer} reaches {protected}, which a reader gets")
-        volatile.append(Volatile(pointer, justification))
-    return tuple(volatile)
+    """The volatile fields, each checked (:class:`Volatile`)."""
+    return tuple(Volatile(entry.get("path"), entry.get("justification")) for entry in jsonio.load(path)["volatile"])
 
 
-def volatile_digest(path: Path = VOLATILE) -> str:
+def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# --- the comparison ------------------------------------------------------------------------------
-
-
-def _matches(pointer: str, volatile: Volatile) -> bool:
-    from fnmatch import fnmatchcase
-
-    return fnmatchcase(pointer, volatile.path) or fnmatchcase(pointer, volatile.path + "/*")
+# --- the verdicts ----------------------------------------------------------------------------------
 
 
 def compare_profiles(reference: Any, candidate: Any, volatile: tuple[Volatile, ...]) -> dict[str, Any]:
@@ -168,10 +176,11 @@ def compare_profiles(reference: Any, candidate: Any, volatile: tuple[Volatile, .
     Structural: the same blocks, text, LaTeX, MathML, speech, alt text,
     structure and warnings. It does not claim mathematical equivalence.
     """
-    found = differences(reference, candidate)
+    if not all(isinstance(entry, Volatile) for entry in volatile):
+        raise TypeError("the volatile fields are Volatile entries, checked when they are built")
     ignored, counted = [], []
-    for difference in found:
-        match = next((entry for entry in volatile if _matches(difference["path"], entry)), None)
+    for difference in differences(reference, candidate):
+        match = next((entry for entry in volatile if entry.covers(difference["path"])), None)
         if match is None:
             counted.append(difference)
         else:
@@ -179,11 +188,42 @@ def compare_profiles(reference: Any, candidate: Any, volatile: tuple[Volatile, .
     return {"equivalent": not counted, "differences": counted, "volatile": ignored}
 
 
-@dataclass
+#: How a causal run ends, as the report sees it.
+CAUSAL_RESULTS = ("completed", "incomplete", "fallback", "error", "skipped", "missing")
+
+
+def experiment_of(stage: dict[str, Any] | None) -> dict[str, Any]:
+    """Whether the causal profile actually ran, and how it ended.
+
+    Valid: the stage planned and its loop ended, completed or not (an
+    incomplete loop falls back by design, and is the causal profile's result
+    in an adverse scenario). Invalid: no record, a skipped stage, or a
+    fallback because it could not run (no catalogue, an error of the
+    infrastructure, a handler defect, an untrusted checkpoint). A document
+    from an invalid experiment is the 2.4 profile's, and says nothing of the
+    causal one: it never counts toward an acceptance.
+    """
+    if stage is None:
+        return {"valid": False, "causal_result": "missing", "reason": "no causal stage record"}
+    outcome = stage.get("outcome")
+    if outcome == "skipped":
+        return {"valid": False, "causal_result": "skipped", "reason": stage.get("reason", "")}
+    if stage.get("fallback") is not None:
+        if outcome == "incomplete":
+            return {"valid": True, "causal_result": "incomplete", "reason": stage.get("reason", "")}
+        return {"valid": False, "causal_result": "fallback" if outcome == "unavailable" else "error",
+                "reason": stage.get("reason", "")}
+    return {"valid": outcome == "completed", "causal_result": "completed" if outcome == "completed" else "error",
+            "reason": stage.get("message", "")}
+
+
+@dataclass(frozen=True)
 class Call:
     capability: str
     phase: str
-    accepted: bool
+    #: The fake answered 200. Not whether the core accepted the result: the
+    #: simulator cannot see that (#1010), so it is never an acceptance alone.
+    transport_ok: bool
 
     @property
     def family(self) -> str:
@@ -191,53 +231,148 @@ class Call:
 
 
 def summarize(calls: list[Call]) -> dict[str, Any]:
-    """Attempts and accepted calls by family, capability and phase, and those outside the plan."""
+    """Attempts and transport successes by family, capability and phase; the totals; those outside the plan."""
     table: dict[str, dict[str, dict[str, dict[str, int]]]] = {}
-    outside: Counter[str] = Counter()
+    outside: dict[str, Counter[str]] = {}
     for call in calls:
         cell = table.setdefault(call.family, {}).setdefault(call.capability, {}).setdefault(
-            call.phase, {"attempts": 0, "accepted": 0})
+            call.phase, {"attempts": 0, "transport_ok": 0})
         cell["attempts"] += 1
-        cell["accepted"] += int(call.accepted)
-        if call.phase not in PLANNED_PHASES and call.phase != "enrichment":
-            outside[call.family] += 1
-    attempts = Counter(call.family for call in calls)
-    return {"by_family": table, "attempts": dict(sorted(attempts.items())),
-            "outside_plan": dict(sorted(outside.items()))}
+        cell["transport_ok"] += int(call.transport_ok)
+        if call.phase not in PLANNED_PHASES:
+            outside.setdefault(call.family, Counter())[f"{call.capability}@{call.phase}"] += 1
+    return {
+        "by_family": table,
+        "attempts": dict(sorted(Counter(call.family for call in calls).items())),
+        "by_capability": dict(sorted(Counter(call.capability for call in calls).items())),
+        "total": len(calls),
+        "outside_plan": {family: dict(sorted(counts.items())) for family, counts in sorted(outside.items())},
+    }
+
+
+def _checked(entries: list[dict[str, Any]], fields: frozenset[str], kind: str) -> list[dict[str, Any]]:
+    for entry in entries:
+        if set(entry) != fields:
+            raise ValueError(f"a {kind} exception has exactly {sorted(fields)}: {entry}")
+        if any(not str(value).strip() for value in entry.values()):
+            raise ValueError(f"a {kind} exception leaves a field empty: {entry}")
+    return entries
 
 
 def calls_report(
-    reference: dict[str, Any], candidate: dict[str, Any], exceptions: list[dict[str, str]] | None = None
+    reference: dict[str, Any], candidate: dict[str, Any], *, case: str, scenario: str,
+    growth: list[dict[str, Any]] | None = None, outside: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Whether the candidate's calls grow, by family, and the exceptions that explain it."""
-    allowed: dict[str, list[dict[str, str]]] = {}
-    for exception in exceptions or []:
-        if exception.get("reason") not in EXCEPTION_REASONS:
-            raise ValueError(f"an exception needs one of {sorted(EXCEPTION_REASONS)}: {exception}")
-        allowed.setdefault(exception["family"], []).append(exception)
-    families = sorted(set(reference["attempts"]) | set(candidate["attempts"]))
-    verdict = {}
-    for family in families:
-        before, after = reference["attempts"].get(family, 0), candidate["attempts"].get(family, 0)
-        grew = after > before
-        verdict[family] = {
-            "reference": before, "candidate": after, "grew": grew,
-            "explained": grew and family in allowed, "exceptions": allowed.get(family, []),
-        }
-    return {"families": verdict,
-            "do_not_grow": all(not item["grew"] or item["explained"] for item in verdict.values())}
+    """The call criteria, each reported apart: growth by capability, and calls outside the plan.
+
+    A growth exception names its family, capability, case and scenario, one
+    of :data:`EXCEPTION_REASONS`, the largest delta it allows, a
+    justification and the evidence; it explains only that delta, in that
+    case and scenario. An outside-the-plan exception follows ADR-0037: scope,
+    justification, owner and exit criterion. Raw growth is reported whatever
+    explains it.
+    """
+    growth = _checked(growth or [], _GROWTH_FIELDS, "growth")
+    outside = _checked(outside or [], _OUTSIDE_FIELDS, "outside-the-plan")
+    for entry in growth:
+        if entry["reason"] not in EXCEPTION_REASONS:
+            raise ValueError(f"a growth exception's reason is one of {sorted(EXCEPTION_REASONS)}: {entry}")
+        if not isinstance(entry["max_delta"], int) or entry["max_delta"] < 1:
+            raise ValueError(f"a growth exception allows a positive integer delta: {entry}")
+    capabilities = sorted(set(reference["by_capability"]) | set(candidate["by_capability"]))
+    rows = {}
+    for capability in capabilities:
+        before, after = reference["by_capability"].get(capability, 0), candidate["by_capability"].get(capability, 0)
+        allowed = [entry for entry in growth if (entry["capability"], entry["case"], entry["scenario"])
+                   == (capability, case, scenario)]
+        delta = after - before
+        explained = delta <= 0 or any(delta <= entry["max_delta"] for entry in allowed)
+        rows[capability] = {"reference": before, "candidate": after, "delta": delta, "explained": explained,
+                            "exceptions": allowed}
+    outside_rows = {}
+    for family, counts in candidate["outside_plan"].items():
+        listed = {entry["capability"] for entry in outside if entry["family"] == family}
+        unlisted = {key: count for key, count in counts.items() if key.split("@")[0] not in listed}
+        outside_rows[family] = {"calls": counts, "unlisted": unlisted, "zero_or_listed": not unlisted}
+    return {
+        "by_capability": rows,
+        "totals": {"reference": reference["total"], "candidate": candidate["total"],
+                   "delta": candidate["total"] - reference["total"]},
+        "grew": any(row["delta"] > 0 for row in rows.values()),
+        "do_not_grow": all(row["explained"] for row in rows.values()),
+        "outside_plan": outside_rows,
+        "outside_plan_zero_or_listed": all(row["zero_or_listed"] for row in outside_rows.values()),
+    }
 
 
 # --- running a case --------------------------------------------------------------------------------
 
 
-class CatalogueToolbox(FakeToolbox):
-    """The differential fake, publishing a catalogue and recording whether it accepted each call."""
+class PhaseMeter:
+    """The phase the pipeline is in, as the stages are entered; read once per call, under the fake's lock.
 
-    def __init__(self, case: dict[str, Any], *, catalogue: dict[str, Any] | None, **kwargs: Any) -> None:
+    The harness runs one case at a time, and its stages one after another
+    (an executor or causal stage thread runs while the event loop waits), so
+    the current phase is the one every concurrent call of that stage shares.
+    """
+
+    def __init__(self) -> None:
+        self.phase = "enrichment"
+        self._lock = threading.Lock()
+
+    def current(self) -> str:
+        with self._lock:
+            return self.phase
+
+    def _enter(self, phase: str) -> str:
+        with self._lock:
+            previous, self.phase = self.phase, phase
+        return previous
+
+    def _leave(self, previous: str) -> None:
+        with self._lock:
+            self.phase = previous
+
+    @contextlib.contextmanager
+    def installed(self) -> Iterator[PhaseMeter]:
+        from acessilia_core.execution.executor import ExecutorAgent
+        from acessilia_core.pipeline import canonical_builder, causal_runtime
+
+        execute, canonical, stage = (ExecutorAgent.execute, canonical_builder.build_canonical_document,
+                                     causal_runtime.run_causal_formulas)
+
+        def within(phase, function):
+            def run(*args, **kwargs):
+                previous = self._enter(phase)
+                try:
+                    return function(*args, **kwargs)
+                finally:
+                    self._leave(previous)
+            return run
+
+        async def causal(*args, **kwargs):
+            previous = self._enter("causal-stage")
+            try:
+                return await stage(*args, **kwargs)
+            finally:
+                self._leave(previous)
+
+        with patch.object(ExecutorAgent, "execute", within("executor", execute)), patch.object(
+            canonical_builder, "build_canonical_document", within("canonical", canonical)
+        ), patch.object(causal_runtime, "run_causal_formulas", causal):
+            yield self
+
+
+class CatalogueToolbox(FakeToolbox):
+    """The differential fake (subclassed, not edited), publishing a catalogue and recording each call once."""
+
+    def __init__(self, case: dict[str, Any], *, catalogue: dict[str, Any] | None, meter: PhaseMeter,
+                 **kwargs: Any) -> None:
         super().__init__(case, **kwargs)
         self.catalogue = catalogue
-        self.outcomes: list[tuple[str, bool]] = []
+        self.meter = meter
+        self.records: list[Call] = []
+        self._records_lock = threading.Lock()
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -246,20 +381,16 @@ class CatalogueToolbox(FakeToolbox):
                 return httpx.Response(200, json=self.catalogue["capabilities"])
             if path == "/v1/providers":
                 return httpx.Response(200, json=self.catalogue["providers"])
+        match = _EXECUTE.match(path)
+        capability = match["capability"] if match else ("vlm" if path.startswith("/v1/vlm") else None)
+        # The phase is read when the call arrives, and the call is recorded with
+        # its own answer: one record per call, whatever runs concurrently.
+        phase = self.meter.current() if capability else None
         response = super().handle(request)
-        match = runner_execute(path)
-        if match is not None:
-            self.outcomes.append((match, response.status_code == 200))
-        elif path.startswith("/v1/vlm"):
-            self.outcomes.append(("vlm", response.status_code == 200))
+        if capability is not None and phase is not None:
+            with self._records_lock:
+                self.records.append(Call(capability, phase, response.status_code == 200))
         return response
-
-
-def runner_execute(path: str) -> str | None:
-    from tests.differential.fake_toolbox import _EXECUTE
-
-    match = _EXECUTE.match(path)
-    return match["capability"] if match else None
 
 
 def scenario_catalogue(scenario: Scenario) -> dict[str, Any] | None:
@@ -274,54 +405,10 @@ def scenario_catalogue(scenario: Scenario) -> dict[str, Any] | None:
     }
 
 
-@dataclass
-class PhaseMeter:
-    """The phase each call is made in, observed without changing a result."""
-
-    phase: str = "enrichment"
-    phases: list[str] = field(default_factory=list)
-
-    @contextlib.contextmanager
-    def installed(self, fake: CatalogueToolbox) -> Iterator[PhaseMeter]:
-        from acessilia_core.execution.executor import ExecutorAgent
-        from acessilia_core.pipeline import canonical_builder, causal_runtime
-
-        execute, canonical, stage = (ExecutorAgent.execute, canonical_builder.build_canonical_document,
-                                     causal_runtime.run_causal_formulas)
-        handle = fake.handle
-
-        def within(phase, function):
-            def run(*args, **kwargs):
-                previous, self.phase = self.phase, phase
-                try:
-                    return function(*args, **kwargs)
-                finally:
-                    self.phase = previous
-            return run
-
-        async def causal(*args, **kwargs):
-            previous, self.phase = self.phase, "causal-stage"
-            try:
-                return await stage(*args, **kwargs)
-            finally:
-                self.phase = previous
-
-        def tagged(request):
-            before = len(fake.outcomes)
-            response = handle(request)
-            self.phases.extend([self.phase] * (len(fake.outcomes) - before))
-            return response
-
-        with patch.object(ExecutorAgent, "execute", within("executor", execute)), patch.object(
-            canonical_builder, "build_canonical_document", within("canonical", canonical)
-        ), patch.object(causal_runtime, "run_causal_formulas", causal), patch.object(fake, "handle", tagged):
-            yield self
-
-
 def run_profile_case(
     case_path: Path, *, profile: str, scenario: str, fast_downward: Path | None = None,
 ) -> dict[str, Any]:
-    """``runner.run_case`` for ``profile`` in ``scenario``: the canonical document and the calls, by phase."""
+    """``runner.run_case`` for ``profile`` in ``scenario``: the canonical document and the calls."""
     import backend.config.settings  # noqa: F401  (loads .env before the environment is cleaned)
     from acessilia_core.planning import toolbox_gate
 
@@ -338,37 +425,67 @@ def run_profile_case(
                    enable_ocr=False, extractor_backend="toolbox", planning_profile=profile,
                    fast_downward=fast_downward if profile == "causal@1" else None)
 
+    meter = PhaseMeter()
     with runner.hermetic_environment(environment) as workdir:
-        fake = CatalogueToolbox(case, catalogue=scenario_catalogue(setting))
+        fake = CatalogueToolbox(case, catalogue=scenario_catalogue(setting), meter=meter)
         source = workdir / f"{case_path.parent.name}.pdf"
         shutil.copy(runner.SOURCE_PDF, source)
-        meter = PhaseMeter()
-        # The meter wraps the fake's handler before the transport takes it.
         with patch.object(runner, "_orchestrator", orchestrator), patch.dict(toolbox_gate._caches, clear=True), \
-                meter.installed(fake), installed(fake):
+                meter.installed(), installed(fake):
             canonical, cacheable = asyncio.run(runner._run(source, case.get("mode", "normal")))
-    calls = [Call(capability, phase, accepted)
-             for (capability, accepted), phase in zip(fake.outcomes, meter.phases, strict=True)]
-    return {"canonical": runner.normalize(canonical), "calls": summarize(calls), "cacheable": cacheable,
+    # Checked against the fake's own count (it appends under its lock): a call
+    # lost or doubled by the recording fails the run instead of skewing it.
+    if Counter(call.capability for call in fake.records) != Counter(fake.calls):
+        raise RuntimeError("the calls recorded differ from the fake's own count: a call was lost or doubled")
+    return {"canonical": runner.normalize(canonical), "calls": summarize(fake.records), "cacheable": cacheable,
             "unhandled": sorted(set(fake.unhandled))}
 
 
+def method_identity(case_path: Path, scenario: str, fast_downward: Path | None) -> dict[str, Any]:
+    """What a report depends on: the code, the harness and case, the policy and the backends."""
+    import acessilia_core
+
+    try:
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True,
+                                check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):  # pragma: no cover - outside a checkout
+        commit = "unknown"
+    return {
+        "commit": commit,
+        "core_version": acessilia_core.__version__,
+        "harness": runner.identity(),
+        "case_sha256": _sha256(case_path),
+        "scenario": {"name": scenario, **SCENARIOS[scenario].describe()},
+        "volatile_sha256": _sha256(VOLATILE),
+        "inherited_volatile": INHERITED_VOLATILE,
+        "catalogue_sha256": _sha256(CATALOGUE),
+        "profiles": {"obligations@2.4": {"backend": "internal"},
+                     "causal@1": {"backend": "fast-downward", "driver": str(fast_downward) if fast_downward else None,
+                                  "search": "astar(blind())"}},
+    }
+
+
 def compare_case(
-    case_path: Path, scenario: str, *, fast_downward: Path | None, exceptions: list[dict[str, str]] | None = None,
+    case_path: Path, scenario: str, *, fast_downward: Path | None,
+    growth: list[dict[str, Any]] | None = None, outside: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Both profiles on one case and scenario, and the verdict."""
+    """Both profiles on one case and scenario, and the verdicts."""
     volatile = load_volatile()
     reference = run_profile_case(case_path, profile="obligations@2.4", scenario=scenario)
     candidate = run_profile_case(case_path, profile="causal@1", scenario=scenario, fast_downward=fast_downward)
+    stage = candidate["canonical"].get("metadata", {}).get("pddl_causal_formulas")
+    case = case_path.parent.name
     return {
-        "case": case_path.parent.name,
+        "schema": "profile-comparison@1",
+        "case": case,
         "scenario": scenario,
-        "method": {"volatile_sha256": volatile_digest(), "catalogue_sha256":
-                   hashlib.sha256(CATALOGUE.read_bytes()).hexdigest(), "profiles": list(PROFILES)},
+        "method": method_identity(case_path, scenario, fast_downward),
+        "experiment": experiment_of(stage),
         "documents": compare_profiles(reference["canonical"], candidate["canonical"], volatile),
         "calls": {"obligations@2.4": reference["calls"], "causal@1": candidate["calls"],
-                  "verdict": calls_report(reference["calls"], candidate["calls"], exceptions)},
-        "causal_stage": candidate["canonical"].get("metadata", {}).get("pddl_causal_formulas"),
+                  "verdict": calls_report(reference["calls"], candidate["calls"], case=case, scenario=scenario,
+                                          growth=growth, outside=outside)},
+        "causal_stage": stage,
         "unhandled": sorted(set(reference["unhandled"]) | set(candidate["unhandled"])),
     }
 

@@ -26,6 +26,7 @@ from acessilia_core.execution.causal_checkpoint_store import (
     CausalCheckpointConflict,
     JobCausalCheckpointStore,
 )
+from acessilia_core.manifest.models import validate_delivered_manifest
 from acessilia_core.pipeline import causal_runtime, causal_stage
 from acessilia_core.pipeline.causal_runtime import (
     discard_causal_checkpoint,
@@ -130,6 +131,7 @@ def test_the_stage_runs_on_a_copy_and_its_end_is_adopted(tmp_path, planner, stag
     metadata = _run(manifest, source, tmp_path, planner, checkpoints)
     assert metadata["outcome"] == "completed" and metadata["formulas"] == {"f1": "delivered"}
     assert manifest.obligations[0].status == "satisfied" and manifest.elements[0].metadata["mathml"] == MATHML
+    validate_delivered_manifest(manifest)  # what the orchestrator checks before delivering (#1065 review)
     assert PHASE_CAUSAL in checkpoints.phases  # the job's store
 
 

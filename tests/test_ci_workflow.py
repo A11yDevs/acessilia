@@ -290,6 +290,9 @@ def test_the_profile_comparison_runs_with_the_pinned_planner_and_is_verified() -
     assert '("formulas", "inline-math", "degraded")' in reject
     assert '("catalogue", "unavailable", "failing")' in reject
     assert "profile-comparison" in steps["Upload the backend test report"]["with"]["path"]
+    # The nine JSON reports are checked, not only the JUnit names.
+    assert 'Path("var/test-results/profile-comparison") / f"{case}-{scenario}.json"' in reject
+    assert '"profile-comparison@1", case, scenario' in reject and 'report["experiment"]["valid"]' in reject
 
 
 def test_component_jobs_keep_the_bounded_app_parallelism() -> None:
@@ -297,7 +300,9 @@ def test_component_jobs_keep_the_bounded_app_parallelism() -> None:
     steps = {step.get("name"): step for step in job["steps"]}
     run = steps["Run ${{ matrix.component }} test suite"]["run"]
 
-    assert 'app) args=(-m "not e2e and not integration" -n 4 --dist worksteal)' in run
+    # The Fast Downward comparisons run in the planning job; here they are
+    # deselected, never collected and skipped (#934 PR 4a).
+    assert 'app) args=(-m "not e2e and not integration and not fast_downward" -n 4 --dist worksteal)' in run
     assert "coverage=(backend frontend)" in run
     assert '--junitxml="$GITHUB_WORKSPACE/var/test-results/$COMPONENT.xml"' in run
     assert "Collect complete test suite" not in steps

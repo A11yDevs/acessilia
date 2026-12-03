@@ -47,6 +47,11 @@ FORMULA_CONVERSION_CONTEXT = "formula_conversion"
 #: mode did not accept (``pipeline.causal_stage``, #934): kept in the manifest,
 #: never exported as the formula's representation nor in its block metadata.
 FORMULA_UNVALIDATED = "formula_unvalidated"
+#: How the causal formula stage delivered a formula (profile, status, the
+#: loop's outcome and its message): provenance kept in the manifest, never
+#: exported, and never an obligation attempt, whose methods are the 2.4
+#: catalogue's (#1065 review).
+FORMULA_CAUSAL_DELIVERY = "formula_causal_delivery"
 
 #: Metadata computed from an element's content. A handler that changes the
 #: text or table AST drops these when the revision differs.
@@ -61,8 +66,9 @@ DERIVED_CONTENT_KEYS = frozenset(
         "verbalization",
         "latex_normalized",
         FORMULA_CONVERSION_CONTEXT,
-        # What the causal stage set aside was about the old content too.
+        # What the causal stage set aside, or recorded, was about the old content too.
         FORMULA_UNVALIDATED,
+        FORMULA_CAUSAL_DELIVERY,
     }
 )
 

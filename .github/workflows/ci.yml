@@ -642,7 +642,7 @@ jobs:
           args=()
           coverage=()
           case "$COMPONENT" in
-            app) args=(-m "not e2e and not integration" -n 4 --dist worksteal); coverage=(backend frontend) ;;
+            app) args=(-m "not e2e and not integration and not fast_downward" -n 4 --dist worksteal); coverage=(backend frontend) ;;
             docstruct) coverage=(docstruct) ;;
             sdk) coverage=(acessilia_sdk) ;;
             core) coverage=(acessilia_core) ;;
@@ -866,6 +866,24 @@ jobs:
                   f"missing or not passed {sorted(EXPECTED - passed)}, unexpected {sorted(passed - EXPECTED)}"
               )
           print(f"Fast Downward verified: {len(passed)} test(s), all passed.")
+
+          # The comparison's evidence: one JSON report per case and scenario,
+          # complete and about what it says it is (#934 PR 4a).
+          import json
+
+          for case in ("formulas", "inline-math", "degraded"):
+              for scenario in ("catalogue", "unavailable", "failing"):
+                  path = Path("var/test-results/profile-comparison") / f"{case}-{scenario}.json"
+                  if not path.is_file():
+                      raise SystemExit(f"profile comparison report missing: {path}")
+                  report = json.loads(path.read_text(encoding="utf-8"))
+                  if (report.get("schema"), report.get("case"), report.get("scenario")) != (
+                      "profile-comparison@1", case, scenario
+                  ):
+                      raise SystemExit(f"profile comparison report is not about {case}/{scenario}: {path}")
+                  if not report["experiment"]["valid"] or report["unhandled"]:
+                      raise SystemExit(f"profile comparison report is not a valid experiment: {path}")
+          print("Profile comparison reports verified: 9 case/scenario reports.")
           PY
 
       - name: Upload the backend test report

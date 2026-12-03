@@ -4,20 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 
+import httpx
 import pytest
 
 from tests.differential import profiles, runner
-from tests.differential.profiles import Call, Volatile
+from tests.differential.profiles import Call, CatalogueToolbox, PhaseMeter, Volatile
 
 FORMULAS = runner.CASES / "formulas" / "case.json"
-
-
-def _volatile_file(tmp_path, entries):
-    path = tmp_path / "volatile.json"
-    path.write_text(json.dumps({"volatile": entries}), encoding="utf-8")
-    return path
 
 
 # --- the volatile fields --------------------------------------------------------------------------
@@ -28,20 +24,31 @@ def test_the_fixed_volatile_fields_load():
 
 
 @pytest.mark.parametrize(
-    "pattern",
-    ["/sections/0/children/1/mathml", "/sections*", "/technical_warnings/0", "/*", "/metadata/pages/0",
-     "/metadata/pddl_unsatisfied_obligations", "/meta*"],
+    ("path", "error"),
+    [
+        pytest.param("/sections", "technical metadata", id="a-section"),
+        pytest.param("/sections/0/children/1/mathml", "technical metadata", id="a-block-field"),
+        pytest.param("/technical_warnings/0", "technical metadata", id="a-warning"),
+        pytest.param("/metadata/pddl_unsatisfied_obligations", "which a reader gets", id="unsatisfied"),
+        pytest.param("/metadata/pages", "which a reader gets", id="pages"),
+        pytest.param("/metadata", "technical metadata", id="the-whole-metadata"),
+        pytest.param("/metadata/pddl_*", "without wildcards", id="a-glob"),
+    ],
 )
-def test_a_volatile_field_never_reaches_what_a_reader_gets(tmp_path, pattern):
-    with pytest.raises(ValueError, match="which a reader gets"):
-        profiles.load_volatile(_volatile_file(tmp_path, [{"path": pattern, "justification": "x"}]))
+def test_a_volatile_field_never_reaches_what_a_reader_gets_however_it_is_built(path, error):
+    # Checked when the entry is built: compare_profiles cannot be handed one that bypasses the file's checks.
+    with pytest.raises(ValueError, match=error):
+        Volatile(path, "a reason")
 
 
-@pytest.mark.parametrize("entry", [{"path": "/metadata/x"}, {"path": "/metadata/x", "justification": "  "},
-                                   {"path": "metadata/x", "justification": "x"}])
-def test_a_volatile_field_needs_a_pointer_and_a_justification(tmp_path, entry):
-    with pytest.raises(ValueError):
-        profiles.load_volatile(_volatile_file(tmp_path, [entry]))
+def test_a_volatile_field_needs_a_justification():
+    with pytest.raises(ValueError, match="no justification"):
+        Volatile("/metadata/x", "  ")
+
+
+def test_the_comparator_takes_only_checked_volatile_fields():
+    with pytest.raises(TypeError):
+        profiles.compare_profiles({}, {}, ({"path": "/sections", "justification": "x"},))  # type: ignore[arg-type]
 
 
 # --- the comparison -----------------------------------------------------------------------------
@@ -63,30 +70,108 @@ def test_a_difference_a_reader_gets_is_never_volatile():
     assert not verdict["equivalent"] and verdict["differences"] == [{"kind": "changed", "path": "/sections/0/mathml"}]
 
 
+# --- the experiment --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("stage", "valid", "result"),
+    [
+        pytest.param({"profile": "causal@1", "outcome": "completed"}, True, "completed", id="completed"),
+        pytest.param({"outcome": "incomplete", "fallback": "obligations@2.4", "reason": "replan-limit"}, True,
+                     "incomplete", id="incomplete-is-a-causal-result"),
+        pytest.param({"outcome": "unavailable", "fallback": "obligations@2.4", "reason": "CausalCatalogueUnavailable"},
+                     False, "fallback", id="no-catalogue"),
+        pytest.param({"outcome": "error", "fallback": "obligations@2.4", "reason": "OSError: disk"}, False, "error",
+                     id="infrastructure-error"),
+        pytest.param({"outcome": "error", "fallback": "obligations@2.4", "reason": "CausalStageFailed: defect"},
+                     False, "error", id="handler-defect"),
+        pytest.param({"outcome": "skipped", "reason": "dry run"}, False, "skipped", id="dry-run"),
+        pytest.param(None, False, "missing", id="no-record"),
+    ],
+)
+def test_a_fallback_or_an_error_is_never_the_causal_profiles_result(stage, valid, result):
+    experiment = profiles.experiment_of(stage)
+    assert (experiment["valid"], experiment["causal_result"]) == (valid, result)
+
+
 # --- the calls ----------------------------------------------------------------------------------
 
 
-def test_calls_are_counted_by_family_capability_phase_and_accepted_result():
+def test_calls_are_counted_by_family_capability_and_phase_with_their_transport_answer():
     calls = [Call("math.convert", "executor", True), Call("math.convert", "executor", False),
-             Call("math.verbalize", "canonical", True), Call("pdf.render", "causal-stage", True),
-             Call("pdf.render", "enrichment", True)]
+             Call("math.verbalize", "canonical", True), Call("math.recognize", "enrichment", True),
+             Call("pdf.render", "causal-stage", True), Call("pdf.render", "enrichment", True)]
     summary = profiles.summarize(calls)
-    assert summary["by_family"]["formulas"]["math.convert"]["executor"] == {"attempts": 2, "accepted": 1}
-    assert summary["by_family"]["formulas"]["pdf.render"]["causal-stage"] == {"attempts": 1, "accepted": 1}
-    assert summary["by_family"]["shared"]["pdf.render"]["enrichment"] == {"attempts": 1, "accepted": 1}
-    assert summary["attempts"] == {"formulas": 4, "shared": 1}
-    # The canonical build's call is outside the plan; enrichment is not planned either, but it is not a family call.
-    assert summary["outside_plan"] == {"formulas": 1}
+    assert summary["by_family"]["formulas"]["math.convert"]["executor"] == {"attempts": 2, "transport_ok": 1}
+    assert summary["by_family"]["formulas"]["pdf.render"]["causal-stage"] == {"attempts": 1, "transport_ok": 1}
+    assert summary["by_family"]["unattributed"]["pdf.render"]["enrichment"] == {"attempts": 1, "transport_ok": 1}
+    assert summary["total"] == 6 and summary["by_capability"]["pdf.render"] == 2
+    # Outside the plan: every phase but the executor and the causal stage, enrichment included.
+    assert summary["outside_plan"] == {"formulas": {"math.recognize@enrichment": 1, "math.verbalize@canonical": 1},
+                                       "unattributed": {"pdf.render@enrichment": 1}}
 
 
-def test_calls_that_grow_need_an_exception_with_a_listed_reason():
-    reference, candidate = {"attempts": {"formulas": 3}}, {"attempts": {"formulas": 5}}
-    assert not profiles.calls_report(reference, candidate)["do_not_grow"]
-    explained = profiles.calls_report(reference, candidate,
-                                      [{"family": "formulas", "reason": "strict-rederivation"}])
-    assert explained["do_not_grow"] and explained["families"]["formulas"]["explained"]
-    with pytest.raises(ValueError, match="needs one of"):
-        profiles.calls_report(reference, candidate, [{"family": "formulas", "reason": "because"}])
+def _summary(**by_capability):
+    return {"by_capability": by_capability, "total": sum(by_capability.values()), "outside_plan": {}}
+
+
+def _growth(**changes):
+    entry = {"family": "formulas", "capability": "math.convert", "case": "formulas", "scenario": "catalogue",
+             "reason": "strict-rederivation", "max_delta": 2, "justification": "provenance-less MathML",
+             "evidence": "the extractor's MathML has no provenance"}
+    return {**entry, **changes}
+
+
+def test_growth_is_reported_raw_and_explained_only_within_an_exceptions_scope_and_delta():
+    reference, candidate = _summary(**{"math.convert": 1}), _summary(**{"math.convert": 3})
+    plain = profiles.calls_report(reference, candidate, case="formulas", scenario="catalogue")
+    assert plain["grew"] and not plain["do_not_grow"] and plain["totals"]["delta"] == 2
+    explained = profiles.calls_report(reference, candidate, case="formulas", scenario="catalogue", growth=[_growth()])
+    assert explained["grew"] and explained["do_not_grow"]
+    for other in (_growth(case="degraded"), _growth(scenario="failing"), _growth(max_delta=1),
+                  _growth(capability="math.verbalize")):
+        report = profiles.calls_report(reference, candidate, case="formulas", scenario="catalogue", growth=[other])
+        assert not report["do_not_grow"]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [_growth(reason="because"), _growth(max_delta=0), _growth(justification=" "),
+     {key: value for key, value in _growth().items() if key != "evidence"}, {**_growth(), "extra": "x"}],
+)
+def test_a_growth_exception_is_refused_unless_complete_and_listed(entry):
+    with pytest.raises(ValueError):
+        profiles.calls_report(_summary(), _summary(), case="formulas", scenario="catalogue", growth=[entry])
+
+
+def test_calls_outside_the_plan_are_judged_apart_and_listed_with_an_owner_and_an_exit():
+    candidate = {**_summary(), "outside_plan": {"formulas": {"math.verbalize@canonical": 3}}}
+    report = profiles.calls_report(_summary(), candidate, case="formulas", scenario="catalogue")
+    assert not report["outside_plan_zero_or_listed"]
+    listed = [{"family": "formulas", "capability": "math.verbalize", "scope": "canonical build",
+               "justification": "ADR-0036", "owner": "core", "exit_criterion": "#934 PR 5"}]
+    report = profiles.calls_report(_summary(), candidate, case="formulas", scenario="catalogue", outside=listed)
+    assert report["outside_plan_zero_or_listed"]
+
+
+def test_concurrent_calls_are_each_recorded_once_with_their_phase():
+    meter = PhaseMeter()
+    fake = CatalogueToolbox({}, catalogue=None, meter=meter)
+    barrier = threading.Barrier(8)
+    url = "http://toolbox.differential.test/v1/capabilities/math.convert:execute"
+
+    def call():
+        barrier.wait()
+        fake.handle(httpx.Request("POST", url))
+
+    meter.phase = "executor"
+    threads = [threading.Thread(target=call) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(fake.records) == len(fake.calls) == 8
+    assert {record.phase for record in fake.records} == {"executor"}
 
 
 def test_the_unavailable_scenario_withholds_a_capability_from_the_catalogue():
@@ -99,21 +184,24 @@ def test_the_unavailable_scenario_withholds_a_capability_from_the_catalogue():
 # --- whole runs ------------------------------------------------------------------------------------
 
 
-def test_offline_the_causal_profile_falls_back_to_the_2_4_delivery(tmp_path):
+def test_offline_the_causal_profile_falls_back_and_the_experiment_is_invalid(tmp_path):
     """The control: with the gate off there is no catalogue, so the causal stage does not run (#1063).
 
-    The document is the 2.4 one; the one difference is the fallback warning,
-    which a reader gets and so is never volatile. The calls are the same.
+    The document is the 2.4 one plus the fallback warning, which a reader gets
+    and so is never volatile; the calls are the same. And the experiment is
+    invalid: a fallback is never the causal profile's result.
     """
     planner = tmp_path / "fast-downward.py"
     planner.write_text("")
     report = profiles.compare_case(FORMULAS, "offline", fast_downward=planner)
-    assert report["causal_stage"]["outcome"] == "unavailable"
+    assert report["experiment"] == {"valid": False, "causal_result": "fallback",
+                                    "reason": report["causal_stage"]["reason"]}
     assert report["documents"]["differences"] == [{"kind": "added", "path": "/technical_warnings/0"}]
-    assert report["calls"]["obligations@2.4"] == report["calls"]["causal@1"]
-    assert report["calls"]["verdict"]["do_not_grow"] and report["unhandled"] == []
+    assert report["calls"]["obligations@2.4"] == report["calls"]["causal@1"] and report["unhandled"] == []
     # What ADR-0037 measured: the 2.4 canonical build verbalizes outside the plan.
-    assert report["calls"]["obligations@2.4"]["outside_plan"]["formulas"] > 0
+    assert report["calls"]["obligations@2.4"]["outside_plan"]["formulas"]["math.verbalize@canonical"] > 0
+    assert report["method"]["harness"] == runner.identity()
+    assert report["method"]["inherited_volatile"]["pointers"] == sorted(runner.VOLATILE_POINTERS)
 
 
 def test_the_catalogue_scenario_runs_the_2_4_profile_with_the_gate_on():
@@ -130,18 +218,22 @@ FAST_DOWNWARD = os.environ.get("ACESSILIA_FAST_DOWNWARD")
 @pytest.mark.parametrize("scenario", ["catalogue", "unavailable", "failing"])
 @pytest.mark.parametrize("case", ["formulas", "inline-math", "degraded"])
 def test_the_profiles_are_compared_with_fast_downward(case, scenario):
-    """The comparison itself, recorded whatever it finds: the verdict is the report's, not this test's.
+    """The comparison itself, recorded whatever it finds.
 
-    The test checks that the method ran: the causal stage planned (it did not
-    fall back for want of a planner or catalogue) and the report is complete.
+    The test requires a valid experiment: the causal stage planned and its
+    loop ended (completed, or incomplete, which is the causal profile's
+    result in an adverse scenario). A fallback for want of a catalogue or a
+    planner, or an error of the infrastructure, fails it. Equivalence and the
+    call criteria are the report's, not this test's.
     """
     report = profiles.compare_case(runner.CASES / case / "case.json", scenario, fast_downward=Path(FAST_DOWNWARD))
-    stage = report["causal_stage"]
-    assert stage is not None and stage.get("reason", "").startswith("CausalCatalogueUnavailable") is False
-    assert set(report["documents"]) == {"equivalent", "differences", "volatile"}
-    assert "do_not_grow" in report["calls"]["verdict"] and report["unhandled"] == []
     out = os.environ.get("PROFILE_COMPARISON_REPORT")
-    if out:
+    if out:  # written first, so a failing run still leaves its evidence
         path = Path(out) / f"{case}-{scenario}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(profiles.dumps(report), encoding="utf-8")
+    assert report["experiment"]["valid"], report["experiment"]
+    assert set(report["documents"]) == {"equivalent", "differences", "volatile"}
+    assert {"do_not_grow", "outside_plan_zero_or_listed"} <= set(report["calls"]["verdict"])
+    assert report["unhandled"] == []
+    json.dumps(report)  # the report is plain JSON

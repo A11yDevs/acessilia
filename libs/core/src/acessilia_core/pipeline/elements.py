@@ -15,6 +15,7 @@ from typing import Any
 
 from acessilia_core.i18n import t
 from acessilia_core.manifest.derived import (
+    FORMULA_CAUSAL_DELIVERY,
     FORMULA_CONVERSION_CONTEXT,
     FORMULA_UNVALIDATED,
 )
@@ -141,7 +142,7 @@ _BlockFieldBuilder = Callable[[ManifestElement, str, dict[str, Any]], dict[str, 
 #: produced, not the element the canonical document exposes. A formula's
 #: conversion provenance is read by the invalidation (#871) and then dropped;
 #: so are the conversions the causal stage set aside (#934 PR 3c-3c-2).
-_INTERNAL_METADATA_KEYS = frozenset({FORMULA_CONVERSION_CONTEXT, FORMULA_UNVALIDATED})
+_INTERNAL_METADATA_KEYS = frozenset({FORMULA_CONVERSION_CONTEXT, FORMULA_UNVALIDATED, FORMULA_CAUSAL_DELIVERY})
 
 
 def _build_block_metadata(element: ManifestElement) -> dict[str, Any]:
