@@ -20,7 +20,11 @@ secondary provider (``fusion.apply_page_routes``). So, per page:
   primary elements it replaced (``replaced_primary_pages``); each legitimate
   text block that no element of the page pairs with, and whose text the page
   does not already carry, is inserted after the element paired with the
-  primary block before it;
+  primary block before it. A block that repeats one already selected for the
+  same region is not inserted twice, while the same text in another region
+  stays legitimate content. A restored block keeps its parent when the page
+  still represents it (a paired element or a block restored in the same
+  batch); otherwise the relation is cleared so no reference dangles;
 - a page the text fusion rewrote (``dual-provider-fusion``) no longer has the
   primary blocks anywhere, so the method fails and the obligation goes to
   human review.
@@ -76,7 +80,7 @@ from acessilia_core.pipeline.secondary import (
     _SecondaryExtraction,
 )
 from docstruct.fusion.noise import is_legitimate_text
-from docstruct.fusion.similarity import is_duplicate, pair_block
+from docstruct.fusion.similarity import iou, is_duplicate, pair_block
 
 #: Element types whose text the method rescues. Tables, formulas and pictures
 #: are what the router took the secondary page for; page headers and footers
@@ -310,6 +314,8 @@ def _build_rescued_element(
 ) -> ManifestElement:
     rescued = element.model_copy(deep=True)
     rescued.id = unique_element_id(f"element-rescued-p{page}-{element.id}", existing_ids)
+    # The parent is rebuilt afterwards, once every rescued id on the page is
+    # known; clearing it here keeps a rejected parent from dangling.
     rescued.parent_id = None
     rescued.parent_ref = None
     rescued.metadata = {
@@ -318,6 +324,145 @@ def _build_rescued_element(
         "rescued_by": "rescue-omitted",
     }
     return rescued
+
+
+_Box = tuple[float, float, float, float]
+
+
+def _folded_text(text: str | None) -> str:
+    """``text`` with case and whitespace folded, for an exact comparison."""
+    return " ".join((text or "").casefold().split())
+
+
+def _same_region(
+    element: ManifestElement,
+    box: _Box | None,
+    other: ManifestElement,
+    other_box: _Box | None,
+) -> bool:
+    """Whether two blocks describe the same occurrence of a text.
+
+    The same source element is proof enough. Otherwise the boxes must overlap
+    as much as the block pairing requires: identical text in two regions of the
+    page (a repeated label, two list items) is legitimate content, not a
+    duplicate.
+    """
+    if element.source_ref and element.source_ref == other.source_ref:
+        return True
+    return (
+        box is not None
+        and other_box is not None
+        and iou(box, other_box) >= _MIN_BLOCK_IOU
+    )
+
+
+def _scheduled_duplicate(
+    element: ManifestElement,
+    box: _Box | None,
+    scheduled: list[tuple[ManifestElement, ManifestElement, _Box | None]],
+) -> ManifestElement | None:
+    """The block already selected for the page that repeats ``element``.
+
+    ``_contained`` sees only the page's current text, so two identical primary
+    blocks the secondary lacks would both be inserted. Text alone cannot tell a
+    duplicate from a legitimate repetition, so the decision also uses geometry
+    and provenance (:func:`_same_region`).
+    """
+    text = _folded_text(element.text)
+    if not text:
+        return None
+    for _source, other, other_box in scheduled:
+        if _folded_text(other.text) == text and _same_region(
+            element, box, other, other_box
+        ):
+            return other
+    return None
+
+
+def _parent_cycle(
+    element: ManifestElement, sources: Mapping[str, ManifestElement]
+) -> bool:
+    """Whether the primary hierarchy leads from ``element`` back to it."""
+    seen = {element.id}
+    parent = element.parent_id
+    while parent:
+        if parent in seen:
+            return True
+        seen.add(parent)
+        parent_row = sources.get(parent)
+        parent = parent_row.parent_id if parent_row is not None else None
+    return False
+
+
+def _restore_parent(
+    rescued: ManifestElement,
+    source: ManifestElement,
+    *,
+    mapped_ids: Mapping[str, str],
+    nodes: Mapping[str, ManifestElement],
+    sources: Mapping[str, ManifestElement],
+) -> None:
+    """Point a rescued block at the page's representation of its parent.
+
+    ``mapped_ids`` resolves a primary id to what represents it on the page: the
+    current element it paired with, or the rescued block it became. A parent
+    with neither (a row the manifest rejected, a structure the page lost) would
+    dangle, so the relation stays cleared. A relation that closes a cycle is
+    cleared too, since the manifest model rejects it. When the parent is a
+    current element with another ``source_ref``, ``parent_ref`` follows it and
+    the previous value is kept for traceability, as a join does in
+    :func:`remap_references`.
+    """
+    parent_key = source.parent_id
+    if not parent_key or parent_key == source.id or _parent_cycle(source, sources):
+        return
+    parent_id = mapped_ids.get(parent_key)
+    if parent_id is None or parent_id == rescued.id:
+        return
+    rescued.parent_id = parent_id
+    # ``_build_rescued_element`` cleared the reference; restore it from the
+    # source row now that the relation is provably not dangling.
+    rescued.parent_ref = source.parent_ref
+    parent = nodes.get(parent_id)
+    if (
+        rescued.parent_ref is not None
+        and parent is not None
+        and parent.source_ref is not None
+        and parent.source_ref != rescued.parent_ref
+    ):
+        rescued.metadata["original_parent_ref"] = rescued.parent_ref
+        rescued.parent_ref = parent.source_ref
+
+
+def _restore_parents(
+    scheduled: list[tuple[ManifestElement, ManifestElement, _Box | None]],
+    duplicates: Mapping[str, ManifestElement],
+    *,
+    matched: Mapping[str, str],
+    current: list[ManifestElement],
+    primary: list[ManifestElement],
+) -> None:
+    """Reattach each rescued block to the page's representation of its parent.
+
+    A skipped duplicate counts as the block that represents its text, so a
+    child of a duplicated parent still finds it.
+    """
+    rescued_ids = {source.id: rescued.id for source, rescued, _ in scheduled}
+    rescued_ids.update(
+        {source_id: representative.id for source_id, representative in duplicates.items()}
+    )
+    mapped_ids = {**matched, **rescued_ids}
+    nodes = {element.id: element for element in current}
+    nodes.update({rescued.id: rescued for _, rescued, _ in scheduled})
+    sources = {element.id: element for element in primary}
+    for source, rescued, _ in scheduled:
+        _restore_parent(
+            rescued,
+            source,
+            mapped_ids=mapped_ids,
+            nodes=nodes,
+            sources=sources,
+        )
 
 
 def _collect_page_rescues(
@@ -337,6 +482,11 @@ def _collect_page_rescues(
 
     #: index in ``current`` after which a rescued block goes (-1: page start)
     inserts: dict[int, list[ManifestElement]] = {}
+    #: source, rescued block and box, in primary reading order
+    scheduled: list[tuple[ManifestElement, ManifestElement, _Box | None]] = []
+    #: a primary row that repeats one already scheduled, by representative
+    duplicates: dict[str, ManifestElement] = {}
+    matched: dict[str, str] = {}
     anchor = -1
     for element in primary:
         box = _element_bbox(element, manifest)
@@ -352,13 +502,23 @@ def _collect_page_rescues(
         if match is not None:
             used.add(match)
             anchor = match
+            matched[element.id] = current[match].id
             continue
         if not _omitted(element, page_text, parent_types):
+            continue
+        representative = _scheduled_duplicate(element, box, scheduled)
+        if representative is not None:
+            duplicates[element.id] = representative
             continue
         rescued = _build_rescued_element(
             element, page=page, existing_ids=existing, provider=provider
         )
+        scheduled.append((element, rescued, box))
         inserts.setdefault(anchor, []).append(rescued)
+
+    _restore_parents(
+        scheduled, duplicates, matched=matched, current=current, primary=primary
+    )
     return inserts
 
 
