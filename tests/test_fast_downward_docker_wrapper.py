@@ -528,16 +528,21 @@ def _limited_functions() -> str:
     return "\n".join(functions)
 
 
-def _watcher_sleeps() -> list[int]:
-    """The pids of the watcher's sleep: a process whose whole command line is ``sleep <limit>``.
+def _watcher_sleeps(group: int) -> list[int]:
+    """The pids of the watcher's sleep in the process group ``group``: ``sleep <limit>`` exactly.
 
-    An exact match, not ``pgrep -f``: a substring would also match any process
-    whose arguments merely mention it (a shell running these tests, say).
+    Confined to the group the test started (#1064 review): another run's
+    watcher, or anyone's ``sleep`` with the same arguments, is never seen nor
+    killed. An orphaned sleep keeps its process group after the shell exits.
     """
-    listing = subprocess.run(["ps", "-A", "-o", "pid=,args="], capture_output=True, text=True).stdout
+    listing = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,args="], capture_output=True, text=True).stdout
     wanted = f"sleep {_WATCHER_LIMIT}"
-    return [int(pid) for pid, _, args in (line.strip().partition(" ") for line in listing.splitlines())
-            if args.strip() == wanted]
+    found = []
+    for line in listing.splitlines():
+        fields = line.split(None, 2)
+        if len(fields) == 3 and int(fields[1]) == group and fields[2].strip() == wanted:
+            found.append(int(fields[0]))
+    return found
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
@@ -552,21 +557,29 @@ def test_a_limited_command_returns_when_it_ends_and_leaves_no_watcher_behind() -
     # (a builtin) ends before the watcher has even started its sleep.
     command = 'sh -c "sleep 0.2; echo answered"'
     script = f"{_limited_functions()}\nout=$(docker_limited {_WATCHER_LIMIT} {command})\nprintf '%s' \"$out\"\n"
+    # Its own session: the inspection and the teardown reach only this group,
+    # never another run's processes (the wrapper's signals are unchanged).
+    process = subprocess.Popen(
+        ["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        start_new_session=True,
+    )
+    group = process.pid
     started = time.monotonic()
     try:
         try:
-            completed = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=15)
+            stdout, stderr = process.communicate(timeout=15)
         except subprocess.TimeoutExpired:
             pytest.fail("the substitution waited for the watcher's limit instead of the command")
         elapsed = time.monotonic() - started
-        assert completed.returncode == 0, completed.stderr
-        assert completed.stdout == "answered"
+        assert process.returncode == 0, stderr
+        assert stdout == "answered"
         assert elapsed < 10, f"the substitution waited for the watcher ({elapsed:.1f}s)"
         deadline = time.monotonic() + 5
-        while _watcher_sleeps() and time.monotonic() < deadline:
+        while _watcher_sleeps(group) and time.monotonic() < deadline:
             time.sleep(0.1)
-        assert _watcher_sleeps() == [], "the cancelled watcher left its sleep running"
+        assert _watcher_sleeps(group) == [], "the cancelled watcher left its sleep running"
     finally:
-        for pid in _watcher_sleeps():
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(group, signal.SIGKILL)
+        if process.poll() is None:
+            process.wait()
