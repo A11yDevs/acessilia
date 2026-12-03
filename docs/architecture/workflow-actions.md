@@ -376,6 +376,19 @@ the manifest. **The enrichment migration needs no domain change.**
    it only operationally, under a partial provider outage; that is
    documented, not forced (#853).
 
+   **The order is free (#853).** No priority, cost difference or edge orders
+   the descriptions, the formula classification, the formula LaTeX and the
+   tables beyond the classification's precedence over the recognition. A
+   picture left undescribed is the largest loss (a formula keeps its text
+   layer, a table its extracted structure), but a priority would turn an
+   operational effect into a data dependency: when the preferred step
+   exhausts, the steps that wait for it would not run at all instead of
+   degrading on their own. The breaker already bounds the cost of an outage,
+   and `libs/core/tests/test_document_step_order.py` runs every admissible
+   order with the same provider failing partway and pins what each one
+   delivers as the outage advances: the steps answered before the breaker
+   opens, then their documented fallbacks.
+
    The #867 review fixed four points of that design:
    - *A stale table marked again.* A satisfied obligation does not cover an
      element whose result the run invalidated since (`DocumentStep.renewed`):

@@ -387,6 +387,20 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
    são ordenados por ele operacionalmente, numa indisponibilidade parcial do
    provider; isso está documentado, não imposto (#853).
 
+   **A ordem é livre (#853).** Nenhuma prioridade, diferença de custo ou
+   aresta ordena as descrições, a classificação e o LaTeX das fórmulas e as
+   tabelas além da precedência da classificação sobre o reconhecimento. Uma
+   imagem sem descrição é a maior perda (uma fórmula mantém sua camada de
+   texto, uma tabela sua estrutura extraída), mas uma prioridade
+   transformaria um efeito operacional em dependência de dados: quando o
+   passo preferido se esgotasse, os passos que esperam por ele não rodariam,
+   em vez de degradarem por conta própria. O breaker já limita o custo de uma
+   indisponibilidade, e `libs/core/tests/test_document_step_order.py` roda
+   todas as ordens admissíveis com o mesmo provider falhando no meio e fixa o
+   que cada uma entrega conforme a indisponibilidade avança: os passos
+   respondidos antes de o breaker abrir, depois suas alternativas
+   documentadas.
+
    A revisão do #867 corrigiu quatro pontos desse desenho:
    - *Uma tabela obsoleta marcada de novo.* Uma obrigação satisfeita não
      cobre um elemento cujo resultado a execução invalidou depois
