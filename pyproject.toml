@@ -94,6 +94,7 @@ markers = [
     "e2e: requires a running Acessilia Toolbox at TOOLBOX_BASE_URL or Core API at CORE_BASE_URL",
     "integration: expensive in-process handler/pipeline test; run in the dedicated integration job",
     "slow: expensive test; part of make test-all and local full runs",
+    "fast_downward: needs a Fast Downward build at ACESSILIA_FAST_DOWNWARD; skipped without one (#790, #934 PR 4a)",
 ]
 
 [tool.ruff]
