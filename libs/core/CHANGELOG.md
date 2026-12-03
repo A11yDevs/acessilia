@@ -11,14 +11,18 @@ orphaned `sleep` kept the command substitution open. Every probe therefore
 cost its whole 2-second limit even when Docker answered at once, and a
 cleanup budget allowed a third of the probes it was meant to. A container
 that appeared late could outlive the budget. The watcher now runs with its
-standard streams on `/dev/null`.
+standard streams on `/dev/null`, and stops its own `sleep` when it is
+cancelled (a trapped `TERM` interrupts the builtin `wait`), so frequent probes
+do not leave sleeps behind.
 
 The wrapper's tests start their Docker stand-in with `python -I -S`: it uses
 the standard library only, and the site hooks (editable installs, the
 coverage subprocess hook) made one call outlast the 2-second limit under
-coverage and parallel load. The late-creation test now also checks that the
-budget is not exhausted and that the cleanup probes more than its limit
-would allow.
+coverage and parallel load. A focused test runs the wrapper's
+`wait_limited`/`docker_limited` in bash: `$(docker_limited N cmd)` returns
+when the command ends, not at the limit, and no watcher `sleep` survives. It
+fails with both earlier versions. The late-creation test also checks that the
+budget is not exhausted, without counting probes.
 
 ## 0.3.63 — the causal formula stage in the runtime, opt-in (#934 PR 3c-3c-2, #1012)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -485,12 +486,7 @@ def test_a_container_created_after_the_timeout_is_still_removed(
     assert run.outcome == "resource-limit"
     assert (state / "rm.txt").exists()
     assert not (state / "present").exists()
-    # A probe costs what Docker takes, not its whole 2-second limit: the 8-second
-    # budget is not spent on the 2 seconds the container takes to appear (#1061).
     assert "cleanup budget exhausted" not in run.detail
-    probes = [line for line in (state / "calls.jsonl").read_text(encoding="utf-8").splitlines()
-              if '"ls"' in line]
-    assert len(probes) > 4
 
 
 def test_the_wrapper_records_create_before_start(tmp_path: Path) -> None:
@@ -516,3 +512,61 @@ def test_the_wrapper_records_create_before_start(tmp_path: Path) -> None:
     assert "--label" in create and create[create.index("--label") + 1].startswith(
         "acessilia.fast-downward.run="
     )
+
+
+#: A limit no other test uses, so the watcher's sleep can be found by its command line.
+_WATCHER_LIMIT = 4711
+
+
+def _limited_functions() -> str:
+    """``wait_limited`` and ``docker_limited`` as the wrapper defines them."""
+    text = WRAPPER.read_text(encoding="utf-8")
+    functions = []
+    for name in ("wait_limited", "docker_limited"):
+        start = text.index(f"{name}() {{")
+        functions.append(text[start:text.index("\n}\n", start) + 3])
+    return "\n".join(functions)
+
+
+def _watcher_sleeps() -> list[int]:
+    """The pids of the watcher's sleep: a process whose whole command line is ``sleep <limit>``.
+
+    An exact match, not ``pgrep -f``: a substring would also match any process
+    whose arguments merely mention it (a shell running these tests, say).
+    """
+    listing = subprocess.run(["ps", "-A", "-o", "pid=,args="], capture_output=True, text=True).stdout
+    wanted = f"sleep {_WATCHER_LIMIT}"
+    return [int(pid) for pid, _, args in (line.strip().partition(" ") for line in listing.splitlines())
+            if args.strip() == wanted]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_limited_command_returns_when_it_ends_and_leaves_no_watcher_behind() -> None:
+    """#1061: in ids=$(docker_limited N cmd) the watcher held the substitution open for N seconds.
+
+    The command answers at once; the limit is long. The substitution must return
+    with the command's output well before the limit, and cancelling the watcher
+    must stop its sleep too. No probe count or stand-in timing is involved.
+    """
+    # The command takes a little time, as a Docker call does: an instant one
+    # (a builtin) ends before the watcher has even started its sleep.
+    command = 'sh -c "sleep 0.2; echo answered"'
+    script = f"{_limited_functions()}\nout=$(docker_limited {_WATCHER_LIMIT} {command})\nprintf '%s' \"$out\"\n"
+    started = time.monotonic()
+    try:
+        try:
+            completed = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=15)
+        except subprocess.TimeoutExpired:
+            pytest.fail("the substitution waited for the watcher's limit instead of the command")
+        elapsed = time.monotonic() - started
+        assert completed.returncode == 0, completed.stderr
+        assert completed.stdout == "answered"
+        assert elapsed < 10, f"the substitution waited for the watcher ({elapsed:.1f}s)"
+        deadline = time.monotonic() + 5
+        while _watcher_sleeps() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert _watcher_sleeps() == [], "the cancelled watcher left its sleep running"
+    finally:
+        for pid in _watcher_sleeps():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
