@@ -2,6 +2,30 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.65 — o roteamento do estágio causal mantém o manifesto válido para o perfil 2.4 (revisão da #1065)
+
+Rodar o perfil causal com o Fast Downward (#934 PR 4a) mostrou que
+`route_causal_report` registrava tentativas com o método `causal@1` nas
+obrigações `verbalize-formula` já existentes das fórmulas. Esse método não era
+admissível nelas, então `validate_delivered_manifest` recusava o manifesto
+entregue.
+
+- Os métodos admissíveis e as tentativas de uma obrigação são agora sempre os
+  do template de fórmula do 2.4 (`mathml`, `latex-verbalizer`, `human-review`).
+  Só uma escalada registra tentativa (`human-review`). O perfil 2.4 transforma
+  todo método admissível num método que pode planejar, então `causal@1` ali
+  seria planejado sem handler.
+- Como o perfil causal entregou cada fórmula (perfil, status, desfecho do
+  ciclo, uma mensagem) fica registrado no elemento, em
+  `formula_causal_delivery` (`manifest.derived.FORMULA_CAUSAL_DELIVERY`). É
+  interno: nunca é exportado e é limpo quando o conteúdo muda.
+- O grafo de obrigações é reconciliado depois dos resultados, em qualquer
+  ordem. Toda obrigação satisfeita com uma predecessora não satisfeita é
+  reaberta (`pending`), até não sobrar nenhuma. Uma fórmula entregue que
+  espera é listada como `blocked`; outra obrigação reaberta assim é listada
+  em `reopened`.
+- Uma obrigação criada pelo estágio tem os métodos do template do 2.4.
+
 ## 0.3.64 — as sondagens de limpeza do wrapper do Fast Downward levam o que o Docker leva (#1061)
 
 `scripts/planning/fast_downward_docker.sh` limita cada comando Docker da

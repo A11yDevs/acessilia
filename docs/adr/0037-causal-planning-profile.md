@@ -107,7 +107,7 @@ This ADR stays Proposed. Open decisions:
 |---|---|---|
 | Fragment schema and composition | Core and Toolbox | #640 PR 2 |
 | Search configuration, limits and absolute tolerance of the gate | Core | #1009, before the pilot is accepted |
-| Semantic comparator and volatile fields | Core | #1010 |
+| Semantic comparator and volatile fields | Core | #934 PR 4a (#1010): `tests/differential/profiles.py`, `profile_volatile.json`; see `docs/architecture/causal-planning-comparison.md` |
 | Policy to reject or restart a non-reusable checkpoint | Core | #934 PR 3c-1: `reject` by default, `restart` only explicitly (`execution.causal_checkpoint`) |
 | Format of the outside-the-plan exception list | Core | #934 PR 2 |
 

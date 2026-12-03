@@ -642,7 +642,7 @@ jobs:
           args=()
           coverage=()
           case "$COMPONENT" in
-            app) args=(-m "not e2e and not integration" -n 4 --dist worksteal); coverage=(backend frontend) ;;
+            app) args=(-m "not e2e and not integration and not fast_downward" -n 4 --dist worksteal); coverage=(backend frontend) ;;
             docstruct) coverage=(docstruct) ;;
             sdk) coverage=(acessilia_sdk) ;;
             core) coverage=(acessilia_core) ;;
@@ -706,7 +706,7 @@ jobs:
   planning-backends:
     name: planning backends (Fast Downward)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       UV_PYTHON: "3.12"
 
@@ -785,6 +785,20 @@ jobs:
             --junitxml="$GITHUB_WORKSPACE/var/test-results/planning-backends.xml" \
             tests/test_fast_downward_domain.py
 
+      # #934 PR 4a (#1010): both planning profiles on the differential cases, in
+      # the catalogue, unavailable and failing scenarios. The causal profile
+      # needs this job's pinned Fast Downward; the comparison needs the
+      # backend, so the root environment is installed here.
+      - name: Compare the 2.4 and causal profiles on the differential cases
+        env:
+          ACESSILIA_FAST_DOWNWARD: ${{ github.workspace }}/scripts/planning/fast_downward_docker.sh
+          PROFILE_COMPARISON_REPORT: ${{ github.workspace }}/var/test-results/profile-comparison
+        run: |
+          uv sync --locked --extra dev
+          uv run --locked --extra dev python -m pytest -rs -m fast_downward \
+            --junitxml="$GITHUB_WORKSPACE/var/test-results/profile-comparison.xml" \
+            tests/test_profile_comparison.py
+
       # #1027: a planning timeout through the real wrapper must leave no
       # container behind, not merely report resource-limit.
       - name: Verify a planning timeout removes the container
@@ -834,8 +848,13 @@ jobs:
               "test_fast_downward_loop_proves_unsolvable_without_the_route_or_the_policy",
               "test_fast_downward_loop_reads_by_vision_after_math_recognize_refuses",
           }
-          report = Path("var/test-results/planning-backends.xml")
-          cases = list(ElementTree.parse(report).getroot().iter("testcase"))
+          EXPECTED |= {
+              f"test_the_profiles_are_compared_with_fast_downward[{case}-{scenario}]"
+              for case in ("formulas", "inline-math", "degraded")
+              for scenario in ("catalogue", "unavailable", "failing")
+          }
+          reports = ("var/test-results/planning-backends.xml", "var/test-results/profile-comparison.xml")
+          cases = [case for report in reports for case in ElementTree.parse(Path(report)).getroot().iter("testcase")]
           passed = {
               case.attrib["name"]
               for case in cases
@@ -847,6 +866,24 @@ jobs:
                   f"missing or not passed {sorted(EXPECTED - passed)}, unexpected {sorted(passed - EXPECTED)}"
               )
           print(f"Fast Downward verified: {len(passed)} test(s), all passed.")
+
+          # The comparison's evidence: one JSON report per case and scenario,
+          # complete and about what it says it is (#934 PR 4a).
+          import json
+
+          for case in ("formulas", "inline-math", "degraded"):
+              for scenario in ("catalogue", "unavailable", "failing"):
+                  path = Path("var/test-results/profile-comparison") / f"{case}-{scenario}.json"
+                  if not path.is_file():
+                      raise SystemExit(f"profile comparison report missing: {path}")
+                  report = json.loads(path.read_text(encoding="utf-8"))
+                  if (report.get("schema"), report.get("case"), report.get("scenario")) != (
+                      "profile-comparison@1", case, scenario
+                  ):
+                      raise SystemExit(f"profile comparison report is not about {case}/{scenario}: {path}")
+                  if not report["experiment"]["valid"] or report["unhandled"]:
+                      raise SystemExit(f"profile comparison report is not a valid experiment: {path}")
+          print("Profile comparison reports verified: 9 case/scenario reports.")
           PY
 
       - name: Upload the backend test report
@@ -854,7 +891,10 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: test-report-planning-backends
-          path: var/test-results/planning-backends.xml
+          path: |
+            var/test-results/planning-backends.xml
+            var/test-results/profile-comparison.xml
+            var/test-results/profile-comparison/
           if-no-files-found: ignore
           retention-days: 7
 

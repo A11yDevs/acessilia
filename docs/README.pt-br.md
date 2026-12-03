@@ -47,6 +47,7 @@ O sistema opera com o motor de pipeline `pddl` (o fluxo manifest → plan → ex
 31. [Consumidor remoto de normalização](architecture/norm-fix-consumer.pt-br.md) — invariantes dos lotes, aceite, retomada, upgrade e medições da #929. (English: [English version](architecture/norm-fix-consumer.md))
 32. [Inventário causal e baseline do planejamento](architecture/causal-planning-inventory.pt-br.md) — quais regras Python decidem hoje a composição dos workflows, classificadas, com o baseline medido de onde a #934 parte (ADR-0037). (English: [English version](architecture/causal-planning-inventory.md))
 33. [Piloto do planejamento causal: fórmulas](architecture/causal-planning-formulas.pt-br.md) — a família de fórmulas no perfil causal: fragmentos de produção, os fatos e sua evidência, o snapshot do catálogo, o planejamento com Fast Downward, o contrato do plano e seu validador independente, o ciclo fechado, seus checkpoints e retomada, e o que ainda não está ligado (#934 PRs 2, 3a, 3b e 3c-1). (English: [English version](architecture/causal-planning-formulas.md))
+34. [Comparação dos perfis 2.4 e causal](architecture/causal-planning-comparison.pt-br.md) — o método que compara os dois perfis nos casos diferenciais: cenários com catálogo versionado, indisponibilidade e falhas, o comparador semântico e os campos voláteis que ele nunca pode usar para esconder uma diferença de acessibilidade, e as chamadas contadas por família, fase, tentativa e resultado aceito (#934 PR 4a, #1010). (English: [English version](architecture/causal-planning-comparison.md))
 
 ---
 

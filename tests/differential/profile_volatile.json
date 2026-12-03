@@ -1,0 +1,9 @@
+{
+  "_comment": "Fields that may differ between the 2.4 and causal profiles' documents without changing what a reader gets (#934 PR 4a, #1010). Fixed before any comparison; a change is recorded as such in its own commit, never made after seeing a result. Each entry names one technical metadata pointer, without wildcards, with a justification; tests/differential/profiles.Volatile refuses anything that reaches a field a reader gets (PROTECTED). The harness's own volatile pointers (runner.VOLATILE_POINTERS) are recorded with every report as inherited_volatile.",
+  "volatile": [
+    {
+      "path": "/metadata/pddl_causal_formulas",
+      "justification": "The causal stage's own record (outcome, calls, catalogue, routing): how the formulas were delivered, present only in the causal profile. What it delivered is compared in the blocks and in the unsatisfied obligations, which stay protected."
+    }
+  ]
+}

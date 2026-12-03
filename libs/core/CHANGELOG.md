@@ -2,6 +2,30 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.65 — the causal stage's routing keeps the manifest valid for the 2.4 profile (#1065 review)
+
+Running the causal profile against Fast Downward (#934 PR 4a) showed that
+`route_causal_report` recorded attempts with the method `causal@1` on the
+formulas' existing `verbalize-formula` obligations. That method was not
+admissible on them, so `validate_delivered_manifest` refused the delivered
+manifest.
+
+- An obligation's admissible methods and attempts are now always the 2.4
+  formula template's (`mathml`, `latex-verbalizer`, `human-review`). Only
+  an escalation records an attempt (`human-review`). The 2.4 profile turns
+  every admissible method into a method it may plan, so `causal@1` there
+  would be planned with no handler.
+- How the causal profile delivered each formula (profile, status, the
+  loop's outcome, a message) is recorded on the element under
+  `formula_causal_delivery` (`manifest.derived.FORMULA_CAUSAL_DELIVERY`).
+  It is internal: never exported, and cleared when the content changes.
+- The obligation graph is reconciled after the outcomes, whatever their
+  order. Any satisfied obligation with an unsatisfied predecessor is
+  reopened (`pending`) until none is left. A delivered formula that waits
+  is listed as `blocked`; another obligation reopened that way is listed
+  in `reopened`.
+- An obligation the stage creates has the 2.4 template's methods.
+
 ## 0.3.64 — the Fast Downward wrapper's cleanup probes take what Docker takes (#1061)
 
 `scripts/planning/fast_downward_docker.sh` bounds each Docker command of its

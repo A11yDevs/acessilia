@@ -24,9 +24,13 @@ unsatisfied obligations are checked and the document is exported:
 5. **Routing.** The causal profile is authoritative for the formulas once a
    job opts in, so the loop's report is written back on each formula's
    ``verbalize-formula`` obligation (:func:`route_causal_report`), whatever
-   the 2.4 run had left there; its attempts stay as history:
+   the 2.4 run had left there; its attempts stay as history. The
+   obligations stay valid for the 2.4 profile: their methods and attempts are
+   the 2.4 formula template's, and how the causal profile delivered a formula is
+   recorded on its element (``formula_causal_delivery``, internal):
 
-   - ``delivered``: satisfied, with an attempt of the causal profile;
+   - ``delivered``: satisfied, once the obligations it depends on are;
+     otherwise left as it is and listed as ``blocked``;
    - ``delivered-degraded``: open, as the 2.4 profile leaves a formula
      exported as its LaTeX: a warning, not a failure, while the LaTeX is
      readable (``obligations._blocks_delivery``);
@@ -35,13 +39,13 @@ unsatisfied obligations are checked and the document is exported:
      ``human-review``. A formula that keeps its LaTeX is a warning; one with
      nothing readable still fails the job, as in 2.4;
    - ``ready`` / ``pending`` (the loop ended without delivering it): open,
-     with an attempt that says how the loop ended, so an empty or partial
-     plan never reads as full accessibility, even where the 2.4 run had
-     satisfied the obligation.
+     so an empty or partial plan never reads as full accessibility, even
+     where the 2.4 run had satisfied the obligation.
 
-   Routing is idempotent: an attempt equal to the obligation's last one is
-   not added again, so a stage resumed from its checkpoint (which holds the
-   manifest before routing) does not repeat the history.
+   Routing is idempotent: the escalation's attempt is not added again when
+   it repeats the last one, and the provenance is replaced, so a stage
+   resumed from its checkpoint (which holds the manifest before routing)
+   does not repeat the history.
 
 The results the loop writes carry their provenance
 (``formula_conversions.record_conversion``), so the canonical build reuses
@@ -73,8 +77,8 @@ from acessilia_core.execution.causal_loop import (
     run_causal_loop,
 )
 from acessilia_core.i18n import t
-from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
-from acessilia_core.manifest.derived import FORMULA_UNVALIDATED
+from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS, OBLIGATION_BY_TYPE
+from acessilia_core.manifest.derived import FORMULA_CAUSAL_DELIVERY, FORMULA_UNVALIDATED
 from acessilia_core.manifest.models import (
     Obligation,
     ObligationAttempt,
@@ -95,9 +99,6 @@ from acessilia_sdk.toolbox import CatalogSnapshot
 
 #: The obligation every formula carries (``manifest.builder``), which the stage routes.
 FORMULA_OBLIGATION = "verbalize-formula"
-#: The method the causal profile's attempts record: the profile, as one
-#: aggregate method (it is admissible on the obligations the stage creates).
-CAUSAL_METHOD = CAUSAL_PROFILE.key
 HUMAN_REVIEW = "human-review"
 #: Where a conversion the strict mode did not accept is kept (internal: never exported).
 UNVALIDATED = FORMULA_UNVALIDATED
@@ -123,6 +124,10 @@ class CausalRouting:
     undelivered: tuple[str, ...] = ()
     #: Formulas whose unvalidated conversions were set aside.
     set_aside: tuple[str, ...] = ()
+    #: Delivered formulas whose obligation waits for an unsatisfied predecessor.
+    blocked: tuple[str, ...] = ()
+    #: Other obligations reopened because one they depend on was (obligation ids).
+    reopened: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -150,6 +155,8 @@ class CausalStageResult:
                 "degraded": list(routing.degraded),
                 "undelivered": list(routing.undelivered),
                 "set_aside": list(routing.set_aside),
+                "blocked": list(routing.blocked),
+                "reopened": list(routing.reopened),
             },
         }
 
@@ -227,65 +234,122 @@ def _unvalidated(metadata: dict[str, Any]) -> dict[str, Any]:
 
 
 def route_causal_report(manifest: ProcessingManifest, report: CausalRunReport) -> CausalRouting:
-    """Write the loop's per-formula outcome back on the formulas' obligations (idempotent)."""
-    escalated: list[str] = []
-    satisfied: list[str] = []
-    degraded: list[str] = []
-    undelivered: list[str] = []
+    """Write the loop's per-formula outcome back on the formulas' obligations (idempotent).
+
+    The obligations stay valid for the 2.4 profile (#1065 review): their
+    admissible methods and attempts are the 2.4 formula template's
+    (``human-review`` when a formula is escalated). The 2.4 profile turns
+    every admissible method into a method it may plan, so a ``causal@1``
+    method would be planned with no handler, and the delivered manifest's
+    validation refuses an attempt whose method is not admissible. How the
+    causal profile delivered each formula is recorded on the element instead
+    (``formula_causal_delivery``: profile, status, the loop's outcome and a
+    message), internal and never exported.
+
+    The outcomes are applied first, then the obligation graph is reconciled
+    whatever the order of the report: an obligation satisfied while one it
+    depends on is not is reopened (``pending``), until nothing changes. A
+    delivered formula that waits is listed as ``blocked``; any other
+    obligation reopened that way is listed in ``reopened``. The builder
+    never makes a formula's ``verbalize-formula`` a predecessor (it waits on
+    the document steps), so ``reopened`` is empty for the manifests it
+    builds; the reconciliation keeps any valid graph valid.
+    """
     now = datetime.now(UTC)
+    routed: dict[str, tuple[str, str, str | None]] = {}
     for element_id, status in report.formulas.items():
         obligation = _obligation(manifest, element_id)
+        message: str | None = None
         if status == "needs-review":
-            _reopen(obligation, HUMAN_REVIEW, now,
-                    t(MSG_HUMAN_REVIEW).format(kind=obligation.kind, obligation_id=obligation.id))
-            escalated.append(element_id)
+            message = t(MSG_HUMAN_REVIEW).format(kind=obligation.kind, obligation_id=obligation.id)
+            _reopen(obligation)
+            _record(obligation, ObligationAttempt(method=HUMAN_REVIEW, status="failed", started_at=now,
+                                                  completed_at=now, message=message))
         elif status == "delivered":
             obligation.status = "satisfied"
             obligation.deferred_reason = None
-            _record(obligation, ObligationAttempt(method=CAUSAL_METHOD, status="succeeded", started_at=now,
-                                                  completed_at=now))
-            satisfied.append(element_id)
         elif status == "delivered-degraded":
-            _reopen(obligation, CAUSAL_METHOD, now, t(MSG_CAUSAL_DEGRADED).format(outcome=report.outcome))
-            degraded.append(element_id)
+            message = t(MSG_CAUSAL_DEGRADED).format(outcome=report.outcome)
+            _reopen(obligation)
         else:
-            _reopen(obligation, CAUSAL_METHOD, now,
-                    t(MSG_CAUSAL_UNDELIVERED).format(status=status, outcome=report.outcome))
-            undelivered.append(element_id)
+            message = t(MSG_CAUSAL_UNDELIVERED).format(status=status, outcome=report.outcome)
+            _reopen(obligation)
+        routed[obligation.id] = (element_id, status, message)
+    waiting = _reconcile_dependencies(manifest)
+    elements = {element.id: element for element in manifest.elements}
+    groups: dict[str, list[str]] = {"needs-review": [], "delivered": [], "delivered-degraded": [], "other": []}
+    blocked: list[str] = []
+    for obligation_id, (element_id, outcome, note) in routed.items():
+        if outcome == "delivered" and obligation_id in waiting:
+            note = f"waiting for {', '.join(waiting[obligation_id])}"
+            blocked.append(element_id)
+        else:
+            groups[outcome if outcome in groups else "other"].append(element_id)
+        if element_id in elements:
+            elements[element_id].metadata[FORMULA_CAUSAL_DELIVERY] = {
+                "profile": CAUSAL_PROFILE.key, "status": outcome, "outcome": report.outcome, "message": note,
+            }
     manifest.summary.obligation_count = len(manifest.obligations)
-    return CausalRouting(tuple(escalated), tuple(satisfied), tuple(degraded), tuple(undelivered))
+    return CausalRouting(
+        tuple(groups["needs-review"]), tuple(groups["delivered"]), tuple(groups["delivered-degraded"]),
+        tuple(groups["other"]), blocked=tuple(blocked),
+        reopened=tuple(sorted(set(waiting) - set(routed))),
+    )
+
+
+def _reconcile_dependencies(manifest: ProcessingManifest) -> dict[str, list[str]]:
+    """Reopen every satisfied obligation with an unsatisfied predecessor, until none is left; what each waits for.
+
+    A fixpoint, so the result does not depend on the order of the
+    obligations or of the report: the manifest's rule (a satisfied
+    obligation's predecessors are satisfied) holds afterwards.
+    """
+    by_id = {obligation.id: obligation for obligation in manifest.obligations}
+    waiting: dict[str, list[str]] = {}
+    changed = True
+    while changed:
+        changed = False
+        for obligation in manifest.obligations:
+            if obligation.status != "satisfied":
+                continue
+            unsatisfied = sorted(dependency for dependency in obligation.dependencies
+                                 if dependency in by_id and by_id[dependency].status != "satisfied")
+            if unsatisfied:
+                obligation.status = "pending"
+                obligation.selected = True
+                waiting[obligation.id] = unsatisfied
+                changed = True
+    return waiting
 
 
 def _obligation(manifest: ProcessingManifest, element_id: str) -> Obligation:
-    """The formula's ``verbalize-formula`` obligation; one is added when the manifest has none."""
+    """The formula's ``verbalize-formula`` obligation; one is added when the manifest has none.
+
+    An added one has the 2.4 template's methods for a formula, so it stays a
+    valid obligation for either profile.
+    """
     for obligation in manifest.obligations:
         if obligation.kind == FORMULA_OBLIGATION and obligation.target_ids == [element_id]:
             return obligation
+    _, _, methods = OBLIGATION_BY_TYPE["formula"]
     obligation = Obligation(
         id=f"obligation-causal-{FORMULA_OBLIGATION}-{element_id}", kind=FORMULA_OBLIGATION, selected=True,
-        target_ids=[element_id], admissible_methods=[CAUSAL_METHOD, HUMAN_REVIEW],
-        method_costs={HUMAN_REVIEW: DEFAULT_METHOD_COSTS[HUMAN_REVIEW]},
+        target_ids=[element_id], admissible_methods=list(methods),
+        method_costs={method: DEFAULT_METHOD_COSTS[method] for method in methods if method in DEFAULT_METHOD_COSTS},
         rationale=f"{CAUSAL_PROFILE.key}: the formula pilot routed this formula",
     )
     manifest.obligations.append(obligation)
     return obligation
 
 
-def _reopen(obligation: Obligation, method: str, now: datetime, message: str) -> None:
-    """Leave the obligation open, a job goal, its last attempt ``method`` (``human-review`` escalates).
-
-    The causal profile's own attempts are recorded as a marker of the
-    profile; only ``human-review`` is made admissible, as the 2.4
-    escalation does.
-    """
-    if method == HUMAN_REVIEW and HUMAN_REVIEW not in obligation.admissible_methods:
+def _reopen(obligation: Obligation) -> None:
+    """Leave the obligation open, a job goal; ``human-review`` admissible, as the 2.4 escalation makes it."""
+    if HUMAN_REVIEW not in obligation.admissible_methods:
         obligation.admissible_methods.append(HUMAN_REVIEW)
         obligation.method_costs.setdefault(HUMAN_REVIEW, DEFAULT_METHOD_COSTS[HUMAN_REVIEW])
     obligation.status = "failed"
     obligation.selected = True
     obligation.deferred_reason = None  # reopened by the causal profile, not deferred
-    _record(obligation, ObligationAttempt(method=method, status="failed", started_at=now, completed_at=now,
-                                          message=message))
 
 
 def _record(obligation: Obligation, attempt: ObligationAttempt) -> None:

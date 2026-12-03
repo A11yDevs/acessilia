@@ -258,12 +258,51 @@ def test_both_planning_backends_run_on_the_current_domain() -> None:
     assert steps["Upload the backend test report"]["with"]["name"] == "test-report-planning-backends"
 
 
+def test_the_profile_comparison_runs_with_the_pinned_planner_and_is_verified() -> None:
+    """#934 PR 4a: both profiles compared on the differential cases; a missing or skipped one fails the job."""
+    job = _workflow()["jobs"]["planning-backends"]
+    steps = {step.get("name"): step for step in job["steps"]}
+    report = "var/test-results/profile-comparison.xml"
+
+    compare = steps["Compare the 2.4 and causal profiles on the differential cases"]
+    assert "fast_downward_docker.sh" in compare["env"]["ACESSILIA_FAST_DOWNWARD"]
+    assert "uv sync --locked --extra dev" in compare["run"]
+    assert "-m fast_downward" in compare["run"] and "tests/test_profile_comparison.py" in compare["run"]
+    assert report in compare["run"]
+
+    reject = steps["Reject skipped or missing backend tests"]["run"]
+    assert report in reject
+    collected = {
+        line.split("::", 1)[1]
+        for line in subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "--collect-only", "-m", "fast_downward",
+             "tests/test_profile_comparison.py"],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+        if "::" in line
+    }
+    # The job derives the expected names from the same cases and scenarios.
+    expected = {
+        f"test_the_profiles_are_compared_with_fast_downward[{case}-{scenario}]"
+        for case in ("formulas", "inline-math", "degraded") for scenario in ("catalogue", "unavailable", "failing")
+    }
+    assert collected == expected
+    assert '("formulas", "inline-math", "degraded")' in reject
+    assert '("catalogue", "unavailable", "failing")' in reject
+    assert "profile-comparison" in steps["Upload the backend test report"]["with"]["path"]
+    # The nine JSON reports are checked, not only the JUnit names.
+    assert 'Path("var/test-results/profile-comparison") / f"{case}-{scenario}.json"' in reject
+    assert '"profile-comparison@1", case, scenario' in reject and 'report["experiment"]["valid"]' in reject
+
+
 def test_component_jobs_keep_the_bounded_app_parallelism() -> None:
     job = _workflow()["jobs"]["component-tests"]
     steps = {step.get("name"): step for step in job["steps"]}
     run = steps["Run ${{ matrix.component }} test suite"]["run"]
 
-    assert 'app) args=(-m "not e2e and not integration" -n 4 --dist worksteal)' in run
+    # The Fast Downward comparisons run in the planning job; here they are
+    # deselected, never collected and skipped (#934 PR 4a).
+    assert 'app) args=(-m "not e2e and not integration and not fast_downward" -n 4 --dist worksteal)' in run
     assert "coverage=(backend frontend)" in run
     assert '--junitxml="$GITHUB_WORKSPACE/var/test-results/$COMPONENT.xml"' in run
     assert "Collect complete test suite" not in steps

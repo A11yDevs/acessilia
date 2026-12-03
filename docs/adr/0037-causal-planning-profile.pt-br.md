@@ -107,7 +107,7 @@ Esta ADR continua como Proposta. Decisões em aberto:
 |---|---|---|
 | Schema e composição de fragmentos | Core e Toolbox | #640 PR 2 |
 | Configuração de busca, limites e tolerância absoluta do critério | Core | #1009, antes do aceite do piloto |
-| Comparador semântico e campos voláteis | Core | #1010 |
+| Comparador semântico e campos voláteis | Core | #934 PR 4a (#1010): `tests/differential/profiles.py`, `profile_volatile.json`; ver `docs/architecture/causal-planning-comparison.pt-br.md` |
 | Política de rejeitar ou reiniciar um checkpoint não reaproveitável | Core | #934 PR 3c-1: `reject` por padrão, `restart` só explicitamente (`execution.causal_checkpoint`) |
 | Formato da lista de exceções fora do plano | Core | #934 PR 2 |
 

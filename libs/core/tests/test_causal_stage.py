@@ -23,10 +23,15 @@ from acessilia_core.execution.causal_checkpoint import content_digest
 from acessilia_core.execution.causal_checkpoint_store import JobCausalCheckpointStore
 from acessilia_core.execution.causal_loop import run_causal_loop
 from acessilia_core.hashing import json_sha256
-from acessilia_core.manifest.models import Obligation, Provenance
+from acessilia_core.manifest.derived import FORMULA_CAUSAL_DELIVERY
+from acessilia_core.manifest.models import (
+    Obligation,
+    ProcessingManifest,
+    Provenance,
+    validate_delivered_manifest,
+)
 from acessilia_core.pipeline import causal_stage
 from acessilia_core.pipeline.causal_stage import (
-    CAUSAL_METHOD,
     UNVALIDATED,
     CausalStageFailed,
     route_causal_report,
@@ -195,7 +200,9 @@ def test_a_formula_is_delivered_and_its_obligation_satisfied_by_the_causal_profi
     assert result.report.outcome == "completed" and result.report.formulas == {"f1": "delivered"}
     assert sorted(calls) == ["mathml", "verbalization"]
     obligation = manifest.obligations[0]
-    assert obligation.status == "satisfied" and obligation.attempts[-1].method == CAUSAL_METHOD
+    assert obligation.status == "satisfied" and obligation.attempts == []  # no non-catalogue attempt
+    assert manifest.elements[0].metadata[FORMULA_CAUSAL_DELIVERY]["status"] == "delivered"
+    validate_delivered_manifest(manifest)
     assert result.routing.satisfied == ("f1",) and _unsatisfied_obligations(manifest) == []
     metadata = result.to_metadata()
     assert metadata["profile"] == "causal@1" and metadata["formulas"] == {"f1": "delivered"}
@@ -409,8 +416,10 @@ def test_a_formula_the_loop_did_not_deliver_reopens_an_obligation_2_4_satisfied(
                                       store=JobCausalCheckpointStore(MemoryCheckpoints()))
     status = "ready" if proven else "pending"
     assert result.report.formulas == {"f1": status} and result.routing.undelivered == ("f1",)
-    assert obligation.status == "failed" and obligation.attempts[-1].method == CAUSAL_METHOD
-    assert status in obligation.attempts[-1].message and "resource-limit" in obligation.attempts[-1].message
+    assert obligation.status == "failed" and obligation.attempts == []
+    delivery = element.metadata[FORMULA_CAUSAL_DELIVERY]
+    assert delivery["status"] == status and "resource-limit" in delivery["message"]
+    validate_delivered_manifest(manifest)
     [open_item] = _unsatisfied_obligations(manifest)
     assert open_item["target_ids"] == ["f1"]
     # The unproven results are kept as history, no longer as the formula's representation.
@@ -429,7 +438,9 @@ def test_a_degraded_delivery_stays_open_as_a_warning(tmp_path, calls):
     )
     assert result.report.formulas == {"f1": "delivered-degraded"} and result.routing.degraded == ("f1",)
     obligation = manifest.obligations[0]
-    assert obligation.status == "failed" and "only as its LaTeX" in obligation.attempts[-1].message
+    assert obligation.status == "failed" and obligation.attempts == []
+    assert "only as its LaTeX" in manifest.elements[0].metadata[FORMULA_CAUSAL_DELIVERY]["message"]
+    validate_delivered_manifest(manifest)
     assert [item["target_ids"] for item in _unsatisfied_obligations(manifest)] == [["f1"]]
     assert not _blocks_delivery(obligation, manifest)  # the LaTeX is readable: a warning
 
@@ -481,14 +492,15 @@ def test_a_resumed_stage_with_a_reviewed_formula_repeats_no_history(tmp_path, ca
     assert {item.id: len(item.attempts) for item in manifest.obligations} == attempts
 
 
-def test_an_obligation_created_for_a_delivered_formula_admits_the_causal_profile(tmp_path, calls):
+def test_an_obligation_created_for_a_delivered_formula_has_the_2_4_methods(tmp_path, calls):
     manifest, source = _job(tmp_path, _formula())
     manifest.obligations = []
     manifest.summary.obligation_count = 0
     _stage(manifest, source, tmp_path)
     [obligation] = manifest.obligations
-    assert obligation.status == "satisfied" and CAUSAL_METHOD in obligation.admissible_methods
-    assert obligation.attempts[-1].method == CAUSAL_METHOD
+    assert obligation.status == "satisfied" and obligation.admissible_methods == ["mathml", "latex-verbalizer",
+                                                                                "human-review"]
+    validate_delivered_manifest(manifest)
 
 
 @pytest.mark.parametrize(
@@ -517,3 +529,112 @@ def test_a_set_aside_never_overwrites_a_field_of_another_shape(tmp_path, calls):
     assert element.metadata[UNVALIDATED] == {
         "previous": "an earlier note", "mathml": MATHML, "verbalization": "a times b",
     }
+
+
+# --- #1065 review: routing keeps the manifest valid for both profiles ------------------------------
+
+
+def _report(formulas, outcome="completed"):
+    from acessilia_core.execution.causal_checkpoint import ResumeDecision
+    from acessilia_core.execution.causal_loop import CausalRunReport
+
+    return CausalRunReport(outcome, (), {}, {}, formulas, resume=ResumeDecision("fresh"))
+
+
+@pytest.mark.parametrize("existing", [True, False], ids=["existing-obligation", "created-obligation"])
+def test_every_routed_status_leaves_a_manifest_valid_for_the_2_4_profile(tmp_path, existing):
+    from acessilia_core.manifest.builder import OBLIGATION_BY_TYPE
+
+    statuses = {"f1": "delivered", "f2": "delivered-degraded", "f3": "pending", "f4": "ready", "f5": "needs-review"}
+    elements = [_formula(element_id, reading_order=index) for index, element_id in enumerate(statuses, 1)]
+    manifest, _ = _job(tmp_path, *elements)
+    if not existing:
+        manifest.obligations = []
+        manifest.summary.obligation_count = 0
+    report = _report(statuses)
+    route_causal_report(manifest, report)
+    route_causal_report(manifest, report)  # applied again: nothing repeats
+    validate_delivered_manifest(manifest)
+    round_trip = ProcessingManifest.model_validate(manifest.model_dump(mode="json", by_alias=True))
+    # The 2.4 profile turns every admissible method into a method it may plan:
+    # only the formula template's methods may appear.
+    _, _, catalogue = OBLIGATION_BY_TYPE["formula"]
+    for obligation in round_trip.obligations:
+        assert set(obligation.admissible_methods) <= set(catalogue)
+        assert {attempt.method for attempt in obligation.attempts} <= set(catalogue)
+    by_target = {obligation.target_ids[0]: obligation for obligation in round_trip.obligations}
+    assert by_target["f1"].status == "satisfied"
+    assert all(by_target[element_id].status == "failed" for element_id in ("f2", "f3", "f4", "f5"))
+    assert [attempt.method for attempt in by_target["f5"].attempts] == ["human-review"]
+    assert {element.id: element.metadata[FORMULA_CAUSAL_DELIVERY]["status"] for element in round_trip.elements} == statuses
+
+
+def test_a_delivered_formula_whose_obligation_waits_on_another_is_not_satisfied(tmp_path):
+    manifest, _ = _job(tmp_path, _formula())
+    prerequisite = _obligation("f1", status="failed")
+    prerequisite.id, prerequisite.kind = "obligation-recognize-f1", "recognize-formulas"
+    prerequisite.admissible_methods = ["formula-recognizer", "human-review"]
+    manifest.obligations.insert(0, prerequisite)
+    manifest.obligations[1].dependencies = [prerequisite.id]
+    manifest.summary.obligation_count = len(manifest.obligations)
+    routing = route_causal_report(manifest, _report({"f1": "delivered"}))
+    assert routing.blocked == ("f1",) and routing.satisfied == ()
+    assert manifest.obligations[1].status != "satisfied"
+    assert "waiting for obligation-recognize-f1" in manifest.elements[0].metadata[FORMULA_CAUSAL_DELIVERY]["message"]
+    validate_delivered_manifest(manifest)
+
+
+def test_the_causal_delivery_record_is_never_exported():
+    from acessilia_core.pipeline.elements import _build_block_metadata
+
+    element = _formula()
+    element.metadata[FORMULA_CAUSAL_DELIVERY] = {"profile": "causal@1", "status": "delivered"}
+    assert FORMULA_CAUSAL_DELIVERY not in _build_block_metadata(element)
+
+
+# --- #1065 re-review: the obligation graph stays valid whatever the routing changes ----------------
+
+
+def _graph(tmp_path, statuses, dependencies):
+    """Formulas f1..fn with their obligations in ``statuses``; ``dependencies`` maps an id to those it needs."""
+    manifest, _ = _job(tmp_path, *[_formula(element_id, reading_order=index)
+                                   for index, element_id in enumerate(statuses, 1)])
+    for obligation in manifest.obligations:
+        element_id = obligation.target_ids[0]
+        obligation.status = statuses[element_id]
+        obligation.dependencies = [f"obligation-{other}" for other in dependencies.get(element_id, [])]
+    return manifest
+
+
+def _statuses(manifest):
+    return {obligation.target_ids[0]: obligation.status for obligation in manifest.obligations}
+
+
+@pytest.mark.parametrize("order", [("f1", "f2"), ("f2", "f1")], ids=["predecessor-first", "dependent-first"])
+def test_a_reopened_predecessor_blocks_a_delivered_dependent_in_either_order(tmp_path, order):
+    manifest = _graph(tmp_path, {"f1": "satisfied", "f2": "failed"}, {"f2": ["f1"]})
+    outcomes = {"f1": "delivered-degraded", "f2": "delivered"}
+    routing = route_causal_report(manifest, _report({key: outcomes[key] for key in order}))
+    assert _statuses(manifest) == {"f1": "failed", "f2": "pending"} and routing.blocked == ("f2",)
+    validate_delivered_manifest(manifest)
+
+
+@pytest.mark.parametrize("order", [("f1", "f2"), ("f2", "f1")], ids=["predecessor-first", "dependent-first"])
+def test_a_predecessor_delivered_later_in_the_report_does_not_block_its_dependent(tmp_path, order):
+    manifest = _graph(tmp_path, {"f1": "failed", "f2": "failed"}, {"f2": ["f1"]})
+    routing = route_causal_report(manifest, _report({key: "delivered" for key in order}))
+    assert _statuses(manifest) == {"f1": "satisfied", "f2": "satisfied"} and routing.blocked == ()
+    validate_delivered_manifest(manifest)
+
+
+def test_a_dependent_the_2_4_run_satisfied_is_reopened_with_its_reopened_predecessor(tmp_path):
+    manifest = _graph(tmp_path, {"f1": "satisfied", "f2": "satisfied", "f3": "satisfied"},
+                      {"f2": ["f1"], "f3": ["f2"]})
+    # Only f1 is in the report (f2 and f3 are not goals of this run); the chain is reopened.
+    routing = route_causal_report(manifest, _report({"f1": "pending"}, outcome="replan-limit"))
+    assert _statuses(manifest) == {"f1": "failed", "f2": "pending", "f3": "pending"}
+    assert routing.reopened == ("obligation-f2", "obligation-f3")
+    validate_delivered_manifest(manifest)
+    again = route_causal_report(manifest, _report({"f1": "pending"}, outcome="replan-limit"))
+    assert _statuses(manifest) == {"f1": "failed", "f2": "pending", "f3": "pending"} and again.reopened == ()
+    ProcessingManifest.model_validate(manifest.model_dump(mode="json", by_alias=True))
