@@ -69,7 +69,22 @@ wait_limited() {
     wait "$pid" 2>/dev/null || true
     return 143
   fi
-  (sleep "$seconds"; kill "$pid" 2>/dev/null || true; sleep 1; kill -KILL "$pid" 2>/dev/null || true) &
+  # The watcher must not hold the caller's pipes: in ids=$(docker_limited ...)
+  # its sleep kept the command substitution open, so every probe cost the
+  # whole limit even when Docker answered at once (#1061). It also stops its
+  # own sleep when it is cancelled: a sleep in the foreground would outlive
+  # the watcher, and probes every 0.1 s would pile them up. The builtin wait
+  # is interrupted by the trapped TERM; a plain foreground sleep is not.
+  (
+    sleeper=""
+    trap 'if [ -n "$sleeper" ]; then kill "$sleeper" 2>/dev/null; fi; exit 0' TERM
+    sleep "$seconds" & sleeper=$!
+    wait "$sleeper"
+    kill "$pid" 2>/dev/null || true
+    sleep 1 & sleeper=$!
+    wait "$sleeper"
+    kill -KILL "$pid" 2>/dev/null || true
+  ) </dev/null >/dev/null 2>&1 &
   local watcher=$!
   wait "$pid" || status=$?
   kill "$watcher" 2>/dev/null || true

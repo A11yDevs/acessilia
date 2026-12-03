@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -114,7 +115,7 @@ if args[:1] == ["create"]:
             "pathlib.Path(sys.argv[1], 'present').write_text(sys.argv[2])"
         )
         subprocess.Popen(
-            [sys.executable, "-c", code, str(state), name, str(delay)],
+            [sys.executable, "-I", "-S", "-c", code, str(state), name, str(delay)],
             start_new_session=True,
         )
         time.sleep(delay)
@@ -163,7 +164,12 @@ raise SystemExit(1)
     )
     docker = bin_dir / "docker"
     docker.write_text(
-        f'#!/bin/sh\nexec "{sys.executable}" "{payload}" "$@"\n',
+        # -I -S: the stand-in uses the standard library only, so it starts without
+        # the site hooks (editable installs, the coverage subprocess hook). Under
+        # coverage and parallel load those made one call outlast the wrapper's
+        # 2-second limit per Docker command, which the tests read as a daemon
+        # failure (#1061).
+        f'#!/bin/sh\nexec "{sys.executable}" -I -S "{payload}" "$@"\n',
         encoding="utf-8",
     )
     docker.chmod(0o755)
@@ -480,6 +486,7 @@ def test_a_container_created_after_the_timeout_is_still_removed(
     assert run.outcome == "resource-limit"
     assert (state / "rm.txt").exists()
     assert not (state / "present").exists()
+    assert "cleanup budget exhausted" not in run.detail
 
 
 def test_the_wrapper_records_create_before_start(tmp_path: Path) -> None:
@@ -505,3 +512,74 @@ def test_the_wrapper_records_create_before_start(tmp_path: Path) -> None:
     assert "--label" in create and create[create.index("--label") + 1].startswith(
         "acessilia.fast-downward.run="
     )
+
+
+#: A limit no other test uses, so the watcher's sleep can be found by its command line.
+_WATCHER_LIMIT = 4711
+
+
+def _limited_functions() -> str:
+    """``wait_limited`` and ``docker_limited`` as the wrapper defines them."""
+    text = WRAPPER.read_text(encoding="utf-8")
+    functions = []
+    for name in ("wait_limited", "docker_limited"):
+        start = text.index(f"{name}() {{")
+        functions.append(text[start:text.index("\n}\n", start) + 3])
+    return "\n".join(functions)
+
+
+def _watcher_sleeps(group: int) -> list[int]:
+    """The pids of the watcher's sleep in the process group ``group``: ``sleep <limit>`` exactly.
+
+    Confined to the group the test started (#1064 review): another run's
+    watcher, or anyone's ``sleep`` with the same arguments, is never seen nor
+    killed. An orphaned sleep keeps its process group after the shell exits.
+    """
+    listing = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,args="], capture_output=True, text=True).stdout
+    wanted = f"sleep {_WATCHER_LIMIT}"
+    found = []
+    for line in listing.splitlines():
+        fields = line.split(None, 2)
+        if len(fields) == 3 and int(fields[1]) == group and fields[2].strip() == wanted:
+            found.append(int(fields[0]))
+    return found
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the wrapper and its signal trap are POSIX")
+def test_a_limited_command_returns_when_it_ends_and_leaves_no_watcher_behind() -> None:
+    """#1061: in ids=$(docker_limited N cmd) the watcher held the substitution open for N seconds.
+
+    The command answers at once; the limit is long. The substitution must return
+    with the command's output well before the limit, and cancelling the watcher
+    must stop its sleep too. No probe count or stand-in timing is involved.
+    """
+    # The command takes a little time, as a Docker call does: an instant one
+    # (a builtin) ends before the watcher has even started its sleep.
+    command = 'sh -c "sleep 0.2; echo answered"'
+    script = f"{_limited_functions()}\nout=$(docker_limited {_WATCHER_LIMIT} {command})\nprintf '%s' \"$out\"\n"
+    # Its own session: the inspection and the teardown reach only this group,
+    # never another run's processes (the wrapper's signals are unchanged).
+    process = subprocess.Popen(
+        ["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        start_new_session=True,
+    )
+    group = process.pid
+    started = time.monotonic()
+    try:
+        try:
+            stdout, stderr = process.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            pytest.fail("the substitution waited for the watcher's limit instead of the command")
+        elapsed = time.monotonic() - started
+        assert process.returncode == 0, stderr
+        assert stdout == "answered"
+        assert elapsed < 10, f"the substitution waited for the watcher ({elapsed:.1f}s)"
+        deadline = time.monotonic() + 5
+        while _watcher_sleeps(group) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert _watcher_sleeps(group) == [], "the cancelled watcher left its sleep running"
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(group, signal.SIGKILL)
+        if process.poll() is None:
+            process.wait()

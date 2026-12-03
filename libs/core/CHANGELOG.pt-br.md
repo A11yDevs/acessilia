@@ -2,6 +2,28 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.64 — as sondagens de limpeza do wrapper do Fast Downward levam o que o Docker leva (#1061)
+
+`scripts/planning/fast_downward_docker.sh` limita cada comando Docker da
+limpeza com um vigia, `(sleep N; kill …) &`. O vigia herdava os pipes de quem o
+chamava, então em `ids=$(docker_limited 2 docker container ls …)` o `sleep`
+órfão mantinha a substituição de comando aberta. Cada sondagem custava então o
+limite inteiro de 2 segundos, mesmo quando o Docker respondia na hora, e um
+orçamento de limpeza permitia um terço das sondagens previstas. Um contêiner
+que aparecesse tarde podia sobreviver ao orçamento. O vigia agora roda com as
+saídas padrão em `/dev/null` e encerra o próprio `sleep` quando é cancelado
+(um `TERM` com trap interrompe o `wait` embutido), então sondagens frequentes
+não deixam `sleep` para trás.
+
+Os testes do wrapper iniciam o dublê do Docker com `python -I -S`: ele só usa a
+biblioteca padrão, e os hooks do site (instalações editáveis, o hook de
+cobertura de subprocessos) faziam uma chamada passar do limite de 2 segundos
+sob cobertura e carga paralela. Um teste focado roda `wait_limited` e
+`docker_limited` do wrapper em bash: `$(docker_limited N cmd)` retorna quando
+o comando termina, não no limite, e nenhum `sleep` do vigia sobrevive. Ele
+falha com as duas versões anteriores. O teste de criação tardia também
+verifica que o orçamento não se esgota, sem contar sondagens.
+
 ## 0.3.63 — o estágio causal de fórmulas no runtime, opt-in (#934 PR 3c-3c-2, #1012)
 
 Um job roda o estágio causal de fórmulas quando o serviço opta por ele:
