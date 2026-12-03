@@ -2,6 +2,26 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.65 — the rescue keeps one copy per region and the hierarchy it can match (#894)
+
+`rescue-omitted` hardens the two batch decisions the #891 review flagged.
+- **Duplicates within one page.** A block selected for restoration is compared
+  with the ones already selected for that page. Identical text in the same
+  region — boxes overlapping at the block-pairing threshold, or the same
+  `source_ref` — is one occurrence; identical text in different regions stays
+  legitimate content and is restored twice. Before, two identical primary
+  blocks the secondary lacked were both inserted.
+- **Hierarchy.** A rescued block points at the page's representation of its
+  parent when the parent was paired with a current element or rescued in the
+  same batch. `parent_ref` follows that parent's `source_ref`, and the previous
+  value is kept in `metadata.original_parent_ref`. An unresolved parent, a self
+  parent or a cycle stays cleared, so the delivered manifest keeps the
+  invariants of #878.
+- Tests: duplicates in the same region, legitimate repeats in different
+  regions, same-source and different-source unboxed duplicates, a matched
+  parent, a parent rescued in the same batch, a missing parent, a cycle, and a
+  child of a duplicated parent; the delivered manifest is validated.
+
 ## 0.3.64 — the Fast Downward wrapper's cleanup probes take what Docker takes (#1061)
 
 `scripts/planning/fast_downward_docker.sh` bounds each Docker command of its

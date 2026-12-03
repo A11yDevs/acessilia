@@ -34,6 +34,7 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
     Provenance,
     SourceDocument,
+    validate_delivered_manifest,
 )
 from acessilia_core.pipeline.enrichment import inline_math as inline_math_stage
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
@@ -84,7 +85,17 @@ def _el(element_id, kind, text, box, order, page=1, metadata=None) -> ManifestEl
     )
 
 
-def _row(element_id, kind, text, box, order, page=1, parent_id=None) -> dict:
+def _row(
+    element_id,
+    kind,
+    text,
+    box,
+    order,
+    page=1,
+    parent_id=None,
+    parent_ref=None,
+    source_ref=None,
+) -> dict:
     """A primary (Docling) element the router replaced, as the artifact keeps it."""
     return {
         "id": element_id,
@@ -95,7 +106,9 @@ def _row(element_id, kind, text, box, order, page=1, parent_id=None) -> dict:
         "text": text,
         "page_number": page,
         "parent_id": parent_id,
-        "provenance": [{"page_number": page, "bbox": _bbox(box)}],
+        "parent_ref": parent_ref,
+        "source_ref": source_ref,
+        "provenance": [{"page_number": page, "bbox": _bbox(box)}] if box else [],
         "metadata": {},
     }
 
@@ -345,6 +358,169 @@ def test_text_inside_a_primary_picture_is_not_rescued(tmp_path):
 
     assert result.success
     assert len(manifest.elements) == 1
+
+
+def test_duplicate_blocks_in_the_same_region_are_restored_once(tmp_path):
+    """Text alone does not decide: two identical blocks in one region are one."""
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "paragraph", LOST, LOWER, 1),
+        _row("d-2", "paragraph", LOST, LOWER, 2),
+        _row("d-3", "paragraph", "The body text of the page.", MIDDLE, 3),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    assert _texts(manifest) == [LOST, "The body text of the page."]
+
+
+def test_identical_text_in_different_regions_is_still_restored(tmp_path):
+    """A repeated label in two places is legitimate content, not a duplicate."""
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "paragraph", "Repeated label", TOP, 1),
+        _row("d-2", "paragraph", "The body text of the page.", MIDDLE, 2),
+        _row("d-3", "paragraph", "Repeated label", BOTTOM, 3),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    assert _texts(manifest) == [
+        "Repeated label", "The body text of the page.", "Repeated label",
+    ]
+
+
+def test_duplicate_blocks_from_the_same_source_are_restored_once(tmp_path):
+    """Without boxes, the provenance still proves both rows are one block."""
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "paragraph", LOST, None, 1, source_ref="#/texts/7"),
+        _row("d-2", "paragraph", LOST, None, 2, source_ref="#/texts/7"),
+        _row("d-3", "paragraph", "The body text of the page.", MIDDLE, 3),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    assert _texts(manifest) == [LOST, "The body text of the page."]
+
+
+def test_identical_unboxed_blocks_from_different_sources_are_both_restored(tmp_path):
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "paragraph", LOST, None, 1, source_ref="#/texts/7"),
+        _row("d-2", "paragraph", LOST, None, 2, source_ref="#/texts/8"),
+        _row("d-3", "paragraph", "The body text of the page.", MIDDLE, 3),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    assert _texts(manifest) == [LOST, LOST, "The body text of the page."]
+
+
+def test_a_rescued_block_keeps_the_parent_matched_on_the_page(tmp_path):
+    parent = "The first item of the list"
+    elements = [
+        _adopted("m-1", "list_item", parent, MIDDLE, 1),
+        _adopted("m-2", "paragraph", "The body text of the page.", BOTTOM, 2),
+    ]
+    elements[0].source_ref = "#/secondary/texts/0"
+    replaced = {1: [
+        _row("d-1", "list_item", parent, MIDDLE, 1, source_ref="#/texts/0"),
+        _row("d-2", "list_item", LOST, LOWER, 2, parent_id="d-1",
+             parent_ref="#/texts/0"),
+        _row("d-3", "paragraph", "The body text of the page.", BOTTOM, 3),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    rescued = next(e for e in manifest.elements if e.text == LOST)
+    assert rescued.parent_id == "m-1"
+    # The current parent names another source; the child follows it, keeping
+    # the original value for traceability.
+    assert rescued.parent_ref == "#/secondary/texts/0"
+    assert rescued.metadata["original_parent_ref"] == "#/texts/0"
+    validate_delivered_manifest(manifest)
+
+
+def test_a_rescued_block_follows_a_parent_rescued_in_the_same_batch(tmp_path):
+    parent = "The first item of the list"
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "list_item", parent, LOWER, 1, source_ref="#/texts/1"),
+        _row("d-2", "list_item", LOST, BOTTOM, 2, parent_id="d-1",
+             parent_ref="#/texts/1"),
+        _row("d-3", "paragraph", "The body text of the page.", MIDDLE, 3),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    rescued_parent = next(e for e in manifest.elements if e.text == parent)
+    rescued = next(e for e in manifest.elements if e.text == LOST)
+    assert rescued.parent_id == rescued_parent.id
+    assert rescued.parent_ref == "#/texts/1"
+    validate_delivered_manifest(manifest)
+
+
+def test_a_rescued_block_whose_parent_is_missing_stays_without_one(tmp_path):
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "list_item", LOST, LOWER, 1, parent_id="d-parent",
+             parent_ref="#/texts/9"),
+        _row("d-2", "paragraph", "The body text of the page.", MIDDLE, 2),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    rescued = next(e for e in manifest.elements if e.text == LOST)
+    assert rescued.parent_id is None
+    assert rescued.parent_ref is None
+    validate_delivered_manifest(manifest)
+
+
+def test_a_primary_hierarchy_cycle_does_not_reach_the_delivered_manifest(tmp_path):
+    """The rows are evidence, not a validated manifest: a cycle is dropped."""
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "list_item", "First item of the cycle", LOWER, 1,
+             parent_id="d-2"),
+        _row("d-2", "list_item", "Second item of the cycle", BOTTOM, 2,
+             parent_id="d-1"),
+        _row("d-3", "paragraph", "The body text of the page.", MIDDLE, 3),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    rescued = [e for e in manifest.elements if e.id.startswith("element-rescued")]
+    assert len(rescued) == 2
+    assert all(e.parent_id is None and e.parent_ref is None for e in rescued)
+    validate_delivered_manifest(manifest)
+
+
+def test_a_child_of_a_duplicated_parent_follows_the_block_that_represents_it(tmp_path):
+    parent = "The first item of the list"
+    elements = [_adopted("m-1", "paragraph", "The body text of the page.", MIDDLE, 1)]
+    replaced = {1: [
+        _row("d-1", "list_item", parent, LOWER, 1),
+        _row("d-2", "list_item", parent, LOWER, 2),
+        _row("d-3", "list_item", LOST, BOTTOM, 3, parent_id="d-2"),
+        _row("d-4", "paragraph", "The body text of the page.", MIDDLE, 4),
+    ]}
+    manifest = _manifest(tmp_path, elements, replaced=replaced)
+
+    assert _rescue(manifest).success
+
+    rescued_parent = next(e for e in manifest.elements if e.text == parent)
+    rescued = next(e for e in manifest.elements if e.text == LOST)
+    assert rescued.parent_id == rescued_parent.id
+    validate_delivered_manifest(manifest)
 
 
 def test_a_block_omitted_at_the_top_goes_before_the_first_element(tmp_path):

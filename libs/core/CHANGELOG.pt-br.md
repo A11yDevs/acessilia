@@ -2,6 +2,26 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.65 — o resgate mantém uma cópia por região e a hierarquia que consegue casar (#894)
+
+O `rescue-omitted` endurece as duas decisões de lote apontadas pela revisão da
+#891.
+- **Duplicatas na mesma página.** Um bloco selecionado para restauração é
+  comparado com os já selecionados para aquela página. Texto idêntico na mesma
+  região — caixas sobrepostas no limiar de pareamento de blocos, ou o mesmo
+  `source_ref` — é uma ocorrência; texto idêntico em regiões diferentes
+  continua sendo conteúdo legítimo e é restaurado duas vezes. Antes, dois
+  blocos primários idênticos ausentes no secundário eram ambos inseridos.
+- **Hierarquia.** Um bloco resgatado aponta para a representação do pai na
+  página quando o pai foi pareado com um elemento atual ou resgatado no mesmo
+  lote. `parent_ref` segue o `source_ref` desse pai, e o valor anterior fica em
+  `metadata.original_parent_ref`. Pai não resolvido, pai de si mesmo ou ciclo
+  continuam limpos, para o manifesto entregue manter as invariantes da #878.
+- Testes: duplicatas na mesma região, repetições legítimas em regiões
+  diferentes, duplicatas sem caixa com a mesma e com fontes diferentes, pai
+  pareado, pai resgatado no mesmo lote, pai ausente, ciclo e filho de pai
+  duplicado; o manifesto entregue é validado.
+
 ## 0.3.64 — as sondagens de limpeza do wrapper do Fast Downward levam o que o Docker leva (#1061)
 
 `scripts/planning/fast_downward_docker.sh` limita cada comando Docker da
