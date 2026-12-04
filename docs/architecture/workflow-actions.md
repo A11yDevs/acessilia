@@ -376,6 +376,34 @@ the manifest. **The enrichment migration needs no domain change.**
    it only operationally, under a partial provider outage; that is
    documented, not forced (#853).
 
+   **The order is free (#853).** A causal edge, a method's cost and an
+   execution priority are three different things, and the issue asked which
+   of them, if any, this policy needs. None of them beyond the
+   classification's declared precedence over the recognition (the one edge:
+   the recognition reads the formula the classification labels). The
+   descriptions and the tables share no element with the other steps; the
+   classification shares the formula only with the recognition. They also
+   get the same cost, but that is not why no priority orders them: the
+   internal planner picks the next ready obligation by its identifier, not
+   by the cost of its method (`InternalReferencePlanner.solve`); a cost only
+   chooses between the admissible methods of the obligation already picked,
+   so a cost difference between these four obligations would not order them
+   either, whatever its value. A picture left undescribed is the largest
+   loss under an outage (a formula keeps its text layer, a table its
+   extracted structure), but that ranks the degradations; it is not, by
+   itself, a requirement to prevent the worst one. The breaker's effect is
+   operational, not causal: an unsatisfied predecessor keeps an obligation
+   out of the ready set, so its step never runs at all, while an open
+   breaker instead lets the step run and complete (`succeeded`), with its
+   element degraded and the failure's reason recorded — the call inside it
+   either fails on its own or, once the breaker is already open from an
+   earlier failure, is skipped outright. The breaker already bounds the
+   cost of an outage, and `libs/core/tests/test_document_step_order.py` runs
+   every admissible order with the same provider failing partway and pins
+   what each one delivers as the outage advances: the steps the provider
+   still answers are delivered, the rest keep their documented fallback,
+   whichever of those two ways their call failed.
+
    The #867 review fixed four points of that design:
    - *A stale table marked again.* A satisfied obligation does not cover an
      element whose result the run invalidated since (`DocumentStep.renewed`):
