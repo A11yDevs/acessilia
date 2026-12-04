@@ -1,15 +1,16 @@
 """The order of the document steps that share a vision breaker (#853).
 
-The formula region classification, the picture descriptions, the formula LaTeX
-and the table enrichment share no element in a document with a picture, a
-formula and a table, so no dependency orders the free ones. They share the
-run's provider breaker, though: under a partial provider outage the step the
-plan runs first spends the breaker's budget first, and the later ones degrade
-to their documented fallback. That is an operational effect, not a data
-dependency, so the order stays free: these tests run every order a plan may
-choose with the same failing provider and pin what each one delivers. They
-also pin that only the classification's legitimate precedence (the recognition
-reads the formulas it classifies) appears as an edge.
+The picture descriptions and the table enrichment share no element with the
+other steps. The formula region classification shares its target with the
+formula LaTeX recognition, its declared predecessor (the recognition reads
+the formula the classification labels); beyond that one edge, no dependency
+orders the free steps. They share the run's provider breaker, though: under
+a partial provider outage the step the plan runs first spends the breaker's
+budget first, and the later ones degrade to their documented fallback. That
+is an operational effect, not a data dependency, so the order stays free:
+these tests run every order a plan may choose with the same failing provider
+and pin what each one delivers. They also pin that only the classification's
+legitimate precedence appears as an edge.
 """
 
 from __future__ import annotations
@@ -33,6 +34,12 @@ from acessilia_core.ports import RunPorts
 
 CONFIG = core_config(
     vision={"concurrency": 1, "breaker_threshold": 2, "retry_pass_delay_seconds": 0}
+)
+
+#: One failure opens this breaker, instead of two: used to pin that a step
+#: blocked by it never reaches the provider (AR-03, #1067 review).
+CONFIG_SINGLE_FAILURE = core_config(
+    vision={"concurrency": 1, "breaker_threshold": 1, "retry_pass_delay_seconds": 0}
 )
 
 CLASSIFY = "classify-formula-regions"
@@ -96,14 +103,16 @@ def _manifest():
     )
 
 
-def _provider(monkeypatch, answered: int = 2) -> None:
+def _provider(monkeypatch, answered: int = 2) -> list[str]:
     """A provider that answers ``answered`` calls and then fails every one.
 
     Vision and table calls share the count, as they share the breaker: the
     first ``answered`` steps that reach the provider get an answer, and the
     ones after the outage degrade. ``math.recognize`` answers without LaTeX
     (not an outage), so the formula LaTeX falls back to the vision call and is
-    on the shared breaker too.
+    on the shared breaker too. Returns the call log: a step the breaker
+    blocks outright never reaches this provider, so it never appends to it
+    (AR-03, #1067 review).
     """
     calls: list[str] = []
 
@@ -142,9 +151,10 @@ def _provider(monkeypatch, answered: int = 2) -> None:
         lambda *_args, **_kwargs: (b"formula-bytes", 1),
     )
     install_formula_recognizer(monkeypatch, lambda _image, **_kwargs: [])
+    return calls
 
 
-def _execute(manifest, order: tuple[str, ...]):
+def _execute(manifest, order: tuple[str, ...], config=CONFIG):
     """Run the plan with its four document steps in ``order``.
 
     The planner chooses the order; a different admissible one is the same plan
@@ -153,7 +163,7 @@ def _execute(manifest, order: tuple[str, ...]):
     """
     reconcile_document_steps(manifest)
     executor = build_orchestrator().executor
-    executor.registry = bind_run(build_method_registry(), CONFIG, RunPorts.none())
+    executor.registry = bind_run(build_method_registry(), config, RunPorts.none())
     _, plan = PlannerAgent().plan(manifest)
     by_kind = {
         step.obligation_kind: step
@@ -219,12 +229,17 @@ def test_only_the_classification_orders_the_recognition() -> None:
         RECOGNIZE: ["obligation-classify-formula-regions"],
         ENRICH_TABLES: [],
     }
-    # A cost difference would be the other way to encode a priority; the four
-    # batches cost the same, so the planner breaks their tie.
-    assert {
+    # A cost difference is the other mechanism #853 offered for a priority,
+    # rejected for the same reason the edge is (docs/architecture/workflow-
+    # actions.md, "The order is free"): it pins equality and positivity, not
+    # today's DEFAULT_METHOD_COSTS of 15, so a uniform cost change elsewhere
+    # does not turn this into a false regression (AR-04, #1067 review).
+    costs = {
         kind: item.method_costs[item.admissible_methods[0]]
         for kind, item in steps.items()
-    } == {kind: 15 for kind in BREAKER_STEPS}
+    }
+    assert len(set(costs.values())) == 1
+    assert next(iter(costs.values())) > 0
 
 
 @pytest.mark.parametrize("order", ORDERS, ids=lambda order: "-".join(order))
@@ -234,9 +249,13 @@ def test_the_first_two_steps_reach_the_provider_and_the_rest_degrade(
     """With two answers and then an outage, the delivered set is the order's first two.
 
     A document step is one batch over one element here, so each step that the
-    provider answers delivers exactly once. Once the breaker is open (two
-    consecutive failures), the later steps keep their fallback: the formula's
-    text layer, the table's extracted structure, and an undescribed picture.
+    provider answers delivers exactly once. The breaker opens after two
+    consecutive failures, which are the order's third and fourth calls here,
+    not the first two: steps 3 and 4 both still run, but get no answer. This
+    fixture's formula and table start with no text layer and no extracted
+    structure (AR-02, #1067 review), so what they "keep" when they degrade is
+    that absence, recorded with its reason; it does not demonstrate that a
+    document with pre-existing content would keep it.
     """
     _provider(monkeypatch)
     manifest = _manifest()
@@ -249,4 +268,41 @@ def test_the_first_two_steps_reach_the_provider_and_the_rest_degrade(
     # and none was blocked by an edge the registry does not declare.
     steps = [step for step in report.steps if step.method is not None]
     assert {step.method for step in steps} == set(METHODS.values())
+    assert all(step.status == "succeeded" for step in steps)
+
+
+def test_a_step_the_breaker_blocks_never_reaches_the_provider_again(
+    monkeypatch,
+) -> None:
+    """A step a shared breaker blocks is not merely answered late: it never
+    calls the provider at all (AR-03, #1067 review).
+
+    This is a different provider shape than the other test's (not "answers
+    twice, then always fails"): with a one-failure breaker, the table's
+    first call fails and opens it; its own retry pass gets one legitimate
+    probe through (#590) and fails again, so the provider sees exactly those
+    three calls. The classification and the recognition that come after are
+    then both blocked before reaching it, with ``provider_blocked`` as their
+    reason. A handler wired to its own breaker instead of the run's shared
+    one (``acessilia_core.pipeline.enrichment.common.run_breaker``) would not
+    see the table's failure, so it would call the provider a fourth and
+    fifth time and record ``model_failed`` instead: both the call count and
+    the failure reason would then disagree with this test.
+    """
+    calls = _provider(monkeypatch, answered=1)
+    manifest = _manifest()
+    order = (DESCRIBE, ENRICH_TABLES, CLASSIFY, RECOGNIZE)
+
+    updated, report = _execute(manifest, order, config=CONFIG_SINGLE_FAILURE)
+
+    assert _delivered(updated) == {DESCRIBE}
+    degraded = _degraded(updated)
+    assert set(degraded) == {ENRICH_TABLES, CLASSIFY, RECOGNIZE}
+    assert degraded[CLASSIFY] == "provider_blocked"
+    assert degraded[RECOGNIZE] == "provider_blocked"
+    # The table's failed call and its one allowed retry probe are the only
+    # calls after the one that answers; the classification and the
+    # recognition the open breaker blocks never add to this log.
+    assert len(calls) == 3
+    steps = [step for step in report.steps if step.method is not None]
     assert all(step.status == "succeeded" for step in steps)

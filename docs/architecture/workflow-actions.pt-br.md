@@ -387,19 +387,29 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
    são ordenados por ele operacionalmente, numa indisponibilidade parcial do
    provider; isso está documentado, não imposto (#853).
 
-   **A ordem é livre (#853).** Nenhuma prioridade, diferença de custo ou
-   aresta ordena as descrições, a classificação e o LaTeX das fórmulas e as
-   tabelas além da precedência da classificação sobre o reconhecimento. Uma
-   imagem sem descrição é a maior perda (uma fórmula mantém sua camada de
-   texto, uma tabela sua estrutura extraída), mas uma prioridade
-   transformaria um efeito operacional em dependência de dados: quando o
-   passo preferido se esgotasse, os passos que esperam por ele não rodariam,
-   em vez de degradarem por conta própria. O breaker já limita o custo de uma
-   indisponibilidade, e `libs/core/tests/test_document_step_order.py` roda
-   todas as ordens admissíveis com o mesmo provider falhando no meio e fixa o
-   que cada uma entrega conforme a indisponibilidade avança: os passos
-   respondidos antes de o breaker abrir, depois suas alternativas
-   documentadas.
+   **A ordem é livre (#853).** Uma aresta causal, o custo de um método e uma
+   prioridade de execução são três coisas diferentes, e a issue perguntou
+   qual delas, se alguma, essa política exige. Nenhuma: as descrições, a
+   classificação de fórmulas, o LaTeX das fórmulas e as tabelas não
+   compartilham elemento entre si (logo, nenhuma aresta), e têm o mesmo
+   custo (logo, nenhuma prioridade pelo desempate do planejador). Rejeitar
+   uma prioridade não é apenas rejeitar uma aresta: uma diferença de custo
+   pensada para favorecer um passo teria o mesmo efeito de uma aresta uma
+   vez que o breaker compartilhado abre — o passo mais barato normalmente
+   roda (e é respondido) primeiro, empurrando o risco para qualquer passo
+   que o plano ainda rode por último, enquanto uma aresta também impediria
+   esse último passo de rodar, em vez de deixá-lo degradar por conta
+   própria, quando o passo preferido esgota o breaker. Uma imagem sem
+   descrição é a maior perda numa indisponibilidade (uma fórmula mantém sua
+   camada de texto, uma tabela sua estrutura extraída), mas isso classifica
+   as degradações; não é, por si só, uma exigência de evitar a pior, que é
+   o que uma prioridade ou uma aresta tentariam fazer. O breaker já limita
+   o custo de uma indisponibilidade, e
+   `libs/core/tests/test_document_step_order.py` roda todas as ordens
+   admissíveis com o mesmo provider falhando no meio e fixa o que cada uma
+   entrega conforme a indisponibilidade avança: os passos que o plano roda
+   antes de o breaker abrir são respondidos, os que roda depois mantêm sua
+   alternativa documentada.
 
    A revisão do #867 corrigiu quatro pontos desse desenho:
    - *Uma tabela obsoleta marcada de novo.* Uma obrigação satisfeita não
