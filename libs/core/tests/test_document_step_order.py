@@ -229,11 +229,14 @@ def test_only_the_classification_orders_the_recognition() -> None:
         RECOGNIZE: ["obligation-classify-formula-regions"],
         ENRICH_TABLES: [],
     }
-    # A cost difference is the other mechanism #853 offered for a priority,
-    # rejected for the same reason the edge is (docs/architecture/workflow-
-    # actions.md, "The order is free"): it pins equality and positivity, not
-    # today's DEFAULT_METHOD_COSTS of 15, so a uniform cost change elsewhere
-    # does not turn this into a false regression (AR-04, #1067 review).
+    # The internal planner picks the next ready obligation by its
+    # identifier, not by its method's cost (InternalReferencePlanner.solve):
+    # cost only chooses a method within an obligation already picked, so a
+    # cost difference between these four obligations would not order them
+    # either. Their equality is pinned for its own sake, not as the reason
+    # the order is free; positivity, not today's DEFAULT_METHOD_COSTS of 15,
+    # so a uniform cost change elsewhere does not turn this into a false
+    # regression (AR-01, AR-04, #1067 review).
     costs = {
         kind: item.method_costs[item.admissible_methods[0]]
         for kind, item in steps.items()

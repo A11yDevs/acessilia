@@ -389,27 +389,33 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
 
    **A ordem é livre (#853).** Uma aresta causal, o custo de um método e uma
    prioridade de execução são três coisas diferentes, e a issue perguntou
-   qual delas, se alguma, essa política exige. Nenhuma: as descrições, a
-   classificação de fórmulas, o LaTeX das fórmulas e as tabelas não
-   compartilham elemento entre si (logo, nenhuma aresta), e têm o mesmo
-   custo (logo, nenhuma prioridade pelo desempate do planejador). Rejeitar
-   uma prioridade não é apenas rejeitar uma aresta: uma diferença de custo
-   pensada para favorecer um passo teria o mesmo efeito de uma aresta uma
-   vez que o breaker compartilhado abre — o passo mais barato normalmente
-   roda (e é respondido) primeiro, empurrando o risco para qualquer passo
-   que o plano ainda rode por último, enquanto uma aresta também impediria
-   esse último passo de rodar, em vez de deixá-lo degradar por conta
-   própria, quando o passo preferido esgota o breaker. Uma imagem sem
-   descrição é a maior perda numa indisponibilidade (uma fórmula mantém sua
-   camada de texto, uma tabela sua estrutura extraída), mas isso classifica
-   as degradações; não é, por si só, uma exigência de evitar a pior, que é
-   o que uma prioridade ou uma aresta tentariam fazer. O breaker já limita
-   o custo de uma indisponibilidade, e
-   `libs/core/tests/test_document_step_order.py` roda todas as ordens
-   admissíveis com o mesmo provider falhando no meio e fixa o que cada uma
-   entrega conforme a indisponibilidade avança: os passos que o plano roda
-   antes de o breaker abrir são respondidos, os que roda depois mantêm sua
-   alternativa documentada.
+   qual delas, se alguma, essa política exige. Nenhuma, além da precedência
+   declarada da classificação sobre o reconhecimento (a única aresta: o
+   reconhecimento lê a fórmula que a classificação rotula). As descrições e
+   as tabelas não compartilham elemento com os demais passos; a
+   classificação compartilha a fórmula apenas com o reconhecimento. Elas
+   também têm o mesmo custo, mas não é por isso que nenhuma prioridade as
+   ordena: o planejador interno escolhe a próxima obrigação pronta pelo seu
+   identificador, não pelo custo do seu método
+   (`InternalReferencePlanner.solve`); um custo só escolhe entre os métodos
+   admissíveis da obrigação já escolhida, então uma diferença de custo entre
+   essas quatro obrigações também não as ordenaria, qualquer que fosse seu
+   valor. Uma imagem sem descrição é a maior perda numa indisponibilidade
+   (uma fórmula mantém sua camada de texto, uma tabela sua estrutura
+   extraída), mas isso classifica as degradações; não é, por si só, uma
+   exigência de evitar a pior. O efeito do breaker é operacional, não
+   causal: uma obrigação predecessora não satisfeita mantém a obrigação
+   dependente fora do conjunto de prontas, então seu passo nunca roda;
+   já um breaker aberto deixa o passo rodar e concluir (`succeeded`), com
+   seu elemento degradado e o motivo da falha registrado — a chamada
+   dentro dele ou falha por conta própria ou, com o breaker já aberto por
+   uma falha anterior, é simplesmente pulada. O breaker já limita o custo
+   de uma indisponibilidade, e `libs/core/tests/test_document_step_order.py`
+   roda todas as ordens admissíveis com o mesmo provider falhando no meio e
+   fixa o que cada uma entrega conforme a indisponibilidade avança: os
+   passos que o provider ainda responde são entregues, os demais mantêm sua
+   alternativa documentada, seja qual for a das duas formas pela qual sua
+   chamada falhou.
 
    A revisão do #867 corrigiu quatro pontos desse desenho:
    - *Uma tabela obsoleta marcada de novo.* Uma obrigação satisfeita não
