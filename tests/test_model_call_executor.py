@@ -621,6 +621,61 @@ async def test_concurrent_requests_keep_independent_contexts():
         service.close(wait=True)
 
 
+def test_get_model_calls_rederives_a_stale_pending_capacity(monkeypatch):
+    """Architect reassessment of #1042, RV-01: the owner-creation boundary
+    must not read a stale, construction-derived ``MODEL_CALL_MAX_PENDING``
+    straight off the global singleton."""
+    from backend.config import settings as settings_module
+    from backend.services import model_calls as owner_module
+
+    configured = settings_module.Settings(
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=True,
+        vision_concurrency=2,
+        model_call_workers=4,
+        model_call_max_pending=-1,
+    )
+    # 1 job x 2 calls = 2, below the 4 workers: the historical floor applies.
+    assert configured.model_call_max_pending == 4
+
+    # A derivation input changes before the owner is first created.
+    configured.vision_concurrency = 10
+    monkeypatch.setattr(settings_module, "settings", configured)
+    monkeypatch.setattr(owner_module, "_owner", None)
+
+    owner = owner_module.get_model_calls()
+    try:
+        # 1 job x 10 calls = 10, minus the 4 workers.
+        assert owner.limits.workers == 4
+        assert owner.limits.max_pending == 6
+    finally:
+        owner.close(wait=True)
+
+
+def test_get_model_calls_preserves_an_explicit_pending_capacity(monkeypatch):
+    """ADR-0021: an explicit value below the nominal floor is still respected."""
+    from backend.config import settings as settings_module
+    from backend.services import model_calls as owner_module
+
+    configured = settings_module.Settings(
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=True,
+        vision_concurrency=2,
+        model_call_workers=4,
+        model_call_max_pending=1,
+    )
+
+    configured.vision_concurrency = 10
+    monkeypatch.setattr(settings_module, "settings", configured)
+    monkeypatch.setattr(owner_module, "_owner", None)
+
+    owner = owner_module.get_model_calls()
+    try:
+        assert owner.limits.max_pending == 1
+    finally:
+        owner.close(wait=True)
+
+
 @pytest.mark.asyncio
 async def test_process_owner_does_not_replace_a_closed_pool_with_abandoned_threads(monkeypatch, runner):
     from backend.services import model_calls as owner

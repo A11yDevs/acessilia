@@ -518,9 +518,14 @@ class JobExecutor:
         The snapshot feeds the core's ``CoreConfig``, the cache variant, the
         audit's e-mail limit and the effective record, so they all describe
         the same start. The pipeline engine and its orchestrator remain
-        process-level values fixed at import.
+        process-level values fixed at import. Revalidated before conversion:
+        a shallow copy carries forward a value invalidated by mutation since
+        construction, and ``core_config_from_settings`` itself does not
+        validate, since tests and scripts also call it with a deliberately
+        unvalidated or synthetic ``Settings`` (#935, AR-01).
         """
         run_settings = copy.copy(settings)
+        run_settings.revalidate()
         job_config = core_config_from_settings(run_settings)
         audit_max_rules = run_settings.pdf_ua_audit_max_rules
         attempt_id = await self._start_attempt(
