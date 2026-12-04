@@ -238,11 +238,11 @@ def create_unified_queue(configured: Settings | None = None) -> UnifiedQueue:
 
     Kept as a factory so tests can exercise a custom ``Settings`` without
     reloading the module; the process owner is built from the service settings.
-    Revalidates the multi-job gate because ``Settings`` is mutable after
-    construction (#830).
+    Revalidates every invariant, not just the multi-job gate, because
+    ``Settings`` is mutable after construction (#830, #935).
     """
     source = settings if configured is None else configured
-    source.validate()
+    source.revalidate()
     return UnifiedQueue(
         max_concurrent=source.queue_max_concurrent,
         allow_multi_job=source.queue_multi_job_experimental,

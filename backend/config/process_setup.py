@@ -46,7 +46,7 @@ def setup_process(
     from acessilia_core.logger import setup_logger
 
     s = default_settings if settings is None else settings
-    s.validate()
+    s.revalidate()
     environment = os.environ if environ is None else environ
     hints = dict(environment)
     if s.locale:

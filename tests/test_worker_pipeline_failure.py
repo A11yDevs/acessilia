@@ -6,6 +6,30 @@ from backend.config.settings import settings
 
 
 @pytest.mark.asyncio
+async def test_prepare_run_revalidates_the_settings_snapshot(monkeypatch, tmp_path):
+    """AR-01: a worker's per-job snapshot must not reach CoreConfig unvalidated.
+
+    A shallow copy of ``settings`` carries forward a value invalidated by
+    mutation since construction; ``core_config_from_settings`` itself does
+    not validate (other callers pass it a deliberately unvalidated or
+    synthetic ``Settings``), so ``_prepare_run`` must reject it first,
+    before any conversion or audit write (#935).
+    """
+    from backend.api.worker import ApiJob, JobExecutor
+
+    monkeypatch.setattr(settings, "max_pages", 0)
+
+    job = ApiJob(
+        task_id="revalidate-prepare-run",
+        file_path=tmp_path / "revalidate-prepare-run.pdf",
+        filename="revalidate-prepare-run.pdf",
+    )
+
+    with pytest.raises(ValueError, match="MAX_PAGES must be positive"):
+        await JobExecutor()._prepare_run("revalidate-prepare-run", job, resumed=False)
+
+
+@pytest.mark.asyncio
 async def test_job_executor_does_not_export_pipeline_failure(tmp_path, monkeypatch):
     import backend.services.history_service as hs
     from backend import service

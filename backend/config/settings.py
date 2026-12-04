@@ -161,7 +161,10 @@ class Settings:
     # from the queue's concurrency and VISION_CONCURRENCY, so a configured burst
     # fits instead of being rejected. A non-negative explicit value is honoured;
     # startup warns when it is too small for the configured jobs. -1 is the
-    # explicit derive sentinel (the variable and this default are equivalent).
+    # explicit derive sentinel, consumed once, at construction: a value this
+    # instance derived is kept in sync by revalidate() as its inputs change,
+    # but resetting the field to -1 afterwards is rejected, not re-derived
+    # (#935).
     model_call_max_pending: int = field(
         default_factory=lambda: int(os.getenv("MODEL_CALL_MAX_PENDING", "-1"))
     )
@@ -640,6 +643,25 @@ class Settings:
     smtp_from: str = field(default_factory=lambda: os.getenv("SMTP_FROM", ""))
     smtp_name: str = field(default_factory=lambda: os.getenv("SMTP_NAME", "Bot Acess"))
 
+    def __setattr__(self, name: str, value: object) -> None:
+        """Clear the derived-pending marker on an assignment to that field (#935).
+
+        ``_model_call_max_pending_derived`` is a plain instance attribute, not
+        a declared dataclass field: it is bookkeeping about this instance's
+        own derivation, not a configuration value, so it must stay out of
+        ``dataclasses.fields(Settings)`` and the settings classification the
+        effective-configuration record requires every field to have
+        (``tests/test_effective_configuration.py``). It comes into existence
+        here, the first time ``model_call_max_pending`` is assigned (always
+        true after ``__init__``). ``_rederive_model_call_max_pending``
+        restores it as its own last step when it is the one doing the
+        writing, so only an external, explicit assignment ends up clearing
+        it.
+        """
+        if name == "model_call_max_pending":
+            object.__setattr__(self, "_model_call_max_pending_derived", False)
+        object.__setattr__(self, name, value)
+
     def __post_init__(self) -> None:
         """Derive the unset pending capacity, validate, then create the dirs."""
         if self.model_call_max_pending == -1:
@@ -647,19 +669,25 @@ class Settings:
                 DEFAULT_MODEL_CALL_MAX_PENDING,
                 self.model_call_admission_floor(),
             )
+            self._model_call_max_pending_derived = True
         self.validate()
         self.temp_dir.mkdir(parents=True, exist_ok=True)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.logs_dir.mkdir(parents=True, exist_ok=True)
 
     def validate(self) -> None:
-        """Re-check the configuration invariants after a post-construction change.
+        """Check the configuration invariants (#935).
 
         ``Settings`` stays mutable because tests override individual fields.
-        Callers that consume process configuration revalidate it before use,
-        so an ordinary assignment cannot silently start a component with an
-        invalid value (#935). Raises ``ValueError`` with the same messages as
-        construction.
+        A caller that consumes process configuration calls ``revalidate()``
+        — which also refreshes a stale construction-derived pending capacity
+        before checking — rather than this method directly; the model-call
+        executor's path is covered independently by ``ModelCallLimits``'s own
+        construction check. Either way, an ordinary assignment cannot
+        silently start a component with an invalid value. Raises
+        ``ValueError``; unlike at construction, a post-construction ``-1``
+        for ``MODEL_CALL_MAX_PENDING`` is rejected here, not re-derived,
+        since the sentinel is consumed only once, at construction.
         """
         if self.max_pages < 1:
             raise ValueError(f"MAX_PAGES must be positive, got {self.max_pages}")
@@ -705,6 +733,33 @@ class Settings:
                 "MODEL_CALL_MAX_PENDING must be zero or positive, "
                 f"got {self.model_call_max_pending}"
             )
+
+    def _rederive_model_call_max_pending(self) -> None:
+        """Refresh a construction-derived pending capacity after its inputs change.
+
+        Only the value this instance itself derived from the ``-1`` sentinel
+        is kept in sync; an explicit value — the sentinel was never used, or
+        a later assignment replaced the derived number — is left untouched
+        (#935, RV-01). Not folded into ``validate()``: this is derivation
+        (it mutates), ``validate()`` is a pure check.
+        """
+        if not self._model_call_max_pending_derived:
+            return
+        self.model_call_max_pending = max(
+            DEFAULT_MODEL_CALL_MAX_PENDING, self.model_call_admission_floor()
+        )
+        self._model_call_max_pending_derived = True
+
+    def revalidate(self) -> None:
+        """Refresh a stale derivation, then validate (#935).
+
+        Consumption boundaries call this instead of ``validate()`` directly,
+        so a mutation to ``QUEUE_MAX_CONCURRENT``, ``VISION_CONCURRENCY`` or
+        ``MODEL_CALL_WORKERS`` cannot leave a construction-derived pending
+        capacity stale and only checked for being nonnegative.
+        """
+        self._rederive_model_call_max_pending()
+        self.validate()
 
     def validate_queue_concurrency(self) -> None:
         """Refuse multi-job queue execution without the explicit opt-in.

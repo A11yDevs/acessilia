@@ -10,6 +10,7 @@ that concurrency experimental until #238 W1 lands (#830).
 from __future__ import annotations
 
 import asyncio
+import copy
 import threading
 from dataclasses import replace
 from types import SimpleNamespace
@@ -154,6 +155,147 @@ def test_setup_process_revalidates_the_consumed_settings(tmp_path):
 
     with pytest.raises(ValueError, match="MAX_PAGES must be positive"):
         process_setup.setup_process(configured, environ={})
+
+
+def test_setup_process_rejects_before_any_side_effect(tmp_path, monkeypatch):
+    """RV-03: the rejection happens before locales, the logger or any warning."""
+    from acessilia_core import i18n, logger as core_logger
+    from backend.config import process_setup
+
+    configured = replace(settings, logs_dir=tmp_path / "logs")
+    configured.max_pages = 0
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        i18n, "configure_locales", lambda *a, **k: calls.append("configure_locales")
+    )
+    monkeypatch.setattr(core_logger, "setup_logger", lambda **k: calls.append("setup_logger"))
+    monkeypatch.setattr(
+        process_setup,
+        "warn_deprecated_configuration",
+        lambda *a, **k: calls.append("warn_deprecated_configuration"),
+    )
+    monkeypatch.setattr(
+        process_setup,
+        "warn_model_call_capacity",
+        lambda *a, **k: calls.append("warn_model_call_capacity"),
+    )
+    monkeypatch.setattr(
+        process_setup,
+        "warn_multi_job_experimental",
+        lambda *a, **k: calls.append("warn_multi_job_experimental"),
+    )
+
+    with pytest.raises(ValueError, match="MAX_PAGES must be positive"):
+        process_setup.setup_process(configured, environ={})
+
+    assert calls == []
+
+
+def test_a_post_construction_reset_to_the_sentinel_is_rejected_not_rederived():
+    """RV-03: -1 is the derive sentinel only at construction (#935)."""
+    configured = replace(settings)
+    configured.model_call_max_pending = -1
+
+    with pytest.raises(ValueError, match="MODEL_CALL_MAX_PENDING must be zero or positive"):
+        create_unified_queue(configured)
+
+
+def test_a_mutated_concurrency_rederives_the_pending_capacity():
+    """The #935 scope scenario: a stale derived value must not reach the queue."""
+    configured = Settings(
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=True,
+        vision_concurrency=2,
+        model_call_workers=4,
+        model_call_max_pending=-1,
+    )
+    # 1 job x 2 calls = 2, below the 4 workers: the historical floor applies.
+    assert configured.model_call_max_pending == 4
+
+    configured.queue_max_concurrent = 10
+    create_unified_queue(configured)
+
+    # 10 jobs x 2 calls = 20, minus the 4 workers.
+    assert configured.model_call_max_pending == 16
+
+
+def test_an_explicit_pending_capacity_survives_a_concurrency_mutation():
+    """ADR-0021: an explicit value stays below the floor with only a warning."""
+    configured = Settings(
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=True,
+        vision_concurrency=2,
+        model_call_workers=4,
+        model_call_max_pending=2,
+    )
+
+    configured.queue_max_concurrent = 10
+    configured.revalidate()
+
+    assert configured.model_call_max_pending == 2
+    assert configured.model_call_capacity_warning() is not None
+
+
+def test_an_explicit_assignment_after_derivation_is_not_overwritten():
+    """A later explicit value, even one that coincides with the derived one,
+    must not be silently replaced once its inputs change again."""
+    configured = Settings(
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=True,
+        vision_concurrency=2,
+        model_call_workers=4,
+        model_call_max_pending=-1,
+    )
+    assert configured.model_call_max_pending == 4
+
+    configured.model_call_max_pending = 4  # explicit, coincidentally equal
+    configured.queue_max_concurrent = 10
+    configured.revalidate()
+
+    assert configured.model_call_max_pending == 4
+
+
+def test_copy_copy_preserves_the_derived_marker():
+    """``backend/api/worker.py`` snapshots settings with ``copy.copy`` (#380)."""
+    configured = Settings(
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=True,
+        vision_concurrency=2,
+        model_call_workers=4,
+        model_call_max_pending=-1,
+    )
+
+    snapshot = copy.copy(configured)
+    snapshot.queue_max_concurrent = 10
+    snapshot.revalidate()
+
+    assert snapshot.model_call_max_pending == 16
+    assert configured.model_call_max_pending == 4
+
+
+def test_dataclasses_replace_does_not_carry_the_derived_marker():
+    """``dataclasses.replace()`` re-runs ``__post_init__`` with whatever value
+    the field already holds. Since that is a concrete number, not ``-1``, the
+    clone is not tracked as derived: a pre-existing sentinel limitation,
+    unrelated to this fix. Passing ``-1`` again re-derives, as at any other
+    construction."""
+    configured = Settings(
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=True,
+        vision_concurrency=2,
+        model_call_workers=4,
+        model_call_max_pending=-1,
+    )
+    assert configured.model_call_max_pending == 4
+
+    cloned = replace(configured)
+    cloned.queue_max_concurrent = 10
+    cloned.revalidate()
+    assert cloned.model_call_max_pending == 4
+
+    rederived = replace(configured, model_call_max_pending=-1, queue_max_concurrent=10)
+    assert rederived.model_call_max_pending == 16
 
 
 def test_the_queue_uses_the_configured_concurrency():
