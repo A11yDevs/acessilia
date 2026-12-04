@@ -54,6 +54,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0036](0036-formula-conversion-invalidation.pt-br.md) | Conversões de fórmula são invalidadas seletivamente e regeneradas fora do plano | Aceito |
 | [0037](0037-causal-planning-profile.pt-br.md) | Um perfil de planejamento causal: o domínio decide a composição | Proposta; propõe emendas à [0029](0029-symbolic-core-every-step-planned.pt-br.md) e, só para o perfil causal, à [0036](0036-formula-conversion-invalidation.pt-br.md) |
 | [0038](0038-domain-fragment-contract.pt-br.md) | Fragmentos de domínio curados: o contrato planning/domain-fragment@1 | Proposta |
+| [0039](0039-capability-execution-guarantees.pt-br.md) | Garantias de execução das capacidades e correções compatíveis de metadados | Aceita |
 
 ## Processo
 
