@@ -28,19 +28,56 @@ def _module_name(path: Path, root: Path) -> str:
     return ".".join(parts)
 
 
+def _package_parts(name: str, path: Path) -> tuple[str, ...]:
+    """Package components against which relative imports in ``path`` resolve."""
+    if not name:
+        return ()
+    parts = name.split(".")
+    if path.name == "__init__.py":
+        return tuple(parts)
+    return tuple(parts[:-1])
+
+
+def _resolve_import_from(
+    node: ast.ImportFrom, package_parts: tuple[str, ...]
+) -> str | None:
+    """Resolve an absolute or relative ``from ... import`` base module name."""
+    if not node.level:
+        return node.module
+    if node.level > len(package_parts):
+        return None
+    base_parts = package_parts[: len(package_parts) - (node.level - 1)]
+    base = ".".join(base_parts)
+    return f"{base}.{node.module}" if node.module else base
+
+
 def import_graph(package: Path, root: Path) -> dict[str, set[str]]:
-    """Each module of ``package`` -> the modules of ``package`` it imports, at any depth."""
+    """Each module of ``package`` -> the modules of ``package`` it imports, at any depth.
+
+    Resolves both absolute and relative ``import``/``from ... import``
+    statements at any AST depth (including lazy imports inside functions and
+    statically written conditional branches). Dynamic imports such as
+    ``importlib.import_module()``, ``__import__()``, or runtime-computed module
+    names are outside the AST scan and remain invisible to this graph.
+    """
     paths = {_module_name(path, root): path for path in package.rglob("*.py")}
     prefix = _module_name(package / "__init__.py", root)
     graph: dict[str, set[str]] = {}
     for name, path in paths.items():
+        package_parts = _package_parts(name, path)
         imported: set[str] = set()
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 imported |= {alias.name for alias in node.names}
-            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                imported.add(node.module)
-                imported |= {f"{node.module}.{alias.name}" for alias in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                target = _resolve_import_from(node, package_parts)
+                if target:
+                    imported.add(target)
+                    imported |= {
+                        f"{target}.{alias.name}"
+                        for alias in node.names
+                        if alias.name != "*"
+                    }
         graph[name] = {
             module for module in imported
             if module in paths and module != name and module.startswith(prefix)
@@ -84,7 +121,7 @@ def test_the_scan_sees_the_core_imports() -> None:
 
 
 def test_the_core_has_no_import_cycle() -> None:
-    """The static graph sees explicit imports, at any depth.
+    """The static graph sees explicit absolute and relative imports, at any depth.
 
     It does not model the implicit ``pkg.sub -> pkg`` edge created by package
     initialization. That edge is too coarse for the static graph: a package
@@ -93,7 +130,8 @@ def test_the_core_has_no_import_cycle() -> None:
     path is therefore checked by importing every module in a clean
     interpreter (:func:`test_every_core_module_imports_in_a_clean_interpreter`),
     which observes module-first and package-first order. Lazy cycles remain
-    covered here.
+    covered here, while dynamic imports (``importlib.import_module``,
+    ``__import__``) remain outside the static AST scan.
     """
     found = cycles(import_graph(CORE, SOURCE_ROOT))
     assert not found, "import cycles in libs/core/src/acessilia_core:\n" + "\n".join(
@@ -113,6 +151,104 @@ def test_the_scan_sees_a_lazy_cycle_through_a_package(tmp_path: Path) -> None:
     (package / "sub" / "renderer.py").write_text("from pkg.exporter import TITLE\n")
 
     assert cycles(import_graph(package, tmp_path)) == [["pkg.exporter", "pkg.sub.renderer"]]
+
+
+def test_the_scan_sees_a_cycle_through_a_relative_import(tmp_path: Path) -> None:
+    """The #1060 shape: the same cycle as
+    :func:`test_the_scan_sees_a_lazy_cycle_through_a_package`, but written with
+    relative imports (``from .sub import renderer`` and ``from ..exporter
+    import TITLE``).
+    """
+    package = tmp_path / "pkg"
+    (package / "sub").mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "sub" / "__init__.py").write_text("", encoding="utf-8")
+    (package / "exporter.py").write_text(
+        "from .sub import renderer\nTITLE = renderer\n", encoding="utf-8"
+    )
+    (package / "sub" / "renderer.py").write_text(
+        "from ..exporter import TITLE\n", encoding="utf-8"
+    )
+
+    assert cycles(import_graph(package, tmp_path)) == [["pkg.exporter", "pkg.sub.renderer"]]
+
+
+def test_the_scan_resolves_a_bare_relative_submodule_import(tmp_path: Path) -> None:
+    """``from . import submodule`` (``node.module is None``) must resolve
+    against the importing module's own package, including from the
+    package's own ``__init__``: the case the issue names explicitly."""
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("from . import sibling\n", encoding="utf-8")
+    (package / "sibling.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+    graph = import_graph(package, tmp_path)
+    assert "pkg.sibling" in graph["pkg"]
+
+
+def test_the_scan_resolves_nested_package_init_and_sibling_relative_imports(
+    tmp_path: Path,
+) -> None:
+    """Nested ``__init__`` modules resolve ``from .`` inside their own package
+    and ``from ..`` against the parent package, while regular modules resolve
+    ``from .`` against their enclosing package and ``from ..pkg import name``
+    across sibling subpackages."""
+    package = tmp_path / "pkg"
+    (package / "sub").mkdir(parents=True)
+    (package / "other").mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "top.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (package / "sub" / "__init__.py").write_text(
+        "from . import leaf\nfrom .. import top\n", encoding="utf-8"
+    )
+    (package / "sub" / "leaf.py").write_text(
+        "from . import peer\nfrom ..other import helper\n", encoding="utf-8"
+    )
+    (package / "sub" / "peer.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (package / "other" / "__init__.py").write_text("", encoding="utf-8")
+    (package / "other" / "helper.py").write_text("VALUE = 3\n", encoding="utf-8")
+
+    graph = import_graph(package, tmp_path)
+    assert "pkg.sub.leaf" in graph["pkg.sub"]
+    assert "pkg.top" in graph["pkg.sub"]
+    assert "pkg.sub" not in graph["pkg.sub"]
+    assert "pkg.sub.peer" in graph["pkg.sub.leaf"]
+    assert "pkg.other.helper" in graph["pkg.sub.leaf"]
+
+
+def test_the_scan_sees_a_lazy_relative_cycle_with_package_init(tmp_path: Path) -> None:
+    """A cycle between a package ``__init__`` (``from . import worker``) and a
+    lazy relative import back to a package symbol (``from . import SHARED``) is
+    detected statically."""
+    package = tmp_path / "pkg"
+    (package / "sub").mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "sub" / "__init__.py").write_text(
+        "SHARED = 1\nfrom . import worker\n", encoding="utf-8"
+    )
+    (package / "sub" / "worker.py").write_text(
+        "def run():\n    from . import SHARED\n    return SHARED\n", encoding="utf-8"
+    )
+
+    assert cycles(import_graph(package, tmp_path)) == [["pkg.sub", "pkg.sub.worker"]]
+
+
+def test_the_scan_ignores_relative_imports_beyond_the_top_level_package(
+    tmp_path: Path,
+) -> None:
+    """An invalid relative import that climbs past the top-level package does
+    not crash or wrap around via negative slicing to produce spurious edges."""
+    package = tmp_path / "pkg"
+    (package / "sub").mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "top.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (package / "sub" / "__init__.py").write_text("", encoding="utf-8")
+    (package / "sub" / "leaf.py").write_text(
+        "from ... import top\nfrom .... import top\n", encoding="utf-8"
+    )
+
+    graph = import_graph(package, tmp_path)
+    assert graph["pkg.sub.leaf"] == set()
 
 
 def _module_names(package: Path, root: Path) -> list[str]:
@@ -152,8 +288,10 @@ def test_every_core_module_imports_in_a_clean_interpreter() -> None:
     This observes module-first and package-first initialization, including
     implicit ``pkg.sub -> pkg/__init__`` edges the static graph does not add.
     It is a dynamic observation, not an exhaustive proof: conditional,
-    environment-dependent or dynamic imports can escape, and the static graph
-    still ignores relative imports. Those limitations are pre-existing.
+    environment-dependent, lazy, or dynamic imports not executed at module
+    import time can escape the sweep, and dynamic imports
+    (``importlib.import_module``, ``__import__``) remain outside the static
+    AST graph.
     """
     source = ROOT / "libs" / "core" / "src"
 
