@@ -292,11 +292,19 @@ _owner_lock = RLock()
 
 
 def get_model_calls() -> ModelCallExecutor:
-    """The application owner; read capacity settings only when starting it."""
+    """The application owner; read capacity settings only when starting it.
+
+    Revalidates first, so a construction-derived ``MODEL_CALL_MAX_PENDING``
+    left stale by a later change to its inputs cannot be read into a new
+    owner (#935, RV-01): ``revalidate()`` refreshes it in place, preserving
+    an explicitly configured value. Only runs when actually (re)creating the
+    owner, not on every lookup, and never resizes an active executor.
+    """
     global _owner
     with _owner_lock:
         if _owner is None or (_owner.snapshot()["closed"] and not _owner.snapshot()["active"]):
             from backend.config.settings import settings
+            settings.revalidate()
             _owner = ModelCallExecutor(ModelCallLimits(settings.model_call_workers, settings.model_call_max_pending))
         return _owner
 
