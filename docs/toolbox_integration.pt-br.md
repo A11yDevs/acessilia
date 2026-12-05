@@ -73,6 +73,7 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
   - `ToolboxProviderNotFound` — provider não configurado (404 ou 400 legado, `provider_not_found`)
   - `ToolboxProviderNotBound` — provider existe, mas não está vinculado à capacidade (HTTP 409, `provider_not_bound`)
   - `ToolboxIncompatibleEndpoint` — catálogo secundário não publica a capacidade como esperado
+- `ToolboxOperationCancelled` — um cancelamento venceu a transição terminal da Toolbox (HTTP 409, `operation_cancelled`); desfecho terminal intencional, nunca uma falha de provider, por isso não sofre retry, failover nem aciona o provider secundário do modo dual ([ADR-0035](adr/0035-cancellation-publication-boundary.pt-br.md), #1003)
 - `ToolboxAuthenticationError` — credenciais inválidas
 - `ToolboxProviderUnavailable` — HTTP 502/503 ou falha de transporte; elegível a retry
 - `ToolboxTimeout` — timeout; elegível a retry
@@ -83,7 +84,7 @@ e são repetidos. Um 404 tipado de capacidade/provider não sofre failover na
 execução de capacidade; o download de artefato o trata como os demais 404s
 (ADR-0014). Cada par publicado `(status, código)` tem um mapeamento deliberado,
 incluindo as decisões genéricas de `ToolboxError` para
-`provider_execution_failed`, `operation_cancelled` e erros de configuração.
+`provider_execution_failed` e erros de configuração.
 `dataset_provider_error` continua como 502 `ToolboxProviderUnavailable` para
 preservar retry/failover até a Toolbox separar falhas transitórias de
 permanentes do provedor de dataset. A fixture também registra as classificações

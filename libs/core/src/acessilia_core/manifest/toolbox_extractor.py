@@ -27,6 +27,7 @@ from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
     ToolboxError,
+    ToolboxOperationCancelled,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     ToolboxUnavailable,
@@ -134,6 +135,12 @@ class ToolboxManifestExtractor:
     no provider completed the request instead of claiming that no endpoint was
     available. The typed causes still distinguish what happened; the message
     does not assert that the provider executed the capability (#700).
+
+    A ``ToolboxOperationCancelled`` is neither of these: it is an intentional
+    terminal outcome, not a quality gap another provider might fill. It is
+    always re-raised, from the primary before the secondary is ever attempted
+    and from the secondary even with a complete primary result in hand --
+    never recorded as a degraded extraction (#1003).
     """
 
     def __init__(
@@ -572,6 +579,11 @@ class ToolboxManifestExtractor:
         secondary_provider: str,
         extraction_failures: dict[str, str],
     ) -> dict[str, Any]:
+        # A cancellation is a terminal outcome of the secondary's own call, not
+        # a provider failure the primary's result could mask: it is always
+        # re-raised, with or without a surviving primary result (#1003).
+        if isinstance(exc, ToolboxOperationCancelled):
+            raise exc from primary_error
         # With the primary's result in hand the comparison is only a gain, so
         # any secondary failure degrades instead of discarding a complete extraction.
         if primary_error is not None:
@@ -790,7 +802,10 @@ def _provider_failure(exc: ToolboxError) -> bool:
     other provider may answer it correctly. The SDK's dual fusion classifies it
     the same way (#699). A rejection of the document itself that no provider
     would solve (for example media type, invalid input or authentication) is
-    permanent.
+    permanent. ``ToolboxOperationCancelled`` matches none of these isinstance
+    checks and is not the bare ``ToolboxError`` type either, so it is never a
+    provider failure: cancellation is a terminal outcome, not a gap another
+    provider could fill (#1003).
     """
     return isinstance(
         exc, (ToolboxTimeout, ToolboxProviderUnavailable, ToolboxContractViolation)

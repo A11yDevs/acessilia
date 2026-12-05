@@ -25,6 +25,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxError,
     ToolboxInvalidInput,
     ToolboxItemNotFound,
+    ToolboxOperationCancelled,
     ToolboxOperationNotFound,
     ToolboxProviderNotBound,
     ToolboxProviderNotFound,
@@ -78,6 +79,7 @@ _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
     (404, "item_not_found"): (ToolboxItemNotFound, "Item not found"),
     (404, "operation_not_found"): (ToolboxOperationNotFound, "Operation not found"),
     (409, "provider_not_bound"): (ToolboxProviderNotBound, "Provider not bound"),
+    (409, "operation_cancelled"): (ToolboxOperationCancelled, "Operation cancelled"),
     (413, "upload_too_large"): (ToolboxUploadTooLarge, "Upload too large"),
 }
 

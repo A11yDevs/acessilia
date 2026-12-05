@@ -22,6 +22,7 @@ from acessilia_sdk.toolbox import (
     ToolboxError,
     ToolboxInvalidInput,
     ToolboxItemNotFound,
+    ToolboxOperationCancelled,
     ToolboxOperationNotFound,
     ToolboxProviderNotBound,
     ToolboxProviderNotFound,
@@ -212,6 +213,7 @@ def test_every_published_toolbox_code_has_a_deliberate_mapping() -> None:
     [
         (404, "upload_too_large", ToolboxArtifactNotFound),
         (400, "dataset_not_found", ToolboxCapabilityError),
+        (404, "operation_cancelled", ToolboxArtifactNotFound),
     ],
 )
 def test_an_incompatible_status_code_pair_does_not_gain_a_typed_class(
@@ -229,6 +231,7 @@ def test_an_incompatible_status_code_pair_does_not_gain_a_typed_class(
         ToolboxDatasetNotFound,
         ToolboxSplitNotFound,
         ToolboxItemNotFound,
+        ToolboxOperationCancelled,
         ToolboxOperationNotFound,
         ToolboxProviderNotBound,
         ToolboxUploadTooLarge,

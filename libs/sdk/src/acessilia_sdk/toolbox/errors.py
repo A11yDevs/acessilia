@@ -92,6 +92,17 @@ class ToolboxProviderNotBound(ToolboxCapabilityError):
     """The provider exists but is not bound to the requested capability (HTTP 409, ``provider_not_bound``)."""
 
 
+class ToolboxOperationCancelled(ToolboxError):
+    """A cancellation won the Toolbox's terminal transition (HTTP 409, ``operation_cancelled``).
+
+    This is an intentional terminal outcome, not provider unavailability or a
+    contract violation: it carries no retry, failover or secondary-provider
+    permission, and it is deliberately not a :class:`ToolboxProviderUnavailable`,
+    :class:`ToolboxTimeout` or :class:`ToolboxContractViolation` subclass so
+    callers that fail over on those families leave this one alone (#1003).
+    """
+
+
 class ToolboxDatasetNotFound(ToolboxResourceNotFound):
     """The requested Toolbox dataset does not exist (HTTP 404, ``dataset_not_found``)."""
 
@@ -131,6 +142,7 @@ __all__ = [
     "ToolboxIncompatibleEndpoint",
     "ToolboxInvalidInput",
     "ToolboxItemNotFound",
+    "ToolboxOperationCancelled",
     "ToolboxOperationNotFound",
     "ToolboxProviderNotBound",
     "ToolboxProviderNotFound",

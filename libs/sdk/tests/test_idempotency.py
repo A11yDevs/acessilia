@@ -21,6 +21,7 @@ from acessilia_sdk.toolbox import (
     ToolboxCapabilityClient,
     ToolboxContractViolation,
     ToolboxError,
+    ToolboxOperationCancelled,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     capabilities as registry,
@@ -213,6 +214,30 @@ async def test_an_idempotent_rest_call_keeps_its_failover(sleeps) -> None:
             assert await client.sync_dataset("demo") == {"ok": True}
         assert secondary.call_count == 1
         assert failovers == [PRIMARY]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_execute_call_is_not_retried_or_failed_over(sleeps) -> None:
+    """#1003: cancellation gets exactly one HTTP call, even for an idempotent
+    capability with retries and a secondary endpoint configured."""
+    class OcrClient(ToolboxCapabilityClient):
+        provider_key = "toolbox_ocr_provider"
+
+    client = OcrClient(endpoints=parse_endpoints(f"{PRIMARY}, {SECONDARY}"), retries=1)
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            primary = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(
+                    409, json={"code": "operation_cancelled", "message": "cancelled"}
+                )
+            )
+            secondary = router.post(SECONDARY + EXECUTE)
+            with pytest.raises(ToolboxOperationCancelled):
+                await client._execute("document.ocr", artifact_id="a1")
+        assert (primary.call_count, secondary.call_count) == (1, 0)
+        assert sleeps == []
     finally:
         await client.close()
 
