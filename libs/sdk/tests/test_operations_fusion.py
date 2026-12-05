@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import pickle
 from typing import Any
 from urllib.parse import parse_qs
@@ -20,6 +21,7 @@ from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
     ToolboxError,
     ToolboxItemNotFound,
+    ToolboxOperationCancelled,
     ToolboxProviderUnavailable,
 )
 from acessilia_sdk.toolbox.clients.structure import ToolboxStructureClient
@@ -595,6 +597,114 @@ async def test_both_providers_failing_after_artifact_fallback_preserves_diagnost
     assert str(restored) == str(err)
     assert set(restored.failures) == {"docling", "mineru"}
     assert restored.artifact_fallbacks == ("docling", "mineru")
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_primary_is_not_degraded_to_the_surviving_secondary(
+    respx_mock, tmp_path
+) -> None:
+    """#1003: cancellation is terminal, not a per-provider failure to offset."""
+    doc = tmp_path / "sample.pdf"
+    doc.write_bytes(b"%PDF-1.4")
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        if _provider_of(request) == "docling":
+            return httpx.Response(
+                409, json={"code": "operation_cancelled", "message": "cancelled"}
+            )
+        return _structure_response(
+            "mineru",
+            [{"type": "paragraph", "text": "Secondary survives", "page_number": 1, "reading_order": 1}],
+        )
+
+    respx_mock.post(f"{BASE}/v1/capabilities/document.structure.extract:execute").mock(
+        side_effect=responder
+    )
+
+    primary, secondary = _clients()
+    try:
+        with pytest.raises(ToolboxOperationCancelled):
+            await extract_dual_fused(primary, secondary, doc)
+    finally:
+        await primary.close()
+        await secondary.close()
+
+
+@pytest.mark.asyncio
+async def test_both_providers_cancelled_raises_a_single_cancellation(
+    respx_mock, tmp_path
+) -> None:
+    """#1003: two cancellations must not combine into DualFusionUnavailable."""
+    doc = tmp_path / "sample.pdf"
+    doc.write_bytes(b"%PDF-1.4")
+
+    respx_mock.post(f"{BASE}/v1/capabilities/document.structure.extract:execute").mock(
+        return_value=httpx.Response(
+            409, json={"code": "operation_cancelled", "message": "cancelled"}
+        )
+    )
+
+    primary, secondary = _clients()
+    try:
+        with pytest.raises(ToolboxOperationCancelled) as caught:
+            await extract_dual_fused(primary, secondary, doc)
+    finally:
+        await primary.close()
+        await secondary.close()
+
+    assert not isinstance(caught.value, DualFusionUnavailable)
+
+
+class _SlowStructureClient:
+    """A structure client that sleeps until cancelled, to observe sibling cleanup."""
+
+    def __init__(self, provider: str, seconds: float = 10.0) -> None:
+        self.provider = provider
+        self._seconds = seconds
+        self.cancelled = False
+        self.completed = False
+
+    async def extract_structure(self, file_path: object = None, **kwargs: Any) -> Any:
+        try:
+            await asyncio.sleep(self._seconds)
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        self.completed = True
+        return _envelope([{"type": "paragraph", "text": "late", "page_number": 1, "reading_order": 1}])
+
+    async def close(self) -> None:
+        pass
+
+
+@pytest.mark.asyncio
+async def test_a_cancellation_cancels_the_still_running_sibling_call(tmp_path) -> None:
+    """#1003: the sibling's local asyncio task is cancelled, not abandoned running."""
+    doc = tmp_path / "sample.pdf"
+    doc.write_bytes(b"%PDF-1.4")
+    primary = _FakeStructureClient("docling", ToolboxOperationCancelled("cancelled"))
+    secondary = _SlowStructureClient("mineru")
+
+    with pytest.raises(ToolboxOperationCancelled):
+        await extract_dual_fused(primary, secondary, doc)
+
+    assert secondary.cancelled is True
+    assert secondary.completed is False
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_secondary_is_not_degraded_to_the_surviving_primary(tmp_path) -> None:
+    """#1003: cancellation from either side is terminal, regardless of which one."""
+    doc = tmp_path / "sample.pdf"
+    doc.write_bytes(b"%PDF-1.4")
+    primary = _FakeStructureClient(
+        "docling",
+        _envelope([{"type": "paragraph", "text": "fast", "page_number": 1, "reading_order": 1}]),
+    )
+    secondary = _FakeStructureClient("mineru", ToolboxOperationCancelled("cancelled"))
+
+    with pytest.raises(ToolboxOperationCancelled):
+        await extract_dual_fused(primary, secondary, doc)
 
 
 @pytest.mark.asyncio

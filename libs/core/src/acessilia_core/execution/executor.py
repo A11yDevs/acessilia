@@ -58,6 +58,7 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import NominalPlan, PlanStep
+from acessilia_sdk.toolbox import ToolboxOperationCancelled
 
 MethodHandler = Callable[[ProcessingManifest, str], MethodResult]
 #: Called before each plan step runs, as ``progress(step, position, total)`` with a
@@ -642,8 +643,6 @@ class ExecutorAgent:
                 self._select_discovered(state, known)
                 obligation.status = "pending"
                 raise _DeferredStep(f"{type(exc).__name__}: {exc}") from exc
-            # A closed runner is lifecycle, not capacity: it stays an
-            # execution failure instead of a retryable deferral (#590 review).
             self._record_obligation_attempt(
                 obligation=obligation,
                 method=method,
@@ -653,6 +652,18 @@ class ExecutorAgent:
                 message=f"{type(exc).__name__}: {exc}",
                 artifact_ids=[],
             )
+            if isinstance(exc, ToolboxOperationCancelled):
+                # A cancellation is a terminal outcome of this method, not a
+                # quality gap another admissible method could offset: unlike
+                # an ordinary method failure, it must not leave the obligation
+                # "pending" with alternatives, which would replan into a
+                # fallback the cancellation itself motivated (#1003). The
+                # original exception, not a generic RuntimeError, keeps the
+                # cancellation visible to the caller.
+                obligation.status = "failed"
+                raise
+            # A closed runner is lifecycle, not capacity: it stays an
+            # execution failure instead of a retryable deferral (#590 review).
             self._mark_obligation_failed(obligation, state)
             raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
 
