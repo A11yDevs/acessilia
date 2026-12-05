@@ -299,18 +299,16 @@ async def extract_dual_fused(
     (non-``ToolboxError``) exceptions propagate unchanged.
 
     A :class:`~acessilia_sdk.toolbox.errors.ToolboxOperationCancelled` and a
-    :class:`~acessilia_sdk.toolbox.errors.ToolboxProviderOutputInvalid` are
-    the two exceptions that never degrade here, from either provider: a
-    cancellation is a terminal outcome, and an output contract violation is a
-    defect in the answer rather than availability (ADR-0040) -- neither is a
-    per-provider failure the other provider's payload could offset, so
-    neither is ever folded into a survivor payload, never counted towards
-    ``failures``, and never combined into ``DualFusionUnavailable``. Each
-    propagates unchanged, as its own distinct type, and the sibling call's
-    local ``asyncio`` task is cancelled (if still running) or awaited for its
-    discarded result (if already done) before the exception reaches the
-    caller -- a purely local cleanup that makes no claim about the sibling's
-    own remote operation (#1003).
+    :class:`~acessilia_sdk.toolbox.errors.ToolboxProviderOutputInvalid` never
+    degrade here, from either provider: a cancellation is terminal, and an
+    output contract violation is a defect in the answer, not availability
+    (ADR-0040) -- neither is a per-provider failure the other's payload could
+    offset, so neither is folded into a survivor payload, counted towards
+    ``failures``, or combined into ``DualFusionUnavailable``. Each propagates
+    unchanged, as its own type, and the sibling's local ``asyncio`` task is
+    cancelled (if running) or awaited for its discarded result (if done)
+    first -- a purely local cleanup, no claim about its remote operation
+    (#1003).
     """
     if file_path is None and not artifact_id:
         raise ValueError("Provide file_path or artifact_id")
@@ -340,18 +338,15 @@ async def extract_dual_fused(
     try:
         primary_out, secondary_out = await asyncio.gather(primary_task, secondary_task)
     except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
-        # A cancellation is terminal: it is never worth waiting out the sibling
-        # call to degrade to its answer or to combine both into
-        # DualFusionUnavailable. A provider-output-invalid is not terminal in
-        # that sense, but ADR-0040 forbids giving it the same implicit
-        # failover/combination either, so it takes the identical path here --
-        # raised instead of degraded or folded into DualFusionUnavailable, a
-        # type kept distinct from the cancellation. Cancelling the sibling's
-        # local asyncio task is a client-side cleanup only -- it does not ask
-        # the Toolbox to stop the sibling's own remote operation, which keeps
-        # running until the Toolbox's own terminal transition decides it
-        # (ADR-0035). A sibling that already finished is simply awaited for
-        # its (discarded) result.
+        # A cancellation is terminal: never worth waiting out the sibling to
+        # degrade to its answer or combine both into DualFusionUnavailable.
+        # A provider-output-invalid is not terminal in that sense, but
+        # ADR-0040 forbids the same implicit failover/combination, so it
+        # takes the identical path -- raised, not degraded, kept a type
+        # distinct from the cancellation. Cancelling the sibling's local
+        # asyncio task is client-side cleanup only -- it does not ask the
+        # Toolbox to stop its own remote operation, which runs until the
+        # Toolbox's own terminal transition decides it (ADR-0035).
         for task in (primary_task, secondary_task):
             if not task.done():
                 task.cancel()
