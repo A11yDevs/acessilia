@@ -901,6 +901,7 @@ def test_dual_extraction_handles_each_provider_independently(
 @pytest.mark.parametrize("failure_name", [
     "ToolboxUnsupportedMediaType", "ToolboxInvalidInput",
     "ToolboxAuthenticationError", "ToolboxProviderNotBound",
+    "ToolboxOperationCancelled",
 ])
 def test_dual_mode_preserves_permanent_primary_error(mock_client, monkeypatch, failure_name):
     from acessilia_sdk.toolbox import errors
@@ -1144,6 +1145,81 @@ def test_dual_mode_falls_back_on_a_primary_http_500(mock_client, monkeypatch):
     result = ToolboxManifestExtractor(client=mock_client).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
     assert result.configuration["toolbox_provider"] == "mineru"
     assert result.configuration["extraction_failures"] == {"docling": "ToolboxError"}
+
+
+@pytest.mark.parametrize("mark_cancelled_locally", [False, True])
+def test_primary_cancellation_sends_no_secondary_request(
+    mock_client, monkeypatch, mark_cancelled_locally
+):
+    """#1003: a typed primary cancellation never starts the secondary provider,
+    whether or not the local registry already recorded the task as cancelled.
+
+    Reproduces the issue's two local checks: before this fix, a generic
+    ``ToolboxError`` for the remote cancellation let dual mode call the
+    secondary once when no local marker was set; marking the registry
+    cancelled already refused that call via the existing atomic
+    check/register protection (ADR-0019).
+    """
+    from acessilia_sdk.toolbox import ToolboxOperationCancelled
+    from backend.services.operation_registry import (
+        JobOperations,
+        RemoteOperationCancelled,
+        operation_registry,
+    )
+
+    task_id = "task-primary-cancel"
+    operation_registry.clear(task_id)
+    if mark_cancelled_locally:
+        operation_registry.cancel_task(task_id)
+
+    mock_client.extract_structure.side_effect = ToolboxOperationCancelled("cancelled")
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+    expected = RemoteOperationCancelled if mark_cancelled_locally else ToolboxOperationCancelled
+    try:
+        with pytest.raises(expected):
+            ToolboxManifestExtractor(client=mock_client).extract(
+                FIXTURE_PDF,
+                fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+                toolbox=toolbox_config(use_artifact_store=False),
+                paths=paths_config(),
+                operations=JobOperations(task_id),
+            )
+    finally:
+        operation_registry.clear(task_id)
+    secondary.extract_structure.assert_not_awaited()
+
+
+def test_secondary_cancellation_after_primary_success_does_not_degrade(
+    mock_client, monkeypatch
+):
+    """#1003: a secondary cancellation is a terminal outcome, not a quality
+    gap to paper over with a degraded primary-only result."""
+    from acessilia_sdk.toolbox import ToolboxOperationCancelled
+
+    mock_client.extract_structure.return_value = SAMPLE_TOOLBOX_RESPONSE
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://secondary.test"
+    secondary.extract_structure.side_effect = ToolboxOperationCancelled("cancelled")
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    with pytest.raises(ToolboxOperationCancelled):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+    secondary.close.assert_awaited_once()
 
 
 def test_independent_endpoints_log_the_direct_input_policy_once(mock_client, mock_artifact_client, monkeypatch):

@@ -7,6 +7,13 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** 409 `operation_cancelled` now raises `ToolboxOperationCancelled`,
+  a direct `ToolboxError` outside the unavailability and contract-violation
+  families and excluded from `FAILOVER_ERRORS`: it is never retried or failed
+  over. `acessilia_sdk.operations.fusion.extract_dual_fused` propagates it
+  unchanged from either provider instead of degrading to the surviving one or
+  raising `DualFusionUnavailable`, and cancels the still-running sibling
+  extraction rather than leaving it to finish in the background (#1003).
 - **Changed** The remaining published Toolbox error codes now have typed SDK
   errors: 404 `dataset_not_found`, `split_not_found`, `item_not_found` and
   `operation_not_found` raise their own `Toolbox*NotFound` classes instead of
@@ -18,8 +25,7 @@ can see are recorded here, newest first.
   resource 404 as not-found. The `(status, code)` mapping is pinned by a
   generation-annotated Toolbox taxonomy fixture, and CI compares it with the
   published Toolbox source; 502 `dataset_provider_error` remains a
-  `ToolboxProviderUnavailable` so retry/failover is preserved, while 409
-  `operation_cancelled` stays a generic `ToolboxError` until #1003.
+  `ToolboxProviderUnavailable` so retry/failover is preserved.
 - **Fixed** `pdf.render@2` clip metadata and `document.text.spans@1` span
   numbers now reject integers outside the finite-float range, plus NaN and
   infinity in spans, with `ToolboxContractViolation`; no `OverflowError`

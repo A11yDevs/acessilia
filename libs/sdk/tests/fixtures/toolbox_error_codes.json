@@ -19,7 +19,7 @@
     {"status": 404, "code": "item_not_found", "expected": "ToolboxItemNotFound"},
     {"status": 404, "code": "operation_not_found", "expected": "ToolboxOperationNotFound"},
     {"status": 409, "code": "provider_not_bound", "expected": "ToolboxProviderNotBound"},
-    {"status": 409, "code": "operation_cancelled", "expected": "ToolboxError", "policy": "generic"},
+    {"status": 409, "code": "operation_cancelled", "expected": "ToolboxOperationCancelled"},
     {"status": 413, "code": "upload_too_large", "expected": "ToolboxUploadTooLarge"},
     {"status": 415, "code": "unsupported_media_type", "expected": "ToolboxUnsupportedMediaType", "policy": "status"},
     {"status": 502, "code": "provider_execution_failed", "expected": "ToolboxError", "policy": "generic"},

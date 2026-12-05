@@ -62,6 +62,7 @@ from acessilia_core.pipeline.secondary import (
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.run_identity import fusion_reuse_identity
 from acessilia_sdk.runtime import run_sync
+from acessilia_sdk.toolbox import ToolboxOperationCancelled
 from docstruct.tables.ast import analyze_table_complexity
 
 #: Accepted Dr.DocBench table preference (TEDS): MinerU's table, unless Docling's
@@ -466,6 +467,14 @@ def _handle_dual_provider_fusion_method(
     match. Missing, corrupt or incompatible evidence triggers a new dual
     extraction, whose secondary provider is the run's
     ``FusionConfig.secondary_provider``.
+
+    A ``ToolboxOperationCancelled`` from either provider is not caught here:
+    it is a terminal outcome, not a quality gap to report as a failed,
+    degraded or single-provider ``MethodResult``. The executor
+    (``ExecutorAgent._run_obligation_handler``) does not offer this
+    obligation a replan into ``single-provider`` either: a cancellation
+    fails the obligation outright instead of going through the ordinary
+    failed-method/alternative-method bookkeeping (#1003).
     """
     obligation = next(
         (o for o in manifest.obligations if o.id == obligation_id), None
@@ -479,6 +488,8 @@ def _handle_dual_provider_fusion_method(
         payload = _obtain_fusion_payload(
             manifest, config, source_path=source_path, artifact_id=artifact_id
         )
+    except ToolboxOperationCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         return MethodResult(
             success=False,
