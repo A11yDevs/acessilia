@@ -2,9 +2,10 @@
 
 > Você também pode ler esta documentação em **inglês**: [English](toolbox_capability_matrix.md)
 
-Esta é a fonte de verdade única para o contrato entre o core
-(`A11yDevs/acessilia`) e o gateway de capacidades (`A11yDevs/acessilia-toolbox`).
-Ela é verificada mecanicamente por `scripts/check_capability_contract.py` e por
+Esta matriz registra a integração consumidora entre o core (`A11yDevs/acessilia`)
+e o gateway de capacidades (`A11yDevs/acessilia-toolbox`). A Toolbox é dona
+do contrato operacional publicado ([ADR-0004](adr/0004-single-source-of-truth-for-contracts.pt-br.md)).
+Os vínculos consumidores são verificados por `scripts/check_capability_contract.py` e por
 `tests/test_toolbox_contract_drift.py`.
 
 ## Por que isto existe
@@ -15,7 +16,7 @@ acordo, então renomear uma capacidade no lado da Toolbox produzia um cliente qu
 podia falhar em tempo de execução — a falha aparecia como `ToolboxCapabilityError` em
 um documento de usuário, não como build quebrado.
 
-A matriz abaixo é o *contrato*. A Toolbox publica o lado dela como
+A matriz abaixo registra expectativas consumidoras. A Toolbox publica seu contrato como
 `contract/toolbox-contract.json`, no repositório e em cada release; a CI confere
 o registro do SDK contra o arquivo publicado na branch correspondente da
 Toolbox. O verificador também roda contra uma Toolbox em execução (`--url`) ou
@@ -74,6 +75,7 @@ Legenda de **Caminho de chamada**: como o core alcança a capacidade.
 | `image.page.orient` | `acessilia_sdk/toolbox/clients/orientation.py` | `TOOLBOX_ORIENTATION_PROVIDER=rapidocr-orient` | `rapidocr-orient` | contrato válido; falta gatilho PDDL e validação do efeito em produção |
 | `document.text.normalize` | `acessilia_sdk/toolbox/clients/text_normalization.py` | `TOOLBOX_TEXT_NORMALIZE_PROVIDER=docstruct-text` | `docstruct-text` | `norm-fix`: contrato 1, lotes delimitados e aceite atômico por obrigação; sem fallback local (#929) |
 | `audio.synthesize` | **ausente** | — | `edge-tts`, `piper-tts` | publicado; migração do TTS do Core pendente (Toolbox #73) |
+| `document.text.guard_repetition` | **ausente** | — | `docstruct-repetition` | descontinuada e mantida para rollback (Toolbox #194); `rep-guard` aposentado no Core na #986; a atualização do snapshot não a reativa |
 | `accessibility.mark` | **ausente** | — | `pure-accessibility` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `chem.convert` | **ausente** | — | `pure-chem` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `chem.recognize` | **ausente** | — | `docling-chem` | pendente: cliente e obrigação/método/handler acionados por evidência |
@@ -98,7 +100,9 @@ Medida contra a Toolbox de homologação em execução com
    `qwen3-vl-page` e `qwen3-vl-judge`, do perfil de 32B dos experimentos).
 3. O `KNOWN_DRIFT` está vazio contra o catálogo do develop da Toolbox; a
    homologação ainda roda uma imagem anterior ao #50 até ser reimplantada.
-4. Sete capacidades não têm nenhum cliente no core (ver a matriz).
+4. Oito capacidades no snapshot imutável atualizado não têm entrada no registro
+   do SDK (ver a matriz), incluindo o guard de repetição mantido para rollback.
+   Isso não infere se consumidores externos as utilizam.
 
 A deriva de contrato de orientação foi resolvida: o cliente postava em
 `document.orientation.detect` com provider `rapidocr-orientation`, nenhum dos dois

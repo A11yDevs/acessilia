@@ -43,6 +43,7 @@ Verificado contra `https://www.acessilia3.inf.ufg.br/toolbox` em 2026-10-14:
 | `chem.convert`, `chem.recognize` | Expostas pela Toolbox; falta cliente e caminho obrigação/método/handler | Pendente de integração PDDL | Ligar regiões químicas observadas à conversão e validar a saída |
 | `code.normalize` | Exposta pela Toolbox; sem cliente no core | Não planejado (#993) | O construtor do payload normaliza todo bloco de código com o `code_reflow` da Docstruct (dívida da #735 na exportação); o `code.normalize@1` usa outro algoritmo. A fidelidade do código é acompanhada na #998 |
 | `text.postprocess` | Exposta pela Toolbox; falta cliente e caminho obrigação/método/handler | Pendente de integração PDDL | Ligar sinais de ruído textual à pós-correção e validar o texto resultante |
+| `document.text.guard_repetition` | Publicada como descontinuada para rollback (Toolbox #194); `rep-guard` aposentado no Core na #986; sem entrada no registro do SDK | Manter a política existente de rollback | Incluída pela atualização do snapshot imutável; não reativar nem aposentar na correção dos flags de execução |
 | `music.omr` | Exposta pela Toolbox; falta cliente e caminho obrigação/método/handler | Pendente de integração PDDL | Ligar partituras detectadas à transcrição OMR e validar o artefato musical |
 | `cache.get`, `cache.put` | Detalhes de implementação internos da Toolbox | Não são capacidades do core | Manter internas; não é necessário cliente no core |
 
