@@ -27,6 +27,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxContractViolation,
     ToolboxError,
     ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxResourceNotFound,
 )
@@ -59,7 +60,11 @@ class DualFusionUnavailable(ToolboxProviderUnavailable):
     unavailable. ``failures`` never holds a
     :class:`~acessilia_sdk.toolbox.errors.ToolboxOperationCancelled`: a
     cancellation from either provider raises on its own instead of being
-    combined here, even when both providers are cancelled (#1003).
+    combined here, even when both providers are cancelled (#1003). It never
+    holds a :class:`~acessilia_sdk.toolbox.errors.ToolboxProviderOutputInvalid`
+    either, for the same reason: folding it in here would misdescribe a
+    contract violation on the provider's output as mere unavailability
+    (ADR-0040).
     """
 
     def __init__(
@@ -124,8 +129,10 @@ class DualFusionResult:
     or the surviving provider's payload when one failed with a
     :class:`~acessilia_sdk.toolbox.errors.ToolboxError` (``fused=False``).
     ``failures`` maps each failed provider name to its ``ToolboxError``, never
-    a :class:`~acessilia_sdk.toolbox.errors.ToolboxOperationCancelled`, which
-    is raised instead of being recorded here; an answer outside the envelope
+    a :class:`~acessilia_sdk.toolbox.errors.ToolboxOperationCancelled` or a
+    :class:`~acessilia_sdk.toolbox.errors.ToolboxProviderOutputInvalid`, each
+    of which is raised instead of being recorded here (ADR-0040, #1003); an
+    answer outside the envelope
     (not a JSON object, one whose ``status`` is not ``succeeded``, or without
     its ``document`` object) counts as a
     :class:`~acessilia_sdk.toolbox.errors.ToolboxContractViolation` and never
@@ -186,10 +193,14 @@ async def _extract_with_fallback(
             {"language": language, "source": "file"},
         )
         return payload, None, fell_back, step
-    except ToolboxOperationCancelled:
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
         # A cancellation is a terminal outcome, not a per-provider failure the
         # other provider could offset: it must reach extract_dual_fused as a
-        # raised exception, not as a recorded failure (#1003).
+        # raised exception, not as a recorded failure (#1003). A provider's
+        # output failing its own published schema is a contract violation on
+        # the answer, not availability: it gets the same treatment so it never
+        # gains an implicit failover to the other provider's payload, kept a
+        # distinct type from the cancellation above (ADR-0040).
         raise
     except ToolboxError as exc:
         return None, exc, fell_back, None
@@ -277,26 +288,29 @@ async def extract_dual_fused(
     its ``document`` object) counts as a
     :class:`~acessilia_sdk.toolbox.errors.ToolboxContractViolation`, so its
     error is recorded too instead of passing for a successful step. Every
-    :class:`~acessilia_sdk.toolbox.errors.ToolboxError` degrades here, a
-    contract violation included, whether the transport or the envelope
-    validation raised it. The core extractor classifies a contract violation
-    the same way in dual mode (#699), while its permanent document rejections
-    still fail the job from the primary. If both fail with ``ToolboxError``,
-    raises :class:`DualFusionUnavailable` (a subclass of
-    :class:`~acessilia_sdk.toolbox.errors.ToolboxProviderUnavailable`) carrying
-    ``failures`` and ``artifact_fallbacks``. Unexpected (non-``ToolboxError``)
-    exceptions propagate unchanged.
+    :class:`~acessilia_sdk.toolbox.errors.ToolboxError` degrades here except
+    the two below, a contract violation included, whether the transport or
+    the envelope validation raised it. The core extractor classifies a
+    contract violation the same way in dual mode (#699), while its permanent
+    document rejections still fail the job from the primary. If both fail
+    with ``ToolboxError``, raises :class:`DualFusionUnavailable` (a subclass
+    of :class:`~acessilia_sdk.toolbox.errors.ToolboxProviderUnavailable`)
+    carrying ``failures`` and ``artifact_fallbacks``. Unexpected
+    (non-``ToolboxError``) exceptions propagate unchanged.
 
-    A :class:`~acessilia_sdk.toolbox.errors.ToolboxOperationCancelled` is the
-    one exception that never degrades here, from either provider: it is a
-    terminal outcome, not a per-provider failure the other provider's payload
-    could offset, so it is never folded into a survivor payload, never counted
-    towards ``failures``, and never combined into ``DualFusionUnavailable``.
-    It propagates unchanged, and the sibling call's local ``asyncio`` task is
-    cancelled (if still running) or awaited for its discarded result (if
-    already done) before the exception reaches the caller -- a purely local
-    cleanup that makes no claim about the sibling's own remote operation
-    (#1003).
+    A :class:`~acessilia_sdk.toolbox.errors.ToolboxOperationCancelled` and a
+    :class:`~acessilia_sdk.toolbox.errors.ToolboxProviderOutputInvalid` are
+    the two exceptions that never degrade here, from either provider: a
+    cancellation is a terminal outcome, and an output contract violation is a
+    defect in the answer rather than availability (ADR-0040) -- neither is a
+    per-provider failure the other provider's payload could offset, so
+    neither is ever folded into a survivor payload, never counted towards
+    ``failures``, and never combined into ``DualFusionUnavailable``. Each
+    propagates unchanged, as its own distinct type, and the sibling call's
+    local ``asyncio`` task is cancelled (if still running) or awaited for its
+    discarded result (if already done) before the exception reaches the
+    caller -- a purely local cleanup that makes no claim about the sibling's
+    own remote operation (#1003).
     """
     if file_path is None and not artifact_id:
         raise ValueError("Provide file_path or artifact_id")
@@ -325,14 +339,19 @@ async def extract_dual_fused(
     )
     try:
         primary_out, secondary_out = await asyncio.gather(primary_task, secondary_task)
-    except ToolboxOperationCancelled:
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
         # A cancellation is terminal: it is never worth waiting out the sibling
         # call to degrade to its answer or to combine both into
-        # DualFusionUnavailable. Cancelling the sibling's local asyncio task is
-        # a client-side cleanup only -- it does not ask the Toolbox to stop the
-        # sibling's own remote operation, which keeps running until the
-        # Toolbox's own terminal transition decides it (ADR-0035). A sibling
-        # that already finished is simply awaited for its (discarded) result.
+        # DualFusionUnavailable. A provider-output-invalid is not terminal in
+        # that sense, but ADR-0040 forbids giving it the same implicit
+        # failover/combination either, so it takes the identical path here --
+        # raised instead of degraded or folded into DualFusionUnavailable, a
+        # type kept distinct from the cancellation. Cancelling the sibling's
+        # local asyncio task is a client-side cleanup only -- it does not ask
+        # the Toolbox to stop the sibling's own remote operation, which keeps
+        # running until the Toolbox's own terminal transition decides it
+        # (ADR-0035). A sibling that already finished is simply awaited for
+        # its (discarded) result.
         for task in (primary_task, secondary_task):
             if not task.done():
                 task.cancel()

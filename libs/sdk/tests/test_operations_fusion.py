@@ -22,6 +22,7 @@ from acessilia_sdk.toolbox import (
     ToolboxError,
     ToolboxItemNotFound,
     ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
 )
 from acessilia_sdk.toolbox.clients.structure import ToolboxStructureClient
@@ -704,6 +705,50 @@ async def test_a_cancelled_secondary_is_not_degraded_to_the_surviving_primary(tm
     secondary = _FakeStructureClient("mineru", ToolboxOperationCancelled("cancelled"))
 
     with pytest.raises(ToolboxOperationCancelled):
+        await extract_dual_fused(primary, secondary, doc)
+
+
+@pytest.mark.asyncio
+async def test_a_provider_output_invalid_primary_is_not_degraded_to_the_secondary(
+    tmp_path,
+) -> None:
+    """ADR-0040: a contract violation on the provider's own output is not a
+    per-provider failure the other provider's payload could offset -- it
+    propagates as its own type, never folded into a survivor payload or into
+    ``DualFusionUnavailable``, same as a cancellation but kept distinct."""
+    doc = tmp_path / "sample.pdf"
+    doc.write_bytes(b"%PDF-1.4")
+    primary = _FakeStructureClient(
+        "docling", ToolboxProviderOutputInvalid("invalid output")
+    )
+    secondary = _FakeStructureClient(
+        "mineru",
+        _envelope([{"type": "paragraph", "text": "survives", "page_number": 1, "reading_order": 1}]),
+    )
+
+    with pytest.raises(ToolboxProviderOutputInvalid) as caught:
+        await extract_dual_fused(primary, secondary, doc)
+
+    assert not isinstance(caught.value, DualFusionUnavailable)
+
+
+@pytest.mark.asyncio
+async def test_a_provider_output_invalid_secondary_is_not_degraded_to_the_primary(
+    tmp_path,
+) -> None:
+    """ADR-0040, mirrored: the same holds when the secondary is the one whose
+    output fails its published schema, with the primary already in hand."""
+    doc = tmp_path / "sample.pdf"
+    doc.write_bytes(b"%PDF-1.4")
+    primary = _FakeStructureClient(
+        "docling",
+        _envelope([{"type": "paragraph", "text": "fast", "page_number": 1, "reading_order": 1}]),
+    )
+    secondary = _FakeStructureClient(
+        "mineru", ToolboxProviderOutputInvalid("invalid output")
+    )
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
         await extract_dual_fused(primary, secondary, doc)
 
 

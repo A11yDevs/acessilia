@@ -42,6 +42,22 @@ estratégia do Core pode decidir explicitamente outra ação; este ADR não cria
 estratégia. O SDK não inclui detalhes arbitrários da resposta na mensagem dessa
 exceção.
 
+Todo caminho dual-provider do SDK e do Core exclui essa exceção da sua
+classificação genérica de falha por provedor, para que ela nunca ganhe
+repetição, failover, reenvio, resultado degradado ou replanejamento para
+método alternativo apenas por bater em uma verificação isinstance mais
+abrangente: o `extract_dual_fused` do SDK (`_extract_with_fallback`,
+`_collect_outcomes`, `DualFusionUnavailable`), o `ToolboxManifestExtractor` do
+Core (`_provider_failure`, `_handle_secondary_failure`), seu handler do método
+`dual-provider-fusion` e o executor de obrigações
+(`ExecutorAgent._run_obligation_handler`) relançam essa exceção antes de
+qualquer dessas decisões, do mesmo modo que cada um já faz para
+`ToolboxOperationCancelled` (ADR-0035, #1003). Ela permanece um tipo distinto
+desse cancelamento: ambos são excluídos da recuperação implícita, mas só o
+cancelamento é um desfecho intencionalmente terminal; `ToolboxProviderOutputInvalid`
+é uma violação de contrato sobre a qual uma futura estratégia do Core,
+explicitamente revisada, ainda pode decidir agir.
+
 `ocr-result@1` mantém caixas com quatro coordenadas. Texto de OCR sem posição
 permanece intacto no provedor: não se inventam coordenadas nem se descarta texto.
 Observe registra essa degradação existente; enforce rejeita o resultado inteiro

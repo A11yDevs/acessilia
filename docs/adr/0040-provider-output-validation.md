@@ -39,6 +39,20 @@ endpoint failover, artifact resend or direct-input resend for this error. A Core
 strategy may explicitly decide a different action; this ADR adds no such strategy.
 The SDK does not include arbitrary response details in this exception's message.
 
+Every dual-provider path in the SDK and the Core excludes this exception from its
+generic per-provider-failure classification, so it never gains an implicit retry,
+failover, resend, degraded result or alternative-method replan merely by matching
+a broader isinstance check: the SDK's `extract_dual_fused`
+(`_extract_with_fallback`, `_collect_outcomes`, `DualFusionUnavailable`), the
+Core's `ToolboxManifestExtractor` (`_provider_failure`, `_handle_secondary_failure`),
+its `dual-provider-fusion` method handler and the obligation executor
+(`ExecutorAgent._run_obligation_handler`) all re-raise it before any such
+decision, the same way each already does for `ToolboxOperationCancelled`
+(ADR-0035, #1003). It stays a type distinct from that cancellation: both are
+excluded from implicit recovery, but only the cancellation is an intentionally
+terminal outcome; `ToolboxProviderOutputInvalid` is a contract violation a
+future, explicitly reviewed Core strategy may still choose to act on.
+
 `ocr-result@1` retains four-coordinate boxes. Unplaceable OCR text remains intact
 in the provider; no coordinates are invented and no text is dropped. Observe
 reports that existing degraded output; enforce rejects the whole nonconforming
