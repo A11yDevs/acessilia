@@ -475,7 +475,7 @@
     "README.md": {
       "previous_sha256": "bf32e2f2a81da4892250b0c837f9dd3ed61d242ec22a55ab7aaca15fba499aeb",
       "focal_sha256": "465509840bd47caf6f0dc8fd165655768c00533f78d140753147ab43c6d0e750",
-      "candidate_sha256": "243ac197e321710780e5af8f8cb8fd727483c2bb5d7ea91daef1ffd3c3c377d1",
+      "candidate_sha256": "15abff6178849ca77649ad5f261baf90fb2a575c9c2b335423202d512bfe3954",
       "note": "Adapted for in-repo Draft PR publication under docs/adr/candidate/package/ with explicit Toolbox authority, U4 oracle, and Proposed/no-merge disclaimers."
     },
     "adr-durable-operations.candidate.md": {
@@ -545,7 +545,7 @@
   },
   "status_notice": "Proposed candidate package published in a Core Draft PR against develop. Identifier unallocated; not Accepted; not for merge; no accepted ADR modified; no runtime implementation; no release gates declared.",
   "authority_notice": "All A11yDevs/acessilia-toolbox files in this package are candidate evidence copies bundled solely for self-contained review. Their presence in A11yDevs/acessilia does not transfer normative authority over the Toolbox contract to Core; Toolbox #255 retains contract ownership under ADR-0004.",
-  "verification_scope_notice": "U4 verification reports and results are contract oracles only and do not prove runtime durability, admission atomicity, worker fencing, restart/expiry behavior, logical commitment, or integrated G07/G08 release acceptance.",
+  "verification_scope_notice": "U4 verification reports/results and W1/W2 experimental reports are contract oracles and isolated experimental measurements only. They do not prove production runtime durability, admission atomicity, worker fencing, restart/expiry behavior, logical commitment, or integrated G07/G08 release acceptance.",
   "publication_packaging": {
     "repository": "A11yDevs/acessilia",
     "base_branch": "develop",
@@ -556,12 +556,47 @@
     "focal_source_manifest_sha256": "cdeee0ea59bdea3cedab8a05e2728452fa00582ecd428fffa77110b9da32b412",
     "focal_source_provenance_sha256": "22001bb345f9ae48ed5d3e8bc2c693e88aa143d3bb91b53cb369b2d705511ea1",
     "focal_source_readme_sha256": "465509840bd47caf6f0dc8fd165655768c00533f78d140753147ab43c6d0e750",
-    "packaged_readme_sha256": "243ac197e321710780e5af8f8cb8fd727483c2bb5d7ea91daef1ffd3c3c377d1",
+    "packaged_readme_sha256": "15abff6178849ca77649ad5f261baf90fb2a575c9c2b335423202d512bfe3954",
     "substantive_files_byte_identical_to_focal": 36,
     "modified_for_draft_pr_packaging": [
       "README.md",
       "provenance.json",
       "SHA256SUMS.txt"
+    ],
+    "experimental_evidence_summary_sha256": "edbb50146ba265e039e18e3791acc9f652a84b1a7765af5f499ab24e71ca6c2a",
+    "added_for_draft_pr_packaging": [
+      "experimental-evidence-summary.md"
     ]
-  }
+  },
+  "experimental_evidence_refs": [
+    {
+      "experiment_id": "W1",
+      "title": "Toolbox SQLite WAL operational persistence experiment (#255 / 0.3.0)",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "base_commit": "47be63e17b362210f15d1ff90801e816a8723891",
+      "source_worktree_label": "acessilia-toolbox/exp-w1-sqlite-wal",
+      "report_path": "experiments/w1_sqlite_wal/REPORT.md",
+      "bytes": 24216,
+      "sha256": "26d1c6572cad2bfd8ef3bcd1b216a4d0c852a994c6b554848b12cb0957d75838",
+      "verdict": "CONDITIONAL GO",
+      "evidence_class": "isolated-experimental-measurement-not-production-durability-proof",
+      "branch_published": false,
+      "critical_finding": "Base container python:3.12-slim ships libsqlite3-0 3.46.1-7+deb13u2 without the upstream SQLite 3.51.3 WAL-reset corruption fix; production adoption requires upgrading container SQLite to >= 3.51.3 (or verified backport) plus a mandatory startup version guard.",
+      "summary_file": "experimental-evidence-summary.md"
+    },
+    {
+      "experiment_id": "W2",
+      "title": "Core recoverable operation journal experiment (#639 / 0.3.0)",
+      "repository": "A11yDevs/acessilia",
+      "base_commit": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "source_worktree_label": "acessilia/exp-w2-journal",
+      "report_path": "var/w2/exp-w2-report.md",
+      "bytes": 17571,
+      "sha256": "977737486a5b4fd15b59767d398a6f112d8e97be266e742a0700d6c9a77d0273",
+      "verdict": "CONDITIONAL GO",
+      "evidence_class": "isolated-experimental-measurement-not-production-durability-proof",
+      "branch_published": false,
+      "summary_file": "experimental-evidence-summary.md"
+    }
+  ]
 }
