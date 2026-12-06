@@ -1,0 +1,26 @@
+{
+  "fixture_version": 1,
+  "kind": "synthetic-typed-method-outcomes",
+  "source_revision": "c56b874119ac7562c7de4039e38c164a9d432fab",
+  "boundary": "Existing typed SDK exceptions at ExecutorAgent, not a new wire contract or logical decision record",
+  "cases": [
+    {"id": "operation-cancelled", "exception": "ToolboxOperationCancelled"},
+    {"id": "provider-output-invalid", "exception": "ToolboxProviderOutputInvalid"},
+    {"id": "authority-mismatch", "exception": "ToolboxAuthorityMismatch"},
+    {"id": "authority-substituted", "exception": "ToolboxAuthoritySubstituted"},
+    {"id": "authority-unconfirmed", "exception": "ToolboxAuthorityUnconfirmed"}
+  ],
+  "oracle": {
+    "handler_calls": 1,
+    "fallback_calls": 0,
+    "attempts": 1,
+    "obligation_status": "failed",
+    "attempt_status": "failed",
+    "report_status": "failed",
+    "replan_required": false
+  },
+  "pending": [
+    "PL-02 consumption identity, committed replay, conflicts and concurrent commitment require agreed correlated observations and a separately decided logical commitment protocol",
+    "PL-04 general cause-aware eligibility, catalogue refresh and numerical termination policy are not defined by this fixture"
+  ]
+}
