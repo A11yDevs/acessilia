@@ -104,7 +104,8 @@ class JobCheckpoints(Protocol):
 #: A normalization slot includes its immutable input/context digest, so distinct
 #: batches or revisions never reuse an extraction slot or another request's id.
 NormalizationOperationSlot = NewType("NormalizationOperationSlot", str)
-OperationKind = Literal["upload", "primary", "secondary"] | NormalizationOperationSlot
+CallOperationSlot = NewType("CallOperationSlot", str)
+OperationKind = Literal["upload", "primary", "secondary"] | NormalizationOperationSlot | CallOperationSlot
 
 
 class RemoteOperations(Protocol):
@@ -479,6 +480,7 @@ def region_cache_for(ports: RunPorts, vision: VisionConfig) -> RegionCache | Non
 
 
 __all__ = [
+    "CallOperationSlot",
     "CHECKPOINT_PHASES",
     "PHASE_CAUSAL",
     "PHASE_ENRICHED",
