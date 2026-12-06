@@ -1,0 +1,132 @@
+{
+  "fixture_status": "candidate_non_normative",
+  "workstream": "U2",
+  "title": "Contract Identity, Validator Selection, and #908 Checkpoint/Manifest Boundary Vectors",
+  "provenance": {
+    "core_repo": "A11yDevs/acessilia",
+    "core_baseline_sha": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+    "toolbox_repo": "A11yDevs/acessilia-toolbox",
+    "toolbox_baseline_sha": "47be63e17b362210f15d1ff90801e816a8723891",
+    "core_processing_manifest_schema_sha256": "b4be624e56033a5ba41b7e12f0368507a2147b242b73996a2b3084c5cf11e86a",
+    "toolbox_structured_document_schema_sha256": "dfc63d45f44c50d2b34f3af6d79c8fa225d88364df8e291fb2f905280da0b472",
+    "shared_historical_schema_id": "urn:a11y-devs:schema:processing-manifest:1.1.0",
+    "u4_architect_conditions_applied": true,
+    "issue_908_scope": "conditional_intersection_only",
+    "scope_note": "Core #908 applies strictly on the conditional intersection: ONLY when a combination writes or resumes the changed Core logical planning-manifest identity or enforces outer checkpoint phase validation (IC-08). Toolbox operational envelopes never import Core logical authority."
+  },
+  "vectors": [
+    {
+      "id": "PUB-VAL-01",
+      "owner": ["Core #632", "Core #908", "Toolbox"],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "issue_908_intersection": "conditional_only_when_writing_or_resuming_changed_logical_manifest_identity",
+      "description": "Payloads whose acceptance rules genuinely diverge: Obligation.deferred_reason (ADR-0031 narrow exception).",
+      "obligation_fragment_variants": [
+        {
+          "case": "deferred_reason_outside_plan",
+          "obligation_patch": {"deferred_reason": "outside-plan"},
+          "expectation": {
+            "core_logical_processing_manifest_validator": "ACCEPT",
+            "toolbox_structured_document_v1_validator": "REJECT",
+            "sdk_manifest_rule_strict_decode": "REJECT"
+          }
+        },
+        {
+          "case": "deferred_reason_explicit_null",
+          "obligation_patch": {"deferred_reason": null},
+          "expectation": {
+            "core_logical_processing_manifest_validator": "ACCEPT",
+            "toolbox_structured_document_v1_validator": "REJECT",
+            "sdk_manifest_rule_strict_decode": "REJECT"
+          }
+        }
+      ],
+      "resolver_isolation_requirement": "Conflicting historical definitions sharing $id urn:a11y-devs:schema:processing-manifest:1.1.0 must never compete inside one JSON Schema resolver."
+    },
+    {
+      "id": "PUB-VAL-02",
+      "owner": ["Core #632", "Core #908"],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "issue_908_intersection": "conditional_only_when_writing_or_resuming_changed_logical_manifest_identity",
+      "cases": [
+        {
+          "case": "positive_shared_structural_subset",
+          "has_core_only_fields": false,
+          "expectation": {
+            "toolbox_structured_document_v1_validator": "ACCEPT",
+            "sdk_manifest_rule_plus_docstruct_validation": "ACCEPT",
+            "explicit_adaptation_to_core_logical_manifest": "ACCEPT"
+          }
+        },
+        {
+          "case": "wrong_contract_or_validator_selection_for_boundary",
+          "payload_shape": "shared_structural_subset",
+          "declared_boundary_owner": "Toolbox operational structured-document@1",
+          "attempted_validator": "Core logical processing_manifest.schema.json",
+          "expectation": {
+            "boundary_selection_rejected": true,
+            "cross_owner_schema_probing_allowed": false
+          }
+        },
+        {
+          "case": "mismatched_or_unknown_contract_identity",
+          "declared_identity": "urn:a11y-devs:schema:processing-manifest:9.9.9",
+          "expectation": {
+            "rejected_at_boundary": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "PUB-VAL-03",
+      "owner": ["Core #908", "Core #640"],
+      "coordinator": "Core #632",
+      "revision_scope": "baseline_gap_guard:Core@f5fab9d2(backend/services/job_checkpoint.py:98-124)",
+      "issue_908_intersection": "conditional_checkpoint_phase_boundary_IC_08",
+      "stimulus": {
+        "requested_phase": "plan",
+        "stored_file": "plan.json",
+        "envelope": {
+          "version": 1,
+          "phase": "manifest",
+          "saved_at": 1796520000.0,
+          "sha256_valid_for_payload": true
+        }
+      },
+      "expectation": {
+        "accepted_by_checkpoint_load": false,
+        "expected_error": "CheckpointError",
+        "rejected_before_adaptation_or_effect": true,
+        "matching_phase_case_accepted": true
+      }
+    },
+    {
+      "id": "PUB-VAL-04",
+      "owner": ["Core #632", "Toolbox"],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "issue_908_intersection": "conditional_only_when_writing_or_resuming_changed_logical_manifest_identity",
+      "cases": [
+        {
+          "case": "catalogue_drift_detection_b1ac9178_vs_47be63e1",
+          "expected_additive_capabilities": ["document.text.guard_repetition@1"],
+          "expected_execution_flag_diffs": [
+            "audio.synthesize@1",
+            "dataset.get_artifact@1",
+            "dataset.get_item@1",
+            "dataset.list_items@1",
+            "dataset.list_splits@1"
+          ],
+          "implicit_activation_allowed": false
+        },
+        {
+          "case": "canonical_export_gate_adr_0026",
+          "accessible_document_schema_synced": true,
+          "invalid_content_filtered_by_profile_must_still_fail_strict_gate": true
+        }
+      ]
+    }
+  ]
+}
