@@ -1,0 +1,318 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "bundle_id": "cross-mode-and-mixed-version",
+  "title": "Common sync/async authority (bidirectional, durable-only normalized fingerprint), authority mismatch, no memory fallback, and rollback across T_result < now < T_marker (S-11 / FUT-AUTH-01)",
+  "requirements": [
+    "DO-02",
+    "DO-04",
+    "DO-05",
+    "CT-04",
+    "OP-05",
+    "SDK-04"
+  ],
+  "pending_decisions": [
+    "M-04",
+    "M-05",
+    "M-07",
+    "M-10"
+  ],
+  "cases": [
+    {
+      "case_id": "async-to-sync-replay-joins-same-authority",
+      "description": "Operation submitted via async POST :submit and completed as finished is subsequently replayed via identified sync POST :execute with the same (authority_id, task_id, operation_id) and immutable artifact_id; sync endpoint returns baseline 200 ExecutionResponse from the shared durable record without re-executing the provider (DO-04).",
+      "prior_operational_state": "finished(admitted via :submit, result_available)",
+      "client_epistemic_state_after": "confirmed_terminal",
+      "pending_decisions": [
+        "M-05"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:execute",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Acessilia-Task-Id": "job-20261205-008",
+          "X-Acessilia-Operation-Id": "op-math-cross-01",
+          "X-Acessilia-Attempt-Id": "http-att-0080",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1,
+          "parameters": "{}",
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "baseline-execution-response",
+        "body": {
+          "status": "succeeded",
+          "capability": "math.recognize",
+          "provider": "rapid-latex-ocr",
+          "artifacts": [],
+          "document": {
+            "latex": "E = mc^2",
+            "confidence": 0.98
+          },
+          "provenance": {
+            "capability": "math.recognize",
+            "capability_version": 1,
+            "provider": "rapid-latex-ocr",
+            "provider_version": "0.1.8",
+            "input_fingerprints": [
+              "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            ],
+            "output_fingerprints": [
+              "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "parameters_hash": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "model_versions": {
+              "rapid-latex-ocr": "0.1.8"
+            },
+            "orientation": null,
+            "started_at": "2026-12-05T23:20:01Z",
+            "completed_at": "2026-12-05T23:20:03Z",
+            "duration_ms": 2000,
+            "cache_key": null,
+            "cache_hit": false
+          }
+        }
+      },
+      "invariants": [
+        "Normalized cross-mode command fingerprint applies ONLY in the durable profile using immutable artifact_id in both modes, excluding wait/timeout, attempt_id/execution_attempt, and ownership_generation metadata (M-05).",
+        "Preserves baseline ExecutionResponse wire envelope for sync consumers and strict schemas/latex@1.json; provider call count stays 1.",
+        "Raw multipart upload equivalence is NOT established by this vector."
+      ]
+    },
+    {
+      "case_id": "sync-to-async-replay-joins-same-authority",
+      "description": "FUT-AUTH-01 reverse direction: Operation admitted via identified durable sync POST :execute (using immutable artifact_id) is subsequently replayed via async POST :submit with the same (authority_id, task_id, operation_id), same artifact_id, and a fresh attempt_id; async endpoint returns 200 OK deduplicated=true observing the exact same record without starting another execution.",
+      "prior_operational_state": "running(admitted via identified durable :execute, exec=1, gen=1)",
+      "client_epistemic_state_after": "confirmed_admitted",
+      "pending_decisions": [
+        "M-05"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-008",
+          "X-Acessilia-Operation-Id": "op-math-cross-sync-first-01",
+          "X-Acessilia-Attempt-Id": "http-att-0083",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1,
+          "parameters": {},
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-submit-response",
+        "body": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-cross-sync-first-01",
+          "capability": "math.recognize",
+          "capability_version": 1,
+          "provider": "rapid-latex-ocr",
+          "state": "running",
+          "terminal": false,
+          "cancel_requested": false,
+          "deduplicated": true,
+          "result_availability": "pending",
+          "physical_execution": "active",
+          "admitted_at": "2026-12-05T23:25:00Z",
+          "updated_at": "2026-12-05T23:25:04Z",
+          "poll_after_ms": 2000,
+          "attempt": {
+            "execution_attempt_id": "exec-01",
+            "execution_attempt_number": 1,
+            "ownership_generation": 1,
+            "lease_expires_at": "2026-12-05T23:26:04Z"
+          },
+          "retention": {
+            "earliest_retained_at": "2026-12-04T23:25:00Z",
+            "result_expires_at": null,
+            "marker_expires_at": null
+          },
+          "error": null
+        }
+      },
+      "invariants": [
+        "Bidirectional sync -> async replay joins the single durable operational record using immutable artifact_id in both modes (DO-04, M-05).",
+        "Sync wait parameters, X-Acessilia-Attempt-Id, execution_attempt_number, and ownership_generation are excluded from the durable command fingerprint.",
+        "Zero extra provider execution is scheduled; legacy non-durable :execute retains baseline docs/operation-identity.md fingerprinting untouched."
+      ]
+    },
+    {
+      "case_id": "authority-mismatch-refuses-cross-authority-execution",
+      "description": "Recovery request carrying X-Acessilia-Expected-Authority-Id routed to a different operational authority is explicitly refused with 409 authority_mismatch instead of creating a duplicate execution (DO-02 without HA).",
+      "prior_operational_state": "running(on auth-toolbox-primary-01)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "M-04",
+        "M-07"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-008",
+          "X-Acessilia-Operation-Id": "op-math-cross-01",
+          "X-Acessilia-Attempt-Id": "http-att-0081",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 409,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-secondary-02"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "authority_mismatch",
+          "message": "request expected a different operational authority",
+          "details": {
+            "expected_authority_id": "auth-toolbox-primary-01",
+            "authority_id": "auth-toolbox-secondary-02",
+            "admission_committed": false,
+            "refusal_stage": "pre_admission"
+          }
+        }
+      },
+      "invariants": [
+        "Prevents silent cross-authority failover or duplicate execution on an independent operational authority (CT-04, SDK-04, DO-02 without HA)."
+      ]
+    },
+    {
+      "case_id": "sync-execute-refuses-explicitly-when-durable-authority-down-no-memory-fallback",
+      "description": "During persistence outage or unsupported rollback transition with pending durable work, identified sync :execute refuses explicitly with 503 operation_authority_unavailable and MUST NOT fall back silently to the legacy in-memory OperationRegistry.",
+      "prior_operational_state": "durable authority unavailable or incompatible rollback state",
+      "client_epistemic_state_after": "attempt_refused_pre_admission",
+      "pending_decisions": [
+        "M-04",
+        "M-10"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:execute",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Acessilia-Task-Id": "job-20261205-008",
+          "X-Acessilia-Operation-Id": "op-math-cross-02",
+          "X-Acessilia-Attempt-Id": "http-att-0082"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 503,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01",
+          "Retry-After": "10"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_authority_unavailable",
+          "message": "durable operational authority unavailable; memory-only fallback is forbidden",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "admission_committed": false,
+            "refusal_stage": "pre_admission",
+            "reason": "unsupported_authority_transition"
+          }
+        }
+      },
+      "invariants": [
+        "Zero silent fallback to process-local in-memory executor during outage, mixed-version transition, or rollback (DO-04, Invariant 13, OP-05).",
+        "Unsupported transitions either drain, retain a compatible recovery authority, or refuse explicitly; refusal applies to THIS attempt only."
+      ]
+    },
+    {
+      "case_id": "rollback-during-marker-only-window-refuses-resurrection",
+      "description": "During rollback while an operation is in the marker-only window (T_result < now < T_marker, result payload expired), an incompatible/rolled-back endpoint MUST explicitly refuse with 503 operation_authority_unavailable (unsupported_authority_transition) and MUST NEVER route to a legacy in-memory executor that would re-execute and resurrect the expired payload.",
+      "prior_operational_state": "finished(marker_only, T_result < now < T_marker, incompatible rollback target)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "M-04",
+        "M-09",
+        "M-10"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:execute",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Acessilia-Task-Id": "job-20261205-005",
+          "X-Acessilia-Operation-Id": "op-math-exp-01",
+          "X-Acessilia-Attempt-Id": "http-att-0084",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 503,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01",
+          "Retry-After": "10"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_authority_unavailable",
+          "message": "rollback transition blocked while marker-only durable records remain within T_marker; expired payload resurrection is forbidden",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "admission_committed": false,
+            "refusal_stage": "pre_admission",
+            "reason": "unsupported_authority_transition"
+          }
+        }
+      },
+      "invariants": [
+        "Rollback guard covers active operations, T_result, AND marker-only window (T_result < now < T_marker).",
+        "No rolled-back or legacy executor may re-execute op-math-exp-01 or resurrect its expired payload; compatible recovery must return 410 operation_result_expired or refuse explicitly with zero memory fallback."
+      ]
+    }
+  ]
+}

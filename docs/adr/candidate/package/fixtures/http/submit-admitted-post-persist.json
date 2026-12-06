@@ -1,0 +1,95 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "bundle_id": "submit-admitted-post-persist",
+  "title": "Post-persistence admission confirmation (S-01)",
+  "requirements": [
+    "DO-01",
+    "DO-02",
+    "DO-04",
+    "CT-04",
+    "OP-01"
+  ],
+  "pending_decisions": [
+    "M-01",
+    "M-02",
+    "M-09"
+  ],
+  "cases": [
+    {
+      "case_id": "submit-fresh-math-recognize-202",
+      "description": "Fresh identified math.recognize@1 submission returns 202 Accepted only after command, initial queued state, unique (authority_id, operation_id) binding with immutable task_id, and immutable input artifact protection are durably committed (DO-02 without HA).",
+      "prior_operational_state": "absent",
+      "client_epistemic_state_after": "confirmed_admitted",
+      "pending_decisions": [
+        "M-01",
+        "M-02"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-001",
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Attempt-Id": "http-att-0001",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1,
+          "parameters": {},
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 202,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01",
+          "Location": "/v1/operations/op-math-001",
+          "Retry-After": "2"
+        },
+        "body_schema": "operation-submit-response",
+        "body": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-001",
+          "capability": "math.recognize",
+          "capability_version": 1,
+          "provider": "rapid-latex-ocr",
+          "state": "queued",
+          "terminal": false,
+          "cancel_requested": false,
+          "deduplicated": false,
+          "result_availability": "pending",
+          "physical_execution": "idle",
+          "admitted_at": "2026-12-05T23:00:00Z",
+          "updated_at": "2026-12-05T23:00:00Z",
+          "poll_after_ms": 2000,
+          "attempt": {
+            "execution_attempt_id": null,
+            "execution_attempt_number": 0,
+            "ownership_generation": 0,
+            "lease_expires_at": null
+          },
+          "retention": {
+            "earliest_retained_at": "2026-12-04T23:00:00Z",
+            "result_expires_at": null,
+            "marker_expires_at": null
+          },
+          "error": null
+        }
+      },
+      "invariants": [
+        "202 Accepted is emitted strictly after durable commit of sealed command, initial queued state, unique (authority_id, operation_id) with immutable task_id, and verified immutable input artifact_id retention.",
+        "execution_attempt_number and ownership_generation are 0 before worker acquisition; X-Acessilia-Attempt-Id, wait parameters, and ownership metadata are excluded from command fingerprint.",
+        "Contract target is DO-02 without HA (survives API restart and persistence restart with intact media); this fixture is a contract oracle, not runtime durability proof."
+      ]
+    }
+  ]
+}

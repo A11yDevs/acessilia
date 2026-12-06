@@ -1,0 +1,177 @@
+{
+  "fixture_status": "candidate_non_normative",
+  "workstream": "U2",
+  "title": "Core-Only Logical Consumption Identity, Obsolescence Rejection, Replay, and Conflict Vectors",
+  "provenance": {
+    "core_repo": "A11yDevs/acessilia",
+    "core_baseline_sha": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+    "directives": ["PL-01", "PL-02", "CT-01", "CT-04"],
+    "historical_fixture_ref": "libs/core/tests/fixtures/job-goals-core-0.3.26.json",
+    "u4_architect_conditions_applied": true,
+    "u3_candidate_ref": "acessilia-0.3.0-u3-candidate"
+  },
+  "core_durable_commitment_boundary": {
+    "stable_consumption_identity": "Logical consumption identity bound to target/obligation and relevant revision/context, distinct from operation_id, attempt_id, operational attempt, ownership generation, and plan_id.",
+    "persistence_guarantee": "Core decision, logical effect, and progress MUST commit in a single atomic transaction OR a provably recoverable protocol across crash/restart boundaries.",
+    "write_failure_rule": "Persistence write failure NEVER confirms logical acceptance and NEVER releases successor/dependent plan steps.",
+    "read_failure_rule": "Persistence read failure NEVER mints a new UUID (operation_id) and NEVER treats read error as proof of absence."
+  },
+  "identity_model_pl02": {
+    "remote_operation_and_command": "Authorized remote work (operation_id + immutable command fingerprint + task scope)",
+    "terminal_outcome": "Operational content/outcome, contract version, and effective provider provenance",
+    "logical_consumption": "Authorized logical update for a specific target/obligation at its relevant revision/context",
+    "plan_and_step": "Authorization context (plan_id, step_id, manifest_id, manifest_revision, manifest_sha256, domain hashes)"
+  },
+  "vectors": [
+    {
+      "id": "PUB-LOG-01",
+      "owner": ["Core #640"],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2(execution/binding.py)",
+      "cases": [
+        {
+          "case": "identical_pddl_projection_different_manifest_sha256",
+          "plan_binding": {
+            "manifest_id": "manifest-A",
+            "manifest_revision": 3,
+            "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "actual_manifest": {
+            "manifest_id": "manifest-A",
+            "manifest_revision": 3,
+            "manifest_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "expectation": {
+            "accepted": false,
+            "rejected_by": "validate_binding",
+            "logical_effect_applied": false
+          }
+        },
+        {
+          "case": "historical_0_3_26_canonical_digest_preserved",
+          "fixture_path": "libs/core/tests/fixtures/job-goals-core-0.3.26.json",
+          "expected_canonical_manifest_sha256": "cc9387f6fab0948665a8935b632c70a53a75f10685b742c42921404c27f79f22",
+          "expectation": {
+            "historical_binding_preserved": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "PUB-LOG-02",
+      "owner": ["Core #640"],
+      "coordinator": "Core #632",
+      "revision_scope": "interface_boundary:Core@f5fab9d2(PL-01,PL-02)",
+      "cases": [
+        {
+          "case": "target_reclassified_before_result_delivery",
+          "submitted_context": {
+            "operation_id": "op-math-001",
+            "target_id": "el-formula-12",
+            "target_type": "formula",
+            "target_content_digest": "sha256:11111111",
+            "plan_id": "plan-v1"
+          },
+          "current_manifest_state": {
+            "target_id": "el-formula-12",
+            "target_type": "picture",
+            "target_content_digest": "sha256:11111111"
+          },
+          "delivered_outcome": {
+            "operation_id": "op-math-001",
+            "operational_status": "succeeded",
+            "latex": "E = mc^2"
+          },
+          "expectation": {
+            "logical_effect_applied": false,
+            "rejection_reason": "obsolete_target_type",
+            "manifest_mutated": false,
+            "obligations_mutated": false
+          }
+        },
+        {
+          "case": "same_target_id_and_type_changed_input_context",
+          "submitted_context": {
+            "operation_id": "op-math-002",
+            "target_id": "el-formula-12",
+            "target_type": "formula",
+            "crop_digest": "sha256:old-crop"
+          },
+          "current_manifest_state": {
+            "target_id": "el-formula-12",
+            "target_type": "formula",
+            "crop_digest": "sha256:new-crop"
+          },
+          "delivered_outcome": {
+            "operation_id": "op-math-002",
+            "operational_status": "succeeded",
+            "latex": "a^2 + b^2 = c^2"
+          },
+          "expectation": {
+            "logical_effect_applied": false,
+            "rejection_reason": "obsolete_target_context",
+            "manifest_mutated": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "PUB-LOG-03",
+      "owner": ["Core #640"],
+      "coordinator": "Core #632",
+      "revision_scope": "interface_boundary:Core@f5fab9d2(PL-02)",
+      "stimulus": {
+        "logical_consumption_id": "lc-job1-el12-rev4",
+        "operation_id": "op-math-003",
+        "initial_commit_manifest_revision": 4,
+        "replay_deliveries": [
+          {"timing": "immediate", "current_manifest_revision": 4, "identical_payload": true},
+          {"timing": "late_after_revision_advance", "current_manifest_revision": 7, "identical_payload": true}
+        ]
+      },
+      "expectation": {
+        "only_core_applies_logical_effect": true,
+        "stable_consumption_identity_preserved": true,
+        "decision_effect_progress_atomic_or_provably_recoverable": true,
+        "write_failure_confirms_acceptance_or_releases_successors": false,
+        "logical_effects_applied_total": 1,
+        "replay_returns_recorded_decision_without_mutation": true,
+        "duplicate_artifacts_created": 0,
+        "extra_obligation_attempts_recorded": 0,
+        "extra_budget_consumed": 0
+      }
+    },
+    {
+      "id": "PUB-LOG-04",
+      "owner": ["Core #640"],
+      "coordinator": "Core #632",
+      "revision_scope": "interface_boundary:Core@f5fab9d2(PL-02)",
+      "cases": [
+        {
+          "case": "one_operation_serves_two_distinct_targets_sharing_crop",
+          "operation_id": "op-shared-crop-001",
+          "consumptions": [
+            {"logical_consumption_id": "lc-el10", "target_id": "el-10"},
+            {"logical_consumption_id": "lc-el25", "target_id": "el-25"}
+          ],
+          "expectation": {
+            "deduplicated_solely_by_operation_id": false,
+            "both_authorized_consumptions_evaluated_independently": true
+          }
+        },
+        {
+          "case": "conflicting_outcome_for_already_committed_consumption",
+          "logical_consumption_id": "lc-el10",
+          "committed_outcome": {"latex": "\\alpha + \\beta", "provider": "pp-formulanet"},
+          "late_conflicting_outcome": {"latex": "\\gamma + \\delta", "provider": "pp-formulanet"},
+          "expectation": {
+            "conflict_recorded": true,
+            "committed_decision_preserved": true,
+            "committed_effect_overwritten": false,
+            "write_failure_confirms_acceptance_or_releases_successors": false
+          }
+        }
+      ]
+    }
+  ]
+}

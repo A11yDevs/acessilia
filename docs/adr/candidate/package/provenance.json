@@ -1,0 +1,567 @@
+{
+  "state": "proposed-candidate-draft-pr",
+  "lookup": "git -C <local_repo_clone> show <commit>:<path>",
+  "visibility": "Local commit objects verified. Remote GitHub API returned HTTP 404 for these two objects; no dependency on web permalinks.",
+  "prior_u3_manifest_sha256": "4ef627238c57c2cfedba831d0f2058188b1e23870e24a0e4172dd0c0ba06b11c",
+  "upstream_verifier_ref": {
+    "repository": "A11yDevs/acessilia-toolbox",
+    "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+    "path": "docs/proposals/durable-operations-rest/verify_u4_contract.py"
+  },
+  "source_files": [
+    {
+      "package_path": "fixtures/http/cancel-requested-vs-terminal.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/cancel-requested-vs-terminal.json",
+      "blob": "7a83a07e110b3c29755556cb12c46042354f45a0",
+      "bytes": 13878,
+      "sha256": "20133d12e5e8816c4ae4f0ecb8070de4981a1a2104ef772717980aa548db7ee5",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "fixtures/http/cross-mode-and-mixed-version.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/cross-mode-and-mixed-version.json",
+      "blob": "9216213f61a1b1eb2009a8eac7beaba87de60d41",
+      "bytes": 14191,
+      "sha256": "9775195afeb5d8ee6b3fe97ff6e96ff01e3b394d966dd10b5d0c0210853bc913",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "fixtures/http/error-discrimination.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/error-discrimination.json",
+      "blob": "5a455cbb63467f859bafdb7e529be2f8a648bb47",
+      "bytes": 17261,
+      "sha256": "675915609598557745b96dfc2492bc19ab4565e2c2a65e8f24dd08b2924ed457",
+      "candidate_sha256": "6efee19eac5240becac2de28ec801305ec298df4b44b9d0484a24681ffedc2c8",
+      "candidate_bytes": 17411,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "fixtures/http/expiry-result-and-marker.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/expiry-result-and-marker.json",
+      "blob": "f6449ff13dedbfb2e938c2dd61be1b5e6d930360",
+      "bytes": 9057,
+      "sha256": "f9bb6a83fa0089d03a25f736d16bbce19ee2fa6812ec264a2a3e8b95c0f39bba",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "fixtures/http/index.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/index.json",
+      "blob": "6dbca779e912c22d1a5957a5e81ffac714725e07",
+      "bytes": 3572,
+      "sha256": "4372188f9c40e527e802350139f5e8a176ae26a8be4f9c59f92dfbc8c9a4712f",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "fixtures/http/query-and-result-lifecycle.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/query-and-result-lifecycle.json",
+      "blob": "e6b03d1e19672d1b432ffc722a1f9f51569dd1e0",
+      "bytes": 7591,
+      "sha256": "facaabb2a0b7b31550e81d46b0dd30123bd1f67fad24324667dcefec9f9446d5",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "fixtures/http/query-unavailable-inconclusive.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/query-unavailable-inconclusive.json",
+      "blob": "01e7ebf48e6c43f14c3e96770aa52ed606aa0af1",
+      "bytes": 8882,
+      "sha256": "53994c85a1a6e6d63550b7122dc020e20aef920e897c5c78d4099a42907ca1e7",
+      "candidate_sha256": "5fa7452029c0d014873a18422ed2389ff6aeca1f3d8904b6490b675bc2f83b49",
+      "candidate_bytes": 9138,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "fixtures/http/submit-admitted-post-persist.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/submit-admitted-post-persist.json",
+      "blob": "4aa3d69aa33f50c715a6d52fbdca94df199e567e",
+      "bytes": 3673,
+      "sha256": "f4b68a500e4d14f059683fa02c2938bd918bfb6e5d51e95830b8315386979f9f",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "fixtures/http/submit-command-conflict.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/submit-command-conflict.json",
+      "blob": "166c88417c08074730cacf4866b946b7d12e5e77",
+      "bytes": 9569,
+      "sha256": "178346251bfff8c851ae1b3ba8eb2877d183312042bcdba8991420e0ac17c64f",
+      "candidate_sha256": "38a220ed851cbbfa398637d570ed8e11fe8dc94d0e050d21a0c26c55b4be57e4",
+      "candidate_bytes": 9796,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "fixtures/http/submit-identical-replay.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/submit-identical-replay.json",
+      "blob": "7d42989103cff2fdb66ed918d7d925f3b60eec80",
+      "bytes": 5933,
+      "sha256": "fd2cfbc1fa32bf1f04c5bad8209852d9f5aac09e0f3da5f1928c762651e4d864",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "fixtures/http/submit-proven-refusal.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/submit-proven-refusal.json",
+      "blob": "b100bcf772719acbe333e09389301ac30d5514ed",
+      "bytes": 8899,
+      "sha256": "102f4e232f2e6380943013e96b44fac66bb03218758f0c595e90a36848d3ee72",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "fixtures/http/submit-uncertain-admission.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/fixtures/submit-uncertain-admission.json",
+      "blob": "70928a6f18b8ef33fd3cfc69dc67d2224baea821",
+      "bytes": 8509,
+      "sha256": "f0ab0436ba9bf947e5b2c04d8461f3b753ca5a87da78ec8f0f01b60153f0740d",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "openapi.candidate.yaml",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/openapi.candidate.yaml",
+      "blob": "52a84b833b91cb1d7bd83bc0a57e61783e5fc033",
+      "bytes": 46965,
+      "sha256": "fe53c722f6bfe3a029acc20e93d23b6bdc5a2ed8c2f1fb095ff1903a71fba83a",
+      "candidate_sha256": "dd224d636aa04c9b023ab9bed3ac0784b947db73f19981694ded4f87d69d9d78",
+      "candidate_bytes": 48087,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "rest-operational-contract.md",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/rest-operational-contract.md",
+      "blob": "7aab86f5a9e6fe6810936445e520d05e45737aeb",
+      "bytes": 50937,
+      "sha256": "6369a32faa394e76c5ed1f0537f9185968f073f65904fc4dd612017288807814",
+      "candidate_sha256": "c40bdebb51ff11f7be0f0bbef89f76f2051c70a83d142f927562f825eb241c6d",
+      "candidate_bytes": 51575,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "schemas/operation-cancel-response.candidate.schema.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/schemas/operation-cancel-response.candidate.schema.json",
+      "blob": "608a4ea238dea8dd90f2cb05a5e793fee33dcc6a",
+      "bytes": 1690,
+      "sha256": "bcc074732c8c9a0e734aa04e17aff3750a122d754b56ca4419ed0616774d0e0e",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "schemas/operation-error.candidate.schema.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/schemas/operation-error.candidate.schema.json",
+      "blob": "764847684d7a5a5cd935df295c86a7f679de3058",
+      "bytes": 1537,
+      "sha256": "fa6ba90ba5c2770595df00336d0597e131ce1836c704d99be801f9940c2744f2",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "schemas/operation-fixture-bundle.candidate.schema.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/schemas/operation-fixture-bundle.candidate.schema.json",
+      "blob": "5fbb812948584b37d96de450333cb0d01d2af253",
+      "bytes": 4027,
+      "sha256": "e2d60de702b3d37e1b9ed3acdf99e3b45d7ff2282801da2013a5532bceab9e52",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "schemas/operation-result.candidate.schema.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/schemas/operation-result.candidate.schema.json",
+      "blob": "abf55f3cd8b4cb994f69f152054d2f6a8b78ffee",
+      "bytes": 4065,
+      "sha256": "b7bf809bd0f979930800199b7f2d990bf9e2f07fcba410cd9b60152cebef627a",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "schemas/operation-status.candidate.schema.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/schemas/operation-status.candidate.schema.json",
+      "blob": "7768e68f0810f3dcacf2e1444388417dd03d25ff",
+      "bytes": 3650,
+      "sha256": "0f5a71e20f3bb98dc8e022495225570926dabb004fea48e9b5a673c0431b8b88",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "schemas/operation-submit-response.candidate.schema.json",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/schemas/operation-submit-response.candidate.schema.json",
+      "blob": "aecf495909332e1df69423cac6b32c4d4a2dab5b",
+      "bytes": 3634,
+      "sha256": "0576cbd420d55f24be83d89da30640da983fc48072559a13d50f5b7d458a145b",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "u4-verification.md",
+      "repository": "A11yDevs/acessilia-toolbox",
+      "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+      "base": "47be63e17b362210f15d1ff90801e816a8723891",
+      "path": "docs/proposals/durable-operations-rest/u4-verification.md",
+      "blob": "9e559600b1f9595cf4347c0d3470e0cf4cb7f906",
+      "bytes": 16429,
+      "sha256": "c56c368d2c70e574403e99bd3639fb6a5b2fdc109a06c26e7f68285ab4dca0dd",
+      "source_worktree_label": "acessilia-toolbox/u4-toolbox-verify",
+      "evidence_role": "toolbox-candidate-evidence-copy-no-authority-transfer",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "core/README.md",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/README.md",
+      "blob": "f89527884211777351d359ef13f89d4ca6cc1fa5",
+      "bytes": 18002,
+      "sha256": "e6d42ae6e3a0f1f5405384c9e027a05d95f18c222d40e84e7629abd2f5028bdb",
+      "candidate_sha256": "0b2f321473f12da8067633fad5f90284df4e36e2bb03d754c252cfccfe6d935a",
+      "candidate_bytes": 18119,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "core/contract-inventory.md",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/contract-inventory.md",
+      "blob": "2a279f21187813175436569f119e5dd5c96a095f",
+      "bytes": 22876,
+      "sha256": "3ee225b823eab3f016cd603ccaa8d0851c3547b05e8193efe46afac09a278f9a",
+      "candidate_sha256": "aebfa8bb76931f76e68b89088073a0f303b7fbdb54420c08dd95d6b8d33c7ff4",
+      "candidate_bytes": 23213,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "core/fixtures/contract-validator-boundary-vectors.candidate.json",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/fixtures/contract-validator-boundary-vectors.candidate.json",
+      "blob": "0962e789200592cc00ae72f81702c4e27341109e",
+      "bytes": 5720,
+      "sha256": "951890e8df0ce218df2f37bf6832008da2f4c7c428e95c518869f680adaa38e5",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/fixtures/future-durable-async-scenarios.candidate.json",
+      "blob": "f269da75cf1672ea145323b29f2ac2e23bc42cbd",
+      "bytes": 17671,
+      "sha256": "d54a8d7fa5570c52e4a4d3698a22c0e48a41ae3931878d455ae07698dd7eb102",
+      "candidate_sha256": "c33407b90b50452886adb46a805cfb201262d686befdd6e5d5ffcf1f517a1c68",
+      "candidate_bytes": 18851,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "core/fixtures/logical-consumption-and-obsolescence-vectors.candidate.json",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/fixtures/logical-consumption-and-obsolescence-vectors.candidate.json",
+      "blob": "cd40368aa8ea1d253b94b799a704ec8484135b72",
+      "bytes": 7427,
+      "sha256": "596bb0b04ad5714b4ae7a076729577e92c24f89540d0c519e0c43d8f4a249a20",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "core/fixtures/operation-identity-and-journal-vectors.candidate.json",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/fixtures/operation-identity-and-journal-vectors.candidate.json",
+      "blob": "b734ca2b741e3648b4aac9ce05ff317708369218",
+      "bytes": 7947,
+      "sha256": "fff024b5c4063617f3e9af555b387946b4ab9a4f9824a6931f97e1e4eca867a3",
+      "candidate_sha256": "3d121f1709ff9318b105fadc3c9f5cf3554967a12fdf641f1e48b3c40f5ac266",
+      "candidate_bytes": 8675,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "core/fixtures/published-error-and-cancellation-vectors.candidate.json",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/fixtures/published-error-and-cancellation-vectors.candidate.json",
+      "blob": "62ae0abff86acc1827462adb7c251604e9984fd5",
+      "bytes": 11121,
+      "sha256": "36d003888120ad44bf956237821c81b35025ff291891b6042466380d723948db",
+      "candidate_sha256": "0f4576c42ad82a140fc71f4f4aa14332e585d3118af185344083cacf2b60114e",
+      "candidate_bytes": 13675,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "core/interop-vectors.md",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/interop-vectors.md",
+      "blob": "f33b8cfb1d1f06320edf5cd63a0cbadf5147c282",
+      "bytes": 45790,
+      "sha256": "cac77decc9f3501c3535ccd8abf9f25a3e7e99d1c32e57cbcdf5ea761cf3eb0b",
+      "candidate_sha256": "3f26c3a2d740d82fc42625c5533ce5deaf3abebe9331b10da558b7d45813163a",
+      "candidate_bytes": 45867,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "core/pending-decisions.md",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/pending-decisions.md",
+      "blob": "341987ad2b6a346b151a5561ddee8d12c43eeed4",
+      "bytes": 12599,
+      "sha256": "321d514222eb59da87954929df5e6c4e615dce12a7febddd56b2fee2f062add1",
+      "candidate_sha256": "d38f566fc3a3f495e2090d8d7df2a2b4ed3413a2942a0c8059b1e719c20aa43b",
+      "candidate_bytes": 12771,
+      "candidate_status": "focal-overlay",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "focal-corrected-from-u4-git-blob"
+    },
+    {
+      "package_path": "core/u4-verification-report.md",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/u4-verification-report.md",
+      "blob": "e9885a0e0f3d9c501e1d38731f348b33ab3aaa98",
+      "bytes": 16784,
+      "sha256": "14649dc4402ac2228a4bcfa303b0e54ac3647ea356b285e3569ecd7050147897",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "original-u4-git-blob-unchanged"
+    },
+    {
+      "package_path": "core/u4-verification-results.candidate.json",
+      "repository": "A11yDevs/acessilia",
+      "commit": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a",
+      "base": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+      "path": "docs/architecture/u2-interop-map/u4-verification-results.candidate.json",
+      "blob": "17ff5cf00225b185fec2f930f0802a7729209761",
+      "bytes": 30886,
+      "sha256": "a0d098cec5c37c0938d01b12da546f39a03cf6cd8533fe746d4397aeb8c61100",
+      "source_worktree_label": "acessilia/u4-core-verify",
+      "evidence_role": "core-candidate-interop-artifact",
+      "document_origin": "original-u4-git-blob-unchanged"
+    }
+  ],
+  "upstream_readme_ref": {
+    "repository": "A11yDevs/acessilia-toolbox",
+    "commit": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+    "path": "docs/proposals/durable-operations-rest/README.md",
+    "blob": "5b17593c8a27cea5867ef7f8c07a653c75a4379f",
+    "sha256": "d7d3e16c7cfd6ba9e552d6a4c1f9f2578bcc0ab925dafb109bae5c7eb8a6d02d"
+  },
+  "prior_candidate_manifest_sha256": "23b77e45dad362fdf85164964856ae4ea96c99fa4357a4e7e3a55ba1fcbd4aed",
+  "candidate_revision": "post-u4-architect-focal",
+  "focal_changes": {
+    "README.md": {
+      "previous_sha256": "bf32e2f2a81da4892250b0c837f9dd3ed61d242ec22a55ab7aaca15fba499aeb",
+      "focal_sha256": "465509840bd47caf6f0dc8fd165655768c00533f78d140753147ab43c6d0e750",
+      "candidate_sha256": "243ac197e321710780e5af8f8cb8fd727483c2bb5d7ea91daef1ffd3c3c377d1",
+      "note": "Adapted for in-repo Draft PR publication under docs/adr/candidate/package/ with explicit Toolbox authority, U4 oracle, and Proposed/no-merge disclaimers."
+    },
+    "adr-durable-operations.candidate.md": {
+      "previous_sha256": "f4e176456e991bec114e1caee465a1b7988d6ca7e301a27509247c50343d63fc",
+      "candidate_sha256": "f0a50c689c140af117a2168e4dd4aa9066c5a61bc461f87a8dceee01ad5095a8"
+    },
+    "consolidation-report.md": {
+      "previous_sha256": "f2644f1e324155f776a65f74c02487d6dd7ea30b382dd277b429aa17e19451bc",
+      "candidate_sha256": "d28096e808c74f4a7fbb03f88650d5c17652dfdc6fc249b0d31f5d580e4a1403"
+    },
+    "core/README.md": {
+      "previous_sha256": "e6d42ae6e3a0f1f5405384c9e027a05d95f18c222d40e84e7629abd2f5028bdb",
+      "candidate_sha256": "0b2f321473f12da8067633fad5f90284df4e36e2bb03d754c252cfccfe6d935a"
+    },
+    "core/contract-inventory.md": {
+      "previous_sha256": "3ee225b823eab3f016cd603ccaa8d0851c3547b05e8193efe46afac09a278f9a",
+      "candidate_sha256": "aebfa8bb76931f76e68b89088073a0f303b7fbdb54420c08dd95d6b8d33c7ff4"
+    },
+    "core/fixtures/future-durable-async-scenarios.candidate.json": {
+      "previous_sha256": "d54a8d7fa5570c52e4a4d3698a22c0e48a41ae3931878d455ae07698dd7eb102",
+      "candidate_sha256": "c33407b90b50452886adb46a805cfb201262d686befdd6e5d5ffcf1f517a1c68"
+    },
+    "core/fixtures/operation-identity-and-journal-vectors.candidate.json": {
+      "previous_sha256": "fff024b5c4063617f3e9af555b387946b4ab9a4f9824a6931f97e1e4eca867a3",
+      "candidate_sha256": "3d121f1709ff9318b105fadc3c9f5cf3554967a12fdf641f1e48b3c40f5ac266"
+    },
+    "core/fixtures/published-error-and-cancellation-vectors.candidate.json": {
+      "previous_sha256": "36d003888120ad44bf956237821c81b35025ff291891b6042466380d723948db",
+      "candidate_sha256": "0f4576c42ad82a140fc71f4f4aa14332e585d3118af185344083cacf2b60114e"
+    },
+    "core/interop-vectors.md": {
+      "previous_sha256": "cac77decc9f3501c3535ccd8abf9f25a3e7e99d1c32e57cbcdf5ea761cf3eb0b",
+      "candidate_sha256": "3f26c3a2d740d82fc42625c5533ce5deaf3abebe9331b10da558b7d45813163a"
+    },
+    "core/pending-decisions.md": {
+      "previous_sha256": "321d514222eb59da87954929df5e6c4e615dce12a7febddd56b2fee2f062add1",
+      "candidate_sha256": "d38f566fc3a3f495e2090d8d7df2a2b4ed3413a2942a0c8059b1e719c20aa43b"
+    },
+    "decision-register.md": {
+      "previous_sha256": "f6bdde90e31bbf83ccc0cfbc67d28e234e8b4587c3918298ae456811931f5f30",
+      "candidate_sha256": "d2bd5ed6915d39573d58bbf9028e7c68574e6ae53f636c94ce8d39f2e9037b3c"
+    },
+    "fixtures/http/error-discrimination.json": {
+      "previous_sha256": "675915609598557745b96dfc2492bc19ab4565e2c2a65e8f24dd08b2924ed457",
+      "candidate_sha256": "6efee19eac5240becac2de28ec801305ec298df4b44b9d0484a24681ffedc2c8"
+    },
+    "fixtures/http/query-unavailable-inconclusive.json": {
+      "previous_sha256": "53994c85a1a6e6d63550b7122dc020e20aef920e897c5c78d4099a42907ca1e7",
+      "candidate_sha256": "5fa7452029c0d014873a18422ed2389ff6aeca1f3d8904b6490b675bc2f83b49"
+    },
+    "fixtures/http/submit-command-conflict.json": {
+      "previous_sha256": "178346251bfff8c851ae1b3ba8eb2877d183312042bcdba8991420e0ac17c64f",
+      "candidate_sha256": "38a220ed851cbbfa398637d570ed8e11fe8dc94d0e050d21a0c26c55b4be57e4"
+    },
+    "openapi.candidate.yaml": {
+      "previous_sha256": "fe53c722f6bfe3a029acc20e93d23b6bdc5a2ed8c2f1fb095ff1903a71fba83a",
+      "candidate_sha256": "dd224d636aa04c9b023ab9bed3ac0784b947db73f19981694ded4f87d69d9d78"
+    },
+    "rest-operational-contract.md": {
+      "previous_sha256": "6369a32faa394e76c5ed1f0537f9185968f073f65904fc4dd612017288807814",
+      "candidate_sha256": "c40bdebb51ff11f7be0f0bbef89f76f2051c70a83d142f927562f825eb241c6d"
+    },
+    "u4-bindings.candidate.json": {
+      "previous_sha256": "3e8c5a931607a0768285d31c44690fb05b19bfa94f3dca4570a278b112e4fbd4",
+      "candidate_sha256": "56d65e495404eddf1544b2bd1c909039bdf720f72e57a18112a00726dbd6fed6"
+    }
+  },
+  "status_notice": "Proposed candidate package published in a Core Draft PR against develop. Identifier unallocated; not Accepted; not for merge; no accepted ADR modified; no runtime implementation; no release gates declared.",
+  "authority_notice": "All A11yDevs/acessilia-toolbox files in this package are candidate evidence copies bundled solely for self-contained review. Their presence in A11yDevs/acessilia does not transfer normative authority over the Toolbox contract to Core; Toolbox #255 retains contract ownership under ADR-0004.",
+  "verification_scope_notice": "U4 verification reports and results are contract oracles only and do not prove runtime durability, admission atomicity, worker fencing, restart/expiry behavior, logical commitment, or integrated G07/G08 release acceptance.",
+  "publication_packaging": {
+    "repository": "A11yDevs/acessilia",
+    "base_branch": "develop",
+    "revalidated_base_commit": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+    "package_root": "docs/adr/candidate/package",
+    "candidate_adr_en": "docs/adr/candidate/recoverable-identified-operations.candidate.md",
+    "candidate_adr_pt_br": "docs/adr/candidate/recoverable-identified-operations.candidate.pt-br.md",
+    "focal_source_manifest_sha256": "cdeee0ea59bdea3cedab8a05e2728452fa00582ecd428fffa77110b9da32b412",
+    "focal_source_provenance_sha256": "22001bb345f9ae48ed5d3e8bc2c693e88aa143d3bb91b53cb369b2d705511ea1",
+    "focal_source_readme_sha256": "465509840bd47caf6f0dc8fd165655768c00533f78d140753147ab43c6d0e750",
+    "packaged_readme_sha256": "243ac197e321710780e5af8f8cb8fd727483c2bb5d7ea91daef1ffd3c3c377d1",
+    "substantive_files_byte_identical_to_focal": 36,
+    "modified_for_draft_pr_packaging": [
+      "README.md",
+      "provenance.json",
+      "SHA256SUMS.txt"
+    ]
+  }
+}
