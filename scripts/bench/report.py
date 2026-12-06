@@ -10,9 +10,11 @@ from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from docstruct.evaluation import holdout as holdout_module
-from docstruct.evaluation import markdown as markdown_module
-from docstruct.evaluation import metrics as metrics_module
+from docstruct.evaluation import (
+    holdout as holdout_module,
+    markdown as markdown_module,
+    metrics as metrics_module,
+)
 from docstruct.evaluation.holdout import (
     Verdict,
     evaluate_candidate,

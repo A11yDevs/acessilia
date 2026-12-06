@@ -27,9 +27,8 @@ from docstruct.evaluation.holdout import (
     MIN_HOLDOUT_GAIN,
     MIN_TUNE_GAIN,
 )
-
-from scripts.bench.datasets.base import BenchPage
 from scripts.bench import toolbox
+from scripts.bench.datasets.base import BenchPage
 
 RUN_MANIFEST_FILE = "run-manifest.json"
 RUN_MANIFEST_SCHEMA = "acessilia-benchmark-run"

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from typing import Any, TypeVar
 
-from acessilia_core.toolbox.toolbox_client import make_toolbox_client as _make_toolbox_client
+from acessilia_core.toolbox.toolbox_client import (
+    make_toolbox_client as _make_toolbox_client,
+)
 from acessilia_sdk.toolbox import ToolboxCapabilityClient
 from backend.config.core_config import core_config_from_settings
 
