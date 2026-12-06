@@ -12,7 +12,24 @@ class ToolboxProviderUnavailable(ToolboxError):
 
 
 class ToolboxTimeout(ToolboxError):
-    """A requisição excedeu o timeout configurado."""
+    """A request/provider timed out; ``code`` identifies a known HTTP timeout.
+
+    Network timeouts and unrecognized HTTP 504 responses have no code.
+    """
+
+    def __init__(self, *args: object, code: str | None = None) -> None:
+        super().__init__(*args)
+        self.code = code
+
+
+class ToolboxOperationWaitTimeout(ToolboxError):
+    """The synchronous wait elapsed while the admitted operation is non-terminal.
+
+    This is not a provider timeout and grants no automatic retry or endpoint
+    failover. Recovery must use the same operation and its bound authority.
+    """
+
+    code = "operation_wait_timeout"
 
 
 class ToolboxUnsupportedMediaType(ToolboxError):
@@ -192,6 +209,7 @@ __all__ = [
     "ToolboxItemNotFound",
     "ToolboxOperationCancelled",
     "ToolboxOperationNotFound",
+    "ToolboxOperationWaitTimeout",
     "ToolboxProviderNotBound",
     "ToolboxProviderNotFound",
     "ToolboxProviderOutputInvalid",
