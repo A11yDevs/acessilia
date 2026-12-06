@@ -7,8 +7,8 @@
 - **Tracking issue** [Core #735]
 - **Target release** Core 0.3.0
 - **Owner and affected domains** #735 coordinates Core, SDK, Toolbox, Docstruct and provider evidence. Executor owners are identified below. Architectural planning owner: Marcelo Akira; communicate Applications effects to Jonatha and Observability/Evaluation effects to Eduardo under [human governance until 1.0.0 (#1077)]. Each area decides autonomously without internal/collective approval; backup contacts are referential. Preserve independent reviews, risk-proportionate assessment, existing technical gates and human merge.
-- **Decision record location** [Core AEP index](https://github.com/A11yDevs/acessilia/blob/b142b4f2188a9a8b2fc4e1dfcddc3bbe8c80d6ad/docs/aep/README.md) and #735 will link any future human baseline decision in the documentation PR. This AEP has no accepted baseline.
-- **Evidence cutoff and sources** Product baseline Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; integrated [PR #1099] documentary base at `975bc01089071d6cbac04c156852c3b864f0ac08`, with domain autonomy and reserved IDs; recoverable [S735] / [S640] sources at `77019aa110756f6a6ed5b58b337cbecaf3d463d8`. [AEP-0001 R1 ratification] is recorded; [R1 integration/equivalence] is verified and establishes the official planning baseline, with RV-01 resolved. This AEP remains Proposed, with no inferred own acceptance.
+- **Decision record location** [Core AEP index](https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/README.md) and #735 will link any future human baseline decision in the documentation PR. This AEP has no accepted baseline.
+- **Evidence cutoff and sources** Product baseline Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; integrated [PR #1101] documentary base at `e586799acbe96033e1ecb1cf2ceee773491bbe21`, preserving the #1099 merge, domain autonomy and reserved IDs; recoverable [S735] / [S640] sources at `03a472278222bb28ca5d8ea9b4333d460fb43d27`. [AEP-0001 R1 ratification] is recorded; [R1 integration/equivalence] is verified and establishes the official planning baseline, with RV-01 resolved. This AEP remains Proposed, with no inferred own acceptance.
 
 ## 1. Objective and scope
 
@@ -55,7 +55,7 @@ The single package may contain multiple scenarios and artifacts. Each cross-boun
 
 ## 4. Acceptance cuts, transition and remaining decisions
 
-1. **Documentary revision:** the responsible domain maintainer records any decision on the exact bytes under the [index process](https://github.com/A11yDevs/acessilia/blob/b142b4f2188a9a8b2fc4e1dfcddc3bbe8c80d6ad/docs/aep/README.md); all three IDs are already Reserved. AEP acceptance and the pilot exercise are not release gates or prerequisites for independently authorized 0.3.0 work. The essential #735/#640 sources are frozen below; later changes require explicit reconciliation without silently replacing the snapshots.
+1. **Documentary revision:** the responsible domain maintainer records any decision on the exact bytes under the [index process](https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/README.md); all three IDs are already Reserved. AEP acceptance and the pilot exercise are not release gates or prerequisites for independently authorized 0.3.0 work. The essential #735/#640 sources are frozen below; later changes require explicit reconciliation without silently replacing the snapshots.
 2. **Executor acceptance:** each linked plan proves its own boundary against specific contracts, fixtures and compatible revisions. #639, #640 and Toolbox #255 do not require one another's formal closure or release publication.
 3. **Integrated qualification:** #735 receives the compatible deliverables and the single shared G07/G08 record plus G01–G10 evidence, with explicit gaps and agreed limits.
 4. **Global acceptance / enablement:** the authorized maintainer decides in #735; documentary acceptance, implementation authorization, default enablement and release remain separate decisions.
@@ -92,10 +92,11 @@ The [reconciled R1 index/process] preserves autonomous governance and reserved I
 [#1097 specification]: ../architecture/core640-semantic-spec.md
 
 [PR #1099]: https://github.com/A11yDevs/acessilia/pull/1099
-[human governance until 1.0.0 (#1077)]: https://github.com/A11yDevs/acessilia/blob/b142b4f2188a9a8b2fc4e1dfcddc3bbe8c80d6ad/docs/aep/README.md#human-governance-until-100-1077
-[reconciled R1 index/process]: https://github.com/A11yDevs/acessilia/blob/b142b4f2188a9a8b2fc4e1dfcddc3bbe8c80d6ad/docs/aep/README.md
-[S735]: https://github.com/A11yDevs/acessilia/blob/77019aa110756f6a6ed5b58b337cbecaf3d463d8/docs/aep/history/core-735-source.json
-[S640]: https://github.com/A11yDevs/acessilia/blob/77019aa110756f6a6ed5b58b337cbecaf3d463d8/docs/aep/history/core-640-source.json
-[reserved index]: https://github.com/A11yDevs/acessilia/blob/b142b4f2188a9a8b2fc4e1dfcddc3bbe8c80d6ad/docs/aep/README.md#initial-pilot-index
-[AEP-0001 R1 ratification]: https://github.com/A11yDevs/acessilia/blob/c7f215e19cbb750437be855c7cb607dea0f255da/docs/aep/history/aep-0001-r1-decision.md
-[R1 integration/equivalence]: https://github.com/A11yDevs/acessilia/blob/b142b4f2188a9a8b2fc4e1dfcddc3bbe8c80d6ad/docs/aep/history/aep-0001-r1-decision.md#verified-integration--2026-12-06
+[human governance until 1.0.0 (#1077)]: https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/README.md#human-governance-until-100-1077
+[reconciled R1 index/process]: https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/README.md
+[S735]: https://github.com/A11yDevs/acessilia/blob/03a472278222bb28ca5d8ea9b4333d460fb43d27/docs/aep/history/core-735-source.json
+[S640]: https://github.com/A11yDevs/acessilia/blob/03a472278222bb28ca5d8ea9b4333d460fb43d27/docs/aep/history/core-640-source.json
+[reserved index]: https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/README.md#initial-pilot-index
+[AEP-0001 R1 ratification]: https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/history/aep-0001-r1-decision.md
+[R1 integration/equivalence]: https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/history/increment-1-r1-proposal.md#integrated-r1-planning-baseline--1099
+[PR #1101]: https://github.com/A11yDevs/acessilia/pull/1101
