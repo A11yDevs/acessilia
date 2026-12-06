@@ -37,8 +37,10 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxAuthorityUnconfirmed,
     ToolboxError,
     ToolboxOperationCancelled,
+    ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
 )
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 from acessilia_sdk.toolbox.text_normalization import (
     CAPABILITY,
     DOCSTRUCT_VERSION,
@@ -179,6 +181,10 @@ def _handle_norm_fix_method(
         observations = run_sync(
             _observe(batches, _scope(before, config, ports), config=config, ports=ports)
         )
+    except ToolboxOperationWaitTimeout as exc:
+        # The original operation may still be running. Suspend before the
+        # executor records a failed method or chooses an alternative.
+        raise ToolboxRecoveryRequired("operation_wait_timeout", http_status=504) from exc
     except (
         ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
         ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
