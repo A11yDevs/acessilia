@@ -30,6 +30,10 @@ from acessilia_core.pipeline.payload import (
     records_visual_failures,
 )
 from acessilia_core.ports import RunOutcome
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    is_automatic_recovery,
+)
 from backend.agents.state_manager import TaskCancelledError, state_manager
 from backend.config.core_config import core_config_from_settings
 from backend.config.processing_identity import processing_cache_configuration
@@ -282,6 +286,60 @@ async def _serve_cached(
     return canonical_document
 
 
+def _cleanup_task_operations(task_id: str) -> None:
+    """Release in-memory operations and forget durable rows unless unresolved (#639)."""
+    if shutdown.shutting_down():
+        return
+    from backend.services import operation_journal
+
+    try:
+        keep_journal = operation_journal.has_unresolved_operations(task_id)
+    except operation_journal.OperationJournalError as exc:
+        logger.warning(
+            "Could not inspect unresolved operations for task {}; preserving journal: {}",
+            task_id,
+            exc,
+        )
+        keep_journal = True
+    if keep_journal:
+        operation_registry.release_task(task_id)
+        return
+    try:
+        operation_registry.clear(task_id)
+    except operation_journal.OperationJournalError as exc:
+        logger.warning("Could not clear operation journal for task {}: {}", task_id, exc)
+
+
+async def _execute_pipeline(
+    file_path: Path, status_callback: Callable[[str], Coroutine[Any, Any, None]] | None, mode: str,
+    custom_prompt: str | None, thinking_mode: bool, config: CoreConfig,
+    task_id: str, run_outcome: RunOutcome,
+) -> str | dict[str, Any]:
+    try:
+        return await agente.execute(
+            file_path,
+            file_path.parent,
+            status_callback,
+            mode=mode,
+            structured_output=True,
+            custom_prompt=custom_prompt,
+            thinking_mode=thinking_mode,
+            config=config,
+            model_calls=get_model_calls(),
+            ports=service_run_ports(task_id, outcome=run_outcome),
+        )
+    except Exception:
+        # A cancellation that arrives while the extraction thread is
+        # running must win over the timeout/error it produces when it ends.
+        state_manager.verificar_cancelamento(task_id)
+        raise
+    finally:
+        if is_automatic_recovery():
+            operation_registry.release_task(task_id)
+        else:
+            _cleanup_task_operations(task_id)
+
+
 async def process(
     file_path: Path,
     status_callback: Callable[[str], Coroutine] | None = None,
@@ -389,29 +447,10 @@ async def process(
             )
         state_manager.verificar_cancelamento(task_id)
 
-        try:
-            resultado = await agente.execute(
-                file_path,
-                file_path.parent,
-                status_callback,
-                mode=mode,
-                structured_output=True,
-                custom_prompt=custom_prompt,
-                thinking_mode=thinking_mode,
-                config=config,
-                model_calls=get_model_calls(),
-                ports=service_run_ports(task_id, outcome=run_outcome),
-            )
-        except Exception:
-            # A cancellation that arrives while the extraction thread is
-            # running must win over the timeout/error it produces when it ends.
-            state_manager.verificar_cancelamento(task_id)
-            raise
-        finally:
-            # A graceful shutdown keeps the operation ids so the resumed
-            # call reaches the Toolbox as the same operation (#407).
-            if not shutdown.shutting_down():
-                operation_registry.clear(task_id)
+        resultado = await _execute_pipeline(
+            file_path, status_callback, mode, custom_prompt, thinking_mode,
+            config, task_id, run_outcome,
+        )
 
         processed_result, raw_text, canonical_metadata, technical_warnings = (
             _prepare_processed_result(resultado)
@@ -457,6 +496,11 @@ async def process(
         if status_callback:
             await status_callback(t(STAGE_PROCESSING_FINISHED))
         return canonical_document
+
+    except ToolboxRecoveryRequired:
+        # The worker persists suspension; neither failure cleanup nor physical
+        # termination can be inferred from missing recovery evidence.
+        raise
 
     except TaskCancelledError:
         logger.info(t(LOG_TASK_CANCELLED_BY_USER).format(task_id=task_id))

@@ -34,7 +34,10 @@ def startup(monkeypatch) -> list[str]:
     warned: list[str] = []
     monkeypatch.setattr(process_setup, "_LOGGED_DEPRECATIONS", set())
     monkeypatch.setattr(core_logger, "setup_logger", lambda **_kwargs: None)
-    monkeypatch.setattr(core_logger, "logger", SimpleNamespace(warning=warned.append))
+    monkeypatch.setattr(
+        core_logger, "logger",
+        SimpleNamespace(warning=warned.append, info=lambda *_args: None),
+    )
     monkeypatch.setattr(i18n, "configure_locales", lambda *_args: None)
     monkeypatch.setattr(i18n, "configure_server_locale", lambda *_args: None)
     return warned

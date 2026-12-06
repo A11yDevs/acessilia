@@ -48,6 +48,9 @@ def _rediscover(manifest, elements):
 
 @pytest.fixture
 def provider(respx_mock):
+    respx_mock.get("http://toolbox-render.test/v1/operations/authority").respond(
+        200, json={"authority_id": "store-normalize"}
+    )
     probe = Probe()
     respx_mock.post(ENDPOINT).mock(side_effect=probe.answer)
     return probe

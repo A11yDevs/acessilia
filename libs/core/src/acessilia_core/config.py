@@ -54,6 +54,8 @@ class ToolboxConfig:
     catalog_stale_seconds: int
     media_inspect_enabled: bool
     pdf_validate_enabled: bool
+    # Enable only after Toolbox #259's identity surface is deployed.
+    verify_authority: bool = False
 
     def __post_init__(self) -> None:
         # Read-only whatever the caller passes: a frozen dataclass alone would

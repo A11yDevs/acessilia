@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterable
+from typing import cast
 
 from acessilia_core.logger import logger
+from acessilia_core.ports import OperationKind
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox import OperationCancelResult, ToolboxOperationClient
 from backend.config.core_config import core_config_from_settings
 from backend.config.settings import settings
+from backend.services import operation_journal
+from backend.services.operation_journal import OperationJournalError
 from backend.services.operation_registry import ActiveOperation, operation_registry
 
 
@@ -30,7 +34,26 @@ async def cancel_task_operations(task_id: str) -> str:
     success.
     """
     operation_registry.cancel_task(task_id)
-    active = operation_registry.active(task_id)
+    try:
+        targets = {
+            op.operation_id: op
+            for op in (
+                operation_registry.active(task_id)
+                + operation_registry.possibly_active(task_id)
+            )
+        }
+        # Journal is authoritative after restart and when an in-memory snapshot
+        # predates the pre-submit authority commit. Never rebind from config.
+        for entry in operation_journal.list_task_entries(task_id):
+            if entry.state in operation_journal.POSSIBLY_ACTIVE_STATES:
+                targets[entry.operation_id] = ActiveOperation(
+                    task_id, entry.operation_id, cast(OperationKind, entry.slot), entry.created_at or 0,
+                    entry.authority, entry.verify_authority,
+                )
+        active = list(targets.values())
+    except OperationJournalError as exc:
+        logger.warning("Cannot recover cancellation authority for task {}: {}", task_id, exc)
+        return "failed"
     if not active:
         return "none"
 
@@ -52,11 +75,7 @@ async def cancel_task_operations(task_id: str) -> str:
             results = await asyncio.wait_for(
                 asyncio.gather(
                     *(
-                        client.cancel(
-                            operation.operation_id,
-                            task_id=task_id,
-                            timeout_seconds=timeout,
-                        )
+                        _cancel_operation(client, task_id, operation, timeout)
                         for operation in active
                     ),
                     return_exceptions=True,
@@ -71,6 +90,9 @@ async def cancel_task_operations(task_id: str) -> str:
             )
         if results is not None:
             _log_results(task_id, active, results)
+            _record_cancellation_outcomes(task_id, active, results)
+        else:
+            _record_inconclusive_timeout(task_id, active)
     finally:
         # Cleanup shares the same wall-clock budget: a slow or failing close
         # must not turn a user cancel into an API error, nor outlive the
@@ -81,6 +103,33 @@ async def cancel_task_operations(task_id: str) -> str:
     if results is None or not closed:
         return "failed"
     return _summarize(results)
+
+
+async def _cancel_operation(
+    client: ToolboxOperationClient, task_id: str, operation: ActiveOperation, timeout: float,
+) -> OperationCancelResult:
+    if not operation.verify_authority:
+        return await client.cancel(
+            operation.operation_id, task_id=task_id, timeout_seconds=timeout,
+        )
+    result = await client.cancel(
+        operation.operation_id, task_id=task_id, timeout_seconds=timeout,
+        expected_authority_id=operation.authority, verify_authority=True,
+    )
+    if (
+        result.error or not operation.authority
+        or operation.authority.casefold() == "unknown"
+        or result.authority_id != operation.authority
+        or result.operation_id != operation.operation_id or result.task_id != task_id
+        or result.state not in {"queued", "running", "reconciling", "finished", "failed", "cancelled"}
+        or type(result.terminal) is not bool
+        or result.terminal != (result.state in {"finished", "failed", "cancelled"})
+    ):
+        return OperationCancelResult(
+            operation.operation_id, "failed", False,
+            error="durable cancellation evidence is inconclusive or does not match",
+        )
+    return result
 
 
 def _log_results(
@@ -175,11 +224,72 @@ def _close_in_background(client: ToolboxOperationClient, task_id: str) -> None:
     task.add_done_callback(_BACKGROUND_CLOSES.discard)
 
 
+def _record_cancellation_outcomes(
+    task_id: str,
+    active: list[ActiveOperation],
+    results: list[OperationCancelResult | BaseException],
+) -> None:
+    """Apply conservative DO-03 journal/registry updates without ever raising.
+
+    ``cancel_requested`` acknowledges intent but never proves physical
+    termination; verified ``cancelled`` or ``finished`` additionally needs
+    correlated idle/drained physical evidence to clear the reservation.
+    """
+    for operation, result in zip(active, results):
+        try:
+            if isinstance(result, BaseException) or result.error:
+                operation_journal.set_state(
+                    task_id, operation.operation_id, "unresolved"
+                )
+            elif result.legacy_state == "cancel_requested":
+                operation_journal.set_state(
+                    task_id, operation.operation_id, "cancel_requested"
+                )
+            elif result.state in {"cancelled", "finished", "failed"}:
+                # Legacy failed means an inconclusive cancel, not a retained
+                # terminal failure. Only verified evidence can distinguish it.
+                if result.state == "failed" and not operation.verify_authority:
+                    operation_journal.set_state(task_id, operation.operation_id, "unresolved")
+                    continue
+                if operation.verify_authority and result.physical_execution not in {"idle", "drained"}:
+                    operation_registry.finish(task_id, operation.operation_id, state="unresolved")
+                    operation_journal.set_state(task_id, operation.operation_id, "unresolved")
+                    continue
+                operation_registry.reconcile_terminal(
+                    task_id, operation.operation_id, state=result.state
+                )
+            else:
+                operation_journal.set_state(task_id, operation.operation_id, "unresolved")
+        except OperationJournalError as exc:
+            logger.warning(
+                "Could not persist cancellation state for task {} operation {}: {}",
+                task_id,
+                operation.operation_id,
+                exc,
+            )
+
+
+def _record_inconclusive_timeout(
+    task_id: str, active: list[ActiveOperation]
+) -> None:
+    """Mark timed-out cancel targets unresolved under conservative DO-03."""
+    for operation in active:
+        try:
+            operation_journal.set_state(task_id, operation.operation_id, "unresolved")
+        except OperationJournalError as exc:
+            logger.warning(
+                "Could not mark task {} operation {} unresolved after cancel timeout: {}",
+                task_id,
+                operation.operation_id,
+                exc,
+            )
+
+
 def _summarize(
     results: Iterable[OperationCancelResult | BaseException],
 ) -> str:
     states = [
-        None if isinstance(result, BaseException) else result.state
+        None if isinstance(result, BaseException) or result.error else result.legacy_state
         for result in results
     ]
     # An inconclusive operation may still be running, so it is never hidden by

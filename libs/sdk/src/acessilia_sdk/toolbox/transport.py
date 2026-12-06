@@ -14,10 +14,12 @@ from typing import Any, NoReturn, cast
 
 import httpx
 
+from acessilia_sdk.toolbox.authority import check_operation_response_authority
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, ToolboxCapability
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
     ToolboxAuthenticationError,
+    ToolboxAuthorityMismatch,
     ToolboxCapabilityError,
     ToolboxCapabilityNotFound,
     ToolboxContractViolation,
@@ -27,6 +29,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxItemNotFound,
     ToolboxOperationCancelled,
     ToolboxOperationNotFound,
+    ToolboxOperationWaitTimeout,
     ToolboxProviderNotBound,
     ToolboxProviderNotFound,
     ToolboxProviderOutputInvalid,
@@ -36,7 +39,8 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxUnsupportedMediaType,
     ToolboxUploadTooLarge,
 )
-from acessilia_sdk.toolbox.operation import operation_headers
+from acessilia_sdk.toolbox.operation import current_operation, operation_headers
+from acessilia_sdk.toolbox.recovery import require_new_execution
 
 _MEDIA_TYPES = {
     ".pdf": "application/pdf",
@@ -67,9 +71,10 @@ def media_type_for(path: Path) -> str:
 
 
 #: Published Toolbox (status, code) pairs that need the code to pick the type.
-#: Status-only classifications (401, 415, 503, 504, invalid input) live in the
-#: helpers below; the SDK contract fixture pins both kinds of decision.
+#: Generic status classifications (401, 415, 503, other 504, invalid input)
+#: live in the helpers below; the SDK contract fixture pins both decisions.
 _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
+    (409, "authority_mismatch"): (ToolboxAuthorityMismatch, "Authority mismatch"),
     (400, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
     (400, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
     (404, "artifact_not_found"): (ToolboxArtifactNotFound, "Artifact not found"),
@@ -82,6 +87,7 @@ _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
     (409, "provider_not_bound"): (ToolboxProviderNotBound, "Provider not bound"),
     (409, "operation_cancelled"): (ToolboxOperationCancelled, "Operation cancelled"),
     (413, "upload_too_large"): (ToolboxUploadTooLarge, "Upload too large"),
+    (504, "operation_wait_timeout"): (ToolboxOperationWaitTimeout, "Operation wait timed out"),
 }
 
 
@@ -116,7 +122,10 @@ def _raise_availability_error(status: int, code: str, detail: str, context: str)
             f"Provedor indisponível ({context}): {detail}"
         )
     if status == 504:
-        raise ToolboxTimeout(f"Timeout do provedor ({context}): {detail}")
+        raise ToolboxTimeout(
+            f"Timeout do provedor ({context}): {detail}",
+            code="provider_timeout" if code == "provider_timeout" else None,
+        )
     if status == 415:
         raise ToolboxUnsupportedMediaType(
             f"Tipo de mídia não suportado ({context}): {detail}"
@@ -216,6 +225,7 @@ async def execute_capability(
     ``artifact_id`` is given it wins. ``http`` must carry the Toolbox base URL
     and auth headers. Returns the full response envelope.
     """
+    require_new_execution()
     spec = require_capability(capability_id)
     if file_path is None and artifact_id is None and upload is None:
         raise ValueError("Forneça file_path ou artifact_id")
@@ -255,6 +265,9 @@ async def execute_capability(
             f"Toolbox indisponível em {http.base_url}: {e}"
         ) from e
 
+    check_operation_response_authority(
+        response, current_operation(), base_url=str(http.base_url)
+    )
     raise_for_error(response, capability_id)
     try:
         result = response.json()

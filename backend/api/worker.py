@@ -9,6 +9,7 @@ import shutil
 import time
 import uuid
 import zipfile
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,6 +57,7 @@ from acessilia_core.i18n.stage_messages import (
 from acessilia_core.logger import logger
 from acessilia_core.ports import RunOutcome
 from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
 from backend.agents.state_manager import TaskCancelledError, state_manager, trim_stage
 from backend.api.export_plan import (
     AUDIO_STEP,
@@ -264,11 +266,14 @@ class ApiJob:
     output_dir: Path | None = None
     #: Enclose the delivered objects in markers; None follows OBJECT_MARKERS_ENABLED.
     object_markers: bool | None = None
+    #: Trusted restart recovery; a new user submission keeps its own identity.
+    recovery: bool = False
 
 
 def _job_from_record(record: dict[str, Any]) -> ApiJob:
     """The job a durable record describes; raises on a malformed payload."""
     payload = dict(record["request"])
+    payload["recovery"] = True
     payload["file_path"] = Path(payload["file_path"])
     payload["output_dir"] = (
         Path(payload["output_dir"]) if payload.get("output_dir") else None
@@ -284,13 +289,25 @@ def _required_export_fields(step: ExportStep) -> tuple[str, str, float]:
     return step.requires_flag, step.stage_msgid, step.progress
 
 
+def _recovery_scope(
+    run: Callable[..., Coroutine[Any, Any, JobOutcome]],
+) -> Callable[..., Coroutine[Any, Any, JobOutcome]]:
+    @functools.wraps(run)
+    async def scoped(self: JobExecutor, job: ApiJob) -> JobOutcome:
+        with automatic_recovery(job.recovery):
+            return await run(self, job)
+    return scoped
+
+
 class JobExecutor:
     def __init__(self) -> None:
         self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
 
     async def _run_in_executor(self, fn, *args, **kwargs):
         loop = asyncio.get_running_loop()
-        operation = loop.run_in_executor(self._executor, functools.partial(fn, *args, **kwargs))
+        operation = loop.run_in_executor(
+            self._executor, copy_context().run, functools.partial(fn, *args, **kwargs)
+        )
         try:
             return await asyncio.shield(operation)
         except asyncio.CancelledError:
@@ -580,6 +597,7 @@ class JobExecutor:
 
         return status_callback
 
+    @_recovery_scope
     async def run(self, job: ApiJob) -> JobOutcome:
         task_id = job.task_id
         started_at = time.time()
@@ -806,6 +824,10 @@ class JobExecutor:
             )
             return "done"
 
+        except ToolboxRecoveryRequired as error:
+            preserve_for_resume = True
+            await self._suspend_recovery(task_id, attempt_id, outcome, error)
+            return "interrupted"
         except (TaskCancelledError, asyncio.CancelledError) as error:
             if result_published:
                 state_manager.atualizar(task_id, email_delivery="unknown" if job.email else None)
@@ -822,19 +844,7 @@ class JobExecutor:
                     "Job {}: service shutdown; keeping it resumable", task_id
                 )
                 raise
-            state_manager.atualizar(task_id, status="cancelled", etapa=t(STAGE_CANCELLED_BY_USER))
-            await self._finish_attempt(
-                task_id, attempt_id, state="cancelled", outcome=outcome
-            )
-            if out_dir is not None:
-                _remove_output_dir(out_dir)
-            logger.info(t(LOG_JOB_CANCELLED).format(task_id=task_id))
-            await finalizar_conversao(
-                task_id=task_id,
-                status="cancelled",
-                tempo_segundos=time.time() - started_at,
-            )
-            return "cancelled"
+            return await self._cancel_run(task_id, started_at, out_dir, attempt_id, outcome)
         except Exception as e:
             if result_published:
                 state_manager.atualizar(task_id, email_delivery="unknown" if job.email else None)
@@ -860,6 +870,43 @@ class JobExecutor:
                         job.file_path.unlink()
                     except OSError:
                         pass
+
+    async def _cancel_run(
+        self, task_id: str, started_at: float, out_dir: Path | None,
+        attempt_id: str | None, outcome: RunOutcome,
+    ) -> JobOutcome:
+        state_manager.atualizar(task_id, status="cancelled", etapa=t(STAGE_CANCELLED_BY_USER))
+        await self._finish_attempt(
+            task_id, attempt_id, state="cancelled", outcome=outcome
+        )
+        if out_dir is not None:
+            _remove_output_dir(out_dir)
+        logger.info(t(LOG_JOB_CANCELLED).format(task_id=task_id))
+        await finalizar_conversao(
+            task_id=task_id,
+            status="cancelled",
+            tempo_segundos=time.time() - started_at,
+        )
+        return "cancelled"
+
+    async def _suspend_recovery(
+        self, task_id: str, attempt_id: str | None, outcome: RunOutcome,
+        error: ToolboxRecoveryRequired,
+    ) -> None:
+        state_manager.errar(
+            task_id, t("Automatic recovery suspended. Reconciliation or a new submission is required.")
+        )
+        task = state_manager.obter(task_id)
+        if task is None:
+            raise RuntimeError("Cannot persist recovery suspension without the job")
+        task["recovery_required"] = error.reason
+        status = get_job_status(task_id)
+        # This is a local suspension, never proof of remote failure or drain.
+        await run_blocking(save_status, task_id, status)
+        await self._finish_attempt(
+            task_id, attempt_id, state="interrupted", outcome=outcome,
+            error_type=type(error).__name__,
+        )
 
     async def _finish_failed_run(
         self,
@@ -987,6 +1034,18 @@ def expirar_status_fila(max_age_seconds: int, now: float | None = None) -> int:
     return len(expired)
 
 
+def _resumability_for_recovery(task_id: str) -> str:
+    """Inspect resumability for restart recovery, logging unavailable storage."""
+    status = job_checkpoint.inspect_resumability(task_id)
+    if status == "unavailable":
+        logger.warning(
+            "Job {}: checkpoint storage is unavailable; deferring recovery "
+            "without clearing durable state",
+            task_id,
+        )
+    return status
+
+
 async def _recover_cancelling(task_id: str, record: dict[str, Any], status: dict[str, Any]) -> None:
     """Finish a cancel interrupted by a restart, closing abandoned attempts."""
     await run_blocking(reconcile_started_attempts, task_id)
@@ -997,104 +1056,133 @@ async def _recover_cancelling(task_id: str, record: dict[str, Any], status: dict
     await finalizar_conversao(task_id, status="cancelled")
 
 
-async def recover_pending_jobs() -> None:
+async def _recover_processing(task_id: str, record: dict[str, Any], status: dict[str, Any]) -> None:
+    """Resume a job interrupted mid-processing from its checkpoint, or fail it.
+
+    A job that wrote a pipeline checkpoint continues where it stopped; one
+    without a usable checkpoint fails as it did before #407. Checkpoint
+    storage that is merely unavailable (not untrusted/absent) defers the
+    decision rather than failing the job outright (#639).
+    """
     from backend.api.routes.jobs import job_executor
     from backend.services.queue_service import QueueItem, unified_queue
+
+    job: ApiJob | None = None
+    try:
+        job = _job_from_record(record)
+    except (KeyError, TypeError, ValueError) as exc:
+        logger.warning("Job {}: resume record is unusable: {}", task_id, exc)
+    tracked = unified_queue.get_position(task_id) or (
+        task_id in unified_queue._active_tasks
+    )
+    if tracked:
+        # A previous recovery already put this job back in the queue:
+        # leave its processing status and checkpoints untouched.
+        return
+    await run_blocking(reconcile_started_attempts, task_id)
+    resumability = await run_blocking(_resumability_for_recovery, task_id)
+    if resumability == "unavailable":
+        return
+    if (
+        settings.job_resume_on_restart
+        and job is not None
+        and job.file_path.is_file()
+        and resumability == "resumable"
+    ):
+        queued_jobs[task_id] = status
+        await unified_queue.enqueue(
+            QueueItem(
+                file_path=job.file_path,
+                filename=job.filename,
+                source=job.source,
+                task_id=task_id,
+                callback=job_executor.run,
+                callback_args={"job": job},
+            )
+        )
+        logger.info("Job {}: resuming from its checkpoint", task_id)
+        return
+    # The last stage was persisted before the process died, so the
+    # error names the page or plan step the job was on.
+    stage = trim_stage(status.get("etapa_atual"))
+    error = (
+        t(STAGE_RESTART_INTERRUPTED_DURING).format(stage=stage)
+        if stage
+        else t(STAGE_RESTART_RESUBMIT)
+    )
+    status.update(status="error", fim=time.time(), etapa_atual=t(STAGE_RESTART_INTERRUPTED))
+    status.setdefault("erros", []).append(error)
+    await run_blocking(save_status, task_id, status)
+    await run_blocking(job_checkpoint.clear, task_id)
+    email = record["request"].get("email")
+    if email:
+        sent = await _notify_failure(
+            task_id,
+            email=email,
+            filename=record["request"].get("filename", ""),
+            error=error,
+        )
+        status["email_delivery"] = "sent" if sent else "failed"
+        await run_blocking(save_status, task_id, status)
+    await _finalize_history(task_id, status="error", erro=error)
+
+
+async def _recover_queued(task_id: str, record: dict[str, Any], status: dict[str, Any]) -> None:
+    """Enqueue a job that never reached the executor, or fail it if its upload is gone."""
+    from backend.api.routes.jobs import job_executor
+    from backend.services.queue_service import QueueItem, unified_queue
+
+    job = _job_from_record(record)
+    if not job.file_path.is_file():
+        error = t(STAGE_PENDING_UPLOAD_MISSING)
+        status.update(status="error", fim=time.time(), erros=[error])
+        await run_blocking(save_status, task_id, status)
+        # A queued job never reached the executor, so its history row was
+        # never created. Create it before finalizing, or the failure would
+        # be visible in the job page but missing from history/statistics.
+        try:
+            await registrar_conversao(
+                task_id=task_id,
+                arquivo=job.filename,
+                extensao=job.file_path.suffix,
+                tamanho_bytes=_file_size_or_zero(job.file_path),
+                modo=job.mode,
+            )
+        except Exception as exc:  # noqa: BLE001 - history is best-effort
+            logger.warning("Job {}: history not registered: {}", task_id, exc)
+        if job.email:
+            sent = await _notify_failure(
+                task_id,
+                email=job.email,
+                filename=job.filename,
+                error=error,
+            )
+            status["email_delivery"] = "sent" if sent else "failed"
+            await run_blocking(save_status, task_id, status)
+        await _finalize_history(task_id, status="error", erro=error)
+        return
+    queued_jobs[task_id] = status
+    await unified_queue.enqueue(
+        QueueItem(
+            file_path=job.file_path,
+            filename=job.filename,
+            source=job.source,
+            task_id=task_id,
+            callback=job_executor.run,
+            callback_args={"job": job},
+        )
+    )
+
+
+async def recover_pending_jobs() -> None:
+    from backend.services.queue_service import unified_queue
+
     for record in await run_blocking(pending_records):
         task_id = record["task_id"]
         status = record["status"]
         if status["status"] == "cancelling":
             await _recover_cancelling(task_id, record, status)
-            continue
-        if status["status"] == "processing":
-            # A job that wrote a pipeline checkpoint continues where it stopped;
-            # one without a usable checkpoint fails as it did before #407.
-            job: ApiJob | None = None
-            try:
-                job = _job_from_record(record)
-            except (KeyError, TypeError, ValueError) as exc:
-                logger.warning("Job {}: resume record is unusable: {}", task_id, exc)
-            tracked = unified_queue.get_position(task_id) or (
-                task_id in unified_queue._active_tasks
-            )
-            if tracked:
-                # A previous recovery already put this job back in the queue:
-                # leave its processing status and checkpoints untouched.
-                continue
-            await run_blocking(reconcile_started_attempts, task_id)
-            if (
-                settings.job_resume_on_restart
-                and job is not None
-                and job.file_path.is_file()
-                and job_checkpoint.resumable(task_id)
-            ):
-                queued_jobs[task_id] = status
-                await unified_queue.enqueue(
-                    QueueItem(
-                        file_path=job.file_path,
-                        filename=job.filename,
-                        source=job.source,
-                        task_id=task_id,
-                        callback=job_executor.run,
-                        callback_args={"job": job},
-                    )
-                )
-                logger.info("Job {}: resuming from its checkpoint", task_id)
-                continue
-            # The last stage was persisted before the process died, so the
-            # error names the page or plan step the job was on.
-            stage = trim_stage(status.get("etapa_atual"))
-            error = (
-                t(STAGE_RESTART_INTERRUPTED_DURING).format(stage=stage)
-                if stage
-                else t(STAGE_RESTART_RESUBMIT)
-            )
-            status.update(status="error", fim=time.time(), etapa_atual=t(STAGE_RESTART_INTERRUPTED))
-            status.setdefault("erros", []).append(error)
-            await run_blocking(save_status, task_id, status)
-            await run_blocking(job_checkpoint.clear, task_id)
-            email = record["request"].get("email")
-            if email:
-                sent = await _notify_failure(
-                    task_id,
-                    email=email,
-                    filename=record["request"].get("filename", ""),
-                    error=error,
-                )
-                status["email_delivery"] = "sent" if sent else "failed"
-                await run_blocking(save_status, task_id, status)
-            await _finalize_history(task_id, status="error", erro=error)
-            continue
-        if unified_queue.get_position(task_id):
-            continue
-        job = _job_from_record(record)
-        if not job.file_path.is_file():
-            error = t(STAGE_PENDING_UPLOAD_MISSING)
-            status.update(status="error", fim=time.time(), erros=[error])
-            await run_blocking(save_status, task_id, status)
-            # A queued job never reached the executor, so its history row was
-            # never created. Create it before finalizing, or the failure would
-            # be visible in the job page but missing from history/statistics.
-            try:
-                await registrar_conversao(
-                    task_id=task_id,
-                    arquivo=job.filename,
-                    extensao=job.file_path.suffix,
-                    tamanho_bytes=_file_size_or_zero(job.file_path),
-                    modo=job.mode,
-                )
-            except Exception as exc:  # noqa: BLE001 - history is best-effort
-                logger.warning("Job {}: history not registered: {}", task_id, exc)
-            if job.email:
-                sent = await _notify_failure(
-                    task_id,
-                    email=job.email,
-                    filename=job.filename,
-                    error=error,
-                )
-                status["email_delivery"] = "sent" if sent else "failed"
-                await run_blocking(save_status, task_id, status)
-            await _finalize_history(task_id, status="error", erro=error)
-            continue
-        queued_jobs[task_id] = status
-        await unified_queue.enqueue(QueueItem(file_path=job.file_path, filename=job.filename, source=job.source, task_id=task_id, callback=job_executor.run, callback_args={"job": job}))
+        elif status["status"] == "processing":
+            await _recover_processing(task_id, record, status)
+        elif not unified_queue.get_position(task_id):
+            await _recover_queued(task_id, record, status)

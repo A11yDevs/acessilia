@@ -72,12 +72,28 @@ def _clean_fusion_artifact_directory() -> None:
 
 
 def _clean_operation_journal() -> None:
-    """Drop operation ids of jobs that can no longer resume (#407)."""
+    """Drop operation ids of jobs outside the bounded retention window (#407, #639)."""
     from backend.services import operation_journal
+    from backend.services.operation_registry import operation_registry
 
-    removed = operation_journal.expire(CACHE_MAX_AGE)
-    if removed:
-        logger.debug("Operation journal rows expired: {}", removed)
+    policy = operation_journal.JournalRetentionPolicy(
+        terminal_retention_seconds=CACHE_MAX_AGE,
+        unresolved_retention_seconds=CACHE_MAX_AGE,
+    )
+    try:
+        sweep = operation_journal.expire_with_policy(
+            policy, protected_task_ids=operation_registry.active_task_ids()
+        )
+    except operation_journal.OperationJournalError as exc:
+        logger.warning("Operation journal retention sweep failed: {}", exc)
+        return
+    if sweep.total_removed:
+        logger.debug(
+            "Operation journal rows expired: total={} (terminal={}, unresolved={})",
+            sweep.total_removed,
+            sweep.terminal_removed,
+            sweep.unresolved_removed,
+        )
 
 
 def _clean_job_checkpoints() -> None:

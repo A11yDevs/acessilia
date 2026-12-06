@@ -59,9 +59,13 @@ from acessilia_core.manifest.models import (
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import NominalPlan, PlanStep
 from acessilia_sdk.toolbox import (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 MethodHandler = Callable[[ProcessingManifest, str], MethodResult]
 #: Called before each plan step runs, as ``progress(step, position, total)`` with a
@@ -177,6 +181,8 @@ class ExecutorAgent:
         on_step: StepCheckpoint | None = None,
     ):
         Workflow, Step, _, StepOutput = require_workflow_classes()
+        from agno.workflow import HumanReview
+
         workflow_steps = []
         total = len(plan.steps)
         for position, plan_step in enumerate(plan.steps, start=1):
@@ -210,6 +216,9 @@ class ExecutorAgent:
                     name=f"{plan_step.index:04d}-{plan_step.action}",
                     executor=execute_step,
                     max_retries=0,
+                    # Agno otherwise skips an escaping recovery suspension.
+                    # Ordinary method failures already return StepOutput here.
+                    human_review=HumanReview(on_error="fail"),
                 )
             )
         return Workflow(
@@ -438,6 +447,10 @@ class ExecutorAgent:
                 raise ValueError(
                     t(EXE_UNKNOWN_ACTION).format(action=step.action)
                 )
+        except ToolboxRecoveryRequired:
+            # Only the worker can persist this suspension. Do not turn it into
+            # a failed step/report that could motivate another plan.
+            raise
         except _SkipStep as skip:
             status = "skipped"
             message = str(skip)
@@ -637,6 +650,10 @@ class ExecutorAgent:
                 derived,
                 lambda: handler(state.manifest, obligation.id),
             )
+        except ToolboxRecoveryRequired:
+            # Missing outcome evidence consumes neither a method attempt nor
+            # its alternatives; it proves no provider/physical failure.
+            raise
         except Exception as exc:
             if isinstance(exc, ModelCallRejected) and not isinstance(exc, ModelCallClosed):
                 # The model call never reached the provider: local admission
@@ -655,7 +672,13 @@ class ExecutorAgent:
                 message=f"{type(exc).__name__}: {exc}",
                 artifact_ids=[],
             )
-            if isinstance(exc, (ToolboxOperationCancelled, ToolboxProviderOutputInvalid)):
+            if isinstance(exc, (
+                ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
+                ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
+                ToolboxProviderOutputInvalid,
+            )):
+                # An authority refusal cannot authorize another method under
+                # an independent authority; preserve it without a replan.
                 # A cancellation is a terminal outcome of this method, not a
                 # quality gap another admissible method could offset: unlike
                 # an ordinary method failure, it must not leave the obligation

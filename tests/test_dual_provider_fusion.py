@@ -29,6 +29,9 @@ from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox import (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
@@ -398,15 +401,17 @@ def test_pddl_does_not_replan_a_cancelled_dual_fusion_to_single_provider(tmp_pat
     assert "ToolboxOperationCancelled" in (fusion_steps[0].message or "")
 
 
-def test_pddl_does_not_replan_a_provider_output_invalid_dual_fusion_to_single_provider(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize("error", [
+    ToolboxProviderOutputInvalid, ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted, ToolboxAuthorityUnconfirmed,
+])
+def test_pddl_does_not_replan_a_refused_dual_fusion_to_single_provider(
+    tmp_path, monkeypatch, error
 ):
-    """ADR-0040: a contract violation on the provider's own output is terminal
-    to the executor too, not a replan trigger.
+    """Output-contract and authority refusals cannot authorize another method.
 
-    Mirrors ``test_pddl_does_not_replan_a_cancelled_dual_fusion_to_single_provider``:
-    like a cancellation, it must not take the ordinary replan path even though
-    ``single-provider`` is admissible here too, while staying a distinct type.
+    Even though single-provider is admissible, these errors must reach the
+    executor as refusals without the ordinary alternative-method replan.
     """
     source = tmp_path / "source.pdf"
     source.write_bytes(b"%PDF-test")
@@ -417,7 +422,7 @@ def test_pddl_does_not_replan_a_provider_output_invalid_dual_fusion_to_single_pr
     monkeypatch.setattr("backend.config.settings.settings.data_dir", tmp_path)
 
     def _invalid_output(path, **_kwargs):
-        raise ToolboxProviderOutputInvalid("invalid output")
+        raise error("refused output")
 
     monkeypatch.setattr(
         "acessilia_core.pipeline.handlers.fusion._run_extract_fused", _invalid_output
@@ -435,7 +440,7 @@ def test_pddl_does_not_replan_a_provider_output_invalid_dual_fusion_to_single_pr
     fusion_steps = [step for step in report.steps if step.method is not None]
     assert [step.method for step in fusion_steps] == ["dual-provider-fusion"]
     assert fusion_steps[0].status == "failed"
-    assert "ToolboxProviderOutputInvalid" in (fusion_steps[0].message or "")
+    assert error.__name__ in (fusion_steps[0].message or "")
 
 
 @pytest.mark.skipif(find_spec("agno") is None, reason="Agno não instalado")

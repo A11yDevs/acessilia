@@ -7,12 +7,8 @@
       "complexity": 17
     },
     "backend/api/worker.py::JobExecutor.run": {
-      "lines": 280,
+      "lines": 272,
       "complexity": 32
-    },
-    "backend/api/worker.py::recover_pending_jobs": {
-      "lines": 101,
-      "complexity": 19
     },
     "backend/service.py::process": {
       "lines": 187,

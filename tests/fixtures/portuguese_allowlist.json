@@ -112,7 +112,7 @@
     "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py": 15,
     "libs/sdk/src/acessilia_sdk/toolbox/catalog.py": 11,
     "libs/sdk/src/acessilia_sdk/toolbox/client.py": 2,
-    "libs/sdk/src/acessilia_sdk/toolbox/errors.py": 7,
+    "libs/sdk/src/acessilia_sdk/toolbox/errors.py": 6,
     "libs/sdk/src/acessilia_sdk/toolbox/transport.py": 13,
     "libs/sdk/tests/clients/test_docx.py": 1,
     "libs/sdk/tests/clients/test_layout.py": 4,

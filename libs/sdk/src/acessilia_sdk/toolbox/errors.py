@@ -12,7 +12,24 @@ class ToolboxProviderUnavailable(ToolboxError):
 
 
 class ToolboxTimeout(ToolboxError):
-    """A requisição excedeu o timeout configurado."""
+    """A request/provider timed out; ``code`` identifies a known HTTP timeout.
+
+    Network timeouts and unrecognized HTTP 504 responses have no code.
+    """
+
+    def __init__(self, *args: object, code: str | None = None) -> None:
+        super().__init__(*args)
+        self.code = code
+
+
+class ToolboxOperationWaitTimeout(ToolboxError):
+    """The synchronous wait elapsed while the admitted operation is non-terminal.
+
+    This is not a provider timeout and grants no automatic retry or endpoint
+    failover. Recovery must use the same operation and its bound authority.
+    """
+
+    code = "operation_wait_timeout"
 
 
 class ToolboxUnsupportedMediaType(ToolboxError):
@@ -135,6 +152,43 @@ class ToolboxIncompatibleEndpoint(ToolboxCapabilityError):
     """A secondary endpoint does not publish the capability as the SDK expects."""
 
 
+class ToolboxAuthorityMismatch(ToolboxError):
+    """The bound authority is absent from the endpoints or refused by the server.
+
+    This is never an availability failure and never authorizes silent failover
+    to another independent Toolbox deployment (#639).
+    """
+
+
+class ToolboxAuthoritySubstituted(ToolboxError):
+    """A positively disclosed authority differs from the one expected (#1084/#1085 AR-02).
+
+    Raised only when the Toolbox's authenticated contractual surface
+    (``X-Acessilia-Authority-Id``, ref c5f75142) actually discloses a
+    *different* identity than the one previously bound in the Core journal
+    -- a confirmed substitution, never a guess. Deliberately not a
+    :class:`ToolboxProviderUnavailable` or :class:`ToolboxTimeout` subclass,
+    so callers that fail over on those families leave this one alone: an
+    identified operation must never be silently resumed or re-admitted under
+    a replacement authority, including one answering at the same URL.
+    """
+
+
+class ToolboxAuthorityUnconfirmed(ToolboxError):
+    """The effective operational authority could not be confirmed (#1084/#1085 AR-02).
+
+    Raised when the Toolbox's authenticated contractual surface is
+    unreachable, times out, refuses authentication, or simply discloses no
+    identity (including UNKNOWN) -- i.e. whenever the
+    probe itself is inconclusive. This is deliberately distinct from
+    :class:`ToolboxAuthoritySubstituted`: a probe failure is never proof of
+    substitution, but it is equally never accepted as a positive identity
+    match -- a build/version fingerprint is diagnostic only and is never
+    substituted for a verified identity. Fails closed: no silent failover,
+    no implicit retry under an unconfirmed identity.
+    """
+
+
 def _describe(exc: ToolboxError) -> str:
     return f"{type(exc).__name__}: {exc}"
 
@@ -142,6 +196,9 @@ def _describe(exc: ToolboxError) -> str:
 __all__ = [
     "ToolboxArtifactNotFound",
     "ToolboxAuthenticationError",
+    "ToolboxAuthorityMismatch",
+    "ToolboxAuthoritySubstituted",
+    "ToolboxAuthorityUnconfirmed",
     "ToolboxCapabilityError",
     "ToolboxCapabilityNotFound",
     "ToolboxContractViolation",
@@ -152,6 +209,7 @@ __all__ = [
     "ToolboxItemNotFound",
     "ToolboxOperationCancelled",
     "ToolboxOperationNotFound",
+    "ToolboxOperationWaitTimeout",
     "ToolboxProviderNotBound",
     "ToolboxProviderNotFound",
     "ToolboxProviderOutputInvalid",

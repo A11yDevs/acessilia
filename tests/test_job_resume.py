@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -109,6 +110,40 @@ def test_a_corrupt_checkpoint_is_never_used(data_dir):
 
     with pytest.raises(job_checkpoint.CheckpointError):
         job_checkpoint.load("task-1", PHASE_MANIFEST)
+    assert job_checkpoint.resumable("task-1") is False
+    assert job_checkpoint.inspect_resumability("task-1") == "untrusted"
+
+
+def test_an_unreadable_checkpoint_FILE_is_unavailable_not_untrusted(data_dir, monkeypatch):
+    """#1084 AR-04: a transient EACCES/EIO on one checkpoint *file* (found by
+    ``scandir``, but denied on read) must defer, not be treated as proven-bad
+    content -- the file was never actually read."""
+    job_checkpoint.save("task-1", PHASE_MANIFEST, {"manifest": {}})
+    path = data_dir / "jobs" / "task-1" / "checkpoints" / "manifest.json"
+    original_read_text = Path.read_text
+
+    def denied(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("EACCES: permission denied")
+        return original_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", denied)
+
+    with pytest.raises(job_checkpoint.CheckpointUnavailableError):
+        job_checkpoint.load("task-1", PHASE_MANIFEST)
+    assert job_checkpoint.inspect_resumability("task-1") == "unavailable"
+    assert job_checkpoint.resumable("task-1") is False
+
+
+def test_an_unreadable_checkpoint_directory_is_also_unavailable(data_dir, monkeypatch):
+    job_checkpoint.save("task-1", PHASE_MANIFEST, {"manifest": {}})
+
+    def denied(self):
+        raise PermissionError("EACCES: permission denied")
+
+    monkeypatch.setattr(os, "scandir", denied)
+
+    assert job_checkpoint.inspect_resumability("task-1") == "unavailable"
     assert job_checkpoint.resumable("task-1") is False
 
 
@@ -404,6 +439,41 @@ async def test_recovery_still_fails_a_job_whose_checkpoint_is_unusable(
 
     assert load_record("broken-checkpoint")["status"]["status"] == "error"
     assert isolated_worker.qsize() == 0
+
+
+@pytest.mark.asyncio
+async def test_recovery_defers_a_job_whose_checkpoint_storage_is_transiently_unavailable(
+    isolated_worker, tmp_path, data_dir, monkeypatch
+):
+    """#1084 AR-04: a transient EACCES/EIO reading one checkpoint FILE must defer
+    recovery (no enqueue, no fail, no clear) rather than treat the job as if
+    its checkpoint were proven bad content."""
+    from backend.api.worker import recover_pending_jobs
+    from backend.services.job_store import load_record
+
+    path = tmp_path / "doc.pdf"
+    path.write_bytes(b"%PDF")
+    _save_processing_job("flaky-storage", path)
+    job_checkpoint.save("flaky-storage", PHASE_MANIFEST, {"manifest": {}})
+    checkpoint = (
+        data_dir / "jobs" / "flaky-storage" / "checkpoints" / "manifest.json"
+    )
+    original_read_text = Path.read_text
+
+    def denied(self, *args, **kwargs):
+        if self == checkpoint:
+            raise PermissionError("EACCES: permission denied")
+        return original_read_text(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", denied)
+        await recover_pending_jobs()
+        assert load_record("flaky-storage")["status"]["status"] == "processing"
+        assert isolated_worker.qsize() == 0
+        assert job_checkpoint.inspect_resumability("flaky-storage") == "unavailable"
+
+    # The checkpoint itself was never cleared by the deferred recovery.
+    assert job_checkpoint.load("flaky-storage", PHASE_MANIFEST) == {"manifest": {}}
 
 
 @pytest.mark.asyncio

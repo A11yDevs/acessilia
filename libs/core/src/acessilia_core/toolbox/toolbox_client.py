@@ -12,10 +12,12 @@ errors, clients and transport from ``acessilia_sdk`` directly (#656).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, TypeVar
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
+from acessilia_core.ports import RemoteOperations
 from acessilia_sdk.toolbox import (
     ToolboxCapabilityClient as _ToolboxCapabilityClient,
     ToolboxClientConfig as _ToolboxClientConfig,
@@ -85,6 +87,16 @@ def toolbox_client_config(toolbox: ToolboxConfig) -> _ToolboxClientConfig:
         timeouts=dict(toolbox.timeouts),
         on_failover=_log_failover,
     )
+
+
+def resume_config(
+    toolbox: ToolboxConfig, operations: RemoteOperations | None,
+) -> ToolboxConfig:
+    """Keep verified staging/routing for journaled work after a config rollback."""
+    requires_verification = getattr(operations, "requires_verification", None)
+    if callable(requires_verification) and requires_verification():
+        return replace(toolbox, verify_authority=True)
+    return toolbox
 
 
 def make_toolbox_client(

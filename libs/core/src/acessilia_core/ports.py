@@ -12,11 +12,30 @@ checkpoints and no registered operations.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import hashlib
+import inspect
+import json
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal, NewType, Protocol, TypeVar
 
 from acessilia_core.config import VisionConfig
+from acessilia_core.logger import logger
+from acessilia_sdk.toolbox.errors import (
+    ToolboxError,
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
+from acessilia_sdk.toolbox.operation import (
+    OperationAttemptInfo,
+    new_operation_id,
+    operation_context,
+)
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    is_automatic_recovery,
+)
 
 
 class RegionCache(Protocol):
@@ -85,7 +104,8 @@ class JobCheckpoints(Protocol):
 #: A normalization slot includes its immutable input/context digest, so distinct
 #: batches or revisions never reuse an extraction slot or another request's id.
 NormalizationOperationSlot = NewType("NormalizationOperationSlot", str)
-OperationKind = Literal["upload", "primary", "secondary"] | NormalizationOperationSlot
+CallOperationSlot = NewType("CallOperationSlot", str)
+OperationKind = Literal["upload", "primary", "secondary"] | NormalizationOperationSlot | CallOperationSlot
 
 
 class RemoteOperations(Protocol):
@@ -223,6 +243,236 @@ class RunPorts:
         return cls(region_cache=NoRegionCache(), checkpoints=None, operations=None)
 
 
+def operation_fingerprint(capability: str, **fields: Any) -> str:
+    """Deterministic SHA-256 fingerprint sealing an operation's logical command binding."""
+    encoded = json.dumps(
+        {"capability": capability, **fields},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        param.name == name
+        or param.kind is inspect.Parameter.VAR_KEYWORD
+        for param in params
+    )
+
+
+def _begin_operation(
+    operations: RemoteOperations,
+    kind: OperationKind,
+    *,
+    authority: str | None,
+    capability: str | None,
+    request_fingerprint: str | None,
+    verify_authority: bool,
+) -> str:
+    begin = operations.begin
+    if _accepts_kwarg(begin, "verify_authority"):
+        return begin(  # type: ignore[call-arg]
+            kind, authority=None, capability=capability,
+            request_fingerprint=request_fingerprint, verify_authority=verify_authority,
+        )
+    if _accepts_kwarg(begin, "authority"):
+        return begin(  # type: ignore[call-arg]
+            kind,
+            authority=authority,
+            capability=capability,
+            request_fingerprint=request_fingerprint,
+        )
+    return begin(kind)
+
+
+def _finish_operation(
+    operations: RemoteOperations,
+    operation_id: str,
+    *,
+    state: str,
+    persist: bool,
+) -> None:
+    finish = operations.finish
+    if _accepts_kwarg(finish, "state") and _accepts_kwarg(finish, "persist"):
+        finish(operation_id, state=state, persist=persist)  # type: ignore[call-arg]
+    elif _accepts_kwarg(finish, "state"):
+        finish(operation_id, state=state)  # type: ignore[call-arg]
+    else:
+        finish(operation_id)
+
+
+#: Confirmed, authoritative terminal outcomes distinct from cancellation
+#: (ADR-0040 decision B: ``provider_output_invalid`` is neither provider
+#: unavailability nor permission for implicit recovery -- it is its own,
+#: separately governed terminal signal). ``ToolboxInvalidInput`` (``400
+#: invalid_input``) is deliberately NOT here: the ratified contract
+#: (c5f75142, candidate decision 3 and ADR-0019's retained-operation
+#: guarantee) preserves this legacy synchronous code for a *second*,
+#: unrelated case besides genuine pre-admission validation failure -- a
+#: retry whose sealed command fingerprint conflicts with an already-admitted,
+#: retained record for the same operation_id. That refusal happens on the
+#: retry, not on the original submission, and proves nothing about whether
+#: the original was ever admitted; today's wire exchange exposes both as the
+#: same plain ``ToolboxInvalidInput`` with no field to tell them apart (the
+#: versioned candidate's typed scoped-conflict contract, once #632 lands,
+#: will). Treating every ``ToolboxInvalidInput`` as confirmed-terminal would
+#: let a conflict refusal on attempt 2 wrongly finalize and clear an
+#: operation whose attempt 1 may already have been admitted or succeeded.
+_CONFIRMED_TERMINAL_FAILURE: tuple[type[ToolboxError], ...] = (
+    ToolboxProviderOutputInvalid,
+)
+
+
+def _classify_failure_state(exc: BaseException, *, submitted: bool) -> str | None:
+    """Classify a post-submission failure conservatively (#639/#1084 AR-03).
+
+    Only :class:`ToolboxOperationCancelled` (a confirmed terminal transition,
+    ADR-0035) and :data:`_CONFIRMED_TERMINAL_FAILURE` are authoritative enough
+    to finalize as terminal. Every other :class:`ToolboxError` -- a timeout,
+    an unavailable instance, an authentication failure, a 404 while the
+    original submission may still commit, invalid input that may actually be
+    a command-conflict refusal against a retained record, a generic contract
+    violation, or any other unmapped error -- does not prove what the
+    admission's outcome was, so identity and uncertainty are preserved
+    (``unresolved``) rather than declaring a terminal failure and clearing
+    the reservation.
+    """
+    if not submitted:
+        return None
+    if isinstance(exc, ToolboxOperationCancelled):
+        return "cancelled"
+    if isinstance(exc, _CONFIRMED_TERMINAL_FAILURE):
+        return "failed"
+    return "unresolved"
+
+
+def _finalize_remote_operation(
+    operations: RemoteOperations,
+    operation_id: str,
+    outcome_state: str | None,
+) -> None:
+    if outcome_state is None:
+        _finish_operation(operations, operation_id, state="reserved", persist=False)
+        return
+    try:
+        _finish_operation(operations, operation_id, state=outcome_state, persist=True)
+    except Exception as exc:  # noqa: BLE001 - preserve primary outcome on failure
+        if outcome_state == "finished":
+            raise
+        logger.warning(
+            "Could not persist {} state for job {} operation {}: {}",
+            outcome_state,
+            operations.job_id,
+            operation_id,
+            exc,
+        )
+
+
+@contextmanager
+def remote_operation(
+    operations: RemoteOperations | None,
+    kind: OperationKind,
+    *,
+    authority: str | None = None,
+    capability: str | None = None,
+    request_fingerprint: str | None = None,
+    fallback_task_id: str | None = None,
+    verify_authority: bool = False,
+) -> Iterator[str | None]:
+    """Centralized pre-submit correlation, authority binding and outcome tracking (#639).
+
+    Inside a job (``operations`` is not ``None``):
+    1. Reserves/recovers the durable ``operation_id`` and ``authority`` BEFORE
+       entering the SDK call (fail-closed if persistence fails).
+    2. Attaches a pre-attempt hook to :func:`operation_context` so the SDK
+       triggers ``mark_submitted`` with ``authority_id`` and ``attempt_id``
+       BEFORE placing bytes on the wire.
+    3. Finalizes the durable state conservatively according to the outcome
+       (``finished``, ``cancelled``, ``unresolved``, or ``failed``), never
+       marking a timed-out or unsubmitted call as ``finished``.
+
+    ``verify_authority`` opts into the SDK's live AR-02 confirmation
+    (:mod:`acessilia_sdk.toolbox.authority`): the Core's own ``authority``
+    guess is then never journaled as a pre-verified identity (only the
+    SDK's own live-confirmed value, reported back through the pre-attempt
+    hook, is), and ``operation_context`` is told to run the probe/confirm
+    step unconditionally inside ``_with_failover`` rather than trusting the
+    endpoint's configured placeholder. Defaults to ``False`` for compatibility;
+    the extraction and normalization callers explicitly enable verification
+    against Toolbox's operations-authority surface (#259).
+    """
+    if operations is None:
+        if is_automatic_recovery():
+            raise ToolboxRecoveryRequired("missing_journal")
+        if fallback_task_id is None:
+            yield None
+            return
+        ephemeral_id = new_operation_id()
+        with operation_context(
+            fallback_task_id,
+            ephemeral_id,
+            authority_id=None if verify_authority else authority,
+            verify_authority=verify_authority,
+        ):
+            yield ephemeral_id
+        return
+
+    operation_id = _begin_operation(
+        operations,
+        kind,
+        authority=None if verify_authority else authority,
+        capability=capability,
+        request_fingerprint=request_fingerprint,
+        verify_authority=verify_authority,
+    )
+    # A recovered operation retains its admitted profile even after config changes.
+    requires_verification = getattr(operations, "requires_verification", None)
+    if callable(requires_verification):
+        verify_authority = verify_authority or requires_verification(operation_id)
+    authority_lookup = getattr(operations, "authority_for", None)
+    bound_authority = (
+        authority_lookup(operation_id)
+        if callable(authority_lookup)
+        else (None if verify_authority else authority)
+    )
+    mark_fn = getattr(operations, "mark_submitted", None)
+    submitted = False
+
+    def _before_attempt(info: OperationAttemptInfo) -> None:
+        nonlocal submitted
+        if callable(mark_fn):
+            mark_fn(
+                kind,
+                info.operation_id,
+                attempt_id=info.attempt_id,
+                authority=info.authority_id,
+            )
+        submitted = True
+
+    outcome_state: str | None = None
+    try:
+        with operation_context(
+            operations.job_id,
+            operation_id,
+            authority_id=bound_authority,
+            verify_authority=verify_authority,
+            on_before_attempt=_before_attempt,
+        ):
+            yield operation_id
+        outcome_state = "finished"
+    except BaseException as exc:
+        outcome_state = _classify_failure_state(exc, submitted=submitted)
+        raise
+    finally:
+        _finalize_remote_operation(operations, operation_id, outcome_state)
+
+
 def region_cache_for(ports: RunPorts, vision: VisionConfig) -> RegionCache | None:
     """The run's region cache, or ``None`` when the run turns it off
     (``VisionConfig.region_cache_enabled``)."""
@@ -230,6 +480,7 @@ def region_cache_for(ports: RunPorts, vision: VisionConfig) -> RegionCache | Non
 
 
 __all__ = [
+    "CallOperationSlot",
     "CHECKPOINT_PHASES",
     "PHASE_CAUSAL",
     "PHASE_ENRICHED",
@@ -249,5 +500,7 @@ __all__ = [
     "RunOutcome",
     "RunPorts",
     "RunServices",
+    "operation_fingerprint",
     "region_cache_for",
+    "remote_operation",
 ]

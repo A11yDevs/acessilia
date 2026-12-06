@@ -31,7 +31,7 @@ class OcrClient(ToolboxCapabilityClient):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [502, 503])
+@pytest.mark.parametrize("status", [502, 503, 504])
 @pytest.mark.parametrize("with_upload", [False, True])
 async def test_no_retry_or_endpoint_failover_for_invalid_provider_output(status, with_upload):
     primary, secondary = "http://primary.test", "http://secondary.test"
