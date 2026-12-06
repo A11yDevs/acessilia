@@ -174,6 +174,11 @@ class ToolboxCapabilityClient:
         ]
         # The primary endpoint, kept for callers that address one instance.
         self.base_url = self.endpoints[0].base_url
+        # The primary endpoint's opaque authority identity (#1084 AR-02): a
+        # caller pinning a durable operation should persist this, not
+        # ``base_url``, even though the two still default to the same value
+        # until #632's HTTP wire binding supplies a verified one.
+        self.authority_id = self.endpoints[0].authority_id
         self._client = self._clients[0]
 
     async def _execute(
@@ -291,18 +296,27 @@ class ToolboxCapabilityClient:
     def _select_targets(
         self, operation: OperationContext | None
     ) -> list[tuple[ToolboxEndpoint, httpx.AsyncClient, CatalogCache | None]]:
-        """Endpoints eligible for this call, enforcing any pinned operation authority."""
+        """Endpoints eligible for this call, enforcing any pinned operation authority.
+
+        Matches against each endpoint's ``authority_id`` -- its opaque
+        operational-authority identity -- never its ``base_url`` directly: a
+        verified identity may one day differ from the configured
+        reachability address at the same URL (#639/#1084 AR-02; the real,
+        Toolbox-confirmed identity is #632's HTTP wire binding, not yet
+        implemented, so ``authority_id`` still defaults to ``base_url`` today).
+        """
         targets = list(zip(self.endpoints, self._clients, self._catalogs))
         if operation is None or operation.authority_id is None:
             return targets
         matched = [
-            target for target in targets if target[0].base_url == operation.authority_id
+            target for target in targets
+            if target[0].authority_id == operation.authority_id
         ]
         if not matched:
-            configured = [endpoint.base_url for endpoint in self.endpoints]
+            configured = [endpoint.authority_id for endpoint in self.endpoints]
             raise ToolboxAuthorityMismatch(
                 f"Operation {operation.operation_id!r} is bound to authority "
-                f"{operation.authority_id!r}, which is not among configured endpoints "
+                f"{operation.authority_id!r}, which is not among configured authorities "
                 f"{configured}"
             )
         return matched
@@ -343,7 +357,7 @@ class ToolboxCapabilityClient:
                 result = await self._with_retries(
                     lambda: call(http),
                     retries=self.retries if idempotent else 0,
-                    authority_id=endpoint.base_url,
+                    authority_id=endpoint.authority_id,
                     on_dispatch=_mark_dispatched,
                 )
             except errors as exc:

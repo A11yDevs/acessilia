@@ -326,6 +326,61 @@ def test_check_sqlite_version_flags_a_below_floor_library(monkeypatch):
         journal.check_sqlite_version(enforce=True)
 
 
+def test_a_below_floor_library_refuses_every_write_before_wal_or_a_byte_is_written(
+    monkeypatch,
+):
+    """#1084 AR-01: the guard gates actual USE (open/enable/write), not only the
+    passive ``observability_snapshot(enforce=False)`` report."""
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 40, 0))
+    monkeypatch.setattr(sqlite3, "sqlite_version", "3.40.0")
+
+    with pytest.raises(journal.SqliteVersionUnsupportedError):
+        journal.reserve("task-unqualified", "primary", authority="a")
+
+    # Refused before WAL was even enabled or a row was written: proven
+    # absent, not merely unknown, and nothing was left half-committed.
+    assert journal.lookup("task-unqualified", "primary").status == "absent"
+
+
+def test_a_below_floor_library_refuses_mark_submitted_too(monkeypatch):
+    reservation = journal.reserve("task-unqualified-2", "primary", authority="a")
+
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 40, 0))
+    with pytest.raises(journal.SqliteVersionUnsupportedError):
+        journal.mark_submitted(
+            "task-unqualified-2", "primary", reservation.entry.operation_id, authority="a"
+        )
+
+    # The prior reservation (written while qualified) is untouched; still
+    # "reserved", not advanced to "submitted" by the refused call.
+    entry = journal.lookup("task-unqualified-2", "primary").entry
+    assert entry.state == "reserved"
+
+
+def test_a_qualified_build_writes_normally_the_positive_path(monkeypatch):
+    """Positive path: at or above the ratified floor, writes succeed."""
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", journal.MIN_SQLITE_VERSION)
+
+    reservation = journal.reserve("task-qualified", "primary", authority="a")
+    journal.mark_submitted(
+        "task-qualified", "primary", reservation.entry.operation_id, authority="a"
+    )
+
+    assert journal.lookup("task-qualified", "primary").entry.state == "submitted"
+
+
+def test_the_version_guard_never_blocks_a_read(monkeypatch):
+    """Reads (lookup) stay available for observability even below the floor;
+    only submission/mutation is refused."""
+    journal.reserve("task-readable", "primary", authority="a")
+
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 40, 0))
+    result = journal.lookup("task-readable", "primary")
+
+    assert result.status == "found"
+    assert result.entry.operation_id is not None
+
+
 # --- minimum observability --------------------------------------------------
 
 

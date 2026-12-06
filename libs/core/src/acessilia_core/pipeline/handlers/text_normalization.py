@@ -127,7 +127,7 @@ async def _observe(
             with remote_operation(
                 ports.operations,
                 slot,
-                authority=getattr(client, "base_url", None),
+                authority=getattr(client, "authority_id", None),
                 capability=CAPABILITY,
                 request_fingerprint=str(slot),
                 fallback_task_id=scope,

@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from acessilia_core.logger import logger
+from acessilia_sdk.toolbox.operation import normalize_authority_id
 from backend.config.settings import settings
 
 #: A journal row is only useful while its job can still resume. After the
@@ -280,13 +281,6 @@ def check_sqlite_version(
     return ok, version_str
 
 
-def _normalize_authority(authority: str | None) -> str | None:
-    if authority is None:
-        return None
-    normalized = authority.strip().rstrip("/")
-    return normalized or None
-
-
 def _row_to_entry(row: tuple[Any, ...]) -> JournalEntry:
     return JournalEntry(
         task_id=str(row[0]),
@@ -403,6 +397,11 @@ def _connection(*, write: bool = False) -> Iterator[sqlite3.Connection]:
         ) from exc
 
     try:
+        if write:
+            # Refuse a submission/mutation before WAL is enabled or a single
+            # byte is written: observability_snapshot(enforce=False) only
+            # reports the version, it never gates use (#1084 AR-01).
+            check_sqlite_version(enforce=True)
         _apply_connection_pragmas(conn, write=write)
         if write:
             _ensure_schema(conn)
@@ -586,7 +585,7 @@ def reserve(
     - Any SQLite/OS failure -> rolls back and raises :class:`OperationJournalUnavailableError`
       so submission cannot proceed without durable correlation.
     """
-    norm_authority = _normalize_authority(authority)
+    norm_authority = normalize_authority_id(authority)
     now = time.time()
     with _connection(write=True) as conn:
         existing = _fetch_entry(conn, task_id, slot)
@@ -663,7 +662,7 @@ def mark_submitted(
       (:class:`OperationAuthorityMismatchError`).
     - Re-submitting an already cancelled operation (:class:`OperationCorrelationConflictError`).
     """
-    norm_authority = _normalize_authority(authority)
+    norm_authority = normalize_authority_id(authority)
     now = time.time()
     with _connection(write=True) as conn:
         existing = _fetch_entry(conn, task_id, slot)
@@ -732,7 +731,7 @@ def record(
     request_fingerprint: str | None = None,
 ) -> JournalEntry:
     """Durably record an operation id without ever overwriting an existing distinct id."""
-    norm_authority = _normalize_authority(authority)
+    norm_authority = normalize_authority_id(authority)
     now = time.time()
     with _connection(write=True) as conn:
         existing = _fetch_entry(conn, task_id, slot)

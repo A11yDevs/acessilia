@@ -16,9 +16,13 @@ import pytest
 from acessilia_core.ports import remote_operation
 from acessilia_sdk.toolbox.errors import (
     ToolboxAuthenticationError,
+    ToolboxContractViolation,
     ToolboxError,
+    ToolboxInvalidInput,
     ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
+    ToolboxResourceNotFound,
     ToolboxTimeout,
 )
 from acessilia_sdk.toolbox.operation import current_operation
@@ -126,11 +130,23 @@ def test_a_failure_before_any_dispatch_is_never_marked_finished_or_submitted():
 @pytest.mark.parametrize(
     ("exception", "expected_state"),
     [
+        # Confirmed terminal outcomes (ADR-0035/ADR-0040): the only two
+        # cases authoritative enough to finalize.
         (ToolboxOperationCancelled("cancelled"), "cancelled"),
+        (ToolboxProviderOutputInvalid("bad output"), "failed"),
+        (ToolboxInvalidInput("rejected input"), "failed"),
+        # Inconclusive query/attempt: an admission may still commit behind
+        # these, so identity and uncertainty are preserved (#1084 AR-03).
         (ToolboxTimeout("timed out"), "unresolved"),
         (ToolboxProviderUnavailable("down"), "unresolved"),
         (ToolboxAuthenticationError("auth"), "unresolved"),
-        (ToolboxError("other"), "failed"),
+        (ToolboxResourceNotFound("404"), "unresolved"),
+        (ToolboxContractViolation("mismatched contract"), "unresolved"),
+        # A generic, unmapped ToolboxError must default to unresolved, never
+        # to a confirmed "failed" + cleanup.
+        (ToolboxError("other"), "unresolved"),
+        # A non-Toolbox exception after dispatch is equally unproven.
+        (RuntimeError("unrelated crash"), "unresolved"),
     ],
 )
 def test_a_failure_after_dispatch_is_recorded_conservatively_by_outcome(exception, expected_state):

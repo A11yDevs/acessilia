@@ -23,11 +23,10 @@ from typing import Any, Literal, NewType, Protocol, TypeVar
 from acessilia_core.config import VisionConfig
 from acessilia_core.logger import logger
 from acessilia_sdk.toolbox.errors import (
-    ToolboxAuthenticationError,
     ToolboxError,
+    ToolboxInvalidInput,
     ToolboxOperationCancelled,
-    ToolboxProviderUnavailable,
-    ToolboxTimeout,
+    ToolboxProviderOutputInvalid,
 )
 from acessilia_sdk.toolbox.operation import (
     OperationAttemptInfo,
@@ -298,16 +297,36 @@ def _finish_operation(
         finish(operation_id)
 
 
+#: Confirmed, authoritative terminal outcomes distinct from cancellation
+#: (ADR-0040 decision B: ``provider_output_invalid`` is neither provider
+#: unavailability nor permission for implicit recovery -- it is its own,
+#: separately governed terminal signal) and from a proven pre-admission
+#: refusal (the legacy synchronous ``400 invalid_input``: "the request
+#: reached a working provider", so it never attempted the admission write).
+_CONFIRMED_TERMINAL_FAILURE: tuple[type[ToolboxError], ...] = (
+    ToolboxProviderOutputInvalid,
+    ToolboxInvalidInput,
+)
+
+
 def _classify_failure_state(exc: BaseException, *, submitted: bool) -> str | None:
+    """Classify a post-submission failure conservatively (#639/#1084 AR-03).
+
+    Only :class:`ToolboxOperationCancelled` (a confirmed terminal transition,
+    ADR-0035) and the two :data:`_CONFIRMED_TERMINAL_FAILURE` types above are
+    authoritative enough to finalize as terminal. Every other
+    :class:`ToolboxError` -- a timeout, an unavailable instance, an
+    authentication failure, a 404 while the original submission may still
+    commit, a generic contract violation, or any other unmapped error -- does
+    not prove what the admission's outcome was, so identity and uncertainty
+    are preserved (``unresolved``) rather than declaring a terminal failure
+    and clearing the reservation.
+    """
     if not submitted:
         return None
     if isinstance(exc, ToolboxOperationCancelled):
         return "cancelled"
-    if isinstance(
-        exc, (ToolboxTimeout, ToolboxProviderUnavailable, ToolboxAuthenticationError)
-    ):
-        return "unresolved"
-    if isinstance(exc, ToolboxError):
+    if isinstance(exc, _CONFIRMED_TERMINAL_FAILURE):
         return "failed"
     return "unresolved"
 

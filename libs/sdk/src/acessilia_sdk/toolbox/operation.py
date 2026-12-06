@@ -54,7 +54,13 @@ class OperationContext:
     on_before_attempt: BeforeAttemptHook | None = None
 
 
-def _normalize_authority(authority_id: str | None) -> str | None:
+def normalize_authority_id(authority_id: str | None) -> str | None:
+    """Canonicalize an opaque authority identity for stable comparison/storage.
+
+    Shared with :mod:`backend.services.operation_journal`, which persists the
+    same normalized value it compares on resubmission (#1084 CI duplication
+    ratchet: one definition instead of two identical copies).
+    """
     if authority_id is None:
         return None
     normalized = authority_id.strip().rstrip("/")
@@ -94,7 +100,7 @@ def operation_context(
         task_id=task_id,
         operation_id=operation_id,
         attempt_id=attempt_id,
-        authority_id=_normalize_authority(authority_id),
+        authority_id=normalize_authority_id(authority_id),
         on_before_attempt=on_before_attempt,
     )
     token = _CURRENT.set(context)
@@ -147,6 +153,7 @@ __all__ = [
     "current_operation",
     "new_attempt_id",
     "new_operation_id",
+    "normalize_authority_id",
     "operation_attempt",
     "operation_context",
     "operation_headers",

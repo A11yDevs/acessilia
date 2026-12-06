@@ -393,7 +393,7 @@ class ToolboxManifestExtractor:
             return None, use_artifact_store, None
         try:
             with self._remote_operation(
-                "upload", operations, authority=getattr(artifacts, "base_url", None),
+                "upload", operations, authority=getattr(artifacts, "authority_id", None),
                 capability="artifact.upload",
                 request_fingerprint=operation_fingerprint("artifact.upload", source_sha256=file_sha256(source_path)),
             ):
@@ -428,7 +428,7 @@ class ToolboxManifestExtractor:
                 language="pt-BR", use_remote_cache=toolbox_config.use_remote_cache,
             )
             with self._remote_operation(
-                "primary", operations, authority=getattr(structure, "base_url", None),
+                "primary", operations, authority=getattr(structure, "authority_id", None),
                 capability="document.structure.extract", request_fingerprint=fp,
             ):
                 result = await structure.extract_structure(
@@ -581,7 +581,7 @@ class ToolboxManifestExtractor:
             language="pt-BR", use_remote_cache=toolbox_config.use_remote_cache,
         )
         with self._remote_operation(
-            "secondary", operations, authority=getattr(secondary_client, "base_url", None),
+            "secondary", operations, authority=getattr(secondary_client, "authority_id", None),
             capability="document.structure.extract", request_fingerprint=fp,
         ):
             result = await _within(

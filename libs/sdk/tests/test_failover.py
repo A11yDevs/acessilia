@@ -955,3 +955,47 @@ async def test_once_dispatched_an_identified_operation_never_fails_over_even_whe
             assert not secondary.called
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_an_authority_replaced_at_the_same_url_is_not_treated_as_the_same_authority() -> None:
+    """#1084 AR-02: pinning must compare the endpoint's opaque authority
+    identity, not its ``base_url`` -- so a same-URL authority replacement
+    (e.g. a redeploy at a stable load-balancer address) is refused rather
+    than silently admitted as a continuation of the old authority."""
+    client = _OcrClient(
+        endpoints=[ToolboxEndpoint(PRIMARY, authority_id="authority-new")], retries=0
+    )
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            route = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            # The operation was admitted under "authority-old" -- a prior
+            # deployment that happened to share this same base_url.
+            with operation_context("task", "op-3", authority_id="authority-old"):
+                with pytest.raises(ToolboxAuthorityMismatch):
+                    await client._execute_on("document.ocr", artifact_id="a1")
+            assert not route.called
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_an_endpoint_s_authority_id_defaults_to_its_base_url_until_632() -> None:
+    """Documents the interim default (#1084 AR-02): with no explicit
+    ``authority_id``, pinning to the base_url still works exactly as before,
+    since the two are the same value pending #632's verified identity."""
+    client = _client()
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            route = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            with operation_context("task", "op-4", authority_id=PRIMARY):
+                http, result = await client._execute_on("document.ocr", artifact_id="a1")
+            assert result == SUCCEEDED
+            assert route.called
+            assert str(http.base_url).rstrip("/") == PRIMARY
+    finally:
+        await client.close()

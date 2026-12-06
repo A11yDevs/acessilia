@@ -191,3 +191,57 @@ def test_job_operations_wraps_begin_mark_submitted_authority_and_finish(registry
 
     operations.finish(operation_id, state="finished")
     assert registry.active("task-14") == []
+
+
+# --- lost response survives cleanup and a simulated restart (#1084 AR-03) --
+
+
+def test_a_lost_response_survives_cleanup_and_a_simulated_restart():
+    """A timeout after dispatch (lost response) stays ``unresolved``: the
+    periodic cleanup sweep must not drop it (it is possibly-active), and a
+    simulated restart must recover the SAME id, never minting a new one."""
+    from acessilia_core.ports import remote_operation
+    from acessilia_sdk.toolbox.errors import ToolboxTimeout
+    from acessilia_sdk.toolbox.operation import OperationAttemptInfo, current_operation
+    from backend.services import cleanup_service
+    from backend.services.operation_registry import (
+        JobOperations,
+        operation_registry as global_registry,
+    )
+
+    task_id = "task-lost-response"
+    global_registry.clear(task_id)
+    operations = JobOperations(task_id, global_registry)
+
+    operation_id = None
+    with pytest.raises(ToolboxTimeout):
+        with remote_operation(operations, "primary", authority="a") as operation_id:
+            current_operation().on_before_attempt(
+                OperationAttemptInfo(
+                    task_id=task_id, operation_id=operation_id, attempt_id="attempt-1",
+                    authority_id="a",
+                )
+            )
+            raise ToolboxTimeout("lost response")
+
+    try:
+        assert [op.operation_id for op in global_registry.possibly_active(task_id)] == [
+            operation_id
+        ]
+        assert journal.lookup(task_id, "primary").entry.state == "unresolved"
+
+        # The periodic sweep must not drop a possibly-active, protected row.
+        cleanup_service._clean_operation_journal()
+        assert journal.lookup(task_id, "primary").status == "found"
+
+        # Simulate a restart: a brand-new process's empty in-memory registry.
+        journal.reset_migration_cache()
+        fresh_registry = OperationRegistry()
+        recovered = journal.operation_id(task_id, "primary")
+        assert recovered == operation_id
+
+        retry = fresh_registry.begin(task_id, "primary", authority="a")
+        assert retry.operation_id == operation_id
+        fresh_registry.clear(task_id)
+    finally:
+        global_registry.clear(task_id)

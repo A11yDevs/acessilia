@@ -12,12 +12,16 @@ Hardening (#639):
   with historical v1 checkpoints, which always wrote ``phase``) and validates
   ``document["task_id"] == task_id`` when present (backward-compatible with
   historical v1 checkpoints without ``task_id``).
-- ``load()`` distinguishes proven absence (``FileNotFoundError`` -> ``None``) from
-  unreadable/non-file paths (directory, broken symlink, ``PermissionError``,
-  ``OSError`` -> :class:`CheckpointError`).
+- ``load()`` distinguishes proven absence (``FileNotFoundError`` -> ``None``),
+  a transient access failure on a file it never read
+  (``EACCES``/``EIO``/... -> :class:`CheckpointUnavailableError`), and
+  untrusted content it did read (bad JSON, hash, version, phase, task id,
+  or a non-regular path -> :class:`CheckpointError`).
 - ``inspect_resumability()`` distinguishes ``resumable``, ``absent``, ``untrusted``,
-  and ``unavailable`` (e.g. ``EACCES`` on checkpoint dir), while ``resumable()``
-  uses ``os.scandir`` instead of silent ``Path.glob``.
+  and ``unavailable`` (e.g. ``EACCES`` on the checkpoint directory or on one of
+  its files), while ``resumable()`` uses ``os.scandir`` instead of silent
+  ``Path.glob``. Callers defer (no ``clear()``) on ``unavailable``; only
+  ``untrusted`` content is cleared (#1084 AR-04).
 """
 
 from __future__ import annotations
@@ -54,6 +58,12 @@ ResumabilityStatus = Literal["resumable", "absent", "untrusted", "unavailable"]
 
 class CheckpointError(RuntimeError):
     """A checkpoint exists or cannot be accessed safely, so the phase cannot resume."""
+
+
+class CheckpointUnavailableError(CheckpointError):
+    """A transient storage failure (``EACCES``, ``EIO``, ...) kept a checkpoint file
+    from being read; its content was never inspected, so it is not proven bad
+    (#1084 AR-04). Callers defer instead of clearing durable state."""
 
 
 def _directory(task_id: str) -> Path:
@@ -125,9 +135,12 @@ def load(task_id: str, phase: str) -> dict[str, Any] | None:
     """The payload of ``phase``, ``None`` ONLY when proven absent (``FileNotFoundError``).
 
     Raises:
-        CheckpointError: The file cannot be accessed, is not a regular file,
-            is unreadable, comes from another schema version/phase/task, or its
-            payload does not match its hash.
+        CheckpointUnavailableError: The file could not be accessed
+            (``EACCES``/``EIO``/...); it was never read, so its content is
+            not proven bad.
+        CheckpointError: The file is not a regular file, is not valid JSON,
+            or its content (version, phase, task id, payload hash) does not
+            match what was expected.
     """
     path = _path(task_id, phase)
     try:
@@ -135,14 +148,22 @@ def load(task_id: str, phase: str) -> dict[str, Any] | None:
     except FileNotFoundError:
         return None
     except OSError as exc:
-        raise CheckpointError(f"{path} is not accessible: {exc}") from exc
+        # EACCES/EIO/etc: the file was never read, so its content is not
+        # proven bad -- a transient access failure, not untrusted content.
+        raise CheckpointUnavailableError(f"{path} is not accessible: {exc}") from exc
     if not stat.S_ISREG(st.st_mode):
         raise CheckpointError(f"{path} is not a regular checkpoint file")
 
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise CheckpointError(f"{path} is not readable: {exc}") from exc
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise CheckpointUnavailableError(f"{path} is not readable: {exc}") from exc
+    try:
+        document = json.loads(raw)
+    except ValueError as exc:
+        raise CheckpointError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(document, dict):
         raise CheckpointError(f"{path} is not a checkpoint object")
     if document.get("version") != CHECKPOINT_VERSION:
@@ -200,6 +221,11 @@ def inspect_resumability(
         found = True
         try:
             load(task_id, stem)
+        except CheckpointUnavailableError as exc:
+            logger.warning(
+                "Job {}: checkpoint {} storage is unavailable: {}", task_id, name, exc
+            )
+            return "unavailable"
         except CheckpointError as exc:
             logger.warning("Job {}: checkpoint {} is not usable: {}", task_id, name, exc)
             return "untrusted"
@@ -281,6 +307,7 @@ __all__ = [
     "CHECKPOINT_VERSION",
     "PHASES",
     "CheckpointError",
+    "CheckpointUnavailableError",
     "FileJobCheckpoints",
     "ResumabilityStatus",
     "clear",
