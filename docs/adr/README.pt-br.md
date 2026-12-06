@@ -21,7 +21,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0003](0003-remote-only-operational-capabilities.pt-br.md) | Capacidades operacionais rodam remotamente, sem fallbacks locais | Aceito |
 | [0004](0004-single-source-of-truth-for-contracts.pt-br.md) | Uma fonte de verdade por contrato | Aceito |
 | [0005](0005-artifact-references.pt-br.md) | Processamento orientado a referências com `ArtifactRef` | Substituído pela [0015](0015-artifact-reference-v1.pt-br.md) |
-| [0006](0006-availability-and-failover.pt-br.md) | Disponibilidade por réplicas; failover no SDK como mecanismo secundário | Aceita; emendada por [0041](0041-pilot-logical-commitment.pt-br.md), A04–A05 |
+| [0006](0006-availability-and-failover.pt-br.md) | Disponibilidade por réplicas; failover no SDK como mecanismo secundário | Aceita; adendos ratificados v2 A04–A05 no [Draft separado #1098](https://github.com/A11yDevs/acessilia/pull/1098) |
 | [0007](0007-manifest-model-and-mathml-conversion.pt-br.md) | Modelo canônico do manifesto, e conversão para MathML e verbalização de fórmulas | Aceito |
 | [0008](0008-math-capabilities-on-mathjax-and-mathcat.pt-br.md) | As capacidades de matemática rodam sobre MathJax e MathCAT | Aceito |
 | [0009](0009-legacy-unicode-repair.pt-br.md) | A reparação Unicode de PDFs legados é um estágio puro da docstruct orquestrado pelo core | Aceito |

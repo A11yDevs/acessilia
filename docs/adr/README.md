@@ -21,7 +21,7 @@ ones here instead of restating them.
 | [0003](0003-remote-only-operational-capabilities.md) | Operational capabilities run remotely, without local fallbacks | Accepted |
 | [0004](0004-single-source-of-truth-for-contracts.md) | One source of truth per contract | Accepted |
 | [0005](0005-artifact-references.md) | Reference-oriented processing with `ArtifactRef` | Superseded by [0015](0015-artifact-reference-v1.md) |
-| [0006](0006-availability-and-failover.md) | Availability through replicas; SDK failover as a secondary mechanism | Accepted; amended by [0041](0041-pilot-logical-commitment.md), A04–A05 |
+| [0006](0006-availability-and-failover.md) | Availability through replicas; SDK failover as a secondary mechanism | Accepted; ratified v2 A04–A05 addenda in separate [Draft #1098](https://github.com/A11yDevs/acessilia/pull/1098) |
 | [0007](0007-manifest-model-and-mathml-conversion.md) | Canonical manifest model, and MathML conversion and verbalization of formulas | Accepted |
 | [0008](0008-math-capabilities-on-mathjax-and-mathcat.md) | The math capabilities run on MathJax and MathCAT | Accepted |
 | [0009](0009-legacy-unicode-repair.md) | Legacy PDF Unicode repair is a pure docstruct stage orchestrated by the core | Accepted |

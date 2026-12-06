@@ -319,7 +319,8 @@ the durable profile or an output-enforcement gate.
 | Amendment/source | Version/reference | Incorporation/publication state |
 |---|---|---|
 | A01–A03, Toolbox Constitution Identity and principles 2/6 | Historical source [2c5e2885](https://github.com/A11yDevs/acessilia-toolbox/blob/2c5e2885655b245556861dacc4ed4a93933b40d0/docs/constitution.md); ratified addenda dated 2026-12-06 | Ratified. Source amendment PR/HEAD: **awaiting Coordinator reference**; no source merge is claimed. |
-| A04–A05, ADR-0006 | [Dated source addenda](0006-availability-and-failover.md#adr-0041-addenda--ratified-2026-12-06), revision 2026-12-06 | Incorporated in Core Draft #1096, preserving original text. Draft publication is not a merge. |
+| D1–D7 direction and ADR-0020 reconciliation | ADR-0041 in [Core Draft #1096](https://github.com/A11yDevs/acessilia/pull/1096), ratified 2026-12-06 | Recorded here; implementation prerequisites remain. |
+| A04–A05, ADR-0006 | [v2 — ratified pilot addenda](https://github.com/A11yDevs/acessilia/blob/8972892e6fc6eaca7feff580753462196ae41670/docs/adr/0006-availability-and-failover.md#v2--ratified-pilot-addenda-2026-12-06), revision 2026-12-06; HEAD `8972892e6fc6eaca7feff580753462196ae41670` | Incorporated in separate [Draft #1098](https://github.com/A11yDevs/acessilia/pull/1098), preserving original text. No ADR-0006 source changes are carried by #1096; a Draft is not a merge. |
 
 The Toolbox slot must receive its exact PR URL and commit/blob reference when
 supplied; a moving branch or the historical source must not masquerade as the
@@ -456,6 +457,8 @@ with source incorporation/version references in the register.
 - **2026-12-06 — A01–A05 explicitly ratified as a block:** maintainer also approved
   the editorial clarification that single-host applies to each component’s own
   persistence boundary, without requiring co-location or shared databases,
-  volumes or authorities. ADR-0006 receives dated A04/A05 addenda in this Draft;
-  Toolbox source PR/HEAD is tracked in the incorporation register. Implementation
+  volumes or authorities. Canonical ADR-0006 v2 A04/A05 addenda are recorded in
+  separate Draft #1098, at the version pinned in the incorporation register;
+  this Draft #1096 records D1–D7. Toolbox A01–A03 source PR/HEAD remains to pin.
+  Implementation
   prerequisites, observe and durable-off remain unchanged.
