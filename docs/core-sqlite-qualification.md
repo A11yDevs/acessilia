@@ -124,6 +124,29 @@ signals. Existing host unit tests explicitly assume a qualified engine when the
 developer's real SQLite is below the floor; those tests check application logic
 and are **not** engine qualification evidence.
 
+## Published-image audit (2026-12-06)
+
+The following are distinct GHCR manifest digests for
+`ghcr.io/a11ydevs/acessilia`, not Git commits or the local image IDs used by the
+six-test qualification above. `develop` is mutable; its value here is a dated
+observation, not a permanent reference.
+
+| Published digest | Source and observed evidence | Runtime/storage limits |
+| --- | --- | --- |
+| `sha256:3e3d96308471aa5f4a693cfb3b3f43f548753ef0c0314a0603c9a491a510ea6d` | Intermediate post-#1086 commit `4110b253dad2f0cf0ce72b92c77b0aec7a3846e5`, before #1087's SQLite pin/startup verification. [CI/delivery](https://github.com/A11yDevs/acessilia/actions/runs/47688204567/job/146205373140) published `:develop` and `:sha-4110b25`; this is not a qualified SQLite image. | The [#1087 audit](https://github.com/A11yDevs/acessilia/pull/1087) records an authenticated pull returning HTTP 403. The exact published artifact's loaded SQLite version/source ID/library SHA-256 and target storage were not measured. The separate Debian control's 3.46.1 measurement must not be attributed to this digest. |
+| `sha256:b79e0d7a6692195441cc3e85e5ca52c8565dee4f35cdb8b9595b0b6dcc1581cd` | #1087 merge `c56b874119ac7562c7de4039e38c164a9d432fab`. [CI](https://github.com/A11yDevs/acessilia/actions/runs/47689482204) passed; its [delivery job](https://github.com/A11yDevs/acessilia/actions/runs/47689482204/job/146209601675) passed API health on the local delivery build and published `:develop` and `:sha-c56b874`. | The post-merge audit reported a pull returning HTTP 403 for this digest as well; this is a separate record from the intermediate image's 403. No independent probe of this published artifact's loaded SQLite version/source ID/library SHA-256 or target storage was obtained. CI smoke success does not transfer the local six-test qualification to this published digest. |
+| `sha256:37738d731bbabc7532aca985c426a619220b3484b20a1e44496337a73d9856e5` | Post-#1092 commit `c763d4c99e7f29c65c67b497956d5bde3ec858cf`, the observed `develop` head. [CI](https://github.com/A11yDevs/acessilia/actions/runs/47696733587) passed; its [delivery job](https://github.com/A11yDevs/acessilia/actions/runs/47696733587/job/146232501714) passed API health on the local delivery build and published `:develop` and `:sha-c763d4c`. | Publication and CI were observed; this documentation correction performed no pull or runtime/storage qualification of this digest. No loaded SQLite version/source ID/library SHA-256 or target-storage measurement is recorded here. The earlier digests' HTTP 403 results must not be assigned to this digest. |
+
+The 403 records are access/measurement limitations, not evidence of an unsafe
+SQLite version. The measured local qualified image remains
+`sha256:bb9f2bfe9ef43036cd7232877ceac28df3ad2f79f384cb805a4279da27a6986f`
+from commit `3c232fd8901b09754a1c80fdeff62d86cd5bf31e`; it is not any of the
+published manifest digests above. Publication and CI success do not prove
+production deployment or qualify the production volume, host reboot or power
+loss. This audit adds no qualification, gate or rollout authorization and
+preserves SQLite-first, ADR-0040 `observe`, default-off Core authority
+verification and the Toolbox durable-admission opt-out.
+
 ## Limits
 
 - Executed image qualification covers `linux/amd64` on this Docker host only.
