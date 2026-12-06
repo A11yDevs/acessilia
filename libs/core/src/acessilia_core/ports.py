@@ -32,6 +32,10 @@ from acessilia_sdk.toolbox.operation import (
     new_operation_id,
     operation_context,
 )
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    is_automatic_recovery,
+)
 
 
 class RegionCache(Protocol):
@@ -403,6 +407,8 @@ def remote_operation(
     against Toolbox's operations-authority surface (#259).
     """
     if operations is None:
+        if is_automatic_recovery():
+            raise ToolboxRecoveryRequired("missing_journal")
         if fallback_task_id is None:
             yield None
             return

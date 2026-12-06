@@ -29,6 +29,10 @@ import uuid
 from dataclasses import dataclass, replace
 
 from acessilia_core.ports import OperationKind
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    is_automatic_recovery,
+)
 from backend.services import operation_journal
 from backend.services.operation_journal import (
     TERMINAL_STATES,
@@ -85,7 +89,8 @@ class OperationRegistry:
             OperationAuthorityMismatchError: Stored operation belongs to another authority.
             OperationCorrelationConflictError: Stored correlation conflicts with this request.
         """
-        candidate_id = uuid.uuid4().hex
+        recovering = is_automatic_recovery()
+        candidate_id = None if recovering else uuid.uuid4().hex
         slot_key = (task_id, str(kind))
         with self._lock:
             if task_id in self._cancelled_tasks:
@@ -108,6 +113,7 @@ class OperationRegistry:
                 request_fingerprint=request_fingerprint,
                 candidate_operation_id=candidate_id,
                 verify_authority=verify_authority,
+                allow_create=not recovering,
             )
             operation = ActiveOperation(
                 task_id=task_id,
@@ -128,6 +134,10 @@ class OperationRegistry:
                     )
                 operations[operation.operation_id] = operation
             return operation
+        except OperationJournalError as exc:
+            if recovering:
+                raise ToolboxRecoveryRequired("journal_correlation_unavailable") from exc
+            raise
         finally:
             with self._lock:
                 self._reserving.discard(slot_key)

@@ -50,6 +50,11 @@ from acessilia_sdk.toolbox.operation import (
     operation_attempt,
     operation_headers,
 )
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    is_automatic_recovery,
+    recover_result,
+)
 from acessilia_sdk.toolbox.transport import (
     auth_headers,
     execute_capability,
@@ -212,6 +217,9 @@ class ToolboxCapabilityClient:
         client, not through ``self._client``.
         """
         provider = provider or self.provider
+        if is_automatic_recovery():
+            http = self._clients[0]
+            return http, await recover_result(http, capability_id, provider=provider)
         if provider is None:
             raise ValueError(f"{capability_id} needs a provider")
 
@@ -244,6 +252,10 @@ class ToolboxCapabilityClient:
         to ``httpx.AsyncClient.request``. Returns the HTTP client of the
         endpoint that answered and its successful response.
         """
+        if is_automatic_recovery() and method != "GET" and not (
+            capability_id == "artifact.store" and current_operation() is None
+        ):
+            raise ToolboxRecoveryRequired("rest_submission_forbidden")
         if timeout_seconds is not None:
             kwargs["timeout"] = httpx.Timeout(timeout_seconds)
         extra_headers = kwargs.pop("headers", {})
