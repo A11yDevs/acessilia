@@ -47,8 +47,8 @@ def _journal_assumes_a_qualified_sqlite_build(monkeypatch):
 
     #1084 AR-01 makes ``operation_journal`` refuse every write below the
     ratified SQLite floor (``>= 3.51.3``, the upstream WAL-reset corruption
-    fix). Qualifying and shipping that container build is separate,
-    not-yet-landed infrastructure work (see the candidate ADR's W1 finding);
+    fix). Qualifying and shipping that container build is separate
+    infrastructure work (see the candidate ADR's W1 finding);
     a dev/CI host can legitimately run an older system SQLite in the
     meantime. Assume a qualified build here so tests exercise the journal's
     own logic instead of incidentally depending on this host's SQLite
@@ -60,9 +60,19 @@ def _journal_assumes_a_qualified_sqlite_build(monkeypatch):
     from backend.services import operation_journal as journal
 
     if sqlite3.sqlite_version_info < journal.MIN_SQLITE_VERSION:
+        from dataclasses import replace
+
+        from backend.services.sqlite_runtime import inspect_sqlite_runtime
+
         qualified = journal.MIN_SQLITE_VERSION
         monkeypatch.setattr(sqlite3, "sqlite_version_info", qualified)
         monkeypatch.setattr(sqlite3, "sqlite_version", ".".join(str(p) for p in qualified))
+        # Only unit logic assumes a qualified engine. Real image qualification
+        # runs fresh subprocesses and never loads this fixture.
+        monkeypatch.setattr(
+            journal, "inspect_sqlite_runtime",
+            lambda: replace(inspect_sqlite_runtime(), engine_version=qualified),
+        )
 
 
 @pytest.fixture(autouse=True)

@@ -395,3 +395,38 @@ def test_observability_snapshot_reports_possibly_active_and_sqlite_health():
     assert snapshot["possibly_active_total"] >= 1
     assert snapshot["write_transactions_total"] >= 2
     assert "sqlite_version" in snapshot and "sqlite_version_ok" in snapshot
+
+
+def test_sqlite_guard_checks_live_engine_even_if_module_claims_qualified(monkeypatch):
+    from backend.services.sqlite_runtime import SqliteRuntimeInfo
+
+    monkeypatch.setattr(journal, "inspect_sqlite_runtime", lambda: SqliteRuntimeInfo(
+        module_version=(3, 54, 1), engine_version=(3, 46, 1),
+        version="3.46.1", source_id="below-floor-engine",
+    ))
+    with pytest.raises(journal.SqliteVersionUnsupportedError, match="below-floor-engine"):
+        journal.reserve("task-real-engine", "primary", verify_authority=False)
+    assert not settings.db_path.exists()
+
+
+def test_startup_refuses_unsupported_sqlite_before_configuring_logger(monkeypatch):
+    from acessilia_core import logger as core_logger
+    from backend.config.process_setup import setup_process
+
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 40, 0))
+    configured = []
+    monkeypatch.setattr(core_logger, "setup_logger", lambda **kwargs: configured.append(kwargs))
+    with pytest.raises(journal.SqliteVersionUnsupportedError):
+        setup_process()
+    assert configured == []
+    assert not settings.db_path.exists()
+
+
+def test_failed_runtime_inspection_refuses_write_without_creating_database(monkeypatch):
+    def unavailable():
+        raise sqlite3.OperationalError("runtime inspection unavailable")
+
+    monkeypatch.setattr(journal, "inspect_sqlite_runtime", unavailable)
+    with pytest.raises(journal.OperationJournalUnavailableError, match="runtime inspection unavailable"):
+        journal.reserve("task-no-runtime", "primary", verify_authority=False)
+    assert not settings.db_path.exists()
