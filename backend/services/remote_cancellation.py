@@ -121,7 +121,9 @@ async def _cancel_operation(
         or operation.authority.casefold() == "unknown"
         or result.authority_id != operation.authority
         or result.operation_id != operation.operation_id or result.task_id != task_id
-        or result.state not in {"cancel_requested", "cancelled", "finished", "failed"}
+        or result.state not in {"queued", "running", "reconciling", "finished", "failed", "cancelled"}
+        or type(result.terminal) is not bool
+        or result.terminal != (result.state in {"finished", "failed", "cancelled"})
     ):
         return OperationCancelResult(
             operation.operation_id, "failed", False,
@@ -235,15 +237,20 @@ def _record_cancellation_outcomes(
     """
     for operation, result in zip(active, results):
         try:
-            if isinstance(result, BaseException) or result.state == "failed":
+            if isinstance(result, BaseException) or result.error:
                 operation_journal.set_state(
                     task_id, operation.operation_id, "unresolved"
                 )
-            elif result.state == "cancel_requested":
+            elif result.legacy_state == "cancel_requested":
                 operation_journal.set_state(
                     task_id, operation.operation_id, "cancel_requested"
                 )
-            elif result.state in {"cancelled", "finished"}:
+            elif result.state in {"cancelled", "finished", "failed"}:
+                # Legacy failed means an inconclusive cancel, not a retained
+                # terminal failure. Only verified evidence can distinguish it.
+                if result.state == "failed" and not operation.verify_authority:
+                    operation_journal.set_state(task_id, operation.operation_id, "unresolved")
+                    continue
                 if operation.verify_authority and result.physical_execution not in {"idle", "drained"}:
                     operation_registry.finish(task_id, operation.operation_id, state="unresolved")
                     operation_journal.set_state(task_id, operation.operation_id, "unresolved")
@@ -251,6 +258,8 @@ def _record_cancellation_outcomes(
                 operation_registry.reconcile_terminal(
                     task_id, operation.operation_id, state=result.state
                 )
+            else:
+                operation_journal.set_state(task_id, operation.operation_id, "unresolved")
         except OperationJournalError as exc:
             logger.warning(
                 "Could not persist cancellation state for task {} operation {}: {}",
@@ -280,7 +289,7 @@ def _summarize(
     results: Iterable[OperationCancelResult | BaseException],
 ) -> str:
     states = [
-        None if isinstance(result, BaseException) else result.state
+        None if isinstance(result, BaseException) or result.error else result.legacy_state
         for result in results
     ]
     # An inconclusive operation may still be running, so it is never hidden by

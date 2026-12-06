@@ -51,8 +51,11 @@ def admitted(registry, *, in_memory=False):
 def answer(op_id, *, state="cancelled", physical="drained", **fields):
     return httpx.Response(
         200, headers={AUTHORITY_ID_HEADER: "store-a"},
-        json={"task_id": TASK, "operation_id": op_id, "state": state,
-              "cancel_requested": state != "finished", "physical_execution": physical, **fields},
+        json={"contract_version": "operations.v1-candidate", "authority_id": "store-a",
+              "operation_id": op_id, "state": state,
+              "terminal": state in {"finished", "failed", "cancelled"},
+              "cancel_requested": state != "finished",
+              **({"physical_execution": physical} if physical is not None else {}), **fields},
     )
 
 
@@ -84,7 +87,7 @@ def test_restart_cancel_inconclusive_keeps_original_binding_and_physical_account
     assert entry.state == "unresolved" and journal.has_unresolved_operations(TASK)
 
 
-@pytest.mark.parametrize(("state", "summary"), [("cancelled", "requested"), ("finished", "finished")])
+@pytest.mark.parametrize(("state", "summary"), [("cancelled", "requested"), ("finished", "finished"), ("failed", "failed")])
 def test_confirmed_terminal_with_physical_evidence_reconciles_original_authority(registry, state, summary):
     op_id = admitted(registry, in_memory=True)
     with respx.mock() as router:
@@ -95,26 +98,47 @@ def test_confirmed_terminal_with_physical_evidence_reconciles_original_authority
 
 
 @pytest.mark.parametrize("physical", [None, "active", "possibly_active"])
-@pytest.mark.parametrize("state", ["cancelled", "finished"])
+@pytest.mark.parametrize("state", ["cancelled", "finished", "failed"])
 def test_logical_terminal_without_physical_evidence_keeps_reservation(registry, physical, state):
     op_id = admitted(registry, in_memory=True)
     with respx.mock() as router:
         routes(router, answer(op_id, state=state, physical=physical))
         assert asyncio.run(remote_cancellation.cancel_task_operations(TASK)) == (
-            "finished" if state == "finished" else "requested"
+            "requested" if state == "cancelled" else state
         )
     assert journal.lookup(TASK, "primary").entry.state == "unresolved"
     assert [op.operation_id for op in registry.possibly_active(TASK)] == [op_id]
 
 
-def test_cancel_requested_is_not_cancelled_and_does_not_release_execution(registry):
-    op_id = admitted(registry, in_memory=True)
-    registry.finish(TASK, op_id, state="unresolved")
+@pytest.mark.parametrize("state", ["queued", "running", "reconciling"])
+@pytest.mark.parametrize("in_memory", [True, False])
+def test_cancel_requested_is_not_cancelled_and_does_not_release_execution(registry, state, in_memory):
+    op_id = admitted(registry, in_memory=in_memory)
+    if in_memory:
+        registry.finish(TASK, op_id, state="unresolved")
+    else:
+        journal.reset_migration_cache()
     with respx.mock() as router:
-        routes(router, answer(op_id, state="cancel_requested", physical="active"))
+        route = routes(router, answer(op_id, state=state, physical="active"))
         assert asyncio.run(remote_cancellation.cancel_task_operations(TASK)) == "requested"
-    assert journal.lookup(TASK, "primary").entry.state == "cancel_requested"
-    assert registry.possibly_active(TASK)
+        assert route.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-a"
+    entry = journal.lookup(TASK, "primary").entry
+    assert entry.state == "cancel_requested" and entry.authority == "store-a"
+    assert entry.operation_id == op_id and journal.has_unresolved_operations(TASK)
+    if in_memory:
+        assert registry.possibly_active(TASK)
+
+
+@pytest.mark.parametrize("state", ["queued", "running", "reconciling"])
+def test_nonterminal_without_ack_is_inconclusive_after_restart(registry, state):
+    admitted(registry)
+    journal.reset_migration_cache()
+    with respx.mock() as router:
+        routes(router, answer(OP, state=state, cancel_requested=False, physical="possibly_active"))
+        assert asyncio.run(remote_cancellation.cancel_task_operations(TASK)) == "failed"
+    entry = journal.lookup(TASK, "primary").entry
+    assert entry.state == "unresolved" and entry.authority == "store-a"
+    assert journal.has_unresolved_operations(TASK)
 
 
 @pytest.mark.parametrize("authority", [None, "UNKNOWN"])

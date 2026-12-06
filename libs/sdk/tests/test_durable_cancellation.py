@@ -27,12 +27,16 @@ async def client_for(**kwargs):
         await client.close()
 
 
-def response(state="cancelled", *, authority="store-a", **fields):
+def response(state="cancelled", *, authority="store-a", task_header=None, **fields):
     return httpx.Response(
-        200, headers={AUTHORITY_ID_HEADER: authority},
+        200, headers={AUTHORITY_ID_HEADER: authority, **(
+            {TASK_ID_HEADER: task_header} if task_header is not None else {}
+        )},
         json={
-            "operation_id": "op-1", "task_id": "task-1", "authority_id": authority,
+            "contract_version": "operations.v1-candidate",
+            "operation_id": "op-1", "authority_id": authority,
             "state": state, "cancel_requested": state != "finished",
+            "terminal": state in {"finished", "failed", "cancelled"},
             "physical_execution": "drained", **fields,
         },
     )
@@ -106,6 +110,10 @@ async def test_substitution_after_discovery_is_refused_before_server_mutation_wi
     response(task_id="other-task"), response(authority_id="store-b"),
     response(cancel_requested="true"), response(cancel_requested=False),
     response(terminal=False), response(physical_execution="UNKNOWN"),
+    response(state="UNKNOWN"), response(state="cancel_requested"),
+    response(state="running", terminal=True), response(terminal="true"),
+    response(contract_version=None), response(physical_execution=None),
+    response(task_header="other-task"),
     httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-a"}, json={"operation_id": "op-1", "state": "cancelled", "cancel_requested": True}),
     httpx.Response(200, headers={AUTHORITY_ID_HEADER: "UNKNOWN"}, json={}),
     httpx.Response(200, json={}), httpx.Response(200, content=b"not json"),
@@ -152,12 +160,59 @@ async def test_durable_cancel_requires_binding(identity):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["cancel_requested", "finished", "cancelled"])
-async def test_positive_original_authority_keeps_logical_state(state):
+@pytest.mark.parametrize("state", ["queued", "running", "reconciling", "finished", "failed", "cancelled"])
+@pytest.mark.parametrize("physical", ["idle", "active", "possibly_active", "drained"])
+async def test_positive_original_authority_keeps_logical_state(state, physical):
     with respx.mock(assert_all_called=False) as router:
         discover(router, A, "store-a")
-        router.post(f"{A}/v1/operations/op-1:cancel").mock(return_value=response(state))
+        answer = response(state, physical_execution=physical)
+        assert "task_id" not in answer.json()
+        assert set(answer.json()) == {
+            "contract_version", "authority_id", "operation_id", "state",
+            "terminal", "cancel_requested", "physical_execution",
+        }
+        router.post(f"{A}/v1/operations/op-1:cancel").mock(return_value=answer)
         async with client_for(base_url=A) as client:
             result = await cancel(client)
         assert result.state == state
+        assert result.terminal is (state in {"finished", "failed", "cancelled"})
+        assert result.cancel_requested is (state != "finished")
+        assert result.physical_execution == physical
+        assert result.legacy_state == (
+            "cancel_requested" if state in {"queued", "running", "reconciling"} else state
+        )
         assert result.authority_id == "store-a" and result.task_id == "task-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["queued", "running", "reconciling", "finished", "failed"])
+async def test_cancel_intent_is_orthogonal_to_lifecycle(state):
+    with respx.mock() as router:
+        discover(router, A, "store-a")
+        router.post(f"{A}/v1/operations/op-1:cancel").mock(
+            return_value=response(state, cancel_requested=False),
+        )
+        async with client_for(base_url=A) as client:
+            result = await cancel(client)
+    assert result.error is None
+    assert result.state == result.legacy_state == state
+    assert result.cancel_requested is False
+
+
+@pytest.mark.asyncio
+async def test_wrong_task_is_refused_by_server_without_echo_or_mutation():
+    changed = []
+    with respx.mock() as router:
+        discover(router, A, "store-a")
+
+        def guard(request):
+            if request.headers[TASK_ID_HEADER] != "owner-task":
+                return httpx.Response(404, headers={AUTHORITY_ID_HEADER: "store-a"})
+            changed.append(True)
+            return response()
+
+        router.post(f"{A}/v1/operations/op-1:cancel").mock(side_effect=guard)
+        async with client_for(base_url=A) as client:
+            result = await cancel(client)
+    assert not changed
+    assert result.error and result.terminal is None

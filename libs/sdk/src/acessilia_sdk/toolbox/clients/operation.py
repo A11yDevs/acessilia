@@ -26,6 +26,13 @@ class OperationCancelResult:
     that it does not know the operation, which can happen after a restart or
     when the id was never registered.  ``failed`` means at least one endpoint
     did not answer conclusively, so the operation may still be running there.
+
+    Verified durable responses preserve the candidate lifecycle in ``state``
+    and expose ``terminal`` separately: a retained ``failed`` outcome has
+    ``terminal=True`` and no transport error, while inconclusive cancellation
+    has ``terminal=None`` and an ``error``. Physical execution is independent
+    of both logical termination and cancellation intent. ``task_id`` records
+    this request's local scope; the wire contract requires no task echo.
     """
 
     operation_id: str
@@ -36,6 +43,19 @@ class OperationCancelResult:
     authority_id: str | None = None
     task_id: str | None = None
     physical_execution: str | None = None
+    terminal: bool | None = None
+
+    @property
+    def legacy_state(self) -> str:
+        """Project durable intent for legacy aggregation, preserving evidence.
+
+        ``state``, ``terminal`` and ``physical_execution`` retain the server's
+        distinct dimensions. ``task_id`` is local request context, not an echo.
+        A legacy result has no terminal flag and keeps its existing state.
+        """
+        if self.terminal is False and self.cancel_requested:
+            return "cancel_requested"
+        return self.state
 
 
 @dataclass(frozen=True)
@@ -104,6 +124,7 @@ class ToolboxOperationClient(ToolboxCapabilityClient):
                 operation_id, evidence.state, evidence.cancel_requested,
                 endpoint=evidence.endpoint, authority_id=expected_authority_id,
                 task_id=task_id, physical_execution=evidence.physical_execution,
+                terminal=evidence.terminal,
             )
         path = f"/v1/operations/{quote(operation_id, safe='')}:cancel"
         if timeout_seconds <= 0:

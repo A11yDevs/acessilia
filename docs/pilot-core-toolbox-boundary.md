@@ -67,9 +67,13 @@ and the POST carry the expected authority and fresh attempt IDs. A refusal or
 uncertain POST ends that request; no independent authority receives a fallback
 POST. Legacy, unverified callers retain their existing cancellation broadcast.
 
-The actual POST response must confirm authority, operation ID and task scope
-(`task_id` in the body or `X-Acessilia-Task-Id` in the response), with coherent
-state/acknowledgement fields. Missing/UNKNOWN identity, mismatches, 401, 404,
+The actual POST response must confirm the original authority and operation ID.
+Task correlation comes from the request context: its `X-Acessilia-Task-Id`,
+the original bound authority, the requested operation ID, and the server's
+immutable task-scope validation before mutation (wrong task returns a
+non-disclosing 404). The strict candidate JSON does not contain `task_id`;
+neither a body nor a header echo is required. Any disclosed echo that conflicts
+with the request is rejected. Missing/UNKNOWN identity, mismatches, 401, 404,
 timeouts and malformed answers produce an inconclusive `failed` cancel result;
 they never establish `cancelled`, `finished` or `not_found`, and never erase or
 rebind the original journal entry. Conflicting discovery header/body identities
@@ -77,22 +81,32 @@ are also refused. `cancel_requested` remains acknowledgement, not cancellation.
 A committed `finished` journal state cannot be overwritten by a late cancel.
 
 The SDK requests `X-Acessilia-Operations-Profile: operations.v1-candidate` for
-cancellation evidence. Logical terminal results without correlated
+cancellation evidence, requiring its contract version and coherent terminal flag.
+The SDK preserves all six lifecycle states (`queued`, `running`, `reconciling`,
+`finished`, `failed`, `cancelled`), `terminal`, orthogonal `cancel_requested`,
+and `physical_execution` as distinct result dimensions. Its `legacy_state`
+projection maps an acknowledged non-terminal state to `cancel_requested` for
+the existing job aggregator; terminal outcomes retain their committed state.
+Logical terminal results without correlated
 `physical_execution=idle|drained` retain conservative unresolved accounting;
 `active`, `possibly_active`, or missing physical evidence never release that
 reservation. A validated `finished` result stays logically finished in the
-cancel result, even while physical accounting remains unresolved. Terminal
-reconciliation persists the journal before releasing the in-memory reservation.
+cancel result, even while physical accounting remains unresolved. The journal
+retains conservative `unresolved`/`cancel_requested` accounting rather than
+using lifecycle state or intent alone as physical termination evidence. A
+verified retained `failed` outcome can also reconcile with idle/drained evidence;
+an inconclusive cancellation has no terminal flag and never clears a reservation.
+Terminal reconciliation persists the journal before releasing the in-memory
+reservation.
 
 **Serialized Toolbox dependency, pending:** after the current Toolbox developer
 finishes, its cancel route/store must enforce canonical
 `X-Acessilia-Expected-Authority-Id` **before** mutating `cancel_requested`,
-including a store replacement between discovery and POST. The response also
-needs authenticated task-scope correlation (body or response header) and the
-candidate profile's physical evidence for confirmed physical reconciliation.
-The present legacy cancellation projection omits task scope; the SDK deliberately
-refuses that insufficient evidence for verified cancellation. Client-side
-preflight/response checks cannot prevent or undo a wrong-store mutation by a
+including a store replacement between discovery and POST. The route must also
+authenticate and validate immutable task scope before mutation and return the
+existing candidate schema, without adding `task_id` to its strict JSON.
+Physical reconciliation requires the candidate profile's physical evidence.
+Client-side preflight/response checks cannot prevent or undo a wrong-store mutation by a
 server lacking the pre-mutation guard. The A-to-B guard regression uses a
 simulated server; actual serialized Toolbox HTTP qualification remains pending.
 

@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from dataclasses import dataclass
 from types import SimpleNamespace
 
 import pytest
 
+from acessilia_sdk.toolbox import OperationCancelResult
 from backend.config.settings import settings
 from backend.services import operation_registry as registry_module, remote_cancellation
 from backend.services.operation_registry import (
@@ -19,15 +19,12 @@ from backend.services.operation_registry import (
 )
 
 
-@dataclass
-class _Result:
-    state: str
-    cancel_requested: bool = False
-    error: str | None = None
+def _Result(state: str, cancel_requested: bool = False, error: str | None = None):
+    return OperationCancelResult("legacy-operation", state, cancel_requested, error=error)
 
 
 class _Client:
-    def __init__(self, results: dict[str, _Result]) -> None:
+    def __init__(self, results: dict[str, OperationCancelResult]) -> None:
         self.results = results
         self.calls: list[str] = []
         self.closed = False

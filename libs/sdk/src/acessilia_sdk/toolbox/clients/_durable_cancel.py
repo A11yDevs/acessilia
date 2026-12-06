@@ -22,6 +22,8 @@ from acessilia_sdk.toolbox.transport import raise_for_error
 
 PROFILE_HEADER = "X-Acessilia-Operations-Profile"
 PROFILE = "operations.v1-candidate"
+TERMINAL_STATES = frozenset({"finished", "failed", "cancelled"})
+DURABLE_STATES = TERMINAL_STATES | {"queued", "running", "reconciling"}
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,7 @@ class CancelEvidence:
     cancel_requested: bool
     endpoint: str
     physical_execution: str | None
+    terminal: bool
 
 
 def _headers(task_id: str, operation_id: str, authority: str) -> dict[str, str]:
@@ -45,13 +48,19 @@ def _headers(task_id: str, operation_id: str, authority: str) -> dict[str, str]:
 def _validate_scope(
     response: httpx.Response, payload: dict[str, object], *, task_id: str, authority: str,
 ) -> None:
-    """Correlate task scope and store identity in every disclosed field."""
+    """Reject contradictions without requiring a non-contractual task echo.
+
+    Scope comes from this request's task header and the server's immutable
+    task-scope check (wrong task -> non-disclosing 404), not a JSON extension.
+    The original authority and operation ID are checked on the actual response.
+    Any optional task echo must still agree with the request context.
+    """
     for key, header, expected in (
         ("task_id", TASK_ID_HEADER, task_id),
         ("authority_id", "X-Acessilia-Authority-Id", authority),
     ):
         body_value, header_value = payload.get(key), response.headers.get(header)
-        if body_value is None and header_value is None:
+        if key == "authority_id" and body_value is None:
             raise ValueError(f"cancel response has no {key}")
         if any(value is not None and value != expected for value in (body_value, header_value)):
             raise ValueError(f"cancel response {key} does not match")
@@ -69,21 +78,25 @@ def _validate(
         raise ValueError("cancel response operation_id does not match")
     _validate_scope(response, payload, task_id=task_id, authority=authority)
     state, requested = payload.get("state"), payload.get("cancel_requested")
-    if state not in {"cancel_requested", "cancelled", "finished", "failed"}:
+    if not isinstance(state, str) or state not in DURABLE_STATES:
         raise ValueError("unknown cancellation state")
-    if type(requested) is not bool or (state in {"cancel_requested", "cancelled"} and not requested):
+    if type(requested) is not bool or (state == "cancelled" and not requested):
         raise ValueError("inconsistent cancellation acknowledgement")
-    if "terminal" in payload and (
-        type(payload["terminal"]) is not bool
-        or payload["terminal"] != (state != "cancel_requested")
+    terminal = payload.get("terminal")
+    if (
+        type(terminal) is not bool
+        or terminal != (state in TERMINAL_STATES)
     ):
         raise ValueError("inconsistent terminal state")
-    if payload.get("contract_version", PROFILE) != PROFILE:
+    if payload.get("contract_version") != PROFILE:
         raise ValueError("unsupported cancellation profile")
     physical = payload.get("physical_execution")
-    if physical is not None and physical not in {"idle", "active", "possibly_active", "drained"}:
+    if "physical_execution" in payload and (
+        not isinstance(physical, str)
+        or physical not in {"idle", "active", "possibly_active", "drained"}
+    ):
         raise ValueError("unknown physical execution state")
-    return CancelEvidence(state, requested, endpoint, physical)
+    return CancelEvidence(state, requested, endpoint, physical, terminal)
 
 
 async def cancel_bound_operation(
@@ -92,7 +105,8 @@ async def cancel_bound_operation(
 ) -> CancelEvidence:
     """Find the original store by read, then POST once, with no mutation fallback.
 
-    A server must enforce Expected-Authority *before* changing cancel intent.
+    A server must authenticate and enforce Expected-Authority and immutable
+    task scope *before* changing cancel intent.
     Client-side preflight cannot close that race; response checks can only
     reject evidence from the wrong store, never undo its mutation.
     """
