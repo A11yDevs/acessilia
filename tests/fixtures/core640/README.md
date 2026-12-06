@@ -1,6 +1,6 @@
 # Core #640 journal fixtures, version 1
 
-[Português brasileiro](README.pt-br.md)
+[Brazilian Portuguese](README.pt-br.md)
 
 `v1/journal.json` records synthetic failure timelines for the existing Core-owned
 journal, at the source revisions and candidate contract reference in the file.

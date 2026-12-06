@@ -1,6 +1,6 @@
 # Core #640 independent fixtures, version 1
 
-[Português brasileiro](README.pt-br.md)
+[Brazilian Portuguese](README.pt-br.md)
 
 These synthetic fixtures exercise delivered contracts at Core revision
 `c56b874119ac7562c7de4039e38c164a9d432fab` (develop after #1087, including
