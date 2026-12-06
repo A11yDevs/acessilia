@@ -24,7 +24,6 @@ from acessilia_core.config import VisionConfig
 from acessilia_core.logger import logger
 from acessilia_sdk.toolbox.errors import (
     ToolboxError,
-    ToolboxInvalidInput,
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
@@ -300,12 +299,22 @@ def _finish_operation(
 #: Confirmed, authoritative terminal outcomes distinct from cancellation
 #: (ADR-0040 decision B: ``provider_output_invalid`` is neither provider
 #: unavailability nor permission for implicit recovery -- it is its own,
-#: separately governed terminal signal) and from a proven pre-admission
-#: refusal (the legacy synchronous ``400 invalid_input``: "the request
-#: reached a working provider", so it never attempted the admission write).
+#: separately governed terminal signal). ``ToolboxInvalidInput`` (``400
+#: invalid_input``) is deliberately NOT here: the ratified contract
+#: (c5f75142, candidate decision 3 and ADR-0019's retained-operation
+#: guarantee) preserves this legacy synchronous code for a *second*,
+#: unrelated case besides genuine pre-admission validation failure -- a
+#: retry whose sealed command fingerprint conflicts with an already-admitted,
+#: retained record for the same operation_id. That refusal happens on the
+#: retry, not on the original submission, and proves nothing about whether
+#: the original was ever admitted; today's wire exchange exposes both as the
+#: same plain ``ToolboxInvalidInput`` with no field to tell them apart (the
+#: versioned candidate's typed scoped-conflict contract, once #632 lands,
+#: will). Treating every ``ToolboxInvalidInput`` as confirmed-terminal would
+#: let a conflict refusal on attempt 2 wrongly finalize and clear an
+#: operation whose attempt 1 may already have been admitted or succeeded.
 _CONFIRMED_TERMINAL_FAILURE: tuple[type[ToolboxError], ...] = (
     ToolboxProviderOutputInvalid,
-    ToolboxInvalidInput,
 )
 
 
@@ -313,14 +322,15 @@ def _classify_failure_state(exc: BaseException, *, submitted: bool) -> str | Non
     """Classify a post-submission failure conservatively (#639/#1084 AR-03).
 
     Only :class:`ToolboxOperationCancelled` (a confirmed terminal transition,
-    ADR-0035) and the two :data:`_CONFIRMED_TERMINAL_FAILURE` types above are
-    authoritative enough to finalize as terminal. Every other
-    :class:`ToolboxError` -- a timeout, an unavailable instance, an
-    authentication failure, a 404 while the original submission may still
-    commit, a generic contract violation, or any other unmapped error -- does
-    not prove what the admission's outcome was, so identity and uncertainty
-    are preserved (``unresolved``) rather than declaring a terminal failure
-    and clearing the reservation.
+    ADR-0035) and :data:`_CONFIRMED_TERMINAL_FAILURE` are authoritative enough
+    to finalize as terminal. Every other :class:`ToolboxError` -- a timeout,
+    an unavailable instance, an authentication failure, a 404 while the
+    original submission may still commit, invalid input that may actually be
+    a command-conflict refusal against a retained record, a generic contract
+    violation, or any other unmapped error -- does not prove what the
+    admission's outcome was, so identity and uncertainty are preserved
+    (``unresolved``) rather than declaring a terminal failure and clearing
+    the reservation.
     """
     if not submitted:
         return None

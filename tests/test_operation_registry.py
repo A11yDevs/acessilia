@@ -245,3 +245,75 @@ def test_a_lost_response_survives_cleanup_and_a_simulated_restart():
         fresh_registry.clear(task_id)
     finally:
         global_registry.clear(task_id)
+
+
+def test_a_retry_s_invalid_input_conflict_survives_cleanup_and_a_simulated_restart():
+    """A lost first attempt followed by a *second* attempt refused with
+    ``400 invalid_input`` must still stay ``unresolved``, not ``failed``.
+
+    The contract (c5f75142) preserves this legacy code for two unrelated
+    cases: a genuine pre-admission rejection, and a retry whose sealed
+    command fingerprint conflicts with an already-retained record for the
+    same operation_id -- proof the ORIGINAL attempt may have been admitted,
+    not that it failed. Finalizing this as ``failed`` would incorrectly
+    close out (and let a future caller re-authorize) an operation that may
+    still be live at the original authority (#1084 AR-03 round 2)."""
+    from acessilia_core.ports import remote_operation
+    from acessilia_sdk.toolbox.errors import ToolboxInvalidInput
+    from acessilia_sdk.toolbox.operation import OperationAttemptInfo, current_operation
+    from backend.services import cleanup_service
+    from backend.services.operation_registry import (
+        JobOperations,
+        operation_registry as global_registry,
+    )
+
+    task_id = "task-retry-conflict"
+    global_registry.clear(task_id)
+    operations = JobOperations(task_id, global_registry)
+
+    operation_id = None
+    with pytest.raises(ToolboxInvalidInput):
+        with remote_operation(operations, "primary", authority="a") as operation_id:
+            # Attempt 1: dispatched, then its response is lost.
+            current_operation().on_before_attempt(
+                OperationAttemptInfo(
+                    task_id=task_id, operation_id=operation_id, attempt_id="attempt-1",
+                    authority_id="a",
+                )
+            )
+            # Attempt 2 (the SDK's own retry, same operation_id): the
+            # Toolbox refuses it as a command conflict against the record
+            # attempt 1 may have already admitted, surfaced identically to
+            # a genuine validation failure.
+            current_operation().on_before_attempt(
+                OperationAttemptInfo(
+                    task_id=task_id, operation_id=operation_id, attempt_id="attempt-2",
+                    authority_id="a",
+                )
+            )
+            raise ToolboxInvalidInput("command conflict on retry")
+
+    try:
+        assert journal.lookup(task_id, "primary").entry.state == "unresolved"
+        assert [op.operation_id for op in global_registry.possibly_active(task_id)] == [
+            operation_id
+        ]
+
+        # The periodic sweep must not drop a possibly-active, protected row:
+        # the necessary correlation is not removed.
+        cleanup_service._clean_operation_journal()
+        assert journal.lookup(task_id, "primary").status == "found"
+
+        # Simulate a restart: recovery joins the SAME id instead of minting
+        # a fresh one, so no new execution is authorized on top of an
+        # original attempt that may have already run.
+        journal.reset_migration_cache()
+        fresh_registry = OperationRegistry()
+        recovered = journal.operation_id(task_id, "primary")
+        assert recovered == operation_id
+
+        retry = fresh_registry.begin(task_id, "primary", authority="a")
+        assert retry.operation_id == operation_id
+        fresh_registry.clear(task_id)
+    finally:
+        global_registry.clear(task_id)

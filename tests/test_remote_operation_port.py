@@ -130,13 +130,18 @@ def test_a_failure_before_any_dispatch_is_never_marked_finished_or_submitted():
 @pytest.mark.parametrize(
     ("exception", "expected_state"),
     [
-        # Confirmed terminal outcomes (ADR-0035/ADR-0040): the only two
-        # cases authoritative enough to finalize.
+        # Confirmed terminal outcomes (ADR-0035/ADR-0040): the only cases
+        # authoritative enough to finalize.
         (ToolboxOperationCancelled("cancelled"), "cancelled"),
         (ToolboxProviderOutputInvalid("bad output"), "failed"),
-        (ToolboxInvalidInput("rejected input"), "failed"),
         # Inconclusive query/attempt: an admission may still commit behind
         # these, so identity and uncertainty are preserved (#1084 AR-03).
+        # ToolboxInvalidInput (400 invalid_input) belongs here, not above:
+        # the contract (c5f75142) preserves this legacy code for BOTH a
+        # genuine pre-admission rejection and a retry's command-conflict
+        # refusal against an already-retained record, and nothing in
+        # today's wire exchange tells the two apart.
+        (ToolboxInvalidInput("rejected input"), "unresolved"),
         (ToolboxTimeout("timed out"), "unresolved"),
         (ToolboxProviderUnavailable("down"), "unresolved"),
         (ToolboxAuthenticationError("auth"), "unresolved"),
