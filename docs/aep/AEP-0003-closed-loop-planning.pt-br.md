@@ -6,13 +6,13 @@
 - **Repositório e caminho canônicos** `A11yDevs/acessilia:docs/aep/AEP-0003-closed-loop-planning.md` (propostos)
 - **Issue de acompanhamento** [Core #640]
 - **Release alvo** Core 0.3.0
-- **Responsável e domínios afetados** A #640 possui planejamento/consumo lógico do Core; a aplicação possui adaptadores de persistência, a #632 o contrato de observação, a #639 correlação/entrega e Toolbox #255 a autoridade operacional. A atribuição humana e a rota de aprovação da AEP continuam sujeitas à [Core #1077].
-- **Local da decisão** O [índice de AEPs do Core](README.md) e a #640 apontarão para eventual decisão humana de baseline no PR documental. Não existe baseline aceita desta AEP.
-- **Corte de evidências e fontes** 2026-12-06; Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; PL-01–PL-07 atuais da #640 e revisões referenciadas abaixo. A issue permanece fonte mutável de acompanhamento.
+- **Responsável e domínios afetados** A #640 possui planejamento/consumo lógico do Core; a aplicação possui adaptadores de persistência, a #632 o contrato de observação, a #639 correlação/entrega e Toolbox #255 a autoridade operacional. Dono/substituto humano, concordância dos domínios afetados e escalonamento seguem a [proposta de governança #1077 no R1 reconciliado], ainda pendente de confirmação humana.
+- **Local da decisão** O [índice de AEPs do Core](https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md) e a #640 apontarão para eventual decisão humana de baseline no PR documental. Não existe baseline aceita desta AEP.
+- **Corte de evidências e fontes** Baseline de produto Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; dependência documental [Draft #1099] pós-AR-01 em `db8b38b09e430f61b5d40f4dda6e046e5b5a9b07`; fontes [S735] / [S640] recuperáveis em `1478fb2f67487624131ab6e95363fc6e8917a23e`. AEP-0001 R1 e governança continuam propostas, sem aceite humano inferido.
 
 ## 1. Objetivo, restrições e escopo
 
-Qualificar a contribuição da #640 para G08 sob `obligations@2.4` estático, usando **PL-01–PL-07 da [Core #640]** como fonte dos entregáveis e do aceite próprio. Esta AEP está Proposed, revisão R1 Draft; referencia os critérios sem duplicar sua especificação. [Core #735] e [AEP-0002] preservam qualificação integrada e aceite global. [Core #639] / [AEP-0001] e [Toolbox #255] preservam aceites separados de cliente e operação.
+Qualificar a contribuição da #640 para G08 sob `obligations@2.4` estático, usando **PL-01–PL-07 de [S640], acompanhados na [Core #640]** como fonte dos entregáveis e do aceite próprio. Esta AEP está Proposed, revisão R1 Draft; referencia os critérios sem duplicar sua especificação. [Core #735] e [AEP-0002] preservam qualificação integrada e aceite global. [Core #639] / [AEP-0001] e [Toolbox #255] preservam aceites separados de cliente e operação.
 
 Preservar `PlanningEngine`, bootstrap como aquisição de conhecimento, invalidação seletiva de fórmulas da [ADR-0036], exportação canônica da [ADR-0026], objetivos do job separados do plano selecionado e recuperação conservadora F8/F9. Expiração da espera local F8 não é terminal nem permite nova execução. Planejamento causal permanece experimental; composição dinâmica, eliminação do bootstrap, competição de providers, planejamento hierárquico, controle integral por referências e otimização sistemática permanecem posteriores.
 
@@ -29,7 +29,7 @@ Core e Toolbox usam bancos SQLite piloto e autoridades independentes. Single-hos
 
 ## 2. Entregáveis PL-01–PL-07 e dependências
 
-Os casos positivos/negativos detalhados permanecem na [Core #640]. A matriz identifica passagens e evidências para sua contribuição G08, não uma lista de conclusão.
+Os casos positivos/negativos detalhados estão fixados em [S640]; o acompanhamento permanece na [Core #640]. A matriz identifica passagens e evidências para sua contribuição G08, não uma lista de conclusão.
 
 | Entrega / responsável | Escopo e evidência exigida | Entregável pré-requisito |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Os casos positivos/negativos detalhados permanecem na [Core #640]. A matriz iden
 | PL-03 — dono do journal Core / #639; #640 consome recuperação | Vínculo recuperável original operação/trabalho/autoridade antes do envio; desconhecido difere de ausência provada; recuperação da mesma identidade ou suspensão sem journal paralelo. | SDK-01 da #639, correções/regressões qualificadas do journal e passagem estável chamada/alvo. Preservar suspensão F9 existente. |
 | PL-04 — #640 falha/término | Elegibilidade por causa, cancelamento distinto de indisponibilidade, catálogo novo quando exigido, orçamentos finitos persistentes de falha/descoberta, replanejamento válido limitado ou término explícito. | Desfechos tipados #632/#639/Toolbox; entregáveis [Core #1003] cancelamento e [Core #940] catálogo aplicáveis ao caminho selecionado; limites/desfechos aprovados. |
 | PL-05 — #640 bootstrap/exceções; #804 migração | Aquisição inicial permanece bootstrap; preservar ADR-0036, ordem de exportação, objetivos pendentes e escalonamento human-review malsucedido/não validado sob autorização de plano válido. | Evidência #804 de computação remota/retirada; regressões existentes de bootstrap, fórmulas e exportação. |
-| PL-06 — #640 cenário lógico; #735 integração | Fixtures lógicas independentes para vínculo operação/entrada/alvo/contexto, uma aplicação durável e replanejamento consequente ou término limitado; contribuir o traço lógico ao ensaio real de reconhecimento da #735. | Capacidade/provider/semântica de saída e complemento aprovados; o ensaio real exige adicionalmente entregáveis #639/Toolbox publicados compatíveis e pertence somente à #735. |
+| PL-06 — #640 cenário lógico; #735 integração | No caso consequente aprovado, provar observação aceita → efeito/progresso persistidos → estado simbólico alterado → novo plano válido gerado, preservando o efeito aceito; fixtures independentes qualificam a fronteira lógica e fornecem o traço para o ensaio real #735. Término sem alternativa é caso adicional, não substituto do novo plano. | Capacidade/provider/semântica de saída e complemento aprovados; o ensaio real exige adicionalmente entregáveis #639/Toolbox publicados compatíveis e pertence somente à #735. |
 | PL-07 — #640 evidência reprodutível | Corpus/configuração identificados, backends/contratos/modos de catálogo declarados, oráculos independentes, tolerâncias prévias, diferenças intencionais e limites de viabilidade. | Evidência de regressão dos executores e medições mínimas #370 aplicáveis; pesquisa ampliada continua fora do aceite. |
 
 Dependências são contratos, decisões, adaptadores, fixtures e revisões exercitadas. Fechamento formal da #639, #255 ou #908, qualificação integrada e publicação da release não são pré-requisitos do aceite próprio da #640. Trabalho independente com fixtures pode avançar dentro de sua autorização; a implementação PL-02 afetada não pode inferir escolhas S1–S5 pendentes.
@@ -59,11 +59,11 @@ Dependências são contratos, decisões, adaptadores, fixtures e revisões exerc
 
 O aceite próprio da #640 exige testes lógicos PL-01–PL-07 aplicáveis, evidência real de fronteira de persistência, matriz perfil/backend aprovada, exceções documentadas, regressões/diferenciais e lacunas explícitas. Fornecer esse pacote como contribuição #640 para G08. A #639 prova separadamente interoperabilidade cliente/ciclo de vida; Toolbox #255 prova separadamente autoridade operacional e recuperação.
 
-Vincular o pacote ao **único registro de evidências G07/G08 compartilhado na [Core #735]**, também referenciado pela [AEP-0002]. Não se cria segundo registro de ensaio aqui. A #735 exige Core/SDK/Toolbox/provider/contratos/armazenamento reais compatíveis, chamada remota selecionada real, recuperação operacional, compromisso lógico e replanejamento válido consequente ou término limitado explícito. Plano de descoberta antes do reconhecimento ou liberação de passo já planejado não prova novo plano derivado de aceite durável.
+Vincular o pacote ao **único registro de evidências G07/G08 compartilhado na [Core #735]**, também referenciado pela [AEP-0002]. Não se cria segundo registro de ensaio aqui. A #735 exige Core/SDK/Toolbox/provider/contratos/armazenamento reais compatíveis, chamada remota selecionada real, recuperação operacional, compromisso lógico e o caso aprovado de novo plano consequente; término limitado explícito é exercitado adicionalmente quando não resta alternativa válida. Plano de descoberta antes do reconhecimento ou liberação de passo já planejado não prova novo plano derivado de aceite durável. O pacote compartilhado pode ter vários cenários/artefatos, sempre com a combinação compatível congelada efetivamente exercitada identificada; não combinar revisões incompatíveis para alegar a cadeia integrada. O caso PL-06 exige observação aceita → estado simbólico alterado → novo plano gerado; término limitado de outro caso não substitui esse requisito.
 
 Adotar somente o perfil de persistência opt-in explicitamente versionado para novos jobs sob ADR-0041. Manter jobs/checkpoints históricos em seus contratos registrados; sem backfill de compromissos inferidos, opt-in implícito ou downgrade por flag. Retenção, backup consistente com WAL, restauração coerente, disponibilidade de artefatos e rollback suportado devem seguir decisões humanas S1–S5 aprovadas e qualificação; estado ausente/ambíguo suspende em vez de ressuscitar trabalho. Esta AEP não seleciona janelas numéricas, codificação de chave, schema ou adaptador.
 
-Antes do aceite da AEP, reservar o ID, estabelecer a rota humana #1077 e resolver dependências essenciais de fontes mutáveis pelo [processo do índice](README.md), reutilizando arquivos existentes. Antes da autorização de implementação PL-02, resolver os pré-requisitos semânticos e de qualificação ADR-0041 / S1–S5; registrar decisões humanas exatas sem promover este Draft por inferência. `observe` e durable-off permanecem. Este documento não declara homologação, autorização de implementação, conclusão de gate, permissão de merge, deploy ou ativação.
+Antes do aceite da AEP, reservar o ID e confirmar a rota humana #1077 pelo [processo R1 reconciliado](https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md). As fontes essenciais [S735]/[S640] já estão fixadas, com recuperação e limites de extração descritos na [AEP-0002]; mudanças posteriores exigem reconciliação explícita, sem substituição silenciosa. Antes da autorização de implementação PL-02, resolver os pré-requisitos semânticos e de qualificação ADR-0041 / S1–S5; registrar decisões humanas exatas sem promover este Draft por inferência. `observe` e durable-off permanecem. Este documento não declara homologação, autorização de implementação, conclusão de gate, permissão de merge, deploy ou ativação.
 
 [Core #640]: https://github.com/A11yDevs/acessilia/issues/640
 [Core #735]: https://github.com/A11yDevs/acessilia/issues/735
@@ -82,7 +82,7 @@ Antes do aceite da AEP, reservar o ID, estabelecer a rota humana #1077 e resolve
 [Especificação #1097]: ../architecture/core640-semantic-spec.pt-br.md
 [contrato de observação]: ../architecture/correlated-observation-contract.pt-br.md
 [oráculos PL-02]: ../architecture/core640-pl02-oracles.pt-br.md
-[AEP-0001]: AEP-0001-client-sdk.md
+[AEP-0001]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/AEP-0001-client-sdk.md
 [AEP-0002]: AEP-0002-030-integration.pt-br.md
 [Constituição do Core]: ../constitution.pt-br.md
 [Constituição da Toolbox]: https://github.com/A11yDevs/acessilia-toolbox/blob/e8eadeeb64bdfb557c113e6249e4c743a8a3e652/docs/constitution.pt-br.md
@@ -90,3 +90,9 @@ Antes do aceite da AEP, reservar o ID, estabelecer a rota humana #1077 e resolve
 [ADR-0026]: ../adr/0026-strict-canonical-export-gate.pt-br.md
 [ADR-0036]: ../adr/0036-formula-conversion-invalidation.pt-br.md
 [ADR-0041]: ../adr/0041-pilot-logical-commitment.pt-br.md
+
+[Draft #1099]: https://github.com/A11yDevs/acessilia/pull/1099
+[proposta de governança #1077 no R1 reconciliado]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md#minimum-human-governance-proposal-1077
+[índice/processo R1 reconciliado]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md
+[S735]: https://github.com/A11yDevs/acessilia/blob/1478fb2f67487624131ab6e95363fc6e8917a23e/docs/aep/history/core-735-source.json
+[S640]: https://github.com/A11yDevs/acessilia/blob/1478fb2f67487624131ab6e95363fc6e8917a23e/docs/aep/history/core-640-source.json

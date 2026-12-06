@@ -6,13 +6,13 @@
 - **Repositório e caminho canônicos** `A11yDevs/acessilia:docs/aep/AEP-0002-030-integration.md` (propostos)
 - **Issue de acompanhamento** [Core #735]
 - **Release alvo** Core 0.3.0
-- **Responsável e domínios afetados** A #735 coordena evidências de Core, SDK, Toolbox, Docstruct e providers. Os responsáveis executores estão abaixo; a atribuição humana e a rota de aprovação da AEP continuam sujeitas à [Core #1077].
-- **Local da decisão** O [índice de AEPs do Core](README.md) e a #735 apontarão para eventual decisão humana de baseline no PR documental. Não existe baseline aceita desta AEP.
-- **Corte de evidências e fontes** 2026-12-06; Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; #735 e planos executores atuais consultados para este Draft. Links de issues são fontes de acompanhamento, não baselines aceitas imutáveis.
+- **Responsável e domínios afetados** A #735 coordena evidências de Core, SDK, Toolbox, Docstruct e providers. Os responsáveis executores estão abaixo. Dono/substituto humano, concordância dos domínios afetados e escalonamento seguem a [proposta de governança #1077 no R1 reconciliado], ainda pendente de confirmação humana.
+- **Local da decisão** O [índice de AEPs do Core](https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md) e a #735 apontarão para eventual decisão humana de baseline no PR documental. Não existe baseline aceita desta AEP.
+- **Corte de evidências e fontes** Baseline de produto Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; dependência documental [Draft #1099] pós-AR-01 em `db8b38b09e430f61b5d40f4dda6e046e5b5a9b07`; fontes [S735] / [S640] recuperáveis em `1478fb2f67487624131ab6e95363fc6e8917a23e`. AEP-0001 R1 e governança continuam propostas, sem aceite humano inferido.
 
 ## 1. Objetivo e escopo
 
-Coordenar os entregáveis da 0.3.0 e seus cortes de integração usando G01–G10 da [Core #735]. Esta AEP está Proposed, revisão R1 Draft. A #735 preserva progresso, índice de evidências dos gates, condições abertas e decisão de aceite global do mantenedor. Os planos executores preservam seus entregáveis e aceites próprios; este documento os referencia sem substituir suas listas nem criar outro registro de evidências.
+Coordenar os entregáveis da 0.3.0 e seus cortes de integração usando G01–G10 de [S735], acompanhados na [Core #735]. Esta AEP está Proposed, revisão R1 Draft. A #735 preserva progresso, índice de evidências dos gates, condições abertas e decisão de aceite global do mantenedor. Os planos executores preservam seus entregáveis e aceites próprios; este documento os referencia sem substituir suas listas nem criar outro registro de evidências.
 
 Preservar a responsabilidade do Core por workflow, planejamento válido, estado lógico e aceite de resultados; da Toolbox pelo processamento documental operacional e seu desfecho; e a independência do Docstruct. REST é primário. A baseline suportada é `obligations@2.4`, preservando bootstrap e [ADR-0036]. Qualificar uma fatia assíncrona durável representativa sob a DN-06 revisada da [Core #1068]. `math.recognize@1` por `formula-recognizer` é candidata preliminar; capacidade/provider finais, versões compatíveis e caso complementar mínimo exigem decisão humana.
 
@@ -34,7 +34,7 @@ A [Constituição do Core], a [Constituição da Toolbox], ADRs aceitas aplicáv
 
 ## 3. Matriz G01–G10 e índice de evidências
 
-Critérios completos e cenários obrigatórios de falha permanecem na [Core #735]. A tabela encaminha evidências ao **único índice de evidências dos gates** daquela issue; não informa nenhum gate aprovado. Cada entrada deve identificar requisito, responsável, revisões exatas exercitadas, ambiente/configuração, resultado observável, link imutável do artefato e condições restantes.
+Critérios completos e cenários obrigatórios de falha estão fixados em [S735]; acompanhamento e evidência integrada permanecem na [Core #735]. A tabela encaminha evidências ao **único índice de evidências dos gates** daquela issue; não informa nenhum gate aprovado. Cada entrada deve identificar requisito, responsável, revisões exatas exercitadas, ambiente/configuração, resultado observável, link imutável do artefato e condições restantes.
 
 | Gate | Donos da evidência | Corte de integração / destino no índice |
 | --- | --- | --- |
@@ -51,14 +51,22 @@ Critérios completos e cenários obrigatórios de falha permanecem na [Core #735
 
 O registro G07/G08 compartilhado é **exigido e não estabelecido por este Draft**. A #735 possui sua localização e identidade; as duas entradas dos gates e todas as contribuições executoras devem apontar para o mesmo registro. Manter evidências brutas de desfecho/recuperação operacional separadas da decisão de observação do Core, efeito/progresso, checkpoint e plano resultante dentro desse registro. Seguir os casos obrigatórios da #735: perda/reinício/falha de worker, cortes de persistência, duplicadas/tardias/obsoletas, cancelamento/publicação, saturação e replanejamento consequente. Replanejar por descoberta antes do reconhecimento não prova replanejamento causado por aceite durável. Fixtures, double HTTP, CI por repositório e documentação integrada não substituem esse ensaio.
 
+O pacote único pode conter vários cenários e artefatos. Cada garantia entre fronteiras deve identificar a combinação compatível congelada efetivamente exercitada; não juntar revisões incompatíveis para simular uma cadeia completa. O caso PL-06 aprovado deve demonstrar **observação aceita → efeito/progresso persistidos → estado simbólico alterado → novo plano válido gerado**, preservando o efeito aceito. Término limitado em outro cenário continua exigido quando aplicável e não substitui essa demonstração de novo plano.
+
 ## 4. Cortes de aceite, transição e decisões restantes
 
-1. **Baseline da AEP:** decisão humana sobre a revisão documental exata conforme o [processo do índice](README.md); IDs provisórios e rota de aprovação permanecem pendentes. Antes do aceite, resolver dependências essenciais de fontes mutáveis pelo procedimento de fontes recuperáveis do índice, reutilizando arquivo existente quando disponível.
+1. **Baseline da AEP:** decisão humana sobre a revisão documental exata conforme o [processo do índice](https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md); IDs provisórios e rota de aprovação permanecem pendentes. As fontes essenciais #735/#640 estão fixadas abaixo; qualquer mudança posterior exige reconciliação explícita, sem substituir silenciosamente os snapshots.
 2. **Aceite executor:** cada plano vinculado prova sua fronteira contra contratos, fixtures e revisões compatíveis específicos. #639, #640 e Toolbox #255 não exigem fechamento formal mútuo nem publicação da release.
 3. **Qualificação integrada:** a #735 recebe entregáveis compatíveis e o único registro G07/G08 compartilhado, além de evidências G01–G10, com lacunas e limites acordados explícitos.
 4. **Aceite global / habilitação:** o mantenedor autorizado decide na #735; aceite documental, autorização de implementação, habilitação por padrão e release continuam decisões separadas.
 
 Preservar autoridade operacional original e trabalho pendente na transição. Aplicar os limites de compatibilidade, retenção, restauração e rollback por perfil da [ADR-0041] e dos planos executores; drenar, manter recuperação compatível ou recusar transições não suportadas. Não inferir ausência ou permissão de reenvio a partir de expiração, estado indisponível ou rollback. Permanecem S1–S5 da [especificação #1097], capacidade/provider/semântica de saída finais, matriz suportada, limites numéricos, caso complementar e envelope de rollout/rollback. Não se declara homologação nem conclusão de gate. `observe` e durable-off permanecem; este Draft não autoriza implementação, merge, deploy ou ativação.
+
+## 5. Fontes recuperáveis e dependência documental
+
+[S735] e [S640] são os únicos snapshots compartilhados destas fontes, reutilizados pelas duas AEPs. Cada JSON preserva o corpo exato em `body_lines`, origem, consulta, SHA-256/bytes e limites de extração por caracteres/bytes/linhas. Recuperar o corpo juntando `body_lines` com LF, sem acrescentar outra quebra. `reconciled_scope` contém os critérios atuais capturados; `archived_previous_body` é histórico; `post_history_references` resolve as referências da fonte. Hash do corpo difere do hash do arquivo JSON. Links vivos continuam servindo ao progresso, sem alterar os bytes fixados.
+
+A [AEP-0001] e o [índice/processo R1 reconciliado] apontam ao commit pós-AR-01 do [Draft #1099], incluindo a proposta #1077. A AEP R1 e a proposta de governança não são repetidas aqui; esta branch as preserva, acrescentando apenas o contexto provisório do índice ao README reconciliado. A integração deve manter esse conteúdo e o registro R1/RV-01, sem restaurar versões anteriores.
 
 [Core #735]: https://github.com/A11yDevs/acessilia/issues/735
 [Core #1068]: https://github.com/A11yDevs/acessilia/issues/1068
@@ -73,7 +81,7 @@ Preservar autoridade operacional original e trabalho pendente na transição. Ap
 [Core #370]: https://github.com/A11yDevs/acessilia/issues/370
 [Core #1003]: https://github.com/A11yDevs/acessilia/issues/1003
 [Toolbox #255]: https://github.com/A11yDevs/acessilia-toolbox/issues/255
-[AEP-0001]: AEP-0001-client-sdk.md
+[AEP-0001]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/AEP-0001-client-sdk.md
 [AEP-0003]: AEP-0003-closed-loop-planning.pt-br.md
 [Constituição do Core]: ../constitution.pt-br.md
 [Constituição da Toolbox]: https://github.com/A11yDevs/acessilia-toolbox/blob/e8eadeeb64bdfb557c113e6249e4c743a8a3e652/docs/constitution.pt-br.md
@@ -82,3 +90,9 @@ Preservar autoridade operacional original e trabalho pendente na transição. Ap
 [ADR-0041]: ../adr/0041-pilot-logical-commitment.pt-br.md
 [ADR transversal candidata #1083]: https://github.com/A11yDevs/acessilia/pull/1083
 [especificação #1097]: ../architecture/core640-semantic-spec.pt-br.md
+
+[Draft #1099]: https://github.com/A11yDevs/acessilia/pull/1099
+[proposta de governança #1077 no R1 reconciliado]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md#minimum-human-governance-proposal-1077
+[índice/processo R1 reconciliado]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md
+[S735]: https://github.com/A11yDevs/acessilia/blob/1478fb2f67487624131ab6e95363fc6e8917a23e/docs/aep/history/core-735-source.json
+[S640]: https://github.com/A11yDevs/acessilia/blob/1478fb2f67487624131ab6e95363fc6e8917a23e/docs/aep/history/core-640-source.json
