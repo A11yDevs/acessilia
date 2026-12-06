@@ -1,0 +1,852 @@
+{
+  "status": "candidate-proposal",
+  "bases": {
+    "core": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+    "toolbox": "47be63e17b362210f15d1ff90801e816a8723891"
+  },
+  "immutable_u4_sources": {
+    "toolbox": "8a193403eff062739d30ef1e3f4f752b93e540ef",
+    "core": "d9d35c4ceac5b9d8705e3039adfdecdd3e60a01a"
+  },
+  "notice": "Candidate bindings. The Toolbox HTTP cases and Core vectors are distinct evidence sets. Candidate local checks and U4 oracles do not qualify runtime.",
+  "http_bundles": [
+    {
+      "file": "fixtures/http/cancel-requested-vs-terminal.json",
+      "bundle_id": "cancel-requested-vs-terminal",
+      "cases": 7,
+      "sha256": "20133d12e5e8816c4ae4f0ecb8070de4981a1a2104ef772717980aa548db7ee5"
+    },
+    {
+      "file": "fixtures/http/cross-mode-and-mixed-version.json",
+      "bundle_id": "cross-mode-and-mixed-version",
+      "cases": 5,
+      "sha256": "9775195afeb5d8ee6b3fe97ff6e96ff01e3b394d966dd10b5d0c0210853bc913"
+    },
+    {
+      "file": "fixtures/http/error-discrimination.json",
+      "bundle_id": "error-discrimination",
+      "cases": 9,
+      "sha256": "6efee19eac5240becac2de28ec801305ec298df4b44b9d0484a24681ffedc2c8"
+    },
+    {
+      "file": "fixtures/http/expiry-result-and-marker.json",
+      "bundle_id": "expiry-result-and-marker",
+      "cases": 4,
+      "sha256": "f9bb6a83fa0089d03a25f736d16bbce19ee2fa6812ec264a2a3e8b95c0f39bba"
+    },
+    {
+      "file": "fixtures/http/query-and-result-lifecycle.json",
+      "bundle_id": "query-and-result-lifecycle",
+      "cases": 3,
+      "sha256": "facaabb2a0b7b31550e81d46b0dd30123bd1f67fad24324667dcefec9f9446d5"
+    },
+    {
+      "file": "fixtures/http/query-unavailable-inconclusive.json",
+      "bundle_id": "query-unavailable-inconclusive",
+      "cases": 5,
+      "sha256": "5fa7452029c0d014873a18422ed2389ff6aeca1f3d8904b6490b675bc2f83b49"
+    },
+    {
+      "file": "fixtures/http/submit-admitted-post-persist.json",
+      "bundle_id": "submit-admitted-post-persist",
+      "cases": 1,
+      "sha256": "f4b68a500e4d14f059683fa02c2938bd918bfb6e5d51e95830b8315386979f9f"
+    },
+    {
+      "file": "fixtures/http/submit-command-conflict.json",
+      "bundle_id": "submit-command-conflict",
+      "cases": 4,
+      "sha256": "38a220ed851cbbfa398637d570ed8e11fe8dc94d0e050d21a0c26c55b4be57e4"
+    },
+    {
+      "file": "fixtures/http/submit-identical-replay.json",
+      "bundle_id": "submit-identical-replay",
+      "cases": 2,
+      "sha256": "fd2cfbc1fa32bf1f04c5bad8209852d9f5aac09e0f3da5f1928c762651e4d864"
+    },
+    {
+      "file": "fixtures/http/submit-proven-refusal.json",
+      "bundle_id": "submit-proven-refusal",
+      "cases": 4,
+      "sha256": "102f4e232f2e6380943013e96b44fac66bb03218758f0c595e90a36848d3ee72"
+    },
+    {
+      "file": "fixtures/http/submit-uncertain-admission.json",
+      "bundle_id": "submit-uncertain-admission",
+      "cases": 4,
+      "sha256": "f0ab0436ba9bf947e5b2c04d8461f3b753ca5a87da78ec8f0f01b60153f0740d"
+    }
+  ],
+  "http_cases": {
+    "cancel-before-acquisition-immediate-terminal": {
+      "bundle": "cancel-requested-vs-terminal.json",
+      "method": "POST",
+      "route": "/v1/operations/{operation_id}:cancel",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "cancel-while-running-acknowledged-non-terminal": {
+      "bundle": "cancel-requested-vs-terminal.json",
+      "method": "POST",
+      "route": "/v1/operations/{operation_id}:cancel",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "cancel-while-reconciling-legacy-projection-hides-new-label": {
+      "bundle": "cancel-requested-vs-terminal.json",
+      "method": "POST",
+      "route": "/v1/operations/{operation_id}:cancel",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "cancel-while-reconciling-versioned-orthogonal-state": {
+      "bundle": "cancel-requested-vs-terminal.json",
+      "method": "POST",
+      "route": "/v1/operations/{operation_id}:cancel",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "cancel-wins-race-result-returns-409-operation-cancelled": {
+      "bundle": "cancel-requested-vs-terminal.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}/result",
+      "http_status": 409,
+      "evidence": "contract-oracle"
+    },
+    "cancel-after-finished-committed-preserves-finished": {
+      "bundle": "cancel-requested-vs-terminal.json",
+      "method": "POST",
+      "route": "/v1/operations/{operation_id}:cancel",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "cancel-wrong-task-scope-404-non-disclosing": {
+      "bundle": "cancel-requested-vs-terminal.json",
+      "method": "POST",
+      "route": "/v1/operations/{operation_id}:cancel",
+      "http_status": 404,
+      "evidence": "contract-oracle"
+    },
+    "async-to-sync-replay-joins-same-authority": {
+      "bundle": "cross-mode-and-mixed-version.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:execute",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "sync-to-async-replay-joins-same-authority": {
+      "bundle": "cross-mode-and-mixed-version.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "authority-mismatch-refuses-cross-authority-execution": {
+      "bundle": "cross-mode-and-mixed-version.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 409,
+      "evidence": "contract-oracle"
+    },
+    "sync-execute-refuses-explicitly-when-durable-authority-down-no-memory-fallback": {
+      "bundle": "cross-mode-and-mixed-version.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:execute",
+      "http_status": 503,
+      "evidence": "contract-oracle"
+    },
+    "rollback-during-marker-only-window-refuses-resurrection": {
+      "bundle": "cross-mode-and-mixed-version.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:execute",
+      "http_status": 503,
+      "evidence": "contract-oracle"
+    },
+    "terminal-provider-output-invalid-502-adr-0040": {
+      "bundle": "error-discrimination.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}/result",
+      "http_status": 502,
+      "evidence": "contract-oracle"
+    },
+    "terminal-provider-unavailable-503-after-budget-exhausted": {
+      "bundle": "error-discrimination.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}/result",
+      "http_status": 503,
+      "evidence": "contract-oracle"
+    },
+    "terminal-outcome-uncertain-409-non-repeatable": {
+      "bundle": "error-discrimination.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}/result",
+      "http_status": 409,
+      "evidence": "contract-oracle"
+    },
+    "auth-invalid-api-key-401": {
+      "bundle": "error-discrimination.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 401,
+      "evidence": "contract-oracle"
+    },
+    "auth-missing-header-401-before-cancel-no-disclosure": {
+      "bundle": "error-discrimination.json",
+      "method": "POST",
+      "route": "/v1/operations/{operation_id}:cancel",
+      "http_status": 401,
+      "evidence": "contract-oracle"
+    },
+    "auth-invalid-key-401-before-replay-submit-not-absence-proof": {
+      "bundle": "error-discrimination.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 401,
+      "evidence": "contract-oracle"
+    },
+    "sync-wait-timeout-504-non-terminal-distinct-from-terminal-and-query": {
+      "bundle": "error-discrimination.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:execute",
+      "http_status": 504,
+      "evidence": "contract-oracle"
+    },
+    "terminal-provider-timeout-504-retained-failure": {
+      "bundle": "error-discrimination.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}/result",
+      "http_status": 504,
+      "evidence": "contract-oracle"
+    },
+    "configuration-error-500-distinct-from-invalid-output-and-outage": {
+      "bundle": "error-discrimination.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 500,
+      "evidence": "contract-oracle"
+    },
+    "status-preserves-finished-after-result-expiry": {
+      "bundle": "expiry-result-and-marker.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "result-endpoint-returns-410-after-result-expiry": {
+      "bundle": "expiry-result-and-marker.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}/result",
+      "http_status": 410,
+      "evidence": "contract-oracle"
+    },
+    "post-marker-expiry-404-outside-horizon-not-absence-proof": {
+      "bundle": "expiry-result-and-marker.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 404,
+      "evidence": "contract-oracle"
+    },
+    "sync-execute-replay-during-marker-only-window-returns-410-no-resurrection": {
+      "bundle": "expiry-result-and-marker.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:execute",
+      "http_status": 410,
+      "evidence": "contract-oracle"
+    },
+    "query-reconciling-after-worker-lease-expiry": {
+      "bundle": "query-and-result-lifecycle.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "result-before-terminal-returns-409-not-ready": {
+      "bundle": "query-and-result-lifecycle.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}/result",
+      "http_status": 409,
+      "evidence": "contract-oracle"
+    },
+    "result-recoverable-after-generation-2-commits": {
+      "bundle": "query-and-result-lifecycle.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}/result",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "query-persistence-outage-503-inconclusive": {
+      "bundle": "query-unavailable-inconclusive.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 503,
+      "evidence": "contract-oracle"
+    },
+    "query-wrong-task-scope-404-non-disclosing": {
+      "bundle": "query-unavailable-inconclusive.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 404,
+      "evidence": "contract-oracle"
+    },
+    "query-wrong-authority-404-not-proof": {
+      "bundle": "query-unavailable-inconclusive.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 404,
+      "evidence": "contract-oracle"
+    },
+    "query-400-malformed-task-header-not-absence-proof": {
+      "bundle": "query-unavailable-inconclusive.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 400,
+      "evidence": "contract-oracle"
+    },
+    "result-wrong-task-scope-404-non-disclosing": {
+      "bundle": "query-unavailable-inconclusive.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}/result",
+      "http_status": 404,
+      "evidence": "contract-oracle"
+    },
+    "submit-fresh-math-recognize-202": {
+      "bundle": "submit-admitted-post-persist.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 202,
+      "evidence": "contract-oracle"
+    },
+    "conflict-different-input-artifact": {
+      "bundle": "submit-command-conflict.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 409,
+      "evidence": "contract-oracle"
+    },
+    "conflict-different-provider-binding": {
+      "bundle": "submit-command-conflict.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 409,
+      "evidence": "contract-oracle"
+    },
+    "legacy-sync-execute-conflict-preserves-400-invalid-input": {
+      "bundle": "submit-command-conflict.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:execute",
+      "http_status": 400,
+      "evidence": "contract-oracle"
+    },
+    "submit-cross-task-operation-id-collision-404-non-disclosing": {
+      "bundle": "submit-command-conflict.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 404,
+      "evidence": "contract-oracle"
+    },
+    "replay-while-running-new-http-attempt": {
+      "bundle": "submit-identical-replay.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "replay-after-terminal-finished": {
+      "bundle": "submit-identical-replay.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "refusal-pre-admission-capacity-exhausted": {
+      "bundle": "submit-proven-refusal.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 503,
+      "evidence": "contract-oracle"
+    },
+    "refusal-invalid-parameters-400": {
+      "bundle": "submit-proven-refusal.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 400,
+      "evidence": "contract-oracle"
+    },
+    "refusal-missing-input-artifact-404": {
+      "bundle": "submit-proven-refusal.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 404,
+      "evidence": "contract-oracle"
+    },
+    "refusal-later-attempt-503-does-not-settle-earlier-uncertain-attempt": {
+      "bundle": "submit-proven-refusal.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": 503,
+      "evidence": "contract-oracle"
+    },
+    "submit-response-lost-enters-admission-uncertain": {
+      "bundle": "submit-uncertain-admission.json",
+      "method": "POST",
+      "route": "/v1/capabilities/{capability_id}:submit",
+      "http_status": null,
+      "evidence": "contract-oracle"
+    },
+    "reconcile-after-api-restart-finds-committed-record": {
+      "bundle": "submit-uncertain-admission.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 200,
+      "evidence": "contract-oracle"
+    },
+    "reconcile-authoritative-absence-within-horizon": {
+      "bundle": "submit-uncertain-admission.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 404,
+      "evidence": "contract-oracle"
+    },
+    "reconcile-404-while-original-submit-in-flight-late-commit-detectable": {
+      "bundle": "submit-uncertain-admission.json",
+      "method": "GET",
+      "route": "/v1/operations/{operation_id}",
+      "http_status": 404,
+      "evidence": "contract-oracle"
+    }
+  },
+  "core_vectors": {
+    "PUB-VAL-01": {
+      "source": "core/fixtures/contract-validator-boundary-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-VAL-02": {
+      "source": "core/fixtures/contract-validator-boundary-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-VAL-03": {
+      "source": "core/fixtures/contract-validator-boundary-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-VAL-04": {
+      "source": "core/fixtures/contract-validator-boundary-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "FUT-AUTH-01": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/cross-mode-and-mixed-version.json",
+        "fixtures/http/submit-identical-replay.json"
+      ],
+      "verification_needed": "Cover reverse sync-to-async too, prove a shared command and count executions."
+    },
+    "FUT-AUTH-02": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/submit-uncertain-admission.json"
+      ],
+      "verification_needed": "Commit then lose response and restart API. Verify original identity and invocation count in runtime."
+    },
+    "FUT-AUTH-03": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/cross-mode-and-mixed-version.json",
+        "fixtures/http/query-unavailable-inconclusive.json"
+      ],
+      "verification_needed": "Assert no submission to an independent authority after ambiguous admission."
+    },
+    "FUT-AUTH-04": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/cross-mode-and-mixed-version.json"
+      ],
+      "verification_needed": "Exercise compatible recovery, drain or explicit refusal with outstanding work; final matrix pending."
+    },
+    "FUT-JRN-01": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/submit-uncertain-admission.json",
+        "fixtures/http/submit-proven-refusal.json"
+      ],
+      "verification_needed": "Model refusal evidence and a 404 while the original attempt may still commit."
+    },
+    "FUT-JRN-02": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Core journal/checkpoint injection before submission and after ambiguous/lost response; no wire-only substitute."
+    },
+    "FUT-JRN-03": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/query-and-result-lifecycle.json",
+        "fixtures/http/submit-uncertain-admission.json"
+      ],
+      "verification_needed": "Recovery then consume once across a Core restart; Core checkpoint fault tests pending."
+    },
+    "FUT-ID-01": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/submit-identical-replay.json",
+        "fixtures/http/query-and-result-lifecycle.json"
+      ],
+      "verification_needed": "Keep HTTP attempt, operation, operational attempt, and owner generation distinct."
+    },
+    "FUT-ID-02": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/query-and-result-lifecycle.json"
+      ],
+      "verification_needed": "Lease loss, separately counted physical work, and stale writer rejection require runtime evidence."
+    },
+    "FUT-ID-03": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/cancel-requested-vs-terminal.json"
+      ],
+      "verification_needed": "Exercise both terminal orderings and persist cancel through restart without premature slot release."
+    },
+    "FUT-EXP-01": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/expiry-result-and-marker.json"
+      ],
+      "verification_needed": "Add late replay before and after marker purge. Retention values and late-ID policy remain open."
+    },
+    "FUT-FLT-01": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/submit-uncertain-admission.json",
+        "fixtures/http/query-unavailable-inconclusive.json"
+      ],
+      "verification_needed": "Real API/worker/store restarts and intact-media conditions remain to be qualified."
+    },
+    "FUT-LOG-01": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/submit-admitted-post-persist.json",
+        "fixtures/http/query-and-result-lifecycle.json"
+      ],
+      "verification_needed": "Valid recognition shape alone is insufficient. Real cold call, effect and supported replan require an approved slice."
+    },
+    "FUT-LOG-02": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Prove the Core decision/effect/progress boundary and rejection of obsolete/conflicting deliveries with fault fixtures."
+    },
+    "FUT-LOG-03": {
+      "source": "core/fixtures/future-durable-async-scenarios.candidate.json",
+      "scope": "future-candidate-oracle",
+      "candidate_http_fixtures": [
+        "fixtures/http/error-discrimination.json",
+        "fixtures/http/cancel-requested-vs-terminal.json"
+      ],
+      "verification_needed": "Keep no-recognition unbound, enforce decision B, preserve distinct persistent budgets; test real eligibility only in Core."
+    },
+    "PUB-LOG-01": {
+      "source": "core/fixtures/logical-consumption-and-obsolescence-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-LOG-02": {
+      "source": "core/fixtures/logical-consumption-and-obsolescence-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-LOG-03": {
+      "source": "core/fixtures/logical-consumption-and-obsolescence-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-LOG-04": {
+      "source": "core/fixtures/logical-consumption-and-obsolescence-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ID-01": {
+      "source": "core/fixtures/operation-identity-and-journal-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ID-02": {
+      "source": "core/fixtures/operation-identity-and-journal-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ID-03": {
+      "source": "core/fixtures/operation-identity-and-journal-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ID-04": {
+      "source": "core/fixtures/operation-identity-and-journal-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-JRN-01": {
+      "source": "core/fixtures/operation-identity-and-journal-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-JRN-02": {
+      "source": "core/fixtures/operation-identity-and-journal-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-JRN-03": {
+      "source": "core/fixtures/operation-identity-and-journal-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ERR-01": {
+      "source": "core/fixtures/published-error-and-cancellation-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ERR-02": {
+      "source": "core/fixtures/published-error-and-cancellation-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ERR-03": {
+      "source": "core/fixtures/published-error-and-cancellation-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ERR-04": {
+      "source": "core/fixtures/published-error-and-cancellation-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ERR-05": {
+      "source": "core/fixtures/published-error-and-cancellation-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-ERR-06": {
+      "source": "core/fixtures/published-error-and-cancellation-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    },
+    "PUB-API-01": {
+      "source": "core/fixtures/published-error-and-cancellation-vectors.candidate.json",
+      "scope": "published-baseline",
+      "candidate_http_fixtures": [],
+      "verification_needed": "Validate against the named published baseline and validator. A recorded gap is a diagnostic finding, not a conformance pass."
+    }
+  },
+  "additional_required_u4_cases": [
+    {
+      "id": "U4-ABS-01",
+      "related": [
+        "FUT-JRN-01",
+        "reconcile-authoritative-absence-within-horizon"
+      ],
+      "scenario": "Hold the original admission in flight while the correct authority returns an empty authoritative snapshot. Release the original attempt afterward.",
+      "oracle": "Keep admission uncertain and the original identity. Never emit a new submit under a fresh identity. Confirm a late commit is detectable.",
+      "material": [
+        "U1 M-04",
+        "U1 M-06",
+        "U1 M-07",
+        "U2 DEC-M08"
+      ]
+    },
+    {
+      "id": "U4-ABS-02",
+      "related": [
+        "FUT-JRN-01"
+      ],
+      "scenario": "The authority proves the original attempt was refused before writing and cannot commit later. Compare a later refused attempt while the first attempt is still uncertain.",
+      "oracle": "Only the former can settle the original attempt without admission. Any later work is governed by the original-key and Core authorization rules.",
+      "material": [
+        "U1 M-04",
+        "U1 M-07",
+        "U2 DEC-M01"
+      ]
+    },
+    {
+      "id": "U4-SCOPE-01",
+      "related": [
+        "PUB-ERR-05",
+        "FUT-AUTH-03"
+      ],
+      "scenario": "Probe an operation under a different task on the same authority through submit, query, result and cancel. Separately reject missing or invalid credentials before lookup.",
+      "oracle": "Cross-task collisions do not disclose or mutate ownership and return the same non-disclosing response as an unknown ID. Auth failures remain inconclusive and expose no authority or retention metadata. Shared keys do not establish tenant authentication.",
+      "material": [
+        "U1 M-07",
+        "U2 DEC-M08"
+      ],
+      "candidate_http_fixtures": [
+        "fixtures/http/submit-command-conflict.json",
+        "fixtures/http/query-unavailable-inconclusive.json",
+        "fixtures/http/cancel-requested-vs-terminal.json",
+        "fixtures/http/error-discrimination.json"
+      ],
+      "submit_oracle": {
+        "case_id": "submit-cross-task-operation-id-collision-404-non-disclosing",
+        "record_key": [
+          "authority_id",
+          "operation_id"
+        ],
+        "immutable_attribute": "task_id",
+        "same_authority_and_operation_id": true,
+        "different_task": true,
+        "http_status": 404,
+        "code": "operation_not_found",
+        "ownership_disclosed": false,
+        "additional_admissions": 0,
+        "original_record_mutations": 0,
+        "additional_provider_calls": 0
+      }
+    },
+    {
+      "id": "U4-LEGACY-01",
+      "related": [
+        "FUT-AUTH-04",
+        "FUT-ID-03"
+      ],
+      "scenario": "Compare baseline sync and cancel consumers, including acknowledgement and authority mismatch, to the candidate modes. Validate both 401 variants where appropriate.",
+      "oracle": "Legacy projections and previous version behavior stay compatible or receive an explicit versioning decision. An ack is distinct from a terminal outcome or release of a slot.",
+      "material": [
+        "U1 M-02",
+        "U1 M-04",
+        "U1 M-10"
+      ]
+    },
+    {
+      "id": "U4-ERR-01",
+      "related": [
+        "FUT-LOG-03",
+        "PUB-ERR-02"
+      ],
+      "scenario": "Run 409 cancellation, enforce 502 invalid output, 500 configuration error and 503 authority unavailability through the proposed consumer classification.",
+      "oracle": "Cancellation and invalid output bypass implicit recovery. An authority outage initiates bounded reconciliation at the original authority, without switching authorities. Semantic no-recognition remains pending.",
+      "material": [
+        "U1 M-04",
+        "U1 M-08",
+        "U2 DEC-M12"
+      ]
+    }
+  ],
+  "result_sources": [
+    "u4-verification.md",
+    "core/u4-verification-report.md",
+    "core/u4-verification-results.candidate.json"
+  ],
+  "local_package_checks": {
+    "schemas": 6,
+    "http_bundles": 11,
+    "http_cases": 48,
+    "response_examples": 47,
+    "baseline_alternative_examples": 5,
+    "core_vectors_indexed": 37,
+    "findings_corrected": [
+      "U3-INC-01",
+      "U3-INC-02",
+      "U3-INC-03",
+      "U3-INC-04"
+    ],
+    "architect_focal_effective_response_validation": {
+      "mode": "Static OpenAPI route/method/status/media-type selection with offline JSON Schema reference resolution.",
+      "http_fixture_response_bodies_validated_against_effective_openapi": 47,
+      "http_fixture_compatibility_alternatives_validated_against_effective_openapi": 5,
+      "both_401_shapes_accepted_on_each_route": 5,
+      "negative_401_examples_per_route": 7,
+      "identity_fields_reconciled": 6,
+      "runtime_exercised": false
+    }
+  },
+  "architect_focal_checks": {
+    "scope": "Static contract-oracle verification, without runtime.",
+    "A": {
+      "case": "submit-cross-task-operation-id-collision-404-non-disclosing",
+      "expected_absence_of_side_effects": {
+        "case_id": "submit-cross-task-operation-id-collision-404-non-disclosing",
+        "record_key": [
+          "authority_id",
+          "operation_id"
+        ],
+        "immutable_attribute": "task_id",
+        "same_authority_and_operation_id": true,
+        "different_task": true,
+        "http_status": 404,
+        "code": "operation_not_found",
+        "ownership_disclosed": false,
+        "additional_admissions": 0,
+        "original_record_mutations": 0,
+        "additional_provider_calls": 0
+      },
+      "status": "candidate_corrected"
+    },
+    "B": {
+      "cases": [
+        "query-persistence-outage-503-inconclusive",
+        "terminal-provider-unavailable-503-after-budget-exhausted"
+      ],
+      "query": {
+        "epistemic_state": "lookup_unavailable_inconclusive",
+        "may_auto_submit": false,
+        "bounded_read_same_authority": true
+      },
+      "terminal": {
+        "epistemic_state": "confirmed_terminal",
+        "automatic_retries": 0,
+        "automatic_failovers": 0,
+        "implicit_followup_polls": 0
+      },
+      "status": "candidate_corrected"
+    },
+    "C": {
+      "selector": "OpenAPI endpoint, HTTP method, response status and application/json schema. Resolve refs offline.",
+      "positive_variants": [
+        "legacy detail",
+        "typed authorization_failed"
+      ],
+      "negative_variants": [
+        "mixed envelope",
+        "wrong code",
+        "missing fields",
+        "operation metadata"
+      ],
+      "status": "candidate_corrected"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:a11y-devs:candidate-schema:operation-error:0.1.0-draft",
+  "title": "Candidate OperationalErrorResponse",
+  "description": "CANDIDATE PROPOSAL ONLY (not published). Sanitized machine-readable operational error envelope. Discriminates non-terminal sync wait timeout (operation_wait_timeout) from retained terminal failure (provider_timeout) and query outage (operation_authority_unavailable).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["code", "message"],
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "authorization_failed",
+        "invalid_input",
+        "capability_not_found",
+        "provider_not_found",
+        "provider_not_bound",
+        "artifact_not_found",
+        "upload_too_large",
+        "unsupported_media_type",
+        "operation_not_found",
+        "operation_cancelled",
+        "operation_conflict",
+        "operation_not_ready",
+        "operation_outcome_uncertain",
+        "operation_result_expired",
+        "operation_wait_timeout",
+        "authority_mismatch",
+        "operation_authority_unavailable",
+        "provider_output_invalid",
+        "provider_execution_failed",
+        "provider_unavailable",
+        "provider_timeout",
+        "configuration_error",
+        "internal_error"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "details": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

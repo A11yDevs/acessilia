@@ -1,0 +1,97 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "representative_capability": "math.recognize@1",
+  "notice": "CANDIDATE CONTRACT-ORACLE FIXTURES ONLY — NOT PUBLISHED, NOT RUNTIME DURABILITY PROOF. Incorporates all 6 Architect conditions and approved guidelines for Toolbox #255 / Core #632 (CT-04) / U4-Toolbox.",
+  "bundles": [
+    {
+      "bundle_id": "submit-admitted-post-persist",
+      "file": "submit-admitted-post-persist.json",
+      "cases": 1,
+      "scenarios": ["S-01"],
+      "requirements": ["DO-01", "DO-02", "DO-04", "CT-04", "OP-01"],
+      "pending_decisions": ["M-01", "M-02", "M-09"]
+    },
+    {
+      "bundle_id": "submit-identical-replay",
+      "file": "submit-identical-replay.json",
+      "cases": 2,
+      "scenarios": ["S-02"],
+      "requirements": ["DO-04", "DO-05", "ADR-0019", "CT-04"],
+      "pending_decisions": ["M-02", "R-01"]
+    },
+    {
+      "bundle_id": "submit-command-conflict",
+      "file": "submit-command-conflict.json",
+      "cases": 4,
+      "scenarios": ["S-03", "U4-SCOPE-01"],
+      "requirements": ["DO-04", "ADR-0019", "CT-04", "OP-05"],
+      "pending_decisions": ["M-03", "M-05", "M-07"]
+    },
+    {
+      "bundle_id": "submit-proven-refusal",
+      "file": "submit-proven-refusal.json",
+      "cases": 4,
+      "scenarios": ["S-04", "U4-ABS-02"],
+      "requirements": ["DO-02", "CT-04", "OP-01"],
+      "pending_decisions": ["M-04", "R-06"]
+    },
+    {
+      "bundle_id": "submit-uncertain-admission",
+      "file": "submit-uncertain-admission.json",
+      "cases": 4,
+      "scenarios": ["S-05", "U4-ABS-01"],
+      "requirements": ["DO-02", "DO-04", "OP-01", "SDK-01"],
+      "pending_decisions": ["M-04", "M-06", "M-07"]
+    },
+    {
+      "bundle_id": "query-and-result-lifecycle",
+      "file": "query-and-result-lifecycle.json",
+      "cases": 3,
+      "scenarios": ["S-06"],
+      "requirements": ["DO-03", "DO-06", "OP-02", "OP-06"],
+      "pending_decisions": ["M-02", "M-04", "M-08"]
+    },
+    {
+      "bundle_id": "query-unavailable-inconclusive",
+      "file": "query-unavailable-inconclusive.json",
+      "cases": 5,
+      "scenarios": ["S-07", "U4-SCOPE-01"],
+      "requirements": ["DO-02", "DO-05", "CT-04", "OP-01", "SDK-01"],
+      "pending_decisions": ["M-04", "M-06", "M-07"]
+    },
+    {
+      "bundle_id": "expiry-result-and-marker",
+      "file": "expiry-result-and-marker.json",
+      "cases": 4,
+      "scenarios": ["S-08"],
+      "requirements": ["DO-05", "OP-04", "SDK-01", "SDK-04"],
+      "pending_decisions": ["M-04", "M-06", "M-09"]
+    },
+    {
+      "bundle_id": "cancel-requested-vs-terminal",
+      "file": "cancel-requested-vs-terminal.json",
+      "cases": 7,
+      "scenarios": ["S-09", "U4-LEGACY-01", "U4-SCOPE-01"],
+      "requirements": ["DO-03", "DO-06", "ADR-0019", "ADR-0035", "OP-03"],
+      "pending_decisions": ["M-02", "M-07", "M-09"]
+    },
+    {
+      "bundle_id": "error-discrimination",
+      "file": "error-discrimination.json",
+      "cases": 9,
+      "scenarios": ["S-10", "U4-ERR-01", "U4-LEGACY-01"],
+      "requirements": ["ADR-0035", "ADR-0040", "CT-04", "Core #1003", "OP-06"],
+      "pending_decisions": ["M-03", "M-04", "M-08", "M-11", "R-06"]
+    },
+    {
+      "bundle_id": "cross-mode-and-mixed-version",
+      "file": "cross-mode-and-mixed-version.json",
+      "cases": 5,
+      "scenarios": ["S-11", "FUT-AUTH-01"],
+      "requirements": ["DO-02", "DO-04", "DO-05", "CT-04", "OP-05", "SDK-04"],
+      "pending_decisions": ["M-04", "M-05", "M-07", "M-10"]
+    }
+  ]
+}

@@ -1,0 +1,226 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "bundle_id": "submit-command-conflict",
+  "title": "Command conflict (versioned 409 vs legacy 400) and cross-task non-disclosing collision (S-03)",
+  "requirements": [
+    "DO-04",
+    "ADR-0019",
+    "CT-04",
+    "OP-05"
+  ],
+  "pending_decisions": [
+    "M-03",
+    "M-05",
+    "M-07"
+  ],
+  "cases": [
+    {
+      "case_id": "conflict-different-input-artifact",
+      "description": "In the versioned durable profile, reusing an admitted operation_id within the same task_id with a different input artifact_id returns 409 operation_conflict without mutating the original finished operation or returning its unrelated result.",
+      "prior_operational_state": "finished(op-math-001, artifact=1111...)",
+      "client_epistemic_state_after": "attempt_refused_conflict",
+      "pending_decisions": [
+        "M-03"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-001",
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Attempt-Id": "http-att-0004",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "provider": "rapid-latex-ocr",
+          "version": 1,
+          "parameters": {},
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 409,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_conflict",
+          "message": "operation_id is already bound to a different sealed command",
+          "details": {
+            "operation_id": "op-math-001",
+            "authority_id": "auth-toolbox-primary-01",
+            "reason": "command_fingerprint_mismatch",
+            "admission_committed": false
+          }
+        },
+        "baseline_alternative": {
+          "decision": "M-03",
+          "http_status": 400,
+          "code": "invalid_input",
+          "note": "Legacy unversioned sync :execute preserves 400 invalid_input; 409 operation_conflict applies ONLY in the versioned durable profile."
+        }
+      },
+      "invariants": [
+        "409 operation_conflict applies strictly in the versioned durable profile (M-03); legacy unversioned :execute preserves 400 invalid_input.",
+        "Existing operation record and its retained outcome remain completely unmodified; this refusal rejects only the conflicting attempt and never implies absence.",
+        "Response never leaks the original command fingerprint, input bytes, or unrelated result; distinct from 409 operation_cancelled and 502 provider_output_invalid."
+      ]
+    },
+    {
+      "case_id": "conflict-different-provider-binding",
+      "description": "In the versioned durable profile, reusing an admitted operation_id with a different resolved provider (pp-formulanet vs rapid-latex-ocr) is refused with 409 operation_conflict.",
+      "prior_operational_state": "running(op-math-001, provider=rapid-latex-ocr)",
+      "client_epistemic_state_after": "attempt_refused_conflict",
+      "pending_decisions": [
+        "M-03"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-001",
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Attempt-Id": "http-att-0005",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "pp-formulanet",
+          "version": 1,
+          "parameters": {},
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 409,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_conflict",
+          "message": "operation_id is already bound to a different sealed command",
+          "details": {
+            "operation_id": "op-math-001",
+            "authority_id": "auth-toolbox-primary-01",
+            "reason": "command_fingerprint_mismatch",
+            "admission_committed": false
+          }
+        }
+      },
+      "invariants": [
+        "Semantic provider binding is sealed at admission (Invariant 12); changing provider requires a new operation_id decided by Core.",
+        "Active owner execution continues unaffected; 409 operation_conflict is versioned-profile only."
+      ]
+    },
+    {
+      "case_id": "legacy-sync-execute-conflict-preserves-400-invalid-input",
+      "description": "Unversioned legacy sync POST :execute (without X-Acessilia-Operations-Profile) reusing an existing operation_id with a conflicting command preserves baseline 400 invalid_input so existing SDKs are never broken.",
+      "prior_operational_state": "finished(op-math-001, artifact=1111...)",
+      "client_epistemic_state_after": "attempt_refused_conflict",
+      "pending_decisions": [
+        "M-03"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:execute",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Acessilia-Task-Id": "job-20261205-001",
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Attempt-Id": "http-att-0006"
+        },
+        "body": {
+          "artifact_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "provider": "rapid-latex-ocr",
+          "version": 1,
+          "parameters": "{}",
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 400,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "invalid_input",
+          "message": "operation_id is already bound to a different request",
+          "details": {
+            "operation_id": "op-math-001",
+            "authority_id": "auth-toolbox-primary-01",
+            "reason": "command_fingerprint_mismatch"
+          }
+        }
+      },
+      "invariants": [
+        "Preserves baseline docs/operation-identity.md (#173) 400 invalid_input on unversioned sync :execute.",
+        "409 operation_conflict is emitted ONLY when the versioned durable profile (operations.v1-candidate) is active.",
+        "Original admitted operation remains untouched; 400 NEVER proves absence of the operation."
+      ]
+    },
+    {
+      "case_id": "submit-cross-task-operation-id-collision-404-non-disclosing",
+      "description": "U4-SCOPE-01: Because operation_id is unique per authority_id with an immutable bound task_id, submitting an already-owned operation_id under a different X-Acessilia-Task-Id returns non-disclosing 404 operation_not_found and NEVER admits a duplicate record.",
+      "prior_operational_state": "running(op-math-001, immutable task_id=job-20261205-001)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "M-07"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-OTHER",
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Attempt-Id": "http-att-0007",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 404,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_not_found",
+          "message": "operation not found",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "earliest_retained_at": "2026-12-04T23:00:00Z"
+          }
+        }
+      },
+      "invariants": [
+        "operation_id has unique identity per authority_id with an immutable bound task_id; a second operation with the same operation_id under another task_id MUST NEVER be admitted.",
+        "Response is non-disclosing (404 operation_not_found) and leaves the original task's operation completely untouched.",
+        "Under the same authority and the same operation ID, an alternate task must cause zero additional admissions, zero original-record mutations and zero additional provider calls. The original task binding is immutable."
+      ]
+    }
+  ]
+}

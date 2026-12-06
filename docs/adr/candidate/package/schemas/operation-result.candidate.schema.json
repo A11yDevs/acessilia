@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:a11y-devs:candidate-schema:operation-result:0.1.0-draft",
+  "title": "Candidate OperationResultResponse",
+  "description": "CANDIDATE PROPOSAL ONLY (not published). Wire response for GET /v1/operations/{operation_id}/result on terminal finished operations within T_result.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "authority_id",
+    "operation_id",
+    "status",
+    "capability",
+    "capability_version",
+    "provider",
+    "artifacts",
+    "document",
+    "provenance",
+    "attempt",
+    "retention"
+  ],
+  "properties": {
+    "contract_version": {
+      "const": "operations.v1-candidate"
+    },
+    "authority_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+    },
+    "status": {
+      "const": "succeeded"
+    },
+    "capability": {
+      "type": "string",
+      "minLength": 1
+    },
+    "capability_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "provider": {
+      "type": "string",
+      "minLength": 1
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["artifact_id", "media_type", "size"],
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "media_type": { "type": "string", "minLength": 1 },
+          "size": { "type": "integer", "minimum": 0 },
+          "uri": { "type": ["string", "null"] },
+          "storage_backend": { "type": ["string", "null"] },
+          "filename": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "document": {},
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capability",
+        "capability_version",
+        "provider",
+        "provider_version",
+        "parameters_hash",
+        "started_at",
+        "completed_at",
+        "duration_ms"
+      ],
+      "properties": {
+        "capability": { "type": "string" },
+        "capability_version": { "type": "integer", "minimum": 1 },
+        "provider": { "type": "string" },
+        "provider_version": { "type": "string" },
+        "input_fingerprints": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "output_fingerprints": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "parameters_hash": { "type": "string" },
+        "model_versions": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "orientation": { "type": ["object", "null"] },
+        "started_at": { "type": "string", "format": "date-time" },
+        "completed_at": { "type": "string", "format": "date-time" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "cache_key": { "type": ["string", "null"] },
+        "cache_hit": { "type": "boolean" }
+      }
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["execution_attempt_number", "ownership_generation"],
+      "properties": {
+        "execution_attempt_id": { "type": ["string", "null"] },
+        "execution_attempt_number": { "type": "integer", "minimum": 1 },
+        "ownership_generation": { "type": "integer", "minimum": 1 },
+        "lease_expires_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["earliest_retained_at", "result_expires_at", "marker_expires_at"],
+      "properties": {
+        "earliest_retained_at": { "type": "string", "format": "date-time" },
+        "result_expires_at": { "type": "string", "format": "date-time" },
+        "marker_expires_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
