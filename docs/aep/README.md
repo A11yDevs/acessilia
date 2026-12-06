@@ -79,6 +79,8 @@ Routine progress and new evidence go in the issue or PR. Editorial changes after
 
 ### Pilot exercise for R1 and R2
 
+R2 is a separate later exercise, not a prerequisite for R1 acceptance or the 0.3.0 release.
+
 1. After presenting the final revision and under separate publication authorization, use the documentation PR to record the responsible maintainer's actual decision on R1 and verify the integrated bytes. Link its decision and immutable document from the index or tracking issue.
 2. In a later authorized documentation PR, propose R2 for the same ID using a real open decision, such as durable result retention and deduplication windows. Record the R1 permalink, R2 candidate commit and material diff. Keep any illustrative parameters explicitly hypothetical.
 3. In the R2 PR, list the affected delivery units, PRs, evidence and existing executions by reading the tracking issues and any applicable operational records. Match them to the changed dependency or acceptance criterion. Record the source revision and authorization, the revalidation needed and who must decide. Mark missing evidence or the absence of active work explicitly and use labelled examples for the exercise if needed.
