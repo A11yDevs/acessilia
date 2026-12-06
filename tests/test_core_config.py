@@ -529,7 +529,6 @@ async def test_a_replan_runs_on_the_executor_of_its_run(monkeypatch) -> None:
             "acessilia_core.pipeline.handlers.inspection:_handle_vision_page_inspection_method",
             "ports",
         ),
-        ("backend.service:process", "config"),
         ("acessilia_core.manifest.toolbox_extractor:ToolboxManifestExtractor.extract", "paths"),
         (
             "acessilia_core.agents.informational_structural:InformationalStructuralAgent.process",
@@ -626,6 +625,17 @@ def test_the_run_config_parameters_are_required(function, parameter) -> None:
 
     assert signature.default is inspect.Parameter.empty
     assert signature.kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_service_process_keeps_optional_config_for_external_benchmark_adapter() -> None:
+    """The external adapter keeps its migration bridge; in-repo calls pass config."""
+    import inspect
+
+    from backend.service import process
+
+    config = inspect.signature(process).parameters["config"]
+    assert config.kind is inspect.Parameter.KEYWORD_ONLY
+    assert config.default is None
 
 
 @pytest.mark.parametrize(

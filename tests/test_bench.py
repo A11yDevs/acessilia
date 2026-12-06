@@ -569,7 +569,9 @@ def test_compare_prints_strict_json(tmp_path, capsys):
     cli.main(["compare", str(tmp_path / "base"), str(tmp_path / "candidate")])
 
     out = json.loads(capsys.readouterr().out, parse_constant=lambda c: pytest.fail(f"non-JSON {c}"))
-    assert out["metric_deltas"]["tune_teds"] is None or out["metric_deltas"]["hold_teds"] is None
+    assert out["tune_delta"] is None
+    assert out["holdout_delta"] is None
+    assert out["metric_deltas"] == {}
 
 
 def test_compare_blocks_run_and_score_until_report_is_published(tmp_path, monkeypatch, capsys):

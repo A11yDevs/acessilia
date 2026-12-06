@@ -124,7 +124,7 @@ def payload_to_canonical(
         math_enricher=enricher,
         id_factory=lambda: f"doc-{uuid4().hex[:12]}",
     )
-    if isinstance(enricher, _SdkMathEnricher):
+    if enrich_math and isinstance(enricher, _SdkMathEnricher):
         if warnings := enricher.warnings():
             document.setdefault("technical_warnings", []).extend(warnings)
     if document.get("title") == _PLACEHOLDER_TITLE:

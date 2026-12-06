@@ -5,10 +5,6 @@ from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
-from docstruct.profiles import verbosity_for_mode
-from docstruct.text.paragraphs import merge_broken_paragraphs
-
-from backend.config.core_config import core_config_from_settings
 from acessilia_core.cache_keys import options_cache_key
 from acessilia_core.config import CoreConfig
 from acessilia_core.i18n import t
@@ -35,6 +31,7 @@ from acessilia_core.pipeline.payload import (
 )
 from acessilia_core.ports import RunOutcome
 from backend.agents.state_manager import TaskCancelledError, state_manager
+from backend.config.core_config import core_config_from_settings
 from backend.config.processing_identity import processing_cache_configuration
 from backend.config.settings import Settings, settings
 from backend.services import shutdown
@@ -44,6 +41,8 @@ from backend.services.model_call_metrics import record_payload_metadata
 from backend.services.model_calls import get_model_calls
 from backend.services.operation_registry import operation_registry
 from backend.services.run_ports import service_run_ports
+from docstruct.profiles import verbosity_for_mode
+from docstruct.text.paragraphs import merge_broken_paragraphs
 
 
 def _normalized_engine() -> str:
@@ -59,6 +58,28 @@ def _normalized_engine() -> str:
 def _resolve_process_config(config: CoreConfig | None) -> CoreConfig:
     """Keep the legacy benchmark call working while Core callers pass config."""
     return config if config is not None else core_config_from_settings()
+
+
+def _prepare_processed_result(
+    result: str | dict[str, Any],
+) -> tuple[str | dict[str, Any], str, dict[str, Any] | None, list[str] | None]:
+    canonical_metadata = None
+    technical_warnings = None
+    if isinstance(result, dict):
+        raw_text = result["text"]
+        canonical_metadata = record_payload_metadata(result.get("canonical_metadata"))
+        warnings = result.get("technical_warnings")
+        if isinstance(warnings, list):
+            technical_warnings = [str(item) for item in warnings]
+    else:
+        raw_text = result
+
+    raw_text = merge_broken_paragraphs(raw_text)
+    if isinstance(result, dict):
+        processed_result = {**result, "text": raw_text}
+    else:
+        processed_result = raw_text
+    return processed_result, raw_text, canonical_metadata, technical_warnings
 
 
 def _build_orchestrator():
@@ -392,25 +413,9 @@ async def process(
             if not shutdown.shutting_down():
                 operation_registry.clear(task_id)
 
-        canonical_metadata: dict[str, Any] | None = None
-        technical_warnings: list[str] | None = None
-        if isinstance(resultado, dict):
-            raw_text = resultado["text"]
-            payload_metadata = resultado.get("canonical_metadata")
-            canonical_metadata = record_payload_metadata(payload_metadata)
-            payload_warnings = resultado.get("technical_warnings")
-            if isinstance(payload_warnings, list):
-                technical_warnings = [str(item) for item in payload_warnings]
-        else:
-            raw_text = resultado
-
-        raw_text = merge_broken_paragraphs(raw_text)
-
-        processed_result: str | dict[str, Any]
-        if isinstance(resultado, dict):
-            processed_result = {**resultado, "text": raw_text}
-        else:
-            processed_result = raw_text
+        processed_result, raw_text, canonical_metadata, technical_warnings = (
+            _prepare_processed_result(resultado)
+        )
 
         state_manager.verificar_cancelamento(task_id)
         if not raw_text.strip():
