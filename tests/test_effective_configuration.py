@@ -306,6 +306,9 @@ def test_every_declared_value_appears_in_the_record() -> None:
 #: Every boolean ``Settings`` field, the record path it reaches and the
 #: ``CoreConfig`` field it fills (or ``None`` for a service-level setting).
 BOOLEAN_CASES: dict[str, tuple[str, str, str | None, str]] = {
+    "toolbox_verify_authority": (
+        "toolbox.verify_authority", "operational", "core", "toolbox.verify_authority",
+    ),
     "job_resume_on_restart": (
         "job_resume_on_restart", "operational", "service", "job_resume_on_restart",
     ),

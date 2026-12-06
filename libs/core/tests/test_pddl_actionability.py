@@ -19,6 +19,7 @@ silently:
 from __future__ import annotations
 
 import pytest
+import respx
 from core_config_support import core_config
 from pddl_support import (
     NOW,
@@ -728,10 +729,23 @@ class TestEveryHandlerIsCallable:
             manifest.extractor.configuration["toolbox_provider"] = "docling"
         # The registry of a run: a handler that takes the config gets it.
         handler = bind_run(
-            PddlAccessibilityOrchestrator._build_executor().registry, core_config(), RunPorts.none()
+            PddlAccessibilityOrchestrator._build_executor().registry,
+            core_config(toolbox={"verify_authority": method == "norm-fix"}), RunPorts.none()
         ).get(method)
 
-        result = handler(manifest, "o-1")
+        if method == "norm-fix":
+            # Exercise a provider refusal after authenticated identity discovery,
+            # rather than relying on an unconfirmed real network endpoint.
+            with respx.mock() as router:
+                router.get("http://toolbox-render.test/v1/operations/authority").respond(
+                    200, json={"authority_id": "store-normalize"}
+                )
+                router.post("http://toolbox-render.test/v1/capabilities/document.text.normalize:execute").respond(
+                    503, json={"code": "provider_unavailable"}
+                )
+                result = handler(manifest, "o-1")
+        else:
+            result = handler(manifest, "o-1")
 
         assert isinstance(result, MethodResult)
 

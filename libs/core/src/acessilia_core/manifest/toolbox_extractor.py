@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from contextlib import contextmanager
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,10 +21,17 @@ from acessilia_core.i18n.log_messages import (
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
 )
 from acessilia_core.logger import logger
-from acessilia_core.ports import OperationKind, RemoteOperations
+from acessilia_core.ports import (
+    RemoteOperations,
+    operation_fingerprint,
+    remote_operation,
+)
 from acessilia_core.run_identity import fusion_reuse_identity
-from acessilia_core.toolbox.toolbox_client import make_toolbox_client
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client, resume_config
 from acessilia_sdk.toolbox import (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
     ToolboxContractViolation,
     ToolboxError,
     ToolboxOperationCancelled,
@@ -34,7 +41,6 @@ from acessilia_sdk.toolbox import (
     ToolboxUnavailable,
     artifact_endpoint_urls,
     one_artifact_endpoint,
-    operation_context,
 )
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
 
@@ -137,22 +143,16 @@ class ToolboxManifestExtractor:
     available. The typed causes still distinguish what happened; the message
     does not assert that the provider executed the capability (#700).
 
-    A ``ToolboxOperationCancelled`` is neither of these: it is an intentional
-    terminal outcome, not a quality gap another provider might fill. It is
-    always re-raised, from the primary before the secondary is ever attempted
-    and from the secondary even with a complete primary result in hand --
-    never recorded as a degraded extraction (#1003).
+    ``ToolboxOperationCancelled`` always propagates from either provider
+    without degradation (#1003): its intentional terminal outcome cannot be
+    filled by another provider.
 
-    A ``ToolboxProviderOutputInvalid`` is also never a provider failure
-    eligible for degradation, even though it subclasses
-    ``ToolboxContractViolation``: it means the provider's own output failed
-    its published schema, a contract violation on the answer itself rather
-    than on availability, and ADR-0040 forbids giving it an implicit retry,
-    failover, resend or degraded result. Like a cancellation it is always
-    re-raised -- from the primary before the secondary runs and from the
-    secondary even with a complete primary result in hand. It stays a type
-    distinct from ``ToolboxOperationCancelled``: this module adds no explicit
-    recovery for it, but a future Core strategy may still decide one.
+    ``ToolboxProviderOutputInvalid`` propagates from either provider, even
+    with a complete primary result: ADR-0040 forbids implicit retry, failover,
+    resend or degradation for an output-schema violation. It remains distinct
+    from cancellation; a future explicit Core strategy may recover from it.
+    Authority refusals also propagate: another provider cannot confirm the
+    original operation's authority or outcome.
     """
 
     def __init__(
@@ -218,26 +218,6 @@ class ToolboxManifestExtractor:
             logger.warning(message)
             raise ToolboxTimeout(message) from exc
 
-    @staticmethod
-    @contextmanager
-    def _remote_operation(kind: OperationKind, operations: RemoteOperations | None):
-        """Register and label one remote call for cancellation (ADR-0019).
-
-        Outside a job (``operations`` is ``None``) there is no registry entry:
-        the call keeps the pre-ADR behaviour. Inside a job the operation id
-        stays the same across SDK retries and failover, while the SDK gives
-        each attempt its own attempt id.
-        """
-        if operations is None:
-            yield
-            return
-        operation_id = operations.begin(kind)
-        try:
-            with operation_context(operations.job_id, operation_id):
-                yield
-        finally:
-            operations.finish(operation_id)
-
     async def _extract_async(
         self,
         source_path: Path,
@@ -248,6 +228,7 @@ class ToolboxManifestExtractor:
         operations: RemoteOperations | None,
         dual_fusion: bool = True,
     ) -> ToolboxExtraction:
+        toolbox_config = resume_config(toolbox_config, operations)
         structure = self._client or make_toolbox_client(ToolboxStructureClient, toolbox_config)
         artifacts = self._artifact_client
         try:
@@ -390,14 +371,25 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         operations: RemoteOperations | None,
     ) -> tuple[str | None, bool, str | None]:
+        if toolbox_config.verify_authority and not (use_artifact_store and artifacts is not None):
+            raise ToolboxContractViolation("The verified pilot requires an artifact store; direct file submission is unsupported")
         if toolbox_config.use_artifact_store and not use_artifact_store:
             logger.info(t(LOG_ARTIFACT_STORE_DIRECT_INPUT))
         if not (use_artifact_store and artifacts is not None):
             return None, use_artifact_store, None
         try:
-            with self._remote_operation("upload", operations):
+            # #259 deliberately refuses identified uploads. Input staging is
+            # outside recoverable operations; only capability execution is named.
+            scope = nullcontext() if toolbox_config.verify_authority else remote_operation(
+                operations, "upload", authority=getattr(artifacts, "authority_id", None),
+                capability="artifact.upload",
+                request_fingerprint=operation_fingerprint("artifact.upload", source_sha256=file_sha256(source_path)),
+            )
+            with scope:
                 artifact_id = await artifacts.upload(source_path)
         except (ToolboxTimeout, ToolboxProviderUnavailable) as exc:
+            if toolbox_config.verify_authority:
+                raise
             upload_error = type(exc).__name__
             logger.warning(
                 t(LOG_ARTIFACT_UPLOAD_DEGRADED).format(error=upload_error)
@@ -421,7 +413,16 @@ class ToolboxManifestExtractor:
         primary_provider: str,
     ) -> tuple[dict[str, Any] | None, ToolboxError | None]:
         try:
-            with self._remote_operation("primary", operations):
+            fp = operation_fingerprint(
+                "document.structure.extract", source_sha256=file_sha256(source_path),
+                artifact_id=artifact_id, provider=primary_provider,
+                language="pt-BR", use_remote_cache=toolbox_config.use_remote_cache,
+            )
+            with remote_operation(
+                operations, "primary", authority=getattr(structure, "authority_id", None),
+                capability="document.structure.extract", request_fingerprint=fp,
+                verify_authority=toolbox_config.verify_authority,
+            ):
                 result = await structure.extract_structure(
                     file_path=None if artifact_id else source_path,
                     artifact_id=artifact_id,
@@ -558,6 +559,10 @@ class ToolboxManifestExtractor:
             else None
         )
         if artifact_id is not None and secondary_artifact_id is None:
+            if toolbox_config.verify_authority:
+                raise ToolboxAuthorityMismatch(
+                    "The verified pilot cannot resend an input to an independent secondary store"
+                )
             logger.info(t(LOG_ARTIFACT_STORE_DIRECT_INPUT))
         # With the primary's result in hand, the secondary gets only the time
         # left before the extraction-wide deadline, so a hung secondary degrades
@@ -566,7 +571,16 @@ class ToolboxManifestExtractor:
         budget = (
             _secondary_budget(toolbox_config, started_clock) if has_primary else None
         )
-        with self._remote_operation("secondary", operations):
+        fp = operation_fingerprint(
+            "document.structure.extract", source_sha256=file_sha256(source_path),
+            artifact_id=secondary_artifact_id, provider=secondary_provider,
+            language="pt-BR", use_remote_cache=toolbox_config.use_remote_cache,
+        )
+        with remote_operation(
+            operations, "secondary", authority=getattr(secondary_client, "authority_id", None),
+            capability="document.structure.extract", request_fingerprint=fp,
+            verify_authority=toolbox_config.verify_authority,
+        ):
             result = await _within(
                 budget,
                 secondary_client.extract_structure(
@@ -591,10 +605,15 @@ class ToolboxManifestExtractor:
         secondary_provider: str,
         extraction_failures: dict[str, str],
     ) -> dict[str, Any]:
+        # Authority refusals cannot be masked by a successful primary either:
+        # a different provider does not establish continuity of this operation.
         # A cancellation is a terminal outcome of the secondary's own call, not
         # a provider failure the primary's result could mask: it is always
         # re-raised, with or without a surviving primary result (#1003).
-        if isinstance(exc, ToolboxOperationCancelled):
+        if isinstance(exc, (
+            ToolboxOperationCancelled, ToolboxAuthorityMismatch,
+            ToolboxAuthoritySubstituted, ToolboxAuthorityUnconfirmed,
+        )):
             raise exc from primary_error
         # A provider-output-invalid is a contract violation on the answer
         # itself, not an availability gap the primary's result could offset:

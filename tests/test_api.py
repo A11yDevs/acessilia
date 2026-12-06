@@ -842,7 +842,8 @@ def test_cancel_respects_task_state(client, monkeypatch, status):
         assert manager.foi_cancelada(task_id) == (status == "cancelled")
 
 
-def test_cancel_reports_a_requested_remote_cancellation(client, monkeypatch):
+@pytest.mark.parametrize("verify_authority", [False, True])
+def test_cancel_reports_a_requested_remote_cancellation(client, monkeypatch, verify_authority):
     from backend.agents.state_manager import StateManager
     from backend.api import worker
     from backend.services import remote_cancellation
@@ -851,15 +852,24 @@ def test_cancel_reports_a_requested_remote_cancellation(client, monkeypatch):
     manager = StateManager()
     monkeypatch.setattr(worker, "state_manager", manager)
     task_id = manager.criar_tarefa(Path("doc.pdf"))
-    operation = operation_registry.begin(task_id, "primary")
+    authority = "api-cancel-store" if verify_authority else None
+    operation = operation_registry.begin(
+        task_id, "primary", authority=authority, verify_authority=verify_authority,
+    )
 
     class Client:
-        async def cancel(self, operation_id, *, task_id, timeout_seconds):
+        async def cancel(self, operation_id, *, task_id, timeout_seconds, **kwargs):
             assert operation_id == operation.operation_id
+            assert kwargs == (
+                {"expected_authority_id": authority, "verify_authority": True}
+                if verify_authority else {}
+            )
             return remote_cancellation.OperationCancelResult(
                 operation_id=operation_id,
                 state="cancel_requested",
                 cancel_requested=True,
+                authority_id=authority,
+                task_id=task_id,
             )
 
         async def close(self):

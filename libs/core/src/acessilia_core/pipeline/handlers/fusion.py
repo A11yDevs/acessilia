@@ -63,6 +63,9 @@ from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.run_identity import fusion_reuse_identity
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
@@ -499,7 +502,12 @@ def _handle_dual_provider_fusion_method(
         payload = _obtain_fusion_payload(
             manifest, config, source_path=source_path, artifact_id=artifact_id
         )
-    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+    # Authority refusals must reach the executor without alternative-method recovery.
+    except (
+        ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
+        ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
+        ToolboxProviderOutputInvalid,
+    ):
         raise
     except Exception as exc:  # noqa: BLE001
         return MethodResult(

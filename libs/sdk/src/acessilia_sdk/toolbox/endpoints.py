@@ -22,6 +22,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxProviderUnavailable,
     ToolboxTimeout,
 )
+from acessilia_sdk.toolbox.operation import normalize_authority_id
 
 #: Failures after which the next endpoint is tried.
 FAILOVER_ERRORS: tuple[type[ToolboxError], ...] = (
@@ -35,10 +36,21 @@ class ToolboxEndpoint:
     """One Toolbox instance: its base URL and, optionally, its own API key.
 
     Without an ``api_key`` the endpoint uses the client's key.
+
+    ``authority_id`` is the instance's opaque operational-authority identity
+    (ADR candidate for recoverable identified operations, #639/#1084 AR-02):
+    the thing a pinned operation must still be talking to, which is not
+    necessarily the configured reachability address. Obtaining and verifying
+    that identity from Toolbox's own admission response is #632's HTTP wire
+    binding and is not implemented yet; until it lands, ``authority_id``
+    defaults to ``base_url`` here as the conservative, explicitly-named
+    placeholder it always was, so a verified value can replace it later
+    without changing any caller or comparison in this module.
     """
 
     base_url: str
     api_key: str | None = None
+    authority_id: str | None = None
 
     def __post_init__(self) -> None:
         normalized = self.base_url.strip().rstrip("/")
@@ -65,6 +77,9 @@ class ToolboxEndpoint:
                 f"Toolbox base_url must be a URL httpx accepts, got {self.base_url!r}"
             ) from exc
         object.__setattr__(self, "base_url", normalized)
+        object.__setattr__(
+            self, "authority_id", normalize_authority_id(self.authority_id) or normalized
+        )
 
 
 def parse_endpoints(
