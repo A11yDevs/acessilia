@@ -729,7 +729,8 @@ class TestEveryHandlerIsCallable:
             manifest.extractor.configuration["toolbox_provider"] = "docling"
         # The registry of a run: a handler that takes the config gets it.
         handler = bind_run(
-            PddlAccessibilityOrchestrator._build_executor().registry, core_config(), RunPorts.none()
+            PddlAccessibilityOrchestrator._build_executor().registry,
+            core_config(toolbox={"verify_authority": method == "norm-fix"}), RunPorts.none()
         ).get(method)
 
         if method == "norm-fix":
