@@ -318,14 +318,15 @@ the durable profile or an output-enforcement gate.
 
 | Amendment/source | Version/reference | Incorporation/publication state |
 |---|---|---|
-| A01–A03, Toolbox Constitution Identity and principles 2/6 | Historical source [2c5e2885](https://github.com/A11yDevs/acessilia-toolbox/blob/2c5e2885655b245556861dacc4ed4a93933b40d0/docs/constitution.md); ratified addenda dated 2026-12-06 | Ratified. Source amendment PR/HEAD: **awaiting Coordinator reference**; no source merge is claimed. |
+| A01–A03, Toolbox Constitution Identity and principles 2/6 | [Amended constitution EN](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.md) / [PT](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.pt-br.md); revision `A01–A03@1`, 2026-12-06; HEAD `79d1518b365c10973ab0675bff1a46ada751b411` | Ratified and incorporated in separate [Toolbox Draft #260](https://github.com/A11yDevs/acessilia-toolbox/pull/260), preserving the historical [2c5e2885 baseline](https://github.com/A11yDevs/acessilia-toolbox/blob/2c5e2885655b245556861dacc4ed4a93933b40d0/docs/constitution.md). No source merge is claimed. |
 | D1–D7 direction and ADR-0020 reconciliation | ADR-0041 in [Core Draft #1096](https://github.com/A11yDevs/acessilia/pull/1096), ratified 2026-12-06 | Recorded here; implementation prerequisites remain. |
-| A04–A05, ADR-0006 | [v2 — ratified pilot addenda](https://github.com/A11yDevs/acessilia/blob/8972892e6fc6eaca7feff580753462196ae41670/docs/adr/0006-availability-and-failover.md#v2--ratified-pilot-addenda-2026-12-06), revision 2026-12-06; HEAD `8972892e6fc6eaca7feff580753462196ae41670` | Incorporated in separate [Draft #1098](https://github.com/A11yDevs/acessilia/pull/1098), preserving original text. No ADR-0006 source changes are carried by #1096; a Draft is not a merge. |
+| A04–A05, ADR-0006 | [v2 — ratified pilot addenda](https://github.com/A11yDevs/acessilia/blob/63d8d3e592f3c6a93e7a4e4aab3ae90db2327443/docs/adr/0006-availability-and-failover.md#v2--ratified-pilot-addenda-2026-12-06), revision 2026-12-06; HEAD `63d8d3e592f3c6a93e7a4e4aab3ae90db2327443` | Incorporated in separate [Draft #1098](https://github.com/A11yDevs/acessilia/pull/1098), preserving original text. No ADR-0006 source changes are carried by #1096; a Draft is not a merge. |
 
-The Toolbox slot must receive its exact PR URL and commit/blob reference when
-supplied; a moving branch or the historical source must not masquerade as the
-amended version. The dated revision identifies these documentation addenda, not
-a new wire contract, profile identifier or persistence implementation.
+The Coordinator supplied both source PR/HEAD references; the table pins each
+immutable amended version rather than a moving branch or historical baseline.
+Publication in these Drafts is not a merge. The dated revisions identify
+documentation addenda, not a new wire contract, profile identifier or persistence
+implementation.
 
 ## Clause reconciliation with ADR-0020
 
@@ -459,6 +460,6 @@ with source incorporation/version references in the register.
   persistence boundary, without requiring co-location or shared databases,
   volumes or authorities. Canonical ADR-0006 v2 A04/A05 addenda are recorded in
   separate Draft #1098, at the version pinned in the incorporation register;
-  this Draft #1096 records D1–D7. Toolbox A01–A03 source PR/HEAD remains to pin.
-  Implementation
+  this Draft #1096 records D1–D7. Toolbox A01–A03 is incorporated in separate
+  Draft #260, at the version pinned in the register. Implementation
   prerequisites, observe and durable-off remain unchanged.

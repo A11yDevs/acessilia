@@ -314,14 +314,14 @@ distintas; nenhuma isoladamente ativa perfil durável ou gate de enforcement.
 
 | Emenda/origem | Versão/referência | Estado de incorporação/publicação |
 |---|---|---|
-| A01–A03, Constituição Toolbox Identity e princípios 2/6 | Origem histórica [2c5e2885](https://github.com/A11yDevs/acessilia-toolbox/blob/2c5e2885655b245556861dacc4ed4a93933b40d0/docs/constitution.md); adendos ratificados datados 2026-12-06 | Ratificadas. PR/HEAD da emenda na origem: **aguardando referência do Coordinator**; não se declara merge na origem. |
+| A01–A03, Constituição Toolbox Identity e princípios 2/6 | [Constituição emendada EN](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.md) / [PT](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.pt-br.md); revisão `A01–A03@1`, 2026-12-06; HEAD `79d1518b365c10973ab0675bff1a46ada751b411` | Ratificadas e incorporadas no [Draft separado Toolbox #260](https://github.com/A11yDevs/acessilia-toolbox/pull/260), preservando a [base histórica 2c5e2885](https://github.com/A11yDevs/acessilia-toolbox/blob/2c5e2885655b245556861dacc4ed4a93933b40d0/docs/constitution.md). Não se declara merge na origem. |
 | Direção D1–D7 e conciliação ADR-0020 | ADR-0041 no [Draft Core #1096](https://github.com/A11yDevs/acessilia/pull/1096), ratificada em 2026-12-06 | Registradas aqui; pré-requisitos de implementação permanecem. |
-| A04–A05, ADR-0006 | [v2 — adendos piloto ratificados](https://github.com/A11yDevs/acessilia/blob/8972892e6fc6eaca7feff580753462196ae41670/docs/adr/0006-availability-and-failover.pt-br.md#v2--adendos-piloto-ratificados-2026-12-06), revisão 2026-12-06; HEAD `8972892e6fc6eaca7feff580753462196ae41670` | Incorporadas no [Draft separado #1098](https://github.com/A11yDevs/acessilia/pull/1098), preservando texto original. #1096 não contém mudanças na origem ADR-0006; Draft não é merge. |
+| A04–A05, ADR-0006 | [v2 — adendos piloto ratificados](https://github.com/A11yDevs/acessilia/blob/63d8d3e592f3c6a93e7a4e4aab3ae90db2327443/docs/adr/0006-availability-and-failover.pt-br.md#v2--adendos-piloto-ratificados-2026-12-06), revisão 2026-12-06; HEAD `63d8d3e592f3c6a93e7a4e4aab3ae90db2327443` | Incorporadas no [Draft separado #1098](https://github.com/A11yDevs/acessilia/pull/1098), preservando texto original. #1096 não contém mudanças na origem ADR-0006; Draft não é merge. |
 
-O slot Toolbox recebe URL exata do PR e referência commit/blob quando fornecidos;
-branch móvel ou origem histórica não representam a versão emendada. A revisão
-datada identifica estes adendos documentais, não contrato wire, identidade de
-perfil ou implementação de persistência nova.
+O Coordinator forneceu as referências PR/HEAD de ambas as origens; a tabela fixa
+cada versão emendada imutável, não branch móvel ou base histórica. Publicação
+nesses Drafts não é merge. Revisões datadas identificam adendos documentais, não
+contrato wire, identidade de perfil ou implementação de persistência nova.
 
 ## Conciliação de cláusulas com ADR-0020
 
@@ -452,6 +452,7 @@ origem no registro de incorporação.
   aprovou clarificação editorial de single-host por fronteira de persistência de
   cada componente, sem exigir co-localização ou bancos, volumes ou autoridades
   compartilhados. Adendos canônicos ADR-0006 v2 A04/A05 constam do Draft separado
-  #1098, na versão fixada no registro; este Draft #1096 registra D1–D7. PR/HEAD
-  de origem A01–A03 Toolbox seguem a fixar. Pré-requisitos de implementação,
+  #1098, na versão fixada no registro; este Draft #1096 registra D1–D7. A01–A03
+  Toolbox estão incorporadas no Draft separado #260, na versão fixada no registro.
+  Pré-requisitos de implementação,
   observe e durable off permanecem.
