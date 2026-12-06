@@ -301,7 +301,10 @@ execução própria; efeitos externos preservam suas garantias separadas.
    término; capability/provider/semântica de não reconhecimento e caso complementar.
 
 Owners Core/aplicação, SDK, Toolbox e infraestrutura revisam suas fronteiras.
-Architect/mantenedor resolvem escolhas e ratificam cláusulas afetadas pelo processo
-ADR; #640 fornece evidência técnica e #735 aceite integrado. Status Proposed não
-autoriza implementação, rollout, merge, ativação de feature/gate ou declaração de
-substituição já efetivada.
+Architect fornece o parecer arquitetural independente e as recomendações;
+os mantenedores decidem e ratificam as cláusulas normativas afetadas pelo processo
+de governança aplicável. Decisão e ratificação pertencem exclusivamente aos
+mantenedores. Parecer arquitetural, aceite normativo, autorização de implementação
+e aceite de release permanecem distintos. #640 fornece evidência técnica e #735
+aceite integrado. Status Proposed não autoriza implementação, rollout, merge,
+ativação de feature/gate ou declaração de substituição já efetivada.

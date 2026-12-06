@@ -311,7 +311,11 @@ unproven until exercised; external effects keep their own guarantees.
    semantics and complementary qualification case.
 
 Core/application, SDK, Toolbox and infrastructure owners must review their
-boundaries. Architect and maintainer resolve these choices and ratify affected
-normative clauses through the ADR process; #640 supplies technical evidence and
-#735 integrated acceptance. Proposed status authorizes no implementation, rollout,
-merge, feature/gate activation or claim that supersession already occurred.
+boundaries. Architect provides the independent architectural assessment and
+recommendations; maintainers decide and ratify the affected normative clauses
+through the applicable governance process. Decision and ratification belong
+exclusively to maintainers. Architectural assessment, normative acceptance,
+implementation authorization and release acceptance remain distinct. #640 supplies
+technical evidence and #735 integrated acceptance. Proposed status authorizes no
+implementation, rollout, merge, feature/gate activation or claim that supersession
+already occurred.
