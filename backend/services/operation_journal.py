@@ -70,17 +70,19 @@ _ADDITIVE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("submitted_at", "REAL"),
     ("attempt_count", "INTEGER NOT NULL DEFAULT 0"),
     ("last_attempt_id", "TEXT"),
+    # Old rows predate profile tracking: protect them from silent downgrade.
+    ("verify_authority", "INTEGER NOT NULL DEFAULT 1"),
 )
 
 _LEGACY_SELECT_COLUMNS = (
     "task_id, slot, operation_id, state, updated_at, "
-    "NULL, NULL, NULL, NULL, NULL, 0, NULL"
+    "NULL, NULL, NULL, NULL, NULL, 0, NULL, 1"
 )
 
 _SELECT_COLUMNS = (
     "task_id, slot, operation_id, state, updated_at, "
     "authority, capability, request_fingerprint, "
-    "created_at, submitted_at, attempt_count, last_attempt_id"
+    "created_at, submitted_at, attempt_count, last_attempt_id, verify_authority"
 )
 
 
@@ -147,6 +149,7 @@ class JournalEntry:
     submitted_at: float | None = None
     attempt_count: int = 0
     last_attempt_id: str | None = None
+    verify_authority: bool = True
 
 
 @dataclass(frozen=True)
@@ -295,6 +298,7 @@ def _row_to_entry(row: tuple[Any, ...]) -> JournalEntry:
         submitted_at=float(row[9]) if row[9] is not None else None,
         attempt_count=int(row[10]) if row[10] is not None else 0,
         last_attempt_id=str(row[11]) if row[11] is not None else None,
+        verify_authority=bool(row[12]),
     )
 
 
@@ -445,7 +449,11 @@ def _readonly_select_columns(connection: sqlite3.Connection) -> str | None:
     }
     if not columns:
         return None
-    return _SELECT_COLUMNS if "authority" in columns else _LEGACY_SELECT_COLUMNS
+    if "authority" not in columns:
+        return _LEGACY_SELECT_COLUMNS
+    if "verify_authority" not in columns:
+        return _SELECT_COLUMNS.rsplit(", ", 1)[0] + ", 1"
+    return _SELECT_COLUMNS
 
 
 def _fetch_entry_readonly(
@@ -574,8 +582,13 @@ def reserve(
     capability: str | None = None,
     request_fingerprint: str | None = None,
     candidate_operation_id: str | None = None,
+    verify_authority: bool | None = None,
 ) -> JournalReservation:
     """Atomically recover or durably reserve an operation identity BEFORE 1st submission.
+
+    Core callers pass an explicit verification profile. ``None`` preserves an
+    existing profile; new direct reservations default to protected verification.
+    An admitted profile is never silently downgraded or upgraded.
 
     Runs inside ``BEGIN IMMEDIATE``:
     - Existing row -> returns the original ``operation_id`` without overwriting it,
@@ -595,6 +608,16 @@ def reserve(
                 authority=norm_authority,
                 request_fingerprint=request_fingerprint,
             )
+            if verify_authority and not existing.verify_authority:
+                if existing.state != "reserved" or existing.submitted_at is not None:
+                    raise OperationAuthorityMismatchError(
+                        "An admitted legacy operation requires explicit reconciliation before profile upgrade"
+                    )
+                conn.execute(
+                    "UPDATE operation_journal SET verify_authority=1 WHERE task_id=? AND slot=?",
+                    (task_id, slot),
+                )
+                existing = _fetch_entry(conn, task_id, slot) or existing
             # Only bind authority onto a still-unsubmitted reservation; never guess
             # authority for a legacy row that may already have been submitted elsewhere.
             if (
@@ -610,13 +633,14 @@ def reserve(
                 existing = _fetch_entry(conn, task_id, slot) or existing
             return JournalReservation(entry=existing, created=False)
 
+        profile = verify_authority is not False
         op_id = candidate_operation_id or uuid.uuid4().hex
         conn.execute(
             """INSERT INTO operation_journal (
                    task_id, slot, operation_id, state, updated_at,
                    authority, capability, request_fingerprint,
-                   created_at, submitted_at, attempt_count, last_attempt_id
-               ) VALUES (?, ?, ?, 'reserved', ?, ?, ?, ?, ?, NULL, 0, NULL)""",
+                   created_at, submitted_at, attempt_count, last_attempt_id, verify_authority
+               ) VALUES (?, ?, ?, 'reserved', ?, ?, ?, ?, ?, NULL, 0, NULL, ?)""",
             (
                 task_id,
                 slot,
@@ -626,6 +650,7 @@ def reserve(
                 capability,
                 request_fingerprint,
                 now,
+                int(profile),
             ),
         )
         entry = JournalEntry(
@@ -641,6 +666,7 @@ def reserve(
             submitted_at=None,
             attempt_count=0,
             last_attempt_id=None,
+            verify_authority=profile,
         )
         return JournalReservation(entry=entry, created=True)
 
@@ -801,8 +827,9 @@ def set_state(task_id: str, operation_id: str, state: str) -> bool:
     with _connection(write=True) as conn:
         cursor = conn.execute(
             """UPDATE operation_journal SET state=?, updated_at=?
-               WHERE task_id=? AND operation_id=?""",
-            (state, time.time(), task_id, operation_id),
+               WHERE task_id=? AND operation_id=?
+                 AND (state NOT IN ('finished', 'cancelled', 'failed') OR state=?)""",
+            (state, time.time(), task_id, operation_id, state),
         )
         return cursor.rowcount > 0
 

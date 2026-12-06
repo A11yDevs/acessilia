@@ -27,7 +27,7 @@ from acessilia_core.ports import (
     remote_operation,
 )
 from acessilia_core.run_identity import fusion_reuse_identity
-from acessilia_core.toolbox.toolbox_client import make_toolbox_client
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client, resume_config
 from acessilia_sdk.toolbox import (
     ToolboxAuthorityMismatch,
     ToolboxAuthoritySubstituted,
@@ -228,6 +228,7 @@ class ToolboxManifestExtractor:
         operations: RemoteOperations | None,
         dual_fusion: bool = True,
     ) -> ToolboxExtraction:
+        toolbox_config = resume_config(toolbox_config, operations)
         structure = self._client or make_toolbox_client(ToolboxStructureClient, toolbox_config)
         artifacts = self._artifact_client
         try:

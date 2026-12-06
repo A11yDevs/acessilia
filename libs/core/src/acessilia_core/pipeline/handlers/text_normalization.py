@@ -27,7 +27,7 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_NORMALIZE_STALE,
 )
 from acessilia_core.ports import NormalizationOperationSlot, RunPorts, remote_operation
-from acessilia_core.toolbox.toolbox_client import make_toolbox_client
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client, resume_config
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.capabilities import provider_default
 from acessilia_sdk.toolbox.clients import ToolboxTextNormalizeClient
@@ -123,7 +123,8 @@ async def _observe(
     config: CoreConfig,
     ports: RunPorts,
 ) -> tuple[TextObservation, ...]:
-    client = make_toolbox_client(ToolboxTextNormalizeClient, config.toolbox)
+    toolbox = resume_config(config.toolbox, ports.operations)
+    client = make_toolbox_client(ToolboxTextNormalizeClient, toolbox)
     observations: list[TextObservation] = []
     try:
         for batch in batches:
@@ -138,7 +139,7 @@ async def _observe(
                 capability=CAPABILITY,
                 request_fingerprint=str(slot),
                 fallback_task_id=scope,
-                verify_authority=config.toolbox.verify_authority,
+                verify_authority=toolbox.verify_authority,
             ):
                 result = await client.normalize(
                     batch, use_remote_cache=config.toolbox.use_remote_cache

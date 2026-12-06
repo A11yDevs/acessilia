@@ -268,8 +268,14 @@ def _begin_operation(
     authority: str | None,
     capability: str | None,
     request_fingerprint: str | None,
+    verify_authority: bool,
 ) -> str:
     begin = operations.begin
+    if _accepts_kwarg(begin, "verify_authority"):
+        return begin(  # type: ignore[call-arg]
+            kind, authority=None, capability=capability,
+            request_fingerprint=request_fingerprint, verify_authority=verify_authority,
+        )
     if _accepts_kwarg(begin, "authority"):
         return begin(  # type: ignore[call-arg]
             kind,
@@ -416,7 +422,12 @@ def remote_operation(
         authority=None if verify_authority else authority,
         capability=capability,
         request_fingerprint=request_fingerprint,
+        verify_authority=verify_authority,
     )
+    # A recovered operation retains its admitted profile even after config changes.
+    requires_verification = getattr(operations, "requires_verification", None)
+    if callable(requires_verification):
+        verify_authority = verify_authority or requires_verification(operation_id)
     authority_lookup = getattr(operations, "authority_for", None)
     bound_authority = (
         authority_lookup(operation_id)

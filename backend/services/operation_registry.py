@@ -53,6 +53,7 @@ class ActiveOperation:
     kind: OperationKind
     started_at: float
     authority: str | None = None
+    verify_authority: bool = True
 
 
 class OperationRegistry:
@@ -73,6 +74,7 @@ class OperationRegistry:
         authority: str | None = None,
         capability: str | None = None,
         request_fingerprint: str | None = None,
+        verify_authority: bool | None = None,
     ) -> ActiveOperation:
         """Atomically reserve/recover and register one logical call before submission.
 
@@ -105,6 +107,7 @@ class OperationRegistry:
                 capability=capability,
                 request_fingerprint=request_fingerprint,
                 candidate_operation_id=candidate_id,
+                verify_authority=verify_authority,
             )
             operation = ActiveOperation(
                 task_id=task_id,
@@ -112,6 +115,7 @@ class OperationRegistry:
                 kind=kind,
                 started_at=time.time(),
                 authority=reservation.entry.authority,
+                verify_authority=reservation.entry.verify_authority,
             )
             with self._lock:
                 if task_id in self._cancelled_tasks:
@@ -135,6 +139,11 @@ class OperationRegistry:
             if op is None:
                 op = self._possibly_active.get(task_id, {}).get(operation_id)
             return op.authority if op is not None else None
+
+    def requires_verification(self, task_id: str, operation_id: str) -> bool:
+        with self._lock:
+            op = self._by_task.get(task_id, {}).get(operation_id)
+            return op.verify_authority if op is not None else True
 
     def mark_submitted(
         self,
@@ -202,6 +211,9 @@ class OperationRegistry:
                 f"reconcile_terminal requires a terminal state in {sorted(TERMINAL_STATES)}, "
                 f"got {state!r}"
             )
+        # Persistence failure must not release the conservative in-memory view.
+        if not operation_journal.set_state(task_id, operation_id, state):
+            return False
         with self._lock:
             for mapping in (self._by_task, self._possibly_active):
                 entries = mapping.get(task_id)
@@ -209,7 +221,7 @@ class OperationRegistry:
                     entries.pop(operation_id, None)
                     if not entries:
                         mapping.pop(task_id, None)
-        return operation_journal.set_state(task_id, operation_id, state)
+        return True
 
     def active(self, task_id: str) -> list[ActiveOperation]:
         with self._lock:
@@ -290,6 +302,7 @@ class JobOperations:
         authority: str | None = None,
         capability: str | None = None,
         request_fingerprint: str | None = None,
+        verify_authority: bool | None = None,
     ) -> str:
         return self._registry.begin(
             self.job_id,
@@ -297,7 +310,13 @@ class JobOperations:
             authority=authority,
             capability=capability,
             request_fingerprint=request_fingerprint,
+            verify_authority=verify_authority,
         ).operation_id
+
+    def requires_verification(self, operation_id: str | None = None) -> bool:
+        if operation_id is None:
+            return any(entry.verify_authority for entry in operation_journal.list_task_entries(self.job_id))
+        return self._registry.requires_verification(self.job_id, operation_id)
 
     def authority_for(self, operation_id: str) -> str | None:
         return self._registry.authority_for(self.job_id, operation_id)
