@@ -2,8 +2,15 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-18
+- **Revision:** v2 — A04–A05 pilot addenda, 2026-12-06
+- **Ratification:** Explicitly ratified by the maintainer on 2026-12-06 for the bounded pilot profile only.
 - **Components:** core, SDK, Toolbox, infrastructure
 - **Issues:** [#150](https://github.com/A11yDevs/acessilia/issues/150), [#152](https://github.com/A11yDevs/acessilia/issues/152) (P6)
+
+> **Pilot precedence:** The [v2 addenda](#v2--ratified-pilot-addenda-2026-12-06)
+> qualify the primary/shared-state and secondary failover clauses only for the
+> explicitly adopted pilot. The original decision and its audit below are
+> preserved as history and continue to apply outside that scope.
 
 ## Context
 
@@ -74,3 +81,97 @@ different implementation. Failovers are observable: the SDK calls an
   the combined error, and resend being off by default.
 - **Planned verification:** an end-to-end check with two Toolbox replicas
   behind a balancer, where stopping one replica must not fail a job.
+
+## v2 — Ratified pilot addenda (2026-12-06)
+
+The maintainer explicitly ratified A04–A05 on **2026-12-06**. This revision
+appends those addenda to the canonical ADR without deleting the 2026-10-18
+decision or the 2026-12-01 audit. It applies only to the explicitly adopted,
+versioned, opt-in pilot profile for new jobs described by ADR-0041. It does not
+migrate legacy/unselected jobs, activate a profile, authorize implementation,
+merge or deployment, or declare a runtime/release gate satisfied.
+
+### A04 — Primary mechanism and shared state
+
+> Compatible stateless replicas behind a balancer remain the architectural
+> evolution target. Substitution must preserve access to the original operational
+> authority and retained artifacts/results as well as contract compatibility;
+> artifact/cache compatibility alone is insufficient. The explicitly adopted
+> pilot uses independent Core and Toolbox SQLite databases on qualified
+> single-host storage. This pilot does not deliver multi-host HA or authorize
+> additional infrastructure. A future topology requires separate qualification.
+
+Single-host bounds the qualified persistence of **each component separately**.
+Core and Toolbox may run on different hosts. Single-host imposes no co-location
+requirement; they share no database, volume or authority. Neither component
+opens or mutates the other's store. Core's application-owned `history.db` and
+Toolbox's operational database remain independent, accessed through their
+respective contracts.
+
+Core retains logical and agentic sovereignty: workflow, planning, semantic
+decisions and logical effects/progress belong to Core and its application
+persistence. Toolbox remains stateless with respect to that state; executor
+instances remain substitutable. Only bounded, explicitly contracted operational
+records (admission, command binding, execution ownership, cancellation and
+result/payload-reference-digest) may persist in Toolbox's own qualified boundary,
+independently of an executor instance. Cache, locks and artifact presence are
+not authoritative operational results or proof of logical commitment. Retention
+and recovery guarantees remain explicit and bounded; no numerical window or
+perpetual guarantee is introduced here.
+
+SQLite is the bounded pilot choice, not a permanent architectural dependency
+of these guarantees. Persistence mechanisms remain technologically independent:
+contracts express domain guarantees rather than requiring a particular engine.
+Horizontal scalability through compatible stateless, substitutable executors
+remains an architectural objective. This single-host pilot qualifies neither
+multi-host HA nor survival of host/disk loss, and claims no deployed replica set.
+Future mechanisms/topologies require separate qualification without transferring
+Core semantic authority to Toolbox.
+
+### A05 — Secondary failover and bound-operation recovery
+
+> For an identified operation bound to an authority, timeout, network failure,
+> 503/504 or a compatible catalogue alone cannot authorize another execution on
+> an independent authority. Recover/reconcile through a compatible endpoint
+> serving the original authority, or suspend/refuse safely. In the planned flow,
+> F8 (`ToolboxOperationWaitTimeout`) remains non-terminal, not proven absence or
+> permission for another execution. No silent fallback or logical reapplication
+> follows from endpoint replacement.
+
+This qualifies recovery of bound identified operations in the adopted pilot,
+synchronous or asynchronous. A replacement endpoint must preserve the original
+operational authority and access to the retained result/artifact; endpoint or
+catalogue compatibility alone cannot establish that continuity. If recovery is
+unavailable or inconclusive, suspend/refuse safely rather than submit another
+execution to an independent authority. F8 does not prove failure, absence,
+cancellation or terminal completion. A different endpoint or operation identifier
+does not grant another logical application.
+
+This addendum introduces no endpoint, wire state or general retry/replan policy
+and does not rewrite independent-deployment behavior outside the pilot. The
+remaining ADR-0006 clauses, including observability and no silent fallbacks,
+remain intact. ADR-0019 operation ownership, ADR-0035 cancellation/publication
+boundaries and ADR-0040 invalid-output classification remain unchanged.
+
+### Cross-references and revision provenance
+
+- **Core ADR-0041:** [EN](https://github.com/A11yDevs/acessilia/blob/e7e70401b8ec85b26822b5f58900ac002c80ac39/docs/adr/0041-pilot-logical-commitment.md) / [PT](https://github.com/A11yDevs/acessilia/blob/e7e70401b8ec85b26822b5f58900ac002c80ac39/docs/adr/0041-pilot-logical-commitment.pt-br.md),
+  A04–A05 source in [Draft PR #1096](https://github.com/A11yDevs/acessilia/pull/1096),
+  read at HEAD `e7e70401b8ec85b26822b5f58900ac002c80ac39`. That snapshot still marks A01–A05 pending;
+  the subsequent explicit maintainer ratification of A04–A05 is recorded by this
+  dated revision. Direction ratification, amendment ratification, implementation
+  authorization and runtime/release acceptance remain separate.
+- **Toolbox Constitution A01–A03 amendment:** separate PR pending, HEAD to pin.
+  Its Identity and principles 2/6 own the corresponding Toolbox wording; this
+  Core revision neither edits that constitution nor transfers its authority.
+- **Related preserved contracts:** [ADR-0019](0019-operation-identifiers-and-cancellation.md),
+  [ADR-0035](0035-cancellation-publication-boundary.md),
+  [ADR-0040](0040-provider-output-validation.md).
+
+### Revision history
+
+- **v1 — 2026-10-18:** Accepted replica availability and secondary SDK failover.
+- **2026-12-01:** #938 configuration/catalogue audit retained above.
+- **v2 — 2026-12-06:** Explicit maintainer ratification of A04–A05, limited to
+  the adopted pilot; original text and unaffected scopes preserved. Documentation
+  only; no implementation or runtime qualification recorded.
