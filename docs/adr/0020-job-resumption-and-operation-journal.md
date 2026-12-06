@@ -12,8 +12,9 @@
 > **superseded under ADR-0041** only for its explicitly adopted pilot profile;
 > see [the ratified clause map](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020).
 > Historical text is preserved. This neither activates a profile nor authorizes
-> implementation; ADR-0041's conditions remain. Constitutional texts A01–A05 are
-> pending separate explicit ratification and are not enacted here.
+> implementation; ADR-0041's prerequisites remain. A01–A05 were explicitly
+> ratified separately on 2026-12-06; see ADR-0041 for source incorporation/version
+> references. Ratification does not authorize PL-02 implementation.
 <!-- /ADR-0041-PROPOSAL -->
 
 ## Context

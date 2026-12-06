@@ -12,8 +12,9 @@
 > somente no perfil piloto explicitamente adotado; ver
 > [mapa ratificado](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020).
 > Texto histórico preservado. Isso não ativa perfil ou autoriza implementação;
-> condições ADR-0041 permanecem. Textos constitucionais A01–A05 aguardam
-> ratificação explícita separada e não são efetivados aqui.
+> pré-requisitos ADR-0041 permanecem. A01–A05 foram ratificadas explicitamente
+> em separado em 2026-12-06; ver incorporação/versões na ADR-0041. Ratificação não
+> autoriza implementação PL-02.
 <!-- /ADR-0041-PROPOSAL -->
 
 ## Contexto

@@ -21,7 +21,7 @@ ones here instead of restating them.
 | [0003](0003-remote-only-operational-capabilities.md) | Operational capabilities run remotely, without local fallbacks | Accepted |
 | [0004](0004-single-source-of-truth-for-contracts.md) | One source of truth per contract | Accepted |
 | [0005](0005-artifact-references.md) | Reference-oriented processing with `ArtifactRef` | Superseded by [0015](0015-artifact-reference-v1.md) |
-| [0006](0006-availability-and-failover.md) | Availability through replicas; SDK failover as a secondary mechanism | Accepted |
+| [0006](0006-availability-and-failover.md) | Availability through replicas; SDK failover as a secondary mechanism | Accepted; amended by [0041](0041-pilot-logical-commitment.md), A04–A05 |
 | [0007](0007-manifest-model-and-mathml-conversion.md) | Canonical manifest model, and MathML conversion and verbalization of formulas | Accepted |
 | [0008](0008-math-capabilities-on-mathjax-and-mathcat.md) | The math capabilities run on MathJax and MathCAT | Accepted |
 | [0009](0009-legacy-unicode-repair.md) | Legacy PDF Unicode repair is a pure docstruct stage orchestrated by the core | Accepted |
@@ -55,7 +55,7 @@ ones here instead of restating them.
 | [0037](0037-causal-planning-profile.md) | A causal planning profile: the domain decides the composition | Proposed; proposes amendments to [0029](0029-symbolic-core-every-step-planned.md) and, for the causal profile only, [0036](0036-formula-conversion-invalidation.md) |
 | [0038](0038-domain-fragment-contract.md) | Curated domain fragments: the planning/domain-fragment@1 contract | Proposed |
 | [0040](0040-provider-output-validation.md) | Classify invalid provider output before availability recovery | Accepted |
-| [0041](0041-pilot-logical-commitment.md) | Atomic logical commitment for a bounded pilot | Accepted — direction ratified; ADR-0020 pilot clauses superseded; constitutional amendments pending explicit ratification |
+| [0041](0041-pilot-logical-commitment.md) | Atomic logical commitment for a bounded pilot | Accepted — direction and A01–A05 explicitly ratified; implementation prerequisites remain |
 
 ## Process
 

@@ -74,3 +74,57 @@ different implementation. Failovers are observable: the SDK calls an
   the combined error, and resend being off by default.
 - **Planned verification:** an end-to-end check with two Toolbox replicas
   behind a balancer, where stopping one replica must not fail a job.
+
+<!-- ADR-0041-SOURCE-ADDENDA -->
+## ADR-0041 addenda — ratified 2026-12-06
+
+The maintainer explicitly ratified [ADR-0041 A01–A05](0041-pilot-logical-commitment.md#constitutional-amendment-texts--explicitly-ratified-2026-12-06)
+as a block on 2026-12-06. This dated source revision incorporates A04/A05 below;
+the original text above is preserved as history. These addenda govern only the
+explicitly adopted pilot profile where specified; other clauses/scopes remain.
+The [source-incorporation register](0041-pilot-logical-commitment.md#source-incorporation-register--ratified-revision-2026-12-06)
+tracks Core/Toolbox document versions separately from ratification and merge.
+
+Core retains agentic/logical sovereignty. Toolbox workflow/planning/session and
+semantic-decision statelessness, executor substitutability and horizontal
+scalability remain architectural invariants. Operational persistence is bounded
+and explicitly contracted. Persistence mechanisms remain technology-independent
+at the domain boundary: SQLite is selected for this pilot, not a permanent
+architectural technology mandate or an additional infrastructure proposal.
+
+### A04 — ADR-0006, primary mechanism/shared-state addendum
+
+> Compatible stateless replicas behind a balancer remain the architectural
+> evolution target. Substitution must preserve access to the original operational
+> authority and retained artifacts/results as well as contract compatibility;
+> artifact/cache compatibility alone is insufficient. The explicitly adopted
+> pilot uses independent Core and Toolbox SQLite databases, each within its own
+> qualified single-host persistence boundary. This does not require co-location
+> or shared databases, volumes or authorities. This pilot does not deliver
+> multi-host HA or authorize additional infrastructure. A future topology requires
+> separate qualification.
+
+Applicability: the SQLite exception is pilot-only; the stateless/substitutable
+executor objective remains. Existing replica infrastructure is not claimed here.
+
+### A05 — ADR-0006, secondary failover addendum
+
+> For an identified operation bound to an authority, timeout, network failure,
+> 503/504 or a compatible catalogue alone cannot authorize another execution on
+> an independent authority. Recover/reconcile through a compatible endpoint
+> serving the original authority, or suspend/refuse safely. In the planned flow,
+> F8 (`ToolboxOperationWaitTimeout`) remains non-terminal, not proven absence or
+> permission for another execution. No silent fallback or logical reapplication
+> follows from endpoint replacement.
+
+Applicability: bound-operation recovery within the adopted pilot profile,
+synchronous or asynchronous; it does not invent a new endpoint, wire state or
+blanket retry/replan policy, or rewrite independent-deployment behavior outside
+that scope. ADR-0006's existing history and other clauses remain intact.
+
+These source addenda do not qualify storage, restore or runtime behavior, activate
+a profile, authorize implementation or accept a release. PL-02 requires approved
+semantic uniqueness, retention, profile/compatibility, restore and artifact
+prerequisites in ADR-0041; observe/durable-off remain. No co-location or shared
+Core/Toolbox database, volume or authority is required or implied.
+<!-- /ADR-0041-SOURCE-ADDENDA -->
