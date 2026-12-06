@@ -136,7 +136,7 @@ class ToolboxIncompatibleEndpoint(ToolboxCapabilityError):
 
 
 class ToolboxAuthorityMismatch(ToolboxError):
-    """The operation's bound operational authority is absent from the client's endpoints.
+    """The bound authority is absent from the endpoints or refused by the server.
 
     This is never an availability failure and never authorizes silent failover
     to another independent Toolbox deployment (#639).
@@ -162,7 +162,7 @@ class ToolboxAuthorityUnconfirmed(ToolboxError):
 
     Raised when the Toolbox's authenticated contractual surface is
     unreachable, times out, refuses authentication, or simply discloses no
-    identity (today's Toolbox, pending #255's contract) -- i.e. whenever the
+    identity (including UNKNOWN) -- i.e. whenever the
     probe itself is inconclusive. This is deliberately distinct from
     :class:`ToolboxAuthoritySubstituted`: a probe failure is never proof of
     substitution, but it is equally never accepted as a positive identity

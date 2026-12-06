@@ -427,7 +427,7 @@ class ToolboxCapabilityClient:
         """
         if operation is None or not operation.verify_authority:
             return None
-        probe = await probe_authority(http)
+        probe = await probe_authority(http, expected=operation.authority_id)
         confirmation = confirm_authority(
             probe, expected=operation.authority_id, base_url=endpoint.base_url
         )

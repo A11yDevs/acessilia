@@ -12,13 +12,10 @@ from :mod:`backend.services.operation_journal` via ``OperationContext``, not
 from in-memory SDK state, and the module no longer lets an unconfirmed probe
 stand in for a positive identity match.
 
-Toolbox does not yet publish a dedicated identity field for this (Toolbox
-#255 owns that contract: its durable operational store is the store/DB this
-identity is meant to come from). Pending that, :func:`probe_authority`
-queries the only authenticated surface already published,
-``GET /v1/health``, for the candidate-contract header/body field
-(``X-Acessilia-Authority-Id``). Two things this module deliberately never
-does, both regressions fixed from the pre-reconciliation #1085 probe:
+Toolbox #259 publishes the authenticated ``GET /v1/operations/authority``
+identity surface and ``X-Acessilia-Authority-Id`` response header. Expected
+identities travel as ``X-Acessilia-Expected-Authority-Id`` on discovery and
+execution. Two things this module deliberately never does:
 
 - It never treats ``version``/``git_commit``/``image_tag`` as identity. They
   are captured only as a diagnostic fingerprint for logs -- two independent
@@ -44,6 +41,7 @@ from acessilia_sdk.toolbox.errors import (
 )
 from acessilia_sdk.toolbox.operation import (
     AUTHORITY_ID_HEADER,
+    EXPECTED_AUTHORITY_ID_HEADER,
     OperationContext,
     normalize_authority_id,
 )
@@ -87,27 +85,32 @@ def diagnostic_fingerprint(payload: object) -> str | None:
     return normalize_authority_id("|".join(fields))
 
 
-async def probe_authority(http: httpx.AsyncClient) -> AuthorityProbe:
-    """Query the Toolbox's authenticated contractual surface for its disclosed identity.
+def _positive_identity(value: str | None) -> str | None:
+    identity = normalize_authority_id(value)
+    return None if identity is None or identity.casefold() == "unknown" else identity
 
-    Calls the already-published ``GET /v1/health`` (authenticated: it goes
-    through the client's configured auth headers like any other request) and
-    looks for the candidate-contract field, as a response header first and
-    the JSON body second. A transport failure, timeout, ``401``, or any
-    other non-success status is ``"failed"``; a reachable response
-    disclosing neither field is ``"undisclosed"`` (today's Toolbox, pending
-    #255's contract). Neither is ever coerced into a positive identity --
-    see :func:`confirm_authority`.
+
+async def probe_authority(
+    http: httpx.AsyncClient, *, expected: str | None = None
+) -> AuthorityProbe:
+    """Discover the store identity through Toolbox's authenticated operations surface.
+
+    Missing/UNKNOWN identities, transport failures and non-success responses
+    never establish continuity. On resume, send the journal's expected identity
+    so the server can refuse substitution before admission as well.
     """
     try:
-        response = await http.get("/v1/health")
+        response = await http.get(
+            "/v1/operations/authority",
+            headers={EXPECTED_AUTHORITY_ID_HEADER: expected} if expected else {},
+        )
     except httpx.TimeoutException as exc:
         return AuthorityProbe("failed", None, None, f"timeout: {exc}")
     except httpx.RequestError as exc:
         return AuthorityProbe("failed", None, None, f"unreachable: {exc}")
     if response.status_code == 401:
         return AuthorityProbe("failed", None, None, "unauthorized")
-    if response.is_error:
+    if not response.is_success:
         return AuthorityProbe("failed", None, None, f"http {response.status_code}")
     try:
         payload = response.json()
@@ -115,9 +118,11 @@ async def probe_authority(http: httpx.AsyncClient) -> AuthorityProbe:
         payload = None
     fingerprint = diagnostic_fingerprint(payload)
     body_field = payload.get("authority_id") if isinstance(payload, dict) else None
-    disclosed = normalize_authority_id(
-        response.headers.get(AUTHORITY_ID_HEADER)
-    ) or normalize_authority_id(body_field if isinstance(body_field, str) else None)
+    header_field = response.headers.get(AUTHORITY_ID_HEADER)
+    disclosed = _positive_identity(
+        header_field if header_field is not None
+        else body_field if isinstance(body_field, str) else None
+    )
     if disclosed is None:
         return AuthorityProbe("undisclosed", None, fingerprint, "no authority_id published")
     return AuthorityProbe("confirmed", disclosed, fingerprint, "disclosed")
@@ -148,7 +153,11 @@ def confirm_authority(
       when ``expected`` was ``None``, i.e. nothing was bound to compare
       against yet and this probe establishes it).
     """
-    if probe.outcome != "confirmed":
+    if (
+        probe.outcome != "confirmed"
+        or _positive_identity(probe.authority_id) is None
+        or (expected is not None and _positive_identity(expected) is None)
+    ):
         raise ToolboxAuthorityUnconfirmed(
             f"{base_url}: could not confirm the operational authority "
             f"({probe.detail}); refusing to submit without a verified identity"
@@ -169,17 +178,16 @@ def check_response_authority(
 ) -> None:
     """Catch a substitution that happened between the pre-flight probe and this attempt.
 
-    A second, independent check on the *actual* dispatched request's own
-    response -- not the earlier probe -- so an authority swapped in right
-    after a successful pre-flight confirmation (the same race the candidate
-    contract's server-side ``409 authority_mismatch`` also guards against)
-    is still caught here even against a Toolbox that does not yet enforce it
-    itself. A response that discloses nothing is not re-litigated as a fresh
-    "unconfirmed" refusal here (the pre-flight probe already settled that);
-    only a *positively different* disclosed value is ever treated as proof
-    of substitution.
+    Successful results must disclose the bound identity themselves, closing
+    the race after discovery. Error responses without a positive identity
+    remain refusals and retain their typed cancellation/provider-output errors.
     """
-    disclosed = normalize_authority_id(response.headers.get(AUTHORITY_ID_HEADER))
+    disclosed = _positive_identity(response.headers.get(AUTHORITY_ID_HEADER))
+    if disclosed is None and response.is_success:
+        raise ToolboxAuthorityUnconfirmed(
+            f"{base_url}: this attempt did not confirm its operational authority; "
+            "refusing its result"
+        )
     if disclosed is not None and disclosed != expected:
         raise ToolboxAuthoritySubstituted(
             f"{base_url} was admitted under authority {expected!r}; this "

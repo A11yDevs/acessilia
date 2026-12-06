@@ -19,6 +19,7 @@ from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, ToolboxCapa
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
     ToolboxAuthenticationError,
+    ToolboxAuthorityMismatch,
     ToolboxCapabilityError,
     ToolboxCapabilityNotFound,
     ToolboxContractViolation,
@@ -71,6 +72,7 @@ def media_type_for(path: Path) -> str:
 #: Status-only classifications (401, 415, 503, 504, invalid input) live in the
 #: helpers below; the SDK contract fixture pins both kinds of decision.
 _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
+    (409, "authority_mismatch"): (ToolboxAuthorityMismatch, "Authority mismatch"),
     (400, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
     (400, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
     (404, "artifact_not_found"): (ToolboxArtifactNotFound, "Artifact not found"),

@@ -392,9 +392,9 @@ def remote_operation(
     SDK's own live-confirmed value, reported back through the pre-attempt
     hook, is), and ``operation_context`` is told to run the probe/confirm
     step unconditionally inside ``_with_failover`` rather than trusting the
-    endpoint's configured placeholder. Defaults to ``False``: every existing
-    caller keeps today's unverified placeholder behaviour unchanged, pending
-    Toolbox #255 publishing the real identity contract.
+    endpoint's configured placeholder. Defaults to ``False`` for compatibility;
+    the extraction and normalization callers explicitly enable verification
+    against Toolbox's operations-authority surface (#259).
     """
     if operations is None:
         if fallback_task_id is None:

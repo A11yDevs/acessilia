@@ -19,7 +19,16 @@ from acessilia_core.i18n import reset_request_locale, set_request_locale
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.handlers.text_normalization import _handle_norm_fix_method
 from acessilia_core.ports import RunPorts
-from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
+from acessilia_sdk.toolbox.errors import (
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
+from acessilia_sdk.toolbox.operation import (
+    AUTHORITY_ID_HEADER,
+    EXPECTED_AUTHORITY_ID_HEADER,
+)
 
 ENDPOINT = "http://toolbox-render.test/v1/capabilities/document.text.normalize:execute"
 
@@ -107,7 +116,14 @@ class Probe:
             },
         }
         self.change(payload)
-        return httpx.Response(200, json=payload)
+        return httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-normalize"}, json=payload)
+
+
+@pytest.fixture(autouse=True)
+def authority(respx_mock):
+    return respx_mock.get("http://toolbox-render.test/v1/operations/authority").respond(
+        200, headers={AUTHORITY_ID_HEADER: "store-normalize"}, json={"authority_id": "store-normalize"}
+    )
 
 
 @pytest.fixture
@@ -433,3 +449,70 @@ def test_provider_configuration_revision_rotates_journal_identity(provider, resp
     assert run("configuration-b").success
     assert requests[0][0] == requests[1][0] != requests[2][0]
     assert len(journal) == 2
+
+
+@pytest.mark.parametrize("failure", ["UNKNOWN", "absent", "401", "timeout"])
+def test_unconfirmed_authority_refuses_normalization_before_dispatch(provider, authority, failure):
+    if failure == "timeout":
+        authority.mock(side_effect=httpx.ReadTimeout("identity timed out"))
+    else:
+        authority.respond(
+            401 if failure == "401" else 200,
+            json={"authority_id": "UNKNOWN"} if failure == "UNKNOWN" else {},
+        )
+    manifest = manifest_for(["ﬁ"])
+    with pytest.raises(ToolboxAuthorityUnconfirmed):
+        normalize(manifest)
+    assert not provider.requests
+    assert manifest.elements[0].text == "ﬁ"
+
+
+def test_confirmed_authority_is_sent_on_normalization(provider):
+    assert normalize(manifest_for(["ﬁ"])).success
+    assert provider.requests[0][0].headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-normalize"
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "error"),
+    [(409, "operation_cancelled", ToolboxOperationCancelled),
+     (502, "provider_output_invalid", ToolboxProviderOutputInvalid)],
+)
+def test_terminal_errors_keep_their_type_under_verified_normalization(respx_mock, status, code, error):
+    respx_mock.post(ENDPOINT).respond(status, json={"code": code})
+    with pytest.raises(error):
+        normalize(manifest_for(["ﬁ"]))
+
+
+def test_normalization_resume_checks_the_bound_identity_at_the_same_url(provider, authority):
+    journal, authorities = {}, {}
+
+    class BoundOperations(Operations):
+        def authority_for(self, operation_id):
+            return authorities.get(operation_id)
+
+        def mark_submitted(self, kind, operation_id, *, attempt_id=None, authority=None):
+            authorities[operation_id] = authority
+
+    def timeout(_):
+        raise httpx.ReadTimeout("lost normalization response")
+
+    provider.before = timeout
+    assert not normalize(
+        manifest_for(["ﬁ"]), replace(RunPorts.none(), operations=BoundOperations(journal))
+    ).success
+    original_id = provider.requests[0][0].headers["X-Acessilia-Operation-Id"]
+    assert authorities[original_id] == "store-normalize"
+    authority.respond(200, json={"authority_id": "store-replacement"})
+    with pytest.raises(ToolboxAuthoritySubstituted):
+        normalize(manifest_for(["ﬁ"]), replace(RunPorts.none(), operations=BoundOperations(journal)))
+    assert len(provider.requests) == 1
+    assert authority.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-normalize"
+
+    authority.respond(200, json={"authority_id": "store-normalize"})
+    provider.before = lambda _: None
+    assert normalize(
+        manifest_for(["ﬁ"]), replace(RunPorts.none(), operations=BoundOperations(journal))
+    ).success
+    request = provider.requests[-1][0]
+    assert request.headers["X-Acessilia-Operation-Id"] == original_id
+    assert request.headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-normalize"

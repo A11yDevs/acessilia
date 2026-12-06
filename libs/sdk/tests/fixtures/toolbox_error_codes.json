@@ -18,6 +18,7 @@
     {"status": 404, "code": "split_not_found", "expected": "ToolboxSplitNotFound"},
     {"status": 404, "code": "item_not_found", "expected": "ToolboxItemNotFound"},
     {"status": 404, "code": "operation_not_found", "expected": "ToolboxOperationNotFound"},
+    {"status": 409, "code": "authority_mismatch", "expected": "ToolboxAuthorityMismatch", "source": false, "policy": "durable-operations", "reference": "A11yDevs/acessilia-toolbox#259 (separate durable store error taxonomy)"},
     {"status": 409, "code": "provider_not_bound", "expected": "ToolboxProviderNotBound"},
     {"status": 409, "code": "operation_cancelled", "expected": "ToolboxOperationCancelled"},
     {"status": 413, "code": "upload_too_large", "expected": "ToolboxUploadTooLarge"},

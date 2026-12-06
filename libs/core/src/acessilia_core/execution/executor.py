@@ -59,6 +59,9 @@ from acessilia_core.manifest.models import (
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import NominalPlan, PlanStep
 from acessilia_sdk.toolbox import (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
@@ -655,7 +658,13 @@ class ExecutorAgent:
                 message=f"{type(exc).__name__}: {exc}",
                 artifact_ids=[],
             )
-            if isinstance(exc, (ToolboxOperationCancelled, ToolboxProviderOutputInvalid)):
+            if isinstance(exc, (
+                ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
+                ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
+                ToolboxProviderOutputInvalid,
+            )):
+                # An authority refusal cannot authorize another method under
+                # an independent authority; preserve it without a replan.
                 # A cancellation is a terminal outcome of this method, not a
                 # quality gap another admissible method could offset: unlike
                 # an ordinary method failure, it must not leave the obligation

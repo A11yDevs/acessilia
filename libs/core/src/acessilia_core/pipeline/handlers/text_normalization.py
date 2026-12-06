@@ -31,7 +31,14 @@ from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.capabilities import provider_default
 from acessilia_sdk.toolbox.clients import ToolboxTextNormalizeClient
-from acessilia_sdk.toolbox.errors import ToolboxError, ToolboxProviderOutputInvalid
+from acessilia_sdk.toolbox.errors import (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
+    ToolboxError,
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
 from acessilia_sdk.toolbox.text_normalization import (
     CAPABILITY,
     DOCSTRUCT_VERSION,
@@ -131,6 +138,7 @@ async def _observe(
                 capability=CAPABILITY,
                 request_fingerprint=str(slot),
                 fallback_task_id=scope,
+                verify_authority=True,
             ):
                 result = await client.normalize(
                     batch, use_remote_cache=config.toolbox.use_remote_cache
@@ -170,7 +178,13 @@ def _handle_norm_fix_method(
         observations = run_sync(
             _observe(batches, _scope(before, config, ports), config=config, ports=ports)
         )
-    except ToolboxProviderOutputInvalid:
+    except (
+        ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
+        ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
+        ToolboxProviderOutputInvalid,
+    ):
+        # Authority and cancellation refusals also abort the run: an alternative
+        # method cannot confirm the original operation's authority or outcome.
         # A contract violation on the provider's own output, not a refusal
         # of this batch: a failed MethodResult here would let the executor
         # replan into an alternative method (human-review) as though

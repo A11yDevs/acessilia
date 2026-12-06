@@ -30,6 +30,9 @@ from acessilia_core.ports import (
 from acessilia_core.run_identity import fusion_reuse_identity
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox import (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
     ToolboxContractViolation,
     ToolboxError,
     ToolboxOperationCancelled,
@@ -231,7 +234,7 @@ class ToolboxManifestExtractor:
     ):
         with remote_operation(
             operations, kind, authority=authority, capability=capability,
-            request_fingerprint=request_fingerprint,
+            request_fingerprint=request_fingerprint, verify_authority=True,
         ):
             yield
 
@@ -608,10 +611,15 @@ class ToolboxManifestExtractor:
         secondary_provider: str,
         extraction_failures: dict[str, str],
     ) -> dict[str, Any]:
+        # Authority refusals cannot be masked by a successful primary either:
+        # a different provider does not establish continuity of this operation.
         # A cancellation is a terminal outcome of the secondary's own call, not
         # a provider failure the primary's result could mask: it is always
         # re-raised, with or without a surviving primary result (#1003).
-        if isinstance(exc, ToolboxOperationCancelled):
+        if isinstance(exc, (
+            ToolboxOperationCancelled, ToolboxAuthorityMismatch,
+            ToolboxAuthoritySubstituted, ToolboxAuthorityUnconfirmed,
+        )):
             raise exc from primary_error
         # A provider-output-invalid is a contract violation on the answer
         # itself, not an availability gap the primary's result could offset:

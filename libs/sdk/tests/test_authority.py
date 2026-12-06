@@ -47,7 +47,7 @@ async def _probe(router_setup) -> AuthorityProbe:
 @pytest.mark.asyncio
 async def test_probe_confirms_from_the_response_header() -> None:
     probe = await _probe(
-        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+        lambda r: r.get(f"{BASE_URL}/v1/operations/authority").mock(
             return_value=httpx.Response(
                 200, headers={AUTHORITY_ID_HEADER: "store-abc"}, json={}
             )
@@ -59,7 +59,7 @@ async def test_probe_confirms_from_the_response_header() -> None:
 @pytest.mark.asyncio
 async def test_probe_confirms_from_the_body_field_when_no_header() -> None:
     probe = await _probe(
-        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+        lambda r: r.get(f"{BASE_URL}/v1/operations/authority").mock(
             return_value=httpx.Response(200, json={"authority_id": "store-xyz"})
         )
     )
@@ -70,7 +70,7 @@ async def test_probe_confirms_from_the_body_field_when_no_header() -> None:
 @pytest.mark.asyncio
 async def test_probe_header_wins_over_a_conflicting_body_field() -> None:
     probe = await _probe(
-        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+        lambda r: r.get(f"{BASE_URL}/v1/operations/authority").mock(
             return_value=httpx.Response(
                 200,
                 headers={AUTHORITY_ID_HEADER: "store-abc"},
@@ -89,7 +89,7 @@ async def test_undisclosed_deployment_is_not_confirmed_even_with_a_build_fingerp
     """A legacy/pre-#255 Toolbox publishes only version/git_commit/image_tag:
     that is captured as a diagnostic, but never resolved to an authority_id."""
     probe = await _probe(
-        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+        lambda r: r.get(f"{BASE_URL}/v1/operations/authority").mock(
             return_value=httpx.Response(200, json=BUILD_FIELDS)
         )
     )
@@ -105,7 +105,7 @@ async def test_identical_build_independent_stores_disclose_distinct_authorities(
     decides identity, the disclosed field does (#255)."""
 
     def _route(router, store_authority: str) -> None:
-        router.get(f"{BASE_URL}/v1/health").mock(
+        router.get(f"{BASE_URL}/v1/operations/authority").mock(
             return_value=httpx.Response(
                 200,
                 headers={AUTHORITY_ID_HEADER: store_authority},
@@ -125,7 +125,7 @@ async def test_same_store_restart_or_upgrade_discloses_the_same_authority() -> N
     changes, the persisted authority_id does not."""
 
     def _route(router, build_fields: dict) -> None:
-        router.get(f"{BASE_URL}/v1/health").mock(
+        router.get(f"{BASE_URL}/v1/operations/authority").mock(
             return_value=httpx.Response(
                 200,
                 headers={AUTHORITY_ID_HEADER: "store-abc"},
@@ -162,7 +162,7 @@ def test_diagnostic_fingerprint_is_none_without_any_build_field() -> None:
     ids=["timeout", "unreachable", "unauthorized", "server-error"],
 )
 async def test_probe_failures_are_never_confirmed(mock, reason) -> None:
-    probe = await _probe(lambda r: r.get(f"{BASE_URL}/v1/health").mock(**mock))
+    probe = await _probe(lambda r: r.get(f"{BASE_URL}/v1/operations/authority").mock(**mock))
     assert probe.outcome == "failed"
     assert probe.authority_id is None
     assert reason in probe.detail
@@ -171,7 +171,7 @@ async def test_probe_failures_are_never_confirmed(mock, reason) -> None:
 @pytest.mark.asyncio
 async def test_a_non_json_response_is_undisclosed_not_a_crash() -> None:
     probe = await _probe(
-        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+        lambda r: r.get(f"{BASE_URL}/v1/operations/authority").mock(
             return_value=httpx.Response(200, content=b"not json")
         )
     )
@@ -252,12 +252,18 @@ def test_response_authority_matching_expected_is_a_no_op() -> None:
     check_response_authority(response, expected="store-abc", base_url=BASE_URL)
 
 
-def test_response_authority_disclosing_nothing_is_not_re_flagged() -> None:
-    """The pre-flight probe already settled unconfirmed-vs-confirmed; an
-    attempt's own response that discloses nothing is not downgraded to a
-    fresh refusal here (it would mask the real HTTP outcome)."""
-    response = httpx.Response(200)
-    check_response_authority(response, expected="store-abc", base_url=BASE_URL)
+@pytest.mark.parametrize("identity", [None, "", "UNKNOWN", " unknown "])
+def test_success_without_a_positive_response_identity_is_refused(identity) -> None:
+    headers = {} if identity is None else {AUTHORITY_ID_HEADER: identity}
+    with pytest.raises(ToolboxAuthorityUnconfirmed):
+        check_response_authority(
+            httpx.Response(200, headers=headers), expected="store-abc", base_url=BASE_URL
+        )
+
+
+@pytest.mark.parametrize("status", [401, 409, 502])
+def test_error_without_identity_keeps_its_http_outcome(status) -> None:
+    check_response_authority(httpx.Response(status), expected="store-abc", base_url=BASE_URL)
 
 
 def test_response_authority_disclosing_a_different_identity_is_a_substitution() -> None:
@@ -302,3 +308,28 @@ def test_gate_raises_when_verification_is_requested_and_the_response_disagrees()
             check_operation_response_authority(
                 response, current_operation(), base_url=BASE_URL
             )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("identity", ["UNKNOWN", "unknown", " UNKNOWN ", ""])
+@pytest.mark.parametrize("field", ["header", "body"])
+async def test_unknown_and_blank_are_never_positive_identities(identity, field):
+    probe = await _probe(
+        lambda r: r.get(f"{BASE_URL}/v1/operations/authority").respond(
+            200,
+            headers={AUTHORITY_ID_HEADER: identity} if field == "header" else {},
+            json={"authority_id": identity if field == "body" else "store-fallback"},
+        )
+    )
+    assert probe.outcome == "undisclosed" and probe.authority_id is None
+    for expected in (None, "store-abc", "UNKNOWN"):
+        with pytest.raises(ToolboxAuthorityUnconfirmed):
+            confirm_authority(probe, expected=expected, base_url=BASE_URL)
+
+
+def test_unknown_expected_identity_does_not_authorize_a_new_binding():
+    with pytest.raises(ToolboxAuthorityUnconfirmed):
+        confirm_authority(
+            AuthorityProbe("confirmed", "store-a", None, "disclosed"),
+            expected="UNKNOWN", base_url=BASE_URL,
+        )
