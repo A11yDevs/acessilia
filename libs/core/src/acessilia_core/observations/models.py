@@ -81,9 +81,18 @@ class PayloadContract(ObservationModel):
 
 
 class BaseOutcome(ObservationModel):
+    kind: str
     code: NonEmpty | None = None
     evidence: OutcomeEvidence | None = None
     provenance: JsonObject | None = None
+
+    @model_validator(mode="after")
+    def consistent_outcome_state(self) -> BaseOutcome:
+        expected = {"result": "finished", "failure": "failed", "cancelled": "cancelled"}.get(self.kind)
+        if expected is not None and self.evidence is not None:
+            if self.evidence.terminal is False or self.evidence.state not in {None, expected}:
+                raise ValueError("outcome contradicts operational evidence; acknowledgement is not terminal")
+        return self
 
 
 class ResultOutcome(BaseOutcome):
@@ -99,32 +108,15 @@ class ResultOutcome(BaseOutcome):
             raise ValueError("a result requires an available payload or reference")
         if self.digest is not None and self.reference is None:
             raise ValueError("digest describes a supplied artifact reference, not invented payload bytes")
-        if self.evidence is not None:
-            if self.evidence.terminal is False or self.evidence.state not in {None, "finished"}:
-                raise ValueError("a result contradicts the observed operational state")
         return self
 
 
 class FailureOutcome(BaseOutcome):
     kind: Literal["failure"]
 
-    @model_validator(mode="after")
-    def consistent_failure(self) -> FailureOutcome:
-        if self.evidence is not None:
-            if self.evidence.terminal is False or self.evidence.state not in {None, "failed"}:
-                raise ValueError("a failure contradicts the observed operational state")
-        return self
-
 
 class CancelledOutcome(BaseOutcome):
     kind: Literal["cancelled"]
-
-    @model_validator(mode="after")
-    def consistent_cancellation(self) -> CancelledOutcome:
-        if self.evidence is not None:
-            if self.evidence.terminal is False or self.evidence.state not in {None, "cancelled"}:
-                raise ValueError("cancellation acknowledgement is not terminal cancellation")
-        return self
 
 
 class InconclusiveOutcome(BaseOutcome):

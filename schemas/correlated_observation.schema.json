@@ -74,6 +74,11 @@
     "CancelledOutcome": {
       "additionalProperties": false,
       "properties": {
+        "kind": {
+          "const": "cancelled",
+          "title": "Kind",
+          "type": "string"
+        },
         "code": {
           "anyOf": [
             {
@@ -113,11 +118,6 @@
           ],
           "default": null,
           "title": "Provenance"
-        },
-        "kind": {
-          "const": "cancelled",
-          "title": "Kind",
-          "type": "string"
         }
       },
       "required": [
@@ -129,6 +129,11 @@
     "FailureOutcome": {
       "additionalProperties": false,
       "properties": {
+        "kind": {
+          "const": "failure",
+          "title": "Kind",
+          "type": "string"
+        },
         "code": {
           "anyOf": [
             {
@@ -168,11 +173,6 @@
           ],
           "default": null,
           "title": "Provenance"
-        },
-        "kind": {
-          "const": "failure",
-          "title": "Kind",
-          "type": "string"
         }
       },
       "required": [
@@ -185,6 +185,11 @@
       "additionalProperties": false,
       "description": "Pending, transport uncertainty, expiry and unavailable result stay explicit.",
       "properties": {
+        "kind": {
+          "const": "inconclusive",
+          "title": "Kind",
+          "type": "string"
+        },
         "code": {
           "anyOf": [
             {
@@ -224,11 +229,6 @@
           ],
           "default": null,
           "title": "Provenance"
-        },
-        "kind": {
-          "const": "inconclusive",
-          "title": "Kind",
-          "type": "string"
         }
       },
       "required": [
@@ -421,6 +421,11 @@
     "ResultOutcome": {
       "additionalProperties": false,
       "properties": {
+        "kind": {
+          "const": "result",
+          "title": "Kind",
+          "type": "string"
+        },
         "code": {
           "anyOf": [
             {
@@ -460,11 +465,6 @@
           ],
           "default": null,
           "title": "Provenance"
-        },
-        "kind": {
-          "const": "result",
-          "title": "Kind",
-          "type": "string"
         },
         "contract": {
           "$ref": "#/$defs/PayloadContract"
