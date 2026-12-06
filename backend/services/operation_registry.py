@@ -28,7 +28,11 @@ import time
 import uuid
 from dataclasses import dataclass, replace
 
-from acessilia_core.ports import OperationKind
+from acessilia_core.ports import CallOperationSlot, OperationKind
+from acessilia_core.remote_call_correlation import (
+    CallOperationLookup,
+    CallOperationRecord,
+)
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     is_automatic_recovery,
@@ -304,6 +308,21 @@ class JobOperations:
     ) -> None:
         self.job_id = job_id
         self._registry = registry
+
+    def lookup_call(self, slot: CallOperationSlot) -> CallOperationLookup:
+        """Project the existing journal without interpreting absence as permission."""
+        result = operation_journal.lookup(self.job_id, str(slot))
+        entry = result.entry
+        record = None if entry is None else CallOperationRecord(
+            operation_id=entry.operation_id,
+            authority=entry.authority,
+            capability=entry.capability,
+            request_fingerprint=entry.request_fingerprint,
+            verify_authority=entry.verify_authority,
+            state=entry.state,
+            last_attempt_id=entry.last_attempt_id,
+        )
+        return CallOperationLookup(result.status, record, result.error)
 
     def begin(
         self,
