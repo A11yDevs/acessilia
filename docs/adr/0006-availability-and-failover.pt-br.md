@@ -103,9 +103,11 @@ deploy, nem declara gate de runtime/release satisfeito.
 > evolução arquitetural. Substituição deve preservar acesso à autoridade
 > operacional original e artefatos/resultados retidos, além de compatibilidade de
 > contrato; compatibilidade de artefatos/cache sozinha não basta. O piloto
-> explicitamente adotado usa bancos SQLite independentes Core e Toolbox em storage
-> single-host qualificado. Esse piloto não entrega HA multi-host nem autoriza
-> infraestrutura adicional. Topologia futura exige qualificação separada.
+> explicitamente adotado usa bancos SQLite independentes Core e Toolbox, cada um
+> em sua fronteira de persistência single-host qualificada. Não exige co-localização
+> ou bancos, volumes ou autoridades compartilhados. Esse piloto não entrega HA
+> multi-host nem autoriza infraestrutura adicional. Topologia futura exige
+> qualificação separada.
 
 Single-host delimita a persistência qualificada de **cada componente separadamente**.
 Core e Toolbox podem executar em hosts diferentes: não há exigência de
@@ -162,13 +164,15 @@ permanecem inalterados.
 
 ### Referências cruzadas e proveniência da revisão
 
-- **Core ADR-0041:** [EN](https://github.com/A11yDevs/acessilia/blob/e7e70401b8ec85b26822b5f58900ac002c80ac39/docs/adr/0041-pilot-logical-commitment.md) / [PT](https://github.com/A11yDevs/acessilia/blob/e7e70401b8ec85b26822b5f58900ac002c80ac39/docs/adr/0041-pilot-logical-commitment.pt-br.md),
+- **Core ADR-0041:** [EN](https://github.com/A11yDevs/acessilia/blob/fa6df47a85534584d825f62113c7a73e50afd5de/docs/adr/0041-pilot-logical-commitment.md) / [PT](https://github.com/A11yDevs/acessilia/blob/fa6df47a85534584d825f62113c7a73e50afd5de/docs/adr/0041-pilot-logical-commitment.pt-br.md),
   fonte A04–A05 no [Draft PR #1096](https://github.com/A11yDevs/acessilia/pull/1096),
-  lida no HEAD `e7e70401b8ec85b26822b5f58900ac002c80ac39`. Esse snapshot ainda marca A01–A05 pendentes;
-  a ratificação explícita posterior de A04–A05 pelo mantenedor é registrada nesta
-  revisão datada. Ratificação da direção, ratificação das emendas, autorização de
+  lida no HEAD `fa6df47a85534584d825f62113c7a73e50afd5de`. Esse snapshot registra ratificação
+  explícita A01–A05 pelo mantenedor; esta revisão datada incorpora A04–A05
+  em sua fonte canônica. Ratificação da direção, ratificação das emendas, autorização de
   implementação e aceite de runtime/release continuam separados.
-- **Emenda A01–A03 da Constituição Toolbox:** PR separada pendente, HEAD a fixar.
+- **Constituição Toolbox A01–A03@1 (2026-12-06):**
+  [Draft PR #260](https://github.com/A11yDevs/acessilia-toolbox/pull/260) separada,
+  lida no HEAD `79d1518b365c10973ab0675bff1a46ada751b411`; [EN](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.md) / [PT](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.pt-br.md).
   Sua Identidade e princípios 2/6 são donos do texto Toolbox correspondente; esta
   revisão Core não edita essa constituição nem transfere sua autoridade.
 - **Contratos relacionados preservados:** [ADR-0019](0019-operation-identifiers-and-cancellation.pt-br.md),
