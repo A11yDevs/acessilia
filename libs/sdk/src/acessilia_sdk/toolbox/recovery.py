@@ -8,7 +8,7 @@ No retention horizon or permanent record of expired identities is introduced.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from typing import Any
 from urllib.parse import quote
@@ -51,11 +51,11 @@ def require_new_execution() -> None:
 @contextmanager
 def automatic_recovery(enabled: bool = True) -> Iterator[None]:
     """Only the trusted worker selects this scope, never a remote response."""
-    token = _RECOVERING.set(enabled)
-    try:
+    if type(enabled) is not bool:
+        raise TypeError("Recovery mode requires an explicit boolean")
+    with ExitStack() as scope:
+        scope.callback(_RECOVERING.reset, _RECOVERING.set(enabled))
         yield
-    finally:
-        _RECOVERING.reset(token)
 
 
 async def recover_result(
@@ -98,3 +98,6 @@ async def recover_result(
     except Exception as exc:
         # Identity refusals and malformed/failed reads are all inconclusive.
         raise ToolboxRecoveryRequired("unconfirmed_result") from exc
+
+
+__all__ = ["ToolboxRecoveryRequired", "automatic_recovery", "is_automatic_recovery"]

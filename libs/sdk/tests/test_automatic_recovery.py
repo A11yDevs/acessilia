@@ -69,6 +69,13 @@ async def test_recovery_scope_is_isolated_from_explicit_new_jobs():
     assert not is_automatic_recovery()
 
 
+@pytest.mark.parametrize("mode", ["false", "true", None, 0, 1])
+def test_recovery_mode_requires_an_explicit_boolean(mode):
+    with pytest.raises(TypeError), automatic_recovery(mode):
+        pytest.fail("A non-boolean value selected an execution policy")
+    assert not is_automatic_recovery()
+
+
 @pytest.mark.asyncio
 async def test_pruning_after_result_read_cannot_turn_recovery_into_an_admission():
     marker_retained = [True]
