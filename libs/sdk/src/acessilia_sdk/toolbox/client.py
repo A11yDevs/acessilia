@@ -25,6 +25,7 @@ from acessilia_sdk.toolbox.endpoints import (
 )
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
+    ToolboxAuthorityMismatch,
     ToolboxCapabilityError,
     ToolboxCapabilityNotFound,
     ToolboxError,
@@ -35,7 +36,13 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxTimeout,
     ToolboxUnavailable,
 )
-from acessilia_sdk.toolbox.operation import operation_attempt, operation_headers
+from acessilia_sdk.toolbox.operation import (
+    OperationAttemptInfo,
+    OperationContext,
+    current_operation,
+    operation_attempt,
+    operation_headers,
+)
 from acessilia_sdk.toolbox.transport import (
     auth_headers,
     execute_capability,
@@ -281,6 +288,25 @@ class ToolboxCapabilityClient:
             missing_artifact_failover=missing_artifact_failover,
         )
 
+    def _select_targets(
+        self, operation: OperationContext | None
+    ) -> list[tuple[ToolboxEndpoint, httpx.AsyncClient, CatalogCache | None]]:
+        """Endpoints eligible for this call, enforcing any pinned operation authority."""
+        targets = list(zip(self.endpoints, self._clients, self._catalogs))
+        if operation is None or operation.authority_id is None:
+            return targets
+        matched = [
+            target for target in targets if target[0].base_url == operation.authority_id
+        ]
+        if not matched:
+            configured = [endpoint.base_url for endpoint in self.endpoints]
+            raise ToolboxAuthorityMismatch(
+                f"Operation {operation.operation_id!r} is bound to authority "
+                f"{operation.authority_id!r}, which is not among configured endpoints "
+                f"{configured}"
+            )
+        return matched
+
     async def _with_failover(
         self,
         call: Callable[[httpx.AsyncClient], Awaitable[T]],
@@ -295,58 +321,55 @@ class ToolboxCapabilityClient:
         :class:`ToolboxIncompatibleEndpoint` to skip it. When ``idempotent`` is
         false, a timeout or an unavailable instance ends the call: no retry,
         no other endpoint, and the error of that attempt is raised as it is.
+        For an identified operation (``current_operation()`` is set), once an
+        attempt has been dispatched to an authority, an availability/timeout
+        failure leaves admission uncertain and never silently fails over to
+        another independent endpoint (#639).
         """
+        operation = current_operation()
+        targets = self._select_targets(operation)
         causes: list[tuple[str, ToolboxError]] = []
-        errors: tuple[type[ToolboxError], ...] = (
-            *FAILOVER_ERRORS,
-            ToolboxIncompatibleEndpoint,
-        )
-        if missing_artifact_failover:
-            # A typed configuration 404 on the artifact route says nothing
-            # about the artifact and ran nothing, so another endpoint may
-            # still serve it; ADR-0014's exception covers this 404 too (#949).
-            errors = (
-                *errors,
-                ToolboxResourceNotFound,
-                ToolboxCapabilityNotFound,
-                ToolboxProviderNotFound,
-            )
-        for endpoint, http, catalog in zip(self.endpoints, self._clients, self._catalogs):
+        errors = _failover_error_types(missing_artifact_failover)
+        for endpoint, http, catalog in targets:
+            dispatched = False
+
+            def _mark_dispatched() -> None:
+                nonlocal dispatched
+                dispatched = True
+
             try:
                 if catalog is not None:
                     await check(catalog)
                 result = await self._with_retries(
-                    lambda: call(http), retries=self.retries if idempotent else 0
+                    lambda: call(http),
+                    retries=self.retries if idempotent else 0,
+                    authority_id=endpoint.base_url,
+                    on_dispatch=_mark_dispatched,
                 )
             except errors as exc:
-                if not idempotent and isinstance(exc, FAILOVER_ERRORS):
-                    # The request may have reached the Toolbox: repeating it,
-                    # here or on another deployment, could run it twice.
+                if _blocks_failover(
+                    exc,
+                    idempotent=idempotent,
+                    identified=operation is not None,
+                    dispatched=dispatched,
+                ):
                     raise
                 self._record_failover(causes, endpoint, exc)
                 continue
             return http, result
         if missing_artifact_failover:
-            # An endpoint that cannot serve the download says nothing about
-            # the artifact, so only the endpoints that answered decide.
-            answered = [
-                (url, error)
-                for url, error in causes
-                if not isinstance(error, ToolboxIncompatibleEndpoint)
-            ]
-            if answered and all(
-                isinstance(error, ToolboxResourceNotFound) for _, error in answered
-            ):
-                if len(answered) == 1:
-                    raise answered[0][1]
-                details = "; ".join(f"{url}: {error}" for url, error in answered)
-                raise ToolboxArtifactNotFound(
-                    f"Artifact not found on any configured endpoint ({details})"
-                ) from answered[-1][1]
+            missing_error = _missing_artifact_error(causes)
+            if missing_error is not None:
+                raise missing_error
         raise _combined(causes)
 
     async def _with_retries(
-        self, attempt_call: Callable[[], Awaitable[T]], *, retries: int
+        self,
+        attempt_call: Callable[[], Awaitable[T]],
+        *,
+        retries: int,
+        authority_id: str | None = None,
+        on_dispatch: Callable[[], None] | None = None,
     ) -> T:
         """Call, re-sending after a timeout or an unavailable instance ``retries`` times.
 
@@ -355,7 +378,23 @@ class ToolboxCapabilityClient:
         """
         for attempt in range(retries + 1):
             try:
-                with operation_attempt():
+                with operation_attempt() as attempt_ctx:
+                    if (
+                        attempt_ctx is not None
+                        and attempt_ctx.on_before_attempt is not None
+                        and attempt_ctx.attempt_id is not None
+                        and authority_id is not None
+                    ):
+                        attempt_ctx.on_before_attempt(
+                            OperationAttemptInfo(
+                                task_id=attempt_ctx.task_id,
+                                operation_id=attempt_ctx.operation_id,
+                                attempt_id=attempt_ctx.attempt_id,
+                                authority_id=authority_id,
+                            )
+                        )
+                    if on_dispatch is not None:
+                        on_dispatch()
                     return await attempt_call()
             except FAILOVER_ERRORS:
                 if attempt == retries:
@@ -464,6 +503,55 @@ def _idempotent(capability_id: str) -> bool:
     """
     spec = TOOLBOX_CAPABILITIES.get(capability_id)
     return spec.idempotent if spec is not None else False
+
+
+def _failover_error_types(
+    missing_artifact_failover: bool,
+) -> tuple[type[ToolboxError], ...]:
+    errors: tuple[type[ToolboxError], ...] = (
+        *FAILOVER_ERRORS,
+        ToolboxIncompatibleEndpoint,
+    )
+    if missing_artifact_failover:
+        # A typed configuration 404 on the artifact route says nothing
+        # about the artifact and ran nothing, so another endpoint may
+        # still serve it; ADR-0014's exception covers this 404 too (#949).
+        return (
+            *errors,
+            ToolboxResourceNotFound,
+            ToolboxCapabilityNotFound,
+            ToolboxProviderNotFound,
+        )
+    return errors
+
+
+def _blocks_failover(
+    exc: ToolboxError, *, idempotent: bool, identified: bool, dispatched: bool
+) -> bool:
+    """Block cross-authority failover when non-idempotent or after uncertain admission."""
+    return isinstance(exc, FAILOVER_ERRORS) and (
+        not idempotent or (identified and dispatched)
+    )
+
+
+def _missing_artifact_error(
+    causes: list[tuple[str, ToolboxError]],
+) -> ToolboxError | None:
+    answered = [
+        (url, error)
+        for url, error in causes
+        if not isinstance(error, ToolboxIncompatibleEndpoint)
+    ]
+    if not answered or not all(
+        isinstance(error, ToolboxResourceNotFound) for _, error in answered
+    ):
+        return None
+    if len(answered) == 1:
+        return answered[0][1]
+    details = "; ".join(f"{url}: {error}" for url, error in answered)
+    return ToolboxArtifactNotFound(
+        f"Artifact not found on any configured endpoint ({details})"
+    )
 
 
 def _combined(causes: list[tuple[str, ToolboxError]]) -> ToolboxError:

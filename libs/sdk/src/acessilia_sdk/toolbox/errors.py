@@ -135,6 +135,14 @@ class ToolboxIncompatibleEndpoint(ToolboxCapabilityError):
     """A secondary endpoint does not publish the capability as the SDK expects."""
 
 
+class ToolboxAuthorityMismatch(ToolboxError):
+    """The operation's bound operational authority is absent from the client's endpoints.
+
+    This is never an availability failure and never authorizes silent failover
+    to another independent Toolbox deployment (#639).
+    """
+
+
 def _describe(exc: ToolboxError) -> str:
     return f"{type(exc).__name__}: {exc}"
 
@@ -142,6 +150,7 @@ def _describe(exc: ToolboxError) -> str:
 __all__ = [
     "ToolboxArtifactNotFound",
     "ToolboxAuthenticationError",
+    "ToolboxAuthorityMismatch",
     "ToolboxCapabilityError",
     "ToolboxCapabilityNotFound",
     "ToolboxContractViolation",

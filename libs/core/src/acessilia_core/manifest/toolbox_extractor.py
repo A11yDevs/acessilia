@@ -21,7 +21,12 @@ from acessilia_core.i18n.log_messages import (
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
 )
 from acessilia_core.logger import logger
-from acessilia_core.ports import OperationKind, RemoteOperations
+from acessilia_core.ports import (
+    OperationKind,
+    RemoteOperations,
+    operation_fingerprint,
+    remote_operation,
+)
 from acessilia_core.run_identity import fusion_reuse_identity
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox import (
@@ -34,7 +39,6 @@ from acessilia_sdk.toolbox import (
     ToolboxUnavailable,
     artifact_endpoint_urls,
     one_artifact_endpoint,
-    operation_context,
 )
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
 
@@ -220,23 +224,16 @@ class ToolboxManifestExtractor:
 
     @staticmethod
     @contextmanager
-    def _remote_operation(kind: OperationKind, operations: RemoteOperations | None):
-        """Register and label one remote call for cancellation (ADR-0019).
-
-        Outside a job (``operations`` is ``None``) there is no registry entry:
-        the call keeps the pre-ADR behaviour. Inside a job the operation id
-        stays the same across SDK retries and failover, while the SDK gives
-        each attempt its own attempt id.
-        """
-        if operations is None:
+    def _remote_operation(
+        kind: OperationKind, operations: RemoteOperations | None,
+        *, authority: str | None = None, capability: str | None = None,
+        request_fingerprint: str | None = None,
+    ):
+        with remote_operation(
+            operations, kind, authority=authority, capability=capability,
+            request_fingerprint=request_fingerprint,
+        ):
             yield
-            return
-        operation_id = operations.begin(kind)
-        try:
-            with operation_context(operations.job_id, operation_id):
-                yield
-        finally:
-            operations.finish(operation_id)
 
     async def _extract_async(
         self,
@@ -395,7 +392,11 @@ class ToolboxManifestExtractor:
         if not (use_artifact_store and artifacts is not None):
             return None, use_artifact_store, None
         try:
-            with self._remote_operation("upload", operations):
+            with self._remote_operation(
+                "upload", operations, authority=getattr(artifacts, "base_url", None),
+                capability="artifact.upload",
+                request_fingerprint=operation_fingerprint("artifact.upload", source_sha256=file_sha256(source_path)),
+            ):
                 artifact_id = await artifacts.upload(source_path)
         except (ToolboxTimeout, ToolboxProviderUnavailable) as exc:
             upload_error = type(exc).__name__
@@ -421,7 +422,15 @@ class ToolboxManifestExtractor:
         primary_provider: str,
     ) -> tuple[dict[str, Any] | None, ToolboxError | None]:
         try:
-            with self._remote_operation("primary", operations):
+            fp = operation_fingerprint(
+                "document.structure.extract", source_sha256=file_sha256(source_path),
+                artifact_id=artifact_id, provider=primary_provider,
+                language="pt-BR", use_remote_cache=toolbox_config.use_remote_cache,
+            )
+            with self._remote_operation(
+                "primary", operations, authority=getattr(structure, "base_url", None),
+                capability="document.structure.extract", request_fingerprint=fp,
+            ):
                 result = await structure.extract_structure(
                     file_path=None if artifact_id else source_path,
                     artifact_id=artifact_id,
@@ -566,7 +575,15 @@ class ToolboxManifestExtractor:
         budget = (
             _secondary_budget(toolbox_config, started_clock) if has_primary else None
         )
-        with self._remote_operation("secondary", operations):
+        fp = operation_fingerprint(
+            "document.structure.extract", source_sha256=file_sha256(source_path),
+            artifact_id=secondary_artifact_id, provider=secondary_provider,
+            language="pt-BR", use_remote_cache=toolbox_config.use_remote_cache,
+        )
+        with self._remote_operation(
+            "secondary", operations, authority=getattr(secondary_client, "base_url", None),
+            capability="document.structure.extract", request_fingerprint=fp,
+        ):
             result = await _within(
                 budget,
                 secondary_client.extract_structure(

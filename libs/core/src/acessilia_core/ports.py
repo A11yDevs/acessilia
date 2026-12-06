@@ -12,11 +12,28 @@ checkpoints and no registered operations.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import hashlib
+import inspect
+import json
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal, NewType, Protocol, TypeVar
 
 from acessilia_core.config import VisionConfig
+from acessilia_core.logger import logger
+from acessilia_sdk.toolbox.errors import (
+    ToolboxAuthenticationError,
+    ToolboxError,
+    ToolboxOperationCancelled,
+    ToolboxProviderUnavailable,
+    ToolboxTimeout,
+)
+from acessilia_sdk.toolbox.operation import (
+    OperationAttemptInfo,
+    new_operation_id,
+    operation_context,
+)
 
 
 class RegionCache(Protocol):
@@ -223,6 +240,175 @@ class RunPorts:
         return cls(region_cache=NoRegionCache(), checkpoints=None, operations=None)
 
 
+def operation_fingerprint(capability: str, **fields: Any) -> str:
+    """Deterministic SHA-256 fingerprint sealing an operation's logical command binding."""
+    encoded = json.dumps(
+        {"capability": capability, **fields},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        param.name == name
+        or param.kind is inspect.Parameter.VAR_KEYWORD
+        for param in params
+    )
+
+
+def _begin_operation(
+    operations: RemoteOperations,
+    kind: OperationKind,
+    *,
+    authority: str | None,
+    capability: str | None,
+    request_fingerprint: str | None,
+) -> str:
+    begin = operations.begin
+    if _accepts_kwarg(begin, "authority"):
+        return begin(  # type: ignore[call-arg]
+            kind,
+            authority=authority,
+            capability=capability,
+            request_fingerprint=request_fingerprint,
+        )
+    return begin(kind)
+
+
+def _finish_operation(
+    operations: RemoteOperations,
+    operation_id: str,
+    *,
+    state: str,
+    persist: bool,
+) -> None:
+    finish = operations.finish
+    if _accepts_kwarg(finish, "state") and _accepts_kwarg(finish, "persist"):
+        finish(operation_id, state=state, persist=persist)  # type: ignore[call-arg]
+    elif _accepts_kwarg(finish, "state"):
+        finish(operation_id, state=state)  # type: ignore[call-arg]
+    else:
+        finish(operation_id)
+
+
+def _classify_failure_state(exc: BaseException, *, submitted: bool) -> str | None:
+    if not submitted:
+        return None
+    if isinstance(exc, ToolboxOperationCancelled):
+        return "cancelled"
+    if isinstance(
+        exc, (ToolboxTimeout, ToolboxProviderUnavailable, ToolboxAuthenticationError)
+    ):
+        return "unresolved"
+    if isinstance(exc, ToolboxError):
+        return "failed"
+    return "unresolved"
+
+
+def _finalize_remote_operation(
+    operations: RemoteOperations,
+    operation_id: str,
+    outcome_state: str | None,
+) -> None:
+    if outcome_state is None:
+        _finish_operation(operations, operation_id, state="reserved", persist=False)
+        return
+    try:
+        _finish_operation(operations, operation_id, state=outcome_state, persist=True)
+    except Exception as exc:  # noqa: BLE001 - preserve primary outcome on failure
+        if outcome_state == "finished":
+            raise
+        logger.warning(
+            "Could not persist {} state for job {} operation {}: {}",
+            outcome_state,
+            operations.job_id,
+            operation_id,
+            exc,
+        )
+
+
+@contextmanager
+def remote_operation(
+    operations: RemoteOperations | None,
+    kind: OperationKind,
+    *,
+    authority: str | None = None,
+    capability: str | None = None,
+    request_fingerprint: str | None = None,
+    fallback_task_id: str | None = None,
+) -> Iterator[str | None]:
+    """Centralized pre-submit correlation, authority binding and outcome tracking (#639).
+
+    Inside a job (``operations`` is not ``None``):
+    1. Reserves/recovers the durable ``operation_id`` and ``authority`` BEFORE
+       entering the SDK call (fail-closed if persistence fails).
+    2. Attaches a pre-attempt hook to :func:`operation_context` so the SDK
+       triggers ``mark_submitted`` with ``authority_id`` and ``attempt_id``
+       BEFORE placing bytes on the wire.
+    3. Finalizes the durable state conservatively according to the outcome
+       (``finished``, ``cancelled``, ``unresolved``, or ``failed``), never
+       marking a timed-out or unsubmitted call as ``finished``.
+    """
+    if operations is None:
+        if fallback_task_id is None:
+            yield None
+            return
+        ephemeral_id = new_operation_id()
+        with operation_context(
+            fallback_task_id, ephemeral_id, authority_id=authority
+        ):
+            yield ephemeral_id
+        return
+
+    operation_id = _begin_operation(
+        operations,
+        kind,
+        authority=authority,
+        capability=capability,
+        request_fingerprint=request_fingerprint,
+    )
+    authority_lookup = getattr(operations, "authority_for", None)
+    bound_authority = (
+        authority_lookup(operation_id) if callable(authority_lookup) else authority
+    )
+    mark_fn = getattr(operations, "mark_submitted", None)
+    submitted = False
+
+    def _before_attempt(info: OperationAttemptInfo) -> None:
+        nonlocal submitted
+        if callable(mark_fn):
+            mark_fn(
+                kind,
+                info.operation_id,
+                attempt_id=info.attempt_id,
+                authority=info.authority_id,
+            )
+        submitted = True
+
+    outcome_state: str | None = None
+    try:
+        with operation_context(
+            operations.job_id,
+            operation_id,
+            authority_id=bound_authority,
+            on_before_attempt=_before_attempt,
+        ):
+            yield operation_id
+        outcome_state = "finished"
+    except BaseException as exc:
+        outcome_state = _classify_failure_state(exc, submitted=submitted)
+        raise
+    finally:
+        _finalize_remote_operation(operations, operation_id, outcome_state)
+
+
 def region_cache_for(ports: RunPorts, vision: VisionConfig) -> RegionCache | None:
     """The run's region cache, or ``None`` when the run turns it off
     (``VisionConfig.region_cache_enabled``)."""
@@ -249,5 +435,7 @@ __all__ = [
     "RunOutcome",
     "RunPorts",
     "RunServices",
+    "operation_fingerprint",
     "region_cache_for",
+    "remote_operation",
 ]

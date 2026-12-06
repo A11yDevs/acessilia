@@ -254,6 +254,30 @@ async def _serve_cached(
     return canonical_document
 
 
+def _cleanup_task_operations(task_id: str) -> None:
+    """Release in-memory operations and forget durable rows unless unresolved (#639)."""
+    if shutdown.shutting_down():
+        return
+    from backend.services import operation_journal
+
+    try:
+        keep_journal = operation_journal.has_unresolved_operations(task_id)
+    except operation_journal.OperationJournalError as exc:
+        logger.warning(
+            "Could not inspect unresolved operations for task {}; preserving journal: {}",
+            task_id,
+            exc,
+        )
+        keep_journal = True
+    if keep_journal:
+        operation_registry.release_task(task_id)
+        return
+    try:
+        operation_registry.clear(task_id)
+    except operation_journal.OperationJournalError as exc:
+        logger.warning("Could not clear operation journal for task {}: {}", task_id, exc)
+
+
 async def process(
     file_path: Path,
     status_callback: Callable[[str], Coroutine] | None = None,
@@ -375,10 +399,7 @@ async def process(
             state_manager.verificar_cancelamento(task_id)
             raise
         finally:
-            # A graceful shutdown keeps the operation ids so the resumed
-            # call reaches the Toolbox as the same operation (#407).
-            if not shutdown.shutting_down():
-                operation_registry.clear(task_id)
+            _cleanup_task_operations(task_id)
 
         canonical_metadata: dict[str, Any] | None = None
         technical_warnings: list[str] | None = None
