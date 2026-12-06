@@ -58,7 +58,7 @@ def _result_payload():
 @pytest.mark.parametrize("pending_state", ["processing", "queued"])
 @pytest.mark.parametrize("scenario", [
     "retained", "payload_expired", "marker_expired", "journal_expired",
-    "authority_changed", "query_unavailable", "nonterminal", "invalid_result", "legacy",
+    "authority_changed", "query_unavailable", "nonterminal", "invalid_result", "legacy", "unattempted",
 ])
 async def test_recovered_worker_never_readmits_an_operation(
     scenario, pending_state, isolated_worker, tmp_path, monkeypatch, respx_mock, model_calls,
@@ -73,7 +73,8 @@ async def test_recovered_worker_never_readmits_an_operation(
     _save_processing_job(TASK, source)
     if pending_state == "queued":
         save_status(TASK, {**load_record(TASK)["status"], "status": "queued"})
-    _seed_operation(source, verified=scenario != "legacy")
+    if scenario != "unattempted":
+        _seed_operation(source, verified=scenario != "legacy")
     if scenario == "journal_expired":
         assert journal.expire(max_age_seconds=0, now=10**12) == 1
     config = core_config(
@@ -82,9 +83,10 @@ async def test_recovered_worker_never_readmits_an_operation(
                  "providers": {"toolbox_provider": "docling"}},
         fusion={"mode": "single"},
     )
-    await RunCheckpoints(job_checkpoint.FileJobCheckpoints(TASK), config).save(
-        PHASE_MEDIA, lambda: {"inspection": None, "configuration": {}},
-    )
+    if scenario != "unattempted" or pending_state != "queued":
+        await RunCheckpoints(job_checkpoint.FileJobCheckpoints(TASK), config).save(
+            PHASE_MEDIA, lambda: {"inspection": None, "configuration": {}},
+        )
     monkeypatch.setattr(settings, "job_resume_on_restart", True)
     monkeypatch.setattr(worker, "core_config_from_settings", lambda _settings: config)
     monkeypatch.setattr(service, "get_model_calls", lambda: model_calls)
@@ -127,7 +129,7 @@ async def test_recovered_worker_never_readmits_an_operation(
 
     assert execution.call_count == 0  # provider_delta = 0, including after marker expiry
     assert bool(reached_manifest) == (scenario == "retained")
-    assert read.call_count == (0 if scenario in {"journal_expired", "legacy"} else 1)
+    assert read.call_count == (0 if scenario in {"journal_expired", "legacy", "unattempted"} else 1)
     if read.called:
         assert read.calls.last.response.status_code == status
         assert read.calls.last.request.headers["X-Acessilia-Expected-Authority-Id"] == AUTHORITY
@@ -138,7 +140,7 @@ async def test_recovered_worker_never_readmits_an_operation(
     assert record["status"]["recovery_required"]
     assert source.exists() and job_checkpoint.resumable(TASK)
     entry = journal.lookup(TASK, "primary")
-    assert entry.is_proven_absent if scenario == "journal_expired" else entry.entry.operation_id == OP
+    assert entry.is_proven_absent if scenario in {"journal_expired", "unattempted"} else entry.entry.operation_id == OP
     await worker.recover_pending_jobs()
     assert isolated_worker.qsize() == 0  # suspension survives repeated automatic recovery
     assert not is_automatic_recovery()
@@ -190,3 +192,134 @@ def test_missing_recovery_correlation_never_allocates_an_operation_identity(tmp_
     with automatic_recovery(), pytest.raises(ToolboxRecoveryRequired):
         OperationRegistry().begin(TASK, "primary", verify_authority=True)
     assert journal.lookup(TASK, "primary").is_proven_absent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pending_state", ["processing", "queued"])
+@pytest.mark.parametrize("scenario", ["marker_expired", "payload_expired", "outage", "legacy", "unattempted"])
+async def test_planned_operation_suspends_without_consuming_the_method(
+    scenario, pending_state, isolated_worker, tmp_path, monkeypatch, respx_mock, model_calls,
+):
+    import httpx
+
+    from acessilia_core.pipeline.enrichment.pictures import media_facts_from_inspection
+    from acessilia_core.pipeline.handlers.text_normalization import (
+        _handle_norm_fix_method,
+    )
+    from acessilia_core.planning.planner_agent import PlannerAgent
+    from acessilia_core.ports import (
+        PHASE_ENRICHED,
+        PHASE_EXECUTION,
+        PHASE_MANIFEST,
+        PHASE_PLAN,
+    )
+    from backend import service
+    from backend.api import worker
+    from backend.services.job_store import load_attempts, load_record, save_status
+    from backend.services.operation_registry import operation_registry
+    from backend.services.run_ports import service_run_ports
+    from tests.pddl_support import build_element, build_manifest, build_obligation
+
+    source = tmp_path / "doc.pdf"
+    source.write_bytes(b"%PDF-planned-recovery")
+    _save_processing_job(TASK, source)
+    save_status(TASK, {**load_record(TASK)["status"], "status": pending_state})
+    config = core_config(toolbox={
+        "base_url": BASE, "base_urls": "", "verify_authority": scenario != "legacy",
+        "media_inspect_enabled": False,
+    })
+    obligation = build_obligation("normalize-text", ["p"], ["norm-fix", "human-review"])
+    obligation.method_costs = {"norm-fix": 1, "human-review": 50}
+    manifest = build_manifest([build_element("p", "paragraph", text="A paragraph to normalize.")], [obligation])
+    manifest.extractor.configuration.update(media_facts_from_inspection(None).to_configuration())
+    _, plan = PlannerAgent().plan(manifest, selected_roots=[obligation.id])
+    assert [step.method for step in plan.steps if step.action == "execute-obligation"] == ["norm-fix"]
+    execution = respx_mock.post(BASE + "/v1/capabilities/document.text.normalize:execute").mock(
+        side_effect=httpx.ReadTimeout("Original provider outcome is unknown"),
+    )
+    respx_mock.get(BASE + "/v1/operations/authority").respond(200, json={"authority_id": AUTHORITY})
+    if scenario != "unattempted":
+        # A real handler/SDK submission left uncertainty before the Core checkpoint.
+        result = _handle_norm_fix_method(
+            deepcopy(manifest), obligation.id, config=config, ports=service_run_ports(TASK),
+        )
+        assert not result.success
+        [original] = journal.list_task_entries(TASK)
+        assert original.state == "unresolved"
+        assert operation_registry.possibly_active(TASK)
+    else:
+        original = None
+    submission_count = execution.call_count
+    physical_before = operation_registry.snapshot()
+    durable_before = journal.observability_snapshot()
+    status = {"marker_expired": 404, "payload_expired": 410, "outage": 503}.get(scenario, 404)
+    read = respx_mock.get(BASE + f"/v1/operations/{original.operation_id if original else 'absent'}/result").respond(
+        status, headers={"X-Acessilia-Authority-Id": AUTHORITY},
+    )
+    for phase, payload in (
+        (PHASE_MEDIA, {"inspection": None, "configuration": {}}),
+        (PHASE_MANIFEST, {"manifest": manifest.model_dump(mode="json")}),
+        (PHASE_ENRICHED, {"manifest": manifest.model_dump(mode="json")}),
+        (PHASE_PLAN, {"manifest": manifest.model_dump(mode="json"), "plan": plan.model_dump(mode="json")}),
+    ):
+        job_checkpoint.save(TASK, phase, payload)
+    saved_plan = job_checkpoint.load(TASK, PHASE_PLAN)
+    monkeypatch.setattr(settings, "job_resume_on_restart", True)
+    monkeypatch.setattr(worker, "core_config_from_settings", lambda _settings: config)
+    monkeypatch.setattr(service, "get_model_calls", lambda: model_calls)
+
+    async def no_cache(*_args, **_kwargs):
+        return None
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("Recovery uncertainty must not trigger replanning or another method")
+
+    monkeypatch.setattr(service, "get_cached", no_cache)
+    monkeypatch.setattr(service.agente, "execute_dry_run", False)
+    monkeypatch.setattr(service.agente.planner, "plan", forbidden)
+    monkeypatch.setattr(service.agente.planner, "compare", forbidden)
+    monkeypatch.setattr(service.agente, "_replan_until_done", forbidden)
+    monkeypatch.setitem(service.agente.executor.registry._handlers, "human-review", forbidden)
+    await worker.recover_pending_jobs()
+    assert isolated_worker.qsize() == 1
+    item = isolated_worker._queue.popleft()
+    assert item.callback_args["job"].recovery
+    try:
+        assert await item.callback(**item.callback_args) == "interrupted"
+        record = load_record(TASK)
+        assert record["status"]["status"] == "error"
+        assert record["status"]["recovery_required"] == (
+            "journal_correlation_unavailable" if original is None else
+            "unverified_correlation" if scenario == "legacy" else "result_unavailable"
+        )
+        [attempt] = load_attempts(TASK)
+        assert attempt["state"] == "interrupted"
+        assert attempt["error_type"] == "ToolboxRecoveryRequired"
+        checkpoint = job_checkpoint.load(TASK, PHASE_EXECUTION)
+        assert checkpoint["replan_required"] is False
+        assert all(result["status"] != "failed" for result in checkpoint["results"])
+        assert all(item["attempts"] == [] for item in checkpoint["manifest"]["obligations"])
+        assert job_checkpoint.load(TASK, PHASE_PLAN) == saved_plan
+        assert execution.call_count == submission_count  # no new admission/provider request
+        assert read.call_count == (0 if scenario in {"legacy", "unattempted"} else 1)
+        entries = journal.list_task_entries(TASK)
+        if original is None:
+            assert entries == []
+        else:
+            [entry] = entries
+            assert (entry.operation_id, entry.authority, entry.request_fingerprint, entry.state) == (
+                original.operation_id, original.authority, original.request_fingerprint, "unresolved",
+            )
+            # Result reads consume neither a journal submission nor a method attempt.
+            assert entry.attempt_count == original.attempt_count
+            assert entry.last_attempt_id == original.last_attempt_id
+        assert operation_registry.snapshot() == physical_before
+        durable_after = journal.observability_snapshot()
+        for key in ("rows_by_state", "possibly_active_total", "unresolved_total"):
+            assert durable_after[key] == durable_before[key]
+        assert source.exists() and job_checkpoint.resumable(TASK)
+        await worker.recover_pending_jobs()
+        assert isolated_worker.qsize() == 0
+        assert len(load_attempts(TASK)) == 1
+    finally:
+        operation_registry.clear(TASK)

@@ -87,6 +87,48 @@ or independent-endpoint fallback, direct transport bypass and concurrent scope
 isolation. Existing journal, worker/checkpoint, cancellation, SDK and architecture
 checks remain applicable; complexity ceilings only decrease.
 
+### Planned operations and exception propagation
+
+The focused independent review found that an operation reached from a nominal
+plan had a different failure path from initial extraction. `ExecutorAgent`
+caught `ToolboxRecoveryRequired` as an ordinary handler exception, recorded a
+failed method attempt, requested an alternative-method replan, wrapped it in
+`RuntimeError`, then converted that exception into a failed step. The service
+and worker could no longer recognize and persist the recovery suspension.
+
+Both executor boundaries now propagate the original exception before recording
+an attempt, failed step or replan request. Agno 3.0.5 also defaults to skipping
+escaping step exceptions, so these steps explicitly use `on_error="fail"` with
+zero retries. Ordinary method failures still follow the existing failed-result
+and replanning path. No recovery exception or replacement result is synthesized.
+
+The resulting chain is the planned handler, `remote_operation`, the journal's
+existing-correlation reservation, SDK retained-result read, both executor
+boundaries, service evidence-preserving cleanup, and the worker's persisted
+`error`/`recovery_required` status with an `interrupted` job attempt. A result
+read consumes neither a method attempt nor a journal submission attempt.
+Unresolved journal entries and conservative physical reservations remain
+unresolved; suspension is not evidence of remote completion or drain.
+
+The added regressions run a real planned `norm-fix` operation with `human-review`
+available, through the restart worker, service, pipeline, handler, SDK and
+SQLite journal. They cover 404, 410, outage, legacy unverified correlation and
+an unattempted slot in both processing and queued jobs. They require no
+alternative, replan, new submission or identity; unchanged method/submission
+attempt counts and physical accounting; preserved checkpoints, upload and
+journal; and no second enqueue after persisted suspension. A direct public
+executor regression verifies the exception instance survives the Agno workflow.
+
+Legacy jobs reconstructed at startup still suspend if their retained outcome
+cannot be verified. Queued jobs that never started, including those with no
+checkpoint or journal row, are also reconstructed in recovery mode and suspend
+at the first operation without durable correlation. This conservative
+availability cost predates the executor fix: absence cannot distinguish an
+unattempted operation from an expired identity. The fix makes planned operations
+obey that same policy. Newly submitted jobs keep the existing defaults and can
+create their own identities. No migration, same-task override, or change to
+SQLite-first, observe, durable-off or bounded retention is introduced.
+
 Run focused tests through the machine-wide lock, with one pytest process:
 
 ```sh
@@ -95,8 +137,20 @@ test-heavy uv run --locked --extra dev pytest -n 0 libs/sdk/tests/test_automatic
 ```
 
 These committed tests are regression evidence, not homologation or E2E.
-A separate local investigation can run the same recovery path against the real
-Toolbox ASGI API and SQLite store with deterministic provider execution counts.
-That does not establish TCP/process-crash behavior, external provider behavior,
-host reboot/power-loss durability or production storage qualification. Those
-integrated qualifications remain pending.
+The focused local TCP investigation reused the earlier Toolbox source
+(`5d79b48`), deterministic counted provider and native SQLite 3.54.1, with
+Core/SDK/worker code from this PR. All **10 cases passed** against a separate
+single-worker Uvicorn process over loopback: retained result, payload expiry,
+marker expiry, marker plus journal expiry, and default retention with an
+eight-day-old checkpoint, each through initial extraction and a planned method
+with an available alternative. Every case observed `provider_delta=0`, no new
+execution POST and persisted suspension. The successful-result control stops
+deliberately after retrieval, before downstream models/export/delivery; the
+planned TCP method uses the same extraction capability, while the committed
+regression uses the actual normalization handler.
+
+Local scripts, JSON results and logs are in `/tmp/f9-independent-review` and
+are not CI dependencies. This establishes the focal real TCP transport path,
+not process-crash/reboot/power-loss behavior, external provider behavior,
+end-to-end delivery or production storage qualification. Those integrated
+qualifications remain pending.
