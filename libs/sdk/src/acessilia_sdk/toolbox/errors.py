@@ -135,6 +135,19 @@ class ToolboxIncompatibleEndpoint(ToolboxCapabilityError):
     """A secondary endpoint does not publish the capability as the SDK expects."""
 
 
+class ToolboxAuthoritySubstituted(ToolboxError):
+    """A different operational authority now answers at a previously bound endpoint.
+
+    Refuses implicit continuation or failover across independent authorities
+    (ADR candidate for recoverable identified operations, ref c5f75142): an
+    identified operation's effective identity must stay the one it was
+    admitted under, never silently re-admitted or resumed under a replacement.
+    Deliberately not a :class:`ToolboxProviderUnavailable` or
+    :class:`ToolboxTimeout` subclass, so callers that fail over on those
+    families leave this one alone.
+    """
+
+
 def _describe(exc: ToolboxError) -> str:
     return f"{type(exc).__name__}: {exc}"
 
@@ -142,6 +155,7 @@ def _describe(exc: ToolboxError) -> str:
 __all__ = [
     "ToolboxArtifactNotFound",
     "ToolboxAuthenticationError",
+    "ToolboxAuthoritySubstituted",
     "ToolboxCapabilityError",
     "ToolboxCapabilityNotFound",
     "ToolboxContractViolation",

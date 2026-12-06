@@ -33,8 +33,9 @@ from acessilia_core.ports import (
     PHASE_PLAN,
     RunPorts,
 )
+from acessilia_sdk.toolbox import ToolboxAuthoritySubstituted
 from backend.config.settings import settings
-from backend.services import job_checkpoint
+from backend.services import job_checkpoint, operation_journal
 from backend.services.operation_registry import OperationRegistry
 from backend.services.run_ports import service_run_ports
 from tests.core_config_support import (
@@ -143,6 +144,48 @@ def test_finishing_an_operation_keeps_its_id_but_updates_the_state(data_dir):
 
     assert registry.active("task-1") == []
     assert OperationRegistry().begin("task-1", "upload").operation_id == operation.operation_id
+
+
+# --- authority binding (#632 AR-02, ref c5f75142) ---------------------------
+
+
+def test_mark_submitted_binds_the_authority_on_first_admission(data_dir):
+    registry = OperationRegistry()
+    operation = registry.begin("task-1", "primary")
+
+    registry.mark_submitted("task-1", "primary", operation.operation_id, authority_id="auth-a")
+
+    assert operation_journal.authority_id_for("task-1", "primary") == "auth-a"
+
+
+def test_mark_submitted_refuses_a_substituted_authority(data_dir):
+    registry = OperationRegistry()
+    operation = registry.begin("task-1", "primary")
+    registry.mark_submitted("task-1", "primary", operation.operation_id, authority_id="auth-a")
+
+    # The endpoint behind the same URL was replaced by an independent deployment.
+    with pytest.raises(ToolboxAuthoritySubstituted):
+        registry.mark_submitted(
+            "task-1", "primary", operation.operation_id, authority_id="auth-b"
+        )
+
+    # The substitution is refused, never silently overwriting the journal.
+    assert operation_journal.authority_id_for("task-1", "primary") == "auth-a"
+
+
+def test_mark_submitted_allows_resuming_under_the_same_authority(data_dir):
+    first = OperationRegistry()
+    operation = first.begin("task-1", "primary")
+    first.mark_submitted("task-1", "primary", operation.operation_id, authority_id="auth-a")
+
+    # A new process: the in-memory registry is empty, the journal is not.
+    restarted = OperationRegistry()
+    resumed = restarted.begin("task-1", "primary")
+    assert resumed.operation_id == operation.operation_id
+
+    restarted.mark_submitted("task-1", "primary", resumed.operation_id, authority_id="auth-a")
+
+    assert operation_journal.authority_id_for("task-1", "primary") == "auth-a"
 
 
 # --- executor --------------------------------------------------------------

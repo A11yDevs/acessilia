@@ -21,7 +21,7 @@ from acessilia_core.i18n.log_messages import (
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
 )
 from acessilia_core.logger import logger
-from acessilia_core.ports import OperationKind, RemoteOperations
+from acessilia_core.ports import OperationKind, RemoteOperations, authority_binding_hook
 from acessilia_core.run_identity import fusion_reuse_identity
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox import (
@@ -233,7 +233,11 @@ class ToolboxManifestExtractor:
             return
         operation_id = operations.begin(kind)
         try:
-            with operation_context(operations.job_id, operation_id):
+            with operation_context(
+                operations.job_id,
+                operation_id,
+                on_before_attempt=authority_binding_hook(operations, kind),
+            ):
                 yield
         finally:
             operations.finish(operation_id)
