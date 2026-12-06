@@ -6,7 +6,7 @@ Um Registro de Decisão Arquitetural (ADR, do inglês *Architecture Decision
 Record*) documenta uma decisão arquitetural relevante: o contexto, a decisão em
 si e suas consequências. Este diretório é a **fonte única de verdade das
 decisões que atravessam as fronteiras entre componentes** do ecossistema
-Acessilia: o core (`backend/`), o SDK (`libs/sdk`), a docstruct
+Acessilia: o core (`libs/core`, pacote `acessilia_core`), o SDK (`libs/sdk`), a docstruct
 (`libs/docstruct`) e a [Acessilia Toolbox](https://github.com/A11yDevs/acessilia-toolbox).
 
 Cada repositório pode manter ADRs sobre seus próprios detalhes internos. Esses
@@ -31,12 +31,30 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0013](0013-source-files-for-independent-toolboxes.pt-br.md) | Arquivos de origem para implantações independentes da Toolbox | Aceito |
 | [0014](0014-artifact-download-not-found-failover.pt-br.md) | Buscar downloads ausentes em outros endpoints | Aceito |
 | [0015](0015-artifact-reference-v1.pt-br.md) | O contrato de referência de artefato, `artifact/reference@1`, em fases | Aceito |
-| [0016](0016-core-package.pt-br.md) | O core como um pacote próprio, `acessilia_core` | Proposto |
+| [0016](0016-core-package.pt-br.md) | O core como um pacote próprio, `acessilia_core` | Aceito |
 | [0017](0017-operational-sdk-and-agentic-core.pt-br.md) | Fronteiras entre o SDK operacional e o core agêntico | Aceito |
-| [0018](0018-core-uses-sdk-public-api.pt-br.md) | O core usa só a API pública do SDK | Proposto |
+| [0018](0018-core-uses-sdk-public-api.pt-br.md) | O core usa só a API pública do SDK | Aceito |
 | [0019](0019-operation-identifiers-and-cancellation.pt-br.md) | Identificadores de operação e cancelamento remoto | Aceita |
 | [0020](0020-job-resumption-and-operation-journal.pt-br.md) | Retomar um job a partir do seu checkpoint durável | Aceita |
 | [0021](0021-bounded-model-call-execution.pt-br.md) | Execução limitada de chamadas de modelo pertencente à aplicação | Aceita |
+| [0022](0022-export-walker-contract.pt-br.md) | Um walker de exportação compartilhado com política de renderização do consumidor | Aceita |
+| [0023](0023-packaged-canonical-schema.pt-br.md) | Empacotar o schema canônico com motor de validação injetado | Aceita |
+| [0024](0024-legacy-canonical-type-deprecation.pt-br.md) | Descontinuar dataclasses canônicas legadas preservando compatibilidade | Aceita |
+| [0025](0025-format-catalogue-ownership.pt-br.md) | Compartilhar identidade e entrega de formatos com plano do worker | Aceita |
+| [0026](0026-strict-canonical-export-gate.pt-br.md) | Validar o schema canônico no gate de exportação do Core | Aceita |
+| [0027](0027-mcp-core-toolbox-contract.pt-br.md) | Contratos versionados de capacidades, invocados por MCP, entre o core e a Toolbox | Proposta |
+| [0028](0028-operational-execution-in-the-toolbox.pt-br.md) | Toda computação documental roda na Toolbox | Proposta |
+| [0029](0029-symbolic-core-every-step-planned.pt-br.md) | O core planeja e coordena: todo passo semântico do workflow é planejado | Proposta |
+| [0030](0030-providers-compete-per-capability.pt-br.md) | Providers competem por capacidade; as suítes de estrutura ficam estruturais | Proposta |
+| [0031](0031-job-goals-and-plan-selection.pt-br.md) | Metas do job sobrevivem à seleção de um plano | Aceita |
+| [0032](0032-toolbox-runtime-library-placement.pt-br.md) | Operações da Toolbox usam bibliotecas locais em famílias de implantação | Aceita |
+| [0033](0033-page-normalization-goals.pt-br.md) | Planejar normalização de prosa como coortes por página | Aceita |
+| [0034](0034-model-call-admission-metrics.pt-br.md) | Métricas de admissão de chamadas de modelo pertencem ao serviço | Aceita |
+| [0035](0035-cancellation-publication-boundary.pt-br.md) | O cancelamento consolida um resultado lógico sem desfazer a publicação | Aceita; emenda [0019](0019-operation-identifiers-and-cancellation.pt-br.md) |
+| [0036](0036-formula-conversion-invalidation.pt-br.md) | Conversões de fórmula são invalidadas seletivamente e regeneradas fora do plano | Aceito |
+| [0037](0037-causal-planning-profile.pt-br.md) | Um perfil de planejamento causal: o domínio decide a composição | Proposta; propõe emendas à [0029](0029-symbolic-core-every-step-planned.pt-br.md) e, só para o perfil causal, à [0036](0036-formula-conversion-invalidation.pt-br.md) |
+| [0038](0038-domain-fragment-contract.pt-br.md) | Fragmentos de domínio curados: o contrato planning/domain-fragment@1 | Proposta |
+| [0040](0040-provider-output-validation.pt-br.md) | Classificar saída inválida antes da recuperação de disponibilidade | Aceito |
 
 ## Processo
 

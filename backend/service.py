@@ -8,35 +8,17 @@ from typing import Any
 from docstruct.profiles import verbosity_for_mode
 from docstruct.text.paragraphs import merge_broken_paragraphs
 
-from backend.agents.state_manager import TaskCancelledError, state_manager
 from backend.config.core_config import core_config_from_settings
-from backend.core.config import CoreConfig
-from backend.config.settings import settings
-from backend.core.pipeline.canonical_builder import build_canonical_document
-from backend.core.pipeline.orchestrator import PddlAccessibilityOrchestrator
-from backend.core.pipeline.payload import (
-    records_extraction_degradation,
-    records_visual_failures,
-)
-from backend.core.cache_keys import options_cache_key
-from backend.services.cache import (
-    drop_cache,
-    get_cached,
-    processing_cache_configuration,
-    set_cache,
-)
-from backend.services.history_service import (
-    finalizar_conversao,
-    registrar_conversao,
-)
-from backend.core.i18n import t
-from backend.core.i18n.log_messages import (
+from acessilia_core.cache_keys import options_cache_key
+from acessilia_core.config import CoreConfig
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
     LOG_CANONICAL_JSON_SAVE_FAILED,
     LOG_ORCHESTRATOR_EMPTY_AGENT_RESPONSE,
     LOG_PIPELINE_ERROR,
     LOG_TASK_CANCELLED_BY_USER,
 )
-from backend.core.i18n.stage_messages import (
+from acessilia_core.i18n.stage_messages import (
     STAGE_ANALYZING_FILE,
     STAGE_CANCELLED_BY_USER,
     STAGE_PREPARING_FILE,
@@ -44,12 +26,24 @@ from backend.core.i18n.stage_messages import (
     STAGE_PROCESSING_FINISHED,
     STAGE_PROCESSING_WITH_AI,
 )
-from backend.services.operation_context import task_context
-from backend.services.model_calls import get_model_calls
-from backend.services.run_ports import service_run_ports
-from backend.services.operation_registry import operation_registry
+from acessilia_core.logger import logger
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
+from acessilia_core.pipeline.payload import (
+    records_extraction_degradation,
+    records_visual_failures,
+)
+from acessilia_core.ports import RunOutcome
+from backend.agents.state_manager import TaskCancelledError, state_manager
+from backend.config.processing_identity import processing_cache_configuration
+from backend.config.settings import Settings, settings
 from backend.services import shutdown
-from backend.core.logger import logger
+from backend.services.cache import drop_cache, get_cached, set_cache
+from backend.services.history_service import finalizar_conversao, registrar_conversao
+from backend.services.model_call_metrics import record_payload_metadata
+from backend.services.model_calls import get_model_calls
+from backend.services.operation_registry import operation_registry
+from backend.services.run_ports import service_run_ports
 
 
 def _normalized_engine() -> str:
@@ -85,6 +79,8 @@ def _build_orchestrator():
             enable_ocr=False,
             extractor_backend="toolbox",
             max_replans=settings.pddl_max_replans,
+            max_discovery_replans=settings.pddl_max_discovery_replans,
+            planning_profile=settings.pddl_planning_profile,
         )
     raise RuntimeError("Pipeline legado desativado — use PIPELINE_ENGINE=pddl")
 
@@ -97,19 +93,23 @@ def _cache_version(
     mode: str = "normal",
     custom_prompt: str | None = None,
     thinking_mode: bool = False,
+    *,
+    settings_snapshot: Settings | None = None,
 ) -> str:
     """The processing cache's key for a job with ``config`` (#544).
 
     Built from the job's ``CoreConfig``, so a cached document is reused only
-    by a job that would produce it again.
+    by a job that would produce it again. ``settings_snapshot`` is the job's
+    snapshot; the global settings are read by default.
     """
     engine = _normalized_engine()
+    service_settings = settings_snapshot if settings_snapshot is not None else settings
     return options_cache_key(
-        f"{config.models.ai_client}-{engine}-v13",
+        f"{config.models.ai_client}-{engine}-v15",
         mode=mode,
         custom_prompt=custom_prompt or "",
         thinking_mode=thinking_mode,
-        configuration=processing_cache_configuration(config),
+        configuration=processing_cache_configuration(config, settings=service_settings),
     )
 
 
@@ -162,6 +162,105 @@ def _canonical_details(payload: Any) -> tuple[dict[str, Any] | None, list[str] |
     )
 
 
+def _cache_entry_is_refused(
+    cached: dict[str, Any], metadata: dict[str, Any], service_settings: Settings
+) -> bool:
+    """Whether a cached payload must not be reused, by its recorded facts."""
+    execution_status = metadata.get("pddl_execution_status")
+    if execution_status in {"failed", "replan-required"}:
+        return True
+    if not service_settings.pddl_execute_dry_run and execution_status == "dry-run-completed":
+        return True
+    media_inspection = metadata.get("pddl_media_inspection")
+    if isinstance(media_inspection, dict) and media_inspection.get("status") == "failed":
+        return True
+    if cached.get("cacheable") is False:
+        return True
+    fusion = metadata.get("pddl_fusion") or {}
+    if fusion.get("status") == "degraded":
+        return True
+    open_obligations = metadata.get("pddl_unsatisfied_obligations") or []
+    if any(item.get("recovery") != "human-review" for item in open_obligations):
+        return True
+    if records_visual_failures(metadata.get("pddl_visual_failures")):
+        return True
+    return records_extraction_degradation(metadata.get("pddl_extraction_degraded"))
+
+
+def _usable_cache(cached: Any, service_settings: Settings) -> dict[str, Any] | None:
+    """The cached payload when ``cached`` is still reusable, otherwise None.
+
+    A run degraded by a Toolbox or model failure is marked ``cacheable: false``
+    and never written; the ``cacheable`` check also keeps that invariant
+    explicit for entries written before the flag existed.
+    """
+    if not isinstance(cached, dict):
+        return None
+    metadata = cached.get("canonical_metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
+    return None if _cache_entry_is_refused(cached, metadata, service_settings) else cached
+
+
+async def _store_processed_result(
+    processed_result: str | dict[str, Any], file_path: Path, cache_variant: str
+) -> None:
+    """Store the canonical payload, or drop a degraded entry (#544)."""
+    if not isinstance(processed_result, dict) or processed_result.get("cacheable", True):
+        await set_cache(file_path, processed_result, cache_variant)
+    else:
+        # An entry refused above would otherwise be read and refused again
+        # on every request while the reruns stay degraded.
+        await drop_cache(file_path, cache_variant)
+        logger.debug("Resultado degradado nao cacheado para {}", file_path.name)
+
+
+async def _serve_cached(
+    cached: dict[str, Any],
+    *,
+    file_path: Path,
+    config: CoreConfig,
+    shown_name: str,
+    mode: str,
+    external_task_id: bool,
+    task_id: str,
+    status_callback: Callable[[str], Coroutine] | None,
+    service_settings: Settings,
+    inicio: float,
+) -> dict[str, Any]:
+    """Rebuild and return a cached canonical document for this submission."""
+    logger.info("Cache hit para {}", file_path.name)
+    cached = _payload_for_source(cached, file_path)
+    cached_metadata, cached_warnings = _canonical_details(cached)
+    canonical_document = build_canonical_document(
+        cached,
+        toolbox=config.toolbox,
+        title=Path(shown_name).stem,
+        language="pt-BR",
+        verbosity=verbosity_for_mode(mode),
+        source_name=shown_name,
+        source_path=str(file_path),
+        audience=["reader"],
+        metadata=cached_metadata,
+        technical_warnings=cached_warnings,
+    )
+    if not external_task_id:
+        state_manager.finalizar(
+            task_id,
+            json.dumps(canonical_document, ensure_ascii=False),
+        )
+        await finalizar_conversao(
+            task_id=task_id,
+            status="done",
+            pipeline=f"{service_settings.ai_client}-{_normalized_engine()}",
+            resultado_resumo=canonical_document["title"][:200],
+            tempo_segundos=time.time() - inicio,
+        )
+    if status_callback:
+        await status_callback("✅ Processamento finalizado com sucesso!")
+    return canonical_document
+
+
 async def process(
     file_path: Path,
     status_callback: Callable[[str], Coroutine] | None = None,
@@ -173,6 +272,8 @@ async def process(
     resumed: bool = False,
     *,
     config: CoreConfig | None = None,
+    settings_snapshot: Settings | None = None,
+    outcome: RunOutcome | None = None,
 ) -> dict[str, Any]:
     """Process one document and return its canonical document.
 
@@ -189,11 +290,23 @@ async def process(
     progress and stage the user already saw are kept instead of being reset to
     the start of the pipeline (#407).
 
-    When ``config`` is omitted, settings are snapshotted for the legacy external
+    When config is omitted, settings are snapshotted for the legacy external
     benchmark adapter during its migration. Core callers should pass the
-    ``CoreConfig`` built for their job.
+    CoreConfig built for their job.
+
+    settings_snapshot is the service settings the caller captured at the
+    job's start; the global settings are read by default. The cache variant
+    and the history's ai_client read it, so they see the same values as
+    the job's CoreConfig. The pipeline engine and its orchestrator remain
+    process-level values fixed at import.
+
+    outcome is the attempt's result record (#944): a cache hit sets its
+    origin to cache, a run that reused checkpoints sets resumed and
+    the phases, and a fresh run sets produced. A caller that omits it gets
+    an object nobody reads.
     """
     config = _resolve_process_config(config)
+    run_outcome = outcome if outcome is not None else RunOutcome()
     external_task_id = task_id is not None
     # Only the name, never a path the client sent.
     shown_name = (
@@ -214,63 +327,26 @@ async def process(
     )
 
     try:
-        cache_variant = _cache_version(config, mode, custom_prompt, thinking_mode)
-        cached = await get_cached(file_path, cache_variant)
-        if isinstance(cached, dict):
-            metadata = cached.get("canonical_metadata")
-            if not isinstance(metadata, dict):
-                metadata = {}
-            execution_status = metadata.get("pddl_execution_status")
-            media_inspection = metadata.get("pddl_media_inspection")
-            fusion = metadata.get("pddl_fusion") or {}
-            open_obligations = metadata.get("pddl_unsatisfied_obligations") or []
-            # A run degraded by a Toolbox or model failure is marked `cacheable: false`
-            # and never written (see below); the check here keeps that
-            # invariant explicit for entries written before the flag existed.
-            media_inspection_failed = (
-                isinstance(media_inspection, dict) and media_inspection.get("status") == "failed"
-            )
-            if (
-                execution_status in {"failed", "replan-required"}
-                or (not settings.pddl_execute_dry_run and execution_status == "dry-run-completed")
-                or media_inspection_failed
-                or cached.get("cacheable") is False
-                or fusion.get("status") == "degraded"
-                or any(item.get("recovery") != "human-review" for item in open_obligations)
-                or records_visual_failures(metadata.get("pddl_visual_failures"))
-                or records_extraction_degradation(metadata.get("pddl_extraction_degraded"))
-            ):
-                cached = None
+        service_settings = settings_snapshot if settings_snapshot is not None else settings
+        cache_variant = _cache_version(
+            config, mode, custom_prompt, thinking_mode, settings_snapshot=service_settings
+        )
+        cached = _usable_cache(await get_cached(file_path, cache_variant), service_settings)
         if cached is not None:
-            logger.info("Cache hit para {}", file_path.name)
-            cached = _payload_for_source(cached, file_path)
-            canonical_metadata, technical_warnings = _canonical_details(cached)
-            canonical_document = build_canonical_document(
+            canonical_document = await _serve_cached(
                 cached,
-                toolbox=config.toolbox,
-                title=Path(shown_name).stem,
-                language="pt-BR",
-                verbosity=verbosity_for_mode(mode),
-                source_name=shown_name,
-                source_path=str(file_path),
-                audience=["reader"],
-                metadata=canonical_metadata,
-                technical_warnings=technical_warnings,
+                file_path=file_path,
+                config=config,
+                shown_name=shown_name,
+                mode=mode,
+                external_task_id=external_task_id,
+                task_id=task_id,
+                status_callback=status_callback,
+                service_settings=service_settings,
+                inicio=inicio,
             )
-            if not external_task_id:
-                state_manager.finalizar(
-                    task_id,
-                    json.dumps(canonical_document, ensure_ascii=False),
-                )
-                await finalizar_conversao(
-                    task_id=task_id,
-                    status="done",
-                    pipeline=f"{settings.ai_client}-{_normalized_engine()}",
-                    resultado_resumo=canonical_document["title"][:200],
-                    tempo_segundos=time.time() - inicio,
-                )
-            if status_callback:
-                await status_callback("✅ Processamento finalizado com sucesso!")
+            run_outcome.result_origin = "cache"
+            run_outcome.reused_phases.clear()
             return canonical_document
 
         if not resumed:
@@ -292,38 +368,36 @@ async def process(
             )
         state_manager.verificar_cancelamento(task_id)
 
-        with task_context(task_id):
-            try:
-                resultado = await agente.execute(
-                    file_path,
-                    file_path.parent,
-                    status_callback,
-                    mode=mode,
-                    structured_output=True,
-                    custom_prompt=custom_prompt,
-                    thinking_mode=thinking_mode,
-                    config=config,
-                    model_calls=get_model_calls(),
-                    ports=service_run_ports(),
-                )
-            except Exception:
-                # A cancellation that arrives while the extraction thread is
-                # running must win over the timeout/error it produces when it ends.
-                state_manager.verificar_cancelamento(task_id)
-                raise
-            finally:
-                # A graceful shutdown keeps the operation ids so the resumed
-                # call reaches the Toolbox as the same operation (#407).
-                if not shutdown.shutting_down():
-                    operation_registry.clear(task_id)
+        try:
+            resultado = await agente.execute(
+                file_path,
+                file_path.parent,
+                status_callback,
+                mode=mode,
+                structured_output=True,
+                custom_prompt=custom_prompt,
+                thinking_mode=thinking_mode,
+                config=config,
+                model_calls=get_model_calls(),
+                ports=service_run_ports(task_id, outcome=run_outcome),
+            )
+        except Exception:
+            # A cancellation that arrives while the extraction thread is
+            # running must win over the timeout/error it produces when it ends.
+            state_manager.verificar_cancelamento(task_id)
+            raise
+        finally:
+            # A graceful shutdown keeps the operation ids so the resumed
+            # call reaches the Toolbox as the same operation (#407).
+            if not shutdown.shutting_down():
+                operation_registry.clear(task_id)
 
         canonical_metadata: dict[str, Any] | None = None
         technical_warnings: list[str] | None = None
         if isinstance(resultado, dict):
             raw_text = resultado["text"]
             payload_metadata = resultado.get("canonical_metadata")
-            if isinstance(payload_metadata, dict):
-                canonical_metadata = payload_metadata
+            canonical_metadata = record_payload_metadata(payload_metadata)
             payload_warnings = resultado.get("technical_warnings")
             if isinstance(payload_warnings, list):
                 technical_warnings = [str(item) for item in payload_warnings]
@@ -354,14 +428,12 @@ async def process(
             metadata=canonical_metadata,
             technical_warnings=technical_warnings,
         )
+        if run_outcome.result_origin == "unknown":
+            run_outcome.result_origin = (
+                "resumed" if resumed and run_outcome.reused_phases else "produced"
+            )
 
-        if not isinstance(processed_result, dict) or processed_result.get("cacheable", True):
-            await set_cache(file_path, processed_result, cache_variant)
-        else:
-            # An entry refused above would otherwise be read and refused again
-            # on every request while the reruns stay degraded.
-            await drop_cache(file_path, cache_variant)
-            logger.debug("Resultado degradado nao cacheado para {}", file_path.name)
+        await _store_processed_result(processed_result, file_path, cache_variant)
         _salvar_json_canonico(canonical_document, file_path.name)
 
         if not external_task_id:
@@ -372,7 +444,7 @@ async def process(
             await finalizar_conversao(
                 task_id=task_id,
                 status="done",
-                pipeline=f"{settings.ai_client}-{_normalized_engine()}",
+                pipeline=f"{service_settings.ai_client}-{_normalized_engine()}",
                 resultado_resumo=canonical_document["title"][:200],
                 tempo_segundos=time.time() - inicio,
             )

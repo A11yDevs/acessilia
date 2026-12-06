@@ -1,21 +1,22 @@
-from backend.services.blocking import offload
-from contextlib import contextmanager
 import json
-import sqlite3
-import uuid
-import threading
 import shutil
+import sqlite3
+import threading
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
-from backend.core.i18n import t
-from backend.core.i18n.log_messages import (
+from acessilia_core.export import catalog
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
     LOG_DOWNLOAD_TOKEN_CREATED,
     LOG_DOWNLOAD_TOKEN_DIR_MISSING,
     LOG_DOWNLOAD_TOKEN_NOT_FOUND,
     LOG_OUTPUT_DIR_REMOVED,
 )
-from backend.core.logger import logger
+from acessilia_core.logger import logger
 from backend.config.settings import settings
+from backend.services.blocking import offload
 
 # Database connection configuration
 _connection = None
@@ -23,22 +24,9 @@ _connection_lock = threading.Lock()
 
 TOKEN_EXPIRY_DAYS = 7
 
-FORMAT_EXTENSIONS = {
-    "txt": "texto",
-    "docx": "word",
-    # Only PDF/UA is produced now; "pdf" lists the files of jobs made before
-    # that, whose links stay valid for TOKEN_EXPIRY_DAYS.
-    "pdf": "pdf",
-    "pdf_ua": "pdf/ua",
-    "html": "html",
-    "mp3": "audio",
-    "zip": "completo",
-}
-
-FORMAT_OUTPUT_SUFFIX = {
-    "pdf_ua": "pdf_ua.pdf",
-    "zip": "_acessivel.zip",
-}
+# Compatibility names derive from the catalogue, without a second table.
+FORMAT_EXTENSIONS = catalog.DOWNLOAD_LABELS
+FORMAT_OUTPUT_SUFFIX = catalog.DOWNLOAD_SUFFIXES
 
 
 def _get_connection():
@@ -84,7 +72,7 @@ def _get_connection():
 def criar_token(
     output_dir: Path,
     filename: str,
-    formats: list = None,
+    formats: list[str] | None = None,
     task_id: str = "",
     owner: str = "",
 ) -> str:
@@ -134,12 +122,11 @@ def obter_info_token(token: str) -> dict | None:
     allowed_formats = set(formats_list) if isinstance(formats_list, list) else set()
     base = str(row["filename"])
     formats = []
-    for ext, label in FORMAT_EXTENSIONS.items():
+    for delivery in catalog.downloadable_formats():
+        ext, label = delivery.spec.id, delivery.api_label
         if allowed_formats and ext not in allowed_formats:
             continue
-        suffix = FORMAT_OUTPUT_SUFFIX.get(ext, ext)
-        separator = "" if suffix.startswith("_") else "."
-        file_path = output_dir / f"{base}{separator}{suffix}"
+        file_path = output_dir / delivery.output_filename(base)
         if file_path.exists():
             size_bytes = file_path.stat().st_size
             # Choose the unit before rounding: 1 MB minus one byte remains

@@ -2,10 +2,10 @@
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](sdk-result-bindings.pt-br.md).
 
-This is the inventory step requested by the [latest review of #213][review],
-under #380. It defines the proposed scope of the next two implementation PRs;
-it does not introduce result models or change clients. The issue stays open
-until the selected bindings are generated, used and checked for drift.
+This records the inventory requested by the [latest review of #213][review],
+under #380, and its implementation sequence. The sections describing the
+original inventory remain the review baseline; progress is recorded below.
+The issue stays open until the selected bindings are reviewed and merged.
 
 ## Evidence and ownership
 
@@ -59,30 +59,30 @@ reader justifies generating its whole result family in this change.
 
 | Selected capability | Published output reference | Reader and current return shape | Classification / next action |
 |---|---|---|---|
-| `document.structure.extract@1` | `structured-document@1` | [structure client](../libs/sdk/src/acessilia_sdk/toolbox/clients/structure.py) returns an envelope; [core extraction](../backend/core/manifest/toolbox_extractor.py), [fusion](../backend/core/pipeline/fusion.py) and [benchmark](../scripts/bench/toolbox.py) read it | **Reuse docstruct**, including `StructuredDocument` and payload adapters; do not generate another canonical manifest/element model |
+| `document.structure.extract@1` | `structured-document@1` | [structure client](../libs/sdk/src/acessilia_sdk/toolbox/clients/structure.py) returns an envelope; [core extraction](../libs/core/src/acessilia_core/manifest/toolbox_extractor.py), [fusion](../libs/core/src/acessilia_core/pipeline/fusion.py) and [benchmark](../scripts/bench/toolbox.py) read it | **Reuse docstruct**, including `StructuredDocument` and payload adapters; do not generate another canonical manifest/element model |
 | `document.layout.analyze@1` | `layout-analysis@1` | [layout client](../libs/sdk/src/acessilia_sdk/toolbox/clients/layout.py) returns an envelope; existing helpers tolerate page lists/maps but do not extract MinerU classifications | **Published, selected for PR 2**: a variant-aware SDK binding; generated operational definitions plus reused docstruct for the manifest branch, as detailed below |
-| `math.recognize@1` | `latex@1` | [math client](../libs/sdk/src/acessilia_sdk/toolbox/clients/math.py), `recognized_formulas`, [formula operations](../libs/sdk/src/acessilia_sdk/operations/formula.py), [core math binding](../backend/core/toolbox/toolbox_math_tools.py) | **Selected**: `LatexResult`; preserve the legacy formula-list adapter as well as single-expression results |
+| `math.recognize@1` | `latex@1` | [math client](../libs/sdk/src/acessilia_sdk/toolbox/clients/math.py), `recognized_formulas`, [formula operations](../libs/sdk/src/acessilia_sdk/operations/formula.py), [core math binding](../libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py) | **Selected**: `LatexResult`; preserve the legacy formula-list adapter as well as single-expression results |
 | `math.convert@1` | `mathml@1` | Math client returns an envelope; formula operations and core bindings read `mathml` or `latex`, according to direction | **Selected**: `MathmlResult`; characterize both conversion directions and missing-text behavior first |
 | `math.verbalize@1` | `verbalized@1` | Math client returns an envelope; formula operations and core bindings read `verbalized` | **Selected**: `VerbalizedResult` |
-| `document.adjudicate.page@1` | `page-judgement@1` | [adjudication client](../libs/sdk/src/acessilia_sdk/toolbox/clients/adjudicate.py), `page_judgement_probability`, [core judge](../backend/core/pipeline/judge.py) | **Selected**: `PageJudgement`; retain the probability adapter's existing coercion/failure behavior |
+| `document.adjudicate.page@1` | `page-judgement@1` | [adjudication client](../libs/sdk/src/acessilia_sdk/toolbox/clients/adjudicate.py), `page_judgement_probability`, [core judge](../libs/core/src/acessilia_core/pipeline/judge.py) | **Selected**: `PageJudgement`; retain the probability adapter's existing coercion/failure behavior |
 | `document.adjudicate.region@1` | `region-transcription@1` | Adjudication client's `transcribe_region` returns an envelope containing `text`/`model` | **Selected**: `RegionTranscription`, the small companion result of the same SDK client |
-| `pdf.validate.pdf_ua@1` | `pdf-validation-report@1` | [validation client](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf_validate.py) returns the document; [core audit](../backend/core/toolbox/pdf_ua_audit.py) reads compliance, failures and counts | **Selected**: `PdfValidationReport`; non-compliance remains a successful report |
-| `media.inspect@1` | `media-inspection@1` | [media client](../libs/sdk/src/acessilia_sdk/toolbox/clients/media_inspect.py) returns the document; [core binding](../backend/core/toolbox/media_inspect.py) reads dimensions, nature, count and visual-inspection flag | **Selected**: `MediaInspection`; distinguish unknown/null measurements from measured values |
-| `pdf.render@2` | `image@2` | [PDF client](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf.py) returns SDK-owned `RenderedPage(image, clip, document)`; [core render binding](../backend/core/pipeline/toolbox.py) and formula operations read it | **Selected**: `RenderedPageMetadata` for the document only; preserve verified PNG retrieval and applied-clip checks |
-| `document.text.spans@1` | `text-spans@1` | PDF client's `text_spans` returns the document, `text_spans_by_page` indexes it; [core binding](../backend/core/toolbox/text_spans.py) feeds inline-math readers | **Selected**: `TextSpansResult`; preserve page batching, coordinates and span validation |
+| `pdf.validate.pdf_ua@1` | `pdf-validation-report@1` | [validation client](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf_validate.py) returns the document; [core audit](../libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py) reads compliance, failures and counts | **Selected**: `PdfValidationReport`; non-compliance remains a successful report |
+| `media.inspect@1` | `media-inspection@1` | [media client](../libs/sdk/src/acessilia_sdk/toolbox/clients/media_inspect.py) returns the document; [core binding](../libs/core/src/acessilia_core/toolbox/media_inspect.py) reads dimensions, nature, count and visual-inspection flag | **Selected**: `MediaInspection`; distinguish unknown/null measurements from measured values |
+| `pdf.render@2` | `image@2` | [PDF client](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf.py) returns SDK-owned `RenderedPage(image, clip, document)`; [core render binding](../libs/core/src/acessilia_core/pipeline/toolbox.py) and formula operations read it | **Selected**: `RenderedPageMetadata` for the document only; preserve verified PNG retrieval and applied-clip checks |
+| `document.text.spans@1` | `text-spans@1` | PDF client's `text_spans` returns the document, `text_spans_by_page` indexes it; [core binding](../libs/core/src/acessilia_core/toolbox/text_spans.py) feeds inline-math readers | **Selected**: `TextSpansResult`; preserve page batching, coordinates and span validation |
 | `document.ocr@1` | `ocr-result@1` | [OCR client](../libs/sdk/src/acessilia_sdk/toolbox/clients/ocr.py) returns the envelope; SDK/CLI expose it | **Published, deferred**: nested OCR items and fixed-size boxes |
 | `document.ocr.page@1` | `page-transcription@1` | [page OCR client](../libs/sdk/src/acessilia_sdk/toolbox/clients/page_ocr.py) returns the envelope; SDK/CLI expose it | **Published, deferred**: a flat schema already expressible by the current generator |
 | `image.page.orient@1` | `page-orientation@1` | [orientation client](../libs/sdk/src/acessilia_sdk/toolbox/clients/orientation.py) returns the envelope; SDK/CLI expose it | **Published, deferred**: numeric enum, bounds and nullable dimensions |
 | `table.recognize@1` | `table-candidates@1` | [table client](../libs/sdk/src/acessilia_sdk/toolbox/clients/table.py) returns the envelope; SDK/CLI expose greedy/sample generations | **Published, deferred**: local references and generation arrays; these operational candidates are not docstruct's canonical table AST |
 | `pdf.split@1` | `page-collection@1` | PDF client's `split` returns the envelope with page images; SDK/CLI expose it | **Published, deferred**: arrays of nested page metadata/base64 payloads |
-| `document.export.pdf_ua@1` | `pdf-export@1` | [export base](../libs/sdk/src/acessilia_sdk/toolbox/clients/pandoc_export.py) verifies/downloads the artifact and returns the envelope; [core exporter](../backend/core/export/pandoc_exporter.py) calls it | **Published, deferred**: existing artifact checks cover the currently read fields; metadata generation can follow separately |
+| `document.export.pdf_ua@1` | `pdf-export@1` | [export base](../libs/sdk/src/acessilia_sdk/toolbox/clients/pandoc_export.py) verifies/downloads the artifact and returns the envelope; [core exporter](../libs/core/src/acessilia_core/export/pandoc_exporter.py) calls it | **Published, deferred**: existing artifact checks cover the currently read fields; metadata generation can follow separately |
 | `document.export.docx@1` | `docx-export@1` | Same export base, configured by the [DOCX client](../libs/sdk/src/acessilia_sdk/toolbox/clients/docx.py) | **Published, deferred**: same bounded metadata family as PDF export |
 
 `structured-document@1.json` identifies itself as
 `processing-manifest:1.1.0`. Its structural fields belong to
 [`docstruct.manifest`](../libs/docstruct/src/docstruct/manifest.py), while
 origin/process state stay with their producers. The existing
-[core document adapter](../backend/core/manifest/document_adapter.py) and
+[core document adapter](../libs/core/src/acessilia_core/manifest/document_adapter.py) and
 [semantic contract tests](../tests/test_manifest_semantic_contract.py) already
 exercise that boundary. Reusing it does not require making the SDK depend on
 core Pydantic models or generating docstruct's model from a Toolbox schema.
@@ -314,3 +314,72 @@ not automatically join this generation scope.
 [layout-publication]: https://github.com/A11yDevs/acessilia-toolbox/pull/161
 [dataset-contract]: https://github.com/A11yDevs/acessilia-toolbox/blob/c536c2007912e0ce2f20bd930215d96e6f4c09be/docs/dataset-contracts.md
 [layout-contract]: https://github.com/A11yDevs/acessilia-toolbox/blob/c536c2007912e0ce2f20bd930215d96e6f4c09be/docs/layout-contract.md
+
+## Implementation review sequence
+
+The implementation is split further to keep reviews bounded: pinned snapshot,
+selected execute readers, variant-aware layout reader, then dataset REST readers.
+Each subsequent PR targets the preceding branch until it is merged. The source
+is pinned in `tests/fixtures/toolbox-snapshot.json`; it records byte-level SHA-256
+checksums for the complete public contract and every selected schema. Live
+`--url` captures are diagnostic files and cannot overwrite the generation input.
+
+### Selected execute readers
+
+`acessilia_sdk.toolbox.results` exposes the nine selected generated models,
+`read_result(document, Model)` and `read_document(envelope, Model)`. Math,
+adjudication, inspection, PDF validation and text-span clients add corresponding
+`*_result` methods; `RenderedPage.metadata` reads the generated render metadata
+without replacing verified image bytes. Recognition normalizes single expressions
+and legacy formula lists before reading individual LaTeX records.
+
+These readers enforce the published shape and raise `ToolboxContractViolation`.
+Existing raw methods, formula operations and probability normalization keep their
+compatibility behavior. Optional attributes read as `None` when absent, while
+`to_dict()` preserves absence, explicit nulls, open metadata and extension fields.
+Direct dataclass construction is not validation; use `from_dict` for untrusted
+input. General unions/intersections and remote or cyclic references remain errors.
+
+### Layout and structural readers
+
+`ToolboxLayoutClient.analyze_result` uses `results.layout.read_layout` for the
+complete published union. It returns the compact generated records or a manifest
+with generated classification metadata; `regions` provides docstruct bounding
+boxes, one-based page numbers and optional confidence. MinerU's original
+zero-based indexes remain in `configuration`, without invented confidence.
+Classification boxes have `UNKNOWN` origin; use canonical provenance before
+interpreting their coordinates as page units.
+Canonical elements and unresolved origins stay in docstruct's `StructuredDocument`.
+
+`ToolboxStructureClient.extract_structure_result` and `read_manifest` use the
+same canonical adapter and retain producer/process metadata separately. Full
+manifest wire constraints are generated as validation data, without generating
+canonical SDK classes. After adapting the document, the shared reader runs
+`docstruct.manifest.validate_structured_document`; canonical findings, including
+duplicate IDs and missing parent/page references, raise `ToolboxContractViolation`.
+A payload can therefore satisfy JSON Schema and still fail canonical validation.
+The layout adapter additionally enforces the containing
+MinerU branch: a generic manifest without layout metadata is rejected. Only the
+manifest's explicit nullable pattern is normalized; general union/intersection
+compilation stays unsupported. Date-time formats remain schema annotations.
+Existing raw readers, including legacy layout page maps, are unchanged.
+
+### Dataset REST readers and completion criteria
+
+`results.datasets` exposes the six generated records and the five generated
+collection readers. Dataset client methods gain additive `*_result` counterparts,
+including pagination. Lists remain lists, samples contain `DatasetItem`, and
+sync reports contain `DatasetSyncEntry` (including global skipped events and
+`[]`). Dataset artifact references retain their distinct path semantics.
+Raw sync responses, artifact bytes/path encoding, revision parameters, timeouts
+and failed-page behavior retain their existing compatibility contracts.
+
+The generator checks each selected `dataset_routes` entry, reuses the standalone
+record model only after checking its embedded schema, and checks the shared
+execute union without generating it. Only the published mirrored/skipped status
+pattern is compiled; extra conditional constraints fail generation explicitly.
+REST registry entries still have `output_schema=None`; the SDK allowlist is unchanged.
+
+The four implementation stages now cover the agreed selection through public
+SDK readers and drift/differential tests. Merge them in order after review; #213
+can then be closed. The deferred schema families remain outside this scope.

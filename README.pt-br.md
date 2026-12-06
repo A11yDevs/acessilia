@@ -15,6 +15,31 @@ O projeto segue a camada *Domínio → Aplicação → Interface*:
 - **frontend** – clientes da API: painel web, bot do Telegram e CLI.
 - **tests** – suíte de testes unitários cobrindo a maioria dos módulos.
 
+A serialização de TXT, HTML, AST Pandoc e Markdown de benchmark compartilha a
+travessia pura `docstruct.export.walk`, com um visitor para a política atual de
+seleção e renderização de cada formato. Os adaptadores TXT/HTML do core resolvem
+rótulos e escrevem arquivos; DOCX e PDF/UA são renderizados na Toolbox. Veja a
+[arquitetura de exportação](docs/architecture.pt-br.md#2-pipeline-de-documento-canônico-e-exportação-libscoresrcacessilia_corepipeline-libscoresrcacessilia_coreexport).
+
+
+Os metadados de formatos são compartilhados entre despacho, worker e downloads.
+`docstruct.export.formats.FormatSpec` define a identidade pura; o catálogo do Core
+define os papéis de entrega e nomes públicos; o worker define ordem e flags.
+Downloads de PDF legado e benchmark interno mantêm seus papéis distintos.
+Veja o [ADR 0025](docs/adr/0025-format-catalogue-ownership.pt-br.md).
+
+O JSON Schema de documento acessível acompanha o wheel da docstruct. Os
+consumidores podem validar com motor injetado. O Core 0.2.0 também exige
+conformidade após normalização/auditoria e antes da seleção/renderização
+([mudança incompatível](libs/core/CHANGELOG.pt-br.md)). O schema da raiz é uma cópia gerada e
+conferida da fonte empacotada. Veja a
+[API de schema](libs/docstruct/README.pt-br.md#schema-canônico-docstructschemas-docstructvalidation).
+
+As dataclasses legadas `CanonicalDocument` e `CanonicalSection` estão
+descontinuadas desde a docstruct 0.5.3 e são mantidas por compatibilidade. Novas
+árvores de documento usam os dicionários do builder definidos pelo schema. Veja
+a [nota de migração](libs/docstruct/README.pt-br.md#dataclasses-canônicas-legadas-descontinuadas-desde-053).
+
 ### API standalone
 
 A **API** (`http://localhost:8000`) é o núcleo: recebe o arquivo, coloca na fila, processa com o LLM, exporta os formatos acessíveis (TXT, DOCX, PDF/UA, HTML, MP3, ZIP) e disponibiliza o download via token. Os frontends (web, Telegram, CLI) consomem tudo por HTTP usando o cliente compartilhado `frontend.clients.api_client.ApiClient`.
@@ -38,7 +63,7 @@ Principais endpoints (`/api/v1`):
 
 ### Usando uv (recomendado)
 
-O repositório fixa o Python 3.11 em `.python-version`, a mesma versão usada pelo CI e pela imagem Docker. O `uv` lê esse arquivo e baixa o interpretador se for preciso.
+O repositório fixa o Python 3.12 em `.python-version`, a mesma versão usada pela imagem Docker. O `uv` lê esse arquivo e baixa o interpretador se for preciso.
 
 ```bash
 uv lock --check
@@ -76,10 +101,10 @@ Edite `ENABLED_INTERFACES` em `.env`, ex.: `api,web`. A API deve sempre estar ha
 
 ## Internacionalização (i18n)
 
-O projeto é internacionalizado em `en_US` (padrão) e `pt_BR` usando **Babel** (`babel` no `pyproject.toml`). Os textos visíveis ao usuário, as respostas aos comandos do bot do Telegram, os e-mails e as linhas de log do servidor são variabilizados por meio de arquivos de strings por locale (`backend/core/i18n/locales/<locale>/LC_MESSAGES/messages.po`), e o locale escolhido em runtime decide qual arquivo de strings é usado para a substituição de variáveis — adicionar um novo locale suportado exige apenas um novo arquivo de strings (mudanças mínimas de código).
+O projeto é internacionalizado em `en_US` (padrão) e `pt_BR` usando **Babel** (`babel` no `pyproject.toml`). Os textos visíveis ao usuário, as respostas aos comandos do bot do Telegram, os e-mails e as linhas de log do servidor são variabilizados por meio de arquivos de strings por locale (`libs/core/src/acessilia_core/i18n/locales/<locale>/LC_MESSAGES/messages.po`), e o locale escolhido em runtime decide qual arquivo de strings é usado para a substituição de variáveis — adicionar um novo locale suportado exige apenas um novo arquivo de strings (mudanças mínimas de código).
 
 - O locale do servidor ativo é negociado a partir de `LOCALE`/`LANGUAGE` no ambiente contra os locales suportados, caindo no padrão `en_US`; o bot do Telegram ainda detecta o idioma de cada usuário e responde no próprio locale do usuário quando ele é oferecido por `I18N_LOCALES_ACTIVE` no `.env` (seção no rodapé: `LOCALE`, `I18N_LOCALES_ACTIVE`).
-- O código busca as strings por meio de `t()` em [backend/core/i18n/__init__.py](backend/core/i18n/__init__.py) usando ids de mensagens canônicos em inglês definidos como constantes `MSG_*`/`LOG_*`/`EXE_*`; se uma tradução estiver ausente para o locale ativo, o Babel recorre ao msgid original em inglês sem modificação.
+- O código busca as strings por meio de `t()` em [libs/core/src/acessilia_core/i18n/__init__.py](libs/core/src/acessilia_core/i18n/__init__.py) usando ids de mensagens canônicos em inglês definidos como constantes `MSG_*`/`LOG_*`/`EXE_*`; se uma tradução estiver ausente para o locale ativo, o Babel recorre ao msgid original em inglês sem modificação.
 - Os comandos portugueses (`/ativar`, `/ajuda`, ...) continuam funcionando em qualquer locale, cada um com um alias em inglês (`/activate`, `/help`, ...) — as listagens de comandos e as respostas são renderizadas no locale do usuário.
 
 A documentação completa — onde ficam os arquivos de i18n, como adicionar uma nova string, como internacionalizar um arquivo já escrito e como adicionar e ativar um novo locale — está em [docs/i18n.md](docs/i18n.md). (Inglês: [documentation in English](docs/i18n.md))
@@ -99,7 +124,7 @@ Execute as suítes do core sem E2E, da docstruct e do SDK:
 make test-all
 ```
 
-O GitHub Actions repete essa validação em Python 3.11 para todo pull request direcionado à `main`, à `develop` ou a `release/**`. Falhas, erros e testes pulados são rejeitados. Consulte o [guia de contribuição](CONTRIBUTING.md) para preparar o ambiente e entender o fluxo de revisão.
+O GitHub Actions repete essa validação em Python 3.12 para todo pull request direcionado à `main`, à `develop` ou a `release/**`. Falhas, erros e testes pulados são rejeitados. Consulte o [guia de contribuição](CONTRIBUTING.md) para preparar o ambiente e entender o fluxo de revisão.
 
 ## Notebooks Interativos
 

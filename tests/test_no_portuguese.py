@@ -34,7 +34,14 @@ EXEMPT_PATHS = {
     REPO_ROOT / "tests" / "fixtures" / "presentations",
     REPO_ROOT / "tests" / "fixtures" / "tutorials",
     # Translation catalogs — intentionally in Portuguese.
-    REPO_ROOT / "backend" / "core" / "i18n" / "locales" / "pt_BR",
+    REPO_ROOT / "libs" / "core" / "src" / "acessilia_core" / "i18n" / "locales" / "pt_BR",
+    # The vision prompts, written in Portuguese for the model. They were not
+    # scanned under backend/ (no *.md pattern there); libs/**/*.md reaches
+    # them since the core moved to libs/core (ADR-0016, step 6).
+    REPO_ROOT / "libs" / "core" / "src" / "acessilia_core" / "agents" / "prompts",
+    # The PDDL domain descriptions, package data whose hash is part of the
+    # domain's identity (DomainBundle.description_sha256): same reason.
+    REPO_ROOT / "libs" / "core" / "src" / "acessilia_core" / "planning" / "domains",
 }
 
 # ── Exempt files (relative to the repository root) ─────────────────
@@ -43,14 +50,14 @@ EXEMPT_FILES: set[str] = {
     # English i18n documentation — may reference Portuguese.
     "docs/i18n.md",
     # Translation catalogs and the pt-BR table they are generated from.
-    "backend/core/i18n/locales/en_US/LC_MESSAGES/messages.po",
-    "backend/core/i18n/locales/pt_BR/LC_MESSAGES/messages.po",
+    "libs/core/src/acessilia_core/i18n/locales/en_US/LC_MESSAGES/messages.po",
+    "libs/core/src/acessilia_core/i18n/locales/pt_BR/LC_MESSAGES/messages.po",
     "scripts/gen_locale_catalogs.py",
     # This guard — it lists the exempt Portuguese strings.
     "tests/test_no_portuguese.py",
     # The #410 tests assert the pt-BR step messages verbatim; the text is the
     # expected user-facing output, not source prose.
-    "tests/test_pddl_messages_i18n.py",
+    "libs/core/tests/test_pddl_messages_i18n.py",
 }
 
 # Local clone of the separate acessilia-dataset repository (git-ignored):
@@ -66,28 +73,30 @@ GLOBAL_EXEMPT_STRINGS = ("português brasileiro",)
 # adding intentional detection patterns that match Portuguese words.
 EXEMPT_STRINGS: list[tuple[str, str]] = [
     # Vision retry instruction — an AI prompt, in the language of the region prompts
-    ("backend/core/agents/vision_agent.py", "Responda com um objeto JSON completo e válido"),
-    ("backend/core/agents/vision_agent.py", "Não repita tokens nem preencha campos"),
+    ("libs/core/src/acessilia_core/agents/vision_agent.py", "Responda com um objeto JSON completo e válido"),
+    ("libs/core/src/acessilia_core/agents/vision_agent.py", "Não repita tokens nem preencha campos"),
     # Vision schema instruction — an AI prompt, allowed by constitution
-    ("backend/core/agents/output_schemas.py", "molécula é kind='description'"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "molécula é kind='description'"),
     # Vision, page-inspection and data schema instructions — AI prompts, moved
     # with output_schemas.py out of the allowlist (ADR-0016, step 2)
-    ("backend/core/agents/output_schemas.py", "description para conteúdo visual/textual"),
-    ("backend/core/agents/output_schemas.py", "quando a região for predominantemente"),
-    ("backend/core/agents/output_schemas.py", "O extrator estrutural não encontrou"),
-    ("backend/core/agents/output_schemas.py", "tem conteúdo. Use kind='blank'"),
-    ("backend/core/agents/output_schemas.py", "ruído de digitalização"),
-    ("backend/core/agents/output_schemas.py", "contrário, use kind='content'"),
-    ("backend/core/agents/output_schemas.py", "descreva os elementos visuais"),
-    ("backend/core/agents/output_schemas.py", "para tabelas, incluindo caption"),
-    ("backend/core/agents/output_schemas.py", "latex para fórmulas"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "description para conteúdo visual/textual"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "quando a região for predominantemente"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "O extrator estrutural não encontrou"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "tem conteúdo. Use kind='blank'"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "ruído de digitalização"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "contrário, use kind='content'"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "descreva os elementos visuais"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "para tabelas, incluindo caption"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "latex para fórmulas"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "somente quando ela for um logotipo"),
+    ("libs/core/src/acessilia_core/agents/output_schemas.py", "false para fotografia, retrato"),
     # Page prompt and its fallback — AI prompts, moved with prompt_tools.py out
     # of the allowlist (ADR-0016, step 2)
-    ("backend/core/agents/prompt_tools.py", "Você é um sistema de acessibilidade digital"),
-    ("backend/core/agents/prompt_tools.py", "forneça a audiodescrição entre colchetes"),
-    ("backend/core/agents/prompt_tools.py", "Preserve a ênfase do texto original"),
-    ("backend/core/agents/prompt_tools.py", "Para MATEMÁTICA: linearize fórmulas"),
-    ("backend/core/agents/prompt_tools.py", "Se um parágrafo termina com hífen"),
+    ("libs/core/src/acessilia_core/agents/prompt_tools.py", "Você é um sistema de acessibilidade digital"),
+    ("libs/core/src/acessilia_core/agents/prompt_tools.py", "forneça a audiodescrição entre colchetes"),
+    ("libs/core/src/acessilia_core/agents/prompt_tools.py", "Preserve a ênfase do texto original"),
+    ("libs/core/src/acessilia_core/agents/prompt_tools.py", "Para MATEMÁTICA: linearize fórmulas"),
+    ("libs/core/src/acessilia_core/agents/prompt_tools.py", "Se um parágrafo termina com hífen"),
     # Telegram messages — user-facing content
     ("frontend/telegram/messages.py", "área"),
     ("frontend/telegram/messages.py", "descrição"),
@@ -134,57 +143,57 @@ EXEMPT_STRINGS: list[tuple[str, str]] = [
     ("frontend/web/messages.py", "tradução"),
     ("frontend/web/messages.py", "configuração"),
     # Spoken-formula label — user-facing, the core prepends it in alt text and plain-text exports
-    ("backend/core/formula_tools.py", "Fórmula:"),
+    ("libs/core/src/acessilia_core/formula_tools.py", "Fórmula:"),
 
     # Stage messages — user-facing pipeline stage names
-    ("backend/core/i18n/stage_messages.py", "descrição"),
-    ("backend/core/i18n/stage_messages.py", "imagem"),
-    ("backend/core/i18n/stage_messages.py", "texto"),
-    ("backend/core/i18n/stage_messages.py", "tabela"),
-    ("backend/core/i18n/stage_messages.py", "gráfico"),
-    ("backend/core/i18n/stage_messages.py", "fórmula"),
-    ("backend/core/i18n/stage_messages.py", "legenda"),
-    ("backend/core/i18n/stage_messages.py", "página"),
-    ("backend/core/i18n/stage_messages.py", "elemento"),
-    ("backend/core/i18n/stage_messages.py", "conteúdo"),
-    ("backend/core/i18n/stage_messages.py", "processamento"),
-    ("backend/core/i18n/stage_messages.py", "documento"),
-    ("backend/core/i18n/stage_messages.py", "arquivo"),
-    ("backend/core/i18n/stage_messages.py", "extração"),
-    ("backend/core/i18n/stage_messages.py", "estrutura"),
-    ("backend/core/i18n/stage_messages.py", "validação"),
-    ("backend/core/i18n/stage_messages.py", "exportação"),
-    ("backend/core/i18n/stage_messages.py", "renderização"),
-    ("backend/core/i18n/stage_messages.py", "geração"),
-    ("backend/core/i18n/stage_messages.py", "conversão"),
-    ("backend/core/i18n/stage_messages.py", "preparação"),
-    ("backend/core/i18n/stage_messages.py", "divisão"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "descrição"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "imagem"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "texto"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "tabela"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "gráfico"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "fórmula"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "legenda"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "página"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "elemento"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "conteúdo"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "processamento"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "documento"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "arquivo"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "extração"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "estrutura"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "validação"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "exportação"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "renderização"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "geração"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "conversão"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "preparação"),
+    ("libs/core/src/acessilia_core/i18n/stage_messages.py", "divisão"),
     # Log messages — may reference Portuguese user-facing concepts
-    ("backend/core/i18n/log_messages.py", "descrição"),
-    ("backend/core/i18n/log_messages.py", "imagem"),
-    ("backend/core/i18n/log_messages.py", "texto"),
-    ("backend/core/i18n/log_messages.py", "tabela"),
-    ("backend/core/i18n/log_messages.py", "gráfico"),
-    ("backend/core/i18n/log_messages.py", "fórmula"),
-    ("backend/core/i18n/log_messages.py", "legenda"),
-    ("backend/core/i18n/log_messages.py", "página"),
-    ("backend/core/i18n/log_messages.py", "elemento"),
-    ("backend/core/i18n/log_messages.py", "conteúdo"),
-    ("backend/core/i18n/log_messages.py", "processamento"),
-    ("backend/core/i18n/log_messages.py", "documento"),
-    ("backend/core/i18n/log_messages.py", "arquivo"),
-    ("backend/core/i18n/log_messages.py", "formato"),
-    ("backend/core/i18n/log_messages.py", "extração"),
-    ("backend/core/i18n/log_messages.py", "estrutura"),
-    ("backend/core/i18n/log_messages.py", "validação"),
-    ("backend/core/i18n/log_messages.py", "exportação"),
-    ("backend/core/i18n/log_messages.py", "conversão"),
-    ("backend/core/i18n/log_messages.py", "preparação"),
-    ("backend/core/i18n/log_messages.py", "divisão"),
-    ("backend/core/i18n/log_messages.py", "cache"),
-    ("backend/core/i18n/log_messages.py", "fila"),
-    ("backend/core/i18n/log_messages.py", "histórico"),
-    ("backend/core/i18n/log_messages.py", "configuração"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "descrição"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "imagem"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "texto"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "tabela"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "gráfico"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "fórmula"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "legenda"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "página"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "elemento"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "conteúdo"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "processamento"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "documento"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "arquivo"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "formato"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "extração"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "estrutura"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "validação"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "exportação"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "conversão"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "preparação"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "divisão"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "cache"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "fila"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "histórico"),
+    ("libs/core/src/acessilia_core/i18n/log_messages.py", "configuração"),
     # Schema descriptions — canonical names
     ("schemas/accessible_document.schema.json", "Acessilia"),
     ("schemas/execution_report.schema.json", "Acessilia"),
@@ -197,17 +206,38 @@ EXEMPT_STRINGS: list[tuple[str, str]] = [
     # The heading of the Brazilian Portuguese README whose table it reads (ADR-0018).
     ("libs/sdk/tests/test_public_api.py", "## API pública"),
     # Legacy Unicode repair — user-facing execution messages and observations
-    ("backend/core/pipeline/payload.py", "Texto com sinais de Unicode legado"),
-    ("backend/core/manifest/builder.py", "Texto extraído de PDF legado contém Unicode"),
+    ("libs/core/src/acessilia_core/pipeline/payload.py", "Texto com sinais de Unicode legado"),
+    ("libs/core/src/acessilia_core/manifest/builder.py", "Texto extraído de PDF legado contém Unicode"),
     # Text-layer formula agreement — Portuguese function names (máx, mín) that
     # pt-BR material prints, matched as a detection pattern
     ("libs/docstruct/src/docstruct/text/latex.py", "máx"),
     ("libs/docstruct/tests/test_latex.py", "máx"),
+    # Named operators (#546) — the pt-BR spoken name of Dom is user-facing
+    # accessible text; the other side is the engine's own speech the tests read.
+    ("libs/docstruct/src/docstruct/text/named_operators.py", "domínio"),
+    ("libs/docstruct/src/docstruct/text/named_operators.py", "maiúscula"),
+    ("libs/docstruct/tests/test_named_operators.py", "domínio"),
+    ("libs/docstruct/tests/test_named_operators.py", "Domínio"),
+    ("libs/docstruct/README.md", "domínio"),
+    ("tests/test_formula_enrichment.py", "domínio"),
+    ("tests/test_formula_enrichment.py", "v m subscrito"),
+    # Chapter-heading detection (#647): the fixture feeds the pt-BR chapter
+    # heading and the subheading the functional pattern matches, plus a
+    # paragraph body.
+    ("libs/docstruct/tests/test_canonical.py", "Introdução"),
+    ("libs/docstruct/tests/test_canonical.py", "Conteúdo."),
     # Legacy TeX repair — the Portuguese crase (à) is what the grave-crase
     # rule produces, so its code, docs and tests carry it
     ("libs/docstruct/src/docstruct/text/unicode_repair.py", "à"),
     ("libs/docstruct/tests/test_unicode_repair.py", "à"),
-    ("tests/test_legacy_unicode_repair.py", "à medida"),
+    ("libs/core/tests/test_legacy_unicode_repair.py", "à medida"),
+    # Real VLM answer from acessilia-dataset 036, used as document content.
+    ("libs/core/tests/test_letterhead_header.py", "Logotipo da Universidade de Brasília composto"),
+    ("libs/core/tests/test_letterhead_header.py", "À direita do logotipo"),
+    ("libs/core/tests/test_letterhead_header.py", "serifada, seguido abaixo por"),
+    ("libs/core/tests/test_letterhead_header.py", "vision_elements"),
+    # Localized table output is the contract under test.
+    ("libs/core/tests/test_table_ast.py", "Tabela: Dados"),
     ("docs/docstruct_algorithms.md", "→ `à`"),
 ]
 

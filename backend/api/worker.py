@@ -2,24 +2,30 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import copy
 import functools
 import json
 import shutil
 import time
+import uuid
 import zipfile
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Coroutine, cast
 
-from backend.agents.state_manager import TaskCancelledError, state_manager, trim_stage
-from backend.config.core_config import core_config_from_settings
-from backend.core.config import ToolboxConfig
-from backend.config.settings import settings
-from backend.services import job_checkpoint, shutdown
-from backend.services.job_store import load_record, save_status, pending_records
-from backend.core.blocking import run_blocking
-from backend.core.i18n import t
-from backend.core.i18n.log_messages import (
+from acessilia_core.blocking import run_blocking
+from acessilia_core.config import CoreConfig, ToolboxConfig
+from acessilia_core.export.catalog import CATALOG, DOCX, DRBENCH_MD, HTML, PDF_UA, TXT
+from acessilia_core.export.exporters.audio_exporter import export_mp3
+from acessilia_core.export.exporters.docx_exporter import export_docx
+from acessilia_core.export.exporters.drbench_md_exporter import export_drbench_md
+from acessilia_core.export.exporters.pdf_exporter import export_pdf_ua
+from acessilia_core.export.exporters.txt_exporter import export_txt
+from acessilia_core.export.markers import with_object_markers
+from acessilia_core.export.pandoc_exporter import export_accessible_document
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
     EMAIL_AUDIT_UNAVAILABLE,
     LOG_DOCX_GENERATION_FAILED,
     LOG_DOCX_SKIPPED_DISABLED,
@@ -33,43 +39,53 @@ from backend.core.i18n.log_messages import (
     LOG_PDF_UA_GENERATION_FAILED,
     LOG_PDF_UA_SKIPPED_DISABLED,
 )
-from backend.core.i18n.stage_messages import (
+from acessilia_core.i18n.stage_messages import (
+    STAGE_AUDITING_PDF_UA,
+    STAGE_CANCELLATION_WAITING,
+    STAGE_CANCELLED_BY_USER,
+    STAGE_CANCELLED_IN_QUEUE,
+    STAGE_PENDING_UPLOAD_MISSING,
+    STAGE_PROCESSING_COMPLETED,
+    STAGE_PROCESSING_FAILURE,
+    STAGE_QUEUE_WAITING_POSITION,
     STAGE_RESTART_CANCELLED,
     STAGE_RESTART_INTERRUPTED,
     STAGE_RESTART_INTERRUPTED_DURING,
     STAGE_RESTART_RESUBMIT,
-    STAGE_PENDING_UPLOAD_MISSING,
-    STAGE_CANCELLED_IN_QUEUE,
-    STAGE_CANCELLATION_WAITING,
-    STAGE_AUDITING_PDF_UA,
-    STAGE_CANCELLED_BY_USER,
-    STAGE_EXPORTING_DOCX,
-    STAGE_EXPORTING_DRBENCH_MD,
-    STAGE_EXPORTING_HTML,
-    STAGE_EXPORTING_PDF_UA,
-    STAGE_EXPORTING_TXT,
-    STAGE_GENERATING_AUDIO,
-    STAGE_PROCESSING_COMPLETED,
-    STAGE_PROCESSING_FAILURE,
-    STAGE_QUEUE_WAITING_POSITION,
 )
-from backend.core.export.exporters.audio_exporter import export_mp3
-from backend.core.export.exporters.docx_exporter import export_docx
-from backend.core.export.exporters.pdf_exporter import export_pdf_ua
-from backend.core.export.exporters.txt_exporter import export_txt
-from backend.core.export.exporters.drbench_md_exporter import export_drbench_md
-from backend.core.export.markers import with_object_markers
-from backend.core.export.pandoc_exporter import export_accessible_document
+from acessilia_core.logger import logger
+from acessilia_core.ports import RunOutcome
+from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
+from backend.agents.state_manager import TaskCancelledError, state_manager, trim_stage
+from backend.api.export_plan import (
+    AUDIO_STEP,
+    PACKAGE_ORDER,
+    PACKAGE_STEP,
+    SERIAL_EXPORT_STEPS,
+    ExportStep,
+)
+from backend.config.core_config import core_config_from_settings
+from backend.config.effective import effective_configuration
+from backend.config.settings import Settings, settings
+from backend.services import job_checkpoint, shutdown
 from backend.services.download_token_service import criar_token
-from backend.core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
 from backend.services.email_service import (
     send_confirmation_email,
     send_failure_email,
     send_result_email,
 )
-from backend.services.history_service import finalizar_conversao, registrar_conversao
-from backend.core.logger import logger
 from backend.services.filenames import output_stem
+from backend.services.history_service import finalizar_conversao, registrar_conversao
+from backend.services.job_outcomes import JobOutcome
+from backend.services.job_store import (
+    load_record,
+    pending_records,
+    reconcile_started_attempts,
+    save_attempt_marker,
+    save_attempt_result,
+    save_attempt_start,
+    save_status,
+)
 
 queued_jobs: dict[str, dict[str, Any]] = {}
 
@@ -182,7 +198,9 @@ def get_job_status(task_id: str, *, durable: bool = True) -> dict[str, Any] | No
         if not durable:
             return None
         record = load_record(task_id)
-        return _cancellation_progress(record["status"]) if record else None
+        if record is None:
+            return None
+        return _cancellation_progress(record["status"])
     status = dict(queued)
     if status.get("status") == "queued":
         from backend.services.queue_service import unified_queue
@@ -258,6 +276,14 @@ def _job_from_record(record: dict[str, Any]) -> ApiJob:
     return ApiJob(**payload)
 
 
+def _required_export_fields(step: ExportStep) -> tuple[str, str, float]:
+    """The non-optional fields every remote export step must carry."""
+    assert step.requires_flag is not None
+    assert step.stage_msgid is not None
+    assert step.progress is not None
+    return step.requires_flag, step.stage_msgid, step.progress
+
+
 class JobExecutor:
     def __init__(self) -> None:
         self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
@@ -290,6 +316,7 @@ class JobExecutor:
         skipped_log: str,
         completed_formats: list[str],
         optional_errors: list[str],
+        optional: bool = True,
     ) -> Path | None:
         """Runs an export that only the Toolbox renders; returns its path, or None.
 
@@ -303,7 +330,12 @@ class JobExecutor:
         state_manager.atualizar(task_id, etapa=t(stage), progresso=progress)
         try:
             await self._run_in_executor(export_fn, canonical, path, filename)
+        except TaskCancelledError:
+            _remove_partial_output(path)
+            raise
         except Exception as exc:
+            if not optional:
+                raise
             error_msg = t(failed_log).format(error=str(exc))
             logger.warning(error_msg)
             optional_errors.append(error_msg)
@@ -366,13 +398,172 @@ class JobExecutor:
         state_manager.restaurar(task_id, record["status"])
         return True
 
-    async def run(self, job: ApiJob) -> None:
-        task_id = job.task_id
-        started_at = time.time()
-        out_dir: Path | None = None
-        result_published = False
+    async def _start_attempt(
+        self,
+        task_id: str,
+        job: ApiJob,
+        job_config: CoreConfig,
+        run_settings: Settings,
+        *,
+        resumed: bool,
+    ) -> str | None:
+        """Append the attempt's configuration and return its id (#944).
+
+        The configuration snapshot is immutable; the result is filled later by
+        :meth:`_finish_attempt`. Both the build and the write are best effort:
+        an audit failure must not fail a job whose pipeline has not started,
+        and cancellation is not caught (``CancelledError`` is a
+        ``BaseException``). The status carries the attempt id before the
+        atomic snapshot write, so the audit can tell a stale record from the
+        current attempt even when that write is the one that fails.
+        """
+        attempt = {
+            "id": uuid.uuid4().hex,
+            "captured_at": datetime.now(UTC).isoformat(),
+            "resumed": resumed,
+        }
+        # The marker exists before the builder can fail: a known attempt
+        # without a snapshot must not leave the previous one looking current.
+        state_manager.definir_tentativa(
+            task_id, str(attempt["id"]), str(attempt["captured_at"])
+        )
+        try:
+            marked = await run_blocking(
+                save_attempt_marker,
+                task_id,
+                str(attempt["id"]),
+                str(attempt["captured_at"]),
+            )
+            if not marked:
+                logger.warning("Job {}: attempt marker was not persisted", task_id)
+        except Exception as exc:  # noqa: BLE001 - the marker is best-effort
+            logger.warning(
+                "Job {}: attempt marker not persisted: {}",
+                task_id,
+                type(exc).__name__,
+            )
+        run = {
+            "mode": job.mode,
+            "custom_prompt": job.custom_prompt,
+            "thinking_mode": job.thinking_mode,
+            "object_markers_requested": job.object_markers,
+        }
+        try:
+            configuration = await run_blocking(
+                effective_configuration,
+                job_config,
+                run=run,
+                attempt=attempt,
+                settings=run_settings,
+            )
+        except Exception as exc:  # noqa: BLE001 - the audit record is best-effort
+            logger.warning(
+                "Job {}: effective configuration not built: {}",
+                task_id,
+                type(exc).__name__,
+            )
+            return None
+        try:
+            await run_blocking(
+                save_attempt_start, task_id, attempt, configuration
+            )
+        except Exception as exc:  # noqa: BLE001 - the audit record is best-effort
+            logger.warning(
+                "Job {}: effective configuration not persisted: {}",
+                task_id,
+                type(exc).__name__,
+            )
+            return None
+        return str(attempt["id"])
+
+    async def _finish_attempt(
+        self,
+        task_id: str,
+        attempt_id: str | None,
+        *,
+        state: str,
+        outcome: RunOutcome,
+        error_type: str | None = None,
+    ) -> None:
+        """Fill the attempt's result from the run outcome (#944), best effort."""
+        if attempt_id is None:
+            if state == "completed":
+                await _persist_status(task_id)
+            return
+        try:
+            await run_blocking(
+                save_attempt_result,
+                task_id,
+                attempt_id,
+                state=state,
+                origin=outcome.result_origin,
+                reused_phases=outcome.reused_phases,
+                error_type=error_type,
+                published_status=get_job_status(task_id) if state == "completed" else None,
+            )
+        except Exception as exc:  # noqa: BLE001 - the audit result is best-effort
+            logger.warning(
+                "Job {}: attempt result not persisted: {}",
+                task_id,
+                type(exc).__name__,
+            )
+            if state == "completed":
+                await _persist_status(task_id)
+
+    async def _prepare_run(
+        self, task_id: str, job: ApiJob, *, resumed: bool
+    ) -> tuple[Settings, CoreConfig, int, str | None]:
+        """Take one settings snapshot and append the attempt (#380, #944).
+
+        The snapshot feeds the core's ``CoreConfig``, the cache variant, the
+        audit's e-mail limit and the effective record, so they all describe
+        the same start. The pipeline engine and its orchestrator remain
+        process-level values fixed at import. Revalidated before conversion:
+        a shallow copy carries forward a value invalidated by mutation since
+        construction, and ``core_config_from_settings`` itself does not
+        validate, since tests and scripts also call it with a deliberately
+        unvalidated or synthetic ``Settings`` (#935, AR-01).
+        """
+        run_settings = copy.copy(settings)
+        run_settings.revalidate()
+        job_config = core_config_from_settings(run_settings)
+        audit_max_rules = run_settings.pdf_ua_audit_max_rules
+        attempt_id = await self._start_attempt(
+            task_id, job, job_config, run_settings, resumed=resumed
+        )
+        return run_settings, job_config, audit_max_rules, attempt_id
+
+    async def _begin_job(self, task_id: str, job: ApiJob) -> bool:
+        """Create the task, restore a durable record and register the start.
+
+        Returns whether the job is resumed; the confirmation e-mail is sent
+        only for a fresh job (#407).
+        """
         resumed = state_manager.obter(task_id) is not None
-        preserve_for_resume = False
+        queued_jobs.pop(task_id, None)
+        if state_manager.obter(task_id) is None:
+            state_manager.criar_tarefa(
+                job.file_path, task_id=task_id, arquivo=job.filename
+            )
+            if await self._restore_from_record(task_id):
+                resumed = True
+        await run_blocking(save_status, task_id, get_job_status(task_id))
+        await registrar_conversao(
+            task_id=task_id,
+            arquivo=job.filename,
+            extensao=job.file_path.suffix,
+            tamanho_bytes=_file_size_or_zero(job.file_path),
+            modo=job.mode,
+        )
+        if not resumed:
+            state_manager.atualizar(task_id, etapa="Enfileirado, aguardando...")
+        if job.email and not resumed:
+            await send_confirmation_email(job.email, job.filename)
+            state_manager.verificar_cancelamento(task_id)
+        return resumed
+
+    def _status_callback(self, task_id: str) -> Callable[[str], Coroutine[Any, Any, None]]:
+        """The progress callback a run uses, persisting every stage (#407)."""
 
         async def status_callback(msg: str) -> None:
             state_manager.atualizar(task_id, etapa=msg)
@@ -387,39 +578,29 @@ class JobExecutor:
             except Exception as exc:  # noqa: BLE001 - progress must not fail the job
                 logger.warning("Job {}: stage not persisted: {}", task_id, exc)
 
-        try:
-            queued_jobs.pop(task_id, None)
-            if state_manager.obter(task_id) is None:
-                state_manager.criar_tarefa(
-                    job.file_path, task_id=task_id, arquivo=job.filename
-                )
-                if await self._restore_from_record(task_id):
-                    resumed = True
-            await run_blocking(save_status, task_id, get_job_status(task_id))
-            await registrar_conversao(
-                task_id=task_id,
-                arquivo=job.filename,
-                extensao=job.file_path.suffix,
-                tamanho_bytes=_file_size_or_zero(job.file_path),
-                modo=job.mode,
-            )
-            if not resumed:
-                state_manager.atualizar(task_id, etapa="Enfileirado, aguardando...")
+        return status_callback
 
-            # The user already received the confirmation before the restart; a
-            # resumed job must not send it again.
-            if job.email and not resumed:
-                await send_confirmation_email(job.email, job.filename)
-                state_manager.verificar_cancelamento(task_id)
+    async def run(self, job: ApiJob) -> JobOutcome:
+        task_id = job.task_id
+        started_at = time.time()
+        out_dir: Path | None = None
+        result_published = False
+        resumed = False
+        preserve_for_resume = False
+        status_callback = self._status_callback(task_id)
+        outcome = RunOutcome()
+        attempt_id: str | None = None
+
+        try:
+            resumed = await self._begin_job(task_id, job)
 
             from backend.service import process
 
-            # One CoreConfig for the whole job, built at its start (ADR-0016,
-            # step 3): the pipeline, the exports and the audit read the same
-            # values, even if the settings change while the job runs. The
-            # audit's e-mail summary limit is the service's, taken now too.
-            job_config = core_config_from_settings()
-            audit_max_rules = settings.pdf_ua_audit_max_rules
+            # One snapshot for the whole job (ADR-0016, step 3); it also
+            # feeds the effective record (#380).
+            run_settings, job_config, audit_max_rules, attempt_id = (
+                await self._prepare_run(task_id, job, resumed=resumed)
+            )
             canonical = await process(
                 job.file_path,
                 status_callback=status_callback,
@@ -430,6 +611,8 @@ class JobExecutor:
                 display_filename=job.filename,
                 resumed=resumed,
                 config=job_config,
+                settings_snapshot=run_settings,
+                outcome=outcome,
             )
             state_manager.verificar_cancelamento(task_id)
 
@@ -452,78 +635,64 @@ class JobExecutor:
             # the audit read the values the pipeline ran with.
             export, toolbox = job_config.export, job_config.toolbox
 
-            state_manager.atualizar(task_id, etapa=t(STAGE_EXPORTING_TXT), progresso=0.85)
-            txt_path = out_dir / f"{base}.txt"
-            # The formats a reader gets carry the object markers when the job
-            # asks for them; the benchmark markdown and the stored result do not.
-            delivered = with_object_markers(canonical, job.object_markers, export)
-            await self._run_in_executor(export_txt, delivered, txt_path, job.filename)
-            completed_formats.append("txt")
-            state_manager.verificar_cancelamento(task_id)
+            paths: dict[str, Path | None] = {}
+            delivered = canonical
+            local_exports = {
+                TXT.spec.id: lambda path: self._run_in_executor(export_txt, delivered, path, job.filename),
+                DRBENCH_MD.spec.id: lambda path: self._run_in_executor(export_drbench_md, canonical, path, job.filename),
+                HTML.spec.id: lambda path: self._run_in_executor(
+                    export_accessible_document, delivered, path,
+                    format_name=HTML.spec.id, title=base, profile_name=HTML.spec.id,
+                ),
+            }
+            remote_exports: dict[str, tuple[Callable[..., Path], str, str]] = {
+                DOCX.spec.id: (export_docx, LOG_DOCX_GENERATION_FAILED, LOG_DOCX_SKIPPED_DISABLED),
+                PDF_UA.spec.id: (export_pdf_ua, LOG_PDF_UA_GENERATION_FAILED, LOG_PDF_UA_SKIPPED_DISABLED),
+            }
+            # The five serial exports keep their existing order. Audio and
+            # audit still run concurrently afterwards, followed by packaging.
+            for step in SERIAL_EXPORT_STEPS:
+                delivery = CATALOG[step.format_id]
+                path = out_dir / delivery.output_filename(base)
+                if delivery.spec.execution == "remote":
+                    requires_flag, stage, progress = _required_export_fields(step)
+                    exporter, failed_log, skipped_log = remote_exports[step.format_id]
+                    export_kwargs: dict[str, Any] = {"export": export, "toolbox": toolbox}
+                    if step.format_id == PDF_UA.spec.id:
+                        export_kwargs["check_cancelled"] = functools.partial(
+                            state_manager.verificar_cancelamento, task_id
+                        )
+                    paths[step.format_id] = await self._optional_toolbox_export(
+                        task_id, enabled=getattr(export, requires_flag),
+                        stage=stage, progress=progress,
+                        export_fn=functools.partial(exporter, **export_kwargs),
+                        canonical=delivered, path=path, filename=job.filename,
+                        format_name=step.format_id, failed_log=failed_log, skipped_log=skipped_log,
+                        completed_formats=completed_formats, optional_errors=optional_errors,
+                        optional=step.optional,
+                    )
+                else:
+                    state_manager.atualizar(task_id, etapa=t(cast(str, step.stage_msgid)), progresso=step.progress)
+                    if step.format_id == TXT.spec.id:
+                        # Internal benchmark output and stored result keep the
+                        # original canonical; delivered formats carry markers.
+                        delivered = with_object_markers(canonical, job.object_markers, export)
+                    try:
+                        await local_exports[step.format_id](path)
+                    except Exception as exc:
+                        if not step.optional:
+                            raise
+                        logger.warning("{} export failed: {}", step.format_id, exc)
+                        _remove_partial_output(path)
+                        paths[step.format_id] = None
+                    else:
+                        paths[step.format_id] = path
+                        if delivery.downloadable:
+                            completed_formats.append(step.format_id)
+                state_manager.verificar_cancelamento(task_id)
 
-            state_manager.atualizar(task_id, etapa=t(STAGE_EXPORTING_DRBENCH_MD), progresso=0.86)
-            drbench_md_path = out_dir / f"{base}.drbench.md"
-            try:
-                await self._run_in_executor(
-                    export_drbench_md, canonical, drbench_md_path, job.filename
-                )
-            except Exception as exc:
-                logger.warning("drbench_md export failed: {}", exc)
-                _remove_partial_output(drbench_md_path)
-                drbench_md_path = None
-            state_manager.verificar_cancelamento(task_id)
-
-            state_manager.atualizar(task_id, etapa=t(STAGE_EXPORTING_HTML), progresso=0.90)
-            html_path = out_dir / f"{base}.html"
-            await self._run_in_executor(
-                export_accessible_document,
-                delivered,
-                html_path,
-                format_name="html",
-                title=base,
-                profile_name="html",
-            )
-            completed_formats.append("html")
-            state_manager.verificar_cancelamento(task_id)
-
-            # DOCX and PDF/UA run only on the Toolbox (docs/adr/0003) and come
-            # after the required formats, so a hung Toolbox cannot hold back
-            # TXT/HTML. PDF/UA is the only PDF: a failure leaves the job
-            # without one, with a warning in the result e-mail.
-            docx_path = await self._optional_toolbox_export(
-                task_id,
-                enabled=export.toolbox_docx_enabled,
-                stage=STAGE_EXPORTING_DOCX,
-                progress=0.92,
-                export_fn=functools.partial(export_docx, export=export, toolbox=toolbox),
-                canonical=delivered,
-                path=out_dir / f"{base}.docx",
-                filename=job.filename,
-                format_name="docx",
-                failed_log=LOG_DOCX_GENERATION_FAILED,
-                skipped_log=LOG_DOCX_SKIPPED_DISABLED,
-                completed_formats=completed_formats,
-                optional_errors=optional_errors,
-            )
-            state_manager.verificar_cancelamento(task_id)
-
-            pdf_ua_path = await self._optional_toolbox_export(
-                task_id,
-                enabled=export.toolbox_pdf_ua_enabled,
-                stage=STAGE_EXPORTING_PDF_UA,
-                progress=0.93,
-                export_fn=functools.partial(export_pdf_ua, export=export, toolbox=toolbox),
-                canonical=delivered,
-                path=out_dir / f"{base}.pdf_ua.pdf",
-                filename=job.filename,
-                format_name="pdf_ua",
-                failed_log=LOG_PDF_UA_GENERATION_FAILED,
-                skipped_log=LOG_PDF_UA_SKIPPED_DISABLED,
-                completed_formats=completed_formats,
-                optional_errors=optional_errors,
-            )
-            state_manager.verificar_cancelamento(task_id)
-
+            txt_path, pdf_ua_path = cast(Path, paths[TXT.spec.id]), paths[PDF_UA.spec.id]
+            audio_step, package_step = AUDIO_STEP, PACKAGE_STEP
             async def audit() -> tuple[list[str], Path | None]:
                 if not isinstance(pdf_ua_path, Path):
                     return [], None
@@ -535,14 +704,14 @@ class JobExecutor:
             async def mp3() -> Path | None:
                 if not txt_path.exists():
                     return None
-                mp3_path = out_dir / f"{base}.mp3"
+                mp3_path = out_dir / CATALOG[audio_step.format_id].output_filename(base)
                 clean_text = txt_path.read_text(encoding="utf-8")
 
                 async def audio_progress(percent: int) -> None:
                     state_manager.atualizar(
                         task_id,
-                        etapa=t(STAGE_GENERATING_AUDIO).format(percent=percent),
-                        progresso=0.95,
+                        etapa=t(cast(str, audio_step.stage_msgid)).format(percent=percent),
+                        progresso=audio_step.progress,
                     )
 
                 try:
@@ -555,13 +724,15 @@ class JobExecutor:
                 except TaskCancelledError:
                     raise
                 except Exception as e:
+                    if not audio_step.optional:
+                        raise
                     error_msg = t(LOG_MP3_GENERATION_FAILED).format(error=str(e))
                     logger.error(error_msg)
                     optional_errors.append(error_msg)
                     state_manager.atualizar(task_id, erro=error_msg)
                     _remove_partial_output(mp3_path)
                     return None
-                completed_formats.append("mp3")
+                completed_formats.append(audio_step.format_id)
                 return mp3_path
 
             # The MP3 needs only the TXT, so it runs alongside the audit: a slow
@@ -570,14 +741,12 @@ class JobExecutor:
             (audit_lines, audit_path), mp3_path = await asyncio.gather(audit(), mp3())
             state_manager.verificar_cancelamento(task_id)
 
-            zip_path = out_dir / f"{base}_acessivel.zip"
-            package_paths = [txt_path, html_path]
-            if isinstance(docx_path, Path):
-                package_paths.append(docx_path)
-            if isinstance(mp3_path, Path):
-                package_paths.append(mp3_path)
-            if isinstance(pdf_ua_path, Path):
-                package_paths.append(pdf_ua_path)
+            paths[audio_step.format_id] = mp3_path
+            zip_path = out_dir / CATALOG[package_step.format_id].output_filename(base)
+            package_paths = [
+                paths[format_id] for format_id in PACKAGE_ORDER
+                if CATALOG[format_id].packaged_in_zip and isinstance(paths.get(format_id), Path)
+            ]
             if isinstance(audit_path, Path):
                 package_paths.append(audit_path)
 
@@ -586,7 +755,7 @@ class JobExecutor:
                 zip_path,
                 package_paths,
             )
-            completed_formats.append("zip")
+            completed_formats.append(package_step.format_id)
             state_manager.verificar_cancelamento(task_id)
 
             token = await criar_token(
@@ -604,11 +773,13 @@ class JobExecutor:
                 email_delivery="pending" if job.email else None,
             )
             result_published = True
-            await run_blocking(save_status, task_id, get_job_status(task_id))
+            await self._finish_attempt(
+                task_id, attempt_id, state="completed", outcome=outcome
+            )
             await finalizar_conversao(
                 task_id=task_id,
                 status="done",
-                pipeline=f"{settings.ai_client}-{settings.pipeline_engine}",
+                pipeline=f"{run_settings.ai_client}-{run_settings.pipeline_engine}",
                 resultado_resumo=str(canonical.get("title", ""))[:200],
                 tempo_segundos=time.time() - started_at,
             )
@@ -633,21 +804,28 @@ class JobExecutor:
             logger.info(
                 t(LOG_JOB_COMPLETED).format(task_id=task_id, source=job.source)
             )
+            return "done"
 
-        except (TaskCancelledError, asyncio.CancelledError):
-            if shutdown.shutting_down():
+        except (TaskCancelledError, asyncio.CancelledError) as error:
+            if result_published:
+                state_manager.atualizar(task_id, email_delivery="unknown" if job.email else None)
+                return "done"
+            if isinstance(error, asyncio.CancelledError) and shutdown.shutting_down():
                 # The queue worker stops the callback on a normal restart. Keep
                 # the durable record, upload and checkpoints so the next startup
                 # resumes the job instead of losing it (#407).
+                await self._finish_attempt(
+                    task_id, attempt_id, state="interrupted", outcome=outcome
+                )
                 preserve_for_resume = True
                 logger.info(
                     "Job {}: service shutdown; keeping it resumable", task_id
                 )
                 raise
-            if result_published:
-                state_manager.atualizar(task_id, email_delivery="unknown" if job.email else None)
-                return
             state_manager.atualizar(task_id, status="cancelled", etapa=t(STAGE_CANCELLED_BY_USER))
+            await self._finish_attempt(
+                task_id, attempt_id, state="cancelled", outcome=outcome
+            )
             if out_dir is not None:
                 _remove_output_dir(out_dir)
             logger.info(t(LOG_JOB_CANCELLED).format(task_id=task_id))
@@ -656,42 +834,19 @@ class JobExecutor:
                 status="cancelled",
                 tempo_segundos=time.time() - started_at,
             )
+            return "cancelled"
         except Exception as e:
-            logger.exception(t(LOG_JOB_EXECUTOR_ERROR).format(task_id=task_id))
             if result_published:
                 state_manager.atualizar(task_id, email_delivery="unknown" if job.email else None)
-                return
-            if out_dir is not None:
-                _remove_output_dir(out_dir)
-            task = state_manager.obter(task_id)
-            if task is not None and task.get("status") == "error" and task.get("erros"):
-                # process() already recorded the error with the stage it failed in.
-                error = task["erros"][-1]
-            else:
-                error = state_manager.errar(task_id, str(e) or type(e).__name__)
-            state_manager.atualizar(task_id, etapa=t(STAGE_PROCESSING_FAILURE))
-            # Persist the terminal state before notifying: a crash between the
-            # send and the save would leave the job "processing", and restart
-            # recovery would e-mail the user a second time.
-            await _persist_status(task_id)
-            if job.email:
-                sent = await _notify_failure(
-                    task_id,
-                    email=job.email,
-                    filename=job.filename,
-                    error=error,
-                )
-                state_manager.atualizar(
-                    task_id, email_delivery="sent" if sent else "failed"
-                )
-                await _persist_status(task_id)
-            # The notification must not depend on the history write: a locked
-            # history database used to suppress the failure e-mail entirely.
-            await _finalize_history(
-                task_id,
-                status="error",
-                erro=error,
-                tempo_segundos=time.time() - started_at,
+                return "done"
+            return await self._finish_failed_run(
+                task_id=task_id,
+                job=job,
+                started_at=started_at,
+                out_dir=out_dir,
+                attempt_id=attempt_id,
+                outcome=outcome,
+                failure=e,
             )
         finally:
             if not preserve_for_resume:
@@ -706,6 +861,61 @@ class JobExecutor:
                     except OSError:
                         pass
 
+    async def _finish_failed_run(
+        self,
+        *,
+        task_id: str,
+        job: ApiJob,
+        started_at: float,
+        out_dir: Path | None,
+        attempt_id: str | None,
+        outcome: RunOutcome,
+        failure: Exception,
+    ) -> JobOutcome:
+        """Record and notify a failed run, returning the queue's ``error``."""
+        logger.exception(t(LOG_JOB_EXECUTOR_ERROR).format(task_id=task_id))
+        if out_dir is not None:
+            _remove_output_dir(out_dir)
+        await self._finish_attempt(
+            task_id,
+            attempt_id,
+            state="failed",
+            outcome=outcome,
+            error_type=type(failure).__name__,
+        )
+        task = state_manager.obter(task_id)
+        if task is not None and task.get("status") == "error" and task.get("erros"):
+            # process() already recorded the error with the stage it failed in.
+            error = task["erros"][-1]
+        else:
+            error = state_manager.errar(
+                task_id, str(failure) or type(failure).__name__
+            )
+        state_manager.atualizar(task_id, etapa=t(STAGE_PROCESSING_FAILURE))
+        # Persist the terminal state before notifying: a crash between the
+        # send and the save would leave the job "processing", and restart
+        # recovery would e-mail the user a second time.
+        await _persist_status(task_id)
+        if job.email:
+            sent = await _notify_failure(
+                task_id,
+                email=job.email,
+                filename=job.filename,
+                error=error,
+            )
+            state_manager.atualizar(
+                task_id, email_delivery="sent" if sent else "failed"
+            )
+            await _persist_status(task_id)
+        # The notification must not depend on the history write: a locked
+        # history database used to suppress the failure e-mail entirely.
+        await _finalize_history(
+            task_id,
+            status="error",
+            erro=error,
+            tempo_segundos=time.time() - started_at,
+        )
+        return "error"
 
 
 def _build_zip_package(zip_path: Path, out_paths: list[Path]) -> None:
@@ -777,18 +987,24 @@ def expirar_status_fila(max_age_seconds: int, now: float | None = None) -> int:
     return len(expired)
 
 
+async def _recover_cancelling(task_id: str, record: dict[str, Any], status: dict[str, Any]) -> None:
+    """Finish a cancel interrupted by a restart, closing abandoned attempts."""
+    await run_blocking(reconcile_started_attempts, task_id)
+    status.update(status="cancelled", fim=time.time(), etapa_atual=t(STAGE_RESTART_CANCELLED))
+    await run_blocking(save_status, task_id, status)
+    Path(record["request"]["file_path"]).unlink(missing_ok=True)
+    await run_blocking(job_checkpoint.clear, task_id)
+    await finalizar_conversao(task_id, status="cancelled")
+
+
 async def recover_pending_jobs() -> None:
-    from backend.services.queue_service import unified_queue, QueueItem
     from backend.api.routes.jobs import job_executor
+    from backend.services.queue_service import QueueItem, unified_queue
     for record in await run_blocking(pending_records):
         task_id = record["task_id"]
         status = record["status"]
         if status["status"] == "cancelling":
-            status.update(status="cancelled", fim=time.time(), etapa_atual=t(STAGE_RESTART_CANCELLED))
-            await run_blocking(save_status, task_id, status)
-            Path(record["request"]["file_path"]).unlink(missing_ok=True)
-            await run_blocking(job_checkpoint.clear, task_id)
-            await finalizar_conversao(task_id, status="cancelled")
+            await _recover_cancelling(task_id, record, status)
             continue
         if status["status"] == "processing":
             # A job that wrote a pipeline checkpoint continues where it stopped;
@@ -805,6 +1021,7 @@ async def recover_pending_jobs() -> None:
                 # A previous recovery already put this job back in the queue:
                 # leave its processing status and checkpoints untouched.
                 continue
+            await run_blocking(reconcile_started_attempts, task_id)
             if (
                 settings.job_resume_on_restart
                 and job is not None

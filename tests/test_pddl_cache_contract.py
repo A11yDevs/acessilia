@@ -1,21 +1,27 @@
 """Execution policy must be part of the cached-document contract."""
 
 import asyncio
-from backend.core.pipeline import payload as pipeline_payload
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from acessilia_core.pipeline import payload as pipeline_payload
+from acessilia_core.pipeline.enrichment import tables as table_stage
+from tests.core_config_support import (
+    core_config,
+    model_config,
+    toolbox_config,
+    vision_config,
+)
 from tests.test_pending_fixes import isolated_runtime as runtime_fixture
-from backend.core.pipeline.enrichment import tables as table_stage
-from tests.core_config_support import core_config, model_config, toolbox_config, vision_config
 
 isolated_runtime = runtime_fixture
 
 
 @pytest.mark.parametrize("field,value", [
     ("pddl_execute_dry_run", False), ("pddl_max_replans", 99),
+    ("pddl_max_discovery_replans", 99),
     ("pddl_planner_backend", "fast-downward"), ("pddl_preferred_plan", "fast-downward"),
     ("pddl_fast_downward", "/another/planner"),
     ("pddl_fast_downward_alias", "another-alias"),
@@ -32,9 +38,25 @@ def test_execution_configuration_invalidates_document_cache(monkeypatch, field, 
     assert service._cache_version(config) != before
 
 
-def test_domain_identity_invalidates_document_cache(monkeypatch):
+def test_the_causal_profile_invalidates_the_document_cache_and_the_default_adds_nothing(monkeypatch):
+    """#934 PR 3c-3c-2: a 2.4 document is never served to a causal job; 2.4 keys keep theirs."""
     from backend import service
-    from backend.core.planning.domain_bundle import DomainBundle
+    from backend.config.processing_identity import processing_cache_configuration
+
+    config = core_config()
+    monkeypatch.setattr(service.settings, "pddl_planning_profile", "obligations@2.4")
+    default = processing_cache_configuration(config, settings=service.settings)
+    assert "pddl_planning_profile" not in default and "causal_pilot_domain" not in default
+    before = service._cache_version(config)
+    monkeypatch.setattr(service.settings, "pddl_planning_profile", "causal@1")
+    causal = processing_cache_configuration(config, settings=service.settings)
+    assert causal["pddl_planning_profile"] == "causal@1" and len(causal["causal_pilot_domain"]) == 64
+    assert service._cache_version(config) != before
+
+
+def test_domain_identity_invalidates_document_cache(monkeypatch):
+    from acessilia_core.planning.domain_bundle import DomainBundle
+    from backend import service
 
     config = core_config()  # the job's, fixed: the service's own setting moves
     before = service._cache_version(config)
@@ -148,11 +170,11 @@ def _payload(manifest):
 
 
 def _warnings(failures):
-    from backend.core.pipeline.payload import (
+    from acessilia_core.i18n import n
+    from acessilia_core.pipeline.payload import (
         MSG_PICTURES_NOT_DESCRIBED,
         MSG_TABLES_NOT_READ,
     )
-    from backend.core.i18n import n
 
     expected = []
     for kind, msgids in (("pictures", MSG_PICTURES_NOT_DESCRIBED), ("tables", MSG_TABLES_NOT_READ)):
@@ -173,7 +195,8 @@ def _warnings(failures):
         ([("group", {"vision_failure_reason": "model_failed"}),
           ("paragraph", {"vision_failure_reason": "model_failed"})],
          {"pictures": {"model_failed": 2}}),
-        # An empty description is the model's answer and would come back the same.
+        # Only a manifest written before #681 carries this picture failure; it
+        # was a stored answer, not an outage, so it does not count.
         ([("picture", {"vision_failure_reason": "empty_description"})], None),
         ([("picture", {"vision_description_complete": True})], None),
         # Review of #561: a formula the outage left without a classification
@@ -208,7 +231,7 @@ def test_a_run_the_vision_model_failed_is_not_cacheable(elements, failures):
 
 
 def _enrich_tables(monkeypatch, table, *, image, reading):
-    from backend.core.pipeline import orchestrator as pddl
+    from acessilia_core.pipeline import orchestrator as pddl
     from tests.pddl_support import build_manifest
 
     class FakeDataAgent:
@@ -248,7 +271,7 @@ def test_a_table_read_from_scratch_that_failed_is_not_cacheable(monkeypatch, ima
 
 def test_a_refused_reading_of_a_misread_table_is_cacheable(monkeypatch):
     """A reading refused as worse than the table is the model's answer, not its failure."""
-    from backend.core.agents.output_schemas import DataOutput
+    from acessilia_core.agents.output_schemas import DataOutput
     from tests.pddl_support import build_element
 
     collapsed = {
@@ -331,7 +354,7 @@ async def test_cached_degraded_entry_is_ignored(
     ],
 )
 def test_records_visual_failures(failures, recorded):
-    from backend.core.pipeline.payload import records_visual_failures
+    from acessilia_core.pipeline.payload import records_visual_failures
 
     assert records_visual_failures(failures) is recorded
 
@@ -343,7 +366,7 @@ def test_merged_cache_policy_requires_success_across_all_stages(
     fusion_degraded, visual_failed, execution_status
 ):
     """Visual recovery and fusion/execution recovery must both survive integration."""
-    from backend.core.pipeline.payload import build_pddl_structured_payload
+    from acessilia_core.pipeline.payload import build_pddl_structured_payload
     from tests.pddl_support import build_element, build_manifest
     from tests.test_pddl_orchestrator import _sample_plan
 

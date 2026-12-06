@@ -1,0 +1,45 @@
+{
+  "schema": "planning/domain-fragment@1",
+  "description": "Test-only core base: the deliverable of a formula is recorded once its representations hold. Not the production causal base (#934 PR 2).",
+  "owner": {
+    "core": "workflow-test",
+    "version": 1
+  },
+  "revision": 1,
+  "requirements": [
+    ":strips",
+    ":typing",
+    ":action-costs"
+  ],
+  "types": {
+    "element": "object",
+    "formula": "element"
+  },
+  "predicates": {
+    "has-region": [
+      "formula"
+    ],
+    "has-latex": [
+      "formula"
+    ],
+    "has-mathml": [
+      "formula"
+    ],
+    "has-speech": [
+      "formula"
+    ],
+    "formula-accessible": [
+      "formula"
+    ]
+  },
+  "functions": {
+    "total-cost": []
+  },
+  "actions": [
+    {
+      "name": "record-accessible-formula",
+      "binding": "symbolic",
+      "pddl": "(:action record-accessible-formula\n  :parameters (?f - formula)\n  :precondition (and (has-mathml ?f) (has-speech ?f))\n  :effect (formula-accessible ?f))"
+    }
+  ]
+}

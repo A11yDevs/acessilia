@@ -4,23 +4,22 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.core.agents.model_calls import current_model_calls
-from backend.core.pipeline import orchestrator as pddl
-from backend.core.pipeline import payload as pipeline_payload
-from backend.core.pipeline import preflight as pipeline_preflight
-from backend.core.pipeline.handlers import content as content_handlers
-from backend.core.ports import RunPorts
+from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.pipeline import (
+    payload as pipeline_payload,
+    preflight as pipeline_preflight,
+)
+from acessilia_core.pipeline.handlers import (
+    content as content_handlers,
+    pictures as picture_method,
+    tables as _table_method,
+)
+from acessilia_core.ports import RunPorts
 from tests.core_config_support import core_config
 from tests.pddl_support import (
     build_element as _element,
-)
-from tests.pddl_support import (
     build_manifest as _manifest,
-)
-from tests.pddl_support import (
     build_obligation as _obligation,
-)
-from tests.pddl_support import (
     build_orchestrator as _orchestrator,
 )
 from tests.test_pending_fixes import isolated_runtime as runtime_fixture
@@ -109,8 +108,8 @@ async def test_orchestration_rejects_failed_or_exhausted_plan(monkeypatch, tmp_p
         return None
 
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", noop)
-    monkeypatch.setattr(pddl, "_enrich_picture_descriptions", noop)
-    monkeypatch.setattr(pddl, "_enrich_table_structures", noop)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
+    monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
     with pytest.raises(RuntimeError, match="linearize-table"):
         await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, structured_output=True, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
 
@@ -135,8 +134,8 @@ async def test_failed_plan_marks_api_job_error_without_caching_or_download(
         pytest.fail("A failed plan must not be cached or published")
 
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", noop)
-    monkeypatch.setattr(pddl, "_enrich_picture_descriptions", noop)
-    monkeypatch.setattr(pddl, "_enrich_table_structures", noop)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
+    monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
     monkeypatch.setattr(service, "agente", orchestrator)
     monkeypatch.setattr(service, "get_cached", noop)
     monkeypatch.setattr(service, "set_cache", forbidden)

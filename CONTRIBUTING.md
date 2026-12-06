@@ -89,11 +89,17 @@ git rebase origin/develop
 
 ### 4. Sending it for review
 
-Before opening the Pull Request, make sure all tests pass:
+Before opening the Pull Request, run linting, type checking and the full test suite:
 
 ```bash
+make lint
+make typecheck
 make test-all
 ```
+
+- `make lint` runs **Ruff** (rules `F`, `I` and `E` excluding `E501`) via `scripts/check_ruff_baseline.py` against the shrinking baseline in `tests/fixtures/ruff_baseline.json`. Any new violation fails the check; when you clean existing violations in a file, shrink the baseline with `uv run python scripts/check_ruff_baseline.py --update`. Import sorting is enforced directly (`uv run ruff check --select I --fix` fixes a file).
+- `make typecheck` runs **Mypy** on every module in the configured `docstruct`, `acessilia_sdk`, `acessilia_core` and `backend` scope in `pyproject.toml`, including untyped function bodies; there are no deferred module overrides.
+- Optional locally (runs automatically in CI): `make coverage` runs all four suites with branch coverage (`pytest-cov`), writes separate XML, JSON and HTML reports under `var/coverage/{app,core,sdk,docstruct}/`, and enforces the per-component floors: application 85%, docstruct 86%, SDK 96% and core 82%.
 
 While iterating, `make test-file F=tests/test_example.py` runs one file or node
 id and `make test-failed` reruns the tests that failed last time.
@@ -352,11 +358,34 @@ vMAJOR.MINOR.PATCH
 7. **Tests are mandatory** — every `feat` or `fix` must add or update tests.
 8. **Run `make test-all` before pushing** — make sure nothing is broken.
 
+## Code owners (automatic review)
+
+`.github/CODEOWNERS` requests the maintainers for changes to repository
+governance (`.github/`), shared contracts (`schemas/`), the component libraries
+(`libs/core/`, `libs/sdk/`, `libs/docstruct/`) and architectural decisions
+(`docs/adr/`). It is the operational owner list; do not repeat the names in
+this document.
+
+The request is automatic, but approval is not mandatory: whether a review
+blocks a merge depends on the branch rulesets, and this file adds no such
+requirement. Changes that move responsibilities, dependencies, execution
+configuration or a public contract still need the ADR described in
+[Developing](#2-developing). Update `CODEOWNERS` by pull request, with
+maintainer agreement, whenever the team or a component's ownership changes.
+
+## Dependency updates
+
+Dependabot reads `.github/dependabot.yml` from the **default branch** (`main`),
+so configuration changes take effect there first, through the release or
+hotfix flow. Regular updates target `develop`. Security updates always target
+the default branch (`main`) regardless of `target-branch`, and follow the
+hotfix flow like any other change that reaches production outside a release.
+
 ## Rulesets (branch protection)
 
 The repository uses **GitHub Rulesets** to protect `main` from deletion, force pushes, and unreviewed merges, and to require the CI gate on both `main` and `develop`. Rulesets are configured **via the REST API**, not through files in the repo itself.
 
-The files `.github/rulesets/main.json.example` and `.github/rulesets/develop.json.example` hold the templates, and both are applied to the live rulesets. Both require the real check-run names, `tests (Python 3.11)` and `SDK alone (Python 3.11)`, pinned to the GitHub Actions app (`integration_id` 15368). `main` also requires a reviewed pull request and the strict "up to date" policy. `develop` requires the same two checks without the strict policy, so parallel pull requests do not invalidate each other; it intentionally does not add a review requirement, and the team rule that changes reach `develop` through pull requests remains in force. Changing a ruleset is a maintainer decision: edit the template first, then re-apply it so the template and the live ruleset stay identical. To apply a template, copy it to its `.json` name first; the script applies every `.json` in the directory and only prints `.json.example` files:
+The files `.github/rulesets/main.json.example` and `.github/rulesets/develop.json.example` hold the templates, and both are applied to the live rulesets. Both require the real check-run names, `tests (Python 3.12)` and `SDK alone (Python 3.12)`, pinned to the GitHub Actions app (`integration_id` 15368). `main` also requires a reviewed pull request and the strict "up to date" policy. `develop` requires the same two checks without the strict policy, so parallel pull requests do not invalidate each other; it intentionally does not add a review requirement, and the team rule that changes reach `develop` through pull requests remains in force. Changing a ruleset is a maintainer decision: edit the template first, then re-apply it so the template and the live ruleset stay identical. To apply a template, copy it to its `.json` name first; the script applies every `.json` in the directory and only prints `.json.example` files:
 
 ```bash
 cp .github/rulesets/main.json.example .github/rulesets/main.json
@@ -382,7 +411,7 @@ rm .github/rulesets/main.json
 git clone git@github.com:A11yDevs/acessilia.git
 cd acessilia
 uv lock --check                    # fails when pyproject.toml needs a new lock
-uv sync --locked --extra dev       # uses the Python 3.11 pinned in .python-version
+uv sync --locked --extra dev       # uses the Python 3.12 pinned in .python-version
 
 # Configure environment variables
 cp .env.example .env
@@ -399,6 +428,8 @@ in `pyproject.toml` must arrive with its `uv.lock` in the same pull request, or
 CI fails; `uv lock` updates it.
 
 ## Issue triage
+
+When reporting a defect, use the [bug report issue form](https://github.com/A11yDevs/acessilia/issues/new?template=bug_report.yml) so the report carries the minimum reproduction details (versions, environment flags, input, command, and assistive technology when relevant); new user-facing capabilities can use the [feature request form](https://github.com/A11yDevs/acessilia/issues/new?template=feature_request.yml), and blank issues remain available in the [issue chooser](https://github.com/A11yDevs/acessilia/issues/new/choose) for internal improvements, architectural plans and discussions.
 
 Every open issue has an issue **type** and carries exactly one **category** label and one **urgency** label. The type says what kind of issue it is; the two labels say what it improves and how soon it matters.
 
@@ -445,7 +476,7 @@ During a refactoring cycle, `is:open -type:Feature` shows the cycle's backlog, a
 
 The CI/CD pipeline is defined by three workflows:
 
-- **`.github/workflows/ci.yml`** — on every PR to `main`, `develop` or `release/**`, and after pushes to those branches, installs the root environment from `uv.lock` (`uv lock --check` + `uv sync --locked --extra dev`), runs the core, docstruct and SDK test suites on Python 3.11 and rejects unexpected skipped tests.
+- **`.github/workflows/ci.yml`** — on every PR to `main`, `develop` or `release/**`, and after pushes to those branches, installs the root environment from `uv.lock` (`uv lock --check` + `uv sync --locked --extra dev`), runs the Ruff baseline check and Mypy on the configured `docstruct`/SDK/core/backend scope, executes the main, docstruct, SDK and core test suites on Python 3.12 with per-component branch coverage, enforces the coverage thresholds and uploads the reports as the `coverage-reports-py*` artifact, and rejects unexpected skipped tests.
 - **`.github/workflows/delivery.yml`** — after CI passes on a push, builds the image, runs a health smoke test and a size guardrail, and publishes it to GHCR.
 - **`.github/workflows/release.yml`** — when a maintainer creates a `v*` tag, builds, publishes and creates the GitHub Release.
 

@@ -12,30 +12,35 @@ from types import SimpleNamespace
 import fitz
 import pytest
 
-from backend.core.agents.model_calls import current_model_calls
-from backend.core.agents.output_schemas import VisionOutput
-from backend.core.manifest.models import (
+from acessilia_core.agents.model_calls import ModelCallRejected, current_model_calls
+from acessilia_core.agents.output_schemas import VisionOutput
+from acessilia_core.manifest.builder import _derive_processing_needs
+from acessilia_core.manifest.models import (
     BoundingBox,
     PageDescriptor,
     ProcessingManifest,
     Provenance,
 )
-from backend.core.pipeline import payload as pipeline_payload
-from backend.core.pipeline import preflight as pipeline_preflight
-from backend.core.pipeline.enrichment import common as enrichment_common
-from backend.core.pipeline.handlers import inspection as inspection_handlers
-from backend.core.ports import NoRegionCache, RunPorts
-from tests.core_config_support import core_config, model_config, toolbox_config
+from acessilia_core.pipeline import (
+    payload as pipeline_payload,
+    preflight as pipeline_preflight,
+)
+from acessilia_core.pipeline.enrichment import (
+    common as enrichment_common,
+    pictures as picture_stage,
+)
+from acessilia_core.pipeline.handlers import inspection as inspection_handlers
+from acessilia_core.ports import NoRegionCache, RunPorts
+from tests.core_config_support import (
+    core_config,
+    model_config,
+    toolbox_config,
+    vision_config,
+)
 from tests.pddl_support import (
     build_element as _element,
-)
-from tests.pddl_support import (
     build_manifest as _manifest,
-)
-from tests.pddl_support import (
     build_obligation as _obligation,
-)
-from tests.pddl_support import (
     build_orchestrator as _orchestrator,
 )
 
@@ -125,6 +130,270 @@ def test_real_region_inspection_updates_output_and_records_evidence(inspection, 
     assert ("x^2" if kind == "formula" else "A map") in payload["text"]
 
 
+@pytest.mark.parametrize("logo_answer", [True, False])
+def test_a_successful_region_inspection_replaces_the_failed_description_metadata(
+    inspection, tmp_path, logo_answer
+):
+    manifest, _, _ = inspection
+    element = manifest.elements[0]
+    element.metadata["vision_failure_reason"] = "model_failed"
+    element.metadata["vision_failure_detail"] = "timeout"
+    output = VisionOutput(
+        kind="description",
+        description="A map",
+        language="en",
+        confidence=0.9,
+        mentioned_elements=["logo"],
+        warnings=["blurred"],
+        institutional_logo=logo_answer,
+    )
+    item = inspection_handlers._InspectedRegion(
+        element=element,
+        image=b"png",
+        page_number=1,
+        rectangle=[10.0, 20.0, 90.0, 70.0],
+        output=output,
+        text="A map",
+    )
+
+    replacement, _ = inspection_handlers._persist_region_inspection(
+        manifest, "o-1", item, data_dir=tmp_path
+    )
+
+    assert replacement.metadata["vision_description_complete"] is True
+    assert replacement.metadata["vision_warnings"] == ["blurred"]
+    # #680: the manifest must not share the model output's list object.
+    assert replacement.metadata["vision_warnings"] is not output.warnings
+    # #688: the region writer records the model's mentioned elements too.
+    assert replacement.metadata["vision_elements"] == ["logo"]
+    assert replacement.metadata["vision_elements"] is not output.mentioned_elements
+    # #692: the region writer records the model's explicit logo answer.
+    assert replacement.metadata["vision_institutional_logo"] is logo_answer
+    assert "vision_failure_reason" not in replacement.metadata
+    assert "vision_failure_detail" not in replacement.metadata
+
+
+def test_a_region_inspection_without_a_logo_answer_clears_the_stale_value(
+    inspection, tmp_path
+):
+    """#692: ``institutional_logo=None`` removes a previous answer."""
+    manifest, _, _ = inspection
+    element = manifest.elements[0]
+    element.metadata["vision_institutional_logo"] = True
+    output = VisionOutput(
+        kind="description",
+        description="A map",
+        language="en",
+        confidence=0.9,
+    )
+    item = inspection_handlers._InspectedRegion(
+        element=element,
+        image=b"png",
+        page_number=1,
+        rectangle=[10.0, 20.0, 90.0, 70.0],
+        output=output,
+        text="A map",
+    )
+
+    replacement, _ = inspection_handlers._persist_region_inspection(
+        manifest, "o-1", item, data_dir=tmp_path
+    )
+
+    assert replacement.type == "picture"
+    assert "vision_institutional_logo" not in replacement.metadata
+
+
+def test_the_region_handler_records_the_logo_answer(inspection):
+    """#692: the live handler carries the logo answer into the manifest and payload."""
+    manifest, _, vision = inspection
+    vision.response = VisionOutput(
+        kind="description",
+        description="A map",
+        language="en",
+        confidence=0.9,
+        institutional_logo=True,
+    )
+
+    result = inspection_handlers._handle_pymupdf_region_method(
+        manifest, "o-1", config=core_config(), ports=RunPorts.none()
+    )
+
+    assert result.success and result.validated, result.message
+    updated = next(item for item in manifest.elements if item.id == "unknown")
+    assert updated.metadata["vision_institutional_logo"] is True
+    pages = pipeline_payload._manifest_pages_to_payload(manifest)
+    page = next(item for item in pages if item["page_number"] == 1)
+    block = next(item for item in page["blocks"] if item["id"] == "unknown")
+    assert block["type"] == "image"
+    assert block["metadata"]["vision_institutional_logo"] is True
+
+
+@pytest.mark.parametrize("kind", ["description", "formula"])
+def test_the_region_handler_replaces_a_failed_description(inspection, kind):
+    """#680: the live path clears the failure keys for description and formula."""
+    manifest, _, vision = inspection
+    element = manifest.elements[0]
+    element.metadata["vision_failure_reason"] = "model_failed"
+    element.metadata["vision_failure_detail"] = "timeout"
+    vision.response = (
+        VisionOutput(
+            kind="formula", formula_latex="x^2", language="und", confidence=0.9
+        )
+        if kind == "formula"
+        else VisionOutput(
+            kind="description", description="A map", language="en", confidence=0.9
+        )
+    )
+
+    result = inspection_handlers._handle_pymupdf_region_method(
+        manifest, "o-1", config=core_config(), ports=RunPorts.none()
+    )
+
+    assert result.success and result.validated, result.message
+    updated = next(item for item in manifest.elements if item.id == "unknown")
+    assert updated.type == ("formula" if kind == "formula" else "picture")
+    assert updated.metadata["vision_description_complete"] is True
+    assert "vision_failure_reason" not in updated.metadata
+    assert "vision_failure_detail" not in updated.metadata
+
+
+@pytest.mark.asyncio
+async def test_a_failed_picture_description_gives_way_to_a_region_inspection(
+    inspection, monkeypatch
+):
+    """#689: the O failure, the plan and the G inspection on one manifest.
+
+    Picture enrichment sends a mostly visual document's placeholder to
+    ``vision-description``; a ``model_failed`` leaves it ``unknown`` with the
+    failure keys. The obligations come from ``_derive_processing_needs``, as at
+    extraction: ``unknown`` is what produces ``review-structure`` with
+    ``pymupdf-region``. The plan picks that method for the target, the
+    inspection describes it, and the final assertions fail if the inspection
+    writer stops clearing the keys. The failure comes from the real stage,
+    never seeded.
+    """
+    manifest, _, _ = inspection
+    element = manifest.elements[0]
+    # A placeholder, not readable text: the picture stage takes it.
+    element.text = None
+    observations, obligations = _derive_processing_needs(manifest.elements)
+    manifest.observations = observations
+    manifest.obligations = obligations
+    manifest.summary.observation_count = len(observations)
+    manifest.summary.obligation_count = len(obligations)
+    [obligation] = obligations
+    assert (obligation.kind, obligation.target_ids) == ("review-structure", [element.id])
+    assert "pymupdf-region" in obligation.admissible_methods
+    assert picture_stage.description_candidates(manifest) == [element]
+
+    class FailingVision:
+        def __init__(self, mode, *, region_cache, toolbox, models):
+            pass
+
+        async def describe_region(self, *, errors=None, **_kwargs):
+            if errors is not None:
+                errors.append("TimeoutError: provider gave up")
+            return None
+
+    monkeypatch.setattr(picture_stage, "VisionAgent", FailingVision)
+
+    await picture_stage._enrich_picture_descriptions(
+        manifest,
+        Path(manifest.source.path),
+        mode="medio",
+        vision=vision_config(),
+        toolbox=toolbox_config(),
+        models=model_config(),
+        region_cache=None,
+    )
+
+    assert element.type == "unknown"
+    assert element.metadata["vision_failure_reason"] == "model_failed"
+    assert element.metadata["vision_failure_detail"] == "TimeoutError: provider gave up"
+    failures = pipeline_payload._visual_failures(manifest)
+    assert failures == {"pictures": {"model_failed": 1}}
+    assert pipeline_payload.records_visual_failures(failures)
+
+    orchestrator = _orchestrator()
+    plan, _ = orchestrator._build_plan(manifest)
+    [step] = [
+        step
+        for step in plan.steps
+        if step.action == "execute-obligation"
+        and step.obligation_id == obligation.id
+    ]
+    assert step.method == "pymupdf-region"
+
+    updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
+
+    assert report.status == "completed"
+    assert next(
+        item for item in updated.obligations if item.id == obligation.id
+    ).status == "satisfied"
+    [described] = [item for item in updated.elements if item.id == element.id]
+    assert described.type == "picture"
+    assert described.text == "A map"
+    assert described.metadata["vision_description_complete"] is True
+    assert "vision_failure_reason" not in described.metadata
+    assert "vision_failure_detail" not in described.metadata
+    assert pipeline_payload._visual_failures(updated) is None
+    payload = pipeline_payload.build_pddl_structured_payload(
+        file_path=Path(manifest.source.path),
+        manifest=updated,
+        plan=plan,
+        planner_backend="internal",
+        execution_report=report,
+        comparison=None,
+    )
+    assert payload["canonical_metadata"]["pddl_visual_failures"] is None
+    assert not pipeline_payload.records_visual_failures(
+        payload["canonical_metadata"]["pddl_visual_failures"]
+    )
+
+
+def test_a_region_inspection_admission_rejection_fails_the_method_with_its_reason(
+    inspection, monkeypatch
+):
+    """The typed rejection must reach the failed method, not become a generic None."""
+    from dataclasses import replace
+
+    manifest, _, vision = inspection
+    second = _element("u-2", "unknown", text="Another unrecognized region")
+    second.provenance = [Provenance(page_number=2, bbox=BoundingBox(
+        left=10, top=20, right=90, bottom=70, coord_origin="TOPLEFT",
+    ))]
+    manifest.elements.append(second)
+    manifest.obligations[0].target_ids.append(second.id)
+
+    async def reject(self, **_kwargs):
+        raise ModelCallRejected("model-call execution capacity is full")
+
+    monkeypatch.setattr(vision, "describe_region", reject)
+
+    class Sink:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str, int]] = []
+
+        def record_deferred_step(self, *, method: str, kind: str, targets: int) -> None:
+            self.calls.append((method, kind, targets))
+
+    sink = Sink()
+    result = inspection_handlers._handle_pymupdf_region_method(
+        manifest,
+        "o-1",
+        config=core_config(),
+        ports=replace(RunPorts.none(), admission=sink),
+    )
+
+    assert result.success is False and result.validated is False
+    assert result.failure_kind == "admission_rejected"
+    assert result.message is not None
+    assert "ModelCallRejected" in result.message
+    assert "capacity is full" in result.message
+    assert manifest.elements[0].type == "unknown"
+    assert sink.calls == [("pymupdf-region", "inspection", 2)]
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_the_region_cache_follows_the_run_config(inspection, enabled):
     manifest, _, vision = inspection
@@ -133,7 +402,7 @@ def test_the_region_cache_follows_the_run_config(inspection, enabled):
 
     result = inspection_handlers._handle_pymupdf_region_method(
         manifest, "o-1", config=core_config(vision={"region_cache_enabled": enabled}),
-        ports=RunPorts(region_cache=cache),
+        ports=RunPorts(region_cache=cache, checkpoints=None, operations=None),
     )
 
     assert result.success, result.message
@@ -304,6 +573,34 @@ def test_a_render_over_the_pixel_limit_fails_the_method(inspection, fake_toolbox
     # and the refusal reaches the method as a capability error.
     assert len(fake_toolbox_render.requests) == 1
     assert "ToolboxCapabilityError" in result.message
+    assert not calls
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param("ToolboxOperationCancelled", id="cancelled"),
+        pytest.param("ToolboxProviderOutputInvalid", id="invalid-output"),
+    ],
+)
+def test_a_cancelled_or_invalid_render_escapes_the_region_method(inspection, monkeypatch, error):
+    # RV-08: unlike any other render failure above (fails the method, which
+    # the executor could replan into human-review), a cancellation (#1080,
+    # terminal) or a contract violation on the render (ADR-0040) must
+    # propagate instead of becoming an ordinary failed MethodResult.
+    from acessilia_sdk.toolbox import errors as toolbox_errors
+
+    manifest, calls, _ = inspection
+    exc = getattr(toolbox_errors, error)("synthetic")
+
+    def raising(*_args, **_kwargs):
+        raise exc
+
+    monkeypatch.setattr(inspection_handlers, "_toolbox_render", raising)
+    with pytest.raises(type(exc)):
+        inspection_handlers._handle_pymupdf_region_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
     assert not calls
 
 

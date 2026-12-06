@@ -2,7 +2,7 @@
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](0016-core-package.pt-br.md)
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-18, evidence below)
 - **Date:** 2026-11-11
 - **Components:** core
 - **Issues:** [#402](https://github.com/A11yDevs/acessilia/issues/402), [#365](https://github.com/A11yDevs/acessilia/issues/365)
@@ -86,11 +86,13 @@ Measured on develop at fd7f7152, over the modules listed as core above (about
       two, which stay in the service: it builds its identities in
       `backend/core/run_identity.py`, #544).
 
-    Imports added after this inventory, and pending in step 4: the job
-    checkpoints (`job_checkpoint`) and the job id (`operation_context`) in
-    the orchestrator, and the registry of remote operations
-    (`operation_registry`, `operation_context`) in the Toolbox extractor.
-    `tests/test_run_ports.py` lists them, and the list only shrinks.
+    Imports added after this inventory: the job checkpoints
+    (`job_checkpoint`) and the job id (`operation_context`) in the
+    orchestrator, which take the `JobCheckpoints` port in step 4, and the
+    registry of remote operations (`operation_registry`,
+    `operation_context`) in the Toolbox extractor, which takes the
+    `RemoteOperations` port in step 4. Since then the core imports nothing
+    from `backend.services`, which `tests/test_run_ports.py` checks.
 - **The service reaches the core** from `backend/service.py`
   (`PddlAccessibilityOrchestrator`), from `backend/api/worker.py` (the
   exporters), and from the API and services (the messages and tools).
@@ -118,7 +120,7 @@ Options considered:
 
 ## Decision
 
-Proposed: option 2.
+Option 2.
 
 - **The core is a package, `acessilia_core`, in `libs/core`.** Its layout:
 
@@ -273,9 +275,13 @@ Proposed: option 2.
      single-provider fusion handlers, the region and page inspection handlers,
      the `mathml` and `latex-verbalizer` formula handlers, and the VLM
      judge's), and each run binds its config to them (`bind_run`) on a copy
-     of the registry.
-  4. The caches and `run_blocking` are injected through `ports`. In
-     progress, in three pull requests:
+     of the registry. The parameter is a checked contract (#543):
+     keyword-only and annotated, `*, config: CoreConfig` or
+     `*, ports: RunPorts`. A handler that breaks it (a misspelled or
+     unannotated parameter, or one no run binds) fails when the registry is
+     built or bound, before any step runs.
+  4. The caches and `run_blocking` are injected through `ports`. Done, in
+     three pull requests:
      - **The region cache and `run_blocking` (done).** `backend/core/ports.py`
        defines `RegionCache` and `RunPorts`, with a no-op for runs outside the
        service (`RunPorts.none()`). `execute(..., ports=)` is required, like
@@ -284,11 +290,27 @@ Proposed: option 2.
        `ports` get them (`bind_run`, which replaces `bind_config`). The
        service implements the port on its file cache (`ContentCache`).
        `run_blocking` and `options_cache_key` moved into the core.
-     - **The job checkpoints and the job id**, which the orchestrator reads.
-     - **The registry of remote operations**, which the extractor reads.
+     - **The job checkpoints and the job id (done).** `RunPorts.checkpoints`
+       is the job's `JobCheckpoints` (`load`, `save`, `remove` by phase, and
+       the `job_id` for the log), or `None` outside a job, which writes and
+       resumes nothing. The phase names are the core's (`CHECKPOINT_PHASES`).
+       The service binds `FileJobCheckpoints` to the job's task id, and the
+       orchestrator no longer reads the job id.
+     - **The registry of remote operations (done).** `RunPorts.operations`
+       is the job's `RemoteOperations` (`begin` a call of an
+       `OperationKind`, `finish` it, and the `job_id` that labels it), or
+       `None` outside a job, whose calls are neither registered nor
+       labelled. The run passes it to the extractor; the service binds
+       `JobOperations` to the task id. The core and the service no longer
+       read the job id from the service's context variable, so
+       `backend/services/operation_context.py` (`task_context`,
+       `current_task_id`) is gone. The SDK keeps its own: the extractor
+       opens `operation_context(job_id, operation_id)` around each call, and
+       the clients read it through `current_operation()` to send the
+       ADR-0019 headers.
 
-     A test lists the service modules the core still imports, and the list
-     only shrinks.
+     The core imports nothing from `backend.services`, inside functions
+     included, which `tests/test_run_ports.py` checks.
   5. **A boundary test** checks `backend/core/`, imports inside functions
      included:
      - it imports nothing from `backend` outside `backend/core`, and nothing
@@ -297,8 +319,64 @@ Proposed: option 2.
        on the test's allowlist and a reference to acessilia-toolbox#73;
      - it reads no environment variable.
 
-     It must pass before the extraction.
-  6. **The extraction:**
+     It must pass before the extraction. Done: `tests/test_core_boundary.py`
+     checks the three rules, keeps the library allowlist from growing
+     (a library the core stops importing leaves it), confines edge-tts to
+     the audio exporter, and checks that the SDK and docstruct do not import
+     the core. The scan follows aliases (`import os as o`) and catches
+     `expanduser`/`expandvars` on any receiver. Two environment reads were
+     left, both moved out:
+     - the server-side locale, which `t()` negotiated from `LOCALE`,
+       `LANGUAGE`, `LC_ALL` and `LANG` at every call. The service now
+       negotiates it once at startup (`setup_process`, with
+       `negotiate_server_locale`) and passes it to the catalogs
+       (`configure_server_locale`). A process that skips the setup uses
+       `en_US`;
+     - `expanduser` (`HOME`) in the planner's sandbox paths, which a home
+       path could not pass anyway.
+
+     `tempfile` honours `TMPDIR` inside the standard library; that is not
+     the core reading its environment, so the test allows it.
+  6. **The extraction**, in three pull requests:
+     - **Resources prepared in place (done).** Two resources were located
+       through the module's own path, which an installed package breaks.
+       The translation catalogs compiled `messages.mo` next to their `.po`
+       sources at import, and a read-only package left every message in
+       English: they now compile in memory, on first use. The planner's
+       sandbox was `<repo>/temp/pddl-sandbox`, four folders up from the
+       module: `PlannerAgent(sandbox_dir=)` now takes it from its caller
+       (`PathsConfig.data_dir / "pddl-sandbox"`), and its file tools refuse
+       to run without it. `plan` and `compare`, which the pipeline calls,
+       work in memory and need none.
+     - **The move and the import rename (done).** `backend/core` is now
+       the package `acessilia_core` in `libs/core/src/acessilia_core`
+       (`libs/core/pyproject.toml`, version 0.1.0), installed editable like
+       the SDK and docstruct, and every `backend.core` import is
+       `acessilia_core`, with no bridge left. The steps above name
+       `backend/core` as it was when they were done. The boundary test now
+       scans the package, which may import itself but nothing from
+       `backend`; the guards that scanned `backend/` scan the package too,
+       and the SDK's purity test and both libraries' CI isolation jobs also
+       refuse `acessilia_core`.
+     - **The clean installation, its smoke test, and the proof of concept
+       (done).** The CI job `core-isolated` installs `libs/core` from its
+       own lock as a wheel, checks that neither the service, the front ends
+       nor FastAPI is importable, runs the boundary test on the source, and
+       runs `libs/core/tests/test_smoke.py` from a folder outside the
+       checkout: it loads the PDDL domain, every prompt file the loaders
+       name and both catalogs, and plans and executes a fixture manifest
+       (dry run). Each kind of package data left out of the wheel fails it.
+       The proof of concept is `libs/core/examples/table_stage.py`: the
+       table-structure stage runs with an explicit `CoreConfig` and a
+       model-call runner of the script's own, in that job too, where the
+       service is not installed; `tests/test_core_standalone_table_stage.py`
+       checks that it returns the same manifest as the service on the same
+       input and loads neither `backend` nor FastAPI.
+
+     The service's tests stay in `tests/`; the core's tests moved to
+     `libs/core/tests` in #613, with the boundary and smoke tests. When the three
+     are done:
+
      - the modules move to `libs/core`, and `backend/core` disappears;
      - the PDDL domains, the prompts and the catalogs are declared as package
        data;
@@ -311,6 +389,37 @@ Proposed: option 2.
   an explicit `CoreConfig`, with neither FastAPI nor `backend.config` imported,
   and returns the same manifest as the service on the same input.
 
+## Acceptance evidence
+
+The six steps were done by 2026-11-18, and the conditions above held:
+
+- **The core is a package of its own.** `acessilia_core` lives in
+  `libs/core` (`acessilia-core` 0.1.0, #572); `backend/core` is gone, with no
+  bridge left. Its wheel carries the PDDL domains and their descriptions, the
+  prompts and the `.po` catalogs, which it locates from its own package and
+  compiles in memory (#569).
+- **Its boundary is checked.** `libs/core/tests/test_boundary.py` (#568, moved
+  in #575) checks, imports inside functions included, that it imports nothing
+  from `backend` or `frontend`, only the allowed libraries with edge-tts as the
+  recorded deviation, and reads no environment variable; and that the SDK and
+  docstruct do not import it. Its caller passes everything it needs: a
+  `CoreConfig` per run (step 3, #537 to #562), the run's `RunPorts` (step 4,
+  #563, #565, #566), the model-call runner, and the process setup once
+  (#562, #568).
+- **It works alone.** The `core alone` CI job (#575) installs the core from
+  its own lock as a wheel, where neither the service, the front ends, FastAPI
+  nor the Toolbox package is importable, and runs the smoke test from outside
+  the checkout: the PDDL domain, every prompt file and both catalogs load, and
+  a fixture manifest is planned and executed (dry run). Leaving the prompts,
+  the catalogs or the domains out of the wheel fails it.
+- **The proof of concept.** `libs/core/examples/table_stage.py` runs the
+  table-structure stage with a `CoreConfig` built field by field and a
+  model-call runner of its own, in that job too.
+  `tests/test_core_standalone_table_stage.py` checks that it returns the same
+  manifest as the service on the same input, imports neither `backend` nor
+  FastAPI, and that a table the model reads goes through the script's runner
+  with the model its config names.
+
 ## Consequences
 
 - **Easier:**
@@ -322,9 +431,9 @@ Proposed: option 2.
     the code that loads them;
   - the ADRs' word "core" names one package. "The core depends only on the
     SDK's public API" (ADR B of #402, now
-    [ADR-0018](0018-core-uses-sdk-public-api.md)) is checked over `backend/`,
-    `scripts/` and `tests/` today, and holds at the package boundary after the
-    extraction.
+    [ADR-0018](0018-core-uses-sdk-public-api.md)) is checked over the
+    package (`libs/core`: its code, tests and example), the service, its
+    scripts and its tests.
 - **Harder:**
   - every stage that reads `settings` changes its signature (107 reads);
   - the paths of the modules the service and the tests import change twice:

@@ -8,16 +8,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.core.agents.model_calls import (
+from acessilia_core.agents.model_calls import (
+    ModelCallClosed,
     ModelCallRejected,
     ModelCallTimeout,
     current_model_calls,
     model_call_scope,
 )
-from backend.core.blocking import run_blocking
-from backend.core.i18n import active_locale, reset_request_locale, set_request_locale
-from backend.core.ports import RunPorts
-from backend.services.model_calls import ModelCallExecutor, ModelCallLimits
+from acessilia_core.blocking import run_blocking
+from acessilia_core.i18n import active_locale, reset_request_locale, set_request_locale
+from acessilia_core.ports import RunPorts
+from backend.services.model_calls import ModelCallExecutor, ModelCallLimits, _Call
 from tests.core_config_support import core_config, model_config, toolbox_config
 
 
@@ -49,6 +50,56 @@ class Blocked:
             self.finished.set()
 
 
+class _GatedTimeout:
+    """An async timeout that expires only when the test releases its gate."""
+
+    def __init__(self, gate: threading.Event) -> None:
+        self._gate = gate
+        self._expired = False
+        self._task = None
+        self._waiter = None
+
+    async def __aenter__(self):
+        self._task = asyncio.current_task()
+        self._waiter = asyncio.create_task(self._expire())
+        return self
+
+    async def _expire(self) -> None:
+        while not self._gate.is_set():
+            await asyncio.sleep(0.01)
+        self._expired = True
+        assert self._task is not None
+        self._task.cancel()
+
+    async def __aexit__(self, exc_type, exc, tb) -> bool:
+        if self._waiter is not None:
+            self._waiter.cancel()
+            try:
+                await self._waiter
+            except asyncio.CancelledError:
+                # The helper task is cancelled during teardown by design.
+                pass
+        if self._expired and exc_type is asyncio.CancelledError:
+            raise TimeoutError
+        return False
+
+    def expired(self) -> bool:
+        return self._expired
+
+
+class _GatedAsyncio:
+    """The executor's asyncio surface, with only ``timeout`` replaced."""
+
+    def __init__(self, gate: threading.Event) -> None:
+        self._gate = gate
+
+    def timeout(self, _delay: float) -> _GatedTimeout:
+        return _GatedTimeout(self._gate)
+
+    def __getattr__(self, name):
+        return getattr(asyncio, name)
+
+
 @pytest.fixture
 def runner():
     service = ModelCallExecutor(ModelCallLimits(workers=1, max_pending=1))
@@ -69,6 +120,8 @@ async def test_running_deadline_retains_capacity_and_default_executor_stays_avai
         assert not blocked.finished.is_set()
         assert runner.snapshot()["active"] == runner.snapshot()["abandoned"] == 1
         assert runner.snapshot()["expirations"] == 1
+        assert runner.snapshot()["abandoned_total"] == 1
+        assert runner.snapshot()["cancelled_total"] == 0
         # One pending slot is allowed; fill it without letting inference start.
         pending = asyncio.create_task(runner.run(lambda: "pending", timeout=5, label="pending"))
         await until(lambda: runner.snapshot()["pending"] == 1)
@@ -78,6 +131,10 @@ async def test_running_deadline_retains_capacity_and_default_executor_stays_avai
         pending.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(pending, 2)
+        # A pending call cancelled before it starts is a cancellation, not an
+        # abandoned running reservation.
+        assert runner.snapshot()["cancelled_total"] == 1
+        assert runner.snapshot()["abandoned_total"] == 1
     finally:
         blocked.release.set()
         await asyncio.gather(call, return_exceptions=True)
@@ -106,6 +163,14 @@ async def test_pending_calls_are_removed_and_never_start_late(runner, cancel):
             assert runner.snapshot()["pending"] == 0
             assert runner.snapshot()["active"] == 1
         assert executed == []
+        snapshot = runner.snapshot()
+        if cancel:
+            assert snapshot["cancelled_total"] == 12
+            assert snapshot["expirations"] == 0
+        else:
+            assert snapshot["expirations"] == 12
+            assert snapshot["cancelled_total"] == 0
+        assert snapshot["abandoned_total"] == 0
     finally:
         blocked.release.set()
         if pending is not None:
@@ -143,7 +208,7 @@ async def test_saturation_is_explicit_observable_and_does_not_grow_admission(run
     active = asyncio.create_task(runner.run(blocked, timeout=5, label="active"))
     pending = None
     messages = []
-    from backend.core.logger import logger
+    from acessilia_core.logger import logger
     sink = logger.add(messages.append, format="{message}")
     try:
         await until(blocked.started.is_set)
@@ -172,6 +237,8 @@ async def test_running_cancellation_propagates_and_late_result_is_discarded(runn
             await asyncio.wait_for(call, 2)
         assert not blocked.finished.is_set()
         assert runner.snapshot()["abandoned"] == 1
+        assert runner.snapshot()["abandoned_total"] == 1
+        assert runner.snapshot()["cancelled_total"] == 1
     finally:
         blocked.release.set()
         await asyncio.gather(call, return_exceptions=True)
@@ -224,6 +291,22 @@ async def test_provider_timeout_keeps_its_original_exception(runner):
 
 
 @pytest.mark.asyncio
+async def test_provider_cancelled_error_is_a_failure_not_a_caller_cancellation(runner):
+    def fail():
+        raise asyncio.CancelledError("provider interrupted")
+
+    with pytest.raises(asyncio.CancelledError, match="provider interrupted"):
+        await runner.run(fail, timeout=1, label="provider-cancelled")
+
+    snapshot = runner.snapshot()
+    assert snapshot["failed"] == 1
+    assert snapshot["cancelled_total"] == 0
+    assert snapshot["abandoned_total"] == 0
+    assert snapshot["abandoned"] == 0
+    assert snapshot["active"] == 0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("error_type", [SystemExit, KeyboardInterrupt, asyncio.CancelledError])
 async def test_worker_transfers_base_exceptions_to_the_awaiter(runner, error_type):
     def fail():
@@ -272,16 +355,17 @@ def test_process_gives_the_run_its_runner_the_job_config_and_its_ports(monkeypat
     from backend.services.cache import ContentCache
 
     assert isinstance(received["ports"].region_cache, ContentCache)
+    assert received["ports"].checkpoints.job_id == "scope-wiring"
+    assert received["ports"].operations.job_id == "scope-wiring"
 
 
 def test_a_run_installs_its_runner_and_restores_the_scope(monkeypatch, tmp_path, runner):
     """A fresh Context bypasses the autouse scope, as a real service entry does."""
     from types import SimpleNamespace as Namespace
 
-    from backend.core.agents.data_agent import DataAgent
-    from backend.core.agents.vision_agent import VisionAgent
-    from backend.core.pipeline import orchestrator as pddl
-    from backend.core.pipeline import preflight
+    from acessilia_core.agents.data_agent import DataAgent
+    from acessilia_core.agents.vision_agent import VisionAgent
+    from acessilia_core.pipeline import orchestrator as pddl, preflight
     from tests.pddl_support import build_element, build_manifest, build_orchestrator
 
     observed = []
@@ -289,7 +373,7 @@ def test_a_run_installs_its_runner_and_restores_the_scope(monkeypatch, tmp_path,
     class Stop(Exception):
         pass
 
-    async def stage(*_args, **_kwargs):
+    def stage(*_args, **_kwargs):
         observed.append(current_model_calls())
         models, toolbox = model_config(), toolbox_config()
         assert DataAgent(models=models, toolbox=toolbox).model_calls is runner
@@ -299,7 +383,8 @@ def test_a_run_installs_its_runner_and_restores_the_scope(monkeypatch, tmp_path,
     async def no_inspection(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr(pddl, "_classify_formula_regions", stage)
+    # The one stage left before planning, under the run's scope (#640, M4b).
+    monkeypatch.setattr(pddl, "_prepare_pictures", stage)
     monkeypatch.setattr(preflight, "inspect_source_media", no_inspection)
     orchestrator = build_orchestrator()
     manifest = build_manifest([build_element("h", "heading", text="Title")], [])
@@ -332,17 +417,91 @@ async def test_close_discards_pending_work_without_joining_running_provider(runn
         await until(lambda: runner.snapshot()["pending"] == 1)
         runner.close(wait=False)
         assert not blocked.finished.is_set()
-        assert runner.snapshot()["active"] == 1
-        assert runner.snapshot()["pending"] == 0
+        snapshot = runner.snapshot()
+        assert snapshot["active"] == 1
+        assert snapshot["pending"] == 0
+        # The running call is actually abandoned; the pending one is only closed.
+        assert snapshot["abandoned_total"] == 1
+        assert snapshot["cancelled_total"] == 0
+        assert snapshot["closed_total"] == 2
         for task in (active, pending):
-            with pytest.raises(ModelCallRejected):
+            with pytest.raises(ModelCallClosed):
                 await asyncio.wait_for(task, 2)
-        with pytest.raises(ModelCallRejected):
+        with pytest.raises(ModelCallClosed):
             await runner.run(lambda: None, timeout=1, label="closed")
+        assert runner.snapshot()["closed_total"] == 3
     finally:
         blocked.release.set()
         await asyncio.gather(active, *([pending] if pending else []), return_exceptions=True)
+        await drained(runner)
     assert executed == []
+    # The provider finished after close, but its result was discarded: it is
+    # not a completed or failed provider outcome.
+    assert runner.snapshot()["completed"] == 0
+    assert runner.snapshot()["failed"] == 0
+
+
+def test_close_does_not_recount_an_already_terminal_active_reservation(runner, monkeypatch):
+    entry = _Call(
+        lambda: pytest.fail("terminal reservation must not run"),
+        contextvars.copy_context(),
+        time.monotonic() + 5,
+        "expired-before-start",
+    )
+    # Keep the dispatched reservation in _active without starting inference.
+    monkeypatch.setattr(runner._pool, "submit", lambda *_args, **_kwargs: None)
+    with runner._lock:
+        runner._dispatch(entry)
+        runner._expire(entry)
+    assert entry.result.done()
+
+    runner.close(wait=False)
+
+    snapshot = runner.snapshot()
+    assert snapshot["expirations"] == 1
+    assert snapshot["closed_total"] == 0
+    assert snapshot["abandoned_total"] == 0
+
+
+def test_close_before_inference_counts_the_held_reservation_as_abandoned(runner, monkeypatch):
+    entry = _Call(
+        lambda: pytest.fail("pre-start reservation must not run"),
+        contextvars.copy_context(),
+        time.monotonic() + 5,
+        "pre-start",
+    )
+    monkeypatch.setattr(runner._pool, "submit", lambda *_args, **_kwargs: None)
+    with runner._lock:
+        runner._dispatch(entry)
+
+    runner.close(wait=False)
+
+    snapshot = runner.snapshot()
+    assert snapshot["abandoned_total"] == 1
+    assert snapshot["closed_total"] == 1
+    assert snapshot["expirations"] == 0
+    assert entry.started is None
+
+
+def test_close_does_not_recount_an_already_abandoned_reservation(runner, monkeypatch):
+    entry = _Call(
+        lambda: pytest.fail("abandoned reservation must not run"),
+        contextvars.copy_context(),
+        time.monotonic() + 5,
+        "abandoned-before-close",
+    )
+    monkeypatch.setattr(runner._pool, "submit", lambda *_args, **_kwargs: None)
+    with runner._lock:
+        runner._dispatch(entry)
+    runner._abandon(entry, expired=False)
+    assert entry.result.cancelled()
+
+    runner.close(wait=False)
+
+    snapshot = runner.snapshot()
+    assert snapshot["abandoned_total"] == 1
+    assert snapshot["cancelled_total"] == 1
+    assert snapshot["closed_total"] == 0
 
 
 @pytest.mark.parametrize("agent_kind,nested", [
@@ -350,8 +509,12 @@ async def test_close_discards_pending_work_without_joining_running_provider(runn
     ("page-handler", False), ("region-handler", True), ("page-handler", True),
 ])
 def test_sync_call_returns_while_provider_stays_blocked(monkeypatch, runner, agent_kind, nested):
-    from backend.core.agents import data_agent, model_call_policy, vision_agent
-    from backend.core.pipeline.handlers.inspection import _inspect_page, _inspect_region
+    from acessilia_core.agents import data_agent, model_call_policy, vision_agent
+    from acessilia_core.pipeline.handlers.inspection import (
+        _inspect_page,
+        _inspect_region,
+    )
+    from backend.services import model_calls
 
     blocked = Blocked(SimpleNamespace(content=None))
     for module in (data_agent, vision_agent):
@@ -361,6 +524,22 @@ def test_sync_call_returns_while_provider_stays_blocked(monkeypatch, runner, age
     models = model_config(data_agent_timeout_seconds=0, model_call_timeout_seconds=0)
     toolbox = toolbox_config()
     monkeypatch.setattr(model_call_policy, "CALL_DEADLINE_GRACE_SECONDS", 0.05)
+    # Freeze the executor's clock while the worker starts: submission and the
+    # pre-start deadline check see the same instant, so provider startup under
+    # a loaded worker cannot expire the call before Blocked is invoked. The
+    # awaiter still uses the real event-loop clock and times out.
+    monkeypatch.setattr(model_calls, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    expire = threading.Event()
+    monkeypatch.setattr(model_calls, "asyncio", _GatedAsyncio(expire))
+    # Exercise a worker start later than the 50 ms margin: the frozen admission
+    # clock keeps the call admissible, and expiry is released only after start.
+    original_invoke = runner._invoke
+
+    def delayed_invoke(entry):
+        time.sleep(0.1)
+        return original_invoke(entry)
+
+    monkeypatch.setattr(runner, "_invoke", delayed_invoke)
     # The VisionAgent retries once; allow the second attempt to remain pending
     # and expire behind the first, still-blocked attempt.
     returned = threading.Event()
@@ -399,13 +578,15 @@ def test_sync_call_returns_while_provider_stays_blocked(monkeypatch, runner, age
     thread = threading.Thread(target=sync_handler, daemon=True)
     thread.start()
     try:
-        assert blocked.started.wait(2)
-        assert returned.wait(2), "asyncio.run joined the blocked provider"
+        assert blocked.started.wait(30), "the provider did not start"
+        expire.set()
+        assert returned.wait(30), "asyncio.run joined the blocked provider"
         assert not blocked.finished.is_set()
         assert results == [None]
         assert locales == ["pt_BR"]
         assert blocked.locales == ["pt_BR"]
     finally:
+        expire.set()
         blocked.release.set()
         thread.join(2)
     assert not thread.is_alive()
@@ -440,6 +621,61 @@ async def test_concurrent_requests_keep_independent_contexts():
         service.close(wait=True)
 
 
+def test_get_model_calls_rederives_a_stale_pending_capacity(monkeypatch):
+    """Architect reassessment of #1042, RV-01: the owner-creation boundary
+    must not read a stale, construction-derived ``MODEL_CALL_MAX_PENDING``
+    straight off the global singleton."""
+    from backend.config import settings as settings_module
+    from backend.services import model_calls as owner_module
+
+    configured = settings_module.Settings(
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=True,
+        vision_concurrency=2,
+        model_call_workers=4,
+        model_call_max_pending=-1,
+    )
+    # 1 job x 2 calls = 2, below the 4 workers: the historical floor applies.
+    assert configured.model_call_max_pending == 4
+
+    # A derivation input changes before the owner is first created.
+    configured.vision_concurrency = 10
+    monkeypatch.setattr(settings_module, "settings", configured)
+    monkeypatch.setattr(owner_module, "_owner", None)
+
+    owner = owner_module.get_model_calls()
+    try:
+        # 1 job x 10 calls = 10, minus the 4 workers.
+        assert owner.limits.workers == 4
+        assert owner.limits.max_pending == 6
+    finally:
+        owner.close(wait=True)
+
+
+def test_get_model_calls_preserves_an_explicit_pending_capacity(monkeypatch):
+    """ADR-0021: an explicit value below the nominal floor is still respected."""
+    from backend.config import settings as settings_module
+    from backend.services import model_calls as owner_module
+
+    configured = settings_module.Settings(
+        queue_max_concurrent=1,
+        queue_multi_job_experimental=True,
+        vision_concurrency=2,
+        model_call_workers=4,
+        model_call_max_pending=1,
+    )
+
+    configured.vision_concurrency = 10
+    monkeypatch.setattr(settings_module, "settings", configured)
+    monkeypatch.setattr(owner_module, "_owner", None)
+
+    owner = owner_module.get_model_calls()
+    try:
+        assert owner.limits.max_pending == 1
+    finally:
+        owner.close(wait=True)
+
+
 @pytest.mark.asyncio
 async def test_process_owner_does_not_replace_a_closed_pool_with_abandoned_threads(monkeypatch, runner):
     from backend.services import model_calls as owner
@@ -459,12 +695,26 @@ async def test_process_owner_does_not_replace_a_closed_pool_with_abandoned_threa
         replacement = owner.get_model_calls()
         assert replacement is not runner
         assert owner.get_model_calls() is replacement
+        # A replacement owner is a new generation: cumulative counters reset.
+        fresh = replacement.snapshot()
+        assert fresh["submitted"] == fresh["admitted"] == 0
+        assert fresh["abandoned_total"] == fresh["cancelled_total"] == fresh["closed_total"] == 0
+        assert fresh["uptime_seconds"] >= 0
         assert await replacement.run(lambda: "new lifecycle", timeout=1, label="new") == "new lifecycle"
     finally:
         blocked.release.set()
         await asyncio.gather(active, return_exceptions=True)
         if replacement is not None:
             replacement.close(wait=True)
+
+
+@pytest.mark.asyncio
+async def test_model_call_executes_off_event_loop_thread(runner):
+    loop_thread = threading.get_ident()
+    worker_thread = await runner.run(
+        threading.get_ident, timeout=10, label="thread-identity"
+    )
+    assert worker_thread != loop_thread
 
 
 @pytest.mark.asyncio
@@ -490,3 +740,61 @@ async def test_a_call_requires_a_finite_nonnegative_deadline(runner, timeout):
 async def test_an_already_expired_call_does_not_begin_inference(runner):
     with pytest.raises(ModelCallTimeout):
         await runner.run(lambda: pytest.fail("expired inference ran"), timeout=0, label="expired")
+
+
+def test_runs_at_once_share_the_process_bound_across_event_loops():
+    """Several runs at once, each on its own event loop with its own stage
+    bound, share the process's workers (#547): their stage bounds add up
+    (3 runs x 1 > 2 workers), the runner's bound does not.
+
+    Deterministic (review of #589): the runs start together (a barrier), and
+    each stage allows one call at a time, so two calls in the provider at once
+    come from two different runs. The first call waits for the second, so the
+    overlap always happens.
+    """
+    workers, stage_bound, runs, calls_per_run = 2, 1, 3, 3
+    service = ModelCallExecutor(ModelCallLimits(workers, max_pending=runs * stage_bound))
+    lock = threading.Lock()
+    in_provider: list[int] = []
+    most = {"calls": 0, "runs": 0}
+    start = threading.Barrier(runs)
+
+    def call(run_index):
+        with lock:
+            in_provider.append(run_index)
+            most["calls"] = max(most["calls"], len(in_provider))
+            most["runs"] = max(most["runs"], len(set(in_provider)))
+        deadline = time.monotonic() + 2
+        while most["calls"] < workers and time.monotonic() < deadline:
+            time.sleep(0.001)
+        time.sleep(0.005)
+        with lock:
+            in_provider.remove(run_index)
+        return run_index
+
+    def one_run(run_index, results):
+        async def stage():
+            slots = asyncio.Semaphore(stage_bound)  # as the enrichment stages do
+
+            async def one():
+                async with slots:
+                    return await service.run(lambda: call(run_index), timeout=5, label=f"run-{run_index}")
+
+            return await asyncio.gather(*(one() for _ in range(calls_per_run)))
+
+        start.wait(timeout=5)
+        results[run_index] = asyncio.run(stage())
+
+    results = [None] * runs
+    threads = [threading.Thread(target=one_run, args=(index, results)) for index in range(runs)]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+    finally:
+        service.close(wait=True)
+
+    assert results == [[index] * calls_per_run for index in range(runs)]
+    assert most["calls"] == workers, "the process bound holds, and is reached"
+    assert most["runs"] == workers, "the calls at once came from different runs"

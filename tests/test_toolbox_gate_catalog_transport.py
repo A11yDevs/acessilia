@@ -13,21 +13,24 @@ never raises out of the gate: the cache records it and the gate reports it as
 
 from __future__ import annotations
 
-from collections import OrderedDict
-
 import json
+from collections import OrderedDict
 from pathlib import Path
 
 import httpx
 import pytest
 import respx
 
-from acessilia_sdk.toolbox import ToolboxCapabilityError, ToolboxProviderUnavailable, ToolboxTimeout
+from acessilia_core.planning import toolbox_gate
+from acessilia_core.toolbox import toolbox_client
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client
+from acessilia_sdk.toolbox import (
+    ToolboxCapabilityError,
+    ToolboxProviderUnavailable,
+    ToolboxTimeout,
+)
 from acessilia_sdk.toolbox.clients import ToolboxStructureClient
 from backend.config.settings import settings
-from backend.core.planning import toolbox_gate
-from backend.core.toolbox import toolbox_client
-from backend.core.toolbox.toolbox_client import make_toolbox_client
 from tests.core_config_support import core_config, toolbox_config
 from tests.pddl_support import build_element, build_manifest, build_obligation
 
@@ -280,6 +283,44 @@ async def test_an_unreadable_primary_catalogue_blocks_what_would_run_there(
 
 
 @pytest.mark.asyncio
+async def test_a_secondary_capability_does_not_admit_a_primary_blocked_method(
+    enforce_with_two_endpoints,
+) -> None:
+    """#938 audit: the primary-only catalogue stays the conservative policy.
+
+    A secondary that publishes the capability cannot admit a method whose
+    execution still starts on the primary.
+    """
+    capabilities = [
+        item
+        for item in CONTRACT["capabilities"]
+        if item["id"] != "document.structure.extract"
+    ]
+    with respx.mock(assert_all_called=False) as router:
+        primary_capabilities = router.get(f"{PRIMARY}/v1/capabilities")
+        primary_capabilities.respond(200, json=capabilities)
+        primary_providers = router.get(f"{PRIMARY}/v1/providers")
+        primary_providers.respond(200, json=CONTRACT["providers"])
+        secondary = _serve(router, SECONDARY)
+        decision = await toolbox_gate.decide(_single_provider_manifest(), core_config())
+
+    assert primary_capabilities.called and primary_providers.called
+    assert decision.mode == "enforce"
+    assert decision.catalog_error is None
+    assert decision.catalog_revision is not None
+    assert "single-provider" in decision.blocked
+    assert any(
+        "document.structure.extract" in reason
+        for reason in decision.blocked["single-provider"]
+    )
+    required = decision.requirements["single-provider"]
+    offered = decision.catalogue_facts().offered
+    assert offered is not None
+    assert all(pair not in offered for pair in required)
+    assert secondary == []
+
+
+@pytest.mark.asyncio
 async def test_an_admitted_method_executes_on_the_deployment_that_was_checked(
     enforce_with_two_endpoints, tmp_path
 ) -> None:
@@ -359,9 +400,8 @@ async def test_the_gate_and_the_clients_follow_a_run_config_unlike_the_settings(
 
 
 def test_the_client_configuration_is_the_run_config(run_unlike_the_settings) -> None:
+    from acessilia_core.toolbox.toolbox_client import toolbox_client_config
     from acessilia_sdk.toolbox.clients import ToolboxDocxClient
-
-    from backend.core.toolbox.toolbox_client import toolbox_client_config
 
     toolbox = replace_timeouts(run_unlike_the_settings.toolbox)
     sdk = toolbox_client_config(toolbox)

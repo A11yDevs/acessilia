@@ -10,13 +10,18 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from backend.core.export.renderers.html_renderer import _render_block as render_html_block
-from backend.core.export.renderers.txt_renderer import _render_block as render_txt_block
-from backend.core.pipeline.validators import validate_canonical_document
-from backend.core.formula_tools import label_spoken_formula, normalize_latex
-from backend.core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
+from acessilia_core.export.renderers.html_renderer import (
+    _render_block as render_html_block,
+)
+from acessilia_core.export.renderers.txt_renderer import (
+    _render_block as render_txt_block,
+)
+from acessilia_core.formula_tools import label_spoken_formula
+from acessilia_core.pipeline.handlers import formula as formula_handlers
+from acessilia_core.pipeline.validators import validate_canonical_document
+from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox import ToolboxProviderUnavailable
-from backend.core.pipeline.handlers import formula as formula_handlers
+from docstruct.text.latex import bare_latex as normalize_latex
 from tests.core_config_support import core_config, toolbox_config
 
 FAKE_MATHML = '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>E</mi></math>'
@@ -34,7 +39,7 @@ def _unavailable(capability):
 @pytest.fixture
 def toolbox_math(monkeypatch):
     """Simula math.convert e math.verbalize no builder canônico e no PDDL."""
-    from backend.core.pipeline import canonical_builder
+    from acessilia_core.pipeline import canonical_builder
 
     calls = {"convert": [], "verbalize": []}
 
@@ -68,7 +73,7 @@ def test_label_spoken_formula():
 
 
 def test_core_has_no_local_converter_or_verbalizer():
-    from backend.core import formula_tools
+    from acessilia_core import formula_tools
 
     assert not hasattr(formula_tools, "latex_to_mathml")
     assert not hasattr(formula_tools, "verbalize_latex_fallback")
@@ -80,7 +85,7 @@ def test_core_has_no_local_converter_or_verbalizer():
 def test_enrichment_skips_non_math_without_changing_document(monkeypatch):
     from copy import deepcopy
 
-    from backend.core.pipeline import canonical_builder
+    from acessilia_core.pipeline import canonical_builder
 
     def unexpected(*args):
         pytest.fail("Non-math blocks must not invoke formula helpers")
@@ -96,7 +101,7 @@ def test_enrichment_skips_non_math_without_changing_document(monkeypatch):
 
 
 def test_enrichment_reaches_nested_math_and_preserves_alt_text(monkeypatch):
-    from backend.core.pipeline import canonical_builder
+    from acessilia_core.pipeline import canonical_builder
 
     calls = []
 
@@ -113,7 +118,7 @@ def test_enrichment_reaches_nested_math_and_preserves_alt_text(monkeypatch):
 
 
 def test_canonical_document_enriches_math_blocks(toolbox_math):
-    from backend.core.pipeline.canonical_builder import build_canonical_document
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
 
     document = build_canonical_document(
         "# Física\n\nConsidere:\n\n$E=mc^2$\n", title="Física",
@@ -138,7 +143,7 @@ def test_canonical_document_enriches_math_blocks(toolbox_math):
 
 def test_rejected_formula_keeps_latex_and_is_counted(monkeypatch, toolbox_math):
     """LaTeX que a Toolbox rejeita fica sem MathML; o documento conta as fórmulas."""
-    from backend.core.pipeline import canonical_builder
+    from acessilia_core.pipeline import canonical_builder
 
     monkeypatch.setattr(canonical_builder, "toolbox_convert_latex", lambda latex, **_kw: "")
     document = canonical_builder.build_canonical_document("$x=1$\n\n$y=2$", toolbox=toolbox_config())
@@ -155,7 +160,7 @@ def test_rejected_formula_keeps_latex_and_is_counted(monkeypatch, toolbox_math):
 
 def test_unavailable_capabilities_are_reported_once(monkeypatch):
     """Sem fallback local: a fórmula fica com o LaTeX e o documento avisa."""
-    from backend.core.pipeline import canonical_builder
+    from acessilia_core.pipeline import canonical_builder
 
     convert = _unavailable("math.convert")
     verbalize = _unavailable("math.verbalize")
@@ -198,7 +203,7 @@ def test_an_answer_outside_the_contract_turns_the_capability_off_for_the_documen
     Declared in #470 phase 3 (PR 3): on develop, ``mathml: null`` left only that
     formula without MathML and the next one was converted.
     """
-    from backend.core.pipeline import canonical_builder
+    from acessilia_core.pipeline import canonical_builder
 
     convert = _broken_then_good(respx_mock, "convert", "mathml", FAKE_MATHML)
     verbalize = _broken_then_good(respx_mock, "verbalize", "verbalized", "x igual a 1")
@@ -221,7 +226,7 @@ def test_an_answer_outside_the_contract_turns_the_capability_off_for_the_documen
 
 
 def test_an_answer_outside_the_contract_fails_the_mathml_handler(respx_mock):
-    from backend.core.pipeline.handlers.formula import _handle_mathml_method
+    from acessilia_core.pipeline.handlers.formula import _handle_mathml_method
 
     convert = _broken_then_good(respx_mock, "convert", "mathml", FAKE_MATHML)
     manifest = _manifest_with_formulas("x=1", "y=2")
@@ -281,7 +286,7 @@ def test_txt_renderer_falls_back_to_latex():
 
 
 def _manifest_with_formula():
-    from backend.core.manifest.models import (
+    from acessilia_core.manifest.models import (
         ExtractorRun,
         ManifestElement,
         ManifestSummary,
@@ -345,7 +350,7 @@ def _manifest_with_formula():
 
 
 def test_pddl_mathml_handler_enriches_formula_element(toolbox_math):
-    from backend.core.pipeline.handlers.formula import _handle_mathml_method
+    from acessilia_core.pipeline.handlers.formula import _handle_mathml_method
 
     manifest = _manifest_with_formula()
     result = _handle_mathml_method(manifest, "o-f", config=core_config())
@@ -356,7 +361,7 @@ def test_pddl_mathml_handler_enriches_formula_element(toolbox_math):
 
 
 def test_pddl_latex_verbalizer_handler(toolbox_math):
-    from backend.core.pipeline.handlers.formula import _handle_latex_verbalizer_method
+    from acessilia_core.pipeline.handlers.formula import _handle_latex_verbalizer_method
 
     manifest = _manifest_with_formula()
     result = _handle_latex_verbalizer_method(manifest, "o-f", config=core_config())
@@ -395,7 +400,7 @@ def test_pddl_mathml_handler_rejected_formula_is_partial(monkeypatch, toolbox_ma
 
 
 def test_pddl_handlers_fail_for_unknown_obligation():
-    from backend.core.pipeline.handlers.formula import _handle_mathml_method
+    from acessilia_core.pipeline.handlers.formula import _handle_mathml_method
 
     manifest = _manifest_with_formula()
     result = _handle_mathml_method(manifest, "o-inexistente", config=core_config())
@@ -464,7 +469,7 @@ IT = "\u2062"
 
 
 def _manifest_with_formulas(*texts):
-    from backend.core.manifest.models import ManifestElement
+    from acessilia_core.manifest.models import ManifestElement
 
     manifest = _manifest_with_formula()
     manifest.elements = [
@@ -506,7 +511,7 @@ def test_pddl_handlers_send_a_variable_product_as_a_product(toolbox_math, handle
 
 
 def test_canonical_build_marks_products_in_blocks_and_inline_spans(toolbox_math):
-    from backend.core.pipeline.canonical_builder import build_canonical_document
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
 
     payload = {
         "pages": [
@@ -528,6 +533,89 @@ def test_canonical_build_marks_products_in_blocks_and_inline_spans(toolbox_math)
     assert all(IT not in str(block.get("text")) for block in blocks)
 
 
+# ── named operators (#546) ──
+
+DOMAIN = r"\operatorname{D o m}(v m_{2})=[-2,0)\cup(0,+\infty)"
+DOMAIN_CANONICAL = r"\operatorname{Dom}(v m_{2})=[-2,0)\cup(0,+\infty)"
+DOMAIN_SPOKEN = r"\mathop{\text{domínio}}(v m_{2})=[-2,0)\cup(0,+\infty)"
+
+
+def _domain_speech(latex: str) -> str:
+    """What MathCAT answers for the speech LaTeX, read from the real engine."""
+    if r"\mathop{\text{domínio}}" in latex:
+        return "domínio de, abre parênteses, v m subscrito 2, fecha parênteses"
+    return "Dom de, abre parênteses, v m subscrito 2, fecha parênteses"
+
+
+@pytest.mark.parametrize(
+    ("handler", "capability", "expected"),
+    [
+        ("_handle_mathml_method", "convert", DOMAIN_CANONICAL),
+        ("_handle_latex_verbalizer_method", "verbalize", DOMAIN_SPOKEN),
+    ],
+)
+def test_pddl_handlers_send_the_domain_operator_as_one_name(
+    toolbox_math, handler, capability, expected
+):
+    """A recognizer's spaced operator name is not read as a product of letters:
+    the MathML gets one identifier, the speech its pt-BR name (#546)."""
+    manifest = _manifest_with_formulas(DOMAIN)
+
+    assert getattr(formula_handlers, handler)(manifest, "o-f", config=core_config()).success
+
+    assert toolbox_math[capability] == [expected]
+    # The document keeps the source's LaTeX.
+    assert manifest.elements[0].text == DOMAIN
+
+
+def test_pddl_verbalizer_names_the_domain_operator_in_portuguese(
+    toolbox_math, monkeypatch
+):
+    monkeypatch.setattr(
+        formula_handlers,
+        "toolbox_verbalize_latex",
+        lambda latex, **_kwargs: _domain_speech(latex),
+    )
+    manifest = _manifest_with_formulas(DOMAIN)
+
+    assert formula_handlers._handle_latex_verbalizer_method(
+        manifest, "o-f", config=core_config()
+    ).success
+
+    speech = manifest.elements[0].metadata["verbalization"]
+    assert speech.startswith("Fórmula: domínio de")
+    assert "vezes" not in speech and "multiplicado" not in speech
+
+
+def test_canonical_build_names_the_domain_operator(toolbox_math, monkeypatch):
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+
+    monkeypatch.setattr(
+        "acessilia_core.pipeline.canonical_builder.toolbox_verbalize_latex",
+        lambda latex, **_kwargs: _domain_speech(latex),
+    )
+    payload = {
+        "pages": [
+            {
+                "blocks": [
+                    {"type": "math", "text": DOMAIN},
+                    {"type": "paragraph", "text": r"O domínio é $\operatorname{D o m}(v m_2)$."},
+                ]
+            }
+        ]
+    }
+
+    document = build_canonical_document(payload, title="t", toolbox=toolbox_config())
+
+    assert toolbox_math["convert"] == [DOMAIN_CANONICAL, r"\operatorname{Dom}(v m_2)"]
+    block, paragraph = document["sections"][0]["blocks"]
+    assert block["alt_text"].startswith("Fórmula: domínio de")
+    assert paragraph["metadata"]["inline_math"][0]["speech"].startswith("domínio de")
+    # Only the LaTeX sent for MathML and speech changes.
+    assert block["text"] == DOMAIN
+    assert r"$\operatorname{D o m}(v m_2)$" in paragraph["text"]
+
+
 @pytest.mark.parametrize('kind', ['cell', 'caption', 'replaced_text', 'figure_labels', 'described_picture', 'code'])
 @pytest.mark.parametrize(('handler', 'capability'), [
     ('_handle_mathml_method', 'convert'),
@@ -535,8 +623,13 @@ def test_canonical_build_marks_products_in_blocks_and_inline_spans(toolbox_math)
 ])
 def test_plan_and_canonical_use_the_same_variable_sources(toolbox_math, kind, handler, capability):
     from copy import deepcopy
-    from backend.core.manifest.models import ManifestElement
-    from backend.core.pipeline.elements import _element_to_block, _text_kept_by_picture
+
+    from acessilia_core.manifest.models import ManifestElement
+    from acessilia_core.pipeline.elements import (
+        _element_to_block,
+        _text_kept_by_picture,
+    )
+    from acessilia_core.pipeline.formula_conversions import document_variables
     from docstruct.canonical import _math_sources
     from docstruct.text.implicit_products import implicit_product_variables
 
@@ -573,7 +666,106 @@ def test_plan_and_canonical_use_the_same_variable_sources(toolbox_math, kind, ha
                       for kept in _text_kept_by_picture(element))
     expected = frozenset() if kind in {'described_picture', 'code'} else frozenset({'h'})
     assert implicit_product_variables(_math_sources([{'blocks': blocks}])) == expected
-    assert formula_handlers._implicit_product_variables(manifest) == expected
+    assert document_variables(manifest) == expected
     assert manifest == before
     assert getattr(formula_handlers, handler)(manifest, 'o-f', config=core_config()).success
     assert toolbox_math[capability] == ['h' + (IT if expected else '') + '(1+h)']
+
+
+@pytest.mark.parametrize(('handler', 'capability'), [
+    ('_handle_mathml_method', 'convert'),
+    ('_handle_latex_verbalizer_method', 'verbalize'),
+])
+def test_a_late_inline_mark_invalidates_the_planned_formula_conversion(
+    toolbox_math, handler, capability, monkeypatch
+):
+    """#599: a block restored after the handler adds variable evidence.
+
+    The handler ran with no evidence that h is a variable, so it sent
+    ``h(12+h)`` as a function call. The restored paragraph later marked by the
+    inline math step of the replan (#640, M4b; the pass after execution until
+    0.3.19) adds ``h \\neq 0``; the canonical build must redo the formula with
+    the final variables instead of reusing the stale conversion.
+    """
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from acessilia_core.manifest.models import (
+        BoundingBox,
+        ManifestElement,
+        PageDescriptor,
+        Provenance,
+    )
+    from acessilia_core.pipeline import canonical_builder
+    from acessilia_core.pipeline.payload import build_pddl_structured_payload
+    from acessilia_core.ports import RunPorts
+
+    manifest = _manifest_with_formulas('h(12+h)')
+    assert getattr(formula_handlers, handler)(
+        manifest, 'o-f', config=core_config()
+    ).success
+    assert toolbox_math[capability] == ['h(12+h)']
+    restored = ManifestElement(
+        id='restored', type='paragraph', raw_label='paragraph',
+        reading_order=2, hierarchy_level=1, text='h = 0', page_number=1,
+        provenance=[Provenance(page_number=1, bbox=BoundingBox(
+            left=50, top=210, right=560, bottom=232, coord_origin='TOPLEFT',
+        ))],
+    )
+    manifest.elements.append(restored)
+    manifest.pages = [PageDescriptor(
+        page_number=1, height=792.0, width=612.0,
+        element_ids=[element.id for element in manifest.elements],
+    )]
+
+    def span(text, font, x, size=11.96, baseline=225.96):
+        width = max(len(text), 1) * size * 0.5
+        return {
+            'text': text, 'font': font, 'size': size, 'flags': 4,
+            'bbox': [x, baseline - size * 0.75, x + width, baseline + size * 0.25],
+            'origin': [x, baseline],
+        }
+
+    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
+        line = [span('h', 'CMMI12', 60), span('̸', 'CMSY10', 67), span(' = 0', 'CMR12', 67)]
+        return {1: {
+            'page_number': 1, 'width': 612.0, 'height': 792.0, 'rotation': 0,
+            'lines': [{'bbox': [0, 0, 0, 0], 'spans': line}],
+        }}
+
+    monkeypatch.setattr('acessilia_core.toolbox.text_spans.fetch_text_spans', fetch)
+
+    # The executor records the formula's obligation as satisfied; the inline
+    # math step of the replan then marks the restored block.
+    manifest.obligations[0].status = 'satisfied'
+    from acessilia_core.pipeline.document_obligations import (
+        INLINE_MATH,
+        reconcile_document_step,
+    )
+    from acessilia_core.pipeline.handlers.registry import build_method_registry
+
+    marking = reconcile_document_step(manifest, INLINE_MATH, replan=True)
+    assert marking.target_ids == ['restored']
+    build_method_registry().get('inline-math-marker')(
+        manifest, marking.id, config=core_config(), ports=RunPorts.none()
+    )
+
+    formula = manifest.elements[0]
+    assert restored.text == r'$h\neq0$'
+
+    payload = build_pddl_structured_payload(
+        file_path=Path('/tmp/f.pdf'), manifest=manifest,
+        plan=SimpleNamespace(plan_id='p', planner='internal', expected_total_cost=0),
+        planner_backend='internal',
+        execution_report=SimpleNamespace(status='completed', execution_id='e'),
+        comparison=None,
+    )
+    assert 'mathml' not in formula.metadata
+    assert 'verbalization' not in formula.metadata
+    canonical_builder.build_canonical_document(
+        payload, title='t', toolbox=toolbox_config()
+    )
+
+    marked = 'h' + IT + '(12+h)'
+    assert marked in toolbox_math['convert']
+    assert marked in toolbox_math['verbalize']

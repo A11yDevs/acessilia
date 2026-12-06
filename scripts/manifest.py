@@ -6,11 +6,10 @@ import json
 import sys
 from pathlib import Path
 
+from acessilia_core.agents.informational_structural import InformationalStructuralAgent
+from acessilia_core.manifest.schema import validate_manifest
+from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from backend.config.core_config import core_config_from_settings
-from backend.core.agents.informational_structural import InformationalStructuralAgent
-from backend.core.manifest.toolbox_extractor import ToolboxManifestExtractor
-from backend.core.manifest.schema import validate_manifest
-
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SCHEMA = PROJECT_ROOT / "schemas" / "processing_manifest.schema.json"
@@ -71,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
             fusion=config.fusion,
             toolbox=config.toolbox,
             paths=config.paths,
+            operations=None,  # a script runs outside a job
         )
         payload = manifest.model_dump(mode="json", by_alias=True)
         errors = validate_manifest(payload, args.schema.resolve())

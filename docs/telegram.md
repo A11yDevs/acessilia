@@ -45,24 +45,9 @@ If the token leaks, issue a new one with `/revoke` in BotFather; the old one sto
 
 These are not required for private chats, but they prevent surprises later:
 
-- **Command list** (`/setcommands`): makes Telegram suggest the commands when the user types `/`. Paste this list:
-
-  ```text
-  start - Start the bot
-  help - List the commands
-  formats - Accepted and generated formats
-  detailed - Detailed description for the next file
-  medium - Medium description for the next file (default)
-  low - Concise description for the next file
-  ocr - Text extraction only for the next file
-  email - Also e-mail the result of the next file
-  status - Progress of your task
-  cancel - Cancel your task
-  deactivate - Pause the bot in this chat
-  activate - Resume the bot in this chat
-  health - Check the API, model and disk
-  feedback - Send your opinion about the result
-  ```
+- **Command list:** the bot publishes its commands with `setMyCommands` on
+  startup, from the same `/help` text, for every language in
+  `I18N_LOCALES_ACTIVE`. There is no `/setcommands` step to keep in sync by hand.
 
 - **Joining groups** (`/setjoingroups`): keep *Enable* if the bot will be used in groups.
 - **Group privacy** (`/setprivacy`): see [section 3.1](#31-understand-privacy-mode). If the bot will process files in groups, choose *Disable*.
@@ -91,7 +76,7 @@ In the environment's `.env` (copied from [.env.example](../.env.example)), these
 uv run python -m frontend.run
 ```
 
-Look for the `Telegram interface enabled` log line. `Telegram interface enabled but BOT_TOKEN not configured` means `BOT_TOKEN` is empty or was not read.
+Look for the `Telegram interface enabled` log line. `Telegram interface enabled but BOT_TOKEN not configured` means `BOT_TOKEN` is empty or was not read. Startup also logs the bot username and warns when `can_read_all_group_messages` is `false` (privacy mode on).
 
 **On staging:** the container reads `.env` only when it is created, so a restart is not enough. After editing `/opt/acessilia/src/.env`:
 
@@ -270,7 +255,8 @@ If the file sent in the group **does not appear in the log at all**, it never re
 
 ## 5. Known limitations
 
-- **In-memory state:** modes, e-mails, tracked tasks and paused chats live in the process memory. Restarting or recreating the container resets them: paused chats answer again and `/status` no longer finds tasks sent before the restart. The tasks themselves remain in the API ([#396](https://github.com/A11yDevs/acessilia/issues/396)).
+- **Persisted vs in-memory state:** paused chats and followed tasks (including the per-job token) live in `DATA_DIR/telegram_state.db`, so `/status`, `/cancel` and final delivery survive a restart. Modes, e-mails and `/feedback` input remain per-interaction and are lost on restart ([#396](https://github.com/A11yDevs/acessilia/issues/396)).
+- **State database:** the bot needs `DATA_DIR` on a persistent volume; include `telegram_state.db` in backups and keep it private, because it stores job tokens. WAL mode may not be available on some network filesystems ([#396](https://github.com/A11yDevs/acessilia/issues/396)).
 - **Final message in Portuguese:** the message with the download link is in Portuguese whatever the user's language ([#394](https://github.com/A11yDevs/acessilia/issues/394)).
 
 ## References

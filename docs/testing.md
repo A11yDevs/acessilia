@@ -2,8 +2,9 @@
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](testing.pt-br.md).
 
-As verified on 2026-11-15, the project has 5,098 tests: 3,313 non-E2E tests in
-the core, 1,278 in `libs/docstruct` and 507 in `libs/sdk`. Running all of them
+As verified on 2026-11-18, the project has 6,339 tests: 2,926 non-E2E tests in
+the main suite, 1,206 in `libs/core/tests`, 1,587 in `libs/docstruct` and 620
+tests in `libs/sdk`. Running all of them
 after every small edit is expensive, both locally and in CI. This guide explains
 how the suite is organized, which commands to use in each part of the edit–test–fix
 loop, and which techniques make the loop faster without weakening the full
@@ -12,7 +13,7 @@ regression gate. The changes came from issue
 
 ## The problem: a large suite, a short loop
 
-A full serial run of the core takes about 2m23s on the reference machine; the
+A full serial run of the main suite takes about 2m23s on the reference machine; the
 CI `tests` job used to take 1m59s. Most of that time is unrelated to a one-line
 edit. Waiting minutes for every change breaks concentration and encourages
 skipping tests.
@@ -26,9 +27,15 @@ make the full suite itself faster.
 | Situation | Command | What happens |
 |---|---|---|
 | I changed one file or one test | `make test-file F=tests/test_example.py` | Runs only that path, non-E2E |
-| I fixed a failure and want to confirm it | `make test-failed` | Reruns the failures recorded in the core, docstruct and SDK caches |
-| I want the full local confidence check | `make test-all` | Core with four workers, then docstruct and SDK |
-| I want the core only, in parallel | `uv run pytest -m "not e2e" -n 4 --dist worksteal` | Runs the non-E2E core with four workers |
+| I fixed a failure and want to confirm it | `make test-failed` | Reruns the failures recorded in the main, docstruct, SDK and `libs/core` caches |
+| I want the full local confidence check | `make test-all` | Main suite with four workers, then docstruct, SDK and `libs/core` |
+| I want to check linting (Ruff baseline) | `make lint` | Runs Ruff (`F`, `I`, `E` without `E501`) via `scripts/check_ruff_baseline.py` |
+| I want to check static types (Mypy) | `make typecheck` | Runs Mypy on the configured `docstruct`, `acessilia_sdk`, `acessilia_core` and `backend` scope |
+| I want per-component coverage reports | `make coverage` | Runs all four suites with branch coverage, writes `var/coverage/{app,core,sdk,docstruct}/`, and enforces the thresholds |
+| I want coverage-overlap evidence | `make test-overlap` | Runs the app suite with per-test contexts and writes the overlap/redundancy reports under `var/overlap/` (#644) |
+| I want a bounded mutation experiment | `make test-mutation` | Runs the AST mutants for one docstruct module and writes the report under `var/mutation/` (#644) |
+| I want the main suite only, in parallel | `uv run pytest -m "not e2e" -n 4 --dist worksteal` | Runs the non-E2E main suite with four workers |
+| I want only the core library | `(cd libs/core && uv run --extra dev pytest)` | Runs the core library suite, without the service |
 | I need the exact commands `make` uses | `make -n test-all` | Prints the commands without running them |
 
 `make` with no target prints the short command list.
@@ -44,26 +51,65 @@ make the full suite itself faster.
 Every pull request and push to `develop`, `main` or a release branch runs the
 GitHub Actions workflow `CI`:
 
-- **`tests (Python 3.11)`** installs the project, checks the Toolbox capability
-  contract, reports whether the Toolbox's docstruct pin follows the core
-  (warnings only; see below), runs the non-E2E core suite with **four
-  workers**, runs the docstruct and SDK suites, rejects unexpected skipped
-  tests and uploads JUnit reports.
-- **`SDK alone (Python 3.11)`** installs only the SDK, docstruct (its one
+- **`app tests (Python 3.12)`, `docstruct tests (Python 3.12)`,
+  `sdk tests (Python 3.12)` and `core tests (Python 3.12)`** run the four suites
+  in parallel, each with branch coverage, its own threshold check, its own
+  unexpected-skip check and its own JUnit/coverage artifacts. The application
+  suite keeps the bounded four-worker run and excludes tests marked
+  `integration`.
+- **`app integration (Python 3.12)`** runs the expensive in-process
+  handler/pipeline tests marked `integration` when `backend/**`,
+  `frontend/**`, `libs/core/**`, shared test support or the focused
+  provider-choice test changes. It also runs on every push to `main`,
+  `develop` or a release branch and on `workflow_dispatch`. The marker
+  separates expensive integration coverage without treating it as live E2E;
+  `e2e` remains the external-environment marker.
+- **`quality (Python 3.12)`** runs Ruff against the shrinking baseline, Mypy on
+  the configured `docstruct`/SDK/core/backend scope (#366), the Toolbox
+  capability contract and the Toolbox's docstruct pin report (warnings only;
+  see below), in parallel with the suites. The libraries keep their 3.11
+  `requires-python` for their standalone consumers and Ruff's `py311` target
+  keeps them syntactically compatible, but no CI job runs Python 3.11 (#654).
+- **`tests (Python 3.12)`** is the required aggregator. It fails if any provider
+  job failed or was skipped, then downloads the four coverage and JUnit
+  artifacts, enforces the global thresholds and publishes the timing/coverage
+  summaries (`test-reports-py3.12`, `coverage-reports-py3.12`,
+  `timing-baseline-py3.12`).
+- **`SDK alone (Python 3.12)`** installs only the SDK, docstruct (its one
   project dependency, ADR-0017) and the SDK's test tools (pytest,
   pytest-asyncio, respx), and proves that it works without the core.
-- **`docstruct alone (Python 3.11)`** installs only docstruct, from its wheel,
+- **`docstruct alone (Python 3.12)`** installs only docstruct, from its wheel,
   and pytest, and runs its suite on the standard library alone: no core, SDK, Toolbox or
   optional accelerator (`rapidfuzz`) is importable, and no test may be skipped
   (#470).
-- `tests` and `SDK alone` are required checks in the live rulesets for `main`
+- `tests (Python 3.12)` and `SDK alone (Python 3.12)` are required checks in the live rulesets for `main`
   and `develop`. `docstruct alone` is not required yet: making it required is a
   ruleset change, a maintainer decision (CONTRIBUTING.md).
-- Image delivery waits for all three jobs.
+- **`core alone (Python 3.12)`** installs only the core, as a wheel from its
+  own lock (`libs/core/uv.lock`): neither the service, the front ends, FastAPI
+  nor the Toolbox package is importable. It runs the full core library suite
+  from the wheel, the smoke test from a folder outside the checkout, and the
+  table stage from `libs/core/examples/table_stage.py` (ADR-0016, step 6). It is not
+  a required check yet, for the same reason as `docstruct alone`.
+- **`planning backends (Fast Downward)`** runs the internal planner and Fast
+  Downward on the current PDDL domain, and fails unless every case it lists
+  passed: a skipped, failed or deleted case fails the job (#790). It feeds the
+  aggregator, so it gates `tests (Python 3.12)`.
+  - The image is pinned by digest in `scripts/planning/fast_downward.env`, the
+    one source for the job and for `scripts/planning/fast_downward_docker.sh`.
+    The job checks the version that file states.
+  - The image (116 MB) comes from Docker Hub. The job caches it under a key
+    derived from that file and retries a failed pull, so a Docker Hub outage
+    fails the gate only before the image is cached.
+  - Locally these tests are deselected. Run them with `-m fast_downward` and
+    `ACESSILIA_FAST_DOWNWARD` pointing to the script, which needs Docker; on
+    an ARM machine the amd64 image runs under emulation.
+- Image delivery waits for the aggregator, the three isolation jobs and the security jobs.
 
-The core check does not have a separate collection step: the test run collects
-the suite itself. The job name is intentionally kept as `tests (Python 3.11)` so
-branch protection and existing links keep working.
+The main suite check does not have a separate collection step: the test run
+collects the suite itself. The required name is the literal `tests (Python
+3.12)` on the aggregator; the component jobs carry their component in the name,
+and `UV_PYTHON` pins the interpreter.
 
 ### Locally
 
@@ -73,9 +119,10 @@ The supported full local command is:
 make test-all
 ```
 
-It runs the non-E2E core with four workers, then the docstruct and SDK suites
-sequentially. The libraries are fast and have separate package environments, so
-they stay simple. `make test-all` executes all three suites even if one fails,
+It runs the non-E2E main suite with four workers, then the docstruct, SDK and
+`libs/core` suites sequentially (the last one holds the core library suite: boundary,
+smoke and the core tests migrated from `tests/` in #613). The libraries are fast and have separate package environments, so
+they stay simple. `make test-all` executes all four suites even if one fails,
 and returns a non-zero status if any of them failed.
 
 Running plain `uv run pytest` from the repository root is a different thing: it
@@ -108,7 +155,7 @@ is empty, and it knows nothing about the separate library caches.
 
 `make test-failed` is the supported wrapper. It:
 
-- reads the `lastfailed` cache for the core, docstruct and SDK;
+- reads the `lastfailed` cache for the main suite, docstruct, the SDK and `libs/core`;
 - checks that the recorded files still exist and collects only those files;
 - reruns the explicit node ids that still exist;
 - reports removed or renamed tests instead of falling back to a full run;
@@ -117,9 +164,9 @@ is empty, and it knows nothing about the separate library caches.
 
 That makes the "fix one failure, confirm it, move on" loop fast and predictable.
 
-### 3. Run the core suite in parallel
+### 3. Run the main suite in parallel
 
-The core suite is the large one. `pytest-xdist` starts several worker processes
+The main suite is the large one. `pytest-xdist` starts several worker processes
 and distributes tests across them. The Makefile and CI use
 `-n 4 --dist worksteal`:
 
@@ -130,7 +177,7 @@ and distributes tests across them. The Makefile and CI use
   module-based distribution leaves workers idle while one worker finishes a
   long tail.
 
-The result is roughly **1.9x** for the core suite on the reference 12-core
+The result is roughly **1.9x** for the main suite on the reference 12-core
 machine: **143s serial → 74s with four workers** in a quiet run. `-n 2` is
 slower (124s), `--dist load` is slower (178s), and `-n auto` (12 workers) was
 slower (96s) because the long test cannot be split and the extra processes
@@ -161,18 +208,19 @@ marker will be introduced together with the mechanism that makes it run alone.
 
 ### 5. Put the same wins in CI
 
-CI uses the same bounded parallel core run as `make test-all`. Removing the
-standalone `--collect-only` step and parallelizing the core took the `tests` job
-from **1m59s** to **59s–1m26s** in the validation runs; one validation run on
-develop took **1m11s**, with the core step at **32s**. The other jobs stay unchanged:
-docstruct and SDK are still tested, skips are still rejected, the contract
-check still runs and the JUnit artifacts are still uploaded even on failure.
+CI now splits the four suites into parallel component jobs and keeps
+`tests (Python 3.12)` as the required aggregator. The application job uses the
+same bounded four-worker run as `make test-all`; docstruct, SDK and core run
+alongside it. The quality job (lint, types, contract, pin report) runs in
+parallel as well. The aggregator fails if any provider failed or was skipped,
+then combines the JUnit and coverage artifacts and publishes the timing and
+coverage summaries.
 
 ### 6. Monitor order-dependent and flaky behaviour
 
 Parallelism and different orders can reveal a test that depends on another
 test's leftovers. The `Scheduled test monitoring` workflow runs weekly (and on
-demand) for `main` and `develop`. For each branch it runs the core suite
+demand) for `main` and `develop`. For each branch it runs the main suite
 serially and again with four workers, compares the JUnit outcomes, fails on a
 difference, failure, error or unexpected skip, and writes a summary with p50/p95
 test durations and the slowest tests. It also checks the Toolbox's docstruct
@@ -193,7 +241,7 @@ experiment found that it cannot see static files such as docs, schemas and
 fixtures, and that the root command does not run the library suites. A README
 change selected zero tests even though a mandatory static gate failed; a
 central change selected 246 tests; rebuilding the dependency database took
-221s in the quiet measurement (+55% over the serial core baseline). It also
+221s in the quiet measurement (+55% over the serial main baseline). It also
 added a stateful `.testmondata` database and showed unstable selection between
 runs. The full details and measurements are in the experiment record from
 [#448](https://github.com/A11yDevs/acessilia/issues/448).
@@ -210,7 +258,12 @@ Reference machine: macOS, 12 logical cores, 16 GB RAM, Python 3.11.15, pytest
 | Scenario | Before | After |
 |---|---:|---:|
 | Core suite, serial vs four workers | 143s | 74s (~1.9x) |
-| CI core step | 60s + 10s collection | 26–43s |
+
+The 143s → 74s figure is from #448, with the suite as it was then. The larger
+#644 baseline measured later is in [testing/optimization.md](testing/optimization.md)
+(890.15s serial vs 157.23s with four workers); use that guide for current
+numbers.
+| CI main step | 60s + 10s collection | 26–43s |
 | CI `tests` job | 1m59s | 59s–1m26s (one run: 1m11s) |
 
 `--durations=25` prints the slowest tests of any run, so you can refresh the
@@ -218,7 +271,7 @@ baseline on your own machine with:
 
 ```bash
 make test-all
-# or only the core:
+# or only the main suite:
 time uv run pytest -m "not e2e" --durations=25
 time uv run pytest -m "not e2e" -n 4 --dist worksteal --durations=25
 ```
@@ -233,7 +286,16 @@ make test-file F=tests/test_example.py
 make test-file F=tests/test_api.py::test_health
 make test-failed
 make test-all
+make lint
+make typecheck
+make coverage
+make test-overlap
+make test-mutation
 ```
+
+Coverage floors: application **85%**, docstruct **86%**, SDK **96%**, core **82%** (branch coverage).
+
+No `pre-commit` configuration is shipped: `make lint`, `make typecheck` and CI already run the same gates, so a hook would duplicate them without adding coverage. Revisit if a formatter or a new local-only check is introduced.
 
 `make -n test-all` prints the exact commands without running them.
 
@@ -241,11 +303,11 @@ Useful variables:
 
 | Variable | Default | Effect |
 |---|---|---|
-| `CORE_JOBS` | `4` | Number of xdist workers for the core |
+| `CORE_JOBS` | `4` | Number of xdist workers for the main suite |
 | `CORE_DIST` | `worksteal` | xdist distribution strategy |
 | `DURATIONS` | `25` | Number of slow tests printed |
 | `PYTEST` | `uv run pytest` | Pytest command used by the Makefile |
-| `PYTEST_FLAGS` | `-m "not e2e"` | Selection flags for the core |
+| `PYTEST_FLAGS` | `-m "not e2e"` | Selection flags for the main suite |
 
 Examples:
 
@@ -277,7 +339,7 @@ loop.
 
 ### Timeouts and markers
 
-`pytest-timeout` gives the core suite a 180-second per-test limit. The CPU-heavy
+`pytest-timeout` gives the main suite a 180-second per-test limit. The CPU-heavy
 VLM judge test raises its own limit to 300 seconds because four workers can
 stretch it on a busy machine. E2E is the other exception: its operations and job
 waits can legitimately exceed that limit, so the [E2E recipe](#i-need-e2e)
@@ -319,8 +381,8 @@ it does not silently run the whole suite.
 make test-all
 ```
 
-This is the local equivalent of the CI gate: core with four workers, then
-docstruct and SDK.
+This is the local equivalent of the CI gate: main with four workers, then
+docstruct, SDK and the core library.
 
 ### I need to investigate a slow or hanging test
 
@@ -345,7 +407,9 @@ uv run pytest -m e2e -v --timeout=900
 Pass `--timeout=900`. The E2E clients allow single operations of up to 300
 seconds, and `CORE_JOB_TIMEOUT` defaults to 600 seconds per processing wait, so
 the suite-wide 180-second limit would abort a valid test before its own timeout.
-The scheduled E2E job uses the same value.
+The scheduled E2E job uses the same value. The full-deck slide case is manual:
+set `CORE_SLIDE_CASE=1`; it allows 4200 seconds and uses
+`CORE_SLIDE_TIMEOUT` (default 3600) for its own wait.
 
 See [tests/README.md](../tests/README.md#end-to-end-tests) for the Core API
 variables and the optional dataset corpus. E2E is also a scheduled validation,
@@ -355,7 +419,7 @@ not a merge gate.
 
 **Why is `uv run pytest` still slow?**
 Because it is serial by default. Use `make test-all` or add
-`-n 4 --dist worksteal` to the core command.
+`-n 4 --dist worksteal` to the main command.
 
 **Why four workers and not `-n auto`?**
 Four matches the CI runner and was faster here: the slowest test cannot be
@@ -372,9 +436,12 @@ The test run collects the suite itself, so the separate `--collect-only` step
 was redundant.
 
 **Where are the slow-test reports?**
-`make` and CI pass `--durations=25`. CI also uploads JUnit reports as
-`test-reports`, `sdk-isolated-report` and `docstruct-isolated-report`, with
-7-day retention.
+`make` and CI pass `--durations=25`. The component jobs upload
+`test-report-<component>` and `coverage-<component>`; the aggregator combines
+them once as `test-reports-py3.12` and `coverage-reports-py3.12`, and uploads
+`timing-baseline-py3.12`. The isolation reports are
+`sdk-isolated-report-py*` and `docstruct-isolated-report-py*`, with 7-day
+retention.
 
 **Where do I see the scheduled comparison?**
 After the workflow reaches the default branch, open Actions →
@@ -389,16 +456,18 @@ is sharing a runtime path. Check `tests/test_api.py`'s worker paths and use
 
 ## Where to see the results
 
-- **CI:** GitHub Actions → workflow `CI` → job `tests (Python 3.11)` → step
-  `Run complete test suite`. The log shows `created: 4/4 workers` and
-  `--durations=25`.
-- **Artifacts:** `test-reports` (core, docstruct, SDK),
-  `sdk-isolated-report` and `docstruct-isolated-report`.
+- **CI:** GitHub Actions → workflow `CI` → job `app tests (Python 3.12)` →
+  step `Run app test suite`. The log shows `created: 4/4 workers` and
+  `--durations=25`; the required `tests (Python 3.12)` job is the aggregator.
+- **Artifacts:** `test-reports-py3.12` and `coverage-reports-py3.12` (combined),
+  the per-component `test-report-*`/`coverage-*` artifacts,
+  `timing-baseline-py3.12`, `sdk-isolated-report-py*` and
+  `docstruct-isolated-report-py*`.
 - **Scheduled:** workflow `Scheduled test monitoring`, with artifacts retained
   for 30 days and a tracking issue on scheduled failures.
-- **Rulesets:** both `main` and `develop` require `tests (Python 3.11)` and
-  `SDK alone (Python 3.11)`.
-- **Locally:** run `time make test-all` and compare it with the serial core
+- **Rulesets:** both `main` and `develop` require `tests (Python 3.12)` and
+  `SDK alone (Python 3.12)`.
+- **Locally:** run `time make test-all` and compare it with the serial main
   command above on the same idle machine.
 
 ## Supported environments

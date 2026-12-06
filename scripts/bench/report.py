@@ -20,7 +20,6 @@ from docstruct.evaluation.holdout import (
 )
 from docstruct.evaluation.markdown import score_markdown_page
 from docstruct.evaluation.metrics import PageScores, overall_score
-
 from scripts.bench.datasets import BenchPage
 from scripts.bench.run_manifest import (
     GATE_PROTOCOL,

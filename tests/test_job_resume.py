@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-from backend.core.ports import RunPorts
-
-from backend.core.agents.model_calls import current_model_calls
-
 import asyncio
 import threading
 from pathlib import Path
@@ -13,22 +9,41 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.config.settings import settings
-from backend.core.execution.executor import (
+from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.execution.executor import (
     ExecutionResume,
     ExecutorAgent,
     MethodRegistry,
 )
-from backend.core.execution.models import ExecutionStepResult, MethodResult
-from backend.core.manifest.models import ProcessingManifest
-from backend.core.pipeline import orchestrator as pddl
-from backend.core.planning.domain_bundle import DomainBundle
-from backend.core.planning.planner_agent import PlannerAgent
+from acessilia_core.execution.models import ExecutionStepResult, MethodResult
+from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.pipeline import orchestrator as pddl
+from acessilia_core.pipeline.handlers import (
+    formula_recognition as formula_method,
+    formula_regions as regions_method,
+    pictures as picture_method,
+)
+from acessilia_core.planning.domain_bundle import DomainBundle
+from acessilia_core.planning.planner_agent import PlannerAgent
+from acessilia_core.ports import (
+    PHASE_ENRICHED,
+    PHASE_EXECUTION,
+    PHASE_MANIFEST,
+    PHASE_MEDIA,
+    PHASE_PLAN,
+    RunPorts,
+)
+from backend.config.settings import settings
 from backend.services import job_checkpoint
-from backend.services.operation_context import task_context
 from backend.services.operation_registry import OperationRegistry
+from backend.services.run_ports import service_run_ports
+from tests.core_config_support import (
+    core_config,
+    model_config,
+    toolbox_config,
+    vision_config,
+)
 from tests.pddl_support import build_element, build_manifest, build_orchestrator
-from tests.core_config_support import core_config, model_config, toolbox_config, vision_config
 
 
 @pytest.fixture
@@ -41,7 +56,15 @@ def data_dir(tmp_path, monkeypatch):
 def _sample_manifest(obligations: int = 1) -> ProcessingManifest:
     from tests.pddl_support import build_obligation
 
-    elements = [build_element("h", "heading", text="Titulo")]
+    # Enough prose that the document is not mostly visual, so its heading is
+    # not one the picture descriptions would describe (#640, M1).
+    elements = [
+        build_element("h", "heading", text="Titulo"),
+        build_element(
+            "p", "paragraph",
+            text="A paragraph with enough words to make the document read as text, not as a picture.",
+        ),
+    ]
     built = []
     for index in range(obligations):
         obligation = build_obligation("describe-image", ["h"], ["human-review"])
@@ -54,12 +77,12 @@ def _sample_manifest(obligations: int = 1) -> ProcessingManifest:
 
 
 def test_a_checkpoint_round_trips_and_reports_itself_as_resumable(data_dir):
-    job_checkpoint.save("task-1", job_checkpoint.PHASE_MANIFEST, {"manifest": {"a": 1}})
+    job_checkpoint.save("task-1", PHASE_MANIFEST, {"manifest": {"a": 1}})
 
-    assert job_checkpoint.load("task-1", job_checkpoint.PHASE_MANIFEST) == {
+    assert job_checkpoint.load("task-1", PHASE_MANIFEST) == {
         "manifest": {"a": 1}
     }
-    assert job_checkpoint.load("task-1", job_checkpoint.PHASE_ENRICHED) is None
+    assert job_checkpoint.load("task-1", PHASE_ENRICHED) is None
     assert job_checkpoint.resumable("task-1") is True
 
     job_checkpoint.clear("task-1")
@@ -67,7 +90,7 @@ def test_a_checkpoint_round_trips_and_reports_itself_as_resumable(data_dir):
 
 
 def test_a_checkpoint_from_another_version_is_never_used(data_dir):
-    job_checkpoint.save("task-1", job_checkpoint.PHASE_MANIFEST, {"manifest": {}})
+    job_checkpoint.save("task-1", PHASE_MANIFEST, {"manifest": {}})
     path = data_dir / "jobs" / "task-1" / "checkpoints" / "manifest.json"
     document = path.read_text(encoding="utf-8").replace(
         '"version":1', '"version":999', 1
@@ -75,22 +98,22 @@ def test_a_checkpoint_from_another_version_is_never_used(data_dir):
     path.write_text(document, encoding="utf-8")
 
     with pytest.raises(job_checkpoint.CheckpointError):
-        job_checkpoint.load("task-1", job_checkpoint.PHASE_MANIFEST)
+        job_checkpoint.load("task-1", PHASE_MANIFEST)
     assert job_checkpoint.resumable("task-1") is False
 
 
 def test_a_corrupt_checkpoint_is_never_used(data_dir):
-    job_checkpoint.save("task-1", job_checkpoint.PHASE_MANIFEST, {"manifest": {}})
+    job_checkpoint.save("task-1", PHASE_MANIFEST, {"manifest": {}})
     path = data_dir / "jobs" / "task-1" / "checkpoints" / "manifest.json"
     path.write_text("{not json", encoding="utf-8")
 
     with pytest.raises(job_checkpoint.CheckpointError):
-        job_checkpoint.load("task-1", job_checkpoint.PHASE_MANIFEST)
+        job_checkpoint.load("task-1", PHASE_MANIFEST)
     assert job_checkpoint.resumable("task-1") is False
 
 
 def test_expired_checkpoints_are_swept(data_dir):
-    job_checkpoint.save("task-1", job_checkpoint.PHASE_MANIFEST, {"manifest": {}})
+    job_checkpoint.save("task-1", PHASE_MANIFEST, {"manifest": {}})
 
     assert job_checkpoint.expire(7 * 24 * 60 * 60) == 0
     assert job_checkpoint.expire(0) == 1
@@ -189,20 +212,19 @@ async def test_the_pipeline_skips_phases_recorded_before_the_restart(
         return manifest
 
     async def enrich(*_args, **_kwargs):
+        return None
+
+    def prepare(*_args, **_kwargs):
+        # The one step left before planning (#640, M1–M4b).
         counts["enrich"] += 1
         if crash["armed"]:
             raise RuntimeError("the process died during enrichment")
 
     monkeypatch.setattr(pddl, "_inspect_media", inspect)
-    for name in (
-        "_classify_formula_regions",
-        "_enrich_picture_descriptions",
-        "_mark_inline_math",
-        "_enrich_formula_latex",
-        "_enrich_table_structures",
-        "_mark_table_inline_math",
-    ):
-        monkeypatch.setattr(pddl, name, enrich)
+    monkeypatch.setattr(pddl, "_prepare_pictures", prepare)
+    monkeypatch.setattr(regions_method, "_classify_formula_regions", enrich)
+    monkeypatch.setattr(formula_method, "_enrich_formula_latex", enrich)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", enrich)
 
     orchestrator = build_orchestrator()
     orchestrator.executor.registry.register(
@@ -210,23 +232,25 @@ async def test_the_pipeline_skips_phases_recorded_before_the_restart(
     )
     orchestrator.information_structural = SimpleNamespace(process=extract)
 
-    with task_context("resume-task"):
-        with pytest.raises(RuntimeError, match="died during enrichment"):
-            await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, structured_output=True, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
+    with pytest.raises(RuntimeError, match="died during enrichment"):
+        await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, structured_output=True, config=core_config(), model_calls=current_model_calls(), ports=service_run_ports("resume-task"))
 
-        assert job_checkpoint.load("resume-task", job_checkpoint.PHASE_MEDIA) is not None
-        assert job_checkpoint.load("resume-task", job_checkpoint.PHASE_MANIFEST) is not None
-        assert job_checkpoint.load("resume-task", job_checkpoint.PHASE_ENRICHED) is None
+    assert job_checkpoint.load("resume-task", PHASE_MEDIA) is not None
+    assert job_checkpoint.load("resume-task", PHASE_MANIFEST) is not None
+    assert job_checkpoint.load("resume-task", PHASE_ENRICHED) is None
 
-        crash["armed"] = False
-        result = await orchestrator.execute(
-            tmp_path / "doc.pdf", tmp_path, structured_output=True,
-            config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none()
-        )
+    crash["armed"] = False
+    result = await orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+        config=core_config(), model_calls=current_model_calls(), ports=service_run_ports("resume-task")
+    )
 
-    assert counts == {"inspect": 1, "extract": 1, "enrich": 7}
+    # Every enrichment step but the pictures' preparation runs inside the
+    # plan (#640, M1–M4b), and the pass after execution of #599 is gone: the
+    # crashed run stopped at the preparation, and the resume ran it again.
+    assert counts == {"inspect": 1, "extract": 1, "enrich": 2}
     assert result["text"]
-    assert job_checkpoint.load("resume-task", job_checkpoint.PHASE_PLAN) is not None
+    assert job_checkpoint.load("resume-task", PHASE_PLAN) is not None
 
 
 @pytest.mark.asyncio
@@ -242,15 +266,9 @@ async def test_outside_a_job_the_pipeline_writes_no_checkpoint(monkeypatch, tmp_
         return None
 
     monkeypatch.setattr(pddl, "_inspect_media", inspect)
-    for name in (
-        "_classify_formula_regions",
-        "_enrich_picture_descriptions",
-        "_mark_inline_math",
-        "_enrich_formula_latex",
-        "_enrich_table_structures",
-        "_mark_table_inline_math",
-    ):
-        monkeypatch.setattr(pddl, name, enrich)
+    monkeypatch.setattr(regions_method, "_classify_formula_regions", enrich)
+    monkeypatch.setattr(formula_method, "_enrich_formula_latex", enrich)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", enrich)
 
     orchestrator = build_orchestrator()
     orchestrator.executor.registry.register(
@@ -317,7 +335,7 @@ async def test_recovery_requeues_a_processing_job_that_has_a_checkpoint(isolated
     _save_processing_job("resume-task", path)
     job_checkpoint.save(
         "resume-task",
-        job_checkpoint.PHASE_EXECUTION,
+        PHASE_EXECUTION,
         {"plan_id": "plan-1", "manifest": {}, "results": []},
     )
 
@@ -346,7 +364,7 @@ async def test_a_recovered_job_can_be_cancelled_while_it_waits(
     path.write_bytes(b"%PDF")
     _save_processing_job("resume-cancel", path)
     job_checkpoint.save(
-        "resume-cancel", job_checkpoint.PHASE_MEDIA, {"inspection": None, "configuration": {}}
+        "resume-cancel", PHASE_MEDIA, {"inspection": None, "configuration": {}}
     )
 
     await recover_pending_jobs()
@@ -375,7 +393,7 @@ async def test_recovery_still_fails_a_job_whose_checkpoint_is_unusable(
     path.write_bytes(b"%PDF")
     _save_processing_job("broken-checkpoint", path)
     job_checkpoint.save(
-        "broken-checkpoint", job_checkpoint.PHASE_MANIFEST, {"manifest": {}}
+        "broken-checkpoint", PHASE_MANIFEST, {"manifest": {}}
     )
     checkpoint = (
         data_dir / "jobs" / "broken-checkpoint" / "checkpoints" / "manifest.json"
@@ -418,7 +436,7 @@ async def test_a_resumed_run_restores_progress_and_skips_the_confirmation(
             "inicio": 1000.0,
         },
     )
-    job_checkpoint.save("resume-run", job_checkpoint.PHASE_MANIFEST, {"manifest": {}})
+    job_checkpoint.save("resume-run", PHASE_MANIFEST, {"manifest": {}})
 
     seen: list[str] = []
 
@@ -446,6 +464,15 @@ async def test_a_resumed_run_restores_progress_and_skips_the_confirmation(
 
     assert seen == [stage]
     confirmation.assert_not_awaited()
+    # The resumed attempt appended a new row and says so (#380, #944).
+    from backend.services.job_store import load_attempts, load_record
+
+    configuration = load_record("resume-run")["configuration"]
+    assert configuration["attempt"]["resumed"] is True
+    attempts = load_attempts("resume-run")
+    assert len(attempts) == 1
+    assert attempts[0]["resumed"] is True
+    assert attempts[0]["state"] == "failed"
     # The job is terminal now: its checkpoints must not be reused.
     assert job_checkpoint.resumable("resume-run") is False
 
@@ -460,13 +487,69 @@ async def test_resumption_can_be_disabled_without_a_code_revert(
     path = tmp_path / "doc.pdf"
     path.write_bytes(b"%PDF")
     _save_processing_job("no-resume", path)
-    job_checkpoint.save("no-resume", job_checkpoint.PHASE_MANIFEST, {"manifest": {}})
+    job_checkpoint.save("no-resume", PHASE_MANIFEST, {"manifest": {}})
     monkeypatch.setattr(settings, "job_resume_on_restart", False)
 
     await recover_pending_jobs()
 
     assert load_record("no-resume")["status"]["status"] == "error"
     assert isolated_worker.qsize() == 0
+
+
+
+
+@pytest.mark.asyncio
+async def test_recovery_closes_an_attempt_left_started_by_a_dead_process(
+    isolated_worker, monkeypatch, tmp_path
+):
+    from backend.api.worker import recover_pending_jobs
+    from backend.services.job_store import load_attempts, save_attempt_start
+
+    path = tmp_path / "doc.pdf"
+    path.write_bytes(b"%PDF")
+    _save_processing_job("abandoned", path)
+    configuration = {
+        "schema": "acessilia/effective-configuration@2",
+        "attempt": {"id": "dead-attempt", "captured_at": "2026-11-27T10:00:00+00:00", "resumed": False},
+    }
+    save_attempt_start(
+        "abandoned",
+        {"id": "dead-attempt", "captured_at": "2026-11-27T10:00:00+00:00", "resumed": False},
+        configuration,
+    )
+
+    await recover_pending_jobs()
+
+    [attempt] = load_attempts("abandoned")
+    assert attempt["state"] == "interrupted"
+    assert attempt["origin"] == "unknown"
+    assert attempt["error_type"] == "process-restart"
+    assert attempt["configuration"] == configuration
+
+
+@pytest.mark.asyncio
+async def test_recovery_closes_an_attempt_before_resuming_the_job(
+    isolated_worker, monkeypatch, tmp_path
+):
+    from backend.api.worker import recover_pending_jobs
+    from backend.services.job_store import load_attempts, save_attempt_start
+
+    path = tmp_path / "doc.pdf"
+    path.write_bytes(b"%PDF")
+    _save_processing_job("resume-abandoned", path)
+    job_checkpoint.save("resume-abandoned", PHASE_MANIFEST, {"manifest": {}})
+    save_attempt_start(
+        "resume-abandoned",
+        {"id": "dead-attempt", "captured_at": "2026-11-27T10:00:00+00:00", "resumed": False},
+        {"schema": "acessilia/effective-configuration@2", "attempt": {"id": "dead-attempt"}},
+    )
+
+    await recover_pending_jobs()
+
+    assert isolated_worker.qsize() == 1
+    [attempt] = load_attempts("resume-abandoned")
+    assert attempt["state"] == "interrupted"
+    assert attempt["configuration"]["attempt"]["id"] == "dead-attempt"
 
 
 def test_a_cancel_cannot_slip_between_the_check_and_the_registration(
@@ -530,15 +613,9 @@ async def test_an_interrupted_plan_continues_from_the_next_step(
         return None
 
     monkeypatch.setattr(pddl, "_inspect_media", inspect)
-    for name in (
-        "_classify_formula_regions",
-        "_enrich_picture_descriptions",
-        "_mark_inline_math",
-        "_enrich_formula_latex",
-        "_enrich_table_structures",
-        "_mark_table_inline_math",
-    ):
-        monkeypatch.setattr(pddl, name, enrich)
+    monkeypatch.setattr(regions_method, "_classify_formula_regions", enrich)
+    monkeypatch.setattr(formula_method, "_enrich_formula_latex", enrich)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", enrich)
 
     orchestrator = build_orchestrator()
     orchestrator.executor.registry.register("human-review", handler)
@@ -554,25 +631,24 @@ async def test_an_interrupted_plan_continues_from_the_next_step(
     def crash_after_the_first_obligation(task_id, phase, payload):
         real_save(task_id, phase, payload)
         if (
-            phase == job_checkpoint.PHASE_EXECUTION
+            phase == PHASE_EXECUTION
             and len(payload["results"]) == 2
         ):
             raise Crash()
 
-    with task_context("plan-resume"):
-        monkeypatch.setattr(job_checkpoint, "save", crash_after_the_first_obligation)
-        with pytest.raises(Crash):
-            await orchestrator.execute(
-                tmp_path / "doc.pdf", tmp_path, structured_output=True,
-                config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none()
-            )
-        assert len(handler_calls) == 1
-
-        monkeypatch.setattr(job_checkpoint, "save", real_save)
-        result = await orchestrator.execute(
+    monkeypatch.setattr(job_checkpoint, "save", crash_after_the_first_obligation)
+    with pytest.raises(Crash):
+        await orchestrator.execute(
             tmp_path / "doc.pdf", tmp_path, structured_output=True,
-            config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none()
+            config=core_config(), model_calls=current_model_calls(), ports=service_run_ports("plan-resume")
         )
+    assert len(handler_calls) == 1
+
+    monkeypatch.setattr(job_checkpoint, "save", real_save)
+    result = await orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+        config=core_config(), model_calls=current_model_calls(), ports=service_run_ports("plan-resume")
+    )
 
     assert len(handler_calls) == 2
     assert len(set(handler_calls)) == 2
@@ -606,7 +682,7 @@ async def test_a_graceful_shutdown_keeps_the_job_resumable(
             "etapa_atual": "Executing the plan: step 3 of 9...",
         },
     )
-    job_checkpoint.save("shutdown-job", job_checkpoint.PHASE_MANIFEST, {"manifest": {}})
+    job_checkpoint.save("shutdown-job", PHASE_MANIFEST, {"manifest": {}})
 
     started = asyncio.Event()
 
@@ -681,8 +757,8 @@ async def test_a_completed_picture_is_checkpointed_during_the_stage(
     monkeypatch, data_dir
 ):
     """A picture folded before the stage ends must be durable for a resume."""
-    from backend.core.agents.output_schemas import VisionOutput
-    from backend.core.pipeline.enrichment import pictures as picture_stage
+    from acessilia_core.agents.output_schemas import VisionOutput
+    from acessilia_core.pipeline.enrichment import pictures as picture_stage
 
     manifest = build_manifest(
         [
@@ -718,7 +794,7 @@ async def test_a_completed_picture_is_checkpointed_during_the_stage(
     async def save() -> None:
         job_checkpoint.save(
             "pictures",
-            job_checkpoint.PHASE_MANIFEST,
+            PHASE_MANIFEST,
             {"manifest": manifest.model_dump(mode="json", by_alias=True)},
         )
 
@@ -732,7 +808,7 @@ async def test_a_completed_picture_is_checkpointed_during_the_stage(
     )
     try:
         await asyncio.wait_for(started.wait(), 5)
-        saved = job_checkpoint.load("pictures", job_checkpoint.PHASE_MANIFEST)
+        saved = job_checkpoint.load("pictures", PHASE_MANIFEST)
         by_id = {element["id"]: element for element in saved["manifest"]["elements"]}
         assert by_id["pic-1"]["metadata"].get("vision_description_complete") is True
         assert not by_id["pic-2"]["metadata"].get("vision_description_complete")

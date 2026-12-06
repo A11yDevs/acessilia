@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.test_pending_fixes import isolated_runtime as runtime_fixture
 from tests.core_config_support import core_config, toolbox_config
+from tests.test_pending_fixes import isolated_runtime as runtime_fixture
 
 isolated_runtime = runtime_fixture
 
@@ -60,7 +60,7 @@ async def test_untitled_document_takes_the_uploaded_name(
 
     assert document["title"] == "51-pages"
     assert document["source"]["name"] == UPLOADED
-    from backend.core.export.renderers.html_renderer import render_html
+    from acessilia_core.export.renderers.html_renderer import render_html
 
     html = render_html(document, tmp_path / "result.html").read_text(encoding="utf-8")
     assert "<title>51-pages</title>" in html
@@ -111,8 +111,8 @@ async def test_without_an_uploaded_name_the_file_name_is_still_the_fallback(
 async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
     isolated_runtime, tmp_path, monkeypatch
 ):
-    from backend.config.settings import settings
     from backend.api.worker import ApiJob, JobExecutor
+    from backend.config.settings import settings
 
     task_id = "untitled-worker"
     _, manager = isolated_runtime
@@ -124,7 +124,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
         seen.update(kwargs)
         if manager.obter(task_id) is None:
             manager.criar_tarefa(stored, task_id=task_id)
-        from backend.core.pipeline.canonical_builder import build_canonical_document
+        from acessilia_core.pipeline.canonical_builder import build_canonical_document
         return build_canonical_document(_untitled_payload(), title="51-pages", toolbox=toolbox_config())
 
     monkeypatch.setattr("backend.service.process", fake_process)
@@ -133,7 +133,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
     monkeypatch.setattr(settings, "toolbox_pdf_ua_enabled", False)
     executor = JobExecutor()
     try:
-        await executor.run(
+        outcome = await executor.run(
             ApiJob(
                 task_id=task_id,
                 file_path=stored,
@@ -141,6 +141,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
                 output_dir=tmp_path / "output" / task_id,
             )
         )
+        assert outcome == "done"
         assert seen["display_filename"] == UPLOADED
         assert manager.obter(task_id)["status"] == "done"
     finally:
@@ -153,6 +154,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
 ])
 async def test_api_keeps_only_the_uploaded_basename(isolated_runtime, filename):
     import httpx
+
     from backend.api.app import create_app
     from backend.services.job_store import load_record
 

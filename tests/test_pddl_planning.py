@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from backend.core.manifest.models import (
+from acessilia_core.manifest.models import (
     ExtractorRun,
     ManifestElement,
     ManifestSummary,
@@ -15,9 +14,9 @@ from backend.core.manifest.models import (
     ProcessingManifest,
     SourceDocument,
 )
-from backend.core.planning.domain_bundle import DomainBundle
-from backend.core.planning.planner_agent import PlannerAgent
-from scripts.pmv import main
+from acessilia_core.planning.domain_bundle import DomainBundle
+from acessilia_core.planning.planner_agent import PlannerAgent
+from scripts.pddl_pipeline import main
 
 
 def make_manifest() -> ProcessingManifest:
@@ -85,7 +84,7 @@ def test_domain_bundle_validates_matching_version():
     domain = DomainBundle.load()
 
     assert domain.name == "acessilia-obligations"
-    assert domain.version == "2.3"
+    assert domain.version == "2.4"
     assert len(domain.domain_sha256) == 64
 
 
@@ -284,14 +283,25 @@ def test_cli_both_writes_backend_plans_and_comparison(tmp_path):
 
 
 def test_domain_v23_documents_the_new_obligations():
-    from backend.core.planning.domain_bundle import V23_OBLIGATION_KINDS
+    from acessilia_core.planning.domain_bundle import V23_OBLIGATION_KINDS
 
     domain = DomainBundle.load()
     description = domain.description_path.read_text(encoding="utf-8")
 
-    assert domain.version == "2.3"
+    assert domain.version == "2.4"
     for kind in V23_OBLIGATION_KINDS:
         assert kind in description, f"obrigação {kind} não documentada"
+
+
+def test_domain_v24_adds_the_catalogue_to_the_v22_structure():
+    domain = DomainBundle.load()
+    text = domain.domain_path.read_text(encoding="utf-8")
+
+    # 2.4 (#640): the catalogue snapshot as facts, and runnable derived from it.
+    assert "(requires ?m - method ?c - capability ?p - provider)" in text
+    assert "(offered ?c - capability ?p - provider)" in text
+    assert "(:derived (runnable ?m - method)" in text
+    assert "(runnable ?m)" in text.split("(:action execute-obligation", 1)[1]
 
 
 def test_domain_v23_keeps_the_v22_structure():
@@ -318,55 +328,57 @@ def test_domain_v23_rejects_a_description_missing_a_new_obligation(tmp_path):
 
 class TestV23Costs:
     def test_toda_obrigacao_v23_tem_metodos_com_custo(self):
-        from backend.core.manifest.builder import (
+        from acessilia_core.manifest.builder import (
             DEFAULT_METHOD_COSTS,
             V23_OBLIGATION_BY_KIND,
         )
-        from backend.core.planning.domain_bundle import V23_OBLIGATION_KINDS
+        from acessilia_core.planning.domain_bundle import V23_OBLIGATION_KINDS
 
         assert set(V23_OBLIGATION_KINDS) == set(V23_OBLIGATION_BY_KIND)
+        # No obligation, no method: #804 and #986.
+        observation_only = {"normalize-formula", "guard-repetition"}
         for kind, (_, methods) in V23_OBLIGATION_BY_KIND.items():
-            assert methods, f"{kind} sem métodos"
+            assert bool(methods) is (kind not in observation_only), kind
             for method in methods:
                 assert method in DEFAULT_METHOD_COSTS, f"{kind}: {method} sem custo"
 
     def test_metodos_deterministicos_custam_menos_que_os_de_modelo(self):
-        from backend.core.manifest.builder import DEFAULT_METHOD_COSTS as C
+        from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS as C
 
         deterministic = (
-            "agreement-rule", "xycut-order", "skeleton-order", "latex-normalizer",
-            "rep-guard", "tailjoin", "tailjoin-positioned", "verse-chunker",
+            "agreement-rule", "xycut-order", "skeleton-order",
+            "tailjoin", "tailjoin-positioned", "verse-chunker",
             "line-number-extractor", "norm-fix",
         )
         model_based = ("vlm-pairwise-judge", "table-specialist", "dual-provider-fusion")
         assert max(C[m] for m in deterministic) < min(C[m] for m in model_based)
 
     def test_human_review_e_o_mais_caro(self):
-        from backend.core.manifest.builder import DEFAULT_METHOD_COSTS as C
+        from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS as C
 
         assert C["human-review"] == max(C.values())
 
     def test_join_tail_prefere_a_variante_posicionada(self):
-        from backend.core.manifest.builder import V23_OBLIGATION_BY_KIND
+        from acessilia_core.manifest.builder import V23_OBLIGATION_BY_KIND
 
         methods = V23_OBLIGATION_BY_KIND["join-tail-blocks"][1]
         assert methods.index("tailjoin-positioned") < methods.index("tailjoin")
 
     def test_fuse_providers_prefere_a_fusao_dual(self):
-        from backend.core.manifest.builder import V23_OBLIGATION_BY_KIND
+        from acessilia_core.manifest.builder import V23_OBLIGATION_BY_KIND
 
         methods = V23_OBLIGATION_BY_KIND["fuse-providers"][1]
         assert methods[0] == "dual-provider-fusion"
 
     def test_custos_sao_inteiros_nao_negativos(self):
-        from backend.core.manifest.builder import DEFAULT_METHOD_COSTS as C
+        from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS as C
 
         assert all(isinstance(v, int) and v >= 0 for v in C.values())
 
 
 class TestV23CompilerValidation:
     def _manifest_with(self, kind: str, methods: list[str], costs: dict[str, int]):
-        from backend.core.manifest.models import Obligation
+        from acessilia_core.manifest.models import Obligation
 
         base = make_manifest()
         obligation = Obligation(

@@ -1,0 +1,48 @@
+{
+  "schema": "planning/domain-fragment@1",
+  "description": "vision.formula v1 is the core's vision model reading a saved formula crop as LaTeX: the alternative to math.recognize (#934 PR 3c-2). The core serves it, not the Toolbox; the caller's snapshot offers it when the vision model is configured. It costs more than math.recognize, so it is planned when math.recognize is not offered, was withdrawn, or refused this formula. Like math.recognize, its LaTeX drops the MathML and speech of the old content and consumes the crop. A reading it cannot give (a refusal by the text layer, a drawing) is recorded on the formula, which leaves the goals for human review. Cost: DEFAULT_METHOD_COSTS['vision-description'].",
+  "owner": {
+    "capability": "vision.formula",
+    "version": 1
+  },
+  "revision": 1,
+  "requirements": [
+    ":strips",
+    ":typing",
+    ":action-costs"
+  ],
+  "types": {
+    "element": "object",
+    "formula": "element"
+  },
+  "predicates": {
+    "has-crop": [
+      "formula"
+    ],
+    "awaits-math-reading": [
+      "formula"
+    ],
+    "has-latex": [
+      "formula"
+    ],
+    "has-mathml": [
+      "formula"
+    ],
+    "has-speech": [
+      "formula"
+    ]
+  },
+  "functions": {
+    "total-cost": []
+  },
+  "actions": [
+    {
+      "name": "read-formula-by-vision",
+      "binding": {
+        "capability": "vision.formula",
+        "version": 1
+      },
+      "pddl": "(:action read-formula-by-vision\n  :parameters (?f - formula)\n  :precondition (has-crop ?f)\n  :effect (and (has-latex ?f) (not (has-crop ?f)) (not (awaits-math-reading ?f)) (not (has-mathml ?f)) (not (has-speech ?f)) (increase (total-cost) 20)))"
+    }
+  ]
+}

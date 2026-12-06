@@ -19,11 +19,14 @@ import fitz
 import pytest
 from loguru import logger
 
-from backend.core.pipeline import orchestrator as pddl
-from backend.core.pipeline.enrichment import formulas as formula_stage
-from backend.core.manifest.models import BoundingBox, ManifestElement, Provenance
-from tests.pddl_support import build_element
+from acessilia_core.manifest.models import BoundingBox, ManifestElement, Provenance
+from acessilia_core.pipeline.enrichment import formulas as formula_stage
+from acessilia_sdk.toolbox.errors import (
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
 from tests.core_config_support import toolbox_config
+from tests.pddl_support import build_element
 
 UNKNOWN_SOURCE = "sha256:" + "0" * 64
 
@@ -162,6 +165,27 @@ def test_a_refused_render_leaves_the_formula_without_a_crop(fake_toolbox_render,
 
     assert formula_stage._formula_recognition_crop(pdf, element, toolbox=toolbox_config()) == (None, 1)
     assert len(fake_toolbox_render.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ToolboxOperationCancelled("cancelled"), ToolboxProviderOutputInvalid("bad schema")],
+    ids=["cancelled", "invalid-output"],
+)
+def test_a_cancelled_or_invalid_crop_escapes_instead_of_a_silent_degrade(
+    monkeypatch, pdf, error
+) -> None:
+    # RV-08: unlike a refused box or any other render failure above and
+    # below (both leave the formula without a crop), a cancellation (#1080,
+    # terminal) or a contract violation on the render (ADR-0040) must not be
+    # swallowed into a silent "no crop": it propagates instead.
+    def raising(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(formula_stage, "_toolbox_formula_crop", raising)
+
+    with pytest.raises(type(error)):
+        formula_stage._formula_recognition_crop(pdf, _formula(), toolbox=toolbox_config())
 
 
 def test_a_failed_render_is_logged(fake_toolbox_render, pdf) -> None:

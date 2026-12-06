@@ -1,0 +1,67 @@
+{
+  "schema": "planning/domain-fragment@1",
+  "description": "Core base of the causal formula pilot (#934 PR 2, ADR-0037). The goal is the delivery of each formula: its MathML and speech, or, only when policy allows it (degradation-allowed), its LaTeX. The degraded route is expensive so that it never wins over a viable accessible route. Revision 2 (#934 PR 3c-2) declares the recognition facts the core observes: has-crop (a saved crop of the formula) and awaits-math-reading (math.recognize has not refused this formula). Revision 3 (#934 PR 3c-3c-1, #1012) routes a formula with no route left to human review: route-formula-to-review delivers it for review only under the review-allowed policy fact, at a cost above every other route, so one formula without a route never makes the whole problem unsolvable.",
+  "owner": {
+    "core": "causal-formulas",
+    "version": 1
+  },
+  "revision": 3,
+  "requirements": [
+    ":strips",
+    ":typing",
+    ":action-costs"
+  ],
+  "types": {
+    "element": "object",
+    "formula": "element"
+  },
+  "predicates": {
+    "has-region": [
+      "formula"
+    ],
+    "has-crop": [
+      "formula"
+    ],
+    "awaits-math-reading": [
+      "formula"
+    ],
+    "has-latex": [
+      "formula"
+    ],
+    "has-mathml": [
+      "formula"
+    ],
+    "has-speech": [
+      "formula"
+    ],
+    "degradation-allowed": [
+      "formula"
+    ],
+    "review-allowed": [
+      "formula"
+    ],
+    "formula-delivered": [
+      "formula"
+    ]
+  },
+  "functions": {
+    "total-cost": []
+  },
+  "actions": [
+    {
+      "name": "deliver-formula",
+      "binding": "symbolic",
+      "pddl": "(:action deliver-formula\n  :parameters (?f - formula)\n  :precondition (and (has-mathml ?f) (has-speech ?f))\n  :effect (formula-delivered ?f))"
+    },
+    {
+      "name": "deliver-formula-degraded",
+      "binding": "symbolic",
+      "pddl": "(:action deliver-formula-degraded\n  :parameters (?f - formula)\n  :precondition (and (has-latex ?f) (degradation-allowed ?f))\n  :effect (and (formula-delivered ?f) (increase (total-cost) 1000)))"
+    },
+    {
+      "name": "route-formula-to-review",
+      "binding": "symbolic",
+      "pddl": "(:action route-formula-to-review\n  :parameters (?f - formula)\n  :precondition (review-allowed ?f)\n  :effect (and (formula-delivered ?f) (increase (total-cost) 10000)))"
+    }
+  ]
+}

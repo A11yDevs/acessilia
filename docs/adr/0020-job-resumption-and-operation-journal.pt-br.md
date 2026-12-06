@@ -27,7 +27,9 @@ repetir uma etapa concluída é apenas desperdício.
 ### Checkpoints
 
 O core deve gravar um checkpoint JSON por fase do pipeline, em
-`DATA_DIR/jobs/<task_id>/checkpoints/`:
+`DATA_DIR/jobs/<task_id>/checkpoints/`. O core os grava pela porta
+`JobCheckpoints` do job, que o serviço vincula ao id da tarefa
+(`FileJobCheckpoints`; [ADR-0016](0016-core-package.pt-br.md), passo 4):
 
 | Fase | Gravada quando | Contém |
 |---|---|---|
@@ -46,6 +48,28 @@ sabe ler.
 
 Checkpoints existem apenas dentro de um job. O benchmark e a CLI chamam o
 orchestrator sem task id e não gravam nenhum, mantendo o comportamento atual.
+
+Um checkpoint só é reaproveitado sob a configuração em que foi gravado
+(#549). Cada fase registra um digest da configuração das etapas que ela
+contém (`run_identity.STAGE_FIELDS`, os campos da identidade de
+processamento, portanto sem credenciais): a inspeção de mídia, depois a
+extração (as opções de fusão e de documento), o enriquecimento (os modelos e
+as opções de visão), o plano (o gate de disponibilidade) e a execução (todas
+elas), cada uma com o deployment e os providers da Toolbox. O checkpoint do
+manifesto gravado durante o enriquecimento também leva a etapa do
+enriquecimento, pois carrega o progresso dele. Os digests cobrem também as opções da
+execução fora do seu `CoreConfig`: as opções do planejador do orquestrador (no
+plano e na execução) e a chave de dry run (na execução), e a revisão do modelo
+do serviço (`PROCESSING_MODEL_REVISION`, no enriquecimento e na execução), que
+o serviço declara na sua porta de checkpoints. Uma execução retomada cuja
+configuração mudou refaz a primeira fase que contém uma etapa alterada e todas
+as fases depois dela, mantém as anteriores e registra no log quais etapas
+mudaram; uma identidade que não tem uma das etapas da fase, ou que não pode
+ser lida, conta como mudança. Um limite: o enriquecimento grava o seu
+progresso no checkpoint do manifesto (#407), então, depois de uma mudança na
+etapa do enriquecimento (um modelo, por exemplo), a extração roda de novo
+também; só a inspeção de mídia é mantida. Um checkpoint gravado antes desses
+digests é reaproveitado com um aviso, como antes.
 
 Os payloads dos checkpoints são os documentos pydantic que o pipeline já carrega
 (`ProcessingManifest`, `NominalPlan`, `PlanningComparison`, passos do

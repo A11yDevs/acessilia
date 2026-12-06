@@ -40,14 +40,16 @@ temp/
 *.fls
 *.synctex.gz
 
-# Compiled Babel locale catalogs (build artifacts, regenerated from .po sources at import time)
+# Compiled Babel locale catalogs (written by scripts/gen_locale_catalogs.py; the runtime compiles the .po in memory)
 **/LC_MESSAGES/*.mo
 
 # PDFs temporarios gerados durante benchmark em fixtures
 tests/fixtures/tutorials/pagina_*.pdf
 
-# Agentes Copilot locais (nao devem ir para PR)
+# Local AI assistant workspaces and personal settings (must not be committed)
 .github/agents/
+.claude/
+CLAUDE.local.md
 
 *.egg-info
 .venv-1

@@ -13,10 +13,6 @@ with the generic alt text and a pending human review instead of failing.
 
 from __future__ import annotations
 
-from backend.core.ports import RunPorts
-
-from backend.core.agents.model_calls import current_model_calls
-
 import base64
 import io
 from types import SimpleNamespace
@@ -24,18 +20,31 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from backend.core.pipeline import orchestrator as pddl
-from backend.core.agents.output_schemas import VisionOutput
-from backend.core.pipeline.elements import MSG_UNDESCRIBED_PICTURE_ALT, _element_to_block
-from backend.core.pipeline.enrichment.common import _extract_picture_bytes
-from backend.core.pipeline.enrichment.pictures import _enrich_picture_descriptions
-from backend.core.pipeline.handlers.content import _handle_vision_description_method
-from backend.core.manifest.models import Obligation
-from backend.core.i18n import t
+from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.agents.output_schemas import VisionOutput
+from acessilia_core.i18n import t
+from acessilia_core.manifest.models import Obligation
+from acessilia_core.pipeline import preflight as pipeline_preflight
+from acessilia_core.pipeline.elements import (
+    MSG_UNDESCRIBED_PICTURE_ALT,
+    _element_to_block,
+)
+from acessilia_core.pipeline.enrichment import common as enrichment_common
+from acessilia_core.pipeline.enrichment.common import _extract_picture_bytes
+from acessilia_core.pipeline.enrichment.pictures import _enrich_picture_descriptions
+from acessilia_core.pipeline.handlers import (
+    pictures as picture_method,
+    tables as _table_method,
+)
+from acessilia_core.pipeline.handlers.content import _handle_vision_description_method
+from acessilia_core.ports import RunPorts
+from tests.core_config_support import (
+    core_config,
+    model_config,
+    toolbox_config,
+    vision_config,
+)
 from tests.pddl_support import build_element, build_manifest, build_orchestrator
-from backend.core.pipeline.enrichment import common as enrichment_common
-from backend.core.pipeline import preflight as pipeline_preflight
-from tests.core_config_support import core_config, model_config, toolbox_config, vision_config
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
@@ -87,7 +96,7 @@ def _fake_vision(monkeypatch, answer=_DESCRIPTION):
             calls.append(kwargs)
             return answer
 
-    monkeypatch.setattr("backend.core.pipeline.enrichment.pictures.VisionAgent", FakeVision)
+    monkeypatch.setattr("acessilia_core.pipeline.enrichment.pictures.VisionAgent", FakeVision)
     return calls
 
 
@@ -259,7 +268,7 @@ async def test_a_paged_picture_whose_crop_failed_is_still_a_crop_failure(
     """A PDF page the Toolbox could not render keeps its retryable reason."""
     _fake_vision(monkeypatch)
     monkeypatch.setattr(
-        "backend.core.pipeline.enrichment.pictures._extract_picture_bytes",
+        "acessilia_core.pipeline.enrichment.pictures._extract_picture_bytes",
         lambda *_args, **_kwargs: (None, 3),
     )
     manifest = build_manifest([build_element("pic-1", "picture")], [])
@@ -303,8 +312,8 @@ async def _run(manifest, monkeypatch, tmp_path):
         return None
 
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", noop)
-    monkeypatch.setattr(pddl, "_enrich_picture_descriptions", noop)
-    monkeypatch.setattr(pddl, "_enrich_table_structures", noop)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
+    monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
     return await orchestrator.execute(
         tmp_path / "qa_word.docx", tmp_path, structured_output=True,
         config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none()

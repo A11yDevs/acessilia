@@ -7,9 +7,9 @@ left half-written is never used as if it were valid. Writes replace the file
 atomically: a process killed mid-write leaves the previous checkpoint, never a
 truncated one.
 
-There is no checkpoint outside a job. The benchmark and the CLI call the
-orchestrator without a task id, so they keep the old behaviour and write
-nothing.
+There is no checkpoint outside a job. The service gives a job's run its
+checkpoints (``FileJobCheckpoints``, the core's ``JobCheckpoints`` port); the
+benchmark and the CLI run without a job, so they write nothing.
 
 Checkpoints are removed when the job reaches a terminal state (the worker does
 it) and swept by the periodic cleanup if a job disappears without one. The
@@ -25,30 +25,21 @@ import re
 import shutil
 import time
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from acessilia_core.logger import logger
+from acessilia_core.ports import CHECKPOINT_PHASES, STORED_PHASES, JobCheckpoints
 from backend.config.settings import settings
-from backend.core.logger import logger
 
 #: Version of the checkpoint document. A job never resumes on another version:
 #: the caller treats the phase as absent, or the recovery fails the job.
 CHECKPOINT_VERSION = 1
 
-#: Phase names written by the pipeline, in order.
-PHASE_MEDIA = "media"
-PHASE_MANIFEST = "manifest"
-PHASE_ENRICHED = "enriched"
-PHASE_PLAN = "plan"
-PHASE_EXECUTION = "execution"
-
-PHASES: tuple[str, ...] = (
-    PHASE_MEDIA,
-    PHASE_MANIFEST,
-    PHASE_ENRICHED,
-    PHASE_PLAN,
-    PHASE_EXECUTION,
-)
+#: Phase names the core writes: the 2.4 run's, in order, then the causal
+#: loop's (#934); the core names them.
+PHASES = STORED_PHASES
 
 #: Task ids reach a path, so only the shape the API generates is accepted.
 _TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -133,11 +124,14 @@ def load(task_id: str, phase: str) -> dict[str, Any] | None:
     return payload
 
 
-def resumable(task_id: str) -> bool:
-    """Whether a job has at least one checkpoint and every one can be trusted.
+def resumable(task_id: str, phases: tuple[str, ...] = CHECKPOINT_PHASES) -> bool:
+    """Whether a job has at least one checkpoint of ``phases`` and every one can be trusted.
 
     The recovery uses it before re-enqueuing a job left ``processing``: a job
     without a usable checkpoint fails as it did before resumption existed.
+    ``phases`` are those of the profile the job resumes: the 2.4 run's by
+    default, so a ``causal`` checkpoint (#1040) neither blocks nor allows a
+    2.4 resumption. The causal runtime (#1012) passes its own phase.
     """
     try:
         directory = _directory(task_id)
@@ -147,7 +141,7 @@ def resumable(task_id: str) -> bool:
         return False
     found = False
     for path in sorted(directory.glob("*.json")):
-        if path.stem not in PHASES:
+        if path.stem not in phases:
             continue
         found = True
         try:
@@ -179,6 +173,27 @@ def clear(task_id: str) -> None:
     shutil.rmtree(directory.parent, ignore_errors=True)
 
 
+class FileJobCheckpoints(JobCheckpoints):
+    """The core's ``JobCheckpoints`` port for one job, on these files
+    (ADR-0016, step 4)."""
+
+    def __init__(
+        self, job_id: str, options: Mapping[str, Mapping[str, Any]] | None = None
+    ) -> None:
+        self.job_id = job_id
+        #: The service's own processing options, by stage (#549).
+        self.options = dict(options or {})
+
+    def load(self, phase: str) -> dict[str, Any] | None:
+        return load(self.job_id, phase)
+
+    def save(self, phase: str, payload: dict[str, Any]) -> None:
+        save(self.job_id, phase, payload)
+
+    def remove(self, phase: str) -> None:
+        remove(self.job_id, phase)
+
+
 def expire(max_age_seconds: float, now: float | None = None) -> int:
     """Remove job checkpoint directories untouched for longer than ``max_age_seconds``."""
     root = settings.data_dir / "jobs"
@@ -206,12 +221,8 @@ def expire(max_age_seconds: float, now: float | None = None) -> int:
 __all__ = [
     "CHECKPOINT_VERSION",
     "PHASES",
-    "PHASE_ENRICHED",
-    "PHASE_EXECUTION",
-    "PHASE_MANIFEST",
-    "PHASE_MEDIA",
-    "PHASE_PLAN",
     "CheckpointError",
+    "FileJobCheckpoints",
     "clear",
     "expire",
     "load",

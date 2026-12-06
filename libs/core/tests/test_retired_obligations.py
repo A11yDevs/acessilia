@@ -1,0 +1,348 @@
+"""Retired obligation kinds leave older manifests before planning (#804, #986, #993).
+
+The generic retirement and checkpoint migration are exercised for every
+retired kind; the kind-specific checks follow them.
+"""
+
+from __future__ import annotations
+
+import pytest
+from core_config_support import default_core_config
+from pddl_support import NOW, build_element, build_manifest, build_obligation
+
+from acessilia_core.manifest.builder import (
+    DEFAULT_METHOD_COSTS,
+    OBLIGATION_BY_TYPE,
+    TYPE_BOUND_V23_KINDS,
+    V23_OBLIGATION_BY_KIND,
+    _derive_processing_needs,
+    inspect_document_needs,
+)
+from acessilia_core.manifest.detectors.types import NeedCandidate, materialize_needs
+from acessilia_core.manifest.models import (
+    Observation,
+    ProcessingManifest,
+    validate_obligation_graph,
+)
+from acessilia_core.manifest.reconciliation import (
+    build_element_obligation,
+    reconcile_reclassified_element,
+)
+from acessilia_core.manifest.retired import (
+    RETIRED_OBLIGATION_KINDS,
+    retire_obligations,
+    retired_kinds,
+)
+from acessilia_core.pipeline.document_obligations import reconcile_document_steps
+from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
+from acessilia_core.pipeline.obligations import _formula_has_readable_content
+from acessilia_core.pipeline.retired_checkpoints import (
+    migrate_plan_checkpoint,
+    resumed_without_retired,
+)
+from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
+from acessilia_core.planning.toolbox_gate import LOCAL_METHODS
+
+#: Retired kind -> (target type, legacy text, legacy methods, metadata it wrote).
+RETIRED = {
+    "normalize-formula": (
+        "formula", "$ x + y $", ["latex-normalizer", "mathml", "human-review"],
+        ("latex_normalized", "x + y"),
+    ),
+    "guard-repetition": (
+        "paragraph", "5 fim", ["rep-guard", "human-review"],
+        ("repetition_guard", {"tokens_cut": 9}),
+    ),
+    # Wrote no metadata of its own; any unrelated metadata must survive.
+    "preserve-code-semantics": (
+        "code", "\t\t", ["pandoc-code", "human-review"], ("keep", 1),
+    ),
+}
+RETIRED_METHODS = {
+    "latex-normalizer": "normalize-formula",
+    "rep-guard": "guard-repetition",
+    "pandoc-code": "preserve-code-semantics",
+}
+retired = pytest.mark.parametrize("kind", sorted(RETIRED))
+
+
+def _legacy_manifest(status: str = "candidate", kind: str = "normalize-formula") -> ProcessingManifest:
+    """An older Core's manifest: a ``kind`` obligation in ``status``, its
+    observation and metadata, and a live obligation that depends on it."""
+    element_type, text, methods, (key, value) = RETIRED[kind]
+    target = build_element("t1", element_type, text=text)
+    target.metadata[key] = value
+    paragraph = build_element("p1", "paragraph", text="Text.", reading_order=2)
+    legacy = build_obligation(kind, ["t1"], methods)
+    legacy.id = "legacy-t1"
+    legacy.status = status
+    other = build_obligation("join-tail-blocks", ["p1"], ["tailjoin", "human-review"])
+    other.id = "tail-p1"
+    other.dependencies = ["legacy-t1"]
+    manifest = build_manifest([target, paragraph], [legacy, other])
+    manifest.observations = [
+        Observation(
+            id="observation-t1", kind=f"{kind}-detected", severity="info",
+            message="evidence", target_ids=["t1"], evidence={"before": text},
+        )
+    ]
+    manifest.summary.observation_count = len(manifest.observations)
+    return manifest
+
+
+@retired
+@pytest.mark.parametrize("status", ["candidate", "satisfied", "failed"])
+def test_retire_removes_every_status_and_its_edges(status, kind) -> None:
+    manifest = _legacy_manifest(status, kind)
+
+    removed = retire_obligations(manifest)
+
+    assert removed == ["legacy-t1"]
+    assert [item.id for item in manifest.obligations] == ["tail-p1"]
+    assert manifest.obligations[0].dependencies == []
+    assert manifest.summary.obligation_count == 1
+    validate_obligation_graph(manifest)
+
+
+@retired
+def test_retire_keeps_observations_text_and_written_metadata(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
+    _, text, _, (key, value) = RETIRED[kind]
+    observations = list(manifest.observations)
+
+    retire_obligations(manifest)
+
+    assert manifest.observations == observations
+    assert manifest.elements[0].text == text
+    assert manifest.elements[0].metadata[key] == value
+
+
+@retired
+def test_retire_is_a_no_op_without_retired_kinds(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
+    retire_obligations(manifest)
+    before = manifest.model_dump()
+
+    assert retire_obligations(manifest) == []
+    assert manifest.model_dump() == before
+
+
+@retired
+def test_the_reconciliation_retires_before_planning_and_is_idempotent(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
+
+    reconcile_document_steps(manifest)
+    once = manifest.model_dump()
+    reconcile_document_steps(manifest)
+
+    assert all(item.kind not in RETIRED_OBLIGATION_KINDS for item in manifest.obligations)
+    assert manifest.model_dump() == once
+    validate_obligation_graph(manifest)
+
+
+def test_both_retired_kinds_leave_one_manifest_together() -> None:
+    manifest = _legacy_manifest(kind="normalize-formula")
+    guard = build_obligation("guard-repetition", ["p1"], RETIRED["guard-repetition"][2])
+    guard.id = "legacy-p1"
+    guard.status = "failed"
+    manifest.obligations[1].dependencies.append("legacy-p1")
+    manifest.obligations.append(guard)
+
+    assert retired_kinds(manifest) == ["guard-repetition", "normalize-formula"]
+    assert retire_obligations(manifest) == ["legacy-t1", "legacy-p1"]
+    assert [item.id for item in manifest.obligations] == ["tail-p1"]
+    assert manifest.obligations[0].dependencies == []
+    assert manifest.summary.obligation_count == 1
+    validate_obligation_graph(manifest)
+
+
+@pytest.mark.parametrize(("method", "kind"), sorted(RETIRED_METHODS.items()))
+def test_the_retired_method_is_gone_from_every_catalogue(method, kind) -> None:
+    assert RETIRED_OBLIGATION_KINDS.keys() == RETIRED.keys()
+    assert method not in METHOD_HANDLERS
+    assert method not in DEFAULT_METHOD_COSTS
+    assert method not in LOCAL_METHODS
+    specs = {kind: methods for kind, _, methods in OBLIGATION_BY_TYPE.values()}
+    specs.update((name, methods) for name, (_, methods) in V23_OBLIGATION_BY_KIND.items())
+    assert specs[kind] == []
+
+
+def test_a_delimited_formula_is_observed_but_not_planned() -> None:
+    formula = build_element("f1", "formula", text="$ x + y $")
+
+    observations, obligations = inspect_document_needs([formula])
+
+    assert [item.kind for item in observations] == ["normalize-formula-detected"]
+    assert observations[0].evidence == {"before": "$ x + y $", "after": "x + y"}
+    assert obligations == []
+
+
+def test_an_observation_only_kind_refuses_to_plan() -> None:
+    formula = build_element("f1", "formula", text="$x$")
+    candidate = NeedCandidate("normalize-formula", [formula], {})
+
+    with pytest.raises(ValueError, match="no admissible method"):
+        materialize_needs(
+            [candidate], obligation_specs=V23_OBLIGATION_BY_KIND, method_costs=DEFAULT_METHOD_COSTS
+        )
+
+
+@retired
+def test_retired_kinds_names_what_a_manifest_still_holds(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
+    assert retired_kinds(manifest) == [kind]
+    retire_obligations(manifest)
+    assert retired_kinds(manifest) == []
+
+
+def test_a_legacy_formula_whose_only_content_is_latex_normalized_is_not_readable() -> None:
+    """#977 review, 2.6: no renderer shows ``latex_normalized``,
+    so a formula with only that field keeps ``verbalize-formula`` critical."""
+    formula = build_element("f1", "formula", text="")
+    formula.metadata["latex_normalized"] = "x + y"
+    verbalize = build_obligation("verbalize-formula", ["f1"], ["mathml", "human-review"])
+    manifest = build_manifest([formula], [verbalize])
+
+    assert not _formula_has_readable_content(verbalize, manifest)
+
+
+@pytest.mark.parametrize(
+    ("text", "mathml", "readable"),
+    [
+        pytest.param("", "<math><mi>x</mi></math>", True, id="valid-mathml-alone"),
+        pytest.param("", "<p>not MathML</p>", False, id="invalid-mathml-alone"),
+        pytest.param("", "   ", False, id="blank-mathml-alone"),
+        pytest.param("x + y", "<p>not MathML</p>", True, id="invalid-mathml-with-text"),
+        pytest.param("x + y", "<math><mi>x</mi></math>", True, id="valid-mathml-with-text"),
+    ],
+)
+def test_the_2_4_readability_gate_counts_mathml_only_when_it_is_mathml(text, mathml, readable) -> None:
+    """#1059 review: a non-empty value that is not MathML exports nothing readable, in the 2.4 profile too."""
+    formula = build_element("f1", "formula", text=text)
+    formula.metadata["mathml"] = mathml
+    verbalize = build_obligation("verbalize-formula", ["f1"], ["mathml", "human-review"])
+    manifest = build_manifest([formula], [verbalize])
+
+    assert _formula_has_readable_content(verbalize, manifest) is readable
+
+
+def _plan_state(manifest: ProcessingManifest, selected: list[str], **recovery) -> dict:
+    plan = NominalPlan(
+        plan_id="plan-legacy",
+        generated_at=NOW,
+        manifest_id=manifest.manifest_id,
+        manifest_revision=1,
+        manifest_sha256="a" * 64,
+        planner="heuristic",
+        domain=DomainIdentity(
+            name="acessilia", version="2.4", domain_sha256="b" * 64, description_sha256="c" * 64
+        ),
+        problem_name="prob-1",
+        problem_sha256="d" * 64,
+        selected_obligations=selected,
+        expected_total_cost=0,
+        steps=[PlanStep(index=0, action="complete-job")],
+    )
+    return {
+        "plan": plan.model_dump(mode="json", by_alias=True),
+        "manifest": manifest.model_dump(mode="json"),
+        "availability": {"mode": "enforce"},
+        "previous_signature": "signature-before-the-removal",
+        **recovery,
+    }
+
+
+def _migrate(state: dict):
+    saved = ProcessingManifest.model_validate(state["manifest"])
+    return migrate_plan_checkpoint(state, saved, default_core_config().toolbox)
+
+
+@retired
+def test_a_plan_checkpoint_without_retired_kinds_is_not_migrated(kind) -> None:
+    manifest = _legacy_manifest(kind=kind)
+    retire_obligations(manifest)
+
+    assert _migrate(_plan_state(manifest, ["tail-p1"])) is None
+
+
+@retired
+@pytest.mark.parametrize(("replans", "discoveries"), [(1, 1), (3, 5)], ids=["partial", "spent"])
+def test_a_migrated_plan_keeps_its_recovery_budgets(replans, discoveries, kind) -> None:
+    """#977 review, 2.2: the migration spends no budget and grants none."""
+    method = RETIRED[kind][2][0]
+    state = _plan_state(
+        _legacy_manifest(kind=kind),
+        ["legacy-t1", "tail-p1"],
+        replans=replans,
+        discoveries=discoveries,
+        admission_deferred_ids=["tail-p1", "legacy-t1"],
+        gated=[method, "tailjoin"],
+    )
+
+    seed = _migrate(state)
+
+    assert seed is not None
+    assert (seed.replans, seed.discoveries) == (replans, discoveries)
+    assert seed.admission_deferred_ids == ("tail-p1",)
+    # Only the work the saved plan had admitted, without the retired one.
+    assert seed.roots == ["tail-p1"]
+    assert seed.gated == ["tailjoin"]
+    assert [item.id for item in seed.manifest.obligations] == ["tail-p1"]
+    assert seed.manifest.obligations[0].dependencies == []
+    assert seed.availability.mode == "enforce"
+
+
+@retired
+def test_a_resumed_execution_manifest_loses_its_retired_obligations(kind) -> None:
+    manifest = _legacy_manifest("satisfied", kind)
+
+    resumed = resumed_without_retired(manifest)
+
+    assert retired_kinds(resumed) == []
+    validate_obligation_graph(resumed)
+
+
+def test_a_code_block_is_observed_but_not_planned() -> None:
+    """#993: the payload builder normalizes every code block, so the code
+    observation stays and no ``preserve-code-semantics`` is planned."""
+    code = build_element("c1", "code", text="public class A { int x; }")
+
+    observations, obligations = _derive_processing_needs([code])
+
+    assert [item.kind for item in observations] == ["code-requires-processing"]
+    assert obligations == []
+
+
+def test_reclassifying_a_picture_as_code_plans_nothing_and_drops_its_edges() -> None:
+    """#993: a picture read as code loses ``describe-image``; the code kind
+    is observation only, so no obligation replaces it and edges on the
+    removed one are dropped instead of pointing at a missing id."""
+    element = build_element("x1", "picture", text="")
+    describe = build_element_obligation(
+        element, kind="describe-image", methods=["vision-description", "human-review"],
+        method_costs=DEFAULT_METHOD_COSTS, rationale="picture",
+    )
+    tail = build_obligation("join-tail-blocks", ["x1"], ["tailjoin", "human-review"])
+    tail.dependencies = [describe.id]
+    manifest = build_manifest([element], [describe, tail])
+    element.type = "code"
+
+    reconcile_reclassified_element(
+        manifest, element, previous_type="picture", obligation_by_type=OBLIGATION_BY_TYPE,
+        type_bound_v23_kinds=TYPE_BOUND_V23_KINDS, method_costs=DEFAULT_METHOD_COSTS,
+    )
+
+    assert [item.kind for item in manifest.obligations] == ["join-tail-blocks"]
+    assert manifest.obligations[0].dependencies == []
+    assert [item.kind for item in manifest.observations] == ["code-requires-processing"]
+    validate_obligation_graph(manifest)
+
+
+def test_observation_only_kinds_are_exactly_the_retired_ones() -> None:
+    """#997 review: an empty method list means observation only. Every such
+    kind is retired, and every retired kind plans nothing, so a list emptied
+    by mistake fails here instead of silently stopping a type's planning."""
+    element_kinds = {kind for kind, _, methods in OBLIGATION_BY_TYPE.values() if not methods}
+    v23_kinds = {kind for kind, (_, methods) in V23_OBLIGATION_BY_KIND.items() if not methods}
+
+    assert element_kinds | v23_kinds == set(RETIRED_OBLIGATION_KINDS)

@@ -5,13 +5,12 @@ import threading
 import httpx
 import pytest
 
+from acessilia_core.blocking import run_blocking
 from backend.api import worker
 from backend.services import job_store
-from backend.core.blocking import run_blocking
 from backend.services.queue_service import QueueItem, UnifiedQueue
-from tests.test_pending_fixes import isolated_runtime as runtime_fixture
-from tests.test_pending_fixes import stop_queue
 from tests.core_config_support import toolbox_config
+from tests.test_pending_fixes import isolated_runtime as runtime_fixture, stop_queue
 
 isolated_runtime = runtime_fixture
 
@@ -44,7 +43,9 @@ async def test_cancelled_extraction_advances_queue_and_reports_wait(isolated_run
 
     async def process(*args, **kwargs):
         if kwargs["task_id"] == "next":
-            from backend.core.pipeline.canonical_builder import build_canonical_document
+            from acessilia_core.pipeline.canonical_builder import (
+                build_canonical_document,
+            )
             advanced.set()
             return build_canonical_document("Next document.", title="Next", toolbox=toolbox_config())
         await run_blocking(extract)
@@ -101,6 +102,10 @@ async def test_cancelled_extraction_advances_queue_and_reports_wait(isolated_run
         assert not manager.obter("long").get("download_url")
         assert job_store.load_record("long")["status"]["status"] == "cancelled"
         assert not queue.protected_file_paths()
+        stats = queue.stats()
+        assert stats["completed"] == 1
+        assert stats["cancelled"] == 1
+        assert stats["interrupted"] == 0
     finally:
         release.set()
         await stop_queue(queue)
@@ -110,7 +115,9 @@ async def test_cancelled_extraction_advances_queue_and_reports_wait(isolated_run
 @pytest.mark.asyncio
 @pytest.mark.parametrize("max_concurrent", [1, 2])
 async def test_repeated_cancellations_cannot_start_unbounded_threads(tmp_path, max_concurrent):
-    queue = UnifiedQueue(max_concurrent=max_concurrent)
+    queue = UnifiedQueue(
+        max_concurrent=max_concurrent, allow_multi_job=max_concurrent > 1
+    )
     count = max_concurrent + 2
     entered = [threading.Event() for _ in range(count)]
     release = [threading.Event() for _ in range(count)]
@@ -151,7 +158,9 @@ async def test_repeated_cancellations_cannot_start_unbounded_threads(tmp_path, m
 @pytest.mark.asyncio
 @pytest.mark.parametrize("max_concurrent", [1, 2])
 async def test_normal_jobs_keep_the_configured_concurrency(tmp_path, max_concurrent):
-    queue = UnifiedQueue(max_concurrent=max_concurrent)
+    queue = UnifiedQueue(
+        max_concurrent=max_concurrent, allow_multi_job=max_concurrent > 1
+    )
     started = [asyncio.Event() for _ in range(max_concurrent + 1)]
     release = asyncio.Event()
 
@@ -177,8 +186,8 @@ async def test_normal_jobs_keep_the_configured_concurrency(tmp_path, max_concurr
 
 @pytest.mark.parametrize("locale", ["en_US", "pt_BR"])
 def test_cancellation_wait_is_localized_and_read_only(isolated_runtime, monkeypatch, tmp_path, locale):
-    from backend.core import i18n
-    from backend.core.i18n.stage_messages import STAGE_CANCELLATION_WAITING
+    from acessilia_core import i18n
+    from acessilia_core.i18n.stage_messages import STAGE_CANCELLATION_WAITING
 
     _, manager = isolated_runtime
     manager.criar_tarefa(tmp_path / "input.pdf", task_id="localized")

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate Babel locale string catalogs (.po sources and .mo binaries) for every supported runtime locale.
 
-Catalogs are written to ``backend/core/i18n/locales/<LOCALE>/LC_MESSAGES/messages.po`` (human-editable translation source)
-after compiling each into the matching ``messages.mo`` consumed at runtime by :mod:`backend.core.i18n`. Adding a new
+Catalogs are written to ``libs/core/src/acessilia_core/i18n/locales/<LOCALE>/LC_MESSAGES/messages.po`` (human-editable translation source),
+the file :mod:`acessilia_core.i18n` reads: it compiles each ``.po`` in memory on first use (ADR-0016, step 6). The matching
+``messages.mo`` is still written beside it for tools that want a binary catalog; the runtime does not read it. Adding a new
 locale later only requires extending TRANSLATIONS with its mapping and rerunning this script, which matches the
 project i18n goal of requiring zero or minimal code changes per added language.
 """
@@ -16,8 +17,10 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from backend.core.execution.messages import (
+from acessilia_core.execution.messages import (
     EXE_COMPLETED_OBLIGATIONS_UNSATISFIED,
+    EXE_DEPENDENCY_REMOVED,
+    EXE_DISCOVERED_OBLIGATIONS_OPEN,
     EXE_DOMAIN_DESCRIPTION_CHANGED,
     EXE_DOMAIN_PDDL_CHANGED,
     EXE_DRY_RUN_SIMULATED,
@@ -28,9 +31,12 @@ from backend.core.execution.messages import (
     EXE_METHOD_NOT_ADMISSIBLE,
     EXE_NO_HANDLER_REGISTERED,
     EXE_OBLIGATION_ALREADY_SATISFIED,
+    EXE_OBLIGATION_CHANGED,
     EXE_OBLIGATION_KIND_MISMATCH,
     EXE_OBLIGATION_NOT_FOUND,
     EXE_OBLIGATION_NOT_SELECTED,
+    EXE_OBLIGATION_REMOVED,
+    EXE_OBLIGATION_WAITS_FOR_OPEN,
     EXE_PLAN_DIFFERENT_DOMAIN,
     EXE_PLAN_DOMAIN_VERSION_INCOMPATIBLE,
     EXE_PLAN_OTHER_MANIFEST,
@@ -40,28 +46,31 @@ from backend.core.execution.messages import (
     EXE_RESULT_REJECTED,
     EXE_START_JOB_INVALID_STATE,
     EXE_UNKNOWN_ACTION,
-    MSG_EXECUTION_REPORT_SCHEMA_DESCRIPTION,
+    MSG_EXECUTION_STEP_FAILURE_KIND_REQUIRES_FAILED,
     MSG_METHOD_RESULT_DUPLICATE_ARTIFACT_IDS,
+    MSG_METHOD_RESULT_FAILURE_KIND_REQUIRES_FAILURE,
     MSG_METHOD_RESULT_SUCCESS_REQUIRES_VALIDATION,
 )
-from backend.core.planning.messages import (
-    MSG_ACTION_REJECTS_EXECUTION_PARAMETERS,
-    MSG_COMPARISON_OUTCOME_KEY_MISMATCH,
-    MSG_COMPARISON_REQUIRES_BOTH_BACKENDS,
-    MSG_EXECUTE_OBLIGATION_MISSING_FIELDS,
-    MSG_EXPECTED_TOTAL_COST_MISMATCH,
-    MSG_NOMINAL_PLAN_MUST_END_COMPLETE_JOB,
-    MSG_NOMINAL_PLAN_SCHEMA_DESCRIPTION,
-    MSG_PLANNER_OUTCOME_FAILED_MUST_NOT_PASS_VALIDATION,
-    MSG_PLANNER_OUTCOME_FAILED_REQUIRES_ERROR,
-    MSG_PLANNER_OUTCOME_MUST_PASS_VALIDATION,
-    MSG_PLANNER_OUTCOME_SOLVED_MUST_NOT_CARRY_ERROR,
-    MSG_PLANNER_OUTCOME_SOLVED_REQUIRES_FIELDS,
-    MSG_PLANNING_COMPARISON_SCHEMA_DESCRIPTION,
-    MSG_PLAN_CONTAINS_UNSELECTED_OBLIGATION,
-    MSG_PLAN_INDICES_CONSECUTIVE_FROM_ZERO,
+from acessilia_core.export.markers import (
+    MSG_OBJECT_MARKER_FORMULA,
+    MSG_OBJECT_MARKER_IMAGE,
+    MSG_OBJECT_MARKER_TABLE,
 )
-from backend.core.i18n.log_messages import (
+from acessilia_core.export.messages import (
+    MSG_AUDIT_FAILED,
+    MSG_CANONICAL_SCHEMA_FAILED,
+    MSG_DEFAULT_ACCESSIBLE_TITLE,
+    MSG_DOCX_DISABLED,
+    MSG_PDF_UA_DISABLED,
+    MSG_UNSUPPORTED_EXPORT_FORMAT,
+)
+from acessilia_core.export.renderers.html_renderer import (
+    MSG_HTML_IMAGE_DESCRIPTION,
+    MSG_HTML_TABLE_OF_CONTENTS,
+    MSG_HTML_TABLE_REGION,
+)
+from acessilia_core.i18n.log_messages import (
+    API_AUDIT_NOT_CONFIGURED,
     API_CANCEL_STATE_INVALID,
     API_FILE_NOT_FOUND,
     API_FORMAT_INVALID,
@@ -77,26 +86,26 @@ from backend.core.i18n.log_messages import (
     API_TASK_NOT_FOUND,
     API_TOKEN_INVALID,
     API_TOKEN_READ_ONLY,
+    EMAIL_AUDIT_COMPLIANT,
+    EMAIL_AUDIT_MORE_RULES,
+    EMAIL_AUDIT_NON_COMPLIANT,
+    EMAIL_AUDIT_RULE,
+    EMAIL_AUDIT_UNAVAILABLE,
     EMAIL_CONFIRMATION_BODY,
     EMAIL_CONFIRMATION_SUBJECT,
+    EMAIL_FAILURE_BODY,
+    EMAIL_FAILURE_SUBJECT,
     EMAIL_FORMAT_DOCX,
     EMAIL_FORMAT_HTML,
     EMAIL_FORMAT_MP3,
     EMAIL_FORMAT_PDF_UA,
     EMAIL_FORMAT_TXT,
     EMAIL_FORMAT_ZIP,
+    EMAIL_RESULT_AUDIT_HEADER,
     EMAIL_RESULT_BODY_ATTACHED,
     EMAIL_RESULT_BODY_WITH_LINK,
     EMAIL_RESULT_SUBJECT,
-    EMAIL_FAILURE_BODY,
-    EMAIL_FAILURE_SUBJECT,
     EMAIL_RESULT_WARNINGS_HEADER,
-    EMAIL_RESULT_AUDIT_HEADER,
-    EMAIL_AUDIT_COMPLIANT,
-    EMAIL_AUDIT_NON_COMPLIANT,
-    EMAIL_AUDIT_RULE,
-    EMAIL_AUDIT_MORE_RULES,
-    EMAIL_AUDIT_UNAVAILABLE,
     LOG_AGNO_NOT_INSTALLED,
     LOG_API_ERROR,
     LOG_API_INTERFACE_ENABLED,
@@ -104,47 +113,32 @@ from backend.core.i18n.log_messages import (
     LOG_API_STARTED,
     LOG_ARTIFACT_STORE_DIRECT_INPUT,
     LOG_ARTIFACT_UPLOAD_DEGRADED,
-    LOG_AUDIO_EXPORTED,
     LOG_AUDIO_EXPORT_ERROR,
     LOG_AUDIO_EXPORT_PROGRESS,
     LOG_AUDIO_EXPORT_START,
+    LOG_AUDIO_EXPORTED,
     LOG_BOT_ALREADY_RUNNING,
     LOG_BOT_INTERRUPTED_BY_USER,
     LOG_BOT_SHUTTING_DOWN,
     LOG_BOT_STARTED,
     LOG_BOT_STARTING_POLLING,
     LOG_BOT_TOKEN_NOT_CONFIGURED,
-    LOG_CANONICAL_JSON_SAVE_FAILED,
     LOG_CACHE_CLEARED,
     LOG_CACHE_DEBUG_HIT,
     LOG_CACHE_DEBUG_SET,
     LOG_CACHE_HIT,
     LOG_CACHE_SAVE_FAILED,
-    LOG_MODEL_CALL_STATE,
-    LOG_MODEL_CALL_ABANDONED,
-    LOG_MODEL_CALL_EXPIRED,
-    LOG_MODEL_CALL_REJECTED,
-    MSG_MODEL_CALL_CLOSED,
-    MSG_MODEL_CALL_FULL,
-    MSG_MODEL_CALL_DEADLINE,
-    LOG_DATA_AGENT_PROMPT_NOT_FOUND,
-    LOG_DATA_AGENT_PROCESSING_REGION,
-    LOG_DATA_AGENT_REGION_ERROR,
-    LOG_VISION_AGENT_CONTEXT_RETRY,
-    LOG_VISION_AGENT_DESCRIPTION_TRUNCATED,
-    LOG_VISION_AGENT_RATE_LIMIT_RETRY,
-    LOG_VISION_AGENT_TIMEOUT_RETRY,
-    LOG_VISION_AGENT_REGION_ERROR,
-    LOG_VISION_AGENT_REGION_RECOVERED,
-    LOG_VISION_AGENT_REGION_RETRY,
-    LOG_VISION_AGENT_REGION_SALVAGED,
-    LOG_MANIFEST_STRUCTURAL_CONTAINER_SKIPPED,
-    LOG_VISION_AGENT_SENDING_REGION,
-    LOG_VISION_CONTEXT_DOWNSCALE_FAILED,
-    LOG_VISION_ELEMENT_DESCRIPTION,
+    LOG_CANONICAL_JSON_SAVE_FAILED,
     LOG_CLEANUP_ITEM_FAILED,
     LOG_CLEANUP_OUTPUT_FAILED,
     LOG_CLEANUP_PERIODIC_ERROR,
+    LOG_DATA_AGENT_PROCESSING_REGION,
+    LOG_DATA_AGENT_PROMPT_NOT_FOUND,
+    LOG_DATA_AGENT_REGION_ERROR,
+    LOG_DOCX_EXPORTED,
+    LOG_DOCX_GENERATION_FAILED,
+    LOG_DOCX_SKIPPED_DISABLED,
+    LOG_DOCX_TOOLBOX_EXPORTED,
     LOG_DOWNLOAD_TOKEN_CREATED,
     LOG_DOWNLOAD_TOKEN_DIR_MISSING,
     LOG_DOWNLOAD_TOKEN_NOT_FOUND,
@@ -158,15 +152,32 @@ from backend.core.i18n.log_messages import (
     LOG_JOB_COMPLETED,
     LOG_JOB_EXECUTOR_ERROR,
     LOG_LOCK_ACQUIRED,
+    LOG_LOCK_ALREADY_HELD,
+    LOG_LOCK_COMPAT_UNWRITABLE,
     LOG_LOCK_FILE_STALE,
+    LOG_LOCK_LEGACY_FILE_STALE,
+    LOG_LOCK_OWNER_UNKNOWN,
     LOG_LOCK_RELEASED,
+    LOG_LOCK_UNUSABLE,
     LOG_LOGGER_CONFIGURED,
+    LOG_MANIFEST_STRUCTURAL_CONTAINER_SKIPPED,
+    LOG_MEDIA_INSPECT_FAILED,
+    LOG_MEDIA_INSPECT_SKIPPED_DISABLED,
+    LOG_MEDIA_INSPECT_TOOLBOX_FINISHED,
+    LOG_MODEL_CALL_ABANDONED,
+    LOG_MODEL_CALL_EXPIRED,
+    LOG_MODEL_CALL_REJECTED,
+    LOG_MODEL_CALL_STATE,
     LOG_MP3_GENERATION_FAILED,
     LOG_NO_INTERFACE_ENABLED,
     LOG_ORCHESTRATOR_EMPTY_AGENT_RESPONSE,
     LOG_ORPHAN_TASKS_CLEANED,
     LOG_ORPHAN_TASKS_CLEANUP_FAILED,
     LOG_OUTPUT_DIR_REMOVED,
+    LOG_PDDL_DOMAIN_DESCRIPTION_HASH_MISMATCH,
+    LOG_PDDL_DOMAIN_HASH_MISMATCH,
+    LOG_PDDL_ELEMENT_CROP_FAILED,
+    LOG_PDDL_EMPTY_LIST_ITEMS_DROPPED,
     LOG_PDDL_FORMULA_RECOGNIZE_EMPTY,
     LOG_PDDL_FORMULA_RECOGNIZE_UNAVAILABLE,
     LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES,
@@ -174,60 +185,66 @@ from backend.core.i18n.log_messages import (
     LOG_PDDL_FORMULAS_RECOGNIZED,
     LOG_PDDL_IGNORED_OPTIONS,
     LOG_PDDL_IMAGES_ENRICHED,
-    LOG_PDDL_TABLES_ENRICHED,
-    LOG_PDDL_TABLE_REREAD_ACCEPTED,
-    LOG_PDDL_TABLE_REREAD_REJECTED,
-    LOG_PROVIDER_BREAKER_OPEN,
-    LOG_PDDL_VISION_RETRY_PASS_PICTURES,
-    LOG_PDDL_VISION_RETRY_PASS_TABLES,
-    LOG_PDDL_ELEMENT_CROP_FAILED,
-    LOG_PDDL_EMPTY_LIST_ITEMS_DROPPED,
     LOG_PDDL_PREFERRED_PLAN_MISSING,
     LOG_PDDL_PROBLEM_HASH_MISMATCH,
-    LOG_PDDL_DOMAIN_HASH_MISMATCH,
-    LOG_PDDL_DOMAIN_DESCRIPTION_HASH_MISMATCH,
     LOG_PDDL_SELECTED_CLOSURE_MISMATCH,
-    LOG_PDF_UA_GENERATION_FAILED,
-    LOG_PDF_UA_EXPORTED,
-    LOG_PDF_UA_SKIPPED_DISABLED,
-    LOG_PDF_UA_AUDIT_SKIPPED_DISABLED,
-    LOG_PDF_UA_AUDIT_FINISHED,
+    LOG_PDDL_TABLE_REREAD_ACCEPTED,
+    LOG_PDDL_TABLE_REREAD_REJECTED,
+    LOG_PDDL_TABLES_ENRICHED,
+    LOG_PDDL_VISION_RETRY_PASS_PICTURES,
+    LOG_PDDL_VISION_RETRY_PASS_TABLES,
     LOG_PDF_UA_AUDIT_FAILED,
-    LOG_MEDIA_INSPECT_SKIPPED_DISABLED,
-    LOG_MEDIA_INSPECT_TOOLBOX_FINISHED,
-    LOG_MEDIA_INSPECT_FAILED,
-    LOG_PDF_UA_TOOLBOX_EXPORTED,
+    LOG_PDF_UA_AUDIT_FINISHED,
+    LOG_PDF_UA_AUDIT_SKIPPED_DISABLED,
+    LOG_PDF_UA_EXPORTED,
+    LOG_PDF_UA_GENERATION_FAILED,
     LOG_PDF_UA_MATH_DEGRADED,
-    LOG_TXT_EXPORTED,
-    LOG_DOCX_EXPORTED,
-    LOG_DOCX_GENERATION_FAILED,
-    LOG_DOCX_SKIPPED_DISABLED,
-    LOG_DOCX_TOOLBOX_EXPORTED,
+    LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED,
+    LOG_PDF_UA_MATH_PARTIALLY_DEGRADED,
+    LOG_PDF_UA_SKIPPED_DISABLED,
+    LOG_PDF_UA_TOOLBOX_EXPORTED,
     LOG_PIPELINE_ERROR,
     LOG_PROMPT_FILE_NOT_FOUND,
+    LOG_PROVIDER_BREAKER_OPEN,
     LOG_QUEUE_ITEM_ENQUEUED,
     LOG_SMTP_NOT_CONFIGURED,
-    LOG_STARTING_INTERFACES,
     LOG_STALE_PROCESS_INTERRUPTED,
+    LOG_STARTING_INTERFACES,
     LOG_STATUS_EDIT_UNEXPECTED,
     LOG_STATUS_MESSAGE_EDIT_FAILED,
     LOG_STATUS_MESSAGE_SEND_FAILED,
     LOG_STRUCTURAL_PROVIDER_DEGRADED,
     LOG_TASK_CANCELLED_BY_USER,
-    LOG_TEMP_DIR_REMOVED,
-    LOG_TEMP_FILE_REMOVED,
-    LOG_TELEGRAM_FILE_DOWNLOADING,
-    LOG_TELEGRAM_FILE_DOWNLOADED,
-    LOG_TELEGRAM_API_JOB_REJECTED,
     LOG_TELEGRAM_API_CONTACT_FAILED,
-    LOG_TELEGRAM_FILE_PROCESSING_ERROR,
-    LOG_TELEGRAM_JOB_STATUS_QUERY_FAILED,
-    LOG_TELEGRAM_RATE_LIMIT_WAIT,
-    LOG_TELEGRAM_SEND_FAILED_AFTER_RETRIES,
+    LOG_TELEGRAM_API_JOB_REJECTED,
+    LOG_TELEGRAM_BOT_CONNECTED,
     LOG_TELEGRAM_FEEDBACK_RECEIVED,
-    LOG_TELEGRAM_UNHANDLED_ERROR,
+    LOG_TELEGRAM_FILE_DOWNLOADED,
+    LOG_TELEGRAM_FILE_DOWNLOADING,
+    LOG_TELEGRAM_FILE_PROCESSING_ERROR,
+    LOG_TELEGRAM_GETME_FAILED,
     LOG_TELEGRAM_INTERFACE_ENABLED,
     LOG_TELEGRAM_INTERFACE_NO_TOKEN,
+    LOG_TELEGRAM_JOB_STATUS_QUERY_FAILED,
+    LOG_TELEGRAM_PRIVACY_MODE,
+    LOG_TELEGRAM_RATE_LIMIT_WAIT,
+    LOG_TELEGRAM_SEND_FAILED_AFTER_RETRIES,
+    LOG_TELEGRAM_SET_COMMANDS_FAILED,
+    LOG_TELEGRAM_UNHANDLED_ERROR,
+    LOG_TEMP_DIR_REMOVED,
+    LOG_TEMP_FILE_REMOVED,
+    LOG_TXT_EXPORTED,
+    LOG_VISION_AGENT_CONTEXT_RETRY,
+    LOG_VISION_AGENT_DESCRIPTION_TRUNCATED,
+    LOG_VISION_AGENT_RATE_LIMIT_RETRY,
+    LOG_VISION_AGENT_REGION_ERROR,
+    LOG_VISION_AGENT_REGION_RECOVERED,
+    LOG_VISION_AGENT_REGION_RETRY,
+    LOG_VISION_AGENT_REGION_SALVAGED,
+    LOG_VISION_AGENT_SENDING_REGION,
+    LOG_VISION_AGENT_TIMEOUT_RETRY,
+    LOG_VISION_CONTEXT_DOWNSCALE_FAILED,
+    LOG_VISION_ELEMENT_DESCRIPTION,
     LOG_WEB_API_UPLOAD_ERROR,
     LOG_WEB_DOWNLOAD_QUERY_FAILED,
     LOG_WEB_GLOBAL_ERROR,
@@ -239,37 +256,140 @@ from backend.core.i18n.log_messages import (
     LOG_WORKER_TASK_COMPLETED,
     LOG_WORKER_TASK_ERROR,
     LOG_WORKER_TASK_STARTING,
-    MSG_PLANNER_NOT_STARTED,
-    MSG_TIMESTAMPS_MIXED_TIMEZONES,
-    MSG_VISION_TRUNCATION_NOTICE,
+    MSG_CAUSAL_FORMULAS_FELL_BACK,
+    MSG_HEADING_GAP,
+    MSG_MANIFEST_ATTEMPT_METHOD_NOT_ADMISSIBLE,
+    MSG_MANIFEST_ATTEMPT_UNKNOWN_ARTIFACTS,
+    MSG_MANIFEST_OBLIGATION_DEPENDENCY_CYCLE,
+    MSG_MANIFEST_OBLIGATION_SELF_DEPENDENCY,
+    MSG_MANIFEST_OBLIGATION_UNKNOWN_DEPENDENCIES,
+    MSG_MANIFEST_OBLIGATION_UNKNOWN_TARGETS,
+    MSG_MODEL_CALL_CLOSED,
+    MSG_MODEL_CALL_DEADLINE,
+    MSG_MODEL_CALL_FULL,
     MSG_OBLIGATION_CODE,
     MSG_OBLIGATION_FORMULA,
+    MSG_OBLIGATION_FORMULA_CLASSIFICATION,
+    MSG_OBLIGATION_FORMULA_RECOGNITION,
     MSG_OBLIGATION_IMAGE,
+    MSG_OBLIGATION_INLINE_MATH,
+    MSG_OBLIGATION_PICTURE_DESCRIPTION,
     MSG_OBLIGATION_TABLE,
+    MSG_OBLIGATION_TABLE_ENRICHMENT,
     MSG_OBLIGATION_UNKNOWN,
+    MSG_OBLIGATION_UNSTRUCTURED_PAGE,
+    MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE,
+    MSG_PLANNER_NOT_STARTED,
     MSG_SLIDE_HEADING,
     MSG_SLIDE_HEADING_WITH_TITLE,
     MSG_STRUCTURAL_EXTRACTION_DEGRADED,
+    MSG_TIMESTAMPS_MIXED_TIMEZONES,
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
-    MSG_OBLIGATION_UNSTRUCTURED_PAGE,
-    MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE,
-    MSG_HEADING_GAP,
+    MSG_VISION_TRUNCATION_NOTICE,
 )
-from backend.core.pipeline.handlers import messages as handler_messages
-from backend.core.manifest.models import (
+from acessilia_core.i18n.stage_messages import (
+    STAGE_ANALYZING_FILE,
+    STAGE_ANALYZING_STRUCTURAL,
+    STAGE_AUDITING_PDF_UA,
+    STAGE_CANCELLATION_REQUESTED,
+    STAGE_CANCELLATION_WAITING,
+    STAGE_CANCELLED_BY_USER,
+    STAGE_CANCELLED_IN_QUEUE,
+    STAGE_CLASSIFYING_FORMULA_REGIONS,
+    STAGE_DESCRIBING_IMAGE,
+    STAGE_DOCUMENT_TOO_MANY_PAGES,
+    STAGE_ENQUEUED_WAITING,
+    STAGE_ENRICHING_FORMULAS,
+    STAGE_ENRICHING_IMAGE_DESCRIPTIONS,
+    STAGE_ENRICHING_TABLES_OCR,
+    STAGE_EXECUTING_PLAN,
+    STAGE_EXECUTING_PLAN_STEP,
+    STAGE_EXPORTING_DOCX,
+    STAGE_EXPORTING_HTML,
+    STAGE_EXPORTING_PDF_UA,
+    STAGE_EXPORTING_TXT,
+    STAGE_FAILED_DURING,
+    STAGE_GENERATING_AUDIO,
+    STAGE_GENERATING_PDDL_PLAN,
+    STAGE_MARKING_INLINE_MATH,
+    STAGE_PAGE,
+    STAGE_PAGE_OF,
+    STAGE_PAGE_UNKNOWN,
+    STAGE_PAGES,
+    STAGE_PAGES_SPAN,
+    STAGE_PENDING_UPLOAD_MISSING,
+    STAGE_PREPARING_FILE,
+    STAGE_PREPARING_IMAGE,
+    STAGE_PROCESSING_COMPLETED,
+    STAGE_PROCESSING_FAILED_LABEL,
+    STAGE_PROCESSING_FAILURE,
+    STAGE_PROCESSING_FINISHED,
+    STAGE_PROCESSING_PAGE,
+    STAGE_PROCESSING_WITH_AI,
+    STAGE_QUEUE_WAITING_POSITION,
+    STAGE_RECOGNIZING_FORMULA,
+    STAGE_RECOGNIZING_TABLE,
+    STAGE_RESTART_CANCELLED,
+    STAGE_RESTART_INTERRUPTED,
+    STAGE_RESTART_INTERRUPTED_DURING,
+    STAGE_RESTART_RESUBMIT,
+    STAGE_SPLITTING_PDF_PAGES,
+    STAGE_STRUCTURAL_EXTRACTION_FAILED,
+    STAGE_VALIDATING_PLAN_DRY_RUN,
+)
+from acessilia_core.manifest.models import (
     MSG_CHAR_RANGE_REVERSED,
     MSG_DUPLICATE_ELEMENT_IDS,
     MSG_DUPLICATE_PAGE_NUMBERS,
     MSG_ELEMENT_UNKNOWN_PAGE,
     MSG_PAGE_DUPLICATE_ELEMENT_IDS,
     MSG_PAGE_UNKNOWN_ELEMENTS,
+    MSG_PARENT_CYCLE,
     MSG_PARENT_REF_MISMATCH,
     MSG_PROVENANCE_UNKNOWN_PAGE,
-    MSG_PARENT_CYCLE,
     MSG_SELF_PARENT,
     MSG_UNKNOWN_PARENT,
 )
-from backend.core.pipeline.validators import (
+from acessilia_core.pipeline.elements import MSG_UNDESCRIBED_PICTURE_ALT
+from acessilia_core.pipeline.handlers import messages as handler_messages
+from acessilia_core.pipeline.payload import (
+    MSG_LETTERHEAD_TEXT,
+    MSG_PICTURES_NOT_DESCRIBED,
+    MSG_SCENE_TEXT_IN_PICTURE,
+    MSG_TABLES_NOT_READ,
+)
+from acessilia_core.planning.messages import (
+    MSG_ACTION_REJECTS_EXECUTION_PARAMETERS,
+    MSG_COMPARISON_OUTCOME_KEY_MISMATCH,
+    MSG_COMPARISON_REQUIRES_BOTH_BACKENDS,
+    MSG_EXECUTE_OBLIGATION_MISSING_FIELDS,
+    MSG_EXPECTED_TOTAL_COST_MISMATCH,
+    MSG_NOMINAL_PLAN_MUST_END_COMPLETE_JOB,
+    MSG_PLAN_CONTAINS_UNSELECTED_OBLIGATION,
+    MSG_PLAN_INDICES_CONSECUTIVE_FROM_ZERO,
+    MSG_PLANNER_OUTCOME_FAILED_MUST_NOT_PASS_VALIDATION,
+    MSG_PLANNER_OUTCOME_FAILED_REQUIRES_ERROR,
+    MSG_PLANNER_OUTCOME_MUST_PASS_VALIDATION,
+    MSG_PLANNER_OUTCOME_SOLVED_MUST_NOT_CARRY_ERROR,
+    MSG_PLANNER_OUTCOME_SOLVED_REQUIRES_FIELDS,
+)
+from acessilia_core.toolbox.toolbox_math_tools import (
+    MSG_MATHML_REJECTED,
+    MSG_MATHML_UNAVAILABLE,
+    MSG_SPEECH_REJECTED,
+    MSG_SPEECH_UNAVAILABLE,
+)
+from backend.services.validators import (
+    MSG_FILE_TOO_LARGE,
+    MSG_INVALID_EMAIL_ADDRESS,
+    MSG_UNSUPPORTED_FORMAT,
+)
+from docstruct.tables.ast import (
+    MSG_TABLE_TEXT_CAPTION,
+    MSG_TABLE_TEXT_FOOTER,
+    MSG_TABLE_TEXT_ROW,
+)
+from docstruct.validation import (
     MSG_BLOCK_NOT_ALLOWED_IN_PROFILE,
     MSG_CANONICAL_DOC_NOT_OBJECT,
     MSG_DOCUMENT_NO_SECTIONS,
@@ -306,104 +426,64 @@ from backend.core.pipeline.validators import (
     MSG_TECHNICAL_METADATA_IN_TXT,
     MSG_UNKNOWN_EXPORT_PROFILE,
 )
-from backend.core.export.messages import (
-    MSG_AUDIT_FAILED,
-    MSG_DEFAULT_ACCESSIBLE_TITLE,
-    MSG_DOCX_DISABLED,
-    MSG_PDF_UA_DISABLED,
-    MSG_UNSUPPORTED_EXPORT_FORMAT,
+from frontend.telegram.messages import (
+    MSG_ACCESSIBLE_PACKAGE_READY,
+    MSG_ADMIN_ONLY,
+    MSG_BOT_PAUSED,
+    MSG_BOT_RESUMED,
+    MSG_CACHE_CLEAR_FAILED,
+    MSG_CACHE_CLEARED,
+    MSG_CANCEL_NO_TASK,
+    MSG_CONTACT_SERVER_FAILED,
+    MSG_DOWNLOAD_LINK_EMAILED,
+    MSG_DOWNLOADING_FILE,
+    MSG_EMAIL_CONFIGURED,
+    MSG_EMAIL_HINT,
+    MSG_FEEDBACK_PROMPT,
+    MSG_FEEDBACK_THANKS,
+    MSG_FILE_RECEIVED,
+    MSG_FORMATS_TEXT,
+    MSG_HEALTH_ACTIVE_MODEL,
+    MSG_HEALTH_API,
+    MSG_HEALTH_API_ERROR,
+    MSG_HEALTH_API_OFFLINE,
+    MSG_HEALTH_DISK_FREE,
+    MSG_HEALTH_PROVIDER,
+    MSG_HEALTH_TEMP_MISSING,
+    MSG_HEALTH_TEMP_OK,
+    MSG_HEALTH_UNKNOWN,
+    MSG_HELP_TEXT,
+    MSG_MODE_BAIXO_ON,
+    MSG_MODE_DETAILED_ON,
+    MSG_MODE_MEDIO_ON,
+    MSG_MODE_NORMAL_ON,
+    MSG_MODE_OCR_ON,
+    MSG_NO_TASK_REGISTERED,
+    MSG_OLLAMA_OFFLINE,
+    MSG_OLLAMA_ONLINE,
+    MSG_OLLAMA_UNEXPECTED,
+    MSG_PACKAGE_EMAIL_CONFIGURED,
+    MSG_PACKAGE_PDF_UA_MISSING,
+    MSG_PHOTO_RECEIVED,
+    MSG_PROCESS_FAILED_BASE,
+    MSG_PROCESSING_ERROR_GENERIC,
+    MSG_PROCESSING_TIMEOUT,
+    MSG_QUEUE_POSITION,
+    MSG_START_TEXT,
+    MSG_STATUS_CONVERSION_DONE,
+    MSG_STATUS_NO_TASK,
+    MSG_STATUS_PROCESSING_FAILED,
+    MSG_STATUS_SUMMARY,
+    MSG_STATUS_TASK_NOT_FOUND,
+    MSG_SUBMIT_FAILED,
+    MSG_TASK_CANCEL_DONE,
+    MSG_TASK_CANCEL_FAILED,
+    MSG_TASK_CANCELLED,
+    MSG_TASK_ENQUEUED,
+    MSG_TELEGRAM_FILE_TOO_LARGE,
+    MSG_WAITING_IN_QUEUE,
 )
-from backend.core.pipeline.payload import (
-    MSG_PICTURES_NOT_DESCRIBED,
-    MSG_LETTERHEAD_TEXT,
-    MSG_TABLES_NOT_READ,
-)
-from backend.core.pipeline.elements import MSG_UNDESCRIBED_PICTURE_ALT
-from backend.core.export.markers import (
-    MSG_OBJECT_MARKER_FORMULA,
-    MSG_OBJECT_MARKER_IMAGE,
-    MSG_OBJECT_MARKER_TABLE,
-)
-from backend.core.export.renderers.html_renderer import (
-    MSG_HTML_IMAGE_DESCRIPTION,
-    MSG_HTML_TABLE_OF_CONTENTS,
-    MSG_HTML_TABLE_REGION,
-)
-from backend.core.pipeline.table_ast import (
-    MSG_TABLE_TEXT_CAPTION,
-    MSG_TABLE_TEXT_FOOTER,
-    MSG_TABLE_TEXT_ROW,
-)
-from backend.core.i18n.stage_messages import (
-    STAGE_CANCELLATION_REQUESTED,
-    STAGE_CANCELLATION_WAITING,
-    STAGE_RESTART_CANCELLED,
-    STAGE_RESTART_INTERRUPTED,
-    STAGE_RESTART_RESUBMIT,
-    STAGE_PENDING_UPLOAD_MISSING,
-
-    STAGE_ANALYZING_FILE,
-    STAGE_ANALYZING_STRUCTURAL,
-    STAGE_STRUCTURAL_EXTRACTION_FAILED,
-    STAGE_DOCUMENT_TOO_MANY_PAGES,
-    STAGE_CANCELLED_BY_USER,
-    STAGE_CANCELLED_IN_QUEUE,
-    STAGE_ENQUEUED_WAITING,
-    STAGE_ENRICHING_FORMULAS,
-    STAGE_ENRICHING_IMAGE_DESCRIPTIONS,
-    STAGE_ENRICHING_TABLES_OCR,
-    STAGE_EXPORTING_DOCX,
-    STAGE_EXPORTING_HTML,
-    STAGE_EXPORTING_PDF_UA,
-    STAGE_AUDITING_PDF_UA,
-    STAGE_EXPORTING_TXT,
-    STAGE_GENERATING_AUDIO,
-    STAGE_GENERATING_PDDL_PLAN,
-    STAGE_PREPARING_FILE,
-    STAGE_PREPARING_IMAGE,
-    STAGE_PROCESSING_COMPLETED,
-    STAGE_PROCESSING_FAILED_LABEL,
-    STAGE_PROCESSING_FAILURE,
-    STAGE_PROCESSING_FINISHED,
-    STAGE_PROCESSING_PAGE,
-    STAGE_PROCESSING_WITH_AI,
-    STAGE_QUEUE_WAITING_POSITION,
-    STAGE_SPLITTING_PDF_PAGES,
-    STAGE_VALIDATING_PLAN_DRY_RUN,
-    STAGE_EXECUTING_PLAN,
-    STAGE_DESCRIBING_IMAGE,
-    STAGE_RECOGNIZING_FORMULA,
-    STAGE_RECOGNIZING_TABLE,
-    STAGE_EXECUTING_PLAN_STEP,
-    STAGE_PAGE,
-    STAGE_PAGE_OF,
-    STAGE_PAGES,
-    STAGE_PAGE_UNKNOWN,
-    STAGE_FAILED_DURING,
-    STAGE_RESTART_INTERRUPTED_DURING,
-)
-from backend.core.toolbox.toolbox_math_tools import (
-    MSG_MATHML_REJECTED,
-    MSG_MATHML_UNAVAILABLE,
-    MSG_SPEECH_REJECTED,
-    MSG_SPEECH_UNAVAILABLE,
-)
-from backend.services.validators import MSG_FILE_TOO_LARGE, MSG_INVALID_EMAIL_ADDRESS, MSG_UNSUPPORTED_FORMAT
 from frontend.web.messages import (
-    WEB_JOB_TITLE,
-    WEB_JOB_PENDING,
-    WEB_JOB_CLOSE_INFO,
-    WEB_JOB_DOWNLOAD,
-    WEB_JOB_EMAIL_FAILED,
-    WEB_JOB_EMAIL_SENT,
-    WEB_JOB_FAILURE_EMAIL_FAILED,
-    WEB_JOB_FAILURE_EMAIL_SENT,
-    WEB_JOB_UNAVAILABLE,
-    WEB_JOB_STATUS,
-    WEB_JOB_ERRORS,
-    WEB_JOB_HOME,
-    WEB_JOB_EMAIL_UNKNOWN,
-    WEB_ERROR_INVALID_RECEIPT,
     WEB_AGENT_DATA_DESCRIPTION,
     WEB_AGENT_DATA_INSTRUCTIONS_FALLBACK,
     WEB_AGENT_OS_DESCRIPTION,
@@ -417,7 +497,9 @@ from frontend.web.messages import (
     WEB_ERROR_DOWNLOAD_INVALID,
     WEB_ERROR_DOWNLOAD_UNAVAILABLE,
     WEB_ERROR_INTERNAL,
+    WEB_ERROR_INVALID_RECEIPT,
     WEB_ERROR_UPLOAD_GENERIC,
+    WEB_FOOTER,
     WEB_FORMAT_DOCX,
     WEB_FORMAT_HTML,
     WEB_FORMAT_MP3,
@@ -425,7 +507,6 @@ from frontend.web.messages import (
     WEB_FORMAT_PDF_UA,
     WEB_FORMAT_TXT,
     WEB_FORMAT_ZIP,
-    WEB_FOOTER,
     WEB_INDEX_DOC_LABEL,
     WEB_INDEX_EMAIL_HELP,
     WEB_INDEX_EMAIL_LABEL,
@@ -433,70 +514,26 @@ from frontend.web.messages import (
     WEB_INDEX_INTRO,
     WEB_INDEX_SUBMIT_BUTTON,
     WEB_INDEX_TITLE,
+    WEB_JOB_CLOSE_INFO,
+    WEB_JOB_DOWNLOAD,
+    WEB_JOB_EMAIL_FAILED,
+    WEB_JOB_EMAIL_SENT,
+    WEB_JOB_EMAIL_UNKNOWN,
+    WEB_JOB_ERRORS,
+    WEB_JOB_FAILURE_EMAIL_FAILED,
+    WEB_JOB_FAILURE_EMAIL_SENT,
+    WEB_JOB_HOME,
+    WEB_JOB_PENDING,
+    WEB_JOB_STATUS,
+    WEB_JOB_TITLE,
+    WEB_JOB_UNAVAILABLE,
     WEB_LOGO_ALT,
     WEB_RATE_LIMIT_EXCEEDED,
     WEB_SUCCESS_QUEUED,
 )
-from frontend.telegram.messages import (
-    MSG_ACCESSIBLE_PACKAGE_READY,
-    MSG_PACKAGE_PDF_UA_MISSING,
-    MSG_PACKAGE_EMAIL_CONFIGURED,
-    MSG_BOT_PAUSED,
-    MSG_BOT_RESUMED,
-    MSG_ADMIN_ONLY,
-    MSG_CACHE_CLEARED,
-    MSG_CACHE_CLEAR_FAILED,
-    MSG_CANCEL_NO_TASK,
-    MSG_CONTACT_SERVER_FAILED,
-    MSG_DOWNLOADING_FILE,
-    MSG_DOWNLOAD_LINK_EMAILED,
-    MSG_EMAIL_CONFIGURED,
-    MSG_EMAIL_HINT,
-    MSG_FEEDBACK_PROMPT,
-    MSG_FEEDBACK_THANKS,
-    MSG_FILE_RECEIVED,
-    MSG_FORMATS_TEXT,
-    MSG_HEALTH_ACTIVE_MODEL,
-    MSG_HEALTH_API,
-    MSG_HEALTH_API_ERROR,
-    MSG_HEALTH_API_OFFLINE,
-    MSG_HEALTH_DISK_FREE,
-    MSG_HEALTH_PROVIDER,
-    MSG_HEALTH_UNKNOWN,
-    MSG_HEALTH_TEMP_MISSING,
-    MSG_HEALTH_TEMP_OK,
-    MSG_HELP_TEXT,
-    MSG_MODE_BAIXO_ON,
-    MSG_MODE_DETAILED_ON,
-    MSG_MODE_MEDIO_ON,
-    MSG_MODE_NORMAL_ON,
-    MSG_MODE_OCR_ON,
-    MSG_NO_TASK_REGISTERED,
-    MSG_OLLAMA_OFFLINE,
-    MSG_OLLAMA_ONLINE,
-    MSG_OLLAMA_UNEXPECTED,
-    MSG_PHOTO_RECEIVED,
-    MSG_PROCESS_FAILED_BASE,
-    MSG_PROCESSING_ERROR_GENERIC,
-    MSG_PROCESSING_TIMEOUT,
-    MSG_QUEUE_POSITION,
-    MSG_START_TEXT,
-    MSG_STATUS_CONVERSION_DONE,
-    MSG_STATUS_NO_TASK,
-    MSG_STATUS_PROCESSING_FAILED,
-    MSG_STATUS_SUMMARY,
-    MSG_STATUS_TASK_NOT_FOUND,
-    MSG_TELEGRAM_FILE_TOO_LARGE,
-    MSG_SUBMIT_FAILED,
-    MSG_TASK_CANCELLED,
-    MSG_TASK_CANCEL_DONE,
-    MSG_TASK_CANCEL_FAILED,
-    MSG_TASK_ENQUEUED,
-    MSG_WAITING_IN_QUEUE,
-)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_LOCALES_DIR: Path = PROJECT_ROOT / "backend" / "core" / "i18n" / "locales"
+DEFAULT_LOCALES_DIR: Path = PROJECT_ROOT / "libs" / "core" / "src" / "acessilia_core" / "i18n" / "locales"
 SUPPORTED_LOCALES: tuple[str, ...] = ("en_US", "pt_BR")
 #: Locale whose strings act as canonical English identity lookups.
 DEFAULT_LOCALE: str = "en_US"
@@ -504,7 +541,7 @@ DEFAULT_LOCALE: str = "en_US"
 #: Value stamped into ``POT-Creation-Date``.
 #:
 #: Babel defaults the header to ``datetime.now()``, so regenerating the catalogs
-#: rewrote that one header line and left ``backend/core/i18n/locales`` dirty even when not a
+#: rewrote that one header line and left ``libs/core/src/acessilia_core/i18n/locales`` dirty even when not a
 #: single message had changed. `tests/test_i18n.py` regenerates the checked-in tree
 #: on purpose, which made every test run a source-tree modification and, when the
 #: worktree was not restored, made unrelated tests time-sensitive.
@@ -520,6 +557,7 @@ CATALOG_CREATION_DATE: datetime = datetime(
 #: Canonical English msgids surfaced to end users at runtime; every id must carry a non-blank pt_BR translation in
 #: TRANSLATIONS before catalogs are allowed to be written out, per the module's completeness-validation contract.
 MESSAGES: tuple[str, ...] = (
+    "Prose text requires remote normalization assessment.",
     MSG_MATHML_UNAVAILABLE,
     MSG_SPEECH_UNAVAILABLE,
     MSG_MATHML_REJECTED,
@@ -576,6 +614,8 @@ MESSAGES: tuple[str, ...] = (
     STAGE_STRUCTURAL_EXTRACTION_FAILED,
     STAGE_DOCUMENT_TOO_MANY_PAGES,
     STAGE_ENRICHING_FORMULAS,
+    STAGE_CLASSIFYING_FORMULA_REGIONS,
+    STAGE_MARKING_INLINE_MATH,
     STAGE_ENRICHING_IMAGE_DESCRIPTIONS,
     STAGE_ENRICHING_TABLES_OCR,
     STAGE_GENERATING_PDDL_PLAN,
@@ -588,6 +628,7 @@ MESSAGES: tuple[str, ...] = (
     STAGE_PAGE,
     STAGE_PAGE_OF,
     STAGE_PAGES,
+    STAGE_PAGES_SPAN,
     STAGE_PAGE_UNKNOWN,
     STAGE_FAILED_DURING,
     STAGE_RESTART_INTERRUPTED_DURING,
@@ -657,6 +698,7 @@ MESSAGES: tuple[str, ...] = (
     API_FORMAT_INVALID,
     API_FILE_NOT_FOUND,
     API_LOG_FILE_NOT_FOUND,
+    API_AUDIT_NOT_CONFIGURED,
     API_OBSERVABILITY_NOT_CONFIGURED,
     API_OPERATIONS_NOT_CONFIGURED,
     API_TOKEN_INVALID,
@@ -664,6 +706,11 @@ MESSAGES: tuple[str, ...] = (
     # Manifest/planner internal diagnostic strings surfaced in logs or model validation errors.
     MSG_OBLIGATION_IMAGE,
     MSG_OBLIGATION_TABLE,
+    MSG_OBLIGATION_FORMULA_CLASSIFICATION,
+    MSG_OBLIGATION_FORMULA_RECOGNITION,
+    MSG_OBLIGATION_INLINE_MATH,
+    MSG_OBLIGATION_PICTURE_DESCRIPTION,
+    MSG_OBLIGATION_TABLE_ENRICHMENT,
     MSG_OBLIGATION_FORMULA,
     MSG_OBLIGATION_CODE,
     MSG_OBLIGATION_UNKNOWN,
@@ -672,7 +719,7 @@ MESSAGES: tuple[str, ...] = (
     MSG_OBLIGATION_UNSTRUCTURED_PAGE,
     MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE,
     MSG_HEADING_GAP,
-    # Nominal-plan executor error and status messages (backend/core/execution/messages.py),
+    # Nominal-plan executor error and status messages (libs/core/src/acessilia_core/execution/messages.py),
     # raised or recorded by ExecutorAgent/MethodRegistry; placeholders substituted at call time.
     EXE_METHOD_NAME_REQUIRED,
     EXE_PLAN_DIFFERENT_DOMAIN,
@@ -685,6 +732,10 @@ MESSAGES: tuple[str, ...] = (
     EXE_PLAN_UNKNOWN_OBLIGATIONS,
     EXE_START_JOB_INVALID_STATE,
     EXE_OBLIGATION_NOT_FOUND,
+    EXE_OBLIGATION_REMOVED,
+    EXE_OBLIGATION_WAITS_FOR_OPEN,
+    EXE_DEPENDENCY_REMOVED,
+    EXE_DISCOVERED_OBLIGATIONS_OPEN,
     EXE_DRY_RUN_SIMULATED,
     EXE_NO_HANDLER_REGISTERED,
     EXE_RESULT_REJECTED,
@@ -693,6 +744,7 @@ MESSAGES: tuple[str, ...] = (
     EXE_JOB_NOT_PROCESSING,
     EXE_OBLIGATION_NOT_SELECTED,
     EXE_OBLIGATION_ALREADY_SATISFIED,
+    EXE_OBLIGATION_CHANGED,
     EXE_OBLIGATION_KIND_MISMATCH,
     EXE_METHOD_NOT_ADMISSIBLE,
     EXE_METHOD_ALREADY_TRIED,
@@ -700,6 +752,12 @@ MESSAGES: tuple[str, ...] = (
     MSG_PLANNER_NOT_STARTED,
     MSG_TIMESTAMPS_MIXED_TIMEZONES,
     MSG_VISION_TRUNCATION_NOTICE,
+    MSG_MANIFEST_ATTEMPT_METHOD_NOT_ADMISSIBLE,
+    MSG_MANIFEST_ATTEMPT_UNKNOWN_ARTIFACTS,
+    MSG_MANIFEST_OBLIGATION_DEPENDENCY_CYCLE,
+    MSG_MANIFEST_OBLIGATION_SELF_DEPENDENCY,
+    MSG_MANIFEST_OBLIGATION_UNKNOWN_DEPENDENCIES,
+    MSG_MANIFEST_OBLIGATION_UNKNOWN_TARGETS,
     MSG_EXECUTE_OBLIGATION_MISSING_FIELDS,
     MSG_ACTION_REJECTS_EXECUTION_PARAMETERS,
     MSG_PLAN_INDICES_CONSECUTIVE_FROM_ZERO,
@@ -713,18 +771,17 @@ MESSAGES: tuple[str, ...] = (
     MSG_PLANNER_OUTCOME_FAILED_MUST_NOT_PASS_VALIDATION,
     MSG_COMPARISON_REQUIRES_BOTH_BACKENDS,
     MSG_COMPARISON_OUTCOME_KEY_MISMATCH,
-    MSG_PLANNING_COMPARISON_SCHEMA_DESCRIPTION,
-    MSG_NOMINAL_PLAN_SCHEMA_DESCRIPTION,
-    # Execution-model validation/schema strings consumed by backend/core/execution/models.py.
+    # Execution-model validation strings consumed by libs/core/src/acessilia_core/execution/models.py.
     MSG_METHOD_RESULT_SUCCESS_REQUIRES_VALIDATION,
     MSG_METHOD_RESULT_DUPLICATE_ARTIFACT_IDS,
-    MSG_EXECUTION_REPORT_SCHEMA_DESCRIPTION,
+    MSG_METHOD_RESULT_FAILURE_KIND_REQUIRES_FAILURE,
+    MSG_EXECUTION_STEP_FAILURE_KIND_REQUIRES_FAILED,
     # Tracker finish receipts shown when editing the live progress message at job end.
     MSG_STATUS_CONVERSION_DONE,
     MSG_STATUS_PROCESSING_FAILED,
     # Canonical-document / export-profile / output-text validation findings
-    # (backend/core/pipeline/validators.py), surfaced in audit reports and ValueError
-    # messages raised by backend/core/export/pandoc_exporter.py.
+    # (docstruct.validation), surfaced in audit reports and ValueError messages
+    # raised by libs/core/src/acessilia_core/export/pandoc_exporter.py.
     MSG_CANONICAL_DOC_NOT_OBJECT,
     MSG_FIELD_MISSING,
     MSG_SECTIONS_NOT_LIST,
@@ -761,23 +818,25 @@ MESSAGES: tuple[str, ...] = (
     MSG_TABLE_AST_CELL_NO_TEXT,
     MSG_TABLE_AST_WIDTH_INCONSISTENT,
     # Pandoc exporter runtime errors and default document title
-    # (backend/core/export/messages.py), surfaced as RuntimeError/ValueError
+    # (libs/core/src/acessilia_core/export/messages.py), surfaced as RuntimeError/ValueError
     # text in logs and HTTP error details.
     MSG_DEFAULT_ACCESSIBLE_TITLE,
     MSG_DOCX_DISABLED,
     MSG_PDF_UA_DISABLED,
     MSG_AUDIT_FAILED,
+    MSG_CANONICAL_SCHEMA_FAILED,
     MSG_UNSUPPORTED_EXPORT_FORMAT,
-    # HTML renderer UI chrome (backend/core/export/renderers/html_renderer.py).
+    # HTML renderer UI chrome (libs/core/src/acessilia_core/export/renderers/html_renderer.py).
     MSG_HTML_TABLE_OF_CONTENTS,
     MSG_UNDESCRIBED_PICTURE_ALT,
     MSG_LETTERHEAD_TEXT,
+    MSG_SCENE_TEXT_IN_PICTURE,
     MSG_OBJECT_MARKER_IMAGE,
     MSG_OBJECT_MARKER_TABLE,
     MSG_OBJECT_MARKER_FORMULA,
     MSG_HTML_IMAGE_DESCRIPTION,
     MSG_HTML_TABLE_REGION,
-    # TXT table line templates (backend/core/pipeline/table_ast.py).
+    # TXT table line templates (docstruct.tables.ast).
     MSG_TABLE_TEXT_CAPTION,
     MSG_TABLE_TEXT_ROW,
     MSG_TABLE_TEXT_FOOTER,
@@ -814,15 +873,20 @@ MESSAGES: tuple[str, ...] = (
     WEB_ERROR_DOWNLOAD_UNAVAILABLE,
     WEB_RATE_LIMIT_EXCEEDED,
     WEB_SUCCESS_QUEUED,
-    # Server-side runtime log and e-mail message ids (backend/core/i18n/log_messages.py),
+    # Server-side runtime log and e-mail message ids (libs/core/src/acessilia_core/i18n/log_messages.py),
     # resolved at log time through t() so local logs and outgoing e-mail content
     # follow the server-side detected locale (shell locale, then .env LOCALE,
     # then en_US) per the project i18n goal for operator-facing output.
     LOG_LOGGER_CONFIGURED,
     LOG_BOT_ALREADY_RUNNING,
+    LOG_LOCK_ALREADY_HELD,
+    LOG_LOCK_COMPAT_UNWRITABLE,
     LOG_LOCK_FILE_STALE,
+    LOG_LOCK_LEGACY_FILE_STALE,
+    LOG_LOCK_OWNER_UNKNOWN,
     LOG_LOCK_ACQUIRED,
     LOG_LOCK_RELEASED,
+    LOG_LOCK_UNUSABLE,
     LOG_API_INTERFACE_ENABLED,
     LOG_TELEGRAM_INTERFACE_ENABLED,
     LOG_TELEGRAM_INTERFACE_NO_TOKEN,
@@ -832,6 +896,10 @@ MESSAGES: tuple[str, ...] = (
     LOG_BOT_INTERRUPTED_BY_USER,
     LOG_BOT_SHUTTING_DOWN,
     LOG_BOT_STARTED,
+    LOG_TELEGRAM_BOT_CONNECTED,
+    LOG_TELEGRAM_PRIVACY_MODE,
+    LOG_TELEGRAM_GETME_FAILED,
+    LOG_TELEGRAM_SET_COMMANDS_FAILED,
     LOG_BOT_STARTING_POLLING,
     LOG_BOT_TOKEN_NOT_CONFIGURED,
     LOG_FATAL_ERROR_IN_BOT,
@@ -894,6 +962,8 @@ MESSAGES: tuple[str, ...] = (
     LOG_MEDIA_INSPECT_FAILED,
     LOG_PDF_UA_TOOLBOX_EXPORTED,
     LOG_PDF_UA_MATH_DEGRADED,
+    LOG_PDF_UA_MATH_PARTIALLY_DEGRADED,
+    LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED,
     LOG_TXT_EXPORTED,
     LOG_DOCX_EXPORTED,
     LOG_DOCX_GENERATION_FAILED,
@@ -981,7 +1051,7 @@ MESSAGES: tuple[str, ...] = (
     LOG_STALE_PROCESS_INTERRUPTED,
     LOG_AGNO_NOT_INSTALLED,
     # Document invariants of the processing manifest (docstruct.manifest), raised
-    # by ProcessingManifest's validator in backend/core/manifest/models.py.
+    # by ProcessingManifest's validator in libs/core/src/acessilia_core/manifest/models.py.
     MSG_DUPLICATE_ELEMENT_IDS,
     MSG_UNKNOWN_PARENT,
     MSG_SELF_PARENT,
@@ -994,13 +1064,14 @@ MESSAGES: tuple[str, ...] = (
     MSG_PROVENANCE_UNKNOWN_PAGE,
     MSG_CHAR_RANGE_REVERSED,
     MSG_STRUCTURAL_EXTRACTION_DEGRADED,
+    MSG_CAUSAL_FORMULAS_FELL_BACK,
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
     # Method results of the deterministic handlers and the VLM judge (#410).
     *handler_messages.SINGLE_MESSAGES,
 )
 
 #: Step messages of the deterministic handlers and the VLM judge (#410). The
-#: English msgids live in ``backend.core.pipeline.handlers.messages``; these are
+#: English msgids live in ``acessilia_core.pipeline.handlers.messages``; these are
 #: their pt-BR translations. Every one is user-facing: the executor persists the
 #: message in the obligation attempts and the orchestrator publishes it as
 #: ``last_message``.
@@ -1010,10 +1081,10 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
     handler_messages.MSG_VISION_UNDESCRIBED: "Imagem sem descrição textual: {ids}",
     handler_messages.MSG_TABLE_NO_TABLE: "Nenhuma tabela encontrada para a obrigação",
     handler_messages.MSG_TABLE_NO_STRUCTURE: "Tabela sem estrutura tabular: {ids}",
-    handler_messages.MSG_CODE_NO_CODE: "Nenhum bloco de código encontrado para a obrigação",
     handler_messages.MSG_NORMALIZE_NO_TEXT: "Nenhum texto elegível para normalização",
+    handler_messages.MSG_NORMALIZE_FAILED: "Falha na normalização de texto ({reason}); nenhum alvo foi atualizado",
+    handler_messages.MSG_NORMALIZE_STALE: "A resposta da normalização de texto está obsoleta; nenhum alvo foi atualizado",
     handler_messages.MSG_UNICODE_REPAIR_NO_TEXT: "Nenhum texto elegível para reparo Unicode",
-    handler_messages.MSG_REPETITION_NONE: "Nenhuma repetição degenerada encontrada nos alvos",
     handler_messages.MSG_LINE_NUMBERS_NONE: "Nenhum número de linha marginal encontrado",
     handler_messages.MSG_VERSE_NONE: "Nenhum bloco de verso elegível para fragmentação",
     handler_messages.MSG_TAILJOIN_NONE: "Nenhum bloco de cauda elegível para união",
@@ -1026,10 +1097,19 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
         "Escalonado para revisão humana: nenhum método automático satisfez "
         "{kind} ({obligation_id})"
     ),
+    handler_messages.MSG_CAUSAL_DEGRADED: "Perfil causal: a fórmula foi entregue só como LaTeX ({outcome})",
+    handler_messages.MSG_CAUSAL_UNDELIVERED: (
+        "Perfil causal: a fórmula não foi entregue ({status}; o ciclo terminou em {outcome})"
+    ),
     handler_messages.MSG_SKELETON_NO_MATCH: "Esqueleto do provider secundário não casou com a página",
     handler_messages.MSG_SKELETON_APPLIED: "Ordem do esqueleto aplicada nas páginas {pages}",
     handler_messages.MSG_SKELETON_CONFIRMED: "Ordem do esqueleto confirmada nas páginas {pages}",
     handler_messages.MSG_XYCUT_NONE: "XY-cut não identificou uma mudança de ordem de leitura",
+    handler_messages.MSG_RESCUE_RESTORED: "Blocos restaurados do provider primário: {count} (páginas {pages})",
+    handler_messages.MSG_RESCUE_ROUTED_COMPLETE: "As páginas {pages}, tomadas do provider secundário, já trazem o texto do provider primário",
+    handler_messages.MSG_RESCUE_PRIMARY_KEPT: "As páginas {pages} mantêm a extração do provider primário; nenhum bloco falta",
+    handler_messages.MSG_RESCUE_FUSED_PAGES: "As páginas {pages} foram reescritas pela fusão de texto; os blocos do provider primário não estão mais disponíveis",
+    handler_messages.MSG_RESCUE_REPLACED_UNKNOWN: "As páginas {pages} vieram de {provider}, mas a extração não guarda a página primária que elas substituíram",
     handler_messages.MSG_XYCUT_APPLIED: "Ordem de leitura XY-cut aplicada nas páginas {pages}",
     handler_messages.MSG_SECONDARY_MISSING: (
         "Extração do provider secundário ausente do manifesto"
@@ -1083,29 +1163,53 @@ HANDLER_PLURAL_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
         "Descrição validada para {count} imagem",
         "Descrições validadas para {count} imagens",
     ),
+    handler_messages.MSG_INLINE_MATH_MARKED: (
+        "Matemática inline rodou para {count} elemento: {marked} trechos marcados em {elements} "
+        "elementos, {unmatched} sem correspondência; detecção: {detection}",
+        "Matemática inline rodou para {count} elementos: {marked} trechos marcados em {elements} "
+        "elementos, {unmatched} sem correspondência; detecção: {detection}",
+    ),
+    handler_messages.MSG_FORMULA_REGIONS_CLASSIFIED: (
+        "Classificação de regiões de fórmula rodou para {count} fórmula: {math} matemáticas, "
+        "{pictures} desenhos descritos como imagens, {unresolved} enviadas para revisão humana, "
+        "{already} decididas antes desta tentativa; ficaram sem classificação: {left}",
+        "Classificação de regiões de fórmula rodou para {count} fórmulas: {math} matemáticas, "
+        "{pictures} desenhos descritos como imagens, {unresolved} enviadas para revisão humana, "
+        "{already} decididas antes desta tentativa; ficaram sem classificação: {left}",
+    ),
+    handler_messages.MSG_FORMULAS_RECOGNIZED: (
+        "Reconhecimento de fórmulas rodou para {count} fórmula: {recognized} reconhecidas "
+        "({methods}), {numbered} números de equação separados, {pictures} lidas como imagens; "
+        "ficaram como estavam: {left}",
+        "Reconhecimento de fórmulas rodou para {count} fórmulas: {recognized} reconhecidas "
+        "({methods}), {numbered} números de equação separados, {pictures} lidas como imagens; "
+        "ficaram como estavam: {left}",
+    ),
+    handler_messages.MSG_PICTURES_DESCRIBED: (
+        "Descrição de imagens rodou para {count} imagem: {described} descritas, {formulas} lidas "
+        "como fórmulas, {already} já descritas; ficaram sem descrição: {left}",
+        "Descrição de imagens rodou para {count} imagens: {described} descritas, {formulas} lidas "
+        "como fórmulas, {already} já descritas; ficaram sem descrição: {left}",
+    ),
+    handler_messages.MSG_TABLES_ENRICHED: (
+        "Enriquecimento de tabelas rodou para {count} tabela: {needing} precisavam de leitura, "
+        "{structured} ganharam estrutura; ficaram como estavam: {left}; matemática inline: "
+        "{inline} ({marked} trechos marcados)",
+        "Enriquecimento de tabelas rodou para {count} tabelas: {needing} precisavam de leitura, "
+        "{structured} ganharam estrutura; ficaram como estavam: {left}; matemática inline: "
+        "{inline} ({marked} trechos marcados)",
+    ),
     handler_messages.MSG_TABLE_VALIDATED: (
         "Estrutura tabular validada para {count} tabela",
         "Estruturas tabulares validadas para {count} tabelas",
     ),
-    handler_messages.MSG_CODE_NORMALIZED: (
-        "Código normalizado em {count} bloco",
-        "Código normalizado em {count} blocos",
-    ),
-    handler_messages.MSG_CODE_NORMALIZED_PARTIAL: (
-        "Código normalizado em {done}/{total} bloco",
-        "Código normalizado em {done}/{total} blocos",
-    ),
     handler_messages.MSG_NORMALIZE_APPLIED: (
-        "Normalização determinística aplicada em {count} elemento",
-        "Normalização determinística aplicada em {count} elementos",
+        "Normalização avaliada em {count} elemento; alterações: {changed}",
+        "Normalização avaliada em {count} elementos; alterações: {changed}",
     ),
     handler_messages.MSG_UNICODE_REPAIR_APPLIED: (
         "Reparo Unicode aplicado em {done}/{total} elemento; {review} para revisão",
         "Reparo Unicode aplicado em {done}/{total} elementos; {review} para revisão",
-    ),
-    handler_messages.MSG_REPETITION_REMOVED: (
-        "Guarda de repetição removeu {count} token",
-        "Guarda de repetição removeu {count} tokens",
     ),
     handler_messages.MSG_LINE_NUMBERS_EXTRACTED: (
         "{count} número de linha marginal extraído de {blocks}",
@@ -1143,19 +1247,12 @@ HANDLER_PLURAL_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
         "Verbalização gerada para {done}/{total} fórmula",
         "Verbalização gerada para {done}/{total} fórmulas",
     ),
-    handler_messages.MSG_LATEX_NORMALIZED: (
-        "LaTeX normalizado em {count} fórmula",
-        "LaTeX normalizado em {count} fórmulas",
-    ),
-    handler_messages.MSG_LATEX_NORMALIZED_PARTIAL: (
-        "LaTeX normalizado em {done}/{total} fórmula",
-        "LaTeX normalizado em {done}/{total} fórmulas",
-    ),
 }
 
 #: msgid -> localized text mappings per non-default locale; every id in MESSAGES must appear for each such locale.
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "pt_BR": {
+        "Prose text requires remote normalization assessment.": "O texto em prosa exige avaliação remota de normalização.",
         **HANDLER_SINGLE_TRANSLATIONS,
         MSG_MATHML_UNAVAILABLE: 'math.convert indisponível ({reason}): fórmulas mantidas sem MathML',
         MSG_SPEECH_UNAVAILABLE: 'math.verbalize indisponível ({reason}): fórmulas mantidas sem texto falado',
@@ -1228,6 +1325,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "O documento tem {page_count} páginas, mais que o limite de {max_pages}."
         ),
         STAGE_ENRICHING_FORMULAS: "Enriquecendo as fórmulas...",
+        STAGE_CLASSIFYING_FORMULA_REGIONS: "Conferindo quais regiões de fórmula contêm matemática...",
+        STAGE_MARKING_INLINE_MATH: "Marcando a matemática no texto...",
         STAGE_ENRICHING_IMAGE_DESCRIPTIONS: ("Enriquecendo as descrições de imagens..."),
         STAGE_ENRICHING_TABLES_OCR: ("Enriquecendo as tabelas com OCR (fallback)..."),
         STAGE_GENERATING_PDDL_PLAN: ("Gerando o plano nominal com PDDL..."),
@@ -1242,6 +1341,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         STAGE_PAGE: "página {page}",
         STAGE_PAGE_OF: "página {page} de {total_pages}",
         STAGE_PAGES: "páginas {pages}",
+        STAGE_PAGES_SPAN: "{count} páginas, de {first} a {last}",
         STAGE_PAGE_UNKNOWN: "página não identificada",
         STAGE_FAILED_DURING: "{error} (falhou durante: {stage})",
         STAGE_RESTART_INTERRUPTED_DURING: (
@@ -1297,7 +1397,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "\n• HTML semântico"
             "\n• Audiodescrição (MP3)"
         ),
-        # Nominal-plan executor diagnostics (backend/core/execution/messages.py): pt-BR mirror preserving the original wording.
+        # Nominal-plan executor diagnostics (libs/core/src/acessilia_core/execution/messages.py): pt-BR mirror preserving the original wording.
         EXE_METHOD_NAME_REQUIRED: "O nome do método não pode ser vazio",
         EXE_PLAN_DIFFERENT_DOMAIN: "O plano usa outro domínio PDDL",
         EXE_PLAN_DOMAIN_VERSION_INCOMPATIBLE: (
@@ -1320,6 +1420,21 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         EXE_START_JOB_INVALID_STATE: "start-job inválido no estado {status}",
         EXE_OBLIGATION_NOT_FOUND: "Obrigação inexistente: {obligation_id}",
+        EXE_OBLIGATION_REMOVED: (
+            "Pulado: a obrigação {obligation_id} foi removida ou substituída durante esta execução"
+        ),
+        EXE_OBLIGATION_CHANGED: (
+            "Pulado: a obrigação {obligation_id} mudou durante esta execução; o replanejamento decide de novo"
+        ),
+        EXE_OBLIGATION_WAITS_FOR_OPEN: (
+            "Pulado: a obrigação {obligation_id} agora depende de {waiting}, ainda abertas; o replanejamento as ordena"
+        ),
+        EXE_DEPENDENCY_REMOVED: (
+            "A obrigação {obligation_id} depende de {missing}, removida durante esta execução sem religar as dependentes"
+        ),
+        EXE_DISCOVERED_OBLIGATIONS_OPEN: (
+            "Pulado: obrigações que esta execução encontrou ou adiou continuam abertas: {open}"
+        ),
         EXE_DRY_RUN_SIMULATED: (
             "Execução simulada; nenhum efeito foi persistido"
         ),
@@ -1464,6 +1579,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # 503 API detail body when observability access is not configured.
         API_OBSERVABILITY_NOT_CONFIGURED: "Acesso de observabilidade não configurado",
         API_OPERATIONS_NOT_CONFIGURED: "Acesso de operações não configurado",
+        API_AUDIT_NOT_CONFIGURED: "Acesso de auditoria não configurado",
         # 401 API detail body when an invalid observability token is supplied.
         API_TOKEN_INVALID: "Token inválido",
         # 403 API detail body when write access is attempted with an observability token.
@@ -1477,11 +1593,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         MSG_OBLIGATION_TABLE: (
             "A tabela deve ter cabeçalhos e ordem de leitura verificáveis."
         ),
+        MSG_OBLIGATION_FORMULA_CLASSIFICATION: (
+            "As regiões de fórmula do documento devem ser conferidas como matemática, desenho ou caso para uma pessoa."
+        ),
+        MSG_OBLIGATION_INLINE_MATH: (
+            "A matemática dentro do texto do documento deve ser marcada, para ser lida como matemática."
+        ),
+        MSG_OBLIGATION_FORMULA_RECOGNITION: (
+            "As fórmulas do documento devem ter o LaTeX lido e os números de equação separados."
+        ),
+        MSG_OBLIGATION_PICTURE_DESCRIPTION: (
+            "As imagens do documento devem ser descritas pelo modelo de visão, ou lidas como fórmulas onde forem fórmulas."
+        ),
+        MSG_OBLIGATION_TABLE_ENRICHMENT: (
+            "As tabelas do documento devem ser lidas onde a estrutura falta ou está embaralhada, e ter a matemática inline marcada."
+        ),
         MSG_OBLIGATION_FORMULA: (
             "A fórmula deve possuir representação matemática acessível e verbalização."
         ),
         MSG_OBLIGATION_CODE: (
-            "O bloco de código deve preservar indentação, linguagem e leitura literal."
+            "Bloco de código: a exportação normaliza suas quebras de linha e indentação."
         ),
         MSG_OBLIGATION_UNKNOWN: ("O elemento não classificado requer inspeção estrutural."),
         MSG_SLIDE_HEADING: "Slide {number} de {total}",
@@ -1503,6 +1634,23 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # Interval whose timestamps mix an aware and a naive datetime (manifest models).
         MSG_TIMESTAMPS_MIXED_TIMEZONES: (
             "Os horários de um intervalo devem ter todos fuso horário ou nenhum"
+        ),
+        # Manifest graph validation (references, attempts and the DAG of the obligations).
+        MSG_MANIFEST_OBLIGATION_UNKNOWN_TARGETS: (
+            "Obrigação {obligation_id} referencia alvos inexistentes: {ids}"
+        ),
+        MSG_MANIFEST_OBLIGATION_UNKNOWN_DEPENDENCIES: (
+            "Obrigação {obligation_id} referencia dependências inexistentes: {ids}"
+        ),
+        MSG_MANIFEST_OBLIGATION_SELF_DEPENDENCY: ("Obrigação {obligation_id} depende de si mesma"),
+        MSG_MANIFEST_OBLIGATION_DEPENDENCY_CYCLE: (
+            "Ciclo detectado nas dependências de obrigações: {detail}"
+        ),
+        MSG_MANIFEST_ATTEMPT_METHOD_NOT_ADMISSIBLE: (
+            "Tentativa de método não admissível em {obligation_id}: {method}"
+        ),
+        MSG_MANIFEST_ATTEMPT_UNKNOWN_ARTIFACTS: (
+            "Tentativa em {obligation_id} referencia artefatos inexistentes: {ids}"
         ),
         # Failure for execute-obligation steps missing required execution parameters in NominalPlan validation of PlanSteps.
         MSG_EXECUTE_OBLIGATION_MISSING_FIELDS: (
@@ -1553,14 +1701,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "A chave {key} diverge do backend registrado como {backend} "
             "nesse par de resultados"
         ),
-        # Normalized description for the planning-comparison JSON schema document in pt_BR.
-        MSG_PLANNING_COMPARISON_SCHEMA_DESCRIPTION: (
-            "Comparação normalizada entre as execuções do planejador interno e o Fast Downward de um único problema"
-        ),
-        # Normalized description for the nominal-plan JSON schema document in pt_BR.
-        MSG_NOMINAL_PLAN_SCHEMA_DESCRIPTION: (
-            "Plano nominal derivado do manifesto de processamento e do domínio PDDL do Acessilia; os efeitos só são confirmados após a execução por um executor"
-        ),
         # Execution model guard: a result claiming success must have passed validation.
         MSG_METHOD_RESULT_SUCCESS_REQUIRES_VALIDATION: (
             "Um resultado de método reivindicado como bem-sucedido também deve ter passado na sua validação"
@@ -1569,15 +1709,19 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         MSG_METHOD_RESULT_DUPLICATE_ARTIFACT_IDS: (
             "O resultado do método contém identificadores de artefatos duplicados"
         ),
-        # Execution report JSON schema document description in pt_BR.
-        MSG_EXECUTION_REPORT_SCHEMA_DESCRIPTION: (
-            "Relatório da execução de um plano nominal sobre um manifesto, com resultados por passo e artefatos coletados"
+        # Failure-kind guard: a failed method result must not claim success.
+        MSG_METHOD_RESULT_FAILURE_KIND_REQUIRES_FAILURE: (
+            "Um resultado de método com tipo de falha deve ser malsucedido e não validado"
+        ),
+        # Failure-kind guard: a step result with a failure kind must be failed.
+        MSG_EXECUTION_STEP_FAILURE_KIND_REQUIRES_FAILED: (
+            "Um resultado de passo com tipo de falha deve ter o status failed"
         ),
         # Tracker finish receipts mirroring the progress message end states edited in status_tracker.
         MSG_STATUS_CONVERSION_DONE: "✅ Conversão concluída!",
         MSG_STATUS_PROCESSING_FAILED: ("❌ Erro durante o processamento."),
         # Canonical-document / export-profile / output-text validation findings
-        # (pt-BR mirrors of the backend/core/pipeline/validators.py ids above).
+        # (pt-BR mirrors of the docstruct.validation ids above).
         MSG_CANONICAL_DOC_NOT_OBJECT: (
             "Documento canônico deve ser um objeto JSON."
         ),
@@ -1656,7 +1800,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "table_ast.{section_name} com largura inconsistente em {block_id} (row {row_index})"
         ),
         # Pandoc exporter runtime errors and default document title
-        # (pt-BR mirrors of the backend/core/export/messages.py ids above).
+        # (pt-BR mirrors of the libs/core/src/acessilia_core/export/messages.py ids above).
         MSG_DEFAULT_ACCESSIBLE_TITLE: "Documento acessível",
         MSG_DOCX_DISABLED: (
             "A exportação DOCX está desativada (TOOLBOX_DOCX_ENABLED=false)"
@@ -1665,6 +1809,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "A exportação PDF/UA está desativada (TOOLBOX_PDF_UA_ENABLED=false)"
         ),
         MSG_AUDIT_FAILED: "Auditoria falhou: {findings}",
+        MSG_CANONICAL_SCHEMA_FAILED: "O documento canônico não corresponde ao seu schema em {path} ({rule})",
         MSG_UNSUPPORTED_EXPORT_FORMAT: (
             "Formato de exportação não suportado: {format_name}"
         ),
@@ -1672,6 +1817,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         MSG_HTML_TABLE_OF_CONTENTS: "Sumário",
         MSG_UNDESCRIBED_PICTURE_ALT: "Imagem sem descrição textual.",
         MSG_LETTERHEAD_TEXT: "Logotipo. {lines}.",
+        MSG_SCENE_TEXT_IN_PICTURE: "Texto visível na imagem: {fragments}.",
         MSG_OBJECT_MARKER_IMAGE: "imagem",
         MSG_OBJECT_MARKER_TABLE: "tabela",
         MSG_OBJECT_MARKER_FORMULA: "fórmula",
@@ -1746,12 +1892,34 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "Converta tabelas e fórmulas matemáticas de imagens em texto estruturado "
             "acessível (Markdown para tabelas, LaTeX para fórmulas)."
         ),
-        # Server-side runtime log messages (pt-BR mirrors of backend/core/i18n/log_messages.py),
+        # Server-side runtime log messages (pt-BR mirrors of libs/core/src/acessilia_core/i18n/log_messages.py),
         # resolved at log time through t() so operator logs follow the server locale.
         LOG_LOGGER_CONFIGURED: "Logger configurado - nível: {level}",
-        LOG_BOT_ALREADY_RUNNING: "Outra instância do bot já está em execução (PID={pid})",
+        LOG_BOT_ALREADY_RUNNING: (
+            "Outra instância do bot já está em execução (PID={pid}, lock {path})"
+        ),
+        LOG_LOCK_ALREADY_HELD: "Outra instância mantém o lock de processo ({path})",
+        LOG_LOCK_COMPAT_UNWRITABLE: (
+            "Não foi possível escrever o lock de processo legado {path}: {error}. "
+            "Uma instância mais antiga pode não detectar esta"
+        ),
+        LOG_LOCK_UNUSABLE: (
+            "Não foi possível usar o lock de processo {path}: {error}. Recusando "
+            "iniciar; pare qualquer instância em execução ou corrija as permissões "
+            "do arquivo"
+        ),
+        LOG_LOCK_OWNER_UNKNOWN: (
+            "Não foi possível determinar se o processo do arquivo de lock {path} "
+            "(PID={pid}) está em execução: {error}. Recusando iniciar; pare todas "
+            "as instâncias que possam usar este lock e remova o arquivo somente "
+            "após confirmar que nenhuma está em execução"
+        ),
         LOG_LOCK_FILE_STALE: (
-            "Arquivo de lock obsoleto (PID {pid} não existe), removendo..."
+            "Arquivo de lock obsoleto (PID {pid} não está em execução); substituindo..."
+        ),
+        LOG_LOCK_LEGACY_FILE_STALE: (
+            "Arquivo de lock legado obsoleto (PID {pid} não está em execução); "
+            "removendo {path}..."
         ),
         LOG_LOCK_ACQUIRED: "Lock adquirido (PID={pid})",
         LOG_LOCK_RELEASED: "Lock liberado",
@@ -1768,6 +1936,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         LOG_BOT_INTERRUPTED_BY_USER: "Bot interrompido pelo usuário",
         LOG_BOT_SHUTTING_DOWN: "Bot encerrando",
         LOG_BOT_STARTED: "Bot iniciado (cliente da API Acessilia)",
+        LOG_TELEGRAM_BOT_CONNECTED: "Bot do Telegram @{username} conectado",
+        LOG_TELEGRAM_PRIVACY_MODE: (
+            "O bot do Telegram @{username} está com o modo de privacidade ativo: "
+            "arquivos enviados em grupos só chegam quando ele é administrador do "
+            "grupo ou quando são enviados como resposta ao bot; veja "
+            "docs/telegram.md seção 3.1 (BotFather /setprivacy)"
+        ),
+        LOG_TELEGRAM_GETME_FAILED: "Falha no getMe do Telegram: {error}",
+        LOG_TELEGRAM_SET_COMMANDS_FAILED: (
+            "Falha no setMyCommands do Telegram para {scope}: {error}"
+        ),
         LOG_BOT_STARTING_POLLING: "Iniciando polling",
         LOG_BOT_TOKEN_NOT_CONFIGURED: "BOT_TOKEN não configurado",
         LOG_FATAL_ERROR_IN_BOT: "Erro fatal no bot",
@@ -1885,9 +2064,20 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         LOG_PDF_UA_EXPORTED: "PDF/UA exportado: {output_path}",
         # Toolbox-first PDF/UA rendering; {output_path} the destination file path.
         LOG_PDF_UA_TOOLBOX_EXPORTED: "PDF/UA renderizado pela Toolbox: {output_path}",
-        # The Toolbox rejected the AST's math and the export retries with the formulas as text; {error} the cause.
+        # The Toolbox rejected the AST's math and the export succeeded with all formulas as literal text.
         LOG_PDF_UA_MATH_DEGRADED: (
-            "A Toolbox rejeitou a matemática do PDF/UA; tentando de novo com as fórmulas como texto: {error}"
+            "A Toolbox rejeitou a matemática do PDF/UA; exportado com as fórmulas como texto literal: {error}"
+        ),
+        # The Toolbox rejected part of the AST's math and only the offending formulas were degraded.
+        LOG_PDF_UA_MATH_PARTIALLY_DEGRADED: (
+            "A Toolbox rejeitou parte da matemática do PDF/UA; exportado com {degraded} de {total} "
+            "fórmula(s) como texto literal: {error}"
+        ),
+        # Per-formula math isolation hit the retry budget before isolating every remaining chunk.
+        LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED: (
+            "O isolamento de matemática do PDF/UA atingiu o limite de {attempts} renderização(ões); "
+            "exportado com {degraded} de {total} fórmula(s) como texto literal "
+            "(algumas não foram isoladas individualmente): {error}"
         ),
         # Worker skips PDF/UA because the Toolbox capability is switched off.
         LOG_PDF_UA_SKIPPED_DISABLED: "PDF/UA ignorado: TOOLBOX_PDF_UA_ENABLED está desativado",
@@ -1917,6 +2107,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # Delivered warning: {provider} supplied the only available structural extraction.
         MSG_TOOLBOX_EXTRACTION_TIMEOUT: (
             "A extração estrutural da Toolbox excedeu o orçamento de {seconds} segundos"
+        ),
+        # Delivered warning: the opted-in causal formula stage fell back; {reason} names why.
+        MSG_CAUSAL_FORMULAS_FELL_BACK: (
+            "O perfil causal de fórmulas não pôde rodar ({reason}); as fórmulas foram entregues pelo perfil 2.4."
         ),
         MSG_STRUCTURAL_EXTRACTION_DEGRADED: (
             "A extração estrutural usou apenas {provider} porque o outro provedor falhou. "
@@ -2279,7 +2473,7 @@ def build_locales(locales_dir: Path = DEFAULT_LOCALES_DIR) -> dict[str, tuple[Pa
     """Build every supported locale's .po/.mo pair after validating translation tables are complete.
 
     Args:
-        locales_dir (Path): Output root receiving one directory per locale; tests pass a temporary directory outside the repo so generated artifacts never land inside the checked-in backend/core/i18n/locales production layout. Defaults to :data:`DEFAULT_LOCALES_DIR`.
+        locales_dir (Path): Output root receiving one directory per locale; tests pass a temporary directory outside the repo so generated artifacts never land inside the checked-in libs/core/src/acessilia_core/i18n/locales production layout. Defaults to :data:`DEFAULT_LOCALES_DIR`.
 
     Returns:
         dict: locale name mapped to its (po_path, mo_path) artifact pair written by this pass for that locale's LC_MESSAGES tree.
@@ -2314,7 +2508,7 @@ def build_parser() -> argparse.ArgumentParser:
         argparse.ArgumentParser: Argument parser accepting an optional --locales-dir flag whose default is :data:`DEFAULT_LOCALES_DIR` when omitted.
     """
     parser = argparse.ArgumentParser(prog="gen-locale-catalogs", description=__doc__)
-    parser.add_argument("--locales-dir", type=Path, default=None, help="output root directory for locale catalogs (default: backend/core/i18n/locales).")
+    parser.add_argument("--locales-dir", type=Path, default=None, help="output root directory for locale catalogs (default: libs/core/src/acessilia_core/i18n/locales).")
     return parser
 
 

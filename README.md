@@ -15,6 +15,30 @@ The project follows the *Domain → Application → Interface* layering:
 - **frontend** – the API's clients: web panel, Telegram bot, and CLI.
 - **tests** – unit test suite covering most modules.
 
+TXT, HTML, Pandoc AST and benchmark Markdown serialization share the pure
+`docstruct.export.walk` traversal, with a visitor for each format's current
+selection and rendering policy. The core's TXT/HTML adapters resolve labels and
+write files; DOCX and PDF/UA rendering runs on the Toolbox. See the
+[export architecture](docs/architecture.md#2-canonical-document--export-pipeline-libscoresrcacessilia_corepipeline-libscoresrcacessilia_coreexport).
+
+
+Format metadata is shared by export dispatch, the worker and download surfaces.
+`docstruct.export.formats.FormatSpec` owns pure identity; the Core catalogue owns
+delivery roles and public filenames; the worker owns execution order and flags.
+Legacy PDF downloads and internal benchmark output keep their distinct roles.
+See [ADR 0025](docs/adr/0025-format-catalogue-ownership.md).
+
+The accessible-document JSON Schema ships in the docstruct wheel. Consumers
+can validate explicitly with an injected engine. Core 0.2.0 also requires schema
+conformance after normalization/audit and before profile selection or rendering
+([breaking validation change](libs/core/CHANGELOG.md)). The root schema is a checked, generated copy of
+the packaged source. See the [schema API](libs/docstruct/README.md#canonical-schema-docstructschemas-docstructvalidation).
+
+The legacy `CanonicalDocument` and `CanonicalSection` dataclasses are deprecated
+since docstruct 0.5.3 and retained for compatibility. New document trees use the
+builder's schema-defined dictionaries. See the
+[migration note](libs/docstruct/README.md#legacy-canonical-dataclasses-deprecated-since-053).
+
 ### Standalone API
 
 The **API** (`http://localhost:8000`) is the core: it receives files, enqueues them, processes them with LLMs, exports the accessible formats (TXT, DOCX, PDF/UA, HTML, MP3, ZIP), and makes downloads available via a token. All frontends (web, Telegram, CLI) consume it over HTTP using the shared client `frontend.clients.api_client.ApiClient`.
@@ -38,7 +62,7 @@ Main endpoints (`/api/v1`):
 
 ### Using uv (recommended)
 
-The repository pins Python 3.11 in `.python-version`, the same version CI and the Docker image use. `uv` reads that file, and downloads the interpreter if needed.
+The repository pins Python 3.12 in `.python-version`, the same version the Docker image uses. `uv` reads that file, and downloads the interpreter if needed.
 
 ```bash
 uv lock --check
@@ -76,10 +100,10 @@ Edit `ENABLED_INTERFACES` in `.env`, e.g. `api,web`. The API must always be enab
 
 ## Internationalization (i18n)
 
-The project is internationalized in `en_US` (default) and `pt_BR` using **Babel** (`babel` in `pyproject.toml`). User-facing strings, Telegram bot command responses, e-mails, and server-side log lines are variablized through per-locale strings files (`backend/core/i18n/locales/<locale>/LC_MESSAGES/messages.po`), and the runtime-selected locale decides which strings file is used for variable substitution — adding a new supported locale requires only one new strings file (minimal code changes).
+The project is internationalized in `en_US` (default) and `pt_BR` using **Babel** (`babel` in `pyproject.toml`). User-facing strings, Telegram bot command responses, e-mails, and server-side log lines are variablized through per-locale strings files (`libs/core/src/acessilia_core/i18n/locales/<locale>/LC_MESSAGES/messages.po`), and the runtime-selected locale decides which strings file is used for variable substitution — adding a new supported locale requires only one new strings file (minimal code changes).
 
 - The active server locale is negotiated from `LOCALE`/`LANGUAGE` in the environment against the supported locales, falling back to `en_US`; the Telegram bot additionally detects each user's language and replies in the user's own locale when it is offered by `I18N_LOCALES_ACTIVE` in `.env` (bottom section: `LOCALE`, `I18N_LOCALES_ACTIVE`).
-- Code looks up strings through `t()` in [backend/core/i18n/__init__.py](backend/core/i18n/__init__.py) using canonical English message ids defined as `MSG_*`/`LOG_*`/`EXE_*` constants; if a translation is missing for the active locale, Babel falls back to the English msgid unchanged.
+- Code looks up strings through `t()` in [libs/core/src/acessilia_core/i18n/__init__.py](libs/core/src/acessilia_core/i18n/__init__.py) using canonical English message ids defined as `MSG_*`/`LOG_*`/`EXE_*` constants; if a translation is missing for the active locale, Babel falls back to the English msgid unchanged.
 - Portuguese slash commands (`/ativar`, `/ajuda`, ...) keep working in every locale, each with a US English alias (`/activate`, `/help`, ...) — command listings and responses render in the user's locale.
 
 Full documentation — where the i18n files live, how to add a new string, how to internationalize an existing file, and how to add and activate a new locale — is in [docs/i18n.md](docs/i18n.md). (Brazilian Portuguese: [português brasileiro](docs/i18n.pt-br.md))
@@ -99,7 +123,7 @@ Run the non-E2E core, docstruct and SDK suites:
 make test-all
 ```
 
-GitHub Actions repeats this validation on Python 3.11 for every pull request targeting `main`, `develop`, or `release/**`. Failures, errors, and skipped tests are all rejected. See the [contribution guide](CONTRIBUTING.md) to set up the environment and learn the review flow.
+GitHub Actions repeats this validation on Python 3.12 for every pull request targeting `main`, `develop`, or `release/**`. Failures, errors, and skipped tests are all rejected. See the [contribution guide](CONTRIBUTING.md) to set up the environment and learn the review flow.
 
 ## Interactive Notebooks
 

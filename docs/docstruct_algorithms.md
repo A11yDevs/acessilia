@@ -3,7 +3,7 @@
 This document explains how the deterministic algorithms behind the `docstruct`
 library work and how the Acessilia agents invoke them. It is the companion to
 [`libs/docstruct/README.md`](../libs/docstruct/README.md) (public API) and
-[`pmv_agno_pddl.md`](pmv_agno_pddl.md) (PDDL orchestration).
+[`pddl_pipeline.md`](pddl_pipeline.md) (PDDL orchestration).
 
 > Also available in **Brazilian Portuguese**: [Portuguese version](docstruct_algorithms.pt-br.md)
 
@@ -34,7 +34,7 @@ different things: Docling is strong on reading order and headings; MinerU is
 strong on text quality and formula extraction. Fusion combines them into a
 single, higher-quality block sequence.
 
-### 1.2 Pipeline (`backend/core/pipeline/fusion.py`)
+### 1.2 Pipeline (`libs/core/src/acessilia_core/pipeline/fusion.py`)
 
 `extract_fused()` orchestrates the two providers and calls the pure
 `docstruct.fusion.merge_blocks()`:
@@ -276,7 +276,7 @@ deterministic gate that decides whether an LLM pass is required.
 
 ## 4. The `FusionAgent` (Agno tool envelope)
 
-`backend/core/agents/fusion_agent.py` exposes the algorithms as Agno tools,
+`libs/core/src/acessilia_core/agents/fusion_agent.py` exposes the algorithms as Agno tools,
 following the `InformationalStructuralAgent` pattern: each capability has a
 pure `process_*` method (unit-testable without Agno) plus a thin JSON tool
 envelope.
@@ -310,10 +310,10 @@ PDDL plan
 ExecutorAgent (Agno Workflow)
    │  calls the registered handler
    ▼
-_handle_dual_provider_fusion_method (backend/core/pipeline/handlers/fusion.py)
+_handle_dual_provider_fusion_method (libs/core/src/acessilia_core/pipeline/handlers/fusion.py)
    │  calls extract_fused()
    ▼
-backend.core.pipeline.fusion.extract_fused
+acessilia_core.pipeline.fusion.extract_fused
    │  extracts with docling + mineru (parallel)
    ▼
 docstruct.fusion.merge_blocks (Tree Differ)
@@ -375,10 +375,110 @@ after a relation (`=`, `<`, `>`, `\neq`, `\le`, `\approx`, `\sim`, `\propto`,
 `f(1)` also stays unchanged. Identifiers are limited to digits with optional dotted components
 and letter suffixes or an appendix prefix, such as `1`, `2.3`, `4a` and `A.1`.
 
-## 7. Related documentation
+## 7. A table AST built from rows
+
+### 7.1 The grid is the contract
+
+A table reaches export as a canonical table AST: sections (`header`, `body`,
+`footer`), each a list of rows, each row a list of cells, each cell a `text`.
+The AST is what preserves the grid assistive technology depends on — which
+cell belongs to which column and row, including merged cells (`rowspan`,
+`colspan`) and header cells (`scope`). A blank cell is still a grid position:
+removing it shifts the rest of its row. For the same reason, a row whose cells
+are all blank is still a row: removing it shifts every row after it.
+
+`docstruct.tables.ast.table_ast_from_rows(rows, *, caption=None)` is the single
+implementation that turns rows into a body-only AST, for the shape extractors
+report (rows of cell text). It:
+
+- strips each cell's text, so a caller that already sanitized the cells (the
+  canonical builder) gets the same result — stripping is idempotent;
+- keeps a cell whose text is blank, because it still occupies a column;
+- keeps a row whose cells are all blank, because it still occupies a row;
+- leaves out a row with no cell at all, which occupies no position;
+- returns `None` when no row with a cell remains, leaving the caller to decide
+  whether to reject or keep the block;
+- adds `caption` only when it is not blank.
+
+A blank first row is never promoted to a legacy header: a header with no text
+would announce empty labels, so `split_header_and_body` keeps that row in the
+body, where it remains a grid position like any other blank row.
+
+The builder preserves the grid; whether the grid carries usable content is a
+separate question. `table_ast_has_structured_content` requires at least one
+non-empty cell (and rejects the localized placeholder), so a table with a
+structurally valid but all-blank grid is selected for re-reading and fails
+validation instead of being treated as done (#601).
+
+`normalize_table_ast` reads `rows` with the same function, so a table AST built
+from rows is the same whichever path reads it. The canonical document builder
+(`docstruct.canonical`) calls it when a table block carries `rows` but no
+`table_ast`; the core's payload builder and table backfill call it too (#470,
+#600). No module keeps a second copy.
+
+### 7.2 Why blank rows are kept (#601)
+
+The canonical builder kept a private `_table_ast_from_rows` that agreed with
+the public function everywhere except blank rows: it kept them and returned
+`{"body": []}` when no row was left, while the public function dropped them and
+returned `None`. The same rows therefore produced two grids depending on the
+path. #601 resolved the duplicate by keeping the canonical reading:
+
+- blank rows are part of the table, because that is what the exporters did
+  before the split and what preserves the grid;
+- the private copy is gone; the canonical path uses the public function;
+- the public function now returns `None` only when no row with a cell remains,
+  so a table block built from `rows` is never given an empty-body AST (the
+  canonical schema requires at least one body row).
+
+The alternative — dropping blank rows everywhere — was rejected because it
+would change the grid of exported tables that have empty rows, a visible
+behavior change with no accessibility benefit.
+
+### 7.3 How it is verified
+
+- `libs/docstruct/tests/test_table_ast_from_rows.py` checks the contract above,
+  including the randomized differential over the frozen reference, that
+  `normalize_table_ast` and the canonical builder return the same AST as the
+  public function for the same rows, that a blank first row is not promoted to
+  a legacy header, that the exporters agree on it, and that
+  `docstruct.canonical` keeps no private builder.
+- `libs/core/tests/test_table_ast_from_rows_integration.py` checks only the
+  core's integrations (#841): canonical parity at the core's
+  `build_canonical_document` wrapper, the backfill rows against the frozen
+  reference, the whitespace-only table the payload builder passes, and the
+  agreement between enrichment selection and validation.
+- Export characterization: the export snapshots' table is defined by
+  `table_ast`, not built from rows, so its TXT/HTML/Markdown/Pandoc bytes are
+  unchanged. The strict-gate acceptance corpus
+  (`tests/fixtures/export_schema_gate`) has a rows-only table
+  (`numeric-table-rows`), but no table with blank rows, so all 68
+  TXT/HTML/DOCX/PDF/UA baseline outcomes are unchanged;
+  `libs/core/tests/test_export_schema_gate.py` continues to compare them.
+
+### 7.4 Benchmark Markdown keeps the parsed table sections (#838)
+
+`docstruct.export.markdown.render_table` keeps provider HTML verbatim; for a
+canonical AST it serializes each section as it is: `header` becomes `<thead>`,
+`body` becomes `<tbody>` and `footer` becomes `<tfoot>`. It does not call
+`split_header_and_body`, so a canonical table with only body rows stays
+body-only in benchmark Markdown. The accessible exporters do call it and may
+promote a non-blank first body row to a legacy column header when the table has
+no explicit header, at least two body rows, no row-header column and no explicit
+row scope on the first row.
+
+The divergence is intentional. Benchmark Markdown is a prediction format scored
+against the parsed structure, not a delivered accessible artifact; promoting a
+header would change the prediction and therefore the score. HTML, TXT, DOCX
+and PDF/UA are the accessible outputs, and they share the legacy inference.
+`libs/docstruct/tests/test_markdown_export.py` pins both sides of the
+divergence, so it cannot change silently. The user-facing summary is in
+[bench.md](bench.md).
+
+## 8. Related documentation
 
 - [libs/docstruct/README.md](../libs/docstruct/README.md) — public API.
-- [pmv_agno_pddl.md](pmv_agno_pddl.md) — PDDL orchestration and the
+- [pddl_pipeline.md](pddl_pipeline.md) — PDDL orchestration and the
   `dual-provider-fusion` method.
 - [architecture.md](architecture.md) — system architecture.
 - [patterns.md](patterns.md) — design patterns (pattern 10: deterministic

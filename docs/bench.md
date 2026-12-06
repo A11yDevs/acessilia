@@ -35,13 +35,33 @@ improvement gate. It is not a parity check, public campaign comparison, or
 official benchmark verdict; campaign comparisons belong in
 `acessilia-benchmark`.
 
+### Table headers in benchmark markdown
+
+`docstruct.export.markdown` is a benchmark prediction format, not an accessible
+output. It keeps provider HTML verbatim; otherwise it renders each table section
+exactly as the canonical table AST carries it: `header` becomes `<thead>`,
+`body` becomes `<tbody>` and `footer` becomes `<tfoot>`, so a table with only
+body rows stays body-only. The accessible exporters (HTML, TXT and the Pandoc
+AST behind DOCX/PDF/UA) additionally call `split_header_and_body`, which may
+promote a non-blank first body row to a legacy header when the table has no
+explicit header, at least two body rows, no row-header column and no explicit
+row scope on the first row. Benchmark markdown deliberately does not run that
+inference: the markdown is scored
+against the parsed structure, and a synthesized header would change what is
+scored. If markdown is ever delivered as an accessible artifact, use HTML, TXT,
+DOCX or PDF/UA instead (or apply the inference first).
+`libs/docstruct/tests/test_markdown_export.py` pins the two behaviours.
+
 ## Workflow
 
 The Toolbox must be reachable. The harness configures its SDK clients itself
 (`scripts/bench/toolbox.py`), from the environment or `.env`, with the core's
 variable names and defaults: `TOOLBOX_BASE_URLS` (else `TOOLBOX_BASE_URL`),
 `TOOLBOX_API_KEY`, `TOOLBOX_TIMEOUT_SECONDS`, `TOOLBOX_RETRIES`,
-`TOOLBOX_RETRY_BACKOFF_SECONDS` and `TOOLBOX_PROVIDER`.
+`TOOLBOX_RETRY_BACKOFF_SECONDS`, `TOOLBOX_PROVIDER`, `TOOLBOX_PDF_PROVIDER`,
+`TOOLBOX_MATH_RECOGNIZE_PROVIDER` and `TOOLBOX_MATH_PROVIDER`. Formula
+enrichment and evaluation call `acessilia_sdk.operations.formula` directly,
+without importing the core.
 
 ```bash
 # 1. Materialize a split locally: var/bench/<dataset>/<split>/data
@@ -238,6 +258,9 @@ structure and speech checks formulas do not cover (`expectations.json`).
 # Process the PDF through the core, then score it (Toolbox and model provider needed)
 uv run python -m scripts.bench.math_case run --out var/bench/math-reference/<run>
 
+# Evaluate display formulas directly via the SDK's formula_chain operation (Toolbox only, no core)
+uv run python -m scripts.bench.math_case formulas --out var/bench/math-reference/<run>
+
 # Score outputs you already have: the canonical document JSON and the TXT,
 # optionally the PDF/UA (needs pdftotext)
 uv run python -m scripts.bench.math_case score --canonical doc.json --txt doc.txt --pdf-ua doc.pdf_ua.pdf
@@ -310,6 +333,45 @@ done
 # In a checkout of each commit (git worktree add ../base <commit>):
 uv run python -m scripts.bench.math_case run --pdf /tmp/036-base.pdf --out var/bench/math-reference/base
 ```
+
+## Presentation reference case
+
+`python -m scripts.bench.slide_case` scores the accessible outputs of
+`006.pdf`, a 42-slide chemistry deck (id `006` in
+[acessilia-dataset](https://github.com/A11yDevs/acessilia-dataset), under
+`input/presentation-reference/`). The ground truth lists the text, pictures,
+tables and formulas expected on each slide; `expectations.json` holds the
+slide count, the deck and slide titles, and the patterns that must never reach
+a reader (an undescribed picture, folded labels, raw LaTeX, a collapsed table
+row, text read across two slides). The input copy in
+`tests/fixtures/presentations/grandezas-e-medidas-42pgs.pdf` is byte-identical
+to the dataset's.
+
+```bash
+# Score the TXT or PDF/UA a job delivered (PDF/UA needs pdftotext)
+uv run python -m scripts.bench.slide_case score --pdf-ua 006.pdf_ua.pdf --out var/bench/slides/<run>
+uv run python -m scripts.bench.slide_case score --txt 006.txt --out var/bench/slides/<run>
+
+# The slides that got worse between two outputs
+uv run python -m scripts.bench.slide_case compare base.pdf_ua.pdf candidate.pdf_ua.pdf
+```
+
+The scorecard splits the output into one section per slide heading and checks
+every object inside its slide: text passages, the terms a picture's
+description must hold, table headers and rows whole and in order, formulas,
+and the forbidden patterns. A table row the layout interleaves may still be
+found in the PDF/UA's content-stream order, and the report counts those
+separately. Like the other cases, the numbers track deltas between runs.
+
+The reference is the audited dataset revision `8e51a1f` (acessilia-dataset#12):
+304 annotations, 292 evaluable by the legacy scorer. The scorer does not yet
+consume `audit.chart_data`, `audit.table_semantics`, `audit.object_associations`
+or the twelve `table` objects; its results are lexical/structural proxies, not
+semantic approval. `tests/test_slide_case_e2e.py` is a manual/slow case
+(`CORE_SLIDE_CASE=1`) against the deployed core, pinned by dataset and PDF
+hashes; it applies per-format regression floors and tracks the known product
+gaps in #868, #869 and #870. See
+[tests/README.md](../tests/README.md#end-to-end-tests).
 
 ## Dr.DocBench experiment snapshot
 

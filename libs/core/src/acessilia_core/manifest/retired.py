@@ -1,0 +1,69 @@
+"""Obligation kinds the Core no longer plans, removed from older manifests (#804, #986, #993).
+
+A kind is retired when its methods add nothing a delivered document needs: the
+result has no consumer, or another step already did the work. Its detector
+then records the observation only.
+
+- ``normalize-formula`` (#804, Core 0.3.37) stored a formula's LaTeX without
+  delimiters (``metadata.latex_normalized``) through the local
+  ``latex-normalizer`` method. It only passed through to the canonical block
+  metadata, no renderer, SDK or Toolbox code read it, and the formula
+  conversions (``verbalize-formula``) strip the delimiters from their own
+  input.
+- ``guard-repetition`` (#986, Core 0.3.39) came from the tokens the fusion
+  cut in its intermediate merge, guarded against the providers' own texts.
+  ``rep-guard`` then guarded the delivered text again, without references: a
+  loop only the merge had was not there, so it failed and, being critical,
+  failed the job; a repetition a reference justifies was cut to one copy. The
+  observation keeps the fusion's ``tokens_cut`` as evidence about the merge.
+- ``preserve-code-semantics`` (#993, Core 0.3.42), an element-type kind, was
+  served by ``pandoc-code``, which normalized code text that the payload
+  builder normalizes again with the same function, idempotent since Docstruct
+  0.6.1. On an empty or
+  whitespace-only block it failed and, the kind being critical, failed the
+  job. The ``code-requires-processing`` observation stays.
+
+A manifest saved before a retirement (a manifest, enrichment, plan or
+execution checkpoint from an older Core) can still hold such obligations, open
+or closed. They are removed before planning or resuming, closed ones included:
+their method is no longer registered or in the catalogue, so the planner would
+reject them. Dependency edges on them are dropped. Their observations stay as
+evidence, and so does any metadata they wrote (``latex_normalized``,
+``repetition_guard``). How a plan or execution checkpoint is migrated is in
+:mod:`acessilia_core.pipeline.retired_checkpoints`.
+
+The PDDL domain and its description stay byte for byte as pinned
+(``test_domain_identity``); kinds and methods are problem symbols, not domain
+structure.
+"""
+
+from __future__ import annotations
+
+from acessilia_core.logger import logger
+from acessilia_core.manifest.models import ProcessingManifest
+
+#: Retired obligation kind -> the issue that retired it.
+RETIRED_OBLIGATION_KINDS: dict[str, str] = {
+    "normalize-formula": "#804",
+    "guard-repetition": "#986",
+    "preserve-code-semantics": "#993",
+}
+
+
+def retired_kinds(manifest: ProcessingManifest) -> list[str]:
+    """The retired kinds ``manifest`` still holds, sorted."""
+    return sorted({item.kind for item in manifest.obligations} & RETIRED_OBLIGATION_KINDS.keys())
+
+
+def retire_obligations(manifest: ProcessingManifest) -> list[str]:
+    """Remove the obligations of retired kinds; return the removed ids, in order."""
+    removed = [item.id for item in manifest.obligations if item.kind in RETIRED_OBLIGATION_KINDS]
+    if not removed:
+        return []
+    gone = set(removed)
+    manifest.obligations = [item for item in manifest.obligations if item.id not in gone]
+    for item in manifest.obligations:
+        item.dependencies = [dependency for dependency in item.dependencies if dependency not in gone]
+    manifest.summary.obligation_count = len(manifest.obligations)
+    logger.info("Removed {} obligation(s) of retired kinds: {}", len(removed), ", ".join(removed))
+    return removed

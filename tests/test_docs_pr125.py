@@ -17,9 +17,10 @@ DOCS = REPO_ROOT / "docs"
 PAIRS = (
     ("docstruct_algorithms.md", "docstruct_algorithms.pt-br.md"),
     ("drbench.md", "drbench.pt-br.md"),
-    ("pmv_agno_pddl.md", "pmv_agno_pddl.pt-br.md"),
+    ("pddl_pipeline.md", "pddl_pipeline.pt-br.md"),
     ("testing.md", "testing.pt-br.md"),
     ("toolbox_integration.md", "toolbox_integration.pt-br.md"),
+    ("toolbox_availability_validation.md", "toolbox_availability_validation.pt-br.md"),
     ("toolbox_capability_matrix.md", "toolbox_capability_matrix.pt-br.md"),
     ("staging_consistency.md", "staging_consistency.pt-br.md"),
 )
@@ -76,9 +77,11 @@ class TestDocumentedModulesExist:
 
 class TestDomainVersionIsConsistent:
     def test_referenced_domain_files_exist(self):
-        domains = REPO_ROOT / "backend" / "core" / "planning" / "domains"
-        assert (domains / "domain_v2.3.pddl").is_file()
-        assert (domains / "domain_description_v2.3.md").is_file()
+        domains = REPO_ROOT / "libs" / "core" / "src" / "acessilia_core" / "planning" / "domains"
+        # 2.3 introduced the #125 obligations; 2.4 (#640) is the current domain.
+        for version in ("2.3", "2.4"):
+            assert (domains / f"domain_v{version}.pddl").is_file()
+            assert (domains / f"domain_description_v{version}.md").is_file()
 
     @pytest.mark.parametrize(("en", "pt"), PAIRS)
     def test_no_stale_domain_version(self, en, pt):
@@ -87,9 +90,12 @@ class TestDomainVersionIsConsistent:
             assert "domain_v2.2.pddl" not in text, f"{name} ainda referencia v2.2"
             assert "domain_description_v2.2.md" not in text, f"{name} ainda referencia v2.2"
 
-    def test_pmv_doc_references_the_current_version(self):
-        text = (DOCS / "pmv_agno_pddl.md").read_text(encoding="utf-8")
-        assert "domain_v2.3.pddl" in text
+    def test_pipeline_doc_references_the_current_version(self):
+        from acessilia_core.planning.domain_bundle import DomainBundle
+
+        current = DomainBundle.load().domain_path.name
+        for name in ("pddl_pipeline.md", "pddl_pipeline.pt-br.md"):
+            assert current in (DOCS / name).read_text(encoding="utf-8"), name
 
 
 class TestAgentsAreDocumented:
@@ -102,23 +108,23 @@ class TestAgentsAreDocumented:
 
     @pytest.mark.parametrize("agent", AGENTS)
     def test_agent_exists(self, agent):
-        import backend.core.agents  # noqa: F401
+        import acessilia_core.agents  # noqa: F401
 
         module = {
-            "AdjudicationAgent": "backend.core.agents.adjudication_agent",
-            "PageLevelAgent": "backend.core.agents.page_level_agent",
-            "OrderAdjudicationAgent": "backend.core.agents.order_adjudication_agent",
-            "TableSpecialistAgent": "backend.core.agents.table_specialist_agent",
+            "AdjudicationAgent": "acessilia_core.agents.adjudication_agent",
+            "PageLevelAgent": "acessilia_core.agents.page_level_agent",
+            "OrderAdjudicationAgent": "acessilia_core.agents.order_adjudication_agent",
+            "TableSpecialistAgent": "acessilia_core.agents.table_specialist_agent",
         }[agent]
         assert hasattr(importlib.import_module(module), agent)
 
-    def test_pmv_doc_lists_every_agent(self):
-        text = (DOCS / "pmv_agno_pddl.md").read_text(encoding="utf-8")
+    def test_pipeline_doc_lists_every_agent(self):
+        text = (DOCS / "pddl_pipeline.md").read_text(encoding="utf-8")
         for agent in self.AGENTS:
-            assert agent in text, f"pmv_agno_pddl.md não menciona {agent}"
+            assert agent in text, f"pddl_pipeline.md não menciona {agent}"
 
     def test_mirror_lists_every_agent(self):
-        text = (DOCS / "pmv_agno_pddl.pt-br.md").read_text(encoding="utf-8")
+        text = (DOCS / "pddl_pipeline.pt-br.md").read_text(encoding="utf-8")
         for agent in self.AGENTS:
             assert agent in text, f"espelho pt-BR não menciona {agent}"
 

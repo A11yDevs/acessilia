@@ -89,11 +89,17 @@ git rebase origin/develop
 
 ### 4. Enviar para revisão
 
-Antes de abrir o Pull Request, garanta que os testes estão passando:
+Antes de abrir o Pull Request, execute o lint, a verificação de tipos e a suíte completa de testes:
 
 ```bash
+make lint
+make typecheck
 make test-all
 ```
+
+- `make lint` executa o **Ruff** (regras `F`, `I` e `E` exceto `E501`) via `scripts/check_ruff_baseline.py` contra a baseline em `tests/fixtures/ruff_baseline.json`, que só pode diminuir. Qualquer violação nova falha a verificação; ao corrigir violações preexistentes em um arquivo, reduza a baseline com `uv run python scripts/check_ruff_baseline.py --update`. A ordenação de imports é aplicada diretamente (`uv run ruff check --select I --fix` corrige um arquivo).
+- `make typecheck` executa o **Mypy** em todos os módulos do escopo configurado de `docstruct`, `acessilia_sdk`, `acessilia_core` e `backend` no `pyproject.toml`, incluindo corpos de funções sem anotação; não há overrides de módulos adiados.
+- Opcional localmente (roda automaticamente no CI): `make coverage` executa as quatro suítes com cobertura de desvios (*branch coverage* via `pytest-cov`), grava relatórios XML, JSON e HTML separados em `var/coverage/{app,core,sdk,docstruct}/` e exige os pisos por componente: aplicação 85%, docstruct 86%, SDK 96% e core 82%.
 
 Durante o desenvolvimento, `make test-file F=tests/test_example.py` executa um
 arquivo ou node id e `make test-failed` reexecuta os testes que falharam na
@@ -356,11 +362,36 @@ vMAJOR.MINOR.PATCH
 7. **Testes obrigatórios** — toda `feat` ou `fix` deve incluir ou atualizar testes.
 8. **Rodar `make test-all` antes do push** — garantir que nada está quebrado.
 
+## Responsáveis por código (revisão automática)
+
+O `.github/CODEOWNERS` solicita os mantenedores para mudanças na governança do
+repositório (`.github/`), nos contratos compartilhados (`schemas/`), nas
+bibliotecas de componentes (`libs/core/`, `libs/sdk/`, `libs/docstruct/`) e nas
+decisões arquiteturais (`docs/adr/`). Ele é a lista operacional de
+responsáveis; não repita os nomes neste documento.
+
+A solicitação é automática, mas a aprovação não é obrigatória: se uma revisão
+bloqueia o merge depende dos rulesets de branch, e este arquivo não adiciona
+essa exigência. Mudanças que alteram responsabilidades, dependências,
+configuração de execução ou contrato público continuam exigindo o ADR descrito
+em [Desenvolver](#2-desenvolver). Atualize o `CODEOWNERS` por pull request, com
+concordância dos mantenedores, sempre que o time ou a responsabilidade por um
+componente mudar.
+
+## Atualizações de dependências
+
+O Dependabot lê o `.github/dependabot.yml` da **branch padrão** (`main`), então
+mudanças de configuração passam a valer primeiro nela, pelo fluxo de release ou
+hotfix. Atualizações regulares apontam para `develop`. Atualizações de
+segurança sempre apontam para a branch padrão (`main`), independentemente de
+`target-branch`, e seguem o fluxo de hotfix como qualquer mudança que chega à
+produção fora de uma release.
+
 ## Rulesets (proteção de branches)
 
 O repositório utiliza **GitHub Rulesets** para proteger a `main` contra deleção, force-push e merges sem revisão, e para exigir o gate de CI na `main` e na `develop`. Rulesets são configurados **via API REST**, não por arquivos no repositório.
 
-Os arquivos `.github/rulesets/main.json.example` e `.github/rulesets/develop.json.example` contêm os modelos, e ambos estão aplicados nos rulesets vivos. Os dois exigem os nomes reais dos checks, `tests (Python 3.11)` e `SDK alone (Python 3.11)`, fixados no app GitHub Actions (`integration_id` 15368). A `main` também exige pull request revisado e a política estrita de "up to date". A `develop` exige os mesmos dois checks sem a política estrita, para que pull requests paralelos não invalidem uns aos outros; ela intencionalmente não adiciona exigência de revisão, e a regra do time de que mudanças chegam à `develop` por pull request continua valendo. Alterar um ruleset é uma decisão do mantenedor: edite primeiro o modelo e depois reaplique-o, para que o modelo e o ruleset vivo continuem idênticos. Para aplicar um modelo, copie-o primeiro para o nome `.json`; o script aplica todos os `.json` do diretório e apenas imprime os `.json.example`:
+Os arquivos `.github/rulesets/main.json.example` e `.github/rulesets/develop.json.example` contêm os modelos, e ambos estão aplicados nos rulesets vivos. Os dois exigem os nomes reais dos checks, `tests (Python 3.12)` e `SDK alone (Python 3.12)`, fixados no app GitHub Actions (`integration_id` 15368). A `main` também exige pull request revisado e a política estrita de "up to date". A `develop` exige os mesmos dois checks sem a política estrita, para que pull requests paralelos não invalidem uns aos outros; ela intencionalmente não adiciona exigência de revisão, e a regra do time de que mudanças chegam à `develop` por pull request continua valendo. Alterar um ruleset é uma decisão do mantenedor: edite primeiro o modelo e depois reaplique-o, para que o modelo e o ruleset vivo continuem idênticos. Para aplicar um modelo, copie-o primeiro para o nome `.json`; o script aplica todos os `.json` do diretório e apenas imprime os `.json.example`:
 
 ```bash
 cp .github/rulesets/main.json.example .github/rulesets/main.json
@@ -386,7 +417,7 @@ rm .github/rulesets/main.json
 git clone git@github.com:A11yDevs/acessilia.git
 cd acessilia
 uv lock --check                    # falha quando pyproject.toml precisa de lock novo
-uv sync --locked --extra dev       # usa o Python 3.11 fixado em .python-version
+uv sync --locked --extra dev       # usa o Python 3.12 fixado em .python-version
 
 # Configure as variáveis de ambiente
 cp .env.example .env
@@ -403,6 +434,8 @@ dependência em `pyproject.toml` precisa vir com o `uv.lock` no mesmo pull
 request, senão o CI falha; `uv lock` o atualiza.
 
 ## Triagem de issues
+
+Ao reportar um defeito, use o [formulário de relato de bug](https://github.com/A11yDevs/acessilia/issues/new?template=bug_report.yml) para incluir os campos mínimos de reprodução (versões, flags de ambiente, entrada, comando e tecnologia assistiva quando aplicável); novas funcionalidades para usuários podem usar o [formulário de solicitação de funcionalidade](https://github.com/A11yDevs/acessilia/issues/new?template=feature_request.yml), e issues em branco continuam disponíveis no [seletor de issues](https://github.com/A11yDevs/acessilia/issues/new/choose) para melhorias internas, planos arquiteturais e discussões.
 
 Toda issue aberta tem um **tipo** de issue e exatamente um rótulo de **categoria** e um de **urgência**. O tipo diz que espécie de issue ela é; os dois rótulos dizem o que ela melhora e em quanto tempo importa.
 
@@ -449,7 +482,7 @@ Durante um ciclo de refatoração, `is:open -type:Feature` mostra o backlog do c
 
 A esteira de CI/CD está definida em três workflows:
 
-- **`.github/workflows/ci.yml`** — em todo PR para `main`, `develop` ou `release/**`, e após pushes nessas branches, instala o ambiente raiz a partir do `uv.lock` (`uv lock --check` + `uv sync --locked --extra dev`), roda as suítes de teste do core, da docstruct e do SDK no Python 3.11 e rejeita testes pulados inesperados.
+- **`.github/workflows/ci.yml`** — em todo PR para `main`, `develop` ou `release/**`, e após pushes nessas branches, instala o ambiente raiz a partir do `uv.lock` (`uv lock --check` + `uv sync --locked --extra dev`), executa a verificação da baseline do Ruff e o Mypy no escopo configurado de `docstruct`/SDK/core/backend, roda as suítes principal, da docstruct, do SDK e do core no Python 3.12 com cobertura de desvios por componente, exige os limites de cobertura e publica os relatórios no artefato `coverage-reports-py*`, e rejeita testes pulados inesperados.
 - **`.github/workflows/delivery.yml`** — depois que o CI passa num push, constrói a imagem, roda um smoke test de saúde e uma verificação de tamanho, e a publica no GHCR.
 - **`.github/workflows/release.yml`** — quando um mantenedor cria uma tag `v*`, builda, publica e cria a GitHub Release.
 

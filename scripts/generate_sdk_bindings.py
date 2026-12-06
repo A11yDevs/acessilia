@@ -14,8 +14,9 @@ generation exists" (#213). The registry
 
 The input is ``tests/fixtures/toolbox-contract.json``, a copy of the contract
 the Toolbox publishes (``contract/toolbox-contract.json``), refreshed only by
-``scripts/capture_toolbox_contract.py --ref <ref>``. This script never reads
-the Toolbox's manifests or imports its package (ADR-0002, P3), and it is a
+``scripts/capture_toolbox_contract.py --ref <immutable-toolbox-sha>`` using a
+reviewed 40-character commit SHA. This script never reads the Toolbox's
+manifests or imports its package (ADR-0002, P3), and it is a
 development tool: nothing in the SDK imports it.
 
 Rules for the generated data:
@@ -45,13 +46,16 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib.util
 import json
 import sys
 import textwrap
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REGISTRY_PATH = REPO_ROOT / "libs" / "sdk" / "src" / "acessilia_sdk" / "toolbox" / "capabilities.py"
+REGISTRY_PATH = (
+    REPO_ROOT / "libs" / "sdk" / "src" / "acessilia_sdk" / "toolbox" / "capabilities.py"
+)
 CONTRACT_PATH = REPO_ROOT / "tests" / "fixtures" / "toolbox-contract.json"
 SCHEMAS_DIR = REPO_ROOT / "tests" / "fixtures" / "toolbox-schemas"
 SDK_TOOLBOX = REPO_ROOT / "libs" / "sdk" / "src" / "acessilia_sdk" / "toolbox"
@@ -61,20 +65,52 @@ MODELS: dict[str, tuple[str, Path]] = {
     "reference@1.json": ("ArtifactReference", SDK_TOOLBOX / "reference.py"),
 }
 
+EXECUTE_MODELS = {
+    "latex@1.json": "LatexResult",
+    "mathml@1.json": "MathmlResult",
+    "verbalized@1.json": "VerbalizedResult",
+    "page-judgement@1.json": "PageJudgement",
+    "region-transcription@1.json": "RegionTranscription",
+    "pdf-validation-report@1.json": "PdfValidationReport",
+    "media-inspection@1.json": "MediaInspection",
+    "image@2.json": "RenderedPageMetadata",
+    "text-spans@1.json": "TextSpansResult",
+}
+
+
+def result_compiler(**options):
+    spec = importlib.util.spec_from_file_location(
+        "sdk_result_compiler", REPO_ROOT / "scripts" / "sdk_result_compiler.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.Compiler(**options)
+
+
 _JSON_TYPES = {
     "string": ("str", "isinstance(value, str)"),
     "integer": ("int", "isinstance(value, int) and not isinstance(value, bool)"),
-    "number": ("float", "isinstance(value, (int, float)) and not isinstance(value, bool)"),
+    "number": (
+        "float",
+        "isinstance(value, (int, float)) and not isinstance(value, bool)",
+    ),
     "boolean": ("bool", "isinstance(value, bool)"),
     "null": ("None", "value is None"),
 }
 _KEYWORDS = {"description", "type", "pattern", "minLength", "minimum"}
+_FIELD_PLACEHOLDER = "__field__"
 #: Keywords allowed at a schema's root. Anything else, such as allOf, oneOf,
 #: not or if/then/else, is a constraint the generated reader would not
 #: enforce, so it is refused instead of silently dropped. additionalProperties
 #: is allowed: the reader ignores unknown properties on purpose (#185).
 _ROOT_KEYWORDS = {
-    "$schema", "$id", "title", "description", "type", "properties", "required",
+    "$schema",
+    "$id",
+    "title",
+    "description",
+    "type",
+    "properties",
+    "required",
     "additionalProperties",
 }
 
@@ -173,15 +209,17 @@ def _escape_braces(text: str) -> str:
     return text.replace("{", "{{").replace("}", "}}")
 
 
-def _field(name: str, spec: dict, required: bool) -> tuple[str, str]:
-    """The dataclass field line and the validation function for one property."""
+def _field(name: str, spec: dict, required: bool) -> tuple[str, str, str, str]:
+    """The dataclass field line, checker template, annotation and placeholder."""
     unknown = sorted(set(spec) - _KEYWORDS)
     if unknown:
         raise BindingError(f"property {name!r} uses unsupported keywords {unknown}")
     types = spec.get("type")
     types = [types] if isinstance(types, str) else list(types or [])
     if not types or any(kind not in _JSON_TYPES for kind in types):
-        raise BindingError(f"property {name!r} has an unsupported type {spec.get('type')!r}")
+        raise BindingError(
+            f"property {name!r} has an unsupported type {spec.get('type')!r}"
+        )
     annotation = " | ".join(_JSON_TYPES[kind][0] for kind in types)
     if not required and "null" not in types:
         annotation += " | None"
@@ -189,7 +227,11 @@ def _field(name: str, spec: dict, required: bool) -> tuple[str, str]:
         f"({_JSON_TYPES[kind][1]})" if len(types) > 1 else _JSON_TYPES[kind][1]
         for kind in types
     )
-    lines = [f"def _check_{name}(value: Any) -> {annotation}:"]
+    field = _FIELD_PLACEHOLDER
+    pattern = spec.get("pattern")
+    while isinstance(pattern, str) and field in pattern:
+        field += "_"
+    lines = [f"def _check_{field}(value: Any) -> {annotation}:"]
     if "integer" in types:
         # Draft-07 (6.1.1): a number with a zero fractional part is an integer,
         # whatever its notation (10.0, 1e3). Normalize it; booleans stay out.
@@ -199,27 +241,27 @@ def _field(name: str, spec: dict, required: bool) -> tuple[str, str]:
         ]
     lines += [
         f"    if not ({checks}):",
-        f'        raise ValueError(f"{name}: expected {" or ".join(types)}, got {{value!r}}")',
+        f'        raise ValueError(f"{field}: expected {" or ".join(types)}, got {{value!r}}")',
     ]
     if "pattern" in spec:
         lines += [
             f"    if isinstance(value, str) and re.fullmatch({spec['pattern']!r}, value) is None:",
-            f'        raise ValueError(f"{name}: {{value!r}} does not match {_escape_braces(spec["pattern"])}")',
+            f'        raise ValueError(f"{field}: {{value!r}} does not match {_escape_braces(spec["pattern"])}")',
         ]
     if "minLength" in spec:
         lines += [
             f"    if isinstance(value, str) and len(value) < {spec['minLength']}:",
-            f'        raise ValueError(f"{name}: shorter than {spec["minLength"]}")',
+            f'        raise ValueError("{field}: shorter than {spec["minLength"]}")',
         ]
     if "minimum" in spec:
         lines += [
             "    if isinstance(value, (int, float)) and not isinstance(value, bool)"
             f" and value < {spec['minimum']}:",
-            f'        raise ValueError(f"{name}: below {spec["minimum"]}")',
+            f'        raise ValueError("{field}: below {spec["minimum"]}")',
         ]
     lines.append("    return value")
     default = "" if required else " = None"
-    return f"    {name}: {annotation}{default}", "\n".join(lines)
+    return f"    {name}: {annotation}{default}", "\n".join(lines), annotation, field
 
 
 def render_model(schema: dict, class_name: str, schema_file: str) -> str:
@@ -233,18 +275,56 @@ def render_model(schema: dict, class_name: str, schema_file: str) -> str:
     required = list(schema.get("required") or [])
     missing = sorted(set(required) - set(properties))
     if missing:
-        raise BindingError(f"{schema_file}: required properties not declared: {missing}")
+        raise BindingError(
+            f"{schema_file}: required properties not declared: {missing}"
+        )
     # Required fields first: a dataclass field without default cannot follow one with.
     ordered = [n for n in properties if n in required] + [
         n for n in properties if n not in required
     ]
-    fields, checks = [], []
+    fields, checkers = [], []
     for name in ordered:
         if not name.isidentifier():
             raise BindingError(f"{schema_file}: property {name!r} is not an identifier")
-        line, check = _field(name, properties[name], name in required)
+        line, check, annotation, placeholder = _field(
+            name, properties[name], name in required
+        )
         fields.append(line)
-        checks.append(check)
+        checkers.append((name, check, annotation, placeholder))
+
+    grouped: dict[str, list[tuple[str, str, str]]] = {}
+    for name, check, annotation, placeholder in checkers:
+        grouped.setdefault(check, []).append((name, annotation, placeholder))
+    used_checkers = {
+        f"_check_{name}" for name, _check, _annotation, _placeholder in checkers
+    }
+    checks: list[str] = []
+    shared_index = 0
+    for check, group in grouped.items():
+        if len(group) == 1:
+            name, _annotation, placeholder = group[0]
+            checks.append(check.replace(placeholder, name))
+            continue
+        shared = f"_check_shared_{shared_index}"
+        while shared in used_checkers:
+            shared_index += 1
+            shared = f"_check_shared_{shared_index}"
+        used_checkers.add(shared)
+        shared_index += 1
+        placeholder = group[0][2]
+        checks.append(
+            check.replace(
+                f"def _check_{placeholder}(value: Any)",
+                f"def {shared}(value: Any, name: str)",
+            )
+            .replace(placeholder, "{name}")
+            .replace('raise ValueError("{name}', 'raise ValueError(f"{name}')
+        )
+        for name, annotation, _placeholder in group:
+            checks.append(
+                f"def _check_{name}(value: Any) -> {annotation}:\n"
+                f"    return {shared}(value, {name!r})"
+            )
     description = textwrap.fill(schema.get("description", "").strip(), width=79)
     reads = "\n".join(
         f"            {name!r}: _check_{name}(data[{name!r}])," for name in required
@@ -316,25 +396,75 @@ def render_model(schema: dict, class_name: str, schema_file: str) -> str:
     return "\n".join(body)
 
 
-def models() -> dict[Path, str]:
+def models(contract: dict | None = None) -> dict[Path, str]:
     """Every generated model module and its content."""
     generated: dict[Path, str] = {}
     for schema_file, (class_name, target) in MODELS.items():
         schema = json.loads((SCHEMAS_DIR / schema_file).read_text(encoding="utf-8"))
         generated[target] = render_model(schema, class_name, schema_file)
+    compiler = result_compiler()
+    try:
+        for schema_file, class_name in EXECUTE_MODELS.items():
+            compiler.compile(
+                json.loads((SCHEMAS_DIR / schema_file).read_text()), class_name
+            )
+    except ValueError as exc:
+        raise BindingError(str(exc)) from exc
+    generated[SDK_TOOLBOX / "results" / "execute.py"] = compiler.render(
+        "selected Toolbox schemas; scripts/generate_sdk_bindings.py"
+    )
+    normalization = result_compiler(nullable_branches=True)
+    for schema_file, class_name in (
+        ("text-normalization-request@1.json", "TextNormalizationRequest"),
+        ("text-normalization-result@1.json", "TextNormalizationResult"),
+    ):
+        normalization.compile(json.loads((SCHEMAS_DIR / schema_file).read_text()), class_name)
+    generated[SDK_TOOLBOX / "results" / "_text_normalization_generated.py"] = normalization.render(
+        "published text-normalization@1 schemas; scripts/generate_sdk_bindings.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "sdk_layout_binding", REPO_ROOT / "scripts" / "sdk_layout_binding.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        generated[SDK_TOOLBOX / "results" / "_layout_generated.py"] = (
+            module.render_layout(result_compiler, SCHEMAS_DIR)
+        )
+    except ValueError as exc:
+        raise BindingError(str(exc)) from exc
+    spec = importlib.util.spec_from_file_location(
+        "sdk_dataset_binding", REPO_ROOT / "scripts" / "sdk_dataset_binding.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        generated[SDK_TOOLBOX / "results" / "_dataset_generated.py"] = (
+            module.render_datasets(
+                result_compiler,
+                SCHEMAS_DIR,
+                contract
+                if contract is not None
+                else json.loads(CONTRACT_PATH.read_text()),
+            )
+        )
+    except ValueError as exc:
+        raise BindingError(str(exc)) from exc
     return generated
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--check", action="store_true", help="exit 1 if the block is stale")
+    parser.add_argument(
+        "--check", action="store_true", help="exit 1 if the block is stale"
+    )
     parser.add_argument("--contract", type=Path, default=CONTRACT_PATH)
     args = parser.parse_args(argv)
 
     source = REGISTRY_PATH.read_text(encoding="utf-8")
     contract = json.loads(args.contract.read_text(encoding="utf-8"))
     try:
-        outputs = {REGISTRY_PATH: regenerate(source, contract), **models()}
+        outputs = {REGISTRY_PATH: regenerate(source, contract), **models(contract)}
     except BindingError as exc:
         print(f"cannot generate the SDK bindings: {exc}", file=sys.stderr)
         return 1

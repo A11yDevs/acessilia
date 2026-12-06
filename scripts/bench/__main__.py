@@ -26,7 +26,6 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from docstruct.export.markdown import document_to_markdown
-
 from scripts.bench import core, toolbox
 from scripts.bench.datasets import DATASETS
 from scripts.bench.report import (
@@ -61,6 +60,21 @@ class ToolboxProvenanceMismatch(ValueError):
     """The reported producer differs from the one that produced completed pages."""
 
 
+def _non_negative_int(value: str) -> int:
+    """argparse type for counts where a negative value would slice or fail mid-run.
+
+    Mirrors ``scripts/compare_pipelines._non_negative_int`` (#695/#702); keep
+    the two copies in sync.
+    """
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected an integer") from exc
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be 0 or greater")
+    return number
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.bench", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -75,9 +89,17 @@ def main(argv: list[str] | None = None) -> int:
         return p
 
     p = dataset_command("download", "materialize a split as a local tree")
-    p.add_argument("--limit", type=int)
+    p.add_argument(
+        "--limit",
+        type=_non_negative_int,
+        help="first N items only (0 = none)",
+    )
     p = dataset_command("run", "run Toolbox structure extraction on pages and write predictions")
-    p.add_argument("--sample", type=int, help="first N pages only")
+    p.add_argument(
+        "--sample",
+        type=_non_negative_int,
+        help="first N pages only (0 = all)",
+    )
     p.add_argument("--item", help="a single item id")
     p.add_argument("--provider", help="Toolbox structure provider override")
     p.add_argument(
@@ -122,9 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         if args.item:
             pages = [p for p in pages if p.item_id == args.item]
-        if args.sample is not None:
-            if args.sample < 1:
-                parser.error("--sample must be at least 1")
+        if args.sample is not None and args.sample > 0:
             pages = pages[: args.sample]
     try:
         with lock_run_directory(run_dir):

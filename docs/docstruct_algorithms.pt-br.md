@@ -5,7 +5,7 @@ Também disponível em **inglês (EUA)**: [English version](docstruct_algorithms
 Este documento explica como funcionam os algoritmos determinísticos por trás
 da biblioteca `docstruct` e como os agentes de Acessilia os invocam. É o
 companheiro de [`libs/docstruct/README.md`](../libs/docstruct/README.md)
-(API pública) e de [`pmv_agno_pddl.md`](pmv_agno_pddl.md) (orquestração PDDL).
+(API pública) e de [`pddl_pipeline.pt-br.md`](pddl_pipeline.pt-br.md) (orquestração PDDL).
 
 ## Escopo
 
@@ -35,7 +35,7 @@ produzem listas de blocos independentes para o mesmo documento. Cada provider
 MinerU é forte em qualidade de texto e extração de fórmulas. A fusão os
 combina em uma única sequência de blocos de maior qualidade.
 
-### 1.2 Pipeline (`backend/core/pipeline/fusion.py`)
+### 1.2 Pipeline (`libs/core/src/acessilia_core/pipeline/fusion.py`)
 
 `extract_fused()` orquestra os dois providers e chama o puro
 `docstruct.fusion.merge_blocks()`:
@@ -287,7 +287,7 @@ determinístico que decide se uma passada de LLM é necessária.
 
 ## 4. O `FusionAgent` (envelope de ferramentas Agno)
 
-`backend/core/agents/fusion_agent.py` expõe os algoritmos como ferramentas
+`libs/core/src/acessilia_core/agents/fusion_agent.py` expõe os algoritmos como ferramentas
 Agno, seguindo o padrão `InformationalStructuralAgent`: cada capacidade tem
 um método `process_*` puro (testável sem Agno) mais um envelope JSON fino.
 
@@ -321,10 +321,10 @@ Plano PDDL
 ExecutorAgent (Agno Workflow)
    │  chama o handler registrado
    ▼
-_handle_dual_provider_fusion_method (backend/core/pipeline/handlers/fusion.py)
+_handle_dual_provider_fusion_method (libs/core/src/acessilia_core/pipeline/handlers/fusion.py)
    │  chama extract_fused()
    ▼
-backend.core.pipeline.fusion.extract_fused
+acessilia_core.pipeline.fusion.extract_fused
    │  extrai com docling + mineru (em paralelo)
    ▼
 docstruct.fusion.merge_blocks (Tree Differ)
@@ -389,10 +389,118 @@ também fica intacto. Os
 identificadores aceitam dígitos com componentes separados por pontos e sufixo
 de letra ou prefixo de apêndice, como `1`, `2.3`, `4a` e `A.1`.
 
-## 7. Documentação relacionada
+## 7. Uma AST de tabela construída a partir das linhas
+
+### 7.1 A grade é o contrato
+
+Uma tabela chega à exportação como AST canônica de tabela: seções (`header`,
+`body`, `footer`), cada uma uma lista de linhas, cada linha uma lista de
+células, cada célula um `text`. A AST é o que preserva a grade da qual a
+tecnologia assistiva depende — qual célula pertence a qual coluna e linha,
+incluindo células mescladas (`rowspan`, `colspan`) e células de cabeçalho
+(`scope`). Uma célula vazia continua sendo uma posição da grade: removê-la
+desloca o resto da linha. Pelo mesmo motivo, uma linha cujas células estão
+todas vazias continua sendo uma linha: removê-la desloca todas as linhas
+seguintes.
+
+`docstruct.tables.ast.table_ast_from_rows(rows, *, caption=None)` é a única
+implementação que transforma linhas numa AST só de corpo, para a forma que os
+extratores relatam (linhas com o texto das células). Ela:
+
+- remove espaços das pontas do texto de cada célula, então um chamador que já
+  sanitizou as células (o construtor canônico) obtém o mesmo resultado — a
+  remoção é idempotente;
+- mantém uma célula cujo texto é vazio, porque ela ainda ocupa uma coluna;
+- mantém uma linha cujas células estão todas vazias, porque ela ainda ocupa uma
+  linha;
+- descarta uma linha sem nenhuma célula, que não ocupa posição;
+- retorna `None` quando não sobra linha com célula, deixando o chamador decidir
+  entre rejeitar ou manter o bloco;
+- adiciona `caption` apenas quando ele não é vazio.
+
+Uma primeira linha vazia nunca é promovida a cabeçalho legado: um cabeçalho sem
+texto anunciaria rótulos vazios, então `split_header_and_body` mantém essa linha
+no corpo, onde ela continua sendo uma posição da grade como qualquer outra linha
+vazia.
+
+O construtor preserva a grade; se a grade carrega conteúdo utilizável é uma
+questão separada. `table_ast_has_structured_content` exige pelo menos uma célula
+não vazia (e rejeita o placeholder localizado), então uma tabela com grade
+estruturalmente válida mas toda vazia é selecionada para releitura e falha na
+validação, em vez de ser considerada pronta (#601).
+
+`normalize_table_ast` lê `rows` com a mesma função, então uma AST de tabela
+construída a partir das linhas é a mesma em qualquer caminho que a leia. O
+construtor de documento canônico (`docstruct.canonical`) a chama quando um
+bloco de tabela traz `rows` sem `table_ast`; o construtor de payload do core e
+o backfill de tabelas a chamam também (#470, #600). Nenhum módulo mantém uma
+segunda cópia.
+
+### 7.2 Por que as linhas vazias são mantidas (#601)
+
+O construtor canônico mantinha um `_table_ast_from_rows` privado que concordava
+com a função pública em tudo, exceto em linhas vazias: ele as mantinha e
+retornava `{"body": []}` quando nenhuma linha sobrava, enquanto a função
+pública as descartava e retornava `None`. As mesmas linhas, portanto,
+produziam duas grades diferentes conforme o caminho. A #601 resolveu a
+duplicação mantendo a leitura canônica:
+
+- linhas vazias fazem parte da tabela, porque é o que os exportadores faziam
+  antes da separação e é o que preserva a grade;
+- a cópia privada foi removida; o caminho canônico usa a função pública;
+- a função pública agora retorna `None` apenas quando não sobra linha com
+  célula, então um bloco de tabela construído a partir de `rows` nunca recebe
+  uma AST de corpo vazio (o schema canônico exige ao menos uma linha de corpo).
+
+A alternativa — descartar linhas vazias em todos os caminhos — foi rejeitada
+porque mudaria a grade de tabelas exportadas que têm linhas vazias, uma
+mudança visível de comportamento sem ganho de acessibilidade.
+
+### 7.3 Como isso é verificado
+
+- `libs/docstruct/tests/test_table_ast_from_rows.py` verifica o contrato acima,
+  incluindo o diferencial aleatório sobre a referência congelada, que
+  `normalize_table_ast` e o construtor canônico retornam a mesma AST que a
+  função pública para as mesmas linhas, que uma primeira linha vazia não é
+  promovida a cabeçalho legado, que os exportadores concordam nisso e que
+  `docstruct.canonical` não mantém construtor privado.
+- `libs/core/tests/test_table_ast_from_rows_integration.py` verifica apenas as
+  integrações do core (#841): a paridade canônica no wrapper
+  `build_canonical_document` do core, as linhas do backfill contra a referência
+  congelada, a tabela só com espaços que o construtor de payload passa, e a
+  concordância entre a seleção para enriquecimento e a validação.
+- Caracterização da exportação: a tabela dos snapshots de exportação é definida
+  por `table_ast`, não construída a partir de linhas, então seus bytes de
+  TXT/HTML/Markdown/Pandoc não mudam. O corpus de aceitação do gate estrito
+  (`tests/fixtures/export_schema_gate`) tem uma tabela só de linhas
+  (`numeric-table-rows`), mas nenhuma tabela com linhas vazias, então os 68
+  resultados de linha de base TXT/HTML/DOCX/PDF/UA não mudam;
+  `libs/core/tests/test_export_schema_gate.py` continua comparando-os.
+
+### 7.4 O Markdown de benchmark mantém as seções da tabela extraídas (#838)
+
+`docstruct.export.markdown.render_table` mantém o HTML do provider sem
+alteração; para uma AST canônica, serializa cada seção como ela está: `header`
+vira `<thead>`, `body` vira `<tbody>` e `footer` vira `<tfoot>`. Ele não chama
+`split_header_and_body`, então uma tabela canônica só com linhas de corpo
+continua só com corpo no Markdown de benchmark. Os exportadores acessíveis
+chamam a função e podem promover a primeira linha de corpo não vazia a
+cabeçalho de coluna legado quando a tabela não tem cabeçalho explícito, tem ao
+menos duas linhas de corpo, não tem coluna de cabeçalho de linha e a primeira
+linha não tem escopo de linha explícito.
+
+A divergência é intencional. O Markdown de benchmark é um formato de predição
+pontuado contra a estrutura extraída, não um artefato acessível entregue;
+promover um cabeçalho mudaria a predição e, portanto, a pontuação. HTML, TXT,
+DOCX e PDF/UA são as saídas acessíveis, e compartilham a inferência legada.
+`libs/docstruct/tests/test_markdown_export.py` fixa os dois lados da
+divergência, para que ela não mude em silêncio. O resumo para quem usa o
+benchmark está em [bench.pt-br.md](bench.pt-br.md).
+
+## 8. Documentação relacionada
 
 - [libs/docstruct/README.md](../libs/docstruct/README.md) — API pública.
-- [pmv_agno_pddl.md](pmv_agno_pddl.md) — orquestração PDDL e o método
+- [pddl_pipeline.pt-br.md](pddl_pipeline.pt-br.md) — orquestração PDDL e o método
   `dual-provider-fusion`.
 - [architecture.md](architecture.md) — arquitetura do sistema.
 - [patterns.md](patterns.md) — padrões de design (padrão 10: agente de fusão

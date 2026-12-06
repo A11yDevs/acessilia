@@ -14,15 +14,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from tests.core_config_support import fusion_config, paths_config, toolbox_config
-from backend.core.manifest.toolbox_extractor import (
+from acessilia_core.manifest.toolbox_extractor import (
     ToolboxExtraction,
     ToolboxManifestExtractor,
 )
+from acessilia_sdk.toolbox import ToolboxContractViolation, ToolboxError, ToolboxTimeout
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
-
-from backend.core.toolbox.toolbox_client import ToolboxTimeout
-
+from tests.core_config_support import fusion_config, paths_config, toolbox_config
 
 FIXTURE_PDF = Path(__file__).parent / "fixtures" / "tutorials" / "java-oo-3pgs.pdf"
 
@@ -113,7 +111,7 @@ def test_extract_returns_toolbox_extraction(mock_client, mock_artifact_client):
         client=mock_client,
         artifact_client=mock_artifact_client,
     )
-    result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True, use_remote_cache=True), paths=paths_config())
+    result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True, use_remote_cache=True), paths=paths_config(), operations=None)
 
     assert isinstance(result, ToolboxExtraction)
     assert result.document["status"] == "succeeded"
@@ -134,7 +132,7 @@ def test_extract_without_artifact_store_skips_upload(mock_client, mock_artifact_
         client=mock_client,
         artifact_client=mock_artifact_client,
     )
-    result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+    result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
 
     mock_artifact_client.upload.assert_not_called()
     assert result.artifact_id is None
@@ -144,7 +142,7 @@ def test_extract_raises_file_not_found(mock_client):
     """Arquivo inexistente levanta FileNotFoundError."""
     extractor = ToolboxManifestExtractor(client=mock_client)
     with pytest.raises(FileNotFoundError):
-        extractor.extract(Path("/nonexistent/file.pdf"), fusion=fusion_config(), toolbox=toolbox_config(), paths=paths_config())
+        extractor.extract(Path("/nonexistent/file.pdf"), fusion=fusion_config(), toolbox=toolbox_config(), paths=paths_config(), operations=None)
 
 
 def test_extract_preserves_configuration(mock_client):
@@ -155,7 +153,7 @@ def test_extract_preserves_configuration(mock_client):
         client=mock_client,
         enable_ocr=False,
     )
-    result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=False, use_remote_cache=False), paths=paths_config())
+    result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=False, use_remote_cache=False), paths=paths_config(), operations=None)
 
     assert result.configuration["ocr"] is False
     assert result.configuration["use_artifact_store"] is False
@@ -168,7 +166,7 @@ def test_extract_duration_and_timestamps(mock_client):
     mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
 
     extractor = ToolboxManifestExtractor(client=mock_client)
-    result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+    result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
 
     assert result.duration_ms >= 0
     assert result.started_at is not None
@@ -188,7 +186,6 @@ def test_dual_mode_attaches_page_evidence_without_replacing_manifest(
     mock_client, monkeypatch
 ):
     """Dual extraction supplies fusion evidence to the PDDL manifest builder."""
-    from backend.config.settings import settings
 
     mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
     secondary_response = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
@@ -198,12 +195,12 @@ def test_dual_mode_attaches_page_evidence_without_replacing_manifest(
     secondary_client.extract_structure.return_value = secondary_response
 
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client",
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda client_cls, _toolbox, **kwargs: secondary_client,
     )
     result = ToolboxManifestExtractor(
         client=mock_client,
-    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
 
     assert result.document["document"] == SAMPLE_TOOLBOX_RESPONSE["document"]
     assert (
@@ -218,9 +215,9 @@ def test_dual_mode_attaches_page_evidence_without_replacing_manifest(
     secondary_client.extract_structure.assert_awaited_once()
     secondary_client.close.assert_awaited_once()
 
-    from backend.core.manifest.builder import build_processing_manifest
-    from backend.core.planning.domain_bundle import DomainBundle
-    from backend.core.planning.pddl_processor import PddlProblemCompiler
+    from acessilia_core.manifest.builder import build_processing_manifest
+    from acessilia_core.planning.domain_bundle import DomainBundle
+    from acessilia_core.planning.pddl_processor import PddlProblemCompiler
 
     manifest = build_processing_manifest(FIXTURE_PDF, deepcopy(result))
     assert any(item.kind == "fuse-providers" for item in manifest.obligations)
@@ -246,10 +243,9 @@ def test_dual_mode_takes_the_page_the_router_sends_to_mineru(
     """MinerU's page replaces docling's where the deterministic router prefers it."""
     import json
 
-    from backend.config.settings import settings
 
     monkeypatch.setattr(
-        "backend.core.pipeline.fusion.decide_v1",
+        "docstruct.fusion.payload.decide_v1",
         lambda primary, secondary: ("mineru", "both_formula->mineru"),
     )
     mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
@@ -259,13 +255,13 @@ def test_dual_mode_takes_the_page_the_router_sends_to_mineru(
     secondary_client.provider = "mineru"
     secondary_client.extract_structure.return_value = secondary_response
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client",
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda client_cls, _toolbox, **kwargs: secondary_client,
     )
 
     result = ToolboxManifestExtractor(
         client=mock_client,
-    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru", apply_page_routes=apply_routes), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru", apply_page_routes=apply_routes), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
 
     elements = result.document["document"]["elements"]
     stored = json.loads(Path(result.document["secondary_extraction"]["path"]).read_bytes())
@@ -282,9 +278,9 @@ def test_dual_mode_takes_the_page_the_router_sends_to_mineru(
 
         # The mixed document is still a valid manifest the planner can use, and
         # its elements say which provider they came from (the VLM judge reads it).
-        from backend.core.manifest.builder import build_processing_manifest
-        from backend.core.planning.domain_bundle import DomainBundle
-        from backend.core.planning.pddl_processor import PddlProblemCompiler
+        from acessilia_core.manifest.builder import build_processing_manifest
+        from acessilia_core.planning.domain_bundle import DomainBundle
+        from acessilia_core.planning.pddl_processor import PddlProblemCompiler
 
         manifest = build_processing_manifest(FIXTURE_PDF, deepcopy(result))
         assert [e.id for e in manifest.elements] == [
@@ -304,8 +300,6 @@ def test_dual_mode_takes_the_page_the_router_sends_to_mineru(
 def test_dual_mode_passes_configured_fusion_policy(mock_client, monkeypatch):
     from docstruct.policy import FusionPolicy
 
-    from backend.config.settings import settings
-
     mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
     secondary_client = AsyncMock(spec=ToolboxStructureClient)
     secondary_client.provider = "mineru"
@@ -313,7 +307,7 @@ def test_dual_mode_passes_configured_fusion_policy(mock_client, monkeypatch):
         SAMPLE_TOOLBOX_RESPONSE
     )
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client",
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda client_cls, _toolbox, **kwargs: secondary_client,
     )
     seen: dict = {}
@@ -323,14 +317,14 @@ def test_dual_mode_passes_configured_fusion_policy(mock_client, monkeypatch):
         return {"fusion_stats": {}, "fusion_evidence": {"pages": []}}
 
     monkeypatch.setattr(
-        "backend.core.pipeline.fusion.fuse_extraction_payloads", fake_fuse
+        "acessilia_core.pipeline.fusion.fuse_extraction_payloads", fake_fuse
     )
     policy = FusionPolicy(text_pick="mineru")
 
     ToolboxManifestExtractor(
         client=mock_client,
         fusion_policy=policy,
-    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
 
     assert seen["policy"] is policy
 
@@ -338,8 +332,7 @@ def test_dual_mode_passes_configured_fusion_policy(mock_client, monkeypatch):
 def test_matching_dual_providers_do_not_create_fusion_obligations(
     mock_client, monkeypatch
 ):
-    from backend.config.settings import settings
-    from backend.core.manifest.builder import build_processing_manifest
+    from acessilia_core.manifest.builder import build_processing_manifest
 
     mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
     secondary_client = AsyncMock(spec=ToolboxStructureClient)
@@ -348,13 +341,13 @@ def test_matching_dual_providers_do_not_create_fusion_obligations(
         SAMPLE_TOOLBOX_RESPONSE
     )
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client",
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda client_cls, _toolbox, **kwargs: secondary_client,
     )
 
     result = ToolboxManifestExtractor(
         client=mock_client,
-    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
     manifest = build_processing_manifest(FIXTURE_PDF, deepcopy(result))
 
     assert not result.document["fusion_evidence"]["pages"][0]["stats"][
@@ -369,8 +362,7 @@ def test_matching_dual_providers_do_not_create_fusion_obligations(
 def test_dual_mode_does_not_emit_evidence_when_secondary_provider_fails(
     mock_client, monkeypatch
 ):
-    from backend.config.settings import settings
-    from backend.core.toolbox.toolbox_client import ToolboxProviderUnavailable
+    from acessilia_sdk.toolbox import ToolboxProviderUnavailable
 
     mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
     secondary_client = AsyncMock(spec=ToolboxStructureClient)
@@ -378,13 +370,13 @@ def test_dual_mode_does_not_emit_evidence_when_secondary_provider_fails(
         "provider indisponível"
     )
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client",
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda client_cls, _toolbox, **kwargs: secondary_client,
     )
 
     result = ToolboxManifestExtractor(
         client=mock_client,
-    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
 
     assert "fusion_evidence" not in result.document
     assert "fusion_stats" not in result.document
@@ -394,8 +386,8 @@ def test_secondary_extraction_write_failure_does_not_fail_extraction(
     tmp_path, monkeypatch
 ):
     """The artifact only feeds the provider-choice methods, which fail without it."""
+    from acessilia_core.manifest.toolbox_extractor import _persist_secondary_extraction
     from backend.config.settings import settings
-    from backend.core.manifest.toolbox_extractor import _persist_secondary_extraction
 
     blocker = tmp_path / "artifacts"
     blocker.write_text("not a directory")
@@ -422,12 +414,12 @@ def test_extract_builds_and_closes_its_own_clients(monkeypatch):
         return client
 
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client", factory
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client", factory
     )
     extractor = ToolboxManifestExtractor()
 
-    extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config())
-    extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config())
+    extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config(), operations=None)
+    extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config(), operations=None)
 
     assert [cls for cls, _ in built] == [
         ToolboxStructureClient, ToolboxArtifactClient,
@@ -456,12 +448,12 @@ def test_multi_endpoint_extraction_builds_no_artifact_upload_client(monkeypatch)
         return client
 
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client", factory
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client", factory
     )
     result = ToolboxManifestExtractor().extract(
         FIXTURE_PDF, dual_fusion=False,
         fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True),
-        paths=paths_config(),
+        paths=paths_config(), operations=None
     )
     assert len(built) == 1
     built[0].extract_structure.assert_awaited_once_with(
@@ -485,12 +477,12 @@ def test_created_upload_client_must_share_the_structure_endpoint(
     mock_artifact_client.endpoints = (ToolboxEndpoint(artifact_url),)
     mock_artifact_client.upload.return_value = "sha256:stored"
     factory = Mock(return_value=mock_artifact_client)
-    monkeypatch.setattr("backend.core.manifest.toolbox_extractor.make_toolbox_client", factory)
+    monkeypatch.setattr("acessilia_core.manifest.toolbox_extractor.make_toolbox_client", factory)
 
     toolbox = toolbox_config(use_artifact_store=True)
     result = ToolboxManifestExtractor(client=mock_client).extract(
         FIXTURE_PDF, dual_fusion=False, fusion=fusion_config(), toolbox=toolbox,
-        paths=paths_config(),
+        paths=paths_config(), operations=None
     )
 
     factory.assert_called_once_with(ToolboxArtifactClient, toolbox)
@@ -513,7 +505,6 @@ def test_secondary_on_another_deployment_receives_source_not_primary_artifact(
     mock_client, mock_artifact_client, monkeypatch
 ):
     from acessilia_sdk.toolbox import ToolboxEndpoint
-    from backend.config.settings import settings
 
     mock_client.endpoints = (ToolboxEndpoint("http://toolbox-a.test"),)
     mock_artifact_client.endpoints = mock_client.endpoints
@@ -524,13 +515,13 @@ def test_secondary_on_another_deployment_receives_source_not_primary_artifact(
     secondary.endpoints = (ToolboxEndpoint("http://toolbox-b.test"),)
     secondary.extract_structure.return_value = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client",
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda client_cls, _toolbox, **kwargs: secondary,
     )
     result = ToolboxManifestExtractor(
         client=mock_client,
         artifact_client=mock_artifact_client,
-    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config())
+    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config(), operations=None)
     assert result.artifact_id == "sha256:primary"
     assert (
         mock_client.extract_structure.call_args.kwargs["artifact_id"]
@@ -555,7 +546,7 @@ def test_transient_upload_failure_uses_direct_extraction(
     mock_client.extract_structure.return_value = SAMPLE_TOOLBOX_RESPONSE
     result = ToolboxManifestExtractor(
         client=mock_client, artifact_client=mock_artifact_client,
-    ).extract(FIXTURE_PDF, dual_fusion=False, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config())
+    ).extract(FIXTURE_PDF, dual_fusion=False, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config(), operations=None)
     mock_client.extract_structure.assert_awaited_once_with(
         file_path=FIXTURE_PDF.resolve(), artifact_id=None, language="pt-BR", use_remote_cache=True,
     )
@@ -566,6 +557,7 @@ def test_transient_upload_failure_uses_direct_extraction(
 
 @pytest.mark.parametrize("failure_name", [
     "ToolboxAuthenticationError", "ToolboxInvalidInput", "ToolboxContractViolation",
+    "ToolboxUploadTooLarge",
 ])
 def test_permanent_upload_failure_is_not_bypassed(mock_client, mock_artifact_client, failure_name):
     from acessilia_sdk.toolbox import errors
@@ -575,16 +567,292 @@ def test_permanent_upload_failure_is_not_bypassed(mock_client, mock_artifact_cli
     with pytest.raises(type(failure)):
         ToolboxManifestExtractor(
             client=mock_client, artifact_client=mock_artifact_client,
-        ).extract(FIXTURE_PDF, dual_fusion=False, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config())
+        ).extract(FIXTURE_PDF, dual_fusion=False, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config(), operations=None)
     mock_client.extract_structure.assert_not_awaited()
+
+
+@pytest.mark.parametrize("answer", [
+    None,
+    [],
+    {"status": "succeeded"},
+    {"status": "succeeded", "document": "not-an-object"},
+    {"status": "succeeded", "document": {}, "provenance": "not-an-object"},
+    {"status": "failed", "document": {"elements": []}},
+    {"document": {"elements": []}},
+])
+def test_a_structure_answer_outside_the_contract_is_a_typed_failure(
+    mock_client, answer
+):
+    """#673: a None/bare answer raises the typed error instead of tripping an assert."""
+    mock_client.extract_structure = AsyncMock(return_value=answer)
+
+    with pytest.raises(ToolboxContractViolation, match="docling"):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="single"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+
+
+@pytest.mark.parametrize("answer", [
+    None,
+    {"status": "succeeded", "document": "not-an-object"},
+    {"status": "succeeded", "document": {}, "provenance": "not-an-object"},
+    {"status": "failed", "document": {"elements": []}},
+])
+def test_dual_mode_degrades_when_the_primary_answer_is_outside_the_contract(
+    mock_client, monkeypatch, answer
+):
+    """#673: a primary whose answer is not an envelope hands over to the secondary."""
+    mock_client.extract_structure = AsyncMock(return_value=answer)
+    secondary_payload = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
+    secondary_payload["provider"] = "mineru"
+    secondary_payload["provenance"]["cache_key"] = "ck-mineru"
+    secondary_payload["provenance"]["provider_version"] = "mineru-1.0"
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://secondary.test"
+    secondary.extract_structure.return_value = secondary_payload
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    result = ToolboxManifestExtractor(client=mock_client).extract(
+        FIXTURE_PDF,
+        fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+        toolbox=toolbox_config(use_artifact_store=False),
+        paths=paths_config(),
+        operations=None,
+    )
+
+    assert result.configuration["toolbox_provider"] == "mineru"
+    assert result.configuration["toolbox_base_url"] == "http://secondary.test"
+    assert result.cache_key == "ck-mineru"
+    assert result.version == "mineru-1.0"
+    assert result.configuration["extraction_degraded"] is True
+    assert result.configuration["extraction_failures"] == {
+        "docling": "ToolboxContractViolation"
+    }
+    assert result.document["provider"] == "mineru"
+    assert result.document["fusion"]["status"] == "degraded"
+    assert result.document["fusion"]["failed_providers"] == ["docling"]
+    assert result.document["fusion"]["reason"] == "ToolboxContractViolation"
+    secondary.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize("answer", [
+    None,
+    {"status": "succeeded", "document": "not-an-object"},
+    {"status": "succeeded", "document": {}, "provenance": "not-an-object"},
+    {"status": "failed", "document": {"elements": []}},
+])
+def test_dual_mode_keeps_the_primary_when_the_secondary_answer_is_outside_the_contract(
+    mock_client, monkeypatch, answer
+):
+    """#673: an invalid secondary answer degrades instead of discarding the primary."""
+    mock_client.extract_structure.return_value = SAMPLE_TOOLBOX_RESPONSE
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://localhost:8002"
+    secondary.extract_structure.return_value = answer
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    result = ToolboxManifestExtractor(client=mock_client).extract(
+        FIXTURE_PDF,
+        fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+        toolbox=toolbox_config(use_artifact_store=False),
+        paths=paths_config(),
+        operations=None,
+    )
+
+    assert result.configuration["toolbox_provider"] == "docling"
+    assert result.configuration["extraction_degraded"] is True
+    assert result.configuration["extraction_failures"] == {
+        "mineru": "ToolboxContractViolation"
+    }
+    assert "fusion_evidence" not in result.document
+    assert result.document["fusion"]["failed_providers"] == ["mineru"]
+    assert result.document["fusion"]["reason"] == "ToolboxContractViolation"
+    secondary.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize("answer", [
+    None,
+    {"status": "succeeded", "document": {}, "provenance": "not-an-object"},
+    {"status": "failed", "document": {"elements": []}},
+])
+def test_dual_mode_raises_when_both_answers_are_outside_the_contract(
+    mock_client, monkeypatch, answer
+):
+    """#673/#699: with no surviving provider both contract rejections are recorded."""
+    from acessilia_sdk.toolbox import ToolboxUnavailable
+
+    mock_client.extract_structure.return_value = answer
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://localhost:8002"
+    secondary.extract_structure.return_value = answer
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    with pytest.raises(ToolboxUnavailable) as caught:
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+
+    assert [type(exc) for _, exc in caught.value.causes] == [
+        ToolboxContractViolation,
+        ToolboxContractViolation,
+    ]
+    secondary.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize("answer", [
+    None,
+    {"status": "failed", "document": {"elements": []}},
+])
+def test_identical_providers_with_an_invalid_primary_answer_raise(
+    mock_client, monkeypatch, answer
+):
+    """#673: without a distinct secondary the validation error is permanent."""
+    mock_client.extract_structure.return_value = answer
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: pytest.fail("secondary must not be built"),
+    )
+
+    with pytest.raises(ToolboxContractViolation, match="docling"):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="docling"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+
+
+def test_identical_providers_keep_a_client_raised_contract_violation_fatal(
+    mock_client, monkeypatch
+):
+    """#699: without a distinct secondary the transport's rejection is fatal."""
+    failure = ToolboxContractViolation("422 from the provider")
+    mock_client.extract_structure.side_effect = failure
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: pytest.fail("secondary must not be built"),
+    )
+
+    with pytest.raises(ToolboxContractViolation) as caught:
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="docling"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+
+    assert caught.value is failure
+
+
+@pytest.mark.parametrize("answer", [
+    None,
+    {"status": "failed", "document": {"elements": []}},
+])
+def test_presentation_mode_with_an_invalid_answer_does_not_try_a_secondary(
+    mock_client, monkeypatch, answer
+):
+    """#673: dual_fusion=False keeps the single-provider failure permanent."""
+    mock_client.extract_structure.return_value = answer
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: pytest.fail("secondary must not be built"),
+    )
+
+    with pytest.raises(ToolboxContractViolation, match="docling"):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            dual_fusion=False,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+
+
+def test_presentation_mode_keeps_a_client_raised_contract_violation_fatal(
+    mock_client, monkeypatch
+):
+    """#699: dual_fusion=False keeps the transport's rejection fatal too."""
+    failure = ToolboxContractViolation("422 from the provider")
+    mock_client.extract_structure.side_effect = failure
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: pytest.fail("secondary must not be built"),
+    )
+
+    with pytest.raises(ToolboxContractViolation) as caught:
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            dual_fusion=False,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+
+    assert caught.value is failure
+
+
+def test_dual_mode_uses_the_normalized_primary_in_the_identity_gate(
+    mock_client, monkeypatch
+):
+    """#696: a provider-less primary and a secondary named 'primary' are the same."""
+    mock_client.provider = None
+    mock_client.base_url = "http://primary.test"
+    mock_client.extract_structure.return_value = SAMPLE_TOOLBOX_RESPONSE
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: pytest.fail("secondary must not be built"),
+    )
+
+    result = ToolboxManifestExtractor(client=mock_client).extract(
+        FIXTURE_PDF,
+        fusion=fusion_config(mode="dual", secondary_provider="primary"),
+        toolbox=toolbox_config(use_artifact_store=False),
+        paths=paths_config(),
+        operations=None,
+    )
+
+    assert result.configuration["toolbox_provider"] == "primary"
+    assert result.configuration["toolbox_base_url"] == "http://primary.test"
+    assert result.document["fusion"] == {
+        "status": "skipped",
+        "providers": ["primary"],
+        "failed_providers": [],
+        "reason": "identical-providers",
+    }
 
 
 @pytest.mark.parametrize("primary_ok,secondary_ok", [(True, True), (True, False), (False, True), (False, False)])
 def test_dual_extraction_handles_each_provider_independently(
     mock_client, monkeypatch, primary_ok, secondary_ok
 ):
-    from backend.config.settings import settings
-    from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable, ToolboxUnavailable
+    from acessilia_sdk.toolbox.errors import (
+        ToolboxProviderUnavailable,
+        ToolboxUnavailable,
+    )
 
     primary = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
     secondary_payload = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
@@ -602,14 +870,15 @@ def test_dual_extraction_handles_each_provider_independently(
         secondary.extract_structure.return_value = secondary_payload
     else:
         secondary.extract_structure.side_effect = ToolboxProviderUnavailable("secondary down")
-    monkeypatch.setattr("backend.core.manifest.toolbox_extractor.make_toolbox_client", lambda *a, **k: secondary)
+    monkeypatch.setattr("acessilia_core.manifest.toolbox_extractor.make_toolbox_client", lambda *a, **k: secondary)
     extractor = ToolboxManifestExtractor(client=mock_client)
     if not primary_ok and not secondary_ok:
         with pytest.raises(ToolboxUnavailable) as info:
-            extractor.extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+            extractor.extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
         assert len(info.value.causes) == 2
+        assert str(info.value).startswith("No Toolbox endpoint available (")
     else:
-        result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+        result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
         assert result.configuration["toolbox_provider"] == ("docling" if primary_ok else "mineru")
         if not primary_ok:
             assert result.cache_key == "secondary-key"
@@ -631,38 +900,204 @@ def test_dual_extraction_handles_each_provider_independently(
 
 @pytest.mark.parametrize("failure_name", [
     "ToolboxUnsupportedMediaType", "ToolboxInvalidInput",
-    "ToolboxAuthenticationError", "ToolboxContractViolation",
+    "ToolboxAuthenticationError", "ToolboxProviderNotBound",
+    "ToolboxOperationCancelled",
 ])
 def test_dual_mode_preserves_permanent_primary_error(mock_client, monkeypatch, failure_name):
     from acessilia_sdk.toolbox import errors
-    from backend.config.settings import settings
 
     failure = getattr(errors, failure_name)("permanent rejection")
     mock_client.extract_structure.side_effect = failure
     secondary = AsyncMock(spec=ToolboxStructureClient)
     secondary.extract_structure.side_effect = failure
-    factory = lambda *a, **kw: secondary
-    monkeypatch.setattr("backend.core.manifest.toolbox_extractor.make_toolbox_client", factory)
+    def factory(*args, **kwargs):
+        return secondary
+
+    monkeypatch.setattr("acessilia_core.manifest.toolbox_extractor.make_toolbox_client", factory)
     with pytest.raises(type(failure)) as caught:
-        ToolboxManifestExtractor(client=mock_client).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+        ToolboxManifestExtractor(client=mock_client).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
     assert caught.value is failure
     secondary.extract_structure.assert_not_awaited()
 
 
-def test_dual_mode_preserves_permanent_secondary_error_without_primary(mock_client, monkeypatch):
-    from acessilia_sdk.toolbox.errors import ToolboxTimeout, ToolboxUnsupportedMediaType
-    from backend.config.settings import settings
+def test_single_mode_propagates_a_client_raised_contract_violation(mock_client, monkeypatch):
+    """#699: outside dual mode a provider's contract rejection stays fatal."""
+    failure = ToolboxContractViolation("422 from the provider")
+    mock_client.extract_structure.side_effect = failure
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: pytest.fail("single mode must not build a secondary"),
+    )
 
-    primary_error = ToolboxTimeout("primary unavailable")
+    with pytest.raises(ToolboxContractViolation) as caught:
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="single"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+
+    assert caught.value is failure
+
+
+def test_dual_mode_degrades_on_a_client_raised_primary_contract_violation(
+    mock_client, monkeypatch
+):
+    """#699: the transport's contract rejection is a per-provider failure, as in the SDK."""
+    mock_client.extract_structure.side_effect = ToolboxContractViolation(
+        "422 from the provider"
+    )
+    secondary_payload = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
+    secondary_payload["provider"] = "mineru"
+    secondary_payload["provenance"]["cache_key"] = "ck-mineru"
+    secondary_payload["provenance"]["provider_version"] = "mineru-1.0"
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://secondary.test"
+    secondary.extract_structure.return_value = secondary_payload
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    result = ToolboxManifestExtractor(client=mock_client).extract(
+        FIXTURE_PDF,
+        fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+        toolbox=toolbox_config(use_artifact_store=False),
+        paths=paths_config(),
+        operations=None,
+    )
+
+    assert result.configuration["toolbox_provider"] == "mineru"
+    assert result.configuration["toolbox_base_url"] == "http://secondary.test"
+    assert result.configuration["extraction_degraded"] is True
+    assert result.configuration["extraction_failures"] == {
+        "docling": "ToolboxContractViolation"
+    }
+    assert result.document["provider"] == "mineru"
+    assert result.document["fusion"]["status"] == "degraded"
+    assert result.document["fusion"]["failed_providers"] == ["docling"]
+    assert result.document["fusion"]["reason"] == "ToolboxContractViolation"
+    secondary.close.assert_awaited_once()
+
+
+def test_dual_mode_raises_when_both_providers_raise_a_client_contract_violation(
+    mock_client, monkeypatch
+):
+    """#699: with no surviving provider, both contract rejections are recorded."""
+    from acessilia_sdk.toolbox import ToolboxUnavailable
+
+    primary_error = ToolboxContractViolation("422 from docling")
+    secondary_error = ToolboxContractViolation("422 from mineru")
     mock_client.extract_structure.side_effect = primary_error
     secondary = AsyncMock(spec=ToolboxStructureClient)
     secondary.provider = "mineru"
-    secondary.extract_structure.side_effect = ToolboxUnsupportedMediaType("unsupported document")
+    secondary.base_url = "http://secondary.test"
+    secondary.extract_structure.side_effect = secondary_error
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client", lambda *a, **kw: secondary
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
     )
-    with pytest.raises(ToolboxUnsupportedMediaType) as caught:
-        ToolboxManifestExtractor(client=mock_client).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+
+    with pytest.raises(ToolboxUnavailable) as caught:
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+
+    assert [exc for _, exc in caught.value.causes] == [primary_error, secondary_error]
+    message = str(caught.value)
+    assert message.startswith("No Toolbox provider completed the request (")
+    assert "No Toolbox endpoint available" not in message
+    secondary.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("primary_failure", "secondary_failure"),
+    [
+        (
+            ToolboxContractViolation("422 from docling"),
+            ToolboxTimeout("mineru timed out"),
+        ),
+        (
+            ToolboxTimeout("docling timed out"),
+            ToolboxContractViolation("422 from mineru"),
+        ),
+        (
+            ToolboxError("500 from docling"),
+            ToolboxTimeout("mineru timed out"),
+        ),
+    ],
+    ids=[
+        "primary-contract-secondary-timeout",
+        "primary-timeout-secondary-contract",
+        "primary-http-500-secondary-timeout",
+    ],
+)
+def test_dual_mode_combines_mixed_provider_failures(
+    mock_client, monkeypatch, primary_failure, secondary_failure
+):
+    """#700: either mixed order raises the same documented combined error."""
+    from acessilia_sdk.toolbox import ToolboxProviderUnavailable, ToolboxUnavailable
+
+    mock_client.extract_structure.side_effect = primary_failure
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://secondary.test"
+    secondary.extract_structure.side_effect = secondary_failure
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    with pytest.raises(ToolboxUnavailable) as caught:
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+
+    error = caught.value
+    assert isinstance(error, ToolboxProviderUnavailable)
+    assert [exc for _, exc in error.causes] == [primary_failure, secondary_failure]
+    message = str(error)
+    assert message.startswith("No Toolbox provider completed the request (")
+    assert "No Toolbox endpoint available" not in message
+    assert "docling" in message and "mineru" in message
+    assert type(primary_failure).__name__ in message
+    assert type(secondary_failure).__name__ in message
+    secondary.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize("failure_name", [
+    "ToolboxUnsupportedMediaType", "ToolboxInvalidInput",
+    "ToolboxAuthenticationError",
+])
+def test_dual_mode_preserves_permanent_secondary_error_without_primary(
+    mock_client, monkeypatch, failure_name
+):
+    """#700: a permanent rejection outranks the primary's provider failure."""
+    from acessilia_sdk.toolbox import errors
+    from acessilia_sdk.toolbox.errors import ToolboxTimeout
+
+    primary_error = ToolboxTimeout("primary unavailable")
+    secondary_error = getattr(errors, failure_name)("permanent rejection")
+    mock_client.extract_structure.side_effect = primary_error
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.extract_structure.side_effect = secondary_error
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client", lambda *a, **kw: secondary
+    )
+    with pytest.raises(type(secondary_error)) as caught:
+        ToolboxManifestExtractor(client=mock_client).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
+    assert caught.value is secondary_error
     assert caught.value.__cause__ is primary_error
     secondary.close.assert_awaited_once()
 
@@ -671,18 +1106,17 @@ def test_dual_mode_preserves_permanent_secondary_error_without_primary(mock_clie
     "ToolboxUnsupportedMediaType", "ToolboxInvalidInput",
     "ToolboxAuthenticationError", "ToolboxContractViolation",
 ])
-def test_permanent_secondary_error_keeps_the_primary_extraction(mock_client, monkeypatch, failure_name):
+def test_a_secondary_rejection_keeps_the_primary_extraction(mock_client, monkeypatch, failure_name):
     from acessilia_sdk.toolbox import errors
-    from backend.config.settings import settings
 
     mock_client.extract_structure.return_value = SAMPLE_TOOLBOX_RESPONSE
     secondary = AsyncMock(spec=ToolboxStructureClient)
     secondary.provider = "mineru"
     secondary.extract_structure.side_effect = getattr(errors, failure_name)("rejected")
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client", lambda *a, **kw: secondary
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client", lambda *a, **kw: secondary
     )
-    result = ToolboxManifestExtractor(client=mock_client).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+    result = ToolboxManifestExtractor(client=mock_client).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
     assert result.configuration["toolbox_provider"] == "docling"
     assert result.configuration["extraction_degraded"] is True
     assert result.configuration["extraction_failures"] == {"mineru": failure_name}
@@ -692,9 +1126,9 @@ def test_permanent_secondary_error_keeps_the_primary_extraction(mock_client, mon
 
 def test_dual_mode_falls_back_on_a_primary_http_500(mock_client, monkeypatch):
     import httpx
+
     from acessilia_sdk.toolbox.errors import ToolboxError
     from acessilia_sdk.toolbox.transport import raise_for_error
-    from backend.config.settings import settings
 
     with pytest.raises(ToolboxError) as server_error:
         raise_for_error(httpx.Response(500, json={"detail": "boom"}), "structure")
@@ -706,18 +1140,150 @@ def test_dual_mode_falls_back_on_a_primary_http_500(mock_client, monkeypatch):
     secondary.base_url = "http://localhost:8002"
     secondary.extract_structure.return_value = secondary_payload
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client", lambda *a, **kw: secondary
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client", lambda *a, **kw: secondary
     )
-    result = ToolboxManifestExtractor(client=mock_client).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config())
+    result = ToolboxManifestExtractor(client=mock_client).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
     assert result.configuration["toolbox_provider"] == "mineru"
     assert result.configuration["extraction_failures"] == {"docling": "ToolboxError"}
 
 
+@pytest.mark.parametrize("mark_cancelled_locally", [False, True])
+def test_primary_cancellation_sends_no_secondary_request(
+    mock_client, monkeypatch, mark_cancelled_locally
+):
+    """#1003: a typed primary cancellation never starts the secondary provider,
+    whether or not the local registry already recorded the task as cancelled.
+
+    Reproduces the issue's two local checks: before this fix, a generic
+    ``ToolboxError`` for the remote cancellation let dual mode call the
+    secondary once when no local marker was set; marking the registry
+    cancelled already refused that call via the existing atomic
+    check/register protection (ADR-0019).
+    """
+    from acessilia_sdk.toolbox import ToolboxOperationCancelled
+    from backend.services.operation_registry import (
+        JobOperations,
+        RemoteOperationCancelled,
+        operation_registry,
+    )
+
+    task_id = "task-primary-cancel"
+    operation_registry.clear(task_id)
+    if mark_cancelled_locally:
+        operation_registry.cancel_task(task_id)
+
+    mock_client.extract_structure.side_effect = ToolboxOperationCancelled("cancelled")
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+    expected = RemoteOperationCancelled if mark_cancelled_locally else ToolboxOperationCancelled
+    try:
+        with pytest.raises(expected):
+            ToolboxManifestExtractor(client=mock_client).extract(
+                FIXTURE_PDF,
+                fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+                toolbox=toolbox_config(use_artifact_store=False),
+                paths=paths_config(),
+                operations=JobOperations(task_id),
+            )
+    finally:
+        operation_registry.clear(task_id)
+    secondary.extract_structure.assert_not_awaited()
+
+
+def test_secondary_cancellation_after_primary_success_does_not_degrade(
+    mock_client, monkeypatch
+):
+    """#1003: a secondary cancellation is a terminal outcome, not a quality
+    gap to paper over with a degraded primary-only result."""
+    from acessilia_sdk.toolbox import ToolboxOperationCancelled
+
+    mock_client.extract_structure.return_value = SAMPLE_TOOLBOX_RESPONSE
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://secondary.test"
+    secondary.extract_structure.side_effect = ToolboxOperationCancelled("cancelled")
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    with pytest.raises(ToolboxOperationCancelled):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+    secondary.close.assert_awaited_once()
+
+
+def test_primary_provider_output_invalid_fails_without_calling_secondary(mock_client, monkeypatch):
+    """ADR-0040: a contract violation on the provider's own output is not a
+    provider failure dual mode may offset -- it fails the job before the
+    secondary is ever attempted, kept a type distinct from a cancellation.
+    """
+    from acessilia_sdk.toolbox import ToolboxProviderOutputInvalid
+
+    mock_client.extract_structure.side_effect = ToolboxProviderOutputInvalid(
+        "invalid output"
+    )
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+    secondary.extract_structure.assert_not_awaited()
+
+
+def test_secondary_provider_output_invalid_after_primary_success_does_not_degrade(
+    mock_client, monkeypatch
+):
+    """ADR-0040: a secondary contract violation on the provider's own output is
+    not a quality gap to paper over with a degraded primary-only result."""
+    from acessilia_sdk.toolbox import ToolboxProviderOutputInvalid
+
+    mock_client.extract_structure.return_value = SAMPLE_TOOLBOX_RESPONSE
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://secondary.test"
+    secondary.extract_structure.side_effect = ToolboxProviderOutputInvalid(
+        "invalid output"
+    )
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+    secondary.close.assert_awaited_once()
+
+
 def test_independent_endpoints_log_the_direct_input_policy_once(mock_client, mock_artifact_client, monkeypatch):
+    from acessilia_core.i18n import t
+    from acessilia_core.i18n.log_messages import LOG_ARTIFACT_STORE_DIRECT_INPUT
+    from acessilia_core.manifest import toolbox_extractor as module
     from acessilia_sdk.toolbox import ToolboxEndpoint
-    from backend.core.manifest import toolbox_extractor as module
-    from backend.core.i18n import t
-    from backend.core.i18n.log_messages import LOG_ARTIFACT_STORE_DIRECT_INPUT
 
     mock_client.endpoints = (
         ToolboxEndpoint("http://toolbox-a.test"), ToolboxEndpoint("http://toolbox-b.test"),
@@ -728,7 +1294,7 @@ def test_independent_endpoints_log_the_direct_input_policy_once(mock_client, moc
     monkeypatch.setattr(module.logger, "info", info)
     result = ToolboxManifestExtractor(
         client=mock_client, artifact_client=mock_artifact_client,
-    ).extract(FIXTURE_PDF, dual_fusion=False, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config())
+    ).extract(FIXTURE_PDF, dual_fusion=False, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config(), operations=None)
     info.assert_called_once_with(t(LOG_ARTIFACT_STORE_DIRECT_INPUT))
     mock_artifact_client.upload.assert_not_awaited()
     assert result.artifact_id is None
@@ -751,7 +1317,7 @@ def test_extraction_deadline_bounds_a_blocked_primary(mock_client, monkeypatch):
 
     started = time.monotonic()
     with pytest.raises(ToolboxTimeout):
-        extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=False, extraction_timeout_seconds=1), paths=paths_config())
+        extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=False, extraction_timeout_seconds=1), paths=paths_config(), operations=None)
 
     assert time.monotonic() - started < 3
 
@@ -770,14 +1336,15 @@ def test_extraction_deadline_covers_a_blocked_upload(
     )
 
     with pytest.raises(ToolboxTimeout):
-        extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True, extraction_timeout_seconds=1), paths=paths_config())
+        extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True, extraction_timeout_seconds=1), paths=paths_config(), operations=None)
 
     mock_client.extract_structure.assert_not_awaited()
 
 
-def test_extraction_deadline_covers_a_blocked_secondary(
+def test_a_blocked_secondary_degrades_to_the_complete_primary(
     mock_client, monkeypatch
 ):
+    """#603: a hung secondary no longer throws the primary result away."""
     async def hang(*_args, **_kwargs):
         await asyncio.sleep(HANG_SECONDS)
 
@@ -787,14 +1354,19 @@ def test_extraction_deadline_covers_a_blocked_secondary(
     secondary.provider = "mineru"
     secondary.extract_structure = AsyncMock(side_effect=hang)
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client",
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda *_args, **_kwargs: secondary,
     )
     extractor = ToolboxManifestExtractor(client=mock_client)
 
-    with pytest.raises(ToolboxTimeout):
-        extractor.extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False, extraction_timeout_seconds=1), paths=paths_config())
+    started = time.monotonic()
+    result = extractor.extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False, extraction_timeout_seconds=2), paths=paths_config(), operations=None)
 
+    assert time.monotonic() - started < 3
+    assert result.configuration["toolbox_provider"] == "docling"
+    assert result.configuration["fusion"]["status"] == "degraded"
+    assert result.configuration["fusion"]["failed_providers"] == ["mineru"]
+    assert result.configuration["fusion"]["reason"] == "ToolboxTimeout"
     secondary.close.assert_awaited_once()
 
 
@@ -803,8 +1375,7 @@ def test_extraction_labels_upload_primary_and_secondary_operations(
 ):
     """Each remote call gets a stable operation id for cancellation (ADR-0019)."""
     from acessilia_sdk.toolbox.operation import current_operation
-    from backend.services.operation_context import task_context
-    from backend.services.operation_registry import operation_registry
+    from backend.services.operation_registry import JobOperations, operation_registry
 
     seen: list[tuple[str, str | None, str | None]] = []
 
@@ -834,7 +1405,7 @@ def test_extraction_labels_upload_primary_and_secondary_operations(
     mock_client.extract_structure = AsyncMock(side_effect=primary)
     secondary.extract_structure = AsyncMock(side_effect=secondary_call)
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client",
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda *_args, **_kwargs: secondary,
     )
     extractor = ToolboxManifestExtractor(
@@ -843,8 +1414,7 @@ def test_extraction_labels_upload_primary_and_secondary_operations(
     )
 
     operation_registry.clear("task-ops")
-    with task_context("task-ops"):
-        extractor.extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config())
+    extractor.extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config(), operations=JobOperations("task-ops"))
 
     assert [kind for kind, _, _ in seen] == ["upload", "primary", "secondary"]
     assert {task for _, task, _ in seen} == {"task-ops"}
@@ -860,8 +1430,8 @@ def test_cancelling_during_upload_refuses_the_next_operation(
     """A cancel during upload marks the task before the primary begins."""
     from acessilia_sdk.toolbox import OperationCancelResult
     from backend.services import remote_cancellation
-    from backend.services.operation_context import task_context
     from backend.services.operation_registry import (
+        JobOperations,
         RemoteOperationCancelled,
         operation_registry,
     )
@@ -894,13 +1464,12 @@ def test_cancelling_during_upload_refuses_the_next_operation(
         client=mock_client,
         artifact_client=mock_artifact_client,
     )
-    outcomes: list[BaseException] = []
+    outcomes: list[Exception] = []
 
     def run() -> None:
         try:
-            with task_context("task-upload-cancel"):
-                extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config())
-        except BaseException as exc:
+            extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox_config(use_artifact_store=True), paths=paths_config(), operations=JobOperations("task-upload-cancel"))
+        except Exception as exc:  # noqa: BLE001 - record whatever aborts the run
             outcomes.append(exc)
 
     operation_registry.clear("task-upload-cancel")
@@ -927,7 +1496,6 @@ def test_cancelling_during_upload_refuses_the_next_operation(
 def test_two_extractions_at_once_each_use_their_own_toolbox_config(mock_client):
     """One extractor, two runs in two threads: each call carries its own run's options."""
     import threading
-
     from concurrent.futures import ThreadPoolExecutor
 
     both_started = threading.Barrier(2)
@@ -941,7 +1509,7 @@ def test_two_extractions_at_once_each_use_their_own_toolbox_config(mock_client):
 
     def run(use_remote_cache):
         toolbox = toolbox_config(use_artifact_store=False, use_remote_cache=use_remote_cache)
-        return extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox, paths=paths_config())
+        return extractor.extract(FIXTURE_PDF, fusion=fusion_config(), toolbox=toolbox, paths=paths_config(), operations=None)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         cached, uncached = pool.map(run, [True, False])
@@ -965,7 +1533,7 @@ def test_the_fusion_evidence_is_written_under_the_run_data_dir(mock_client, monk
     secondary_client.provider = "mineru"
     secondary_client.extract_structure.return_value = secondary_response
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client",
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda client_cls, _toolbox, **kwargs: secondary_client,
     )
 
@@ -973,7 +1541,7 @@ def test_the_fusion_evidence_is_written_under_the_run_data_dir(mock_client, monk
         FIXTURE_PDF,
         fusion=fusion_config(mode="dual", secondary_provider="mineru"),
         toolbox=toolbox_config(use_artifact_store=False),
-        paths=paths_config(data_dir=run_dir),
+        paths=paths_config(data_dir=run_dir), operations=None
     )
 
     written = {Path(result.document["fusion_reuse"]["path"]),

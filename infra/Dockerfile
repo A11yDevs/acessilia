@@ -3,7 +3,7 @@
 # The image and CI install the same runtime versions from the committed lock
 # (#405). uv is pinned by release tag and by digest: the tag names the version,
 # the digest fixes the artifact that runs.
-FROM python:3.11-slim@sha256:94c50be2dc994b873b55bc123e95e6dbade08095b3dfd790f51c34de3f08cbb7 AS builder
+FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -21,6 +21,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.17@sha256:03bdc89bb9798628846e60c3a9ad1900
 COPY pyproject.toml uv.lock .python-version README.md ./
 COPY libs/docstruct ./libs/docstruct
 COPY libs/sdk ./libs/sdk
+COPY libs/core ./libs/core
 RUN uv sync --locked --no-dev --no-editable --no-install-project
 
 # The application, still installed from the lock and not editably. The final
@@ -41,7 +42,7 @@ print("docstruct and the SDK are installed from wheels.")
 PY
 
 # The runtime carries the locked environment, not the builder's uv or cache.
-FROM python:3.11-slim@sha256:94c50be2dc994b873b55bc123e95e6dbade08095b3dfd790f51c34de3f08cbb7 AS runtime
+FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -59,7 +60,12 @@ RUN set -eux \
 # Toolbox, not here (docs/adr/0003), and so do the DOCX and PDF/UA exports.
 # curl serves the compose healthcheck. Every Python dependency ships a
 # linux/amd64 wheel, so no compiler is needed.
-RUN apt-get update \
+# APT_REFRESH (the CI passes the UTC date) changes this layer's cache key, so a
+# build from the GitHub Actions cache still applies Debian security updates
+# published since the layer was cached (#753).
+ARG APT_REFRESH=
+RUN echo "apt refresh: ${APT_REFRESH:-none}" \
+    && apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         ca-certificates \

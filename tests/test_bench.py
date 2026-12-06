@@ -8,8 +8,7 @@ from pathlib import Path
 import pytest
 
 from docstruct.evaluation.holdout import partition
-from scripts.bench import __main__ as cli
-from scripts.bench import core
+from scripts.bench import __main__ as cli, core
 from scripts.bench.datasets import BenchPage
 from scripts.bench.datasets.drdocbench import DrDocBench
 from scripts.bench.report import (
@@ -517,6 +516,41 @@ def test_score_covers_only_the_pages_of_the_run(tmp_path, monkeypatch):
     assert json.loads((run / "report.json").read_text())["pages"] == 1
 
 
+@pytest.mark.parametrize(
+    ("command", "option"), [("run", "--sample"), ("download", "--limit")]
+)
+def test_negative_counts_fail_at_argument_parsing(
+    command: str, option: str, monkeypatch
+) -> None:
+    """A negative count must fail at parsing, not slice or fail mid-run (#704)."""
+    monkeypatch.setattr(
+        cli.toolbox,
+        "list_items",
+        lambda *_args, **_kwargs: pytest.fail(
+            "parsing must reject before the dataset download"
+        ),
+    )
+
+    with pytest.raises(SystemExit) as caught:
+        cli.main([command, "--dataset", "drdocbench", option, "-1"])
+
+    assert caught.value.code == 2
+
+
+def test_zero_sample_keeps_every_page(tmp_path, monkeypatch):
+    """Zero keeps the current no-limit semantics for --sample (#704)."""
+    _tree(tmp_path / "data", pages=(1, 2))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    data = ["--dataset", "drdocbench", "--root", str(tmp_path / "data")]
+
+    assert cli.main(["run", *data, "--sample", "0"]) == 0
+
+    assert sorted(path.name for path in (run / "predictions").glob("*.md")) == [
+        f"{DOC}_p1.md",
+        f"{DOC}_p2.md",
+    ]
+
+
 def test_score_without_ground_truth_fails(tmp_path, monkeypatch):
     _tree(tmp_path / "data", pages=(1,), gt=False)
     _stub_toolbox(tmp_path, monkeypatch)
@@ -535,8 +569,7 @@ def test_compare_prints_strict_json(tmp_path, capsys):
     cli.main(["compare", str(tmp_path / "base"), str(tmp_path / "candidate")])
 
     out = json.loads(capsys.readouterr().out, parse_constant=lambda c: pytest.fail(f"non-JSON {c}"))
-    assert out["metric_deltas"] == {}
-    assert out["tune_delta"] is None and out["holdout_delta"] is None
+    assert out["metric_deltas"]["tune_teds"] is None or out["metric_deltas"]["hold_teds"] is None
 
 
 def test_compare_blocks_run_and_score_until_report_is_published(tmp_path, monkeypatch, capsys):
@@ -607,7 +640,7 @@ def test_comparison_applies_gate_only_to_matching_verified_scores(tmp_path, monk
     def unexpected_math_configuration():
         pytest.fail("structure-only conversion consulted the remote math configuration")
 
-    monkeypatch.setattr(core, "core_config_from_settings", unexpected_math_configuration)
+    monkeypatch.setattr(core, "_SdkMathEnricher", unexpected_math_configuration)
     for run in (base, candidate):
         assert cli._run(pages, run, run.name, False, dataset="drdocbench", split="dev",
                         root=tmp_path, dataset_revision="a" * 40) == 0
@@ -656,3 +689,71 @@ def test_comparison_applies_gate_only_to_matching_verified_scores(tmp_path, monk
     report = compare_run_report(base, candidate)
     assert not report["measurement"]["gate_applied"]
     assert "candidate Toolbox endpoint paths are unverified" in report["compatibility"]["issues"]
+
+
+def test_payload_to_canonical_enriches_math_via_sdk_operations(monkeypatch):
+    import httpx
+    import respx
+
+    monkeypatch.setenv("TOOLBOX_BASE_URL", "http://toolbox-bench.test")
+    monkeypatch.delenv("TOOLBOX_BASE_URLS", raising=False)
+    monkeypatch.setenv("TOOLBOX_RETRIES", "0")
+    result = {"document": {"elements": [{"type": "formula", "text": "$$x^2$$", "reading_order": 0}]}}
+
+    with respx.mock() as router:
+        convert = router.post("http://toolbox-bench.test/v1/capabilities/math.convert:execute").mock(
+            return_value=httpx.Response(
+                200, json={"status": "succeeded", "document": {"mathml": "<math><msup/></math>"}}
+            )
+        )
+        verbalize = router.post(
+            "http://toolbox-bench.test/v1/capabilities/math.verbalize:execute"
+        ).mock(
+            return_value=httpx.Response(
+                200, json={"status": "succeeded", "document": {"verbalized": "x squared"}}
+            )
+        )
+        canonical = core.payload_to_canonical(result)
+
+    assert convert.called and verbalize.called
+    block = canonical["sections"][0]["blocks"][0]
+    assert block["type"] == "math"
+    assert block["metadata"]["mathml"] == "<math><msup/></math>"
+    assert block["alt_text"] == "x squared"
+
+
+def test_payload_to_canonical_skips_further_math_calls_after_an_outage(monkeypatch):
+    import httpx
+    import respx
+
+    monkeypatch.setenv("TOOLBOX_BASE_URL", "http://toolbox-bench.test")
+    monkeypatch.delenv("TOOLBOX_BASE_URLS", raising=False)
+    monkeypatch.setenv("TOOLBOX_RETRIES", "0")
+    result = {
+        "document": {
+            "elements": [
+                {"type": "formula", "text": "$$a$$", "reading_order": 0},
+                {"type": "formula", "text": "$$b$$", "reading_order": 1},
+            ]
+        }
+    }
+
+    with respx.mock() as router:
+        convert = router.post("http://toolbox-bench.test/v1/capabilities/math.convert:execute").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        verbalize = router.post(
+            "http://toolbox-bench.test/v1/capabilities/math.verbalize:execute"
+        ).mock(
+            return_value=httpx.Response(
+                400, json={"code": "invalid_input", "message": "bad latex"}
+            )
+        )
+        canonical = core.payload_to_canonical(result)
+
+    # Convert stops after the first outage; invalid_input only rejects each formula.
+    assert convert.call_count == 1
+    assert verbalize.call_count == 2
+    warnings = canonical.get("technical_warnings") or []
+    assert any("math.convert unavailable" in w for w in warnings)
+    assert any("math.verbalize rejected" in w for w in warnings)

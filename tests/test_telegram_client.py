@@ -5,24 +5,36 @@ import httpx
 import pytest
 import respx
 
-from frontend.clients.api_client import ApiClient, ApiError
+from acessilia_core.i18n import (
+    get_translations,
+    reset_request_locale,
+    set_request_locale,
+    t,
+)
+from acessilia_core.i18n.log_messages import LOG_PDF_UA_GENERATION_FAILED
 from backend.config.settings import settings
-from backend.core.i18n import get_translations, reset_request_locale, set_request_locale, t
 from backend.services.validators import MSG_FILE_TOO_LARGE, MSG_UNSUPPORTED_FORMAT
-from backend.core.i18n.log_messages import LOG_PDF_UA_GENERATION_FAILED
-from frontend.telegram import user_context
+from frontend.clients.api_client import ApiClient, ApiError
+from frontend.telegram import state_store, user_context
+from frontend.telegram.handlers import document as doc_module, start as start_module
 from frontend.telegram.messages import (
     MSG_ADMIN_ONLY,
-    MSG_CACHE_CLEARED,
+    MSG_BOT_PAUSED,
+    MSG_BOT_RESUMED,
     MSG_CACHE_CLEAR_FAILED,
+    MSG_CACHE_CLEARED,
+    MSG_CONTACT_SERVER_FAILED,
     MSG_FILE_RECEIVED,
     MSG_HELP_TEXT,
-    MSG_CONTACT_SERVER_FAILED,
+    MSG_MODE_BAIXO_ON,
+    MSG_MODE_DETAILED_ON,
+    MSG_MODE_MEDIO_ON,
+    MSG_MODE_NORMAL_ON,
+    MSG_MODE_OCR_ON,
     MSG_PACKAGE_PDF_UA_MISSING,
     MSG_TELEGRAM_FILE_TOO_LARGE,
 )
-from frontend.telegram.handlers import document as doc_module
-from frontend.telegram.handlers import start as start_module
+from frontend.telegram.middlewares import pause_middleware
 
 BASE = "http://localhost:8000"
 
@@ -175,6 +187,9 @@ class _FakePhoto:
 @pytest.fixture()
 def doc_module_isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "temp_dir", tmp_path)
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    state_store.reset_state_store(tmp_path / "data" / "telegram_state.db")
+    pause_middleware.reset_paused_cache()
     monkeypatch.setattr(doc_module, "client", ApiClient(base_url=BASE))
     monkeypatch.setattr(start_module, "client", ApiClient(base_url=BASE))
     monkeypatch.setattr(doc_module, "POLL_INTERVAL_SECONDS", 0.01)
@@ -185,6 +200,8 @@ def doc_module_isolated(monkeypatch, tmp_path):
     user_context.user_modes.clear()
     user_context.user_emails.clear()
     user_context.user_task_ids.clear()
+    state_store.reset_state_store()
+    pause_middleware.reset_paused_cache()
 
 
 def _mock_job_api(status_body: dict, task_id: str = "tg12345"):
@@ -226,6 +243,8 @@ def test_document_flow_sends_download_link(doc_module_isolated, pdf_ua_failed):
     assert any("http://localhost:8000/api/v1/download/tok123" in s for s in bot.sent)
     assert any("Não foi possível gerar o PDF/UA" in s for s in bot.sent) == pdf_ua_failed
     assert user_context.user_task_ids[(123, None, 456)] == "tg12345"
+    # #396: a finished task stops being resumed on the next startup.
+    assert state_store.get_state_store().load_tasks() == []
 
 
 def test_document_flow_sends_the_download_link_in_the_user_locale(
@@ -448,6 +467,54 @@ def test_user_preferences_are_stored_per_sender(doc_module_isolated):
     assert user_context.user_emails[(123, None, 202)] == "second@example.com"
     assert user_context.user_modes[(123, None, 101)] == "detalhado"
     assert user_context.user_modes[(123, None, 202)] == "baixo"
+
+
+@pytest.mark.parametrize(
+    ("handler", "mode", "reply"),
+    [
+        ("cmd_ocr", "ocr", MSG_MODE_OCR_ON),
+        ("cmd_detailed", "detalhado", MSG_MODE_DETAILED_ON),
+        ("cmd_medium", "medio", MSG_MODE_MEDIO_ON),
+        ("cmd_low", "baixo", MSG_MODE_BAIXO_ON),
+        ("cmd_normal", "medio", MSG_MODE_NORMAL_ON),
+    ],
+)
+def test_mode_commands_store_the_mode_and_reply(
+    handler, mode, reply, doc_module_isolated
+):
+    bot = _FakeBot(b"")
+    message = _FakeMessage(bot)
+
+    asyncio.run(getattr(start_module, handler)(message))
+
+    assert user_context.user_modes[(123, None, 456)] == mode
+    assert message.answers == [t(reply)]
+
+
+@pytest.mark.parametrize(
+    ("handler", "action", "reply"),
+    [
+        ("cmd_desativar", "pause", MSG_BOT_PAUSED),
+        ("cmd_ativar", "resume", MSG_BOT_RESUMED),
+    ],
+)
+def test_pause_commands_apply_the_action_and_reply(
+    handler, action, reply, monkeypatch, doc_module_isolated
+):
+    calls = []
+    monkeypatch.setattr(
+        start_module, "pause_chat", lambda chat_id: calls.append(("pause", chat_id))
+    )
+    monkeypatch.setattr(
+        start_module, "resume_chat", lambda chat_id: calls.append(("resume", chat_id))
+    )
+    bot = _FakeBot(b"")
+    message = _FakeMessage(bot, chat_id=-100123)
+
+    asyncio.run(getattr(start_module, handler)(message))
+
+    assert calls == [(action, -100123)]
+    assert message.answers == [t(reply)]
 
 
 def test_document_does_not_consume_another_senders_preferences(doc_module_isolated):

@@ -101,7 +101,7 @@ A árvore canônica de cada provider pode ser inspecionada lado a lado:
 from scripts.bench.core import payload_to_canonical
 from acessilia_sdk.toolbox.clients import ToolboxStructureClient
 from backend.config.core_config import core_config_from_settings
-from backend.core.toolbox.toolbox_client import make_toolbox_client
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 
 toolbox = core_config_from_settings().toolbox
 client = make_toolbox_client(ToolboxStructureClient, toolbox, provider="mineru")  # ou "docling"
@@ -168,6 +168,6 @@ benchmark preset is a default. Both results are frozen in
 
 - [Benchmark harness](bench.md) — download, run and score Dr.DocBench
 - [Architecture](architecture.md) — pipeline canônico
-- [PMV Agno + PDDL](pmv_agno_pddl.md) — orquestração
+- [The PDDL pipeline](pddl_pipeline.md) — orquestração
 - [Runbook de reprodução](drbench/experiments/RUNBOOK.md) — retomar os testes de performance
 - [Algoritmos do docstruct](docstruct_algorithms.md) — as políticas determinísticas

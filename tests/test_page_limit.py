@@ -9,21 +9,22 @@ limit; nothing is planned or described.
 
 from __future__ import annotations
 
-from backend.core.ports import RunPorts
-
-from backend.core.agents.model_calls import current_model_calls
-
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from backend.core import i18n
-from backend.core.pipeline import orchestrator as pddl
+from acessilia_core import i18n
+from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.pipeline import preflight as pipeline_preflight
+from acessilia_core.pipeline.handlers import (
+    pictures as picture_method,
+    tables as _table_method,
+)
+from acessilia_core.ports import RunPorts
 from tests.core_config_support import core_config
 from tests.pddl_support import build_orchestrator
-from backend.core.pipeline import preflight as pipeline_preflight
 
 # The Toolbox's ``media.inspect`` document (``artifact/media-inspection@1``,
 # pure-media-inspect 1.1.0) for tests/fixtures/tutorials/java-oo-3pgs.pdf.
@@ -60,8 +61,8 @@ def _record_steps(monkeypatch) -> list[str]:
         calls.append("describe")
 
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", inspect)
-    monkeypatch.setattr(pddl, "_enrich_picture_descriptions", describe)
-    monkeypatch.setattr(pddl, "_enrich_table_structures", describe)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", describe)
+    monkeypatch.setattr(_table_method, "_enrich_table_structures", describe)
     return calls
 
 

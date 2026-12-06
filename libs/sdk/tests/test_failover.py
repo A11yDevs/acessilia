@@ -14,17 +14,19 @@ from acessilia_sdk.toolbox import (
     ArtifactRef,
     ToolboxArtifactNotFound,
     ToolboxCapabilityClient,
+    ToolboxCapabilityNotFound,
     ToolboxContractViolation,
     ToolboxEndpoint,
+    ToolboxError,
     ToolboxIncompatibleEndpoint,
+    ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     ToolboxUnavailable,
+    client as client_module,
     download_artifact,
     parse_endpoints,
 )
-
-from acessilia_sdk.toolbox import client as client_module
 
 PRIMARY = "http://toolbox-a.test"
 SECONDARY = "http://toolbox-b.test"
@@ -152,6 +154,33 @@ async def test_fails_over_when_an_instance_cannot_serve(failure) -> None:
 
 
 @pytest.mark.asyncio
+async def test_dataset_provider_error_keeps_provider_failover() -> None:
+    """A dataset provider's upstream 503 arrives as 502 and stays recoverable."""
+    seen: list[tuple[str, type]] = []
+    client = _client(on_failover=lambda ep, exc: seen.append((ep.base_url, type(exc))))
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(
+                    502,
+                    json={
+                        "code": "dataset_provider_error",
+                        "message": "upstream returned 503",
+                    },
+                )
+            )
+            _publish_catalog(router, SECONDARY)
+            secondary = router.post(SECONDARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            await client._execute("document.ocr", artifact_id="a1")
+        assert secondary.called
+        assert seen == [(PRIMARY, ToolboxProviderUnavailable)]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_reports_every_cause_when_all_instances_fail() -> None:
     client = _client()
     try:
@@ -165,6 +194,7 @@ async def test_reports_every_cause_when_all_instances_fail() -> None:
                 await client._execute("document.ocr", artifact_id="a1")
         assert [url for url, _ in info.value.causes] == [PRIMARY, SECONDARY]
         assert PRIMARY in str(info.value) and SECONDARY in str(info.value)
+        assert str(info.value).startswith("No Toolbox endpoint available (")
         # Callers that already catch ProviderUnavailable keep working.
         assert isinstance(info.value, ToolboxProviderUnavailable)
     finally:
@@ -173,10 +203,100 @@ async def test_reports_every_cause_when_all_instances_fail() -> None:
 
 def test_unavailable_error_survives_pickling() -> None:
     error = ToolboxUnavailable([(PRIMARY, ToolboxTimeout("slow"))])
+    assert str(error).startswith("No Toolbox endpoint available (")
     restored = pickle.loads(pickle.dumps(error))
     assert type(restored) is ToolboxUnavailable
     assert str(restored) == str(error)
     assert [url for url, _ in restored.causes] == [PRIMARY]
+
+
+@pytest.mark.parametrize(
+    ("causes", "prefix"),
+    [
+        (
+            [
+                (PRIMARY, ToolboxContractViolation("422 from the provider")),
+                (SECONDARY, ToolboxTimeout("slow")),
+            ],
+            "No Toolbox provider completed the request (",
+        ),
+        (
+            [
+                (PRIMARY, ToolboxTimeout("slow")),
+                (SECONDARY, ToolboxContractViolation("422 from the provider")),
+            ],
+            "No Toolbox provider completed the request (",
+        ),
+        (
+            [
+                (PRIMARY, ToolboxError("500 from the provider")),
+                (SECONDARY, ToolboxTimeout("slow")),
+            ],
+            "No Toolbox provider completed the request (",
+        ),
+        (
+            [
+                (PRIMARY, ToolboxTimeout("slow")),
+                (SECONDARY, ToolboxError("500 from the provider")),
+            ],
+            "No Toolbox provider completed the request (",
+        ),
+        (
+            [
+                (PRIMARY, ToolboxArtifactNotFound("no such artifact")),
+                (SECONDARY, ToolboxTimeout("slow")),
+            ],
+            "No Toolbox provider completed the request (",
+        ),
+        (
+            [
+                (PRIMARY, ToolboxTimeout("slow")),
+                (SECONDARY, ToolboxIncompatibleEndpoint("capability not published")),
+            ],
+            "No Toolbox provider completed the request (",
+        ),
+        (
+            [
+                (PRIMARY, ToolboxTimeout("slow")),
+                (SECONDARY, ToolboxProviderUnavailable("down")),
+            ],
+            "No Toolbox endpoint available (",
+        ),
+    ],
+    ids=[
+        "contract-then-timeout",
+        "timeout-then-contract",
+        "http-500-then-timeout",
+        "timeout-then-http-500",
+        "artifact-not-found-then-timeout",
+        "timeout-then-incompatible",
+        "timeout-then-unavailable",
+    ],
+)
+def test_unavailable_error_message_reflects_the_causes(
+    causes: list[tuple[str, ToolboxError]], prefix: str
+) -> None:
+    """#700: the shared exception stays generic and keeps every typed cause."""
+    error = ToolboxUnavailable(causes)
+
+    message = str(error)
+    assert message.startswith(prefix)
+    assert "extraction" not in message
+
+    # The causes keep their identity, type and primary-first order.
+    assert [exc for _, exc in error.causes] == [exc for _, exc in causes]
+    for url, exc in causes:
+        assert url in message
+        assert type(exc).__name__ in message
+
+    # ``__reduce__`` rebuilds from the causes, so the wording stays consistent.
+    restored = pickle.loads(pickle.dumps(error))
+    assert type(restored) is ToolboxUnavailable
+    assert str(restored) == message
+    assert [url for url, _ in restored.causes] == [url for url, _ in causes]
+    assert [type(exc) for _, exc in restored.causes] == [
+        type(exc) for _, exc in causes
+    ]
 
 
 @pytest.mark.asyncio
@@ -208,13 +328,21 @@ async def test_contract_errors_do_not_fail_over() -> None:
 
 
 @pytest.mark.asyncio
-async def test_unknown_artifact_is_resent_as_file_when_enabled() -> None:
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"detail": "no such artifact"},
+        {"code": "item_not_found", "message": "no such artifact"},
+    ],
+    ids=["legacy", "typed"],
+)
+async def test_unknown_artifact_is_resent_as_file_when_enabled(payload) -> None:
     client = _client(resend_file_on_missing_artifact=True)
     try:
         with respx.mock() as router:
             route = router.post(PRIMARY + EXECUTE).mock(
                 side_effect=[
-                    httpx.Response(404, json={"detail": "no such artifact"}),
+                    httpx.Response(404, json=payload),
                     httpx.Response(200, json=SUCCEEDED),
                 ]
             )
@@ -259,6 +387,53 @@ async def test_unknown_artifact_without_file_is_raised() -> None:
             )
             with pytest.raises(ToolboxArtifactNotFound):
                 await client._execute("document.ocr", artifact_id="a1")
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [
+        ("capability_not_found", ToolboxCapabilityNotFound),
+        ("provider_not_found", ToolboxProviderNotFound),
+    ],
+    ids=["capability", "provider"],
+)
+async def test_configuration_404_is_not_retried_failed_over_or_resent(
+    code, error, sleeps
+) -> None:
+    """A typed configuration 404 is final for execution, with retries and resend on (#949)."""
+    failed_over = []
+    client = _client(
+        retries=2,
+        resend_file_on_missing_artifact=True,
+        on_failover=lambda endpoint, exc: failed_over.append((endpoint.base_url, exc)),
+    )
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            primary = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(
+                    404, json={"code": code, "message": "not configured"}
+                )
+            )
+            secondary = router.post(SECONDARY + EXECUTE)
+            catalog = router.get(SECONDARY + "/v1/capabilities")
+            with pytest.raises(error) as caught:
+                await client._execute(
+                    "document.ocr",
+                    artifact_id="a1",
+                    upload=("page.png", b"\x89PNG", "image/png"),
+                )
+        assert type(caught.value) is error
+        assert primary.call_count == 1
+        assert not secondary.called
+        assert not catalog.called
+        assert failed_over == []
+        assert sleeps == []
+        body = primary.calls.last.request.content
+        assert b"artifact_id=a1" in body
+        assert b'filename="page.png"' not in body
     finally:
         await client.close()
 
@@ -311,6 +486,7 @@ async def test_incompatible_secondary_is_skipped(catalog, reason) -> None:
         assert not secondary.called
         assert isinstance(info.value.causes[1][1], ToolboxIncompatibleEndpoint)
         assert "_Incompatible" not in str(info.value)
+        assert str(info.value).startswith("No Toolbox provider completed the request (")
     finally:
         await client.close()
 
@@ -619,9 +795,45 @@ async def test_artifact_download_searches_another_endpoint_after_not_found(
                 if secondary_status == "timeout":
                     assert isinstance(caught.value.causes[0][1], ToolboxArtifactNotFound)
                     assert isinstance(caught.value.causes[1][1], ToolboxTimeout)
+                    assert str(caught.value).startswith(
+                        "No Toolbox provider completed the request ("
+                    )
+                    assert "extraction" not in str(caught.value)
                 assert destination.read_bytes() == b"previous complete file"
             assert first.call_count == second.call_count == 1
             assert list(tmp_path.iterdir()) == [destination]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "code", ["capability_not_found", "provider_not_found", "item_not_found"],
+    ids=["capability", "provider", "item"],
+)
+async def test_artifact_download_searches_another_endpoint_after_a_typed_404(
+    tmp_path, code
+):
+    """ADR-0014's 404 rule also covers a typed configuration answer on the artifact route (#949)."""
+    from acessilia_sdk.toolbox.clients import ToolboxArtifactClient
+
+    client = ToolboxArtifactClient(endpoints=[PRIMARY, SECONDARY], retries=0)
+    destination = tmp_path / "result.pdf"
+    try:
+        with respx.mock() as router:
+            router.get(SECONDARY + "/v1/capabilities").respond(
+                200, json=[{"id": "artifact.retrieve", "version": 1}]
+            )
+            router.get(SECONDARY + "/v1/providers").respond(200, json=[])
+            first = router.get(f"{PRIMARY}/v1/artifacts/{PDF_ID}").respond(
+                404, json={"code": code, "message": "not configured"}
+            )
+            second = router.get(f"{SECONDARY}/v1/artifacts/{PDF_ID}").respond(
+                200, content=PDF
+            )
+            await client.download(PDF_ID, destination, magic=b"%PDF-")
+        assert destination.read_bytes() == PDF
+        assert first.call_count == second.call_count == 1
     finally:
         await client.close()
 

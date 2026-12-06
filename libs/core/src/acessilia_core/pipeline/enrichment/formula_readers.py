@@ -1,0 +1,191 @@
+"""The causal pilot's formula readers: math.recognize and the vision model on a saved crop (#934 PR 3c-2).
+
+The closed loop runs each reader as its own action (``execution.causal_actions``):
+the planner, not this module, decides that the vision model reads a crop
+math.recognize refused, through the facts and the costs. Each reading is
+folded into the formula with the legacy step's records
+(``pipeline.enrichment.formulas``: the text-layer gate,
+``formula_recognition``, the picture reclassification), so the exports read
+it as they read the step's. The legacy step's pieces are reused, not copied;
+they are private there, a transitional coupling to promote to a public
+reading contract if it grows.
+
+A reading the gate accepts is LaTeX by evidence, whatever its markup: its
+``formula_recognition`` record carries the content revision the reading
+left, so ``x = 1`` read and accepted is LaTeX for the conversions until the
+content is edited (``formula_evidence.accepted_reading_is_current``). A
+reading is a new content: the results of the old one are dropped even when
+the text did not change, as the action's effect states.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any, Literal
+
+from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
+from acessilia_core.agents.output_schemas import VisionOutput
+from acessilia_core.agents.provider_breaker import ProviderBreaker
+from acessilia_core.agents.vision_agent import VisionAgent
+from acessilia_core.config import ToolboxConfig
+from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
+from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
+from acessilia_core.pipeline.enrichment.formula_evidence import (
+    FormulaEvidence,
+    refusal_record,
+)
+from acessilia_core.pipeline.enrichment.formulas import (
+    _first_agreeing_candidate,
+    _formula_by_vision,
+    _reclassify_formula_picture,
+    _record_formula_recognition,
+    _TextLayerGate,
+    normalize_latex,
+)
+from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
+
+#: How a reader's answer was folded into its formula. ``unanswered``: the
+#: reader gave no usable answer (a model failure, an uncertain answer), and
+#: nothing was recorded, so it may be asked again.
+CropReading = Literal["recognized", "refused", "reclassified", "unanswered"]
+
+
+class ReaderUnavailable(RuntimeError):
+    """A reader or the renderer cannot serve now (an outage, an open breaker)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def reading_refusals(element: ManifestElement, source_sha256: str) -> dict[str, dict[str, Any]]:
+    """The refused readings still about the formula (reader -> its refused readings, ``formula_evidence``)."""
+    return {
+        reader: dict(record["rejected"]) if isinstance(record.get("rejected"), dict) else {}
+        for reader, record in FormulaEvidence.of(element, source_sha256).refusals.items()
+    }
+
+
+def record_refusal(element: ManifestElement, reader: str, rejected: dict[str, Any], source_sha256: str) -> None:
+    """Record that ``reader`` gave no reading of ``element`` as it is now, so it is not asked again.
+
+    Refusals no longer about the formula (another source, older content,
+    another crop) are dropped. A refusal with nothing to be about (a reader
+    with no current crop) is not recorded: the step is then not a decline.
+    """
+    record = refusal_record(element, reader, rejected, source_sha256)
+    current = FormulaEvidence.of(element, source_sha256).refusals
+    element.metadata[FORMULA_READING_REFUSED] = current if record is None else {**current, reader: record}
+    element.metadata.pop("formula_recognition_failure", None)
+
+
+def _accept(
+    element: ManifestElement, gate: _TextLayerGate, reading: tuple[str, str, Any, int], page: int, source_sha256: str
+) -> None:
+    """Fold an accepted reading (latex, method, confidence, rank): the legacy record, the LaTeX evidence,
+    and a new content."""
+    latex, method, confidence, rank = reading
+    original_text = element.text or ""
+    for refusals in reading_refusals(element, source_sha256).values():
+        gate.rejected = {**refusals, **gate.rejected}
+    _record_formula_recognition(
+        element, latex=latex, method=method, confidence=confidence, rank=rank,
+        original_text=original_text, gate=gate, page_number=page,
+    )
+    invalidate_derived_results(element)
+    element.metadata["formula_recognition"]["revision"] = content_revision(element)
+    element.metadata.pop("formula_recognition_failure", None)
+
+
+def recognize_formula_crop(
+    element: ManifestElement,
+    image_bytes: bytes,
+    page_number: int,
+    *,
+    toolbox: ToolboxConfig,
+    agreement_min: float,
+    source_sha256: str,
+) -> CropReading:
+    """``math.recognize`` on a formula's saved crop, folded into ``element``.
+
+    ``recognized``: the first ranked candidate the text layer accepts became
+    the formula's LaTeX. ``refused``: no candidate, or none the text layer
+    accepts; the refusals are recorded under ``formula_reading_refused``, the
+    crop is kept for another reader, and the formula's text is untouched.
+    Raises ``MathCapabilityUnavailable`` when the capability could not serve.
+    """
+    gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
+    candidates = toolbox_recognize_formula(image_bytes, toolbox=toolbox, raise_on_unavailable=True)
+    latex, confidence, rank = _first_agreeing_candidate(candidates, gate, "math.recognize")
+    if not latex:
+        record_refusal(element, "math.recognize", gate.rejected, source_sha256)
+        return "refused"
+    _accept(element, gate, (latex, "math.recognize", confidence, rank), page_number, source_sha256)
+    return "recognized"
+
+
+def fold_vision_formula_reading(
+    manifest: ProcessingManifest,
+    element: ManifestElement,
+    image_bytes: bytes,
+    page_number: int,
+    output: VisionOutput,
+    *,
+    agreement_min: float,
+) -> CropReading:
+    """The vision model's answer about a formula crop, folded into ``element``.
+
+    As the legacy fallback does: a sure description of something else turns
+    the formula into a picture (``reclassified``); LaTeX the text layer accepts
+    becomes the formula's (``recognized``); an uncertain answer is no answer
+    (``unanswered``, nothing recorded). LaTeX the text layer refuses is a
+    refusal for good (``refused``): the formula keeps its text layer, recorded
+    as a ``text-layer`` recognition with every refused reading, and leaves the
+    pilot's goals for human review.
+    """
+    if output.kind == "description" and output.description.strip() and not output.classification_uncertain:
+        _reclassify_formula_picture(manifest, element, output, image_bytes, source="recognition_fallback")
+        return "reclassified"
+    if output.kind != "formula":
+        return "unanswered"
+    gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
+    latex = gate.accept("vision", normalize_latex(output.formula_latex or ""))
+    if latex:
+        _accept(element, gate, (latex, "vision", output.confidence, 1), page_number, manifest.source.sha256)
+        return "recognized"
+    rejected: dict[str, Any] = {}
+    for refusals in reading_refusals(element, manifest.source.sha256).values():
+        rejected.update(refusals)
+    rejected.update(gate.rejected)
+    record_refusal(element, "vision.formula", gate.rejected, manifest.source.sha256)
+    element.metadata["formula_recognition"] = {"method": "text-layer", "rejected": rejected}
+    return "refused"
+
+
+def vision_formula_reader(
+    vision: VisionAgent, breaker: ProviderBreaker, *, total_pages: int, mode: str
+) -> Callable[[bytes, int], VisionOutput | None]:
+    """The vision model as a synchronous formula reader for the causal pilot.
+
+    ``None`` when the model gave no answer, or when the local model runner
+    refused the call for admission pressure (``ModelCallRejected``, retryable
+    and no evidence against the provider, as in the legacy step, #590).
+    ``ReaderUnavailable`` when the shared breaker is open. A shutdown of the
+    runner (``ModelCallClosed``) propagates: the job is interrupted, not
+    failed. Runs the model call through ``run_sync``: an async caller runs the
+    loop in a worker thread (``run_blocking``).
+    """
+    from acessilia_sdk.runtime import run_sync
+
+    def read(image_bytes: bytes, page_number: int) -> VisionOutput | None:
+        if breaker.open:
+            raise ReaderUnavailable("the vision provider's breaker is open")
+        try:
+            return run_sync(_formula_by_vision(vision, breaker, image_bytes, page_number, total_pages, mode))
+        except ModelCallClosed:
+            raise  # a subclass of ModelCallRejected: lifecycle, not capacity
+        except ModelCallRejected:
+            return None
+
+    return read

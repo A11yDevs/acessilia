@@ -31,28 +31,11 @@ jobs:
           ref: ${{ matrix.ref }}
           persist-credentials: false
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - name: Set up root environment
+        uses: ./.github/actions/setup-root
         with:
-          python-version: "3.11"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.11.17"
-
-      - name: Restore uv cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/uv
-          key: uv-${{ runner.os }}-py3.11-${{ hashFiles('uv.lock') }}
-          restore-keys: |
-            uv-${{ runner.os }}-py3.11-
-
-      - name: Check the lock and install from it
-        run: |
-          uv lock --check
-          uv sync --locked --extra dev
+          python-version: "3.12"
+          lock-hash: ${{ hashFiles('uv.lock') }}
 
       - name: Check the Toolbox capability contract
         env:
@@ -71,11 +54,11 @@ jobs:
       # The scheduled job changes the execution order and worker count. A test
       # with a different outcome is an order/worker dependency; the comparison
       # step below fails the run.
-      - name: Run core suite serially
+      - name: Run main suite serially
         continue-on-error: true
         run: uv run --locked --extra dev python -m pytest -m "not e2e" --durations=25 --junitxml=serial-results.xml
 
-      - name: Run core suite with four workers
+      - name: Run main suite with four workers
         continue-on-error: true
         run: uv run --locked --extra dev python -m pytest -m "not e2e" -n 4 --dist worksteal --durations=25 --junitxml=parallel-results.xml
 
@@ -89,6 +72,11 @@ jobs:
         working-directory: libs/sdk
         run: uv run --locked --extra dev --project "$GITHUB_WORKSPACE" python -m pytest --durations=25 --junitxml=sdk-test-results.xml
 
+      - name: Run core library test suite
+        continue-on-error: true
+        working-directory: libs/core
+        run: uv run --locked --extra dev --project "$GITHUB_WORKSPACE" python -m pytest --durations=25 --junitxml=core-test-results.xml
+
       - name: Compare outcomes and write the monitoring summary
         if: always()
         run: |
@@ -98,7 +86,7 @@ jobs:
             --json test-monitoring-summary.json \
             --summary "$GITHUB_STEP_SUMMARY"
 
-      - name: Check docstruct and SDK reports
+      - name: Check library reports
         if: always()
         run: |
           uv run --locked --extra dev python - <<'PY'
@@ -110,6 +98,7 @@ jobs:
           for path in (
               Path("libs/docstruct/docstruct-test-results.xml"),
               Path("libs/sdk/sdk-test-results.xml"),
+              Path("libs/core/core-test-results.xml"),
           ):
               try:
                   suite = parse_report(path, str(path))
@@ -135,6 +124,16 @@ jobs:
           TARGET_BRANCH: ${{ matrix.ref }}
         run: uv run --locked --extra dev python scripts/check_docstruct_pin.py "$TARGET_BRANCH"
 
+      # A tag-object SHA looks pinned but is not a commit. Keep this strict on
+      # the schedule; pull requests report the same findings as warnings. The
+      # schedule only exists once this file reaches the default branch, so the
+      # strict push step in ci.yml protects develop immediately.
+      - name: Verify GitHub Action pins
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --locked --extra dev python scripts/check_action_pins.py
+
       - name: Upload scheduled test reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -145,6 +144,7 @@ jobs:
             parallel-results.xml
             libs/docstruct/docstruct-test-results.xml
             libs/sdk/sdk-test-results.xml
+            libs/core/core-test-results.xml
             test-monitoring-summary.json
           if-no-files-found: ignore
           retention-days: 30
@@ -162,28 +162,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - name: Set up root environment
+        uses: ./.github/actions/setup-root
         with:
-          python-version: "3.11"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: "0.11.17"
-
-      - name: Restore uv cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/uv
-          key: uv-${{ runner.os }}-py3.11-${{ hashFiles('uv.lock') }}
-          restore-keys: |
-            uv-${{ runner.os }}-py3.11-
-
-      - name: Check the lock and install from it
-        run: |
-          uv lock --check
-          uv sync --locked --extra dev
+          python-version: "3.12"
+          lock-hash: ${{ hashFiles('uv.lock') }}
 
       - name: Run end-to-end tests
         env:

@@ -42,6 +42,7 @@ if engine == "pipeline":
 core = Path(os.environ["SMOKE_CORE_ROOT"]).resolve()
 sys.path[:0] = [
     str(core),
+    str(core / "libs/core/src"),
     str(core / "libs/docstruct/src"),
     str(core / "libs/sdk/src"),
 ]
@@ -50,8 +51,7 @@ calls = []
 
 if engine == "structure":
     import acessilia_sdk.toolbox.clients as sdk_clients
-    import backend.core.toolbox.toolbox_client as core_toolbox
-    from backend.core.config import ToolboxConfig
+    import backend.tools.toolbox_client as core_toolbox
 
     class SmokeClient:
         async def extract_structure(self, *, file_path, use_remote_cache):
@@ -73,9 +73,8 @@ if engine == "structure":
         async def close(self):
             calls.append(("close",))
 
-    def smoke_factory(client_class, toolbox, **overrides):
+    def smoke_factory(client_class, **overrides):
         assert client_class is SmokeClient
-        assert isinstance(toolbox, ToolboxConfig)
         assert overrides == {"provider": "docling"}
         calls.append(("factory", overrides["provider"]))
         return SmokeClient()
@@ -85,7 +84,7 @@ if engine == "structure":
 else:
     import inspect
     import backend.service as core_service
-    from backend.core.config import CoreConfig
+    from acessilia_core.config import CoreConfig
 
     assert inspect.signature(core_service.process).parameters["config"].default is None
     assert isinstance(core_service._resolve_process_config(None), CoreConfig)

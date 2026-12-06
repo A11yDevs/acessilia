@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from acessilia_core.toolbox import toolbox_client
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client, toolbox_endpoints
 from acessilia_sdk.toolbox import ToolboxEndpoint, ToolboxTimeout
 from acessilia_sdk.toolbox.clients import (
     ToolboxMathClient,
@@ -11,8 +13,6 @@ from acessilia_sdk.toolbox.clients import (
     ToolboxPdfUaClient,
 )
 from backend.config.settings import settings
-from backend.core.toolbox import toolbox_client
-from backend.core.toolbox.toolbox_client import make_toolbox_client, toolbox_endpoints
 from tests.core_config_support import toolbox_config
 
 PRIMARY = "http://toolbox-a.test"
@@ -25,6 +25,21 @@ def toolbox_settings(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_base_urls", "")
     monkeypatch.setattr(settings, "toolbox_api_key", "core-key")
     monkeypatch.setattr(settings, "toolbox_timeout_seconds", 120)
+
+
+def test_the_adapter_exposes_only_its_config_and_factory():
+    assert set(toolbox_client.__all__) == {
+        "TIMEOUT_KEYS",
+        "endpoints_from",
+        "make_toolbox_client",
+        "toolbox_client_config",
+        "toolbox_endpoints",
+        "toolbox_vlm_endpoint",
+    }
+    assert not hasattr(toolbox_client, "ToolboxError")
+    assert not hasattr(toolbox_client, "ToolboxCapabilityClient")
+    assert not hasattr(toolbox_client, "PROVIDER_DEFAULTS")
+    assert not hasattr(toolbox_client, "execute_capability")
 
 
 def test_takes_endpoint_provider_key_and_timeout_from_settings(monkeypatch):
@@ -138,8 +153,11 @@ def test_retries_come_from_settings(monkeypatch):
 
 import inspect  # noqa: E402
 
-from acessilia_sdk.toolbox import PROVIDER_DEFAULTS, ToolboxCapabilityClient  # noqa: E402
-from acessilia_sdk.toolbox import clients as sdk_clients  # noqa: E402
+from acessilia_sdk.toolbox import (  # noqa: E402
+    PROVIDER_DEFAULTS,
+    ToolboxCapabilityClient,
+    clients as sdk_clients,
+)
 
 CLIENT_CLASSES = sorted(
     (

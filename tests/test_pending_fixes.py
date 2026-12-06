@@ -10,7 +10,12 @@ import pytest
 from backend.api import worker
 from backend.api.routes import jobs
 from backend.config.settings import settings
-from backend.services import download_token_service, history_service, job_store, queue_service
+from backend.services import (
+    download_token_service,
+    history_service,
+    job_store,
+    queue_service,
+)
 from backend.services.queue_service import QueueItem, UnifiedQueue
 
 
@@ -135,32 +140,62 @@ async def test_thread_operation_finishes_before_cancel_cleanup(isolated_runtime,
 
 
 @pytest.mark.asyncio
-async def test_sqlite_writer_lock_does_not_block_api_loop(isolated_runtime):
+async def test_sqlite_writer_lock_does_not_block_api_loop(isolated_runtime, monkeypatch):
     from backend.api.app import create_app
     job_store.load_record("initialize-schema")
-    lock = sqlite3.connect(settings.db_path, check_same_thread=False)
+    app = create_app()
+    lock = sqlite3.connect(settings.db_path)
     lock.execute("BEGIN IMMEDIATE")
-    release = threading.Timer(0.35, lock.commit)
-    ticks = []
-    finished = asyncio.Event()
+    attempted = asyncio.Event()
+    writer_threads = []
+    loop_thread = threading.get_ident()
+    loop = asyncio.get_running_loop()
+    original_connection = job_store.connection
 
-    async def heartbeat():
-        while not finished.is_set():
-            ticks.append(asyncio.get_running_loop().time())
-            await asyncio.sleep(0.01)
+    @contextlib.contextmanager
+    def recording_connection():
+        with original_connection() as conn:
+            class _ExecuteRecorder:
+                def execute(self, *args, **kwargs):
+                    writer_threads.append(threading.get_ident())
+                    loop.call_soon_threadsafe(attempted.set)
+                    return conn.execute(*args, **kwargs)
 
-    release.start()
-    pulse = asyncio.create_task(heartbeat())
+            yield _ExecuteRecorder()
+
+    monkeypatch.setattr(job_store, "connection", recording_connection)
+    request = None
     try:
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(create_app()), base_url="http://test") as client:
-            response = await client.post("/api/v1/jobs", files={"document_file": ("doc.pdf", b"%PDF", "application/pdf")})
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
+            request = asyncio.create_task(
+                client.post(
+                    "/api/v1/jobs",
+                    files={"document_file": ("doc.pdf", b"%PDF", "application/pdf")},
+                )
+            )
+            try:
+                # job_store's SQLite connection has a 10 s busy timeout; allow it.
+                await asyncio.wait_for(attempted.wait(), 10)
+                assert writer_threads and writer_threads[0] != loop_thread, (
+                    "the SQLite writer ran on the API event loop"
+                )
+                # The event loop runs this sleep while the writer waits on the lock.
+                await asyncio.sleep(0.05)
+                assert not request.done(), "the write did not wait for the lock"
+            finally:
+                if lock.in_transaction:
+                    lock.commit()
+            response = await asyncio.wait_for(request, 10)
         assert response.status_code == 202
-        assert len(ticks) >= 10
-        assert max(b - a for a, b in zip(ticks, ticks[1:])) < 0.15
+        task_id = response.json().get("task_id")
+        assert task_id and job_store.load_record(task_id) is not None
     finally:
-        finished.set()
-        await pulse
-        release.join()
+        if lock.in_transaction:
+            lock.commit()
+        if request is not None and not request.done():
+            request.cancel()
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                await request
         lock.close()
 
 
@@ -421,9 +456,9 @@ def test_status_persistence_excludes_canonical_result(isolated_runtime):
 
 @pytest.mark.asyncio
 async def test_queue_status_uses_actual_enqueue_position(isolated_runtime, monkeypatch):
+    from acessilia_core.i18n import t
+    from acessilia_core.i18n.stage_messages import STAGE_QUEUE_WAITING_POSITION
     from backend.api.app import create_app
-    from backend.core.i18n import t
-    from backend.core.i18n.stage_messages import STAGE_QUEUE_WAITING_POSITION
     queue, _ = isolated_runtime
     monkeypatch.setattr(queue, "qsize", lambda: 99)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(create_app()), base_url="http://test") as client:

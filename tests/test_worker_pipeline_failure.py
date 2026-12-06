@@ -6,6 +6,30 @@ from backend.config.settings import settings
 
 
 @pytest.mark.asyncio
+async def test_prepare_run_revalidates_the_settings_snapshot(monkeypatch, tmp_path):
+    """AR-01: a worker's per-job snapshot must not reach CoreConfig unvalidated.
+
+    A shallow copy of ``settings`` carries forward a value invalidated by
+    mutation since construction; ``core_config_from_settings`` itself does
+    not validate (other callers pass it a deliberately unvalidated or
+    synthetic ``Settings``), so ``_prepare_run`` must reject it first,
+    before any conversion or audit write (#935).
+    """
+    from backend.api.worker import ApiJob, JobExecutor
+
+    monkeypatch.setattr(settings, "max_pages", 0)
+
+    job = ApiJob(
+        task_id="revalidate-prepare-run",
+        file_path=tmp_path / "revalidate-prepare-run.pdf",
+        filename="revalidate-prepare-run.pdf",
+    )
+
+    with pytest.raises(ValueError, match="MAX_PAGES must be positive"):
+        await JobExecutor()._prepare_run("revalidate-prepare-run", job, resumed=False)
+
+
+@pytest.mark.asyncio
 async def test_job_executor_does_not_export_pipeline_failure(tmp_path, monkeypatch):
     import backend.services.history_service as hs
     from backend import service
@@ -31,7 +55,16 @@ async def test_job_executor_does_not_export_pipeline_failure(tmp_path, monkeypat
     monkeypatch.setattr(service.agente, "execute", fail_pipeline)
     monkeypatch.setattr("backend.api.worker.criar_token", fail_if_token_created)
 
-    await JobExecutor().run(
+    from backend.services import job_store
+
+    job_store.save_request(
+        task_id,
+        "token",
+        {"file": str(input_path)},
+        {"task_id": task_id, "status": "queued"},
+    )
+
+    outcome = await JobExecutor().run(
         ApiJob(
             task_id=task_id,
             file_path=input_path,
@@ -40,9 +73,19 @@ async def test_job_executor_does_not_export_pipeline_failure(tmp_path, monkeypat
         )
     )
 
+    assert outcome == "error"
     task = state_manager.obter(task_id)
     assert task is not None
     assert task["status"] == "error"
+    # The attempt is recorded before the pipeline starts and its result is
+    # filled when it fails, without the error message (#944).
+    attempts = job_store.load_attempts(task_id)
+    assert len(attempts) == 1
+    assert attempts[0]["resumed"] is False
+    assert attempts[0]["state"] == "failed"
+    assert attempts[0]["origin"] == "unknown"
+    assert attempts[0]["error_type"] == "RuntimeError"
+    assert attempts[0]["configuration"]["provenance"]["result_origin"] == "unknown"
     assert task.get("download_url") is None
     assert not output_dir.exists()
 

@@ -9,12 +9,7 @@ accepted and left out of the document, and any failure fails the method.
 
 from __future__ import annotations
 
-from backend.core.ports import NoRegionCache, RunPorts
-
-from backend.core.agents.model_calls import current_model_calls
-
 import base64
-from backend.core.pipeline import payload as pipeline_payload
 import hashlib
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -24,26 +19,31 @@ import httpx
 import pytest
 import respx
 
-from backend.core.pipeline.enrichment import pictures as picture_stage
-from backend.core.pipeline.handlers import inspection as inspection_handlers
-from backend.core.agents.output_schemas import PageInspectionOutput
-from backend.config.settings import settings
-from backend.core.manifest.builder import (
+from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.agents.output_schemas import PageInspectionOutput
+from acessilia_core.manifest.builder import (
     UNSTRUCTURED_PAGE_OBLIGATION_KIND,
     UNSTRUCTURED_PAGE_OBSERVATION_KIND,
     append_unstructured_page_needs,
     build_processing_manifest,
     is_unstructured_page_placeholder,
 )
-from backend.core.manifest.models import PageDescriptor
-from backend.core.manifest.toolbox_extractor import ToolboxExtraction
-from backend.core.planning import toolbox_gate
-from backend.core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
+from acessilia_core.manifest.models import PageDescriptor
+from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
+from acessilia_core.pipeline import (
+    payload as pipeline_payload,
+    preflight as pipeline_preflight,
+)
+from acessilia_core.pipeline.enrichment import pictures as picture_stage
+from acessilia_core.pipeline.handlers import inspection as inspection_handlers
+from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
+from acessilia_core.planning import toolbox_gate
+from acessilia_core.ports import NoRegionCache, RunPorts
+from backend.config.settings import settings
 from docstruct.placeholders import is_placeholder_visual
+from tests.core_config_support import core_config, model_config, toolbox_config
 from tests.pddl_support import build_element, build_manifest
 from tests.test_toolbox_manifest_extractor import SAMPLE_TOOLBOX_RESPONSE
-from backend.core.pipeline import preflight as pipeline_preflight
-from tests.core_config_support import core_config, model_config, toolbox_config
 
 NOW = datetime(2026, 10, 19, tzinfo=timezone.utc)
 PNG = b"\x89PNG\r\n\x1a\nfake-page"
@@ -142,8 +142,8 @@ def test_a_page_whose_elements_point_at_it_by_page_number_is_not_empty():
 
 
 def test_the_obligation_kind_is_in_the_v23_catalog():
-    from backend.core.manifest.builder import V23_OBLIGATION_BY_KIND
-    from backend.core.planning.domain_bundle import V23_OBLIGATION_KINDS
+    from acessilia_core.manifest.builder import V23_OBLIGATION_BY_KIND
+    from acessilia_core.planning.domain_bundle import V23_OBLIGATION_KINDS
 
     assert UNSTRUCTURED_PAGE_OBLIGATION_KIND in V23_OBLIGATION_KINDS
     assert V23_OBLIGATION_BY_KIND[UNSTRUCTURED_PAGE_OBLIGATION_KIND][1] == [
@@ -178,6 +178,7 @@ def _planned_manifest(source: Path):
     manifest.source.path = str(source)
     manifest.source.sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
     manifest.pages.append(PageDescriptor(page_number=2))
+    manifest.summary.page_count = len(manifest.pages)
     append_unstructured_page_needs(manifest)
     [obligation] = manifest.obligations
     return manifest, obligation.id, obligation.target_ids[0]
@@ -237,6 +238,37 @@ def test_a_page_with_content_becomes_a_described_picture(
     assert [block["type"] for block in page_two["blocks"]] == ["image"]
 
 
+def test_a_successful_page_inspection_replaces_the_failed_description_metadata(
+    tmp_path,
+) -> None:
+    element = build_element("el-1", "unknown", text="Page without structure")
+    element.metadata["vision_failure_reason"] = "model_failed"
+    element.metadata["vision_failure_detail"] = "timeout"
+    manifest = build_manifest([element], [])
+    output = PageInspectionOutput(
+        kind="content",
+        description="A described page",
+        language="en",
+        confidence=0.9,
+        warnings=["blurred"],
+    )
+    item = inspection_handlers._InspectedPage(
+        element=element, page_number=1, image=PNG, output=output
+    )
+
+    replacement, _, is_blank = inspection_handlers._persist_page_inspection(
+        manifest, "o-1", item, data_dir=tmp_path
+    )
+
+    assert is_blank is False
+    assert replacement.metadata["vision_description_complete"] is True
+    assert replacement.metadata["vision_warnings"] == ["blurred"]
+    # #680: the manifest must not share the model output's list object.
+    assert replacement.metadata["vision_warnings"] is not output.warnings
+    assert "vision_failure_reason" not in replacement.metadata
+    assert "vision_failure_detail" not in replacement.metadata
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_the_page_is_rendered_and_inspected_as_the_run_config_says(
     monkeypatch, source_pdf, isolated_artifacts, enabled
@@ -257,7 +289,7 @@ def test_the_page_is_rendered_and_inspected_as_the_run_config_says(
     cache = NoRegionCache()
 
     result = inspection_handlers._handle_vision_page_inspection_method(
-        manifest, obligation_id, config=config, ports=RunPorts(region_cache=cache)
+        manifest, obligation_id, config=config, ports=RunPorts(region_cache=cache, checkpoints=None, operations=None)
     )
 
     assert result.success, result.message
@@ -335,6 +367,32 @@ def test_any_failure_fails_the_method_and_changes_nothing(
     assert manifest.model_dump() == before
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param("ToolboxOperationCancelled", id="cancelled"),
+        pytest.param("ToolboxProviderOutputInvalid", id="invalid-output"),
+    ],
+)
+def test_a_cancelled_or_invalid_answer_escapes_instead_of_failing_the_method(
+    monkeypatch, source_pdf, isolated_artifacts, error
+):
+    # RV-08: unlike the generic failures above (fail the method, which the
+    # executor could replan into human-review), a cancellation (#1080,
+    # terminal) or a contract violation on the model's answer (ADR-0040)
+    # must propagate instead of becoming an ordinary failed MethodResult.
+    from acessilia_sdk.toolbox import errors as toolbox_errors
+
+    manifest, obligation_id, _ = _planned_manifest(source_pdf)
+    exc = getattr(toolbox_errors, error)("synthetic")
+    _answer(monkeypatch, error=exc)
+
+    with pytest.raises(type(exc)):
+        inspection_handlers._handle_vision_page_inspection_method(
+            manifest, obligation_id, config=core_config(), ports=RunPorts.none()
+        )
+
+
 def test_a_changed_source_is_refused(monkeypatch, source_pdf, isolated_artifacts):
     manifest, obligation_id, _ = _planned_manifest(source_pdf)
     source_pdf.write_bytes(b"%PDF-1.4 changed")
@@ -362,8 +420,8 @@ def test_inspect_page_asks_for_the_page_inspection_schema(monkeypatch):
 
     from agno.run.base import RunStatus
 
-    from backend.core.agents import vision_agent
-    from backend.core.agents.output_schemas import PAGE_INSPECTION_INSTRUCTION
+    from acessilia_core.agents import vision_agent
+    from acessilia_core.agents.output_schemas import PAGE_INSPECTION_INSTRUCTION
 
     seen = {}
 
@@ -398,7 +456,7 @@ def test_a_model_answer_of_content_without_description_is_refused(monkeypatch):
 
     from agno.run.base import RunStatus
 
-    from backend.core.agents import vision_agent
+    from acessilia_core.agents import vision_agent
 
     class FakeAgent:
         def __init__(self, **kwargs):
@@ -469,7 +527,7 @@ def test_a_source_the_toolbox_lost_is_sent_again(fake_toolbox_render, tmp_path):
 def test_a_raster_input_is_rendered_by_the_toolbox_as_its_single_page(
     fake_toolbox_render, tmp_path
 ):
-    from backend.core.toolbox.toolbox_client import ToolboxCapabilityError
+    from acessilia_sdk.toolbox import ToolboxCapabilityError
 
     image = tmp_path / "scan.png"
     image.write_bytes(PNG_PAGE)
@@ -504,7 +562,7 @@ def test_a_source_sent_unlike_its_manifest_media_type_is_refused(
 
 
 def test_a_render_without_an_image_is_a_contract_violation(monkeypatch, tmp_path):
-    from backend.core.toolbox.toolbox_client import ToolboxContractViolation
+    from acessilia_sdk.toolbox import ToolboxContractViolation
 
     monkeypatch.setattr(settings, "toolbox_base_url", "http://toolbox.test")
     monkeypatch.setattr(settings, "toolbox_base_urls", "")

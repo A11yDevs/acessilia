@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 
 from docstruct.fusion._hungarian import linear_sum_assignment
 from docstruct.fusion.noise import (
@@ -28,7 +29,15 @@ from docstruct.fusion.noise import (
     split_decor,
     suppress_in_regions,
 )
-from docstruct.fusion.similarity import PAGENUM_RE, center, contain_frac, iou, is_duplicate, sim, swallows
+from docstruct.fusion.similarity import (
+    PAGENUM_RE,
+    center,
+    contain_frac,
+    iou,
+    is_duplicate,
+    sim,
+    swallows,
+)
 from docstruct.fusion.types import DiffBlock
 from docstruct.fusion.xycut import reorder as xycut_reorder
 from docstruct.policy import FusionPolicy
@@ -56,6 +65,11 @@ def _is_short_noise(text: str) -> bool:
         and not re.match(r"^[a-zA-Z0-9][\.\)\-]$", core)
         and not PAGENUM_RE.match(text)
     )
+
+
+def _is_short_text_noise(block: DiffBlock) -> bool:
+    """Whether a plain text block is short OCR noise; structured content is kept."""
+    return block.kind == "text" and _is_short_noise(block.text)
 
 
 def _pick_text(
@@ -123,7 +137,7 @@ def _pick(
 
 
 def _finalize(
-    items: list[tuple[object, str]],
+    items: list[tuple[Sequence[float] | None, str]],
     policy: FusionPolicy,
     stats: Counter,
 ) -> list[str]:
@@ -288,7 +302,7 @@ def merge_blocks(
     m2d = {j: i for i, j in match_d2m.items()}
 
     # esqueleto: ordem do provider B (MinerU), pares resolvidos
-    seq: list[tuple[float, float, str, object]] = []  # (order key, sub key, md, box)
+    seq: list[tuple[float, float, str, Sequence[float] | None]] = []  # (order key, sub key, md, box)
     emitted_body: list[DiffBlock] = []
     for j, m in enumerate(M):
         md = _pick(D[m2d[j]], m, M, policy, stats) if j in m2d else m.md
@@ -308,7 +322,7 @@ def merge_blocks(
         if len(d.text) < min_len and d.kind == "text":
             stats["dropped-docling-short"] += 1
             continue
-        if _is_short_noise(d.text):
+        if _is_short_text_noise(d):
             stats["dropped-docling-short-noise"] += 1
             continue
         if policy.pick_guard and d.kind == "text" and d.box is not None and (

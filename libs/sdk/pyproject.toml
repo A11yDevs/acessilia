@@ -4,14 +4,24 @@ build-backend = "hatchling.build"
 
 [project]
 name = "acessilia-sdk"
-version = "0.3.0"
+version = "0.7.1"
 description = "Acesso uniforme às capacidades do Acessilia: registro de contratos da Toolbox, transporte HTTP e clientes."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
 # docstruct is not on an index: install ./libs/docstruct (or its release wheel)
 # first; uv resolves it from the path below (ADR-0017).
-dependencies = ["httpx>=0.27,<0.28", "acessilia-docstruct>=0.5,<0.6"]
+dependencies = [
+    "httpx>=0.27,<0.28",
+    # This consumer retains the 0.5.8 API; 0.6 adds independent callout APIs.
+    "acessilia-docstruct>=0.5.8,<0.7",
+    "babel>=2.18.0,<3",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-asyncio>=1.4.0,<2", "respx>=0.23.1,<0.24"]

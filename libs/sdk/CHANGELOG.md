@@ -7,13 +7,207 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** 409 `operation_cancelled` now raises `ToolboxOperationCancelled`,
+  a direct `ToolboxError` outside the unavailability and contract-violation
+  families and excluded from `FAILOVER_ERRORS`: it is never retried or failed
+  over. `acessilia_sdk.operations.fusion.extract_dual_fused` propagates it
+  unchanged from either provider instead of degrading to the surviving one or
+  raising `DualFusionUnavailable`, and cancels the still-running sibling
+  extraction rather than leaving it to finish in the background (#1003).
+- **Changed** The remaining published Toolbox error codes now have typed SDK
+  errors: 404 `dataset_not_found`, `split_not_found`, `item_not_found` and
+  `operation_not_found` raise their own `Toolbox*NotFound` classes instead of
+  falling back to `ToolboxArtifactNotFound`; 409 `provider_not_bound` raises
+  `ToolboxProviderNotBound` (a `ToolboxCapabilityError`); 413
+  `upload_too_large` raises `ToolboxUploadTooLarge`. None is retried or failed
+  over, and bare/legacy 404s keep `ToolboxArtifactNotFound`. A shared
+  `ToolboxResourceNotFound` base keeps artifact/id fallback treating any typed
+  resource 404 as not-found. The `(status, code)` mapping is pinned by a
+  generation-annotated Toolbox taxonomy fixture, and CI compares it with the
+  published Toolbox source; 502 `dataset_provider_error` remains a
+  `ToolboxProviderUnavailable` so retry/failover is preserved.
+- **Fixed** `pdf.render@2` clip metadata and `document.text.spans@1` span
+  numbers now reject integers outside the finite-float range, plus NaN and
+  infinity in spans, with `ToolboxContractViolation`; no `OverflowError`
+  escapes (#1016).
+- **Changed** An HTTP 404 carrying `capability_not_found` now raises
+  `ToolboxCapabilityNotFound`, and one carrying `provider_not_found` raises
+  `ToolboxProviderNotFound`; both subclass `ToolboxCapabilityError`. The legacy
+  400 responses with those codes map to the same types. A 404 without them,
+  including `artifact_not_found`, keeps `ToolboxArtifactNotFound`. Neither
+  typed configuration error is retried. Capability execution does not fail over
+  on them; artifact download advances to the next compatible endpoint, as
+  ADR-0014 defines for 404, and a mixed all-endpoint failure keeps each typed
+  cause (#949).
+- **Fixed** `plan_downscale` declines any positive integer before converting it
+  to a float, so an integer beyond the float range no longer raises
+  `OverflowError`; non-positive and non-finite scales keep the documented
+  `ValueError` (#864).
+- **Fixed (0.7.1 review)** Direct `NormalizationBatch` construction now validates
+  canonical payload/target agreement, strict DTOs, limits and uniqueness once,
+  before any HTTP attempt. Caller lists are snapshotted; retries reuse the same
+  validated immutable bytes (#950).
+- **Added (0.7.1)** `ToolboxTextNormalizeClient` for the published
+  `document.text.normalize@1` contract, generated strict target/result models,
+  immutable request batches (256 targets / 1 MiB serialized UTF-8), shared
+  provider fingerprint vectors and provenance/count/order/flag validation.
+  `toolbox.text_normalization` exports the protocol helpers and DTOs; provider
+  configuration remains explicit. No local normalization fallback (#929).
+
+- **Changed** `ToolboxUnavailable` now chooses a message that fits its causes
+  instead of always claiming unavailability. When at least one cause is not
+  exclusively a timeout or an unavailable instance (for example a
+  `ToolboxContractViolation`, the bare `ToolboxError` of an unmapped HTTP 500,
+  or a capability/catalog rejection), the message is
+  `No Toolbox provider completed the request (...)`. The wording is generic
+  across capabilities and does not assert that the provider executed the
+  request; the typed causes keep that distinction. `causes` still lists every
+  failure and its order, and the default wording for timeout/network causes is
+  unchanged (#700).
+- **Docs** `extract_dual_fused` now states that every `ToolboxError` degrades,
+  a contract violation included, and that the core extractor classifies a
+  contract violation the same way in dual mode while its permanent document
+  rejections still fail the job from the primary (#699).
+- **Changed** `DualFusionUnavailable` now builds its default message from
+  `failures`, appending `provider: ExceptionType` for each entry (for example
+  `No provider available for extraction (docling: ToolboxContractViolation;
+  mineru: ToolboxProviderUnavailable)`). The `No provider available for
+  extraction` prefix is kept, so callers matching it keep working, and an
+  explicit `message` is still honoured. A provider that answered outside the
+  envelope is no longer misdescribed as unavailable, though the kept prefix
+  still says so -- the parenthetical names the real failure type (#672).
+
+## 0.7.0 (2026-11-24)
+
+- **Added** `plan_downscale` in `acessilia_sdk.toolbox.clients.pdf`: the pure
+  decision `downscale_image` makes before it touches the Toolbox. It validates
+  `scale`, reads the PNG/JPEG header dimensions and returns the render's
+  `max_side` with the file suffix, or `None` when the image would not shrink.
+  `downscale_image` now uses it, and the Core's vision payload skips
+  unshrinkable images from the same rule instead of repeating it (#636).
+
+## 0.6.0 (2026-11-22)
+
+- **Added** `resolve_findings` in `acessilia_sdk.i18n.translation`: formats
+  structured `(msgid, kwargs)` findings through a caller-supplied locale
+  lookup, so validation results can be localized without reconstructing
+  arguments from formatted strings (#656).
+
+## 0.5.0 (2026-11-22)
+
+- **Added** `client_timeout_keys()` in `acessilia_sdk.toolbox.clients`: the
+  `timeout_key` of every exported client that has its own timeout, for a
+  caller building a `ToolboxClientConfig` from its settings (#656).
+
+## 0.4.0 (2026-11-22)
+
+- **Added** `acessilia_sdk.i18n.translation` with `compile_catalog`,
+  `catalog_for`, `gettext` and `ngettext`: in-memory `.po` compilation, the
+  default-locale/English fallback and gettext/plural lookup. The owner supplies
+  the catalog directory and locale policy (#712).
+- **Added** `acessilia_sdk.i18n.context` with the per-task locale override
+  (`request_locale`, `set_request_locale`, `reset_request_locale`); the core
+  keeps the server-side policy and composes the two (#712).
+- **Added** `acessilia_sdk.i18n.negotiation` with candidate expansion, shell
+  hints and Babel-backed negotiation (`negotiate_locale`,
+  `negotiate_server_locale`); the caller supplies the available locales and
+  default, so the SDK imposes no application policy (#712). The SDK now
+  depends on Babel for this generic infrastructure.
+- **Added** `acessilia_sdk.i18n` with `parse_locales` and `normalize_locale`,
+  the generic locale-list parser and normalizer shared by the core and the
+  service. The core keeps its catalogs and policies; the rest of the
+  infrastructure moved in the same release (#712).
+- **Fixed** `extract_dual_fused` rejects a `document.structure.extract` answer
+  whose `status` is not `succeeded`, even when it carries a `document` object;
+  it is recorded as a `ToolboxContractViolation` without a `Step`, matching the
+  transport contract (#698).
+- **Fixed** `acessilia_sdk.runtime.run_sync` also closes the coroutine when
+  `asyncio.run` fails before an event loop takes ownership -- for example a
+  custom event loop policy whose `new_event_loop` raises, or resource
+  exhaustion -- so the no-loop path no longer leaks it into a later
+  `RuntimeWarning: coroutine ... was never awaited` (#668). The docstring now
+  covers both paths.
+- **Fixed** `extract_dual_fused` treats a `document.structure.extract` answer
+  outside the envelope (not a JSON object, or without its `document` object) as
+  a `ToolboxContractViolation` recorded in `failures`, without emitting a
+  `Step`, instead of a successful step with an invalid payload; on the artifact
+  path the violation does not trigger an upload retry. This keeps
+  `DualFusionUnavailable` from raising with an empty `failures` map (#635).
+- **Fixed** `acessilia_sdk.runtime.run_sync` now closes the coroutine when the
+  worker setup fails -- copying the context, creating the executor or
+  submitting the work -- instead of leaving it unawaited and later emitting
+  `RuntimeWarning: coroutine ... was never awaited` (#634). Its docstring now
+  documents that, inside a running event loop, it blocks that loop until the
+  worker thread finishes.
+- **Changed** `acessilia_sdk.runtime.run_sync` now copies the caller's
+  `contextvars` context into its worker thread when called inside a running
+  event loop, so `operation_context` and request-scoped variables propagate
+  across the sync/async boundary (#612).
+- **Added** `check_renderable` and `downscale_image` in
+  `acessilia_sdk.toolbox.clients.pdf` (#612): pre-validation of source media
+  types against `RENDER_MEDIA_TYPES` and PNG/JPEG downscaling composing
+  `docstruct.imaging.image_dimensions` with `ToolboxPdfClient.render`.
+- **Added** `acessilia_sdk.operations.fusion` (`extract_dual_fused`,
+  `DualFusionResult`, `DualFusionUnavailable`, ADR-0017, #612): parallel
+  dual-provider `document.structure.extract` with `artifact_id` reuse and
+  upload fallback on `ToolboxArtifactNotFound`, composed with
+  `docstruct.fusion.payload.fuse_extraction_payloads`; when both providers fail
+  with `ToolboxError`, raises `DualFusionUnavailable` (subclass of
+  `ToolboxProviderUnavailable`) preserving `failures` and `artifact_fallbacks`.
+  Tightened the `acessilia-docstruct` dependency floor to `>=0.5.8,<0.6`.
+
+- **Added** the `judge` subcommand to `python -m acessilia_sdk` and its
+  `judge_document` helper in `acessilia_sdk.cli` (ADR-0017, #614): renders a
+  page with `page_judgement`, sends two candidate transcriptions (inline or
+  from UTF-8 files) to `document.adjudicate.page`, optionally saves the
+  rendered PNG (`--page-output`), and prints the judgement and step provenance
+  as JSON without applying a decision threshold.
+
+- **Fixed** a `502` the Toolbox answers with `code: "provider_execution_failed"`
+  (the provider was reached and failed on the document) raising
+  `ToolboxProviderUnavailable`. It now raises a plain `ToolboxError`, as a `500`
+  does, so it is neither retried nor failed over to another endpoint. A `502`
+  without that code, from a gateway that cannot reach the Toolbox, still raises
+  `ToolboxProviderUnavailable` (#608).
+
+- **Added** the page judge, the SDK's second operation (ADR-0017, #470 phase 4):
+  `acessilia_sdk.operations.page_judge`. `render_judge_page` renders a whole
+  page for the judge (`pdf.render`, 144 dpi, longest side 1600 px);
+  `judge_page` asks `document.adjudicate.page` which of two transcriptions the
+  page holds and reads `pB` (as `page_judgement_probability` does), `pB_ab`,
+  `pA_ba` and `model`; `page_judgement` runs both, forwarding `dpi`,
+  `max_side`, `prompt` and `use_remote_cache` to its steps. An answer without
+  a valid `pB` is a judgement whose `p_b` is `None`. Typed errors are raised
+  unchanged.
+
+- **Added** generated dataset REST records and array readers, plus additive typed client methods preserving pagination, nulls, artifact paths and raw sync compatibility (#213).
+
+- **Fixed** typed structure and MinerU layout readers now run docstruct's
+  canonical document validation after wire validation. Duplicate element IDs,
+  missing parent/page references and other canonical findings raise
+  `ToolboxContractViolation` (#585).
+
+- **Added** typed layout and structure readers that reuse docstruct canonical documents and geometry, retain producer metadata and validate both published layout variants (#213).
+
+- **Fixed** `ToolboxMathClient.recognize_result` now reports malformed response
+  envelopes/documents as `ToolboxContractViolation` and preserves extension
+  fields from complete single-expression records. Legacy formula lists keep
+  their existing normalization behavior (#583).
+- **Fixed** generated result serialization recursively converts model-valued
+  extensions, including nested arrays/maps, to JSON-compatible values (#583).
+
+- **Added** generated bindings for nine selected Toolbox execute documents, additive typed client accessors and render metadata, with bounded schema checks and no new runtime dependencies (#213).
+
+
 - **Added** operation identifiers and cancellation (ADR-0019): `operation_context`
   and `operation_attempt` attach `task_id`, a stable `operation_id` and a fresh
   `attempt_id` to Toolbox capability and artifact headers, without reading
-  settings. `ToolboxOperationClient.cancel` asks the configured endpoints to
-  stop an operation with a short timeout and returns `OperationCancelResult`
-  (`cancel_requested`, `cancelled`, `finished`, `failed` or `not_found`) instead
-  of raising; a failed cancel is for the caller to record (#409).
+  settings. `ToolboxOperationClient.cancel` asks every configured endpoint to
+  stop an operation, sharing one short timeout, and returns
+  `OperationCancelResult` (`cancel_requested`, `cancelled`, `finished`, `failed`
+  or `not_found`) instead of raising. `not_found` only when all endpoints
+  answered 404; an inconclusive endpoint makes it `failed`. A failed cancel is
+  for the caller to record (#409).
 - **Added** `convert_formula` and `verbalize_formula` in
   `acessilia_sdk.operations.formula`, one step per capability (`math.convert`,
   in either direction, and `math.verbalize`), each returning a `FormulaText`

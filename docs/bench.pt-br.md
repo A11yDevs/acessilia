@@ -36,13 +36,34 @@ tune/holdout do harness de estrutura do Core. Não é uma checagem de paridade,
 comparação de campanha pública nem veredito oficial; comparações de campanha
 ficam no `acessilia-benchmark`.
 
+### Cabeçalhos de tabela no markdown de benchmark
+
+`docstruct.export.markdown` é um formato de predição do benchmark, não uma
+saída acessível. Ele mantém o HTML do provider sem alteração; caso contrário,
+renderiza cada seção da tabela exatamente como a AST canônica a carrega:
+`header` vira `<thead>`, `body` vira `<tbody>` e `footer` vira `<tfoot>`, então
+uma tabela só com linhas de corpo continua só com corpo. Os exportadores
+acessíveis (HTML, TXT e a AST Pandoc por trás de DOCX/PDF/UA) também chamam
+`split_header_and_body`, que pode promover a primeira linha de corpo não vazia
+a cabeçalho legado quando a tabela não tem cabeçalho explícito, tem ao menos
+duas linhas de corpo, não tem coluna de cabeçalho de linha e a primeira linha
+não tem escopo de linha explícito. O markdown de benchmark deliberadamente não
+faz essa inferência: ele é pontuado contra a
+estrutura extraída, e um cabeçalho sintetizado mudaria o que é pontuado. Se o
+markdown for entregue como artefato acessível, use HTML, TXT, DOCX ou PDF/UA
+(ou aplique a inferência antes). `libs/docstruct/tests/test_markdown_export.py`
+fixa os dois comportamentos.
+
 ## Fluxo
 
 A Toolbox precisa estar acessível. O harness configura os próprios clientes do
 SDK (`scripts/bench/toolbox.py`), a partir do ambiente ou do `.env`, com os
 mesmos nomes de variáveis e padrões do core: `TOOLBOX_BASE_URLS` (ou então
 `TOOLBOX_BASE_URL`), `TOOLBOX_API_KEY`, `TOOLBOX_TIMEOUT_SECONDS`,
-`TOOLBOX_RETRIES`, `TOOLBOX_RETRY_BACKOFF_SECONDS` e `TOOLBOX_PROVIDER`.
+`TOOLBOX_RETRIES`, `TOOLBOX_RETRY_BACKOFF_SECONDS`, `TOOLBOX_PROVIDER`,
+`TOOLBOX_PDF_PROVIDER`, `TOOLBOX_MATH_RECOGNIZE_PROVIDER` e
+`TOOLBOX_MATH_PROVIDER`. O enriquecimento e a avaliação de fórmulas chamam
+`acessilia_sdk.operations.formula` diretamente, sem importar o core.
 
 ```bash
 # 1. Materializa um split localmente: var/bench/<dataset>/<split>/data
@@ -246,6 +267,9 @@ fórmulas não cobrem (`expectations.json`).
 # Processa o PDF no core e pontua (precisa do Toolbox e do provedor de modelo)
 uv run python -m scripts.bench.math_case run --out var/bench/math-reference/<run>
 
+# Avalia fórmulas display diretamente pela operação formula_chain do SDK (só Toolbox, sem core)
+uv run python -m scripts.bench.math_case formulas --out var/bench/math-reference/<run>
+
 # Pontua saídas que você já tem: o JSON do documento canônico e o TXT,
 # opcionalmente o PDF/UA (precisa do pdftotext)
 uv run python -m scripts.bench.math_case score --canonical doc.json --txt doc.txt --pdf-ua doc.pdf_ua.pdf
@@ -321,6 +345,47 @@ done
 # Num checkout de cada commit (git worktree add ../base <commit>):
 uv run python -m scripts.bench.math_case run --pdf /tmp/036-base.pdf --out var/bench/math-reference/base
 ```
+
+## Caso de referência de apresentação
+
+`python -m scripts.bench.slide_case` pontua as saídas acessíveis de `006.pdf`,
+um deck de química de 42 slides (id `006` no
+[acessilia-dataset](https://github.com/A11yDevs/acessilia-dataset), em
+`input/presentation-reference/`). O ground truth lista o texto, as imagens, as
+tabelas e as fórmulas esperados em cada slide; `expectations.json` guarda a
+contagem de slides, o título do deck e os títulos dos slides, além dos padrões
+que nunca podem chegar ao leitor (uma imagem sem descrição, rótulos dobrados,
+LaTeX cru, uma linha de tabela colapsada, texto lido atravessando dois slides).
+A cópia da entrada em
+`tests/fixtures/presentations/grandezas-e-medidas-42pgs.pdf` é byte-idêntica à
+do dataset.
+
+```bash
+# Pontuar o TXT ou o PDF/UA entregue por um job (o PDF/UA precisa de pdftotext)
+uv run python -m scripts.bench.slide_case score --pdf-ua 006.pdf_ua.pdf --out var/bench/slides/<run>
+uv run python -m scripts.bench.slide_case score --txt 006.txt --out var/bench/slides/<run>
+
+# Os slides que pioraram entre duas saídas
+uv run python -m scripts.bench.slide_case compare base.pdf_ua.pdf candidate.pdf_ua.pdf
+```
+
+O scorecard divide a saída em uma seção por título de slide e verifica cada
+objeto dentro do seu slide: trechos de texto, os termos que a descrição de uma
+imagem precisa conter, cabeçalhos e linhas de tabela inteiros e em ordem,
+fórmulas e os padrões proibidos. Uma linha de tabela que o layout intercala
+ainda pode ser encontrada na ordem do fluxo de conteúdo do PDF/UA, e o
+relatório conta esses casos à parte. Como nos outros casos, os números
+acompanham deltas entre execuções.
+
+A referência é a revisão auditada `8e51a1f` do dataset (acessilia-dataset#12):
+304 anotações, 292 avaliáveis pelo scorer legado. O scorer ainda não consome
+`audit.chart_data`, `audit.table_semantics`, `audit.object_associations` nem os
+doze objetos `table`; os resultados são proxies lexicais/estruturais, não
+aprovação semântica. `tests/test_slide_case_e2e.py` é um caso manual/slow
+(`CORE_SLIDE_CASE=1`) contra o core implantado, fixado por hashes do dataset e
+do PDF; ele aplica pisos de regressão por formato e acompanha os gaps conhecidos
+nas #868, #869 e #870. Veja
+[tests/README.pt-br.md](../tests/README.pt-br.md#testes-end-to-end).
 
 ## Snapshot dos experimentos do Dr.DocBench
 
