@@ -6,14 +6,25 @@
 Scope: the minimum pilot aggregate of logical decision, effect and recovery
 progress, under the D1–D7 direction supplied by the maintainer. This document
 elaborates [#640](https://github.com/A11yDevs/acessilia/issues/640), not a new ADR.
-The architectural reference is [ADR-0041 at e7e70401](https://github.com/A11yDevs/acessilia/blob/e7e70401b8ec85b26822b5f58900ac002c80ac39/docs/adr/0041-pilot-logical-commitment.md)
-([Draft #1096](https://github.com/A11yDevs/acessilia/pull/1096)). It records
-**Accepted — direction ratified; constitutional amendments pending explicit
-ratification** on 2026-12-06. D1–D7 and the clause-limited ADR-0020 reconciliation
-are ratified; A01–A05 are still proposed addenda and are not enacted here.
-This specification preserves that distinction and does not amend any ADR or
-constitution. Ratifying the direction does not settle S1–S5 or authorize PL-02
-implementation.
+The architectural reference is [ADR-0041 at 45e6992a](https://github.com/A11yDevs/acessilia/blob/45e6992a79db3063c864f1c1e18e1fa9522cea67/docs/adr/0041-pilot-logical-commitment.md)
+([Core #1096](https://github.com/A11yDevs/acessilia/pull/1096)). Its status is
+**Accepted — direction and A01–A05 explicitly ratified; implementation
+prerequisites remain**. The maintainer explicitly ratified D1–D7, the
+clause-limited ADR-0020 reconciliation and A01–A05 on **2026-12-06**, including
+single-host per component's persistence boundary.
+
+Ratification and source incorporation are distinct. The ADR's source register
+pins the following amended documentation revisions:
+
+| Ratified amendments | Source incorporation reference |
+| --- | --- |
+| A01–A03, `A01–A03@1` | [Toolbox #260](https://github.com/A11yDevs/acessilia-toolbox/pull/260), HEAD `79d1518b365c10973ab0675bff1a46ada751b411`: [Constitution EN](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.md) / [PT](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.pt-br.md). |
+| A04–A05, ADR-0006 v2 | [Core #1098](https://github.com/A11yDevs/acessilia/pull/1098), HEAD `63d8d3e592f3c6a93e7a4e4aab3ae90db2327443`: [ADR-0006 EN](https://github.com/A11yDevs/acessilia/blob/63d8d3e592f3c6a93e7a4e4aab3ae90db2327443/docs/adr/0006-availability-and-failover.md) / [PT](https://github.com/A11yDevs/acessilia/blob/63d8d3e592f3c6a93e7a4e4aab3ae90db2327443/docs/adr/0006-availability-and-failover.pt-br.md). |
+
+These references establish incorporation in the cited source revisions, not
+merge, deployment or runtime qualification. This specification edits neither
+source nor ADR. Ratification of D1–D7/A01–A05 does not settle S1–S5, select a
+protocol or authorize PL-02 implementation.
 
 ## 1. Fixed boundaries and decision authority
 
@@ -24,7 +35,9 @@ remains the sole Core operational correlation journal. Toolbox operational state
 stays in its **independent database and authority**. No transaction spans the two
 stores, the artifact store, file checkpoints, providers or external publication.
 SQLite on each side is the bounded single-host pilot, not multi-host availability
-or a permanent Toolbox backend requirement.
+or a permanent Toolbox backend requirement. Each component has its own
+persistence boundary; Core/Toolbox co-location or shared databases, volumes or
+authorities are not required.
 
 Core owns logical policy through domain ports; the application owns persistence
 and transaction adapters. This document adds no port signature, schema, key
@@ -307,16 +320,17 @@ prove a committed logical effect or G07/G08. Physical drain has its own oracle.
 (options, rejected alternatives and unresolved items), document consistency with
 ADR-0041's ratified direction/limited ADR-0020 scope, and obtain Core/application,
 SDK, Toolbox and storage owner consultation plus independent architectural
-assessment. A01–A05 remain pending their own explicit ratification. Every chosen rule
-must have positive, negative, concurrency and expiry/restore examples; EN/PT
+assessment. D1–D7/A01–A05 ratification is recorded above, not an open semantic
+choice. Every chosen rule must have positive, negative, concurrency and
+expiry/restore examples; EN/PT
 must agree. No unresolved choice becomes a default through this document.
 
 **Before any affected implementation authorization:** maintainers must approve
 the semantic equivalence predicate and fan-out granularity; dependency horizons
 and post-expiry disposition; profile/representation/reader/rollback matrix;
-restore domain; and artifact evidence. An implementation relying on A01–A05 also
-requires their explicit ratification before authorization. No unresolved semantic
-choice is an implicit implementation default.
+restore domain; and artifact evidence. The already ratified A01–A05 do not
+resolve these prerequisites or grant implementation authorization. No unresolved
+semantic choice is an implicit implementation default.
 
 **Subsequent implementation acceptance:** qualify O1–O7 against the real
 transaction/adapter and retained historical fixtures, preserving domain ports and

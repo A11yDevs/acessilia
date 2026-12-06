@@ -6,13 +6,25 @@
 Escopo: o agregado mínimo do piloto de decisão lógica, efeito e progresso de
 recuperação, conforme a direção D1–D7 fornecida pelo mantenedor. Este documento
 detalha a [#640](https://github.com/A11yDevs/acessilia/issues/640), não é uma nova ADR.
-A referência arquitetural é a [ADR-0041 em e7e70401](https://github.com/A11yDevs/acessilia/blob/e7e70401b8ec85b26822b5f58900ac002c80ac39/docs/adr/0041-pilot-logical-commitment.pt-br.md)
-([Draft #1096](https://github.com/A11yDevs/acessilia/pull/1096)). Ela registra
-**Accepted — direção ratificada; emendas constitucionais pendentes de ratificação
-explícita** em 2026-12-06. D1–D7 e a reconciliação da ADR-0020 limitada por cláusula
-estão ratificadas; A01–A05 continuam adendos propostos e não são promulgados aqui.
-Esta especificação preserva essa distinção e não altera ADR ou constituição.
-Ratificar a direção não resolve S1–S5 nem autoriza implementação da PL-02.
+A referência arquitetural é a [ADR-0041 em 45e6992a](https://github.com/A11yDevs/acessilia/blob/45e6992a79db3063c864f1c1e18e1fa9522cea67/docs/adr/0041-pilot-logical-commitment.pt-br.md)
+([Core #1096](https://github.com/A11yDevs/acessilia/pull/1096)). Seu status é
+**Accepted — direção e A01–A05 explicitamente ratificados; pré-requisitos de
+implementação permanecem**. O mantenedor ratificou explicitamente D1–D7, a
+reconciliação da ADR-0020 limitada por cláusula e A01–A05 em **2026-12-06**,
+inclusive single-host por fronteira de persistência de cada componente.
+
+Ratificação e incorporação nas fontes são distintas. O registro de fontes da ADR
+pina as seguintes revisões de documentação emendada:
+
+| Emendas ratificadas | Referência de incorporação na fonte |
+| --- | --- |
+| A01–A03, `A01–A03@1` | [Toolbox #260](https://github.com/A11yDevs/acessilia-toolbox/pull/260), HEAD `79d1518b365c10973ab0675bff1a46ada751b411`: [Constituição EN](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.md) / [PT](https://github.com/A11yDevs/acessilia-toolbox/blob/79d1518b365c10973ab0675bff1a46ada751b411/docs/constitution.pt-br.md). |
+| A04–A05, ADR-0006 v2 | [Core #1098](https://github.com/A11yDevs/acessilia/pull/1098), HEAD `63d8d3e592f3c6a93e7a4e4aab3ae90db2327443`: [ADR-0006 EN](https://github.com/A11yDevs/acessilia/blob/63d8d3e592f3c6a93e7a4e4aab3ae90db2327443/docs/adr/0006-availability-and-failover.md) / [PT](https://github.com/A11yDevs/acessilia/blob/63d8d3e592f3c6a93e7a4e4aab3ae90db2327443/docs/adr/0006-availability-and-failover.pt-br.md). |
+
+Essas referências estabelecem incorporação nas revisões de fonte citadas, não
+merge, deploy ou qualificação de runtime. Esta especificação não edita as fontes
+nem a ADR. Ratificação de D1–D7/A01–A05 não resolve S1–S5, não seleciona protocolo
+nem autoriza implementação da PL-02.
 
 ## 1. Fronteiras fixadas e autoridade de decisão
 
@@ -24,7 +36,9 @@ operacional da Toolbox permanece em seu **banco e autoridade independentes**.
 Nenhuma transação abrange os dois stores, o store de artefatos, checkpoints em
 arquivo, providers ou publicação externa. SQLite em cada lado é o piloto
 limitado a um host, não disponibilidade multi-host nem exigência permanente de
-backend da Toolbox.
+backend da Toolbox. Cada componente tem sua própria fronteira de persistência;
+não se exige co-localização Core/Toolbox ou compartilhamento de bancos, volumes
+ou autoridades.
 
 O Core possui a política lógica por ports de domínio; a aplicação possui os
 adapters de persistência e transação. Este documento não acrescenta assinatura
@@ -322,17 +336,18 @@ lógico comprometido ou G07/G08. Drain físico possui oráculo próprio.
 (opções, alternativas rejeitadas e itens não resolvidos), documentam consistência
 com a direção ratificada da ADR-0041/escopo limitado da ADR-0020 e obtêm consulta
 aos owners de Core/aplicação, SDK, Toolbox e storage, além de avaliação arquitetural
-independente. A01–A05 continuam pendentes de ratificação explícita própria. Cada regra
-escolhida deve ter exemplos positivos, negativos, concorrentes e de expiração/
-restore; EN/PT devem concordar. Nenhuma escolha não resolvida vira padrão por
+independente. A ratificação de D1–D7/A01–A05 está registrada acima, não é escolha
+semântica aberta. Cada regra escolhida deve ter exemplos positivos, negativos,
+concorrentes e de expiração/restore; EN/PT devem concordar. Nenhuma escolha não resolvida vira padrão por
 meio deste documento.
 
 **Antes de qualquer autorização de implementação afetada:** os mantenedores
 devem aprovar predicado de equivalência semântica e granularidade de fan-out;
 horizontes de dependência e disposição pós-expiração; matriz perfil/representação/
-reader/rollback; domínio de restore; e evidência de artefatos. Implementação que
-dependa de A01–A05 exige também sua ratificação explícita antes da autorização.
-Nenhuma escolha semântica não resolvida é padrão implícito de implementação.
+reader/rollback; domínio de restore; e evidência de artefatos. A01–A05 já
+ratificados não resolvem esses pré-requisitos nem concedem autorização de
+implementação. Nenhuma escolha semântica não resolvida é padrão implícito de
+implementação.
 
 **Aceite posterior de implementação:** qualificar O1–O7 contra a transação/adapter
 real e fixtures históricas retidas, preservando ports de domínio e bancos
