@@ -18,6 +18,7 @@ from pddl_support import build_element, build_manifest
 
 from acessilia_core.pipeline import judge
 from acessilia_sdk.toolbox import (
+    ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
 )
@@ -33,9 +34,15 @@ class _Rendered:
 class _FakeToolbox:
     """The two clients the judge builds, answering as the Toolbox would."""
 
-    def __init__(self, answer=None, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        answer=None,
+        error: Exception | None = None,
+        render_error: Exception | None = None,
+    ) -> None:
         self.answer = answer
         self.error = error
+        self.render_error = render_error
         self.renders: list[dict] = []
         self.judged: list[dict] = []
         self.closed = 0
@@ -48,6 +55,8 @@ class _FakeToolbox:
 
             async def render(self, file_path=None, artifact_id=None, **kwargs):
                 fake.renders.append({"file_path": file_path, "artifact_id": artifact_id, **kwargs})
+                if fake.render_error is not None:
+                    raise fake.render_error
                 return _Rendered()
 
             async def judge_page(self, candidate_a, candidate_b, file_path=None, **kwargs):
@@ -159,6 +168,44 @@ def test_a_provider_output_invalid_answer_escapes_instead_of_failing_the_method(
     toolbox = _FakeToolbox(error=ToolboxProviderOutputInvalid("bad schema"))
 
     with pytest.raises(ToolboxProviderOutputInvalid):
+        _run(monkeypatch, manifest, toolbox)
+
+
+@pytest.mark.parametrize(
+    "render_error",
+    [
+        pytest.param(ToolboxOperationCancelled("cancelled"), id="cancelled"),
+        pytest.param(ToolboxProviderOutputInvalid("bad schema"), id="invalid-output"),
+    ],
+)
+def test_a_cancelled_or_invalid_render_escapes_instead_of_failing_the_method(
+    monkeypatch, manifest, render_error
+) -> None:
+    # RV-07: neither a cancellation (#1080, terminal) nor a contract
+    # violation on the render is a refusal of this page; a failed
+    # MethodResult here would let the executor replan into agreement-rule
+    # or human-review as though the render merely declined.
+    toolbox = _FakeToolbox(render_error=render_error)
+
+    with pytest.raises(type(render_error)):
+        _run(monkeypatch, manifest, toolbox)
+    assert toolbox.judged == []
+
+
+@pytest.mark.parametrize(
+    "judge_error",
+    [ToolboxOperationCancelled("cancelled"), ToolboxProviderOutputInvalid("bad schema")],
+    ids=["cancelled", "invalid-output"],
+)
+def test_a_cancelled_or_invalid_judge_answer_escapes_instead_of_failing_the_method(
+    monkeypatch, manifest, judge_error
+) -> None:
+    # Mirrors the render-leg test above for the adjudicate call itself: a
+    # cancellation reaching document.adjudicate.page must stay terminal too,
+    # not become an ordinary failed MethodResult eligible for a replan.
+    toolbox = _FakeToolbox(error=judge_error)
+
+    with pytest.raises(type(judge_error)):
         _run(monkeypatch, manifest, toolbox)
 
 

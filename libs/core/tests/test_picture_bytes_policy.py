@@ -24,7 +24,9 @@ from acessilia_sdk.toolbox import (
     ToolboxCapabilityError,
     ToolboxCapabilityNotFound,
     ToolboxIncompatibleEndpoint,
+    ToolboxOperationCancelled,
     ToolboxProviderNotFound,
+    ToolboxProviderOutputInvalid,
 )
 from acessilia_sdk.toolbox.clients.pdf import RenderedPage
 from docstruct.data_uri import decode_data_uri
@@ -121,6 +123,24 @@ def test_any_other_failure_leaves_the_picture_without_an_image(monkeypatch) -> N
     _Renders(monkeypatch, clip_error=RuntimeError("toolbox down"))
 
     assert _extract(_picture((10, 20, 110, 220))) == (None, 2)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ToolboxOperationCancelled("cancelled"), ToolboxProviderOutputInvalid("bad schema")],
+    ids=["cancelled", "invalid-output"],
+)
+def test_a_cancelled_or_invalid_render_escapes_instead_of_a_silent_degrade(
+    monkeypatch, error
+) -> None:
+    # RV-08: unlike any other render failure (test above: leaves the picture
+    # without an image), a cancellation (#1080, terminal) or a contract
+    # violation on the render (ADR-0040) must not be swallowed into a
+    # silent "no image": it propagates instead.
+    _Renders(monkeypatch, clip_error=error)
+
+    with pytest.raises(type(error)):
+        _extract(_picture((10, 20, 110, 220)))
 
 
 def test_a_failing_page_render_leaves_the_picture_without_an_image(monkeypatch) -> None:

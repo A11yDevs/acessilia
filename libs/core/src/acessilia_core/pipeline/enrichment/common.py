@@ -198,7 +198,9 @@ def _extract_picture_bytes(
         ToolboxCapabilityError,
         ToolboxCapabilityNotFound,
         ToolboxIncompatibleEndpoint,
+        ToolboxOperationCancelled,
         ToolboxProviderNotFound,
+        ToolboxProviderOutputInvalid,
     )
 
     provenance = element.provenance[0] if element.provenance else None
@@ -235,6 +237,12 @@ def _extract_picture_bytes(
         if right - left < 4 or bottom - top < 4:
             return render().image, page_number
         return page.image, page_number
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # A cancellation (#1080) or a contract violation on the render is
+        # terminal/a defect, not a refused or unavailable box: returning
+        # None here would silently degrade the picture instead of
+        # surfacing either (ADR-0040).
+        raise
     except Exception:
         logger.exception(
             t(LOG_PDDL_ELEMENT_CROP_FAILED).format(element_id=element.id)

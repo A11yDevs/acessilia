@@ -367,6 +367,32 @@ def test_any_failure_fails_the_method_and_changes_nothing(
     assert manifest.model_dump() == before
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param("ToolboxOperationCancelled", id="cancelled"),
+        pytest.param("ToolboxProviderOutputInvalid", id="invalid-output"),
+    ],
+)
+def test_a_cancelled_or_invalid_answer_escapes_instead_of_failing_the_method(
+    monkeypatch, source_pdf, isolated_artifacts, error
+):
+    # RV-08: unlike the generic failures above (fail the method, which the
+    # executor could replan into human-review), a cancellation (#1080,
+    # terminal) or a contract violation on the model's answer (ADR-0040)
+    # must propagate instead of becoming an ordinary failed MethodResult.
+    from acessilia_sdk.toolbox import errors as toolbox_errors
+
+    manifest, obligation_id, _ = _planned_manifest(source_pdf)
+    exc = getattr(toolbox_errors, error)("synthetic")
+    _answer(monkeypatch, error=exc)
+
+    with pytest.raises(type(exc)):
+        inspection_handlers._handle_vision_page_inspection_method(
+            manifest, obligation_id, config=core_config(), ports=RunPorts.none()
+        )
+
+
 def test_a_changed_source_is_refused(monkeypatch, source_pdf, isolated_artifacts):
     manifest, obligation_id, _ = _planned_manifest(source_pdf)
     source_pdf.write_bytes(b"%PDF-1.4 changed")

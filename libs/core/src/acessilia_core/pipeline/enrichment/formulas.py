@@ -65,6 +65,10 @@ from acessilia_core.toolbox.toolbox_math_tools import (
     toolbox_recognize_formula,
 )
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
+from acessilia_sdk.toolbox.errors import (
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
 from docstruct.text.equations import preserve_equation_number, split_equation_number
 from docstruct.text.latex import bare_latex as normalize_latex, latex_text_agreement
 
@@ -108,6 +112,12 @@ def _formula_recognition_crop(
             artifact_id=artifact_id,
             toolbox=toolbox,
         )
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # A cancellation (#1080) or a contract violation on the render is
+        # terminal/a defect, not a box the Toolbox merely refused: leaving
+        # the formula without a crop here would silently degrade the job
+        # instead of surfacing either (ADR-0040).
+        raise
     except Exception as exc:
         # A DOCX has no page to render, and the Toolbox may refuse the box;
         # both leave the formula without a crop instead of failing the job.
