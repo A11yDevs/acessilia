@@ -120,8 +120,11 @@ A transação commitada é a fronteira lógica, não resposta HTTP, flag em mem�
 ou save best-effort de checkpoint. Ack perdido/ambíguo exige lookup/reconciliação
 da mesma identidade. Persistência/estado operacional desconhecidos suspendem
 aceite/dependentes, sem novo envio remoto, identidade, fallback ou replan implícito.
-As guardas F9 permanecem. Execução adicional exige plano autorizado válido e a
-política limitada suportada.
+F8 (`ToolboxOperationWaitTimeout`) permanece **não terminal no fluxo planejado**:
+encerra a espera local, não a operação ou o job. Não estabelece falha terminal
+nem ausência comprovada e não permite nova execução; recuperação/reconciliação
+mantêm a mesma operação e autoridade. As guardas F9 permanecem. Execução
+adicional exige plano autorizado válido e a política limitada suportada.
 
 ### 5. Retenção limitada, restore e rollback
 
@@ -136,6 +139,16 @@ A política deve limitar storage e definir o que ocorre quando a recuperação s
 não está disponível: suspensão explícita ou disposição terminal autorizada, sem
 ressurreição implícita ou retenção indefinida. Política/janelas concretas continuam
 abertas. Cancelamento não é consentimento de exclusão (ADR-0035).
+
+A aquisição de backup/snapshot deve produzir um **ponto de recuperação consistente
+com WAL**, preservando todos os commits exigidos pela retenção nesse ponto,
+inclusive dados commitados ainda no WAL. Copiar apenas o arquivo principal
+`history.db` não evidencia essa consistência. O procedimento de aquisição deve
+ser qualificado sob escritas concorrentes e estados relevantes do WAL, com
+evidência independente de preservação de todos os commits retidos no ponto de
+recuperação declarado. Nenhuma ferramenta ou implementação é escolhida aqui.
+Consistência da aquisição do backup, consistência do restore e compatibilidade
+binário/schema/perfil são requisitos separados; qualificar um não prova os demais.
 
 Restore preserva agregado lógico consistente e binding operacional original, com
 artefatos/projeções exigidos ou recusa/suspensão explícita. Não expor stores

@@ -123,8 +123,12 @@ A committed transaction is the logical boundary, not an HTTP response, memory
 flag or best-effort checkpoint save. Lost/ambiguous acknowledgement requires
 lookup/reconciliation of the same identity. Unknown persistence or operational
 state suspends acceptance and dependent work; it grants no new remote submission,
-identity, fallback or implicit replan. Existing F9 safeguards remain. Further
-execution requires a valid authorized plan and the supported bounded policy.
+identity, fallback or implicit replan. F8 (`ToolboxOperationWaitTimeout`) remains
+**non-terminal in the planned flow**: it ends the local wait, not the operation
+or the job. It establishes neither terminal failure nor proven absence and does
+not authorize a new execution; recovery/reconciliation keeps the same operation
+and authority. Existing F9 safeguards remain. Further execution requires a valid
+authorized plan and the supported bounded policy.
 
 ### 5. Bounded retention, restore and rollback
 
@@ -139,6 +143,16 @@ The policy must bound storage and define what happens when safe recovery is no
 longer available: explicit suspension or an authorized terminal disposition,
 without implicit resurrection or indefinite retention. The concrete policy and
 windows remain open. Cancellation is not deletion consent (ADR-0035).
+
+Backup/snapshot acquisition must produce a **WAL-consistent recovery point**
+preserving all commits required by retention at that point, including committed
+data still in the WAL. Copying only the main `history.db` file is not evidence
+of that consistency. The acquisition procedure must be qualified under concurrent
+writes and relevant WAL states, with independent evidence that all retained
+commits at the declared recovery point are preserved. No tool or implementation
+is selected here. Backup acquisition consistency, restore consistency and
+binary/schema/profile compatibility are separate requirements; qualification of
+one does not establish the others.
 
 Restore must preserve a consistent logical aggregate and its original operational
 binding, with the required artifacts/projections or an explicit refusal/suspension.
