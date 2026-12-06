@@ -189,7 +189,7 @@ def operation_headers() -> dict[str, str]:
     }
     if context.attempt_id:
         headers[ATTEMPT_ID_HEADER] = context.attempt_id
-    if context.authority_id:
+    if context.verify_authority and context.authority_id:
         headers[EXPECTED_AUTHORITY_ID_HEADER] = context.authority_id
     return headers
 

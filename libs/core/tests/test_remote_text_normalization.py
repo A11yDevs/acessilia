@@ -139,7 +139,7 @@ def normalize(manifest, ports=None, config=None):
         return _handle_norm_fix_method(
             manifest,
             "o-1",
-            config=config or core_config(),
+            config=config or core_config(toolbox={"verify_authority": True}),
             ports=ports or RunPorts.none(),
         )
     finally:
@@ -451,13 +451,13 @@ def test_provider_configuration_revision_rotates_journal_identity(provider, resp
     assert len(journal) == 2
 
 
-@pytest.mark.parametrize("failure", ["UNKNOWN", "absent", "401", "timeout"])
+@pytest.mark.parametrize("failure", ["UNKNOWN", "absent", "401", "404", "timeout"])
 def test_unconfirmed_authority_refuses_normalization_before_dispatch(provider, authority, failure):
     if failure == "timeout":
         authority.mock(side_effect=httpx.ReadTimeout("identity timed out"))
     else:
         authority.respond(
-            401 if failure == "401" else 200,
+            int(failure) if failure in {"401", "404"} else 200,
             json={"authority_id": "UNKNOWN"} if failure == "UNKNOWN" else {},
         )
     manifest = manifest_for(["ﬁ"])
@@ -470,6 +470,15 @@ def test_unconfirmed_authority_refuses_normalization_before_dispatch(provider, a
 def test_confirmed_authority_is_sent_on_normalization(provider):
     assert normalize(manifest_for(["ﬁ"])).success
     assert provider.requests[0][0].headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-normalize"
+
+
+def test_default_normalization_works_before_identity_endpoint_is_deployed(provider, authority):
+    config = core_config()
+    assert config.toolbox.verify_authority is False
+    authority.respond(404)
+    assert normalize(manifest_for(["ﬁ"]), config=config).success
+    assert len(provider.requests) == 1 and not authority.called
+    assert EXPECTED_AUTHORITY_ID_HEADER not in provider.requests[0][0].headers
 
 
 @pytest.mark.parametrize(

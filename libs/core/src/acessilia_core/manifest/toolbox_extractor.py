@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from contextlib import contextmanager
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,7 +22,6 @@ from acessilia_core.i18n.log_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.ports import (
-    OperationKind,
     RemoteOperations,
     operation_fingerprint,
     remote_operation,
@@ -219,19 +218,6 @@ class ToolboxManifestExtractor:
             logger.warning(message)
             raise ToolboxTimeout(message) from exc
 
-    @staticmethod
-    @contextmanager
-    def _remote_operation(
-        kind: OperationKind, operations: RemoteOperations | None,
-        *, authority: str | None = None, capability: str | None = None,
-        request_fingerprint: str | None = None,
-    ):
-        with remote_operation(
-            operations, kind, authority=authority, capability=capability,
-            request_fingerprint=request_fingerprint, verify_authority=True,
-        ):
-            yield
-
     async def _extract_async(
         self,
         source_path: Path,
@@ -384,18 +370,25 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         operations: RemoteOperations | None,
     ) -> tuple[str | None, bool, str | None]:
+        if toolbox_config.verify_authority and not (use_artifact_store and artifacts is not None):
+            raise ToolboxContractViolation("The verified pilot requires an artifact store; direct file submission is unsupported")
         if toolbox_config.use_artifact_store and not use_artifact_store:
             logger.info(t(LOG_ARTIFACT_STORE_DIRECT_INPUT))
         if not (use_artifact_store and artifacts is not None):
             return None, use_artifact_store, None
         try:
-            with self._remote_operation(
-                "upload", operations, authority=getattr(artifacts, "authority_id", None),
+            # #259 deliberately refuses identified uploads. Input staging is
+            # outside recoverable operations; only capability execution is named.
+            scope = nullcontext() if toolbox_config.verify_authority else remote_operation(
+                operations, "upload", authority=getattr(artifacts, "authority_id", None),
                 capability="artifact.upload",
                 request_fingerprint=operation_fingerprint("artifact.upload", source_sha256=file_sha256(source_path)),
-            ):
+            )
+            with scope:
                 artifact_id = await artifacts.upload(source_path)
         except (ToolboxTimeout, ToolboxProviderUnavailable) as exc:
+            if toolbox_config.verify_authority:
+                raise
             upload_error = type(exc).__name__
             logger.warning(
                 t(LOG_ARTIFACT_UPLOAD_DEGRADED).format(error=upload_error)
@@ -424,9 +417,10 @@ class ToolboxManifestExtractor:
                 artifact_id=artifact_id, provider=primary_provider,
                 language="pt-BR", use_remote_cache=toolbox_config.use_remote_cache,
             )
-            with self._remote_operation(
-                "primary", operations, authority=getattr(structure, "authority_id", None),
+            with remote_operation(
+                operations, "primary", authority=getattr(structure, "authority_id", None),
                 capability="document.structure.extract", request_fingerprint=fp,
+                verify_authority=toolbox_config.verify_authority,
             ):
                 result = await structure.extract_structure(
                     file_path=None if artifact_id else source_path,
@@ -564,6 +558,10 @@ class ToolboxManifestExtractor:
             else None
         )
         if artifact_id is not None and secondary_artifact_id is None:
+            if toolbox_config.verify_authority:
+                raise ToolboxAuthorityMismatch(
+                    "The verified pilot cannot resend an input to an independent secondary store"
+                )
             logger.info(t(LOG_ARTIFACT_STORE_DIRECT_INPUT))
         # With the primary's result in hand, the secondary gets only the time
         # left before the extraction-wide deadline, so a hung secondary degrades
@@ -577,9 +575,10 @@ class ToolboxManifestExtractor:
             artifact_id=secondary_artifact_id, provider=secondary_provider,
             language="pt-BR", use_remote_cache=toolbox_config.use_remote_cache,
         )
-        with self._remote_operation(
-            "secondary", operations, authority=getattr(secondary_client, "authority_id", None),
+        with remote_operation(
+            operations, "secondary", authority=getattr(secondary_client, "authority_id", None),
             capability="document.structure.extract", request_fingerprint=fp,
+            verify_authority=toolbox_config.verify_authority,
         ):
             result = await _within(
                 budget,

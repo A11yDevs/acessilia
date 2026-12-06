@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -59,6 +60,7 @@ from acessilia_sdk.toolbox.transport import (
 #: The core always injects ``settings.toolbox_timeout_seconds``, so this value
 #: does not need to track the core default.
 DEFAULT_TIMEOUT_SECONDS = 3600
+_logger = logging.getLogger(__name__)
 
 #: Called with the endpoint that failed and its error before the next one is
 #: tried. The SDK has no logger; the caller decides what to record.
@@ -428,6 +430,10 @@ class ToolboxCapabilityClient:
         if operation is None or not operation.verify_authority:
             return None
         probe = await probe_authority(http, expected=operation.authority_id)
+        _logger.debug(
+            "Toolbox authority probe: outcome=%s authority=%s diagnostic_fingerprint=%s",
+            probe.outcome, probe.authority_id, probe.diagnostic_fingerprint,
+        )
         confirmation = confirm_authority(
             probe, expected=operation.authority_id, base_url=endpoint.base_url
         )

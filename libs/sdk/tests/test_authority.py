@@ -333,3 +333,16 @@ def test_unknown_expected_identity_does_not_authorize_a_new_binding():
             AuthorityProbe("confirmed", "store-a", None, "disclosed"),
             expected="UNKNOWN", base_url=BASE_URL,
         )
+
+
+@pytest.mark.asyncio
+async def test_real_discovery_409_identity_is_classified_as_substitution():
+    with respx.mock() as router:
+        router.get(f"{BASE_URL}/v1/operations/authority").respond(
+            409, headers={AUTHORITY_ID_HEADER: "store-replacement"},
+            json={"code": "authority_mismatch"},
+        )
+        async with httpx.AsyncClient(base_url=BASE_URL) as http:
+            probe = await probe_authority(http, expected="store-original")
+    with pytest.raises(ToolboxAuthoritySubstituted):
+        confirm_authority(probe, expected="store-original", base_url=BASE_URL)

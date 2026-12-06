@@ -41,12 +41,12 @@ def isolated_journal(tmp_path, monkeypatch):
     journal.reset_migration_cache()
 
 
-async def extract(source, operations):
+async def extract(source, operations, *, verify=True):
     client = ToolboxStructureClient(base_url=BASE, api_key="test-key", retries=0)
     try:
         return await ToolboxManifestExtractor()._extract_primary(
-            client, source, artifact_id=None,
-            toolbox_config=toolbox_config(use_remote_cache=False),
+            client, source, artifact_id="staged-input" if verify else None,
+            toolbox_config=toolbox_config(use_remote_cache=False, verify_authority=verify),
             operations=operations, dual_enabled=True,
             extraction_failures={}, primary_provider="docling",
         )
@@ -59,7 +59,19 @@ def entry():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["UNKNOWN", "absent", "401", "timeout"])
+async def test_default_extractor_works_before_identity_endpoint_is_deployed(respx_mock, tmp_path):
+    assert toolbox_config().verify_authority is False
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    discovery = respx_mock.get(DISCOVERY).respond(404)
+    execution = respx_mock.post(EXECUTE).respond(200, json=SAMPLE_TOOLBOX_RESPONSE)
+    result, error = await extract(source, JobOperations("job-identity", OperationRegistry()), verify=False)
+    assert result == SAMPLE_TOOLBOX_RESPONSE and error is None
+    assert execution.call_count == 1 and not discovery.called
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["UNKNOWN", "absent", "401", "404", "timeout"])
 async def test_extractor_refuses_unconfirmed_identity_before_dispatch(respx_mock, tmp_path, failure):
     source = tmp_path / "input.pdf"
     source.write_bytes(b"%PDF-test")
@@ -68,7 +80,7 @@ async def test_extractor_refuses_unconfirmed_identity_before_dispatch(respx_mock
         discovery.mock(side_effect=httpx.ReadTimeout("identity timed out"))
     else:
         discovery.respond(
-            401 if failure == "401" else 200,
+            int(failure) if failure in {"401", "404"} else 200,
             json={"authority_id": "UNKNOWN"} if failure == "UNKNOWN" else {},
         )
     with pytest.raises(ToolboxAuthorityUnconfirmed):
@@ -158,3 +170,67 @@ async def test_server_authority_mismatch_is_not_an_availability_or_provider_fail
     with pytest.raises(ToolboxAuthorityMismatch):
         await extract(source, JobOperations("job-identity", OperationRegistry()))
     assert entry().authority == "store-original" and entry().state == "unresolved"
+
+
+@pytest.mark.asyncio
+async def test_verified_pilot_stages_input_without_operation_identity(respx_mock, tmp_path):
+    from acessilia_sdk.toolbox.clients import ToolboxArtifactClient
+    from acessilia_sdk.toolbox.operation import ATTEMPT_ID_HEADER, TASK_ID_HEADER
+
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    upload = respx_mock.post(BASE + "/v1/artifacts").respond(201, json={"artifact_id": "immutable-input"})
+    client = ToolboxArtifactClient(base_url=BASE, api_key="test-key", retries=0)
+    try:
+        result = await ToolboxManifestExtractor()._upload_source_artifact(
+            client, source, use_artifact_store=True,
+            toolbox_config=toolbox_config(verify_authority=True),
+            operations=JobOperations("job-identity", OperationRegistry()),
+        )
+        assert result == ("immutable-input", True, None)
+        request = upload.calls.last.request
+        assert all(header not in request.headers for header in (
+            OPERATION_ID_HEADER, TASK_ID_HEADER, ATTEMPT_ID_HEADER, EXPECTED_AUTHORITY_ID_HEADER,
+        ))
+        assert journal.lookup("job-identity", "upload").status == "absent"
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_verified_pilot_upload_failure_never_falls_back_to_direct_send(respx_mock, tmp_path):
+    from acessilia_sdk.toolbox.clients import ToolboxArtifactClient
+    from tests.core_config_support import fusion_config
+
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    upload = respx_mock.post(BASE + "/v1/artifacts").mock(side_effect=httpx.ReadTimeout("staging unavailable"))
+    execution = respx_mock.post(EXECUTE).respond(200, json=SAMPLE_TOOLBOX_RESPONSE)
+    artifacts = ToolboxArtifactClient(base_url=BASE, api_key="test-key", retries=0)
+    structure = ToolboxStructureClient(base_url=BASE, api_key="test-key", retries=0)
+    try:
+        with pytest.raises(ToolboxTimeout):
+            await ToolboxManifestExtractor()._extract_with(
+                structure, artifacts, source, use_artifact_store=True,
+                toolbox_config=toolbox_config(verify_authority=True),
+                fusion_config=fusion_config(mode="single"), data_dir=tmp_path,
+                operations=JobOperations("job-identity", OperationRegistry()),
+            )
+        assert upload.call_count == 1 and not execution.called
+        assert journal.lookup("job-identity", "primary").status == "absent"
+    finally:
+        await artifacts.close()
+        await structure.close()
+
+
+@pytest.mark.asyncio
+async def test_verified_pilot_refuses_missing_artifact_store(tmp_path):
+    from acessilia_sdk.toolbox import ToolboxContractViolation
+
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    with pytest.raises(ToolboxContractViolation, match="requires an artifact store"):
+        await ToolboxManifestExtractor()._upload_source_artifact(
+            None, source, use_artifact_store=False,
+            toolbox_config=toolbox_config(verify_authority=True), operations=None,
+        )

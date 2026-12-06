@@ -534,6 +534,9 @@ class Settings:
     toolbox_catalog_stale_seconds: int = field(
         default_factory=lambda: int(os.getenv("TOOLBOX_CATALOG_STALE_SECONDS", "900"))
     )
+    toolbox_verify_authority: bool = field(
+        default_factory=lambda: _bool_from_env_alias(("TOOLBOX_VERIFY_AUTHORITY",), False)
+    )
     toolbox_use_artifact_store: bool = field(
         default_factory=lambda: (
             os.getenv("TOOLBOX_USE_ARTIFACT_STORE", "true").strip().lower()

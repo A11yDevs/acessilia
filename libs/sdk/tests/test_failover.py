@@ -1180,3 +1180,23 @@ async def test_unverified_attempt_result_never_fails_over(identity):
             assert len(router.calls) == 2  # discovery + primary; no independent authority
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_authority_probe_logs_diagnostic_build_fields(caplog):
+    import logging
+
+    client = _OcrClient(base_url=PRIMARY)
+    try:
+        with caplog.at_level(logging.DEBUG, logger="acessilia_sdk.toolbox.client"), respx.mock() as router:
+            router.get(f"{PRIMARY}/v1/operations/authority").respond(
+                200, json={"authority_id": "store-logged", "version": "1.2", "git_commit": "abc"},
+            )
+            router.post(PRIMARY + EXECUTE).respond(
+                200, headers={AUTHORITY_ID_HEADER: "store-logged"}, json=SUCCEEDED,
+            )
+            with operation_context("task", "logged", verify_authority=True):
+                await client._execute("document.ocr", artifact_id="a1")
+        assert "outcome=confirmed authority=store-logged diagnostic_fingerprint=1.2|abc|" in caplog.text
+    finally:
+        await client.close()

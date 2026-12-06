@@ -110,6 +110,13 @@ async def probe_authority(
         return AuthorityProbe("failed", None, None, f"unreachable: {exc}")
     if response.status_code == 401:
         return AuthorityProbe("failed", None, None, "unauthorized")
+    # The authenticated #259 discovery surface returns its actual authority
+    # on 409 mismatch. It proves substitution, never permission to dispatch.
+    header_field = response.headers.get(AUTHORITY_ID_HEADER)
+    if response.status_code == 409 and expected and _positive_identity(header_field) != expected:
+        disclosed = _positive_identity(header_field)
+        if disclosed is not None:
+            return AuthorityProbe("confirmed", disclosed, None, "http 409 authority mismatch")
     if not response.is_success:
         return AuthorityProbe("failed", None, None, f"http {response.status_code}")
     try:
@@ -118,7 +125,6 @@ async def probe_authority(
         payload = None
     fingerprint = diagnostic_fingerprint(payload)
     body_field = payload.get("authority_id") if isinstance(payload, dict) else None
-    header_field = response.headers.get(AUTHORITY_ID_HEADER)
     disclosed = _positive_identity(
         header_field if header_field is not None
         else body_field if isinstance(body_field, str) else None

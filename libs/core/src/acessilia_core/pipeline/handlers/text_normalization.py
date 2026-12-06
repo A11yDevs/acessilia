@@ -138,7 +138,7 @@ async def _observe(
                 capability=CAPABILITY,
                 request_fingerprint=str(slot),
                 fallback_task_id=scope,
-                verify_authority=True,
+                verify_authority=config.toolbox.verify_authority,
             ):
                 result = await client.normalize(
                     batch, use_remote_cache=config.toolbox.use_remote_cache

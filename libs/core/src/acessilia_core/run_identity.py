@@ -59,6 +59,7 @@ PROCESSING_FIELDS: frozenset[str] = frozenset({
 
 #: Fields left out of the processing identity, each with its reason.
 NOT_PROCESSING_FIELDS: dict[str, str] = {
+    "toolbox.verify_authority": "admission safety, not the document's content",
     "toolbox.api_key": "a credential: it reaches the same deployment",
     "toolbox.timeout_seconds": "transport: a slower answer is the same answer",
     "toolbox.retries": "transport",
