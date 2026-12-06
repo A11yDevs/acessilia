@@ -6,12 +6,13 @@
 Escopo: o agregado mínimo do piloto de decisão lógica, efeito e progresso de
 recuperação, conforme a direção D1–D7 fornecida pelo mantenedor. Este documento
 detalha a [#640](https://github.com/A11yDevs/acessilia/issues/640), não é uma nova ADR.
-A referência arquitetural examinada é a [ADR-0041 em 68f92dcc](https://github.com/A11yDevs/acessilia/blob/68f92dcc69568a9d3b57d0132cc90ad0bbf61095/docs/adr/0041-pilot-logical-commitment.pt-br.md)
-([Draft #1096](https://github.com/A11yDevs/acessilia/pull/1096)). Essa revisão
-publicada ainda diz **Proposed**; a tarefa autoriza detalhar a direção ratificada,
-não editar o status registrado da ADR. Sua sincronização documental e o registro
-de ratificação por cláusula devem ser reconciliados pelo Coordinator e pelos
-mantenedores. Esta especificação não ativa a substituição da ADR-0020.
+A referência arquitetural é a [ADR-0041 em e7e70401](https://github.com/A11yDevs/acessilia/blob/e7e70401b8ec85b26822b5f58900ac002c80ac39/docs/adr/0041-pilot-logical-commitment.pt-br.md)
+([Draft #1096](https://github.com/A11yDevs/acessilia/pull/1096)). Ela registra
+**Accepted — direção ratificada; emendas constitucionais pendentes de ratificação
+explícita** em 2026-12-06. D1–D7 e a reconciliação da ADR-0020 limitada por cláusula
+estão ratificadas; A01–A05 continuam adendos propostos e não são promulgados aqui.
+Esta especificação preserva essa distinção e não altera ADR ou constituição.
+Ratificar a direção não resolve S1–S5 nem autoriza implementação da PL-02.
 
 ## 1. Fronteiras fixadas e autoridade de decisão
 
@@ -193,8 +194,12 @@ partir de checkpoints ou HTTP bem-sucedido.
 - contexto retido de autorização/plano/step, comparação e disposição de
   elegibilidade aplicáveis e fatos de dependência/retenção para recuperação suportada.
 
-Representar apenas o agregado lógico selecionado, não o manifest inteiro ou cada
-resultado operacional. Checkpoints em arquivo são projeções compatíveis, não outra
+Estado/revisões lógicos atuais podem avançar por transições autorizadas;
+decisões comprometidas e fatos de efeito/progresso permanecem imutáveis durante
+sua retenção limitada. Bindings estáveis de identidade não podem ser reatribuídos
+por planos mutáveis. Artefatos imutáveis referenciados mantêm owner e limites de
+disponibilidade. Representar apenas o agregado lógico selecionado, não o manifest
+inteiro ou cada resultado operacional. Checkpoints em arquivo são projeções compatíveis, não outra
 autoridade de compromisso. O estado lógico pode descrever *observação incerta de
 uma transação*, sem inventar linhas SQL parcialmente comprometidas. A evidência
 mínima exata para cada ação suportada continua sendo uma decisão.
@@ -314,17 +319,22 @@ lógico comprometido ou G07/G08. Drain físico possui oráculo próprio.
 ## 3. Aceite e decisões ainda abertas
 
 **Aceite desta especificação:** os mantenedores dispõem explicitamente sobre S1–S5
-(opções, alternativas rejeitadas e itens não resolvidos), reconciliam status/
-cláusulas publicados da ADR-0041 e obtêm consulta aos owners de Core/aplicação,
-SDK, Toolbox e storage, além de avaliação arquitetural independente. Cada regra
+(opções, alternativas rejeitadas e itens não resolvidos), documentam consistência
+com a direção ratificada da ADR-0041/escopo limitado da ADR-0020 e obtêm consulta
+aos owners de Core/aplicação, SDK, Toolbox e storage, além de avaliação arquitetural
+independente. A01–A05 continuam pendentes de ratificação explícita própria. Cada regra
 escolhida deve ter exemplos positivos, negativos, concorrentes e de expiração/
 restore; EN/PT devem concordar. Nenhuma escolha não resolvida vira padrão por
 meio deste documento.
 
-**Antes do aceite de implementação autorizada separadamente:** aprovar predicado
-de equivalência semântica e granularidade de fan-out; horizontes de dependência
-e disposição pós-expiração; matriz perfil/representação/reader/rollback; domínio
-de restore; e evidência de artefatos. Qualificar O1–O7 contra a transação/adapter
+**Antes de qualquer autorização de implementação afetada:** os mantenedores
+devem aprovar predicado de equivalência semântica e granularidade de fan-out;
+horizontes de dependência e disposição pós-expiração; matriz perfil/representação/
+reader/rollback; domínio de restore; e evidência de artefatos. Implementação que
+dependa de A01–A05 exige também sua ratificação explícita antes da autorização.
+Nenhuma escolha semântica não resolvida é padrão implícito de implementação.
+
+**Aceite posterior de implementação:** qualificar O1–O7 contra a transação/adapter
 real e fixtures históricas retidas, preservando ports de domínio e bancos
 independentes. Limitar contenção, tamanho de transação, resolução de incerteza,
 admissão e storage com limites medidos e justificados. Aprovar provider/corpus

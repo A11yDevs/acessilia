@@ -6,12 +6,14 @@
 Scope: the minimum pilot aggregate of logical decision, effect and recovery
 progress, under the D1–D7 direction supplied by the maintainer. This document
 elaborates [#640](https://github.com/A11yDevs/acessilia/issues/640), not a new ADR.
-The architectural reference examined is [ADR-0041 at 68f92dcc](https://github.com/A11yDevs/acessilia/blob/68f92dcc69568a9d3b57d0132cc90ad0bbf61095/docs/adr/0041-pilot-logical-commitment.md)
-([Draft #1096](https://github.com/A11yDevs/acessilia/pull/1096)). That published
-revision still says **Proposed**; the task authorizes elaboration of the ratified
-direction, not editing the ADR's recorded status. Its documentary synchronization
-and clause-level ratification record must be reconciled by the Coordinator and
-maintainers. This specification does not activate supersession of ADR-0020.
+The architectural reference is [ADR-0041 at e7e70401](https://github.com/A11yDevs/acessilia/blob/e7e70401b8ec85b26822b5f58900ac002c80ac39/docs/adr/0041-pilot-logical-commitment.md)
+([Draft #1096](https://github.com/A11yDevs/acessilia/pull/1096)). It records
+**Accepted — direction ratified; constitutional amendments pending explicit
+ratification** on 2026-12-06. D1–D7 and the clause-limited ADR-0020 reconciliation
+are ratified; A01–A05 are still proposed addenda and are not enacted here.
+This specification preserves that distinction and does not amend any ADR or
+constitution. Ratifying the direction does not settle S1–S5 or authorize PL-02
+implementation.
 
 ## 1. Fixed boundaries and decision authority
 
@@ -183,6 +185,10 @@ or erase the recorded profile. No backfill from checkpoints or successful HTTP.
 - retained authorization/plan/step context, applicable comparison and eligibility
   disposition, and dependency/retention facts needed for supported recovery.
 
+Current logical state/revisions may advance through authorized transitions;
+committed decisions and effect/progress facts stay immutable throughout their
+bounded retention. Stable identity bindings cannot be reassigned by mutable
+plans. Referenced immutable artifacts retain their owner and availability limits.
 Represent only the selected logical aggregate, not the entire manifest or every
 operational result. File checkpoints are compatible projections, not another
 commitment authority. Logical state may describe an uncertain *observation of a
@@ -298,17 +304,23 @@ prove a committed logical effect or G07/G08. Physical drain has its own oracle.
 ## 3. Acceptance and decisions still open
 
 **Acceptance of this specification:** maintainers explicitly dispose of S1–S5
-(options, rejected alternatives and unresolved items), reconcile ADR-0041's
-published status/clauses, and obtain Core/application, SDK, Toolbox and storage
-owner consultation plus independent architectural assessment. Every chosen rule
+(options, rejected alternatives and unresolved items), document consistency with
+ADR-0041's ratified direction/limited ADR-0020 scope, and obtain Core/application,
+SDK, Toolbox and storage owner consultation plus independent architectural
+assessment. A01–A05 remain pending their own explicit ratification. Every chosen rule
 must have positive, negative, concurrency and expiry/restore examples; EN/PT
 must agree. No unresolved choice becomes a default through this document.
 
-**Before separately authorized implementation acceptance:** approve the semantic
-equivalence predicate and fan-out granularity; dependency horizons and post-expiry
-disposition; profile/representation/reader/rollback matrix; restore domain; and
-artifact evidence. Qualify O1–O7 against the real transaction/adapter and retained
-historical fixtures, preserving domain ports and independent databases. Bound
+**Before any affected implementation authorization:** maintainers must approve
+the semantic equivalence predicate and fan-out granularity; dependency horizons
+and post-expiry disposition; profile/representation/reader/rollback matrix;
+restore domain; and artifact evidence. An implementation relying on A01–A05 also
+requires their explicit ratification before authorization. No unresolved semantic
+choice is an implicit implementation default.
+
+**Subsequent implementation acceptance:** qualify O1–O7 against the real
+transaction/adapter and retained historical fixtures, preserving domain ports and
+independent databases. Bound
 contention, transaction size, uncertainty resolution, admission and storage with
 measured justified limits. Approve the representative provider/corpus and the
 complementary consequence-driven replan case separately. Private fixtures and
