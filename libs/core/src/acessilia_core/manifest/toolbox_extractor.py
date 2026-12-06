@@ -144,22 +144,16 @@ class ToolboxManifestExtractor:
     available. The typed causes still distinguish what happened; the message
     does not assert that the provider executed the capability (#700).
 
-    A ``ToolboxOperationCancelled`` is neither of these: it is an intentional
-    terminal outcome, not a quality gap another provider might fill. It is
-    always re-raised, from the primary before the secondary is ever attempted
-    and from the secondary even with a complete primary result in hand --
-    never recorded as a degraded extraction (#1003).
+    ``ToolboxOperationCancelled`` always propagates from either provider
+    without degradation (#1003): its intentional terminal outcome cannot be
+    filled by another provider.
 
-    A ``ToolboxProviderOutputInvalid`` is also never a provider failure
-    eligible for degradation, even though it subclasses
-    ``ToolboxContractViolation``: it means the provider's own output failed
-    its published schema, a contract violation on the answer itself rather
-    than on availability, and ADR-0040 forbids giving it an implicit retry,
-    failover, resend or degraded result. Like a cancellation it is always
-    re-raised -- from the primary before the secondary runs and from the
-    secondary even with a complete primary result in hand. It stays a type
-    distinct from ``ToolboxOperationCancelled``: this module adds no explicit
-    recovery for it, but a future Core strategy may still decide one.
+    ``ToolboxProviderOutputInvalid`` propagates from either provider, even
+    with a complete primary result: ADR-0040 forbids implicit retry, failover,
+    resend or degradation for an output-schema violation. It remains distinct
+    from cancellation; a future explicit Core strategy may recover from it.
+    Authority refusals also propagate: another provider cannot confirm the
+    original operation's authority or outcome.
     """
 
     def __init__(

@@ -154,3 +154,29 @@ def fake_pdf_ua_audit(monkeypatch):
 
     monkeypatch.setattr("backend.api.worker.audit_pdf_ua", audit)
     return audited
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _differential_http_authority():
+    """Supply protocol identity around the frozen canonical-output harness.
+
+    Keep the recorded fake and its content answers byte-for-byte unchanged;
+    this HTTP adapter adds the authority surface now required by Core callers.
+    """
+    import httpx
+
+    from tests.differential.fake_toolbox import FakeToolbox
+
+    original = FakeToolbox.handle
+
+    def handle(fake, request):
+        if request.method == "GET" and request.url.path == "/v1/operations/authority":
+            response = httpx.Response(200, json={"authority_id": "differential-store"})
+        else:
+            response = original(fake, request)
+        response.headers["X-Acessilia-Authority-Id"] = "differential-store"
+        return response
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(FakeToolbox, "handle", handle)
+        yield

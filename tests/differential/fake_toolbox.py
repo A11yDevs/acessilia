@@ -134,9 +134,7 @@ class FakeToolbox:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         with self._lock:
-            response = self._handle(request)
-            response.headers["X-Acessilia-Authority-Id"] = "differential-store"
-            return response
+            return self._handle(request)
 
     def _interrupting(self, kind: str) -> None:
         self._requests[kind] = self._requests.get(kind, 0) + 1
@@ -145,8 +143,6 @@ class FakeToolbox:
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/v1/operations/authority":
-            return httpx.Response(200, json={"authority_id": "differential-store"})
         try:
             if path.startswith("/v1/vlm"):
                 self.calls.append("vlm")
