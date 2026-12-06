@@ -35,6 +35,7 @@ from typing import Any, Literal
 from acessilia_core.logger import logger
 from acessilia_sdk.toolbox.operation import normalize_authority_id
 from backend.config.settings import settings
+from backend.services.sqlite_runtime import inspect_sqlite_runtime
 
 #: A journal row is only useful while its job can still resume. After the
 #: longest cache retention (7 days) it cannot be, so the sweep may drop it.
@@ -272,14 +273,21 @@ def check_sqlite_version(
     enforce: bool = True,
 ) -> tuple[bool, str]:
     """Inspect the effective loaded SQLite library against the ratified version floor."""
-    effective = tuple(int(part) for part in sqlite3.sqlite_version_info[:3])
-    version_str = sqlite3.sqlite_version
+    try:
+        runtime = inspect_sqlite_runtime()
+    except sqlite3.Error as exc:
+        _METRICS.record_storage_error(exc)
+        raise OperationJournalUnavailableError(
+            f"Could not inspect the effective SQLite runtime: {exc}"
+        ) from exc
+    effective = min(runtime.module_version, runtime.engine_version)
+    version_str = runtime.version
     ok = effective >= min_version
     if not ok and enforce:
         expected = ".".join(str(part) for part in min_version)
         raise SqliteVersionUnsupportedError(
             f"Loaded SQLite {version_str} is below the ratified minimum {expected} "
-            "(missing upstream WAL-reset corruption fix)"
+            f"(missing upstream WAL-reset corruption fix); source_id={runtime.source_id!r}"
         )
     return ok, version_str
 
@@ -386,6 +394,8 @@ def _rollback_quietly(connection: sqlite3.Connection) -> None:
 def _connection(*, write: bool = False) -> Iterator[sqlite3.Connection]:
     """Open a managed SQLite connection that always closes and enforces durability."""
     started = time.perf_counter()
+    if write:
+        check_sqlite_version(enforce=True)
     try:
         if write:
             settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -401,11 +411,6 @@ def _connection(*, write: bool = False) -> Iterator[sqlite3.Connection]:
         ) from exc
 
     try:
-        if write:
-            # Refuse a submission/mutation before WAL is enabled or a single
-            # byte is written: observability_snapshot(enforce=False) only
-            # reports the version, it never gates use (#1084 AR-01).
-            check_sqlite_version(enforce=True)
         _apply_connection_pragmas(conn, write=write)
         if write:
             _ensure_schema(conn)
@@ -1007,6 +1012,7 @@ def observability_snapshot(*, include_db_counts: bool = True) -> dict[str, Any]:
         {
             "sqlite_version": sqlite_ver,
             "sqlite_version_ok": sqlite_ok,
+            "sqlite_source_id": inspect_sqlite_runtime().source_id,
             "min_sqlite_version": ".".join(str(part) for part in MIN_SQLITE_VERSION),
             "db_size_bytes": _file_size(db_path_str),
             "wal_size_bytes": _file_size(f"{db_path_str}-wal"),

@@ -43,7 +43,18 @@ def setup_process(
         configure_server_locale,
         negotiate_server_locale,
     )
-    from acessilia_core.logger import setup_logger
+    from acessilia_core.logger import logger, setup_logger
+    from backend.services.operation_journal import check_sqlite_version
+    from backend.services.sqlite_runtime import (
+        inspect_sqlite_runtime,
+        verify_deploy_sqlite_build,
+    )
+
+    # Every production entry point must refuse before recovery or admission,
+    # including the legacy profile (TOOLBOX_VERIFY_AUTHORITY=false).
+    check_sqlite_version(enforce=True)
+    runtime = inspect_sqlite_runtime()
+    library_sha256 = verify_deploy_sqlite_build(runtime)
 
     s = default_settings if settings is None else settings
     s.revalidate()
@@ -54,6 +65,10 @@ def setup_process(
     configure_locales(s.i18n_locales_active)
     configure_server_locale(negotiate_server_locale(hints, _process_c_locale()))
     setup_logger(level=s.log_level, logs_dir=s.logs_dir)
+    logger.info(
+        "SQLite runtime pid={} module={} engine={} source_id={} library_sha256={}",
+        os.getpid(), runtime.module_version, runtime.version, runtime.source_id, library_sha256,
+    )
     warn_deprecated_configuration(s, environment)
     warn_model_call_capacity(s, jobs_at_once=jobs_at_once)
     warn_multi_job_experimental(s, jobs_at_once=jobs_at_once)

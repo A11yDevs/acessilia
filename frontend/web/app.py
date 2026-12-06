@@ -75,6 +75,9 @@ from frontend.web.messages import (
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
+    from backend.config.process_setup import setup_process
+
+    setup_process()
     access_logger = logging.getLogger("uvicorn.access")
     access_filter = AccessLogFilter()
     access_logger.addFilter(access_filter)

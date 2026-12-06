@@ -32,7 +32,10 @@ def test_uv_is_pinned_by_release_and_digest() -> None:
 
 
 def test_the_base_image_is_pinned_by_digest() -> None:
-    assert _text().count("python:3.12-slim@sha256:") == 2
+    stages = re.findall(r"^FROM (python:[^\s]+)(?: AS (\S+))?$", _text(), re.MULTILINE)
+    assert [name for _, name in stages] == ["sqlite-build", "builder", "runtime"]
+    expected = "python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
+    assert all(image == expected for image, _ in stages)
 
 
 def test_the_runtime_runs_from_the_locked_environment() -> None:
