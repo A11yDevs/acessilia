@@ -1,0 +1,92 @@
+# AEP-0003 — Core closed-loop planning and logical commitment
+
+[Brazilian Portuguese](AEP-0003-closed-loop-planning.pt-br.md)
+
+- **Identifier** AEP-0003, provisional and unreserved
+- **Canonical repository and path** `A11yDevs/acessilia:docs/aep/AEP-0003-closed-loop-planning.md` (proposed)
+- **Tracking issue** [Core #640]
+- **Target release** Core 0.3.0
+- **Owner and affected domains** #640 owns Core logical planning/consumption; the application owns persistence adapters, #632 the observation contract, #639 correlation/delivery and Toolbox #255 operational authority. Human allocation and the AEP approval route remain subject to [Core #1077].
+- **Decision record location** [Core AEP index](README.md) and #640 will link any future human baseline decision in the documentation PR. No accepted AEP baseline exists.
+- **Evidence cutoff and sources** 2026-12-06; Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; current #640 PL-01–PL-07 and the revisions referenced below. The issue remains a mutable tracking source.
+
+## 1. Objective, constraints and scope
+
+Qualify #640's contribution to G08 under static `obligations@2.4`, using **PL-01–PL-07 in [Core #640]** as the delivery and own-acceptance source. This AEP is Proposed, revision R1 Draft; it references those criteria without duplicating their specification. [Core #735] and [AEP-0002] retain integrated qualification and global acceptance. [Core #639] / [AEP-0001] and [Toolbox #255] retain separate client and operational acceptance.
+
+Preserve `PlanningEngine`, bootstrap knowledge acquisition, [ADR-0036] selective formula invalidation, [ADR-0026] canonical export, job goals apart from a selected plan, and F8/F9 conservative recovery. F8 local wait expiry is non-terminal and grants no new execution. Causal planning stays experimental; dynamic composition, bootstrap elimination, provider competition, hierarchical planning, full reference-only control and systematic optimization remain later work.
+
+The [Core Constitution], amended [Toolbox Constitution], applicable accepted ADRs and published contracts govern. Apply the reconciled dispositions in [Core #1068]. Where older #640 planning text leaves technology/protocol open, [ADR-0041]'s accepted pilot direction constrains the choice; unresolved semantics still require a human decision.
+
+| Architectural source | Status and applicability |
+| --- | --- |
+| [ADR-0041], D1–D7 and C01–C18 | Accepted direction, ratified 2026-12-06; only mapped ADR-0020 pilot scopes are superseded. Decision/effect/progress for the selected aggregate belong in one application-owned SQLite transaction in existing Core `history.db`. The operational journal remains the sole Core correlation authority. Implementation conditions remain open. |
+| ADR-0041 A01–A03 → [Toolbox Constitution] | Explicitly ratified; source amendments incorporated through [Toolbox #260] (merged). Stateless executor substitution and separate operational versus logical authority remain required. |
+| ADR-0041 A04–A05 → [ADR-0006 v2] | Explicitly ratified; source addenda incorporated through [Core #1098] (merged). Preserve original authority on recovery and the bounded pilot exception. |
+| [Specification #1097], S1–S5 | Documentation merged; **Draft proposals awaiting human decision** on semantic uniqueness, bounded retention, adoption/representation/compatibility, restore and artifacts. Merge does not accept these choices or authorize PL-02 implementation. |
+
+Core and Toolbox use independent pilot SQLite databases and authorities. Single-host qualifies each component's own persistence boundary; co-location or shared databases/volumes are not required. No transaction spans operational storage, files, artifacts, providers or external publication. No second journal/service, distributed exactly-once guarantee or multi-host HA is introduced. Normative ratification, semantic choice, implementation authorization and qualification are separate cuts.
+
+## 2. PL-01–PL-07 deliverables and dependencies
+
+The detailed positive/negative cases remain in [Core #640]. The following matrix identifies the handoffs and evidence needed for its G08 contribution, not a completion checklist.
+
+| Delivery / owner | Scope and required evidence | Prerequisite deliverable |
+| --- | --- | --- |
+| PL-01 — #640 plan validity/continuation | Complete document/problem/domain/plan/context binding, selective invalidation, valid independent continuation and resume on the supported backend matrix. | #632 `PlanningEngine` regressions; [#1089] fixtures; #908 adapters when the path needs them. |
+| PL-02 — #640 logical consumption; application persistence | Authorized semantic unit and immutable bindings; committed replay before new-context checks; conflict preservation; conditional atomic decision/effect/progress, concurrency, partial progress and real persistence-cut recovery. | Human resolution of relevant S1–S5 and implementation authorization under ADR-0041; [#1091] contract, [#1092] correlation/read surface and [#1093] independent oracles. |
+| PL-03 — Core journal owner / #639; #640 recovery consumer | Recoverable original operation/work/authority binding before submission; unknown differs from proven absence; same-identity recovery or suspension without a parallel journal. | SDK-01 in #639, qualified journal fixes/regressions and stable call/target handoff. Preserve existing F9 suspension. |
+| PL-04 — #640 failure/termination | Cause-aware eligibility, cancellation distinct from unavailability, fresh catalogue where required, finite persistent failure/discovery budgets, bounded valid replan or explicit termination. | #632/#639/Toolbox typed outcomes; [Core #1003] cancellation and [Core #940] catalogue deliverables applicable to the selected path; approved limits/outcomes. |
+| PL-05 — #640 bootstrap/exceptions; #804 migration | Initial knowledge acquisition remains bootstrap; preserve ADR-0036, export order, pending job goals and unsuccessful/unvalidated human-review escalation under valid plan authorization. | #804 remote computation/retirement evidence; existing bootstrap, formula and export regressions. |
+| PL-06 — #640 logical scenario; #735 integration | Independent logical fixtures for operation/input/target/context binding, one durable application and consequence-driven replanning or bounded termination; contribute the logical trace to #735's real recognition run. | Approved capability/provider/output semantics and complementary case; the real run additionally needs compatible published #639/Toolbox deliverables and belongs only in #735. |
+| PL-07 — #640 reproducible evidence | Identified corpus/configuration, declared backends/contracts/catalogue modes, independent oracles, predefined tolerances, intentional differences and viability limits. | Executor-owned regression evidence and applicable #370 minimum measurements; broader research remains outside acceptance. |
+
+Dependencies are contracts, decisions, adapters, fixtures and exercised revisions. Formal closure of #639, #255 or #908, integrated qualification and release publication are not prerequisites for #640's own acceptance. Independent fixture-based work can proceed within its authorization; the affected PL-02 implementation cannot infer unresolved S1–S5 choices.
+
+## 3. Evidence references and limits
+
+| Reference | Available contribution at the cutoff | Evidence still required |
+| --- | --- | --- |
+| [#1089] (merged) | Synthetic v1 plan/manifest and journal-failure fixtures, baseline binding/continuation/cancellation regressions. | Complete in-flight revalidation, actual logical consumption and persistent closed-loop behavior on the declared matrix. |
+| [#1091] (merged), [observation contract] | Versioned correlated envelopes/readers and replay/conflict/current-binding comparisons. | Authorization and real commitment; a validated envelope is not an accepted effect. |
+| [#1092] (merged) | Stable call/target correlation, read-only journal lookup and correlated result delivery; retained HTTP-double evidence. | Authorized production caller wiring and real compatible Toolbox/provider integration; delivery does not commit logical state. |
+| [#1093] (merged), [PL-02 oracles] | Private synthetic expectations and independent oracle helpers for replay/conflict/concurrency and decision/effect/progress cuts. | Real transaction/overlap/failure witnesses, independent effect/progress inspection and fresh-process recovery against an authorized adapter. |
+| [Specification #1097] (merged document) | S1–S5 semantic proposals under ratified ADR-0041 direction. | Identifiable human decisions before implementation authorization; no protocol is approved by documentation merge. |
+
+**None of these artifacts demonstrates a real atomic decision/effect/progress commitment or the integrated #735 run.** Preserve fixture provenance and versioning; do not reinterpret synthetic snapshots, checkpoint restoration, a returned success or a self-reported `committed` flag as independent commitment evidence. The detailed expectations stay with their owners above.
+
+## 4. Own acceptance, integration and transition
+
+#640's own acceptance requires PL-01–PL-07's applicable logical tests, real persistence-boundary evidence, approved profile/backend matrix, documented exceptions, regression/differential results and explicit gaps. Supply this package as the #640 contribution to G08. #639 separately proves client/lifecycle interoperability; Toolbox #255 separately proves operational ownership and recovery.
+
+Link that package to the **single shared G07/G08 evidence record in [Core #735]**, also referenced by [AEP-0002]. No second run register is created here. #735 requires actual compatible Core/SDK/Toolbox/provider/contracts/storage, an actual selected remote call, operational recovery, logical commitment and consequence-driven valid replanning or explicit bounded termination. A pre-recognition discovery plan or releasing an existing planned step alone does not prove a new plan derived from durable acceptance.
+
+Adopt only the explicitly versioned opt-in persistence profile for new jobs under ADR-0041. Keep historical jobs/checkpoints under their recorded contracts; no backfill of inferred commitments, implicit opt-in or flag-based downgrade. Retention, WAL-consistent backup, coherent restore, artifact availability and supported rollback must follow human-approved S1–S5 decisions and qualification; missing/ambiguous state suspends rather than resurrecting work. No numerical windows, key encoding, schema or adapter are selected by this AEP.
+
+Before AEP acceptance, reserve the ID, establish the #1077 human route and resolve essential mutable-source dependencies through the [index process](README.md), reusing existing archives. Before PL-02 implementation authorization, resolve the semantic and qualification prerequisites in ADR-0041 / S1–S5; record exact human decisions rather than promoting this Draft by inference. `observe` and durable-off remain unchanged. This document claims no homologation, implementation authorization, gate completion, merge permission, deployment or activation.
+
+[Core #640]: https://github.com/A11yDevs/acessilia/issues/640
+[Core #735]: https://github.com/A11yDevs/acessilia/issues/735
+[Core #639]: https://github.com/A11yDevs/acessilia/issues/639
+[Core #1068]: https://github.com/A11yDevs/acessilia/issues/1068
+[Core #1077]: https://github.com/A11yDevs/acessilia/issues/1077
+[Core #1003]: https://github.com/A11yDevs/acessilia/issues/1003
+[Core #940]: https://github.com/A11yDevs/acessilia/issues/940
+[Toolbox #255]: https://github.com/A11yDevs/acessilia-toolbox/issues/255
+[Toolbox #260]: https://github.com/A11yDevs/acessilia-toolbox/pull/260
+[Core #1098]: https://github.com/A11yDevs/acessilia/pull/1098
+[#1089]: https://github.com/A11yDevs/acessilia/pull/1089
+[#1091]: https://github.com/A11yDevs/acessilia/pull/1091
+[#1092]: https://github.com/A11yDevs/acessilia/pull/1092
+[#1093]: https://github.com/A11yDevs/acessilia/pull/1093
+[Specification #1097]: ../architecture/core640-semantic-spec.md
+[observation contract]: ../architecture/correlated-observation-contract.md
+[PL-02 oracles]: ../architecture/core640-pl02-oracles.md
+[AEP-0001]: AEP-0001-client-sdk.md
+[AEP-0002]: AEP-0002-030-integration.md
+[Core Constitution]: ../constitution.md
+[Toolbox Constitution]: https://github.com/A11yDevs/acessilia-toolbox/blob/e8eadeeb64bdfb557c113e6249e4c743a8a3e652/docs/constitution.md
+[ADR-0006 v2]: ../adr/0006-availability-and-failover.md#v2--ratified-pilot-addenda-2026-12-06
+[ADR-0026]: ../adr/0026-strict-canonical-export-gate.md
+[ADR-0036]: ../adr/0036-formula-conversion-invalidation.md
+[ADR-0041]: ../adr/0041-pilot-logical-commitment.md
