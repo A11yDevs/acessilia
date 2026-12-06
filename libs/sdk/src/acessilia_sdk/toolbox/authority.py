@@ -123,6 +123,11 @@ async def probe_authority(
             return AuthorityProbe("confirmed", disclosed, None, "http 409 authority mismatch")
     if not response.is_success:
         return AuthorityProbe("failed", None, None, f"http {response.status_code}")
+    return _probe_payload(response, header_field)
+
+
+def _probe_payload(response: httpx.Response, header_field: str | None) -> AuthorityProbe:
+    """Require a well-formed identity consistent across body and headers."""
     try:
         payload = response.json()
     except ValueError:

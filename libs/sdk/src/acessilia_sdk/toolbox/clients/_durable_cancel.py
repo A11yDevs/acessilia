@@ -42,6 +42,21 @@ def _headers(task_id: str, operation_id: str, authority: str) -> dict[str, str]:
     }
 
 
+def _validate_scope(
+    response: httpx.Response, payload: dict[str, object], *, task_id: str, authority: str,
+) -> None:
+    """Correlate task scope and store identity in every disclosed field."""
+    for key, header, expected in (
+        ("task_id", TASK_ID_HEADER, task_id),
+        ("authority_id", "X-Acessilia-Authority-Id", authority),
+    ):
+        body_value, header_value = payload.get(key), response.headers.get(header)
+        if body_value is None and header_value is None:
+            raise ValueError(f"cancel response has no {key}")
+        if any(value is not None and value != expected for value in (body_value, header_value)):
+            raise ValueError(f"cancel response {key} does not match")
+
+
 def _validate(
     response: httpx.Response, *, task_id: str, operation_id: str, authority: str,
     endpoint: str,
@@ -52,15 +67,7 @@ def _validate(
     payload = response.json()
     if not isinstance(payload, dict) or payload.get("operation_id") != operation_id:
         raise ValueError("cancel response operation_id does not match")
-    for key, header, expected in (
-        ("task_id", TASK_ID_HEADER, task_id),
-        ("authority_id", "X-Acessilia-Authority-Id", authority),
-    ):
-        body_value, header_value = payload.get(key), response.headers.get(header)
-        if body_value is None and header_value is None:
-            raise ValueError(f"cancel response has no {key}")
-        if any(value is not None and value != expected for value in (body_value, header_value)):
-            raise ValueError(f"cancel response {key} does not match")
+    _validate_scope(response, payload, task_id=task_id, authority=authority)
     state, requested = payload.get("state"), payload.get("cancel_requested")
     if state not in {"cancel_requested", "cancelled", "finished", "failed"}:
         raise ValueError("unknown cancellation state")
