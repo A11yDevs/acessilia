@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, NewType, Protocol, TypeVar
 
 from acessilia_core.config import VisionConfig
+from acessilia_sdk.toolbox.operation import BeforeAttemptHook, OperationAttemptInfo
 
 
 class RegionCache(Protocol):
@@ -105,6 +106,29 @@ class RemoteOperations(Protocol):
 
     def finish(self, operation_id: str) -> None:
         """Mark the call finished."""
+
+
+def authority_binding_hook(
+    operations: RemoteOperations | None, kind: OperationKind
+) -> BeforeAttemptHook | None:
+    """The ``on_before_attempt`` hook that binds this call's authority (#632 AR-02).
+
+    Passed to :func:`acessilia_sdk.toolbox.operation_context`, it is what
+    makes the SDK verify the endpoint's effective authority before
+    submission and persist it through ``operations`` -- refusing a resumed
+    call whose endpoint now answers under a different authority (ref
+    c5f75142). ``None`` when ``operations`` is absent or does not implement
+    ``mark_submitted``: duck-typed so the capability is additive, never a
+    breaking change to :class:`RemoteOperations` implementers that predate it.
+    """
+    mark_submitted = getattr(operations, "mark_submitted", None)
+    if not callable(mark_submitted):
+        return None
+
+    def hook(info: OperationAttemptInfo) -> None:
+        mark_submitted(kind, info.operation_id, authority_id=info.authority_id)
+
+    return hook
 
 
 class AdmissionObserver(Protocol):

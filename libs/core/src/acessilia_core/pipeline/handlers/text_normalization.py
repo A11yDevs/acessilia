@@ -26,7 +26,11 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_NORMALIZE_NO_TEXT,
     MSG_NORMALIZE_STALE,
 )
-from acessilia_core.ports import NormalizationOperationSlot, RunPorts
+from acessilia_core.ports import (
+    NormalizationOperationSlot,
+    RunPorts,
+    authority_binding_hook,
+)
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.capabilities import provider_default
@@ -131,7 +135,11 @@ async def _observe(
             )
             task_id = operations.job_id if operations is not None else scope
             try:
-                with operation_context(task_id, operation_id):
+                with operation_context(
+                    task_id,
+                    operation_id,
+                    on_before_attempt=authority_binding_hook(operations, slot),
+                ):
                     result = await client.normalize(
                         batch, use_remote_cache=config.toolbox.use_remote_cache
                     )

@@ -14,7 +14,7 @@ in one process therefore do not share each other's identifiers.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -29,12 +29,48 @@ _CURRENT: ContextVar[OperationContext | None] = ContextVar(
 
 
 @dataclass(frozen=True)
+class OperationAttemptInfo:
+    """Correlation metadata handed to ``on_before_attempt`` before dispatch.
+
+    ``authority_id`` is the endpoint's effective operational-authority
+    identity, verified for this attempt (ADR candidate for recoverable
+    identified operations, ref c5f75142; see
+    :mod:`acessilia_sdk.toolbox.authority`) -- never the configured
+    reachability address.
+    """
+
+    task_id: str
+    operation_id: str
+    attempt_id: str
+    authority_id: str
+
+
+#: Caller-supplied hook invoked right before each HTTP attempt leaves the SDK,
+#: once the attempt's endpoint and effective authority are known. Raising
+#: from it aborts the attempt fail-closed before any bytes are sent.
+BeforeAttemptHook = Callable[[OperationAttemptInfo], None]
+
+
+@dataclass(frozen=True)
 class OperationContext:
     """Identifiers of one logical remote operation and its current attempt."""
 
     task_id: str
     operation_id: str
     attempt_id: str | None = None
+    #: The authority this operation was admitted under, if already known
+    #: (e.g. resumed from a durable journal). ``None`` means not yet bound;
+    #: the SDK binds and verifies it against the endpoint on first dispatch.
+    authority_id: str | None = None
+    on_before_attempt: BeforeAttemptHook | None = None
+
+
+def normalize_authority_id(authority_id: str | None) -> str | None:
+    """Canonicalize an opaque authority identity for stable comparison/storage."""
+    if authority_id is None:
+        return None
+    normalized = authority_id.strip().rstrip("/")
+    return normalized or None
 
 
 def new_operation_id() -> str:
@@ -58,13 +94,21 @@ def operation_context(
     operation_id: str,
     *,
     attempt_id: str | None = None,
+    authority_id: str | None = None,
+    on_before_attempt: BeforeAttemptHook | None = None,
 ) -> Iterator[OperationContext]:
     """Attach identifiers to every Toolbox request made inside the block."""
     if not task_id:
         raise ValueError("task_id must not be empty")
     if not operation_id:
         raise ValueError("operation_id must not be empty")
-    context = OperationContext(task_id, operation_id, attempt_id)
+    context = OperationContext(
+        task_id=task_id,
+        operation_id=operation_id,
+        attempt_id=attempt_id,
+        authority_id=normalize_authority_id(authority_id),
+        on_before_attempt=on_before_attempt,
+    )
     token = _CURRENT.set(context)
     try:
         yield context
@@ -109,10 +153,13 @@ __all__ = [
     "ATTEMPT_ID_HEADER",
     "OPERATION_ID_HEADER",
     "TASK_ID_HEADER",
+    "BeforeAttemptHook",
+    "OperationAttemptInfo",
     "OperationContext",
     "current_operation",
     "new_attempt_id",
     "new_operation_id",
+    "normalize_authority_id",
     "operation_attempt",
     "operation_context",
     "operation_headers",

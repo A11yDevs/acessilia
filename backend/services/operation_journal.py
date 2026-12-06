@@ -13,6 +13,11 @@ state and its result (ADR-0019). If it no longer retains an operation, the
 repeat runs again under the same id — safe, because the core only names
 capabilities the contract marks idempotent.
 
+It also stores the verified operational authority the slot was admitted
+under (#632 AR-02, ref c5f75142), so a resumed call can be refused instead
+of silently continuing when the endpoint now answers under a different
+authority -- see ``backend.services.operation_registry.OperationRegistry.mark_submitted``.
+
 Rows are removed when the job ends (``forget``) and swept by the periodic
 cleanup after ``EXPIRY_SECONDS`` if a job disappears without one. The decision
 is recorded in ``docs/adr/0020-job-resumption-and-operation-journal.md``.
@@ -41,9 +46,16 @@ def _connection() -> sqlite3.Connection:
                operation_id TEXT NOT NULL,
                state TEXT NOT NULL,
                updated_at REAL NOT NULL,
+               authority_id TEXT,
                PRIMARY KEY (task_id, slot)
            )"""
     )
+    # #632 AR-02: existing rows predate the column; best-effort for a
+    # database created before this change (a fresh CREATE already has it).
+    try:
+        connection.execute("ALTER TABLE operation_journal ADD COLUMN authority_id TEXT")
+    except sqlite3.OperationalError:
+        pass
     return connection
 
 
@@ -67,24 +79,71 @@ def operation_id(task_id: str, slot: str) -> str | None:
     return str(row[0]) if row is not None else None
 
 
-def record(task_id: str, slot: str, operation_id: str, state: str = "started") -> None:
-    """Remember the id of a logical call, replacing a previous id of the slot."""
+def record(
+    task_id: str,
+    slot: str,
+    operation_id: str,
+    state: str = "started",
+    *,
+    authority_id: str | None = None,
+) -> None:
+    """Remember the id of a logical call, replacing a previous id of the slot.
+
+    ``authority_id``, when given, replaces the journaled one (#632 AR-02):
+    the caller (:func:`backend.services.operation_registry.OperationRegistry.mark_submitted`)
+    has already verified it against :func:`authority_id_for` before calling
+    this, so an unconditional write here never masks a substitution.
+    """
     try:
         with _connection() as connection:
-            connection.execute(
-                """INSERT INTO operation_journal
-                       (task_id, slot, operation_id, state, updated_at)
-                   VALUES (?, ?, ?, ?, ?)
-                   ON CONFLICT(task_id, slot) DO UPDATE SET
-                       operation_id=excluded.operation_id,
-                       state=excluded.state,
-                       updated_at=excluded.updated_at""",
-                (task_id, slot, operation_id, state, time.time()),
-            )
+            if authority_id is None:
+                connection.execute(
+                    """INSERT INTO operation_journal
+                           (task_id, slot, operation_id, state, updated_at)
+                       VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT(task_id, slot) DO UPDATE SET
+                           operation_id=excluded.operation_id,
+                           state=excluded.state,
+                           updated_at=excluded.updated_at""",
+                    (task_id, slot, operation_id, state, time.time()),
+                )
+            else:
+                connection.execute(
+                    """INSERT INTO operation_journal
+                           (task_id, slot, operation_id, state, updated_at, authority_id)
+                       VALUES (?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(task_id, slot) DO UPDATE SET
+                           operation_id=excluded.operation_id,
+                           state=excluded.state,
+                           updated_at=excluded.updated_at,
+                           authority_id=excluded.authority_id""",
+                    (task_id, slot, operation_id, state, time.time(), authority_id),
+                )
     except sqlite3.Error as exc:
         logger.warning(
             "Operation journal could not record task {} slot {}: {}", task_id, slot, exc
         )
+
+
+def authority_id_for(task_id: str, slot: str) -> str | None:
+    """The authority this job's ``slot`` was admitted under, or ``None``.
+
+    ``None`` means not yet bound (never submitted, or a journal failure) --
+    never inferred as "no authority", so the caller still must bind one
+    before trusting continuity (#632 AR-02).
+    """
+    try:
+        with _connection() as connection:
+            row = connection.execute(
+                "SELECT authority_id FROM operation_journal WHERE task_id=? AND slot=?",
+                (task_id, slot),
+            ).fetchone()
+    except sqlite3.Error as exc:
+        logger.warning(
+            "Operation journal unavailable for task {} slot {}: {}", task_id, slot, exc
+        )
+        return None
+    return str(row[0]) if row is not None and row[0] is not None else None
 
 
 def set_state(task_id: str, operation_id: str, state: str) -> None:
@@ -133,6 +192,7 @@ def expire(max_age_seconds: float = EXPIRY_SECONDS, now: float | None = None) ->
 
 __all__ = [
     "EXPIRY_SECONDS",
+    "authority_id_for",
     "expire",
     "forget",
     "operation_id",

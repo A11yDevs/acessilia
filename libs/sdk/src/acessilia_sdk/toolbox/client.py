@@ -11,6 +11,7 @@ from typing import Any, ClassVar, TypeVar
 
 import httpx
 
+from acessilia_sdk.toolbox.authority import authority_binding, probe_authority
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, provider_default
 from acessilia_sdk.toolbox.catalog import (
     CatalogCache,
@@ -35,7 +36,13 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxTimeout,
     ToolboxUnavailable,
 )
-from acessilia_sdk.toolbox.operation import operation_attempt, operation_headers
+from acessilia_sdk.toolbox.operation import (
+    OperationAttemptInfo,
+    OperationContext,
+    current_operation,
+    operation_attempt,
+    operation_headers,
+)
 from acessilia_sdk.toolbox.transport import (
     auth_headers,
     execute_capability,
@@ -295,28 +302,37 @@ class ToolboxCapabilityClient:
         :class:`ToolboxIncompatibleEndpoint` to skip it. When ``idempotent`` is
         false, a timeout or an unavailable instance ends the call: no retry,
         no other endpoint, and the error of that attempt is raised as it is.
+
+        An identified operation that asked for authority binding (its
+        :func:`current_operation` carries an ``on_before_attempt`` hook, see
+        :mod:`acessilia_sdk.toolbox.authority`) never fails over across the
+        configured ``endpoints``: each is an independent authority (see
+        :mod:`acessilia_sdk.toolbox.endpoints`), and silently moving a pinned
+        operation to another one would run it under an authority that never
+        admitted it (#632 AR-02, ref c5f75142). Before the first attempt
+        reaches such an endpoint, its effective authority is probed and bound
+        (or verified against the binding a previous admission made for that
+        URL); a mismatch raises :class:`ToolboxAuthoritySubstituted` instead
+        of being treated as a reason to fail over. A call made with no
+        operation context, or whose operation did not ask for binding, is
+        completely unaffected: no probe, no change to its failover behaviour.
         """
+        operation = current_operation()
+        wants_binding = operation is not None and operation.on_before_attempt is not None
+        targets = self._failover_targets(wants_binding)
         causes: list[tuple[str, ToolboxError]] = []
-        errors: tuple[type[ToolboxError], ...] = (
-            *FAILOVER_ERRORS,
-            ToolboxIncompatibleEndpoint,
-        )
-        if missing_artifact_failover:
-            # A typed configuration 404 on the artifact route says nothing
-            # about the artifact and ran nothing, so another endpoint may
-            # still serve it; ADR-0014's exception covers this 404 too (#949).
-            errors = (
-                *errors,
-                ToolboxResourceNotFound,
-                ToolboxCapabilityNotFound,
-                ToolboxProviderNotFound,
-            )
-        for endpoint, http, catalog in zip(self.endpoints, self._clients, self._catalogs):
+        errors = _failover_error_types(missing_artifact_failover)
+        for endpoint, http, catalog in targets:
             try:
                 if catalog is not None:
                     await check(catalog)
+                authority_id = await self._bound_authority(
+                    endpoint, http, wants_binding=wants_binding
+                )
                 result = await self._with_retries(
-                    lambda: call(http), retries=self.retries if idempotent else 0
+                    lambda: call(http),
+                    retries=self.retries if idempotent else 0,
+                    authority_id=authority_id,
                 )
             except errors as exc:
                 if not idempotent and isinstance(exc, FAILOVER_ERRORS):
@@ -345,17 +361,57 @@ class ToolboxCapabilityClient:
                 ) from answered[-1][1]
         raise _combined(causes)
 
+    def _failover_targets(
+        self, wants_binding: bool
+    ) -> list[tuple[ToolboxEndpoint, httpx.AsyncClient, CatalogCache | None]]:
+        """Endpoints eligible for this call.
+
+        An operation that asked for authority binding never fails over
+        across the configured ``endpoints``: each is an independent
+        authority (#632 AR-02), so it is restricted to the primary one.
+        """
+        targets = list(zip(self.endpoints, self._clients, self._catalogs))
+        if wants_binding and len(targets) > 1:
+            return targets[:1]
+        return targets
+
+    async def _bound_authority(
+        self, endpoint: ToolboxEndpoint, http: httpx.AsyncClient, *, wants_binding: bool
+    ) -> str | None:
+        """Verify and bind ``endpoint``'s effective authority before submission.
+
+        ``None`` when the call did not ask for binding. Otherwise probes the
+        endpoint's own admission response (``authority.py``) and binds it to
+        the endpoint's URL, the first time cheaply, and on every later
+        admission against what was bound before -- so a redeployment
+        answering at the same URL under a different authority is refused
+        instead of silently continuing (#632 AR-02).
+        """
+        if not wants_binding:
+            return None
+        observed = await probe_authority(http)
+        return authority_binding.bind(endpoint.base_url, observed)
+
     async def _with_retries(
-        self, attempt_call: Callable[[], Awaitable[T]], *, retries: int
+        self,
+        attempt_call: Callable[[], Awaitable[T]],
+        *,
+        retries: int,
+        authority_id: str | None = None,
     ) -> T:
         """Call, re-sending after a timeout or an unavailable instance ``retries`` times.
 
         ``retries`` is passed per call, never written to ``self.retries``,
         so concurrent calls on one instance cannot change each other's policy.
+        ``authority_id``, when given, is the endpoint's verified effective
+        authority for this call; it reaches the active operation's
+        ``on_before_attempt`` hook right before each attempt dispatches, so
+        the hosting service can persist it before any bytes are sent.
         """
         for attempt in range(retries + 1):
             try:
-                with operation_attempt():
+                with operation_attempt() as attempt_ctx:
+                    _notify_before_attempt(attempt_ctx, authority_id)
                     return await attempt_call()
             except FAILOVER_ERRORS:
                 if attempt == retries:
@@ -454,6 +510,50 @@ def _normalize_endpoints(
     if not normalized:
         raise ValueError("At least one Toolbox endpoint is required")
     return tuple(normalized)
+
+
+def _notify_before_attempt(
+    attempt_ctx: OperationContext | None, authority_id: str | None
+) -> None:
+    """Fire the active operation's ``on_before_attempt`` hook, if any is set.
+
+    A no-op outside an operation context, without a hook, or without a
+    verified authority for this attempt -- so identifier-free and
+    stateless (non-identified) calls are unaffected.
+    """
+    if (
+        attempt_ctx is None
+        or attempt_ctx.on_before_attempt is None
+        or attempt_ctx.attempt_id is None
+        or authority_id is None
+    ):
+        return
+    attempt_ctx.on_before_attempt(
+        OperationAttemptInfo(
+            task_id=attempt_ctx.task_id,
+            operation_id=attempt_ctx.operation_id,
+            attempt_id=attempt_ctx.attempt_id,
+            authority_id=authority_id,
+        )
+    )
+
+
+def _failover_error_types(
+    missing_artifact_failover: bool,
+) -> tuple[type[ToolboxError], ...]:
+    """Failures after which ``_with_failover`` moves to the next endpoint."""
+    errors: tuple[type[ToolboxError], ...] = (*FAILOVER_ERRORS, ToolboxIncompatibleEndpoint)
+    if missing_artifact_failover:
+        # A typed configuration 404 on the artifact route says nothing about
+        # the artifact and ran nothing, so another endpoint may still serve
+        # it; ADR-0014's exception covers this 404 too (#949).
+        return (
+            *errors,
+            ToolboxResourceNotFound,
+            ToolboxCapabilityNotFound,
+            ToolboxProviderNotFound,
+        )
+    return errors
 
 
 def _idempotent(capability_id: str) -> bool:

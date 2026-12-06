@@ -16,6 +16,7 @@ import uuid
 from dataclasses import dataclass, replace
 
 from acessilia_core.ports import OperationKind
+from acessilia_sdk.toolbox.errors import ToolboxAuthoritySubstituted
 from backend.services import operation_journal
 
 
@@ -65,6 +66,28 @@ class OperationRegistry:
         operation_journal.record(task_id, kind, operation.operation_id)
         return operation
 
+    def mark_submitted(
+        self, task_id: str, kind: OperationKind, operation_id: str, *, authority_id: str
+    ) -> None:
+        """Persist the authority ``operation_id`` was just admitted under (#632 AR-02).
+
+        Raises :class:`ToolboxAuthoritySubstituted` when this job's ``kind``
+        slot was already admitted under a *different* authority: the SDK
+        verified ``authority_id`` for this attempt before any bytes were
+        sent, so refusing here, before the caller's result is trusted,
+        stops the resumed call from silently continuing under a replaced
+        authority. Never raises for the slot's first admission.
+        """
+        bound = operation_journal.authority_id_for(task_id, kind)
+        if bound is not None and bound != authority_id:
+            raise ToolboxAuthoritySubstituted(
+                f"{task_id}/{kind} was admitted under authority {bound!r}; "
+                f"endpoint now answers as {authority_id!r}, refusing to continue"
+            )
+        operation_journal.record(
+            task_id, kind, operation_id, "submitted", authority_id=authority_id
+        )
+
     def finish(self, task_id: str, operation_id: str) -> None:
         with self._lock:
             operations = self._by_task.get(task_id)
@@ -104,6 +127,9 @@ class JobOperations:
 
     def begin(self, kind: OperationKind) -> str:
         return self._registry.begin(self.job_id, kind).operation_id
+
+    def mark_submitted(self, kind: OperationKind, operation_id: str, *, authority_id: str) -> None:
+        self._registry.mark_submitted(self.job_id, kind, operation_id, authority_id=authority_id)
 
     def finish(self, operation_id: str) -> None:
         self._registry.finish(self.job_id, operation_id)
