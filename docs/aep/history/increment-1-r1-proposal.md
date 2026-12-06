@@ -66,8 +66,10 @@ Verified on **2026-12-06T23:27:50Z**: [PR #1099](https://github.com/A11yDevs/ace
 
 | Verified artifact | Immutable integrated permalink | SHA-256 and equivalence |
 | --- | --- | --- |
-| AEP-0001 R1 | [AEP at merge `975bc010`](https://github.com/A11yDevs/acessilia/blob/975bc01089071d6cbac04c156852c3b864f0ac08/docs/aep/AEP-0001-client-sdk.md) | `7ef361fed967c3bf64259e9f1707e8ab84aa820e54b6d3367d4da6e9255747c7`; exact byte match with ratified source `0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7`. |
+| AEP-0001 R1 | [AEP at merge `975bc010`](https://github.com/A11yDevs/acessilia/blob/975bc01089071d6cbac04c156852c3b864f0ac08/docs/aep/AEP-0001-client-sdk.md) | `7ef361fed967c3bf64259e9f1707e8ab84aa820e54b6d3367d4da6e9255747c7`; **29,963 bytes**, identical at ratified source `0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7`, publication `c7f215e19cbb750437be855c7cb607dea0f255da`, the merge and fetched `develop`. |
 | Original R1 decision record | [Decision at merge `975bc010`](https://github.com/A11yDevs/acessilia/blob/975bc01089071d6cbac04c156852c3b864f0ac08/docs/aep/history/aep-0001-r1-decision.md) | `a0ef5ce746377b42255a8cf5338f2e1e6d86d2f5fe403fbd5bcdd24910493c58`; exact byte match with publication `c7f215e19cbb750437be855c7cb607dea0f255da`. |
+
+Post-merge [Core CI 47716244996](https://github.com/A11yDevs/acessilia/actions/runs/47716244996) and [CodeQL 47716244943](https://github.com/A11yDevs/acessilia/actions/runs/47716244943) completed successfully for the push at merge `975bc01089071d6cbac04c156852c3b864f0ac08`. These results belong to the integrated commit; checks for this later documentation follow-up are reported separately in its PR. They do not establish operational homologation.
 
 Both comparisons recover full file bytes with `git show '<commit>:<path>'`, compare them directly and reproduce SHA-256 with `shasum -a 256`. S639 and its English rendering also recover unchanged from the integrated commit; S639 remains 28,217 bytes with its recorded source digest. **The AEP and original decision record remain frozen**; their pre-integration wording is historical. This evidence entry and the index supply the current integration/effect status without rewriting either artifact.
 
