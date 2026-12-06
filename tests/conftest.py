@@ -41,8 +41,8 @@ def _locales_start_unconfigured(monkeypatch):
     monkeypatch.setattr(i18n, "_ACTIVE_LOCALES", None)
 
 
-@pytest.fixture(autouse=True)
-def _journal_assumes_a_qualified_sqlite_build(monkeypatch):
+@pytest.fixture(scope="module", autouse=True)
+def _journal_assumes_a_qualified_sqlite_build():
     """Operation-journal logic tests are not coupled to this host's SQLite binary.
 
     #1084 AR-01 makes ``operation_journal`` refuse every write below the
@@ -53,26 +53,29 @@ def _journal_assumes_a_qualified_sqlite_build(monkeypatch):
     meantime. Assume a qualified build here so tests exercise the journal's
     own logic instead of incidentally depending on this host's SQLite
     version; a test of the guard itself overrides this explicitly with its
-    own ``monkeypatch``.
+    own ``monkeypatch``. Module scope also covers module-scoped API clients
+    whose startup runs before function-scoped fixtures.
     """
     import sqlite3
 
     from backend.services import operation_journal as journal
 
-    if sqlite3.sqlite_version_info < journal.MIN_SQLITE_VERSION:
-        from dataclasses import replace
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        if sqlite3.sqlite_version_info < journal.MIN_SQLITE_VERSION:
+            from dataclasses import replace
 
-        from backend.services.sqlite_runtime import inspect_sqlite_runtime
+            from backend.services.sqlite_runtime import inspect_sqlite_runtime
 
-        qualified = journal.MIN_SQLITE_VERSION
-        monkeypatch.setattr(sqlite3, "sqlite_version_info", qualified)
-        monkeypatch.setattr(sqlite3, "sqlite_version", ".".join(str(p) for p in qualified))
-        # Only unit logic assumes a qualified engine. Real image qualification
-        # runs fresh subprocesses and never loads this fixture.
-        monkeypatch.setattr(
-            journal, "inspect_sqlite_runtime",
-            lambda: replace(inspect_sqlite_runtime(), engine_version=qualified),
-        )
+            qualified = journal.MIN_SQLITE_VERSION
+            monkeypatch.setattr(sqlite3, "sqlite_version_info", qualified)
+            monkeypatch.setattr(sqlite3, "sqlite_version", ".".join(str(p) for p in qualified))
+            # Only unit logic assumes a qualified engine. Real image qualification
+            # runs fresh subprocesses and never loads this fixture.
+            monkeypatch.setattr(
+                journal, "inspect_sqlite_runtime",
+                lambda: replace(inspect_sqlite_runtime(), engine_version=qualified),
+            )
+        yield
 
 
 @pytest.fixture(autouse=True)
