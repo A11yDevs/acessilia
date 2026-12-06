@@ -1,0 +1,304 @@
+"""Verified operational-authority identity for a Toolbox endpoint (#1084/#1085 AR-02).
+
+These are unit tests for :mod:`acessilia_sdk.toolbox.authority` in isolation
+(no HTTP client wiring): the probe/confirm/response-check primitives the
+reconciled ``_with_failover`` is built on (see ``test_failover.py`` for the
+integration-level scenarios through ``ToolboxCapabilityClient``).
+"""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+import respx
+
+from acessilia_sdk.toolbox.authority import (
+    AuthorityProbe,
+    check_operation_response_authority,
+    check_response_authority,
+    confirm_authority,
+    diagnostic_fingerprint,
+    probe_authority,
+)
+from acessilia_sdk.toolbox.errors import (
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
+)
+from acessilia_sdk.toolbox.operation import (
+    AUTHORITY_ID_HEADER,
+    current_operation,
+    operation_context,
+)
+
+BASE_URL = "http://toolbox.test"
+BUILD_FIELDS = {"version": "1.2.3", "git_commit": "abc123", "image_tag": "prod"}
+
+
+async def _probe(router_setup) -> AuthorityProbe:
+    with respx.mock() as router:
+        router_setup(router)
+        async with httpx.AsyncClient(base_url=BASE_URL) as http:
+            return await probe_authority(http)
+
+
+# --- probe_authority: confirmed only from a genuinely disclosed field ------
+
+
+@pytest.mark.asyncio
+async def test_probe_confirms_from_the_response_header() -> None:
+    probe = await _probe(
+        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+            return_value=httpx.Response(
+                200, headers={AUTHORITY_ID_HEADER: "store-abc"}, json={}
+            )
+        )
+    )
+    assert probe == AuthorityProbe("confirmed", "store-abc", None, "disclosed")
+
+
+@pytest.mark.asyncio
+async def test_probe_confirms_from_the_body_field_when_no_header() -> None:
+    probe = await _probe(
+        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+            return_value=httpx.Response(200, json={"authority_id": "store-xyz"})
+        )
+    )
+    assert probe.outcome == "confirmed"
+    assert probe.authority_id == "store-xyz"
+
+
+@pytest.mark.asyncio
+async def test_probe_header_wins_over_a_conflicting_body_field() -> None:
+    probe = await _probe(
+        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+            return_value=httpx.Response(
+                200,
+                headers={AUTHORITY_ID_HEADER: "store-abc"},
+                json={"authority_id": "store-other"},
+            )
+        )
+    )
+    assert probe.authority_id == "store-abc"
+
+
+# --- probe_authority: a build fingerprint is never identity ---------------
+
+
+@pytest.mark.asyncio
+async def test_undisclosed_deployment_is_not_confirmed_even_with_a_build_fingerprint() -> None:
+    """A legacy/pre-#255 Toolbox publishes only version/git_commit/image_tag:
+    that is captured as a diagnostic, but never resolved to an authority_id."""
+    probe = await _probe(
+        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+            return_value=httpx.Response(200, json=BUILD_FIELDS)
+        )
+    )
+    assert probe.outcome == "undisclosed"
+    assert probe.authority_id is None
+    assert probe.diagnostic_fingerprint is not None
+
+
+@pytest.mark.asyncio
+async def test_identical_build_independent_stores_disclose_distinct_authorities() -> None:
+    """Same build fingerprint on both, but two independent durable stores
+    disclose two different authority_id values -- the fingerprint never
+    decides identity, the disclosed field does (#255)."""
+
+    def _route(router, store_authority: str) -> None:
+        router.get(f"{BASE_URL}/v1/health").mock(
+            return_value=httpx.Response(
+                200,
+                headers={AUTHORITY_ID_HEADER: store_authority},
+                json=dict(BUILD_FIELDS),
+            )
+        )
+
+    probe_a = await _probe(lambda r: _route(r, "store-a"))
+    probe_b = await _probe(lambda r: _route(r, "store-b"))
+    assert probe_a.diagnostic_fingerprint == probe_b.diagnostic_fingerprint
+    assert probe_a.authority_id != probe_b.authority_id
+
+
+@pytest.mark.asyncio
+async def test_same_store_restart_or_upgrade_discloses_the_same_authority() -> None:
+    """The store's identity survives a build upgrade: the fingerprint
+    changes, the persisted authority_id does not."""
+
+    def _route(router, build_fields: dict) -> None:
+        router.get(f"{BASE_URL}/v1/health").mock(
+            return_value=httpx.Response(
+                200,
+                headers={AUTHORITY_ID_HEADER: "store-abc"},
+                json=dict(build_fields),
+            )
+        )
+
+    before = await _probe(lambda r: _route(r, {"version": "1.2.3"}))
+    after_restart = await _probe(lambda r: _route(r, {"version": "1.2.3"}))
+    after_upgrade = await _probe(lambda r: _route(r, {"version": "1.3.0"}))
+    assert before.authority_id == after_restart.authority_id == "store-abc"
+    assert after_upgrade.authority_id == "store-abc"
+    assert before.diagnostic_fingerprint != after_upgrade.diagnostic_fingerprint
+
+
+def test_diagnostic_fingerprint_is_none_without_any_build_field() -> None:
+    assert diagnostic_fingerprint({}) is None
+    assert diagnostic_fingerprint(None) is None
+    assert diagnostic_fingerprint("not a dict") is None
+
+
+# --- probe_authority: failed vs undisclosed --------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mock", "reason"),
+    [
+        ({"side_effect": httpx.ReadTimeout("slow")}, "timeout"),
+        ({"side_effect": httpx.ConnectError("refused")}, "unreachable"),
+        ({"return_value": httpx.Response(401, json={})}, "unauthorized"),
+        ({"return_value": httpx.Response(503, json={})}, "http 503"),
+    ],
+    ids=["timeout", "unreachable", "unauthorized", "server-error"],
+)
+async def test_probe_failures_are_never_confirmed(mock, reason) -> None:
+    probe = await _probe(lambda r: r.get(f"{BASE_URL}/v1/health").mock(**mock))
+    assert probe.outcome == "failed"
+    assert probe.authority_id is None
+    assert reason in probe.detail
+
+
+@pytest.mark.asyncio
+async def test_a_non_json_response_is_undisclosed_not_a_crash() -> None:
+    probe = await _probe(
+        lambda r: r.get(f"{BASE_URL}/v1/health").mock(
+            return_value=httpx.Response(200, content=b"not json")
+        )
+    )
+    assert probe.outcome == "undisclosed"
+
+
+# --- confirm_authority: never accept an unconfirmed probe -----------------
+
+
+def test_first_admission_binds_a_confirmed_identity() -> None:
+    probe = AuthorityProbe("confirmed", "store-abc", None, "disclosed")
+    confirmation = confirm_authority(probe, expected=None, base_url=BASE_URL)
+    assert confirmation.authority_id == "store-abc"
+    assert confirmation.first_admission is True
+
+
+def test_resuming_under_the_same_confirmed_identity_matches() -> None:
+    probe = AuthorityProbe("confirmed", "store-abc", None, "disclosed")
+    confirmation = confirm_authority(probe, expected="store-abc", base_url=BASE_URL)
+    assert confirmation.authority_id == "store-abc"
+    assert confirmation.first_admission is False
+
+
+def test_a_confirmed_different_identity_is_a_substitution() -> None:
+    probe = AuthorityProbe("confirmed", "store-new", None, "disclosed")
+    with pytest.raises(ToolboxAuthoritySubstituted, match="store-old.*store-new"):
+        confirm_authority(probe, expected="store-old", base_url=BASE_URL)
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        AuthorityProbe("failed", None, None, "timeout: slow"),
+        AuthorityProbe("failed", None, None, "unauthorized"),
+        AuthorityProbe("undisclosed", None, "build-fp", "no authority_id published"),
+    ],
+    ids=["probe-timeout", "probe-401", "probe-undisclosed"],
+)
+def test_an_unconfirmed_probe_never_satisfies_a_resumed_expectation(probe) -> None:
+    with pytest.raises(ToolboxAuthorityUnconfirmed):
+        confirm_authority(probe, expected="store-old", base_url=BASE_URL)
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        AuthorityProbe("failed", None, None, "unreachable: refused"),
+        AuthorityProbe("undisclosed", None, None, "no authority_id published"),
+    ],
+    ids=["probe-unreachable", "probe-undisclosed"],
+)
+def test_an_unconfirmed_probe_cannot_bind_a_first_admission_either(probe) -> None:
+    """Fail-closed with no carve-out: a first admission with nothing
+    confirmed is refused exactly like a resumed one, never silently bound
+    to an unconfirmed (or UNKNOWN) placeholder."""
+    with pytest.raises(ToolboxAuthorityUnconfirmed):
+        confirm_authority(probe, expected=None, base_url=BASE_URL)
+
+
+def test_probe_failure_is_distinguishable_from_confirmed_substitution() -> None:
+    """The two refusal kinds are different exception types: a caller can
+    tell an inconclusive probe apart from a proven authority change."""
+    unconfirmed_probe = AuthorityProbe("failed", None, None, "timeout: slow")
+    substituted_probe = AuthorityProbe("confirmed", "store-new", None, "disclosed")
+    with pytest.raises(ToolboxAuthorityUnconfirmed) as unconfirmed:
+        confirm_authority(unconfirmed_probe, expected="store-old", base_url=BASE_URL)
+    with pytest.raises(ToolboxAuthoritySubstituted) as substituted:
+        confirm_authority(substituted_probe, expected="store-old", base_url=BASE_URL)
+    assert not isinstance(unconfirmed.value, ToolboxAuthoritySubstituted)
+    assert not isinstance(substituted.value, ToolboxAuthorityUnconfirmed)
+
+
+# --- check_response_authority: catches a race after a confirmed probe -----
+
+
+def test_response_authority_matching_expected_is_a_no_op() -> None:
+    response = httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-abc"})
+    check_response_authority(response, expected="store-abc", base_url=BASE_URL)
+
+
+def test_response_authority_disclosing_nothing_is_not_re_flagged() -> None:
+    """The pre-flight probe already settled unconfirmed-vs-confirmed; an
+    attempt's own response that discloses nothing is not downgraded to a
+    fresh refusal here (it would mask the real HTTP outcome)."""
+    response = httpx.Response(200)
+    check_response_authority(response, expected="store-abc", base_url=BASE_URL)
+
+
+def test_response_authority_disclosing_a_different_identity_is_a_substitution() -> None:
+    """The A -> B race: a pre-flight probe confirmed ``store-a``, but the
+    real dispatched attempt's own response discloses ``store-b``."""
+    response = httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-b"})
+    with pytest.raises(ToolboxAuthoritySubstituted, match="store-a.*store-b"):
+        check_response_authority(response, expected="store-a", base_url=BASE_URL)
+
+
+# --- check_operation_response_authority: the shared call-site gate --------
+
+
+def test_gate_is_a_no_op_without_an_operation() -> None:
+    response = httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-b"})
+    check_operation_response_authority(response, None, base_url=BASE_URL)
+
+
+def test_gate_is_a_no_op_when_the_call_did_not_opt_into_verification() -> None:
+    """A pre-existing, non-verifying caller is unaffected even if a future
+    Toolbox starts disclosing a different authority_id than its own
+    (unrelated) static placeholder."""
+    response = httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-b"})
+    with operation_context("task", "op-1", authority_id="store-a"):
+        check_operation_response_authority(response, None, base_url=BASE_URL)
+
+
+def test_gate_is_a_no_op_without_a_bound_expectation() -> None:
+    response = httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-b"})
+    with operation_context("task", "op-1", verify_authority=True):
+        check_operation_response_authority(
+            response, current_operation(), base_url=BASE_URL
+        )
+
+
+def test_gate_raises_when_verification_is_requested_and_the_response_disagrees() -> None:
+    response = httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-b"})
+    with operation_context(
+        "task", "op-1", authority_id="store-a", verify_authority=True
+    ):
+        with pytest.raises(ToolboxAuthoritySubstituted):
+            check_operation_response_authority(
+                response, current_operation(), base_url=BASE_URL
+            )

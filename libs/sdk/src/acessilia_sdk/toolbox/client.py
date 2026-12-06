@@ -11,6 +11,11 @@ from typing import Any, ClassVar, TypeVar
 
 import httpx
 
+from acessilia_sdk.toolbox.authority import (
+    check_operation_response_authority,
+    confirm_authority,
+    probe_authority,
+)
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, provider_default
 from acessilia_sdk.toolbox.catalog import (
     CatalogCache,
@@ -39,6 +44,7 @@ from acessilia_sdk.toolbox.errors import (
 from acessilia_sdk.toolbox.operation import (
     OperationAttemptInfo,
     OperationContext,
+    bind_authority,
     current_operation,
     operation_attempt,
     operation_headers,
@@ -257,6 +263,7 @@ class ToolboxCapabilityClient:
                 raise ToolboxProviderUnavailable(
                     f"Toolbox unavailable at {http.base_url}: {e}"
                 ) from e
+            _check_dispatched_authority(response, http.base_url)
             raise_for_error(response, capability_id)
             return response
 
@@ -298,15 +305,26 @@ class ToolboxCapabilityClient:
     ) -> list[tuple[ToolboxEndpoint, httpx.AsyncClient, CatalogCache | None]]:
         """Endpoints eligible for this call, enforcing any pinned operation authority.
 
-        Matches against each endpoint's ``authority_id`` -- its opaque
-        operational-authority identity -- never its ``base_url`` directly: a
-        verified identity may one day differ from the configured
-        reachability address at the same URL (#639/#1084 AR-02; the real,
-        Toolbox-confirmed identity is #632's HTTP wire binding, not yet
-        implemented, so ``authority_id`` still defaults to ``base_url`` today).
+        Matches against each endpoint's configured ``authority_id`` -- a
+        placeholder defaulting to ``base_url`` until it is live-verified --
+        never its ``base_url`` directly: a verified identity may one day
+        differ from the configured reachability address at the same URL
+        (#639/#1084 AR-02).
+
+        A call that opted into live verification
+        (``operation.verify_authority``) skips this static placeholder
+        match entirely: its expected identity is a confirmed opaque value
+        from a prior admission (recovered from the Core journal), which the
+        static per-endpoint placeholder was never meant to equal, and
+        :meth:`_confirm_authority` enforces the real match against each
+        endpoint's live-probed identity instead, inside the failover loop.
         """
         targets = list(zip(self.endpoints, self._clients, self._catalogs))
-        if operation is None or operation.authority_id is None:
+        if (
+            operation is None
+            or operation.authority_id is None
+            or operation.verify_authority
+        ):
             return targets
         matched = [
             target for target in targets
@@ -339,6 +357,19 @@ class ToolboxCapabilityClient:
         attempt has been dispatched to an authority, an availability/timeout
         failure leaves admission uncertain and never silently fails over to
         another independent endpoint (#639).
+
+        When the operation opted into live verification
+        (``OperationContext.verify_authority``, #1084/#1085 AR-02), the
+        endpoint's effective authority is probed and confirmed against the
+        identity recovered from the Core journal (``operation.authority_id``)
+        BEFORE the first attempt dispatches -- this runs here unconditionally
+        for such an operation, never merely as a side effect of an optional
+        ``on_before_attempt`` hook. A probe failure
+        (:class:`ToolboxAuthorityUnconfirmed`) or a confirmed mismatch
+        (:class:`ToolboxAuthoritySubstituted`) is neither retried on this
+        endpoint nor a reason to fail over to another one: both propagate at
+        once, since they are never evidence that the endpoint is merely
+        unavailable.
         """
         operation = current_operation()
         targets = self._select_targets(operation)
@@ -354,12 +385,14 @@ class ToolboxCapabilityClient:
             try:
                 if catalog is not None:
                     await check(catalog)
-                result = await self._with_retries(
-                    lambda: call(http),
-                    retries=self.retries if idempotent else 0,
-                    authority_id=endpoint.authority_id,
-                    on_dispatch=_mark_dispatched,
-                )
+                confirmed = await self._confirm_authority(operation, endpoint, http)
+                with bind_authority(confirmed):
+                    result = await self._with_retries(
+                        lambda: call(http),
+                        retries=self.retries if idempotent else 0,
+                        authority_id=confirmed or endpoint.authority_id,
+                        on_dispatch=_mark_dispatched,
+                    )
             except errors as exc:
                 if _blocks_failover(
                     exc,
@@ -376,6 +409,29 @@ class ToolboxCapabilityClient:
             if missing_error is not None:
                 raise missing_error
         raise _combined(causes)
+
+    async def _confirm_authority(
+        self,
+        operation: OperationContext | None,
+        endpoint: ToolboxEndpoint,
+        http: httpx.AsyncClient,
+    ) -> str | None:
+        """The endpoint's live-confirmed authority, or ``None`` when not requested.
+
+        ``None`` means the call did not opt into verification
+        (``operation.verify_authority``): the caller keeps using
+        ``endpoint.authority_id`` (the #1084 placeholder) exactly as before.
+        Otherwise probes and confirms (see
+        :mod:`acessilia_sdk.toolbox.authority`), returning the identity every
+        attempt on this endpoint should now report and expect.
+        """
+        if operation is None or not operation.verify_authority:
+            return None
+        probe = await probe_authority(http)
+        confirmation = confirm_authority(
+            probe, expected=operation.authority_id, base_url=endpoint.base_url
+        )
+        return confirmation.authority_id
 
     async def _with_retries(
         self,
@@ -573,6 +629,20 @@ def _combined(causes: list[tuple[str, ToolboxError]]) -> ToolboxError:
     if len(causes) == 1:
         return causes[0][1]
     return ToolboxUnavailable(causes)
+
+
+def _check_dispatched_authority(response: httpx.Response, base_url: httpx.URL) -> None:
+    """Defense-in-depth AR-02 check on the actual dispatched request's response.
+
+    A no-op unless the current operation opted into verification and has a
+    confirmed/expected authority bound
+    (:func:`acessilia_sdk.toolbox.operation.bind_authority` puts it there
+    before this call is made). Catches a substitution that happened between
+    the endpoint's pre-flight probe and this specific attempt.
+    """
+    check_operation_response_authority(
+        response, current_operation(), base_url=str(base_url)
+    )
 
 
 async def _require_compatible(

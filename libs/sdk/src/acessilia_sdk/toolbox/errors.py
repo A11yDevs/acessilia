@@ -143,6 +143,35 @@ class ToolboxAuthorityMismatch(ToolboxError):
     """
 
 
+class ToolboxAuthoritySubstituted(ToolboxError):
+    """A positively disclosed authority differs from the one expected (#1084/#1085 AR-02).
+
+    Raised only when the Toolbox's authenticated contractual surface
+    (``X-Acessilia-Authority-Id``, ref c5f75142) actually discloses a
+    *different* identity than the one previously bound in the Core journal
+    -- a confirmed substitution, never a guess. Deliberately not a
+    :class:`ToolboxProviderUnavailable` or :class:`ToolboxTimeout` subclass,
+    so callers that fail over on those families leave this one alone: an
+    identified operation must never be silently resumed or re-admitted under
+    a replacement authority, including one answering at the same URL.
+    """
+
+
+class ToolboxAuthorityUnconfirmed(ToolboxError):
+    """The effective operational authority could not be confirmed (#1084/#1085 AR-02).
+
+    Raised when the Toolbox's authenticated contractual surface is
+    unreachable, times out, refuses authentication, or simply discloses no
+    identity (today's Toolbox, pending #255's contract) -- i.e. whenever the
+    probe itself is inconclusive. This is deliberately distinct from
+    :class:`ToolboxAuthoritySubstituted`: a probe failure is never proof of
+    substitution, but it is equally never accepted as a positive identity
+    match -- a build/version fingerprint is diagnostic only and is never
+    substituted for a verified identity. Fails closed: no silent failover,
+    no implicit retry under an unconfirmed identity.
+    """
+
+
 def _describe(exc: ToolboxError) -> str:
     return f"{type(exc).__name__}: {exc}"
 
@@ -151,6 +180,8 @@ __all__ = [
     "ToolboxArtifactNotFound",
     "ToolboxAuthenticationError",
     "ToolboxAuthorityMismatch",
+    "ToolboxAuthoritySubstituted",
+    "ToolboxAuthorityUnconfirmed",
     "ToolboxCapabilityError",
     "ToolboxCapabilityNotFound",
     "ToolboxContractViolation",

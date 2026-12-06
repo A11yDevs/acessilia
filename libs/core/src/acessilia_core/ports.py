@@ -372,6 +372,7 @@ def remote_operation(
     capability: str | None = None,
     request_fingerprint: str | None = None,
     fallback_task_id: str | None = None,
+    verify_authority: bool = False,
 ) -> Iterator[str | None]:
     """Centralized pre-submit correlation, authority binding and outcome tracking (#639).
 
@@ -384,6 +385,16 @@ def remote_operation(
     3. Finalizes the durable state conservatively according to the outcome
        (``finished``, ``cancelled``, ``unresolved``, or ``failed``), never
        marking a timed-out or unsubmitted call as ``finished``.
+
+    ``verify_authority`` opts into the SDK's live AR-02 confirmation
+    (:mod:`acessilia_sdk.toolbox.authority`): the Core's own ``authority``
+    guess is then never journaled as a pre-verified identity (only the
+    SDK's own live-confirmed value, reported back through the pre-attempt
+    hook, is), and ``operation_context`` is told to run the probe/confirm
+    step unconditionally inside ``_with_failover`` rather than trusting the
+    endpoint's configured placeholder. Defaults to ``False``: every existing
+    caller keeps today's unverified placeholder behaviour unchanged, pending
+    Toolbox #255 publishing the real identity contract.
     """
     if operations is None:
         if fallback_task_id is None:
@@ -391,7 +402,10 @@ def remote_operation(
             return
         ephemeral_id = new_operation_id()
         with operation_context(
-            fallback_task_id, ephemeral_id, authority_id=authority
+            fallback_task_id,
+            ephemeral_id,
+            authority_id=None if verify_authority else authority,
+            verify_authority=verify_authority,
         ):
             yield ephemeral_id
         return
@@ -399,13 +413,15 @@ def remote_operation(
     operation_id = _begin_operation(
         operations,
         kind,
-        authority=authority,
+        authority=None if verify_authority else authority,
         capability=capability,
         request_fingerprint=request_fingerprint,
     )
     authority_lookup = getattr(operations, "authority_for", None)
     bound_authority = (
-        authority_lookup(operation_id) if callable(authority_lookup) else authority
+        authority_lookup(operation_id)
+        if callable(authority_lookup)
+        else (None if verify_authority else authority)
     )
     mark_fn = getattr(operations, "mark_submitted", None)
     submitted = False
@@ -427,6 +443,7 @@ def remote_operation(
             operations.job_id,
             operation_id,
             authority_id=bound_authority,
+            verify_authority=verify_authority,
             on_before_attempt=_before_attempt,
         ):
             yield operation_id

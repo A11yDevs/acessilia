@@ -26,6 +26,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxTimeout,
 )
 from acessilia_sdk.toolbox.operation import current_operation
+from backend.services.operation_journal import OperationJournalUnavailableError
 
 
 @dataclass
@@ -188,3 +189,93 @@ def test_the_authority_actually_bound_by_reserve_is_used_not_the_requested_one()
     operations = PinnedOperations()
     with remote_operation(operations, "primary", authority="http://requested.test"):
         assert current_operation().authority_id == "http://recovered.test"
+
+
+# --- verify_authority opt-in (#1084/#1085 AR-02 reconciliation) ------------
+#
+# ``verify_authority=True`` hands binding over to the SDK's own live
+# probe/confirm (``acessilia_sdk.toolbox.authority``, exercised in
+# ``libs/sdk/tests/test_failover.py``): Core must never journal its own
+# pre-dispatch guess as though it were already a verified identity.
+
+
+def test_verify_authority_ignores_the_caller_s_guess_at_reservation_time():
+    operations = MemoryOperations()
+
+    with remote_operation(
+        operations, "primary", authority="http://guessed.test", verify_authority=True
+    ):
+        pass
+
+    assert operations.events[0] == ("begin", "primary-1", None)
+
+
+def test_verify_authority_is_reported_on_the_operation_context():
+    operations = MemoryOperations()
+
+    with remote_operation(operations, "primary", verify_authority=True):
+        assert current_operation().verify_authority is True
+        assert current_operation().authority_id is None
+
+
+def test_verify_authority_default_false_still_journals_the_guess():
+    """The default is unaffected: an existing caller that never opts in
+    keeps journaling its own guess exactly as before."""
+    operations = MemoryOperations()
+
+    with remote_operation(operations, "primary", authority="http://guessed.test"):
+        pass
+
+    assert operations.events[0] == ("begin", "primary-1", "http://guessed.test")
+
+
+def test_verify_authority_without_a_registry_binds_no_unverified_placeholder():
+    with remote_operation(
+        None,
+        "primary",
+        authority="http://guessed.test",
+        fallback_task_id="scope-1",
+        verify_authority=True,
+    ):
+        context = current_operation()
+        assert context.authority_id is None
+        assert context.verify_authority is True
+
+
+def test_verify_authority_falls_back_to_none_without_an_authority_for_lookup():
+    """A minimal ``RemoteOperations`` double with no ``authority_for`` method
+    must not resurrect the caller's unverified guess as the expectation."""
+
+    class NoLookupOperations:
+        job_id = "job-1"
+
+        def begin(self, kind, *, authority=None, capability=None, request_fingerprint=None):
+            return "op-1"
+
+        def finish(self, operation_id, *, state="finished", persist=True):
+            return None
+
+    with remote_operation(
+        NoLookupOperations(), "primary", authority="http://guessed.test", verify_authority=True
+    ):
+        assert current_operation().authority_id is None
+
+
+def test_a_storage_failure_at_reservation_propagates_before_any_submission():
+    """#1084's fail-closed journal: a reservation failure (SQLite outage,
+    simulated here) must propagate immediately, before the body runs and
+    before any ``mark_submitted``/``finish`` bookkeeping -- no premature
+    submission under an uncertain journal."""
+
+    class FailingOperations(MemoryOperations):
+        def begin(self, kind, *, authority=None, capability=None, request_fingerprint=None):
+            raise OperationJournalUnavailableError("sqlite outage")
+
+    operations = FailingOperations()
+    entered = False
+    with pytest.raises(OperationJournalUnavailableError):
+        with remote_operation(operations, "primary", verify_authority=True):
+            entered = True
+
+    assert entered is False
+    assert operations.events == []

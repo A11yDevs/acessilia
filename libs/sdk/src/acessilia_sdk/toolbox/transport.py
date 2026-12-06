@@ -14,6 +14,7 @@ from typing import Any, NoReturn, cast
 
 import httpx
 
+from acessilia_sdk.toolbox.authority import check_operation_response_authority
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, ToolboxCapability
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
@@ -36,7 +37,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxUnsupportedMediaType,
     ToolboxUploadTooLarge,
 )
-from acessilia_sdk.toolbox.operation import operation_headers
+from acessilia_sdk.toolbox.operation import current_operation, operation_headers
 
 _MEDIA_TYPES = {
     ".pdf": "application/pdf",
@@ -255,6 +256,9 @@ async def execute_capability(
             f"Toolbox indisponível em {http.base_url}: {e}"
         ) from e
 
+    check_operation_response_authority(
+        response, current_operation(), base_url=str(http.base_url)
+    )
     raise_for_error(response, capability_id)
     try:
         result = response.json()
