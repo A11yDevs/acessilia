@@ -30,6 +30,10 @@ from acessilia_core.pipeline.payload import (
     records_visual_failures,
 )
 from acessilia_core.ports import RunOutcome
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    is_automatic_recovery,
+)
 from backend.agents.state_manager import TaskCancelledError, state_manager
 from backend.config.processing_identity import processing_cache_configuration
 from backend.config.settings import Settings, settings
@@ -278,6 +282,36 @@ def _cleanup_task_operations(task_id: str) -> None:
         logger.warning("Could not clear operation journal for task {}: {}", task_id, exc)
 
 
+async def _execute_pipeline(
+    file_path: Path, status_callback: Callable[[str], Coroutine[Any, Any, None]] | None, mode: str,
+    custom_prompt: str | None, thinking_mode: bool, config: CoreConfig,
+    task_id: str, run_outcome: RunOutcome,
+) -> str | dict[str, Any]:
+    try:
+        return await agente.execute(
+            file_path,
+            file_path.parent,
+            status_callback,
+            mode=mode,
+            structured_output=True,
+            custom_prompt=custom_prompt,
+            thinking_mode=thinking_mode,
+            config=config,
+            model_calls=get_model_calls(),
+            ports=service_run_ports(task_id, outcome=run_outcome),
+        )
+    except Exception:
+        # A cancellation that arrives while the extraction thread is
+        # running must win over the timeout/error it produces when it ends.
+        state_manager.verificar_cancelamento(task_id)
+        raise
+    finally:
+        if is_automatic_recovery():
+            operation_registry.release_task(task_id)
+        else:
+            _cleanup_task_operations(task_id)
+
+
 async def process(
     file_path: Path,
     status_callback: Callable[[str], Coroutine] | None = None,
@@ -380,26 +414,10 @@ async def process(
             )
         state_manager.verificar_cancelamento(task_id)
 
-        try:
-            resultado = await agente.execute(
-                file_path,
-                file_path.parent,
-                status_callback,
-                mode=mode,
-                structured_output=True,
-                custom_prompt=custom_prompt,
-                thinking_mode=thinking_mode,
-                config=config,
-                model_calls=get_model_calls(),
-                ports=service_run_ports(task_id, outcome=run_outcome),
-            )
-        except Exception:
-            # A cancellation that arrives while the extraction thread is
-            # running must win over the timeout/error it produces when it ends.
-            state_manager.verificar_cancelamento(task_id)
-            raise
-        finally:
-            _cleanup_task_operations(task_id)
+        resultado = await _execute_pipeline(
+            file_path, status_callback, mode, custom_prompt, thinking_mode,
+            config, task_id, run_outcome,
+        )
 
         canonical_metadata: dict[str, Any] | None = None
         technical_warnings: list[str] | None = None
@@ -461,6 +479,11 @@ async def process(
         if status_callback:
             await status_callback(t(STAGE_PROCESSING_FINISHED))
         return canonical_document
+
+    except ToolboxRecoveryRequired:
+        # The worker persists suspension; neither failure cleanup nor physical
+        # termination can be inferred from missing recovery evidence.
+        raise
 
     except TaskCancelledError:
         logger.info(t(LOG_TASK_CANCELLED_BY_USER).format(task_id=task_id))

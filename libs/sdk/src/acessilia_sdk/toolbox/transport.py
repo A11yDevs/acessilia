@@ -40,6 +40,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxUploadTooLarge,
 )
 from acessilia_sdk.toolbox.operation import current_operation, operation_headers
+from acessilia_sdk.toolbox.recovery import require_new_execution
 
 _MEDIA_TYPES = {
     ".pdf": "application/pdf",
@@ -224,6 +225,7 @@ async def execute_capability(
     ``artifact_id`` is given it wins. ``http`` must carry the Toolbox base URL
     and auth headers. Returns the full response envelope.
     """
+    require_new_execution()
     spec = require_capability(capability_id)
     if file_path is None and artifact_id is None and upload is None:
         raise ValueError("Forneça file_path ou artifact_id")

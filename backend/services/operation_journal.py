@@ -588,12 +588,15 @@ def reserve(
     request_fingerprint: str | None = None,
     candidate_operation_id: str | None = None,
     verify_authority: bool | None = None,
+    allow_create: bool = True,
 ) -> JournalReservation:
     """Atomically recover or durably reserve an operation identity BEFORE 1st submission.
 
     Core callers pass an explicit verification profile. ``None`` preserves an
     existing profile; new direct reservations default to protected verification.
     An admitted profile is never silently downgraded or upgraded.
+    ``allow_create=False`` requires an existing correlation, atomically: a
+    restart cannot turn an expired/missing row into permission for a new ID.
 
     Runs inside ``BEGIN IMMEDIATE``:
     - Existing row -> returns the original ``operation_id`` without overwriting it,
@@ -638,6 +641,8 @@ def reserve(
                 existing = _fetch_entry(conn, task_id, slot) or existing
             return JournalReservation(entry=existing, created=False)
 
+        if not allow_create:
+            raise OperationCorrelationConflictError("Automatic recovery requires an existing correlation")
         profile = verify_authority is not False
         op_id = candidate_operation_id or uuid.uuid4().hex
         conn.execute(

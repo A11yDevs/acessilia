@@ -9,6 +9,7 @@ import shutil
 import time
 import uuid
 import zipfile
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,6 +57,7 @@ from acessilia_core.i18n.stage_messages import (
 from acessilia_core.logger import logger
 from acessilia_core.ports import RunOutcome
 from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
 from backend.agents.state_manager import TaskCancelledError, state_manager, trim_stage
 from backend.api.export_plan import (
     AUDIO_STEP,
@@ -264,11 +266,14 @@ class ApiJob:
     output_dir: Path | None = None
     #: Enclose the delivered objects in markers; None follows OBJECT_MARKERS_ENABLED.
     object_markers: bool | None = None
+    #: Trusted restart recovery; a new user submission keeps its own identity.
+    recovery: bool = False
 
 
 def _job_from_record(record: dict[str, Any]) -> ApiJob:
     """The job a durable record describes; raises on a malformed payload."""
     payload = dict(record["request"])
+    payload["recovery"] = True
     payload["file_path"] = Path(payload["file_path"])
     payload["output_dir"] = (
         Path(payload["output_dir"]) if payload.get("output_dir") else None
@@ -284,13 +289,25 @@ def _required_export_fields(step: ExportStep) -> tuple[str, str, float]:
     return step.requires_flag, step.stage_msgid, step.progress
 
 
+def _recovery_scope(
+    run: Callable[..., Coroutine[Any, Any, JobOutcome]],
+) -> Callable[..., Coroutine[Any, Any, JobOutcome]]:
+    @functools.wraps(run)
+    async def scoped(self: JobExecutor, job: ApiJob) -> JobOutcome:
+        with automatic_recovery(job.recovery):
+            return await run(self, job)
+    return scoped
+
+
 class JobExecutor:
     def __init__(self) -> None:
         self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
 
     async def _run_in_executor(self, fn, *args, **kwargs):
         loop = asyncio.get_running_loop()
-        operation = loop.run_in_executor(self._executor, functools.partial(fn, *args, **kwargs))
+        operation = loop.run_in_executor(
+            self._executor, copy_context().run, functools.partial(fn, *args, **kwargs)
+        )
         try:
             return await asyncio.shield(operation)
         except asyncio.CancelledError:
@@ -580,6 +597,7 @@ class JobExecutor:
 
         return status_callback
 
+    @_recovery_scope
     async def run(self, job: ApiJob) -> JobOutcome:
         task_id = job.task_id
         started_at = time.time()
@@ -806,6 +824,10 @@ class JobExecutor:
             )
             return "done"
 
+        except ToolboxRecoveryRequired as error:
+            preserve_for_resume = True
+            await self._suspend_recovery(task_id, attempt_id, outcome, error)
+            return "interrupted"
         except (TaskCancelledError, asyncio.CancelledError) as error:
             if result_published:
                 state_manager.atualizar(task_id, email_delivery="unknown" if job.email else None)
@@ -822,19 +844,7 @@ class JobExecutor:
                     "Job {}: service shutdown; keeping it resumable", task_id
                 )
                 raise
-            state_manager.atualizar(task_id, status="cancelled", etapa=t(STAGE_CANCELLED_BY_USER))
-            await self._finish_attempt(
-                task_id, attempt_id, state="cancelled", outcome=outcome
-            )
-            if out_dir is not None:
-                _remove_output_dir(out_dir)
-            logger.info(t(LOG_JOB_CANCELLED).format(task_id=task_id))
-            await finalizar_conversao(
-                task_id=task_id,
-                status="cancelled",
-                tempo_segundos=time.time() - started_at,
-            )
-            return "cancelled"
+            return await self._cancel_run(task_id, started_at, out_dir, attempt_id, outcome)
         except Exception as e:
             if result_published:
                 state_manager.atualizar(task_id, email_delivery="unknown" if job.email else None)
@@ -860,6 +870,43 @@ class JobExecutor:
                         job.file_path.unlink()
                     except OSError:
                         pass
+
+    async def _cancel_run(
+        self, task_id: str, started_at: float, out_dir: Path | None,
+        attempt_id: str | None, outcome: RunOutcome,
+    ) -> JobOutcome:
+        state_manager.atualizar(task_id, status="cancelled", etapa=t(STAGE_CANCELLED_BY_USER))
+        await self._finish_attempt(
+            task_id, attempt_id, state="cancelled", outcome=outcome
+        )
+        if out_dir is not None:
+            _remove_output_dir(out_dir)
+        logger.info(t(LOG_JOB_CANCELLED).format(task_id=task_id))
+        await finalizar_conversao(
+            task_id=task_id,
+            status="cancelled",
+            tempo_segundos=time.time() - started_at,
+        )
+        return "cancelled"
+
+    async def _suspend_recovery(
+        self, task_id: str, attempt_id: str | None, outcome: RunOutcome,
+        error: ToolboxRecoveryRequired,
+    ) -> None:
+        state_manager.errar(
+            task_id, t("Automatic recovery suspended. Reconciliation or a new submission is required.")
+        )
+        task = state_manager.obter(task_id)
+        if task is None:
+            raise RuntimeError("Cannot persist recovery suspension without the job")
+        task["recovery_required"] = error.reason
+        status = get_job_status(task_id)
+        # This is a local suspension, never proof of remote failure or drain.
+        await run_blocking(save_status, task_id, status)
+        await self._finish_attempt(
+            task_id, attempt_id, state="interrupted", outcome=outcome,
+            error_type=type(error).__name__,
+        )
 
     async def _finish_failed_run(
         self,

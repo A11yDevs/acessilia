@@ -1,0 +1,103 @@
+"""Retained-result reads never fall back to provider execution, including races."""
+
+import asyncio
+
+import httpx
+import pytest
+import respx
+
+from acessilia_sdk.toolbox.clients import ToolboxStructureClient
+from acessilia_sdk.toolbox.operation import operation_context
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    automatic_recovery,
+    is_automatic_recovery,
+)
+from acessilia_sdk.toolbox.transport import execute_capability
+
+BASE = "http://original.test"
+RESULT = BASE + "/v1/operations/original-operation/result"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["404", "410", "503", "timeout", "json", "wrong_task"])
+async def test_failed_result_read_cannot_retry_or_readmit_after_pruning(failure):
+    # Admission and secondary routes are deliberately asserted UNCALLED below.
+    with respx.mock(assert_all_called=False) as router:
+        execute = router.post(BASE + "/v1/capabilities/document.structure.extract:execute").respond(200)
+        secondary = router.route(host="secondary.test").respond(200)
+        read = router.get(RESULT)
+        if failure == "timeout":
+            read.mock(side_effect=httpx.ReadTimeout("lost result read"))
+        elif failure == "json":
+            read.respond(200, text="broken JSON", headers={"X-Acessilia-Authority-Id": "original"})
+        elif failure == "wrong_task":
+            read.respond(200, json={
+                "task_id": "another-task", "authority_id": "original", "operation_id": "original-operation",
+                "contract_version": "operations.v1-candidate", "capability": "document.structure.extract@1",
+                "capability_version": 1, "status": "succeeded",
+                "provider": "docling",
+            }, headers={"X-Acessilia-Authority-Id": "original"})
+        else:
+            read.respond(int(failure), json={"code": "expired_or_unavailable"}, headers={"X-Acessilia-Authority-Id": "original"})
+        client = ToolboxStructureClient(endpoints=[BASE, "http://secondary.test"], retries=3)
+        try:
+            with automatic_recovery(), operation_context(
+                "task", "original-operation", authority_id="original", verify_authority=True,
+            ), pytest.raises(ToolboxRecoveryRequired):
+                await client.extract_structure(artifact_id="input")
+        finally:
+            await client.close()
+        assert read.call_count == 1 and not execute.called and not secondary.called
+
+
+@pytest.mark.asyncio
+async def test_direct_transport_cannot_bypass_recovery_or_allocate_an_admission():
+    async with httpx.AsyncClient(base_url=BASE) as http:
+        with automatic_recovery(), pytest.raises(ToolboxRecoveryRequired):
+            await execute_capability(http, "document.structure.extract", provider="docling", artifact_id="input")
+
+
+@pytest.mark.asyncio
+async def test_recovery_scope_is_isolated_from_explicit_new_jobs():
+    async def mode(recovering):
+        with automatic_recovery(recovering):
+            await asyncio.sleep(0)
+            return is_automatic_recovery()
+
+    assert await asyncio.gather(mode(True), mode(False)) == [True, False]
+    assert not is_automatic_recovery()
+
+
+@pytest.mark.parametrize("mode", ["false", "true", None, 0, 1])
+def test_recovery_mode_requires_an_explicit_boolean(mode):
+    with pytest.raises(TypeError), automatic_recovery(mode):
+        pytest.fail("A non-boolean value selected an execution policy")
+    assert not is_automatic_recovery()
+
+
+@pytest.mark.asyncio
+async def test_pruning_after_result_read_cannot_turn_recovery_into_an_admission():
+    marker_retained = [True]
+
+    def prune_after_read(request):
+        assert request.headers["X-Acessilia-Operation-Id"] == "original-operation"
+        marker_retained[0] = False
+        return httpx.Response(200, headers={"X-Acessilia-Authority-Id": "original"}, json={
+            "operation_id": "original-operation", "authority_id": "original",
+            "contract_version": "operations.v1-candidate", "capability": "document.structure.extract@1",
+            "capability_version": 1, "provider": "docling", "status": "succeeded", "document": {},
+        })
+
+    with respx.mock() as router:
+        read = router.get(RESULT).mock(side_effect=prune_after_read)
+        client = ToolboxStructureClient(base_url=BASE, provider="docling")
+        try:
+            with automatic_recovery(), operation_context(
+                "task", "original-operation", authority_id="original", verify_authority=True,
+            ):
+                result = await client.extract_structure(artifact_id="input")
+        finally:
+            await client.close()
+        assert result["status"] == "succeeded" and not marker_retained[0]
+        assert read.call_count == 1 and len(router.calls) == 1
