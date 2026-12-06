@@ -1,0 +1,207 @@
+{
+  "fixture_version": 1,
+  "kind": "synthetic-core-correlated-observations",
+  "source_revision": "1171b5e35b96b2957f0b000c7475089c9bf6ddf7",
+  "payload_schema_source": "tests/fixtures/toolbox-schemas/latex@1.json (pinned SDK reader; not a live provider result)",
+  "result": {
+    "$schema": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+    "schema_version": "1.0.0",
+    "task_id": "fixture-task",
+    "call": {
+      "call_id": "fixture-call-formula-a",
+      "target_id": "formula-a",
+      "manifest_id": "fixture-manifest",
+      "manifest_revision": 3,
+      "context_fingerprint": "fixture-context-a-r3",
+      "input_fingerprint": "fixture-crop-a",
+      "capability_id": "math.recognize",
+      "capability_version": 1,
+      "request_fingerprint": "fixture-immutable-command-a"
+    },
+    "operation": {
+      "operation_id": "fixture-operation-a",
+      "authority_id": "fixture-store-a",
+      "profile": "operations.v1-candidate",
+      "attempt_id": "fixture-http-1"
+    },
+    "outcome": {
+      "kind": "result",
+      "contract": {
+        "identity": "urn:a11y-devs:schema:latex:1.0.0",
+        "version": "1.0.0",
+        "validator_id": "acessilia_sdk.toolbox.results.LatexResult",
+        "validator_version": 1
+      },
+      "payload": {
+        "latex": "x + y",
+        "confidence": 0.9
+      }
+    },
+    "plan_binding": {
+      "plan_id": "fixture-plan-1",
+      "step_index": 1
+    }
+  },
+  "reference_result": {
+    "$schema": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+    "schema_version": "1.0.0",
+    "task_id": "fixture-task",
+    "call": {
+      "call_id": "fixture-call-formula-a",
+      "target_id": "formula-a",
+      "manifest_id": "fixture-manifest",
+      "manifest_revision": 3,
+      "context_fingerprint": "fixture-context-a-r3",
+      "input_fingerprint": "fixture-crop-a",
+      "capability_id": "math.recognize",
+      "capability_version": 1,
+      "request_fingerprint": "fixture-immutable-command-a"
+    },
+    "operation": {
+      "operation_id": "fixture-operation-a",
+      "authority_id": "fixture-store-a",
+      "profile": "operations.v1-candidate",
+      "attempt_id": "fixture-http-1"
+    },
+    "outcome": {
+      "kind": "result",
+      "contract": {
+        "identity": "urn:a11y-devs:schema:latex:1.0.0",
+        "version": "1.0.0",
+        "validator_id": "acessilia_sdk.toolbox.results.LatexResult",
+        "validator_version": 1
+      },
+      "reference": {
+        "artifact_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "media_type": "application/json",
+        "size": 18,
+        "store": null
+      },
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "plan_binding": {
+      "plan_id": "fixture-plan-1",
+      "step_index": 1
+    }
+  },
+  "failure": {
+    "$schema": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+    "schema_version": "1.0.0",
+    "task_id": "fixture-task",
+    "call": {
+      "call_id": "fixture-call-formula-a",
+      "target_id": "formula-a",
+      "manifest_id": "fixture-manifest",
+      "manifest_revision": 3,
+      "context_fingerprint": "fixture-context-a-r3",
+      "input_fingerprint": "fixture-crop-a",
+      "capability_id": "math.recognize",
+      "capability_version": 1,
+      "request_fingerprint": "fixture-immutable-command-a"
+    },
+    "operation": {
+      "operation_id": "fixture-operation-a",
+      "authority_id": "fixture-store-a",
+      "profile": "operations.v1-candidate",
+      "attempt_id": "fixture-http-1"
+    },
+    "outcome": {
+      "kind": "failure",
+      "code": "provider_output_invalid",
+      "evidence": {
+        "state": "failed",
+        "terminal": true,
+        "physical_execution": "possibly_active",
+        "observed_authority_id": "fixture-store-a"
+      }
+    },
+    "plan_binding": {
+      "plan_id": "fixture-plan-1",
+      "step_index": 1
+    }
+  },
+  "cancelled": {
+    "$schema": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+    "schema_version": "1.0.0",
+    "task_id": "fixture-task",
+    "call": {
+      "call_id": "fixture-call-formula-a",
+      "target_id": "formula-a",
+      "manifest_id": "fixture-manifest",
+      "manifest_revision": 3,
+      "context_fingerprint": "fixture-context-a-r3",
+      "input_fingerprint": "fixture-crop-a",
+      "capability_id": "math.recognize",
+      "capability_version": 1,
+      "request_fingerprint": "fixture-immutable-command-a"
+    },
+    "operation": {
+      "operation_id": "fixture-operation-a",
+      "authority_id": "fixture-store-a",
+      "profile": "operations.v1-candidate",
+      "attempt_id": "fixture-http-1"
+    },
+    "outcome": {
+      "kind": "cancelled",
+      "code": "operation_cancelled",
+      "evidence": {
+        "state": "cancelled",
+        "terminal": true,
+        "physical_execution": "possibly_active"
+      }
+    },
+    "plan_binding": {
+      "plan_id": "fixture-plan-1",
+      "step_index": 1
+    }
+  },
+  "inconclusive": {
+    "$schema": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+    "schema_version": "1.0.0",
+    "task_id": "fixture-task",
+    "call": {
+      "call_id": "fixture-call-formula-a",
+      "target_id": "formula-a",
+      "manifest_id": "fixture-manifest",
+      "manifest_revision": 3,
+      "context_fingerprint": "fixture-context-a-r3",
+      "input_fingerprint": "fixture-crop-a",
+      "capability_id": "math.recognize",
+      "capability_version": 1,
+      "request_fingerprint": "fixture-immutable-command-a"
+    },
+    "operation": {
+      "operation_id": "fixture-operation-a",
+      "authority_id": "fixture-store-a",
+      "profile": "operations.v1-candidate",
+      "attempt_id": "fixture-http-1"
+    },
+    "outcome": {
+      "kind": "inconclusive",
+      "code": "operation_wait_timeout",
+      "evidence": {
+        "state": "running",
+        "terminal": false,
+        "physical_execution": "active"
+      }
+    },
+    "plan_binding": {
+      "plan_id": "fixture-plan-1",
+      "step_index": 1
+    }
+  },
+  "oracles": {
+    "new_http_attempt": "redelivery",
+    "replacement_plan": "redelivery",
+    "changed_latex": "conflict",
+    "current_context_advance_for_new_consumption": "binding_mismatch",
+    "committed_replay_at_original_binding": "redelivery"
+  },
+  "limits": [
+    "Synthetic inputs, not a published Toolbox envelope or historical checkpoint",
+    "No HTTP, provider, journal write, logical decision or commitment protocol",
+    "Reference-only result verifies metadata shape, not retrieval or artifact bytes",
+    "Call IDs and fingerprints are explicit fixture values, not a key-generation policy"
+  ]
+}
