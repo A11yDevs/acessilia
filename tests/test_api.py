@@ -842,8 +842,13 @@ def test_cancel_respects_task_state(client, monkeypatch, status):
         assert manager.foi_cancelada(task_id) == (status == "cancelled")
 
 
-@pytest.mark.parametrize("verify_authority", [False, True])
-def test_cancel_reports_a_requested_remote_cancellation(client, monkeypatch, verify_authority):
+@pytest.mark.parametrize(("verify_authority", "state"), [
+    (False, "cancel_requested"),
+    (True, "queued"),
+    (True, "running"),
+    (True, "reconciling"),
+])
+def test_cancel_reports_a_requested_remote_cancellation(client, monkeypatch, verify_authority, state):
     from backend.agents.state_manager import StateManager
     from backend.api import worker
     from backend.services import remote_cancellation
@@ -866,10 +871,13 @@ def test_cancel_reports_a_requested_remote_cancellation(client, monkeypatch, ver
             )
             return remote_cancellation.OperationCancelResult(
                 operation_id=operation_id,
-                state="cancel_requested",
+                state=state,
                 cancel_requested=True,
                 authority_id=authority,
+                # The SDK supplies local request scope; this is not a wire echo.
                 task_id=task_id,
+                terminal=False if verify_authority else None,
+                physical_execution="active" if verify_authority else None,
             )
 
         async def close(self):
@@ -879,6 +887,7 @@ def test_cancel_reports_a_requested_remote_cancellation(client, monkeypatch, ver
     try:
         response = client.post(f"/api/v1/jobs/{task_id}/cancel")
         assert response.status_code == 200
+        assert response.json()["status"] == "cancelled"
         assert response.json()["remote_cancellation"] == "requested"
         assert client.get(f"/api/v1/jobs/{task_id}").json()["remote_cancellation"] == "requested"
     finally:
