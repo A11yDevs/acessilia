@@ -68,7 +68,7 @@ async def test_probe_confirms_from_the_body_field_when_no_header() -> None:
 
 
 @pytest.mark.asyncio
-async def test_probe_header_wins_over_a_conflicting_body_field() -> None:
+async def test_probe_rejects_conflicting_header_and_body_identity() -> None:
     probe = await _probe(
         lambda r: r.get(f"{BASE_URL}/v1/operations/authority").mock(
             return_value=httpx.Response(
@@ -78,7 +78,7 @@ async def test_probe_header_wins_over_a_conflicting_body_field() -> None:
             )
         )
     )
-    assert probe.authority_id == "store-abc"
+    assert probe.outcome == "failed" and probe.authority_id is None
 
 
 # --- probe_authority: a build fingerprint is never identity ---------------

@@ -30,6 +30,7 @@ execution. Two things this module deliberately never does:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -91,7 +92,8 @@ def _positive_identity(value: str | None) -> str | None:
 
 
 async def probe_authority(
-    http: httpx.AsyncClient, *, expected: str | None = None
+    http: httpx.AsyncClient, *, expected: str | None = None,
+    request_headers: Mapping[str, str] | None = None,
 ) -> AuthorityProbe:
     """Discover the store identity through Toolbox's authenticated operations surface.
 
@@ -102,7 +104,9 @@ async def probe_authority(
     try:
         response = await http.get(
             "/v1/operations/authority",
-            headers={EXPECTED_AUTHORITY_ID_HEADER: expected} if expected else {},
+            headers={**(request_headers or {}), **(
+                {EXPECTED_AUTHORITY_ID_HEADER: expected} if expected else {}
+            )},
         )
     except httpx.TimeoutException as exc:
         return AuthorityProbe("failed", None, None, f"timeout: {exc}")
@@ -123,8 +127,17 @@ async def probe_authority(
         payload = response.json()
     except ValueError:
         payload = None
+    if not isinstance(payload, dict):
+        return AuthorityProbe("undisclosed", None, None, "malformed authority response")
     fingerprint = diagnostic_fingerprint(payload)
-    body_field = payload.get("authority_id") if isinstance(payload, dict) else None
+    body_field = payload.get("authority_id")
+    if header_field is not None and _positive_identity(header_field) is None:
+        return AuthorityProbe("undisclosed", None, fingerprint, "no authority_id published")
+    if body_field is not None and (
+        not isinstance(body_field, str)
+        or (header_field is not None and _positive_identity(body_field) != _positive_identity(header_field))
+    ):
+        return AuthorityProbe("failed", None, fingerprint, "inconsistent authority response")
     disclosed = _positive_identity(
         header_field if header_field is not None
         else body_field if isinstance(body_field, str) else None

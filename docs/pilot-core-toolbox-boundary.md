@@ -21,6 +21,15 @@ then persists the confirmed identity and submission intent in its existing
 SQLite journal before SDK dispatch. Every verified attempt sends
 `X-Acessilia-Expected-Authority-Id` and checks the response identity.
 
+The journal persists the selected verification profile. Turning the deployment
+setting off affects new legacy operations; it never downgrades a recovered
+verified operation, its expected identity, or extraction's verified staging
+rules. An unsubmitted legacy reservation may explicitly opt in; an admitted
+legacy operation requires explicit reconciliation before changing profile.
+Rows predating this profile column are conservatively protected against
+silent downgrade, including on read before schema migration. URL/unknown rows
+are not silently adopted as verified store identities.
+
 The accepted extraction path is:
 
 1. Stage input through `/v1/artifacts` without operation/task/attempt headers.
@@ -47,6 +56,46 @@ Do not enable verification to silently adopt legacy rows whose authority is a
 URL or unknown. Such rows require explicit operational reconciliation; no
 automatic rebinding is implemented.
 
+## Authority-bound cancellation (RV-07)
+
+Cancellation recovers the operation ID, original authority and profile from the
+journal, including after restart and after the local waiter has ended. For a
+verified operation, a missing/UNKNOWN binding is inconclusive. Authenticated
+identity discovery may read configured endpoints to locate that **same**
+authority, but only its matching endpoint receives a cancel POST. Both reads
+and the POST carry the expected authority and fresh attempt IDs. A refusal or
+uncertain POST ends that request; no independent authority receives a fallback
+POST. Legacy, unverified callers retain their existing cancellation broadcast.
+
+The actual POST response must confirm authority, operation ID and task scope
+(`task_id` in the body or `X-Acessilia-Task-Id` in the response), with coherent
+state/acknowledgement fields. Missing/UNKNOWN identity, mismatches, 401, 404,
+timeouts and malformed answers produce an inconclusive `failed` cancel result;
+they never establish `cancelled`, `finished` or `not_found`, and never erase or
+rebind the original journal entry. Conflicting discovery header/body identities
+are also refused. `cancel_requested` remains acknowledgement, not cancellation.
+A committed `finished` journal state cannot be overwritten by a late cancel.
+
+The SDK requests `X-Acessilia-Operations-Profile: operations.v1-candidate` for
+cancellation evidence. Logical terminal results without correlated
+`physical_execution=idle|drained` retain conservative unresolved accounting;
+`active`, `possibly_active`, or missing physical evidence never release that
+reservation. A validated `finished` result stays logically finished in the
+cancel result, even while physical accounting remains unresolved. Terminal
+reconciliation persists the journal before releasing the in-memory reservation.
+
+**Serialized Toolbox dependency, pending:** after the current Toolbox developer
+finishes, its cancel route/store must enforce canonical
+`X-Acessilia-Expected-Authority-Id` **before** mutating `cancel_requested`,
+including a store replacement between discovery and POST. The response also
+needs authenticated task-scope correlation (body or response header) and the
+candidate profile's physical evidence for confirmed physical reconciliation.
+The present legacy cancellation projection omits task scope; the SDK deliberately
+refuses that insufficient evidence for verified cancellation. Client-side
+preflight/response checks cannot prevent or undo a wrong-store mutation by a
+server lacking the pre-mutation guard. The A-to-B guard regression uses a
+simulated server; actual serialized Toolbox HTTP qualification remains pending.
+
 ## Integration and rollout order
 
 Toolbox stack: #257 → #258 → #259. #258 and #259 originally had no CI because
@@ -71,8 +120,12 @@ surface, never precede it. This document does not perform that rollout.
 
 ## Reviewer disposition and limits
 
-- RV-03: corrected by default-off explicit activation, endpoint-absent caller
-  regressions, and the dependency/rollout order above; the PR body must match.
+- RV-03: default-off explicit activation, endpoint-absent caller regressions,
+  persisted profile continuity, and the dependency/rollout order above; the PR
+  body must distinguish code existence from a qualified deployed Toolbox.
+- RV-07: the focal Core/SDK correction adds journal-bound cancellation and
+  conservative response/physical evidence validation; the serialized Toolbox
+  dependency above remains pending, with no new gate declaration.
 - RV-04: remains a documented availability limitation. Verified routing probes
   the first configured endpoint and refuses on mismatch/unconfirmed identity;
   it does not search a secondary for the journal's expected authority. Configure
