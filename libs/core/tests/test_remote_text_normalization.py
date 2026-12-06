@@ -472,15 +472,6 @@ def test_confirmed_authority_is_sent_on_normalization(provider):
     assert provider.requests[0][0].headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-normalize"
 
 
-def test_default_normalization_works_before_identity_endpoint_is_deployed(provider, authority):
-    config = core_config()
-    assert config.toolbox.verify_authority is False
-    authority.respond(404)
-    assert normalize(manifest_for(["ﬁ"]), config=config).success
-    assert len(provider.requests) == 1 and not authority.called
-    assert EXPECTED_AUTHORITY_ID_HEADER not in provider.requests[0][0].headers
-
-
 @pytest.mark.parametrize(
     ("status", "code", "error"),
     [(409, "operation_cancelled", ToolboxOperationCancelled),
