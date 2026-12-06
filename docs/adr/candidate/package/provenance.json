@@ -475,7 +475,7 @@
     "README.md": {
       "previous_sha256": "bf32e2f2a81da4892250b0c837f9dd3ed61d242ec22a55ab7aaca15fba499aeb",
       "focal_sha256": "465509840bd47caf6f0dc8fd165655768c00533f78d140753147ab43c6d0e750",
-      "candidate_sha256": "15abff6178849ca77649ad5f261baf90fb2a575c9c2b335423202d512bfe3954",
+      "candidate_sha256": "cbede264d318823bb4f2a22d1a3ce2e7ff0a696cf810b254dfa9054fe6ec8caf",
       "note": "Adapted for in-repo Draft PR publication under docs/adr/candidate/package/ with explicit Toolbox authority, U4 oracle, and Proposed/no-merge disclaimers."
     },
     "adr-durable-operations.candidate.md": {
@@ -556,7 +556,7 @@
     "focal_source_manifest_sha256": "cdeee0ea59bdea3cedab8a05e2728452fa00582ecd428fffa77110b9da32b412",
     "focal_source_provenance_sha256": "22001bb345f9ae48ed5d3e8bc2c693e88aa143d3bb91b53cb369b2d705511ea1",
     "focal_source_readme_sha256": "465509840bd47caf6f0dc8fd165655768c00533f78d140753147ab43c6d0e750",
-    "packaged_readme_sha256": "15abff6178849ca77649ad5f261baf90fb2a575c9c2b335423202d512bfe3954",
+    "packaged_readme_sha256": "cbede264d318823bb4f2a22d1a3ce2e7ff0a696cf810b254dfa9054fe6ec8caf",
     "substantive_files_byte_identical_to_focal": 36,
     "modified_for_draft_pr_packaging": [
       "README.md",
@@ -566,7 +566,10 @@
     "experimental_evidence_summary_sha256": "edbb50146ba265e039e18e3791acc9f652a84b1a7765af5f499ab24e71ca6c2a",
     "added_for_draft_pr_packaging": [
       "experimental-evidence-summary.md"
-    ]
+    ],
+    "human_ratification_en": "docs/adr/candidate/HUMAN-RATIFICATION.md",
+    "human_ratification_pt_br": "docs/adr/candidate/HUMAN-RATIFICATION.pt-br.md",
+    "human_ratification_scope": "single-host-pilot-only-not-full-adr-approval-no-merge-no-production-deployment"
   },
   "experimental_evidence_refs": [
     {
