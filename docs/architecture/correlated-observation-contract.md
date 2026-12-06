@@ -47,6 +47,8 @@ non-JSON/non-finite values and contradictory evidence are refused.
 `operation_wait_timeout`, `operation_result_expired`,
 `operation_outcome_uncertain` and `operation_not_found` cannot be relabelled as
 terminal failure/success/cancellation. `operation_cancelled` is distinct.
+The published `provider_output_invalid` and `provider_timeout` codes retain
+their failure classification instead of certifying a successful result.
 Cancellation acknowledgement with a nonterminal signal cannot become a
 `cancelled` outcome. Physical execution may still be `possibly_active` for a
 terminal outcome; the contract does not assert that computation has drained.

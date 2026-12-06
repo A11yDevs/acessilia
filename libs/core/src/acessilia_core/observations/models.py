@@ -163,6 +163,8 @@ class CorrelatedObservation(ObservationModel):
             "operation_outcome_uncertain": "inconclusive",
             "operation_not_found": "inconclusive",
             "operation_cancelled": "cancelled",
+            "provider_output_invalid": "failure",
+            "provider_timeout": "failure",
         }.get(self.outcome.code or "")
         if required_kind is not None and self.outcome.kind != required_kind:
             raise ValueError("outcome kind contradicts the published operational code")

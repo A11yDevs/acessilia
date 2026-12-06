@@ -76,6 +76,7 @@ def test_generated_schema_has_distinct_identity_and_is_synchronized():
     ("outcome.payload", {"latex": ""}), ("outcome.payload", {"latex": True}),
     ("outcome.payload", {"latex": "x", "confidence": 2}),
     ("outcome.kind", "accepted"), ("plan_binding.step_index", -1),
+    ("outcome.code", "provider_output_invalid"), ("outcome.code", "provider_timeout"),
 ])
 def test_wrong_contract_reader_shape_or_type_is_refused(path, value):
     payload = example()

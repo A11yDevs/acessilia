@@ -45,6 +45,8 @@ finitos e evidências contraditórias são recusados.
 `operation_wait_timeout`, `operation_result_expired`,
 `operation_outcome_uncertain` e `operation_not_found` não podem virar
 falha/sucesso/cancelamento terminal. `operation_cancelled` permanece distinto.
+Os códigos publicados `provider_output_invalid` e `provider_timeout` preservam
+a classificação de falha, sem certificar um resultado bem-sucedido.
 Acknowledgement com sinal não terminal não vira outcome `cancelled`.
 Execução física `possibly_active` pode coexistir com outcome terminal; não se
 infere que a computação drenou.
