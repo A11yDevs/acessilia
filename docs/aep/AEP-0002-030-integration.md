@@ -2,13 +2,13 @@
 
 [Brazilian Portuguese](AEP-0002-030-integration.pt-br.md)
 
-- **Identifier** AEP-0002, provisional and unreserved
-- **Canonical repository and path** `A11yDevs/acessilia:docs/aep/AEP-0002-030-integration.md` (proposed)
+- **Identifier** AEP-0002, Reserved — maintainer decision, 2026-12-06; canonical address in the [reserved index]
+- **Canonical repository and path** `A11yDevs/acessilia:docs/aep/AEP-0002-030-integration.md`
 - **Tracking issue** [Core #735]
 - **Target release** Core 0.3.0
-- **Owner and affected domains** #735 coordinates Core, SDK, Toolbox, Docstruct and provider evidence. Executor owners are identified below. Named human owner/substitute, affected-domain agreement and escalation follow the [reconciled R1 governance proposal for #1077], still pending human confirmation.
-- **Decision record location** [Core AEP index](https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md) and #735 will link any future human baseline decision in the documentation PR. No accepted AEP baseline exists.
-- **Evidence cutoff and sources** Product baseline Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; documentary dependency [Draft #1099] after AR-01 at `db8b38b09e430f61b5d40f4dda6e046e5b5a9b07`; recoverable [S735] / [S640] sources at `1478fb2f67487624131ab6e95363fc6e8917a23e`. AEP-0001 R1 and governance remain proposals, with no inferred human acceptance.
+- **Owner and affected domains** #735 coordinates Core, SDK, Toolbox, Docstruct and provider evidence. Executor owners are identified below. Architectural planning owner: Marcelo Akira; communicate Applications effects to Jonatha and Observability/Evaluation effects to Eduardo under [human governance until 1.0.0 (#1077)]. Each area decides autonomously without internal/collective approval; backup contacts are referential. Preserve independent reviews, risk-proportionate assessment, existing technical gates and human merge.
+- **Decision record location** [Core AEP index](https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md) and #735 will link any future human baseline decision in the documentation PR. No accepted AEP baseline exists.
+- **Evidence cutoff and sources** Product baseline Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; final documentary predecessor [Draft #1099], with domain autonomy and reserved IDs, at `0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7`; recoverable [S735] / [S640] sources at `d5bc6076fa6bbf2f439a52574cfb51d6d3f3feb5`. Exact R1 acceptance remains pending; #1077 autonomy and ID allocation are recorded decisions, without ratifying R1.
 
 ## 1. Objective and scope
 
@@ -55,7 +55,7 @@ The single package may contain multiple scenarios and artifacts. Each cross-boun
 
 ## 4. Acceptance cuts, transition and remaining decisions
 
-1. **AEP baseline:** human decision on the exact documentary revision under the [index process](https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md); provisional IDs and approval route remain pending. The essential #735/#640 sources are frozen below; later changes require explicit reconciliation without silently replacing the snapshots.
+1. **Documentary revision:** the responsible domain maintainer records any decision on the exact bytes under the [index process](https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md); all three IDs are already Reserved. AEP acceptance and the pilot exercise are not release gates or prerequisites for independently authorized 0.3.0 work. The essential #735/#640 sources are frozen below; later changes require explicit reconciliation without silently replacing the snapshots.
 2. **Executor acceptance:** each linked plan proves its own boundary against specific contracts, fixtures and compatible revisions. #639, #640 and Toolbox #255 do not require one another's formal closure or release publication.
 3. **Integrated qualification:** #735 receives the compatible deliverables and the single shared G07/G08 record plus G01–G10 evidence, with explicit gaps and agreed limits.
 4. **Global acceptance / enablement:** the authorized maintainer decides in #735; documentary acceptance, implementation authorization, default enablement and release remain separate decisions.
@@ -66,7 +66,7 @@ Preserve original operational authority and pending work during transition. Appl
 
 [S735] and [S640] are the only shared snapshots of these sources, reused by both AEPs. Each JSON preserves the exact body in `body_lines`, origin, retrieval, SHA-256/byte identities and character/byte/line extraction boundaries. Recover the body by joining `body_lines` with LF, without adding another newline. `reconciled_scope` contains the captured current criteria; `archived_previous_body` is historical; `post_history_references` resolves source references. The body digest differs from the JSON file digest. Live links continue to track progress without changing the pinned bytes.
 
-[AEP-0001] and the [reconciled R1 index/process] point to [Draft #1099] after AR-01, including the #1077 proposal. The R1 AEP and governance proposal are not restated here; this branch preserves them, adding only the provisional index context to the reconciled README. Integration must retain that content and the R1/RV-01 record rather than restore earlier versions.
+[AEP-0001] and the [reconciled R1 index/process] point to the final [Draft #1099] predecessor, with the #1077 domain-autonomy decision and reserved IDs. Reassess governance while preparing 1.0.0; R1 is not ratified. The R1 AEP and governance model are not restated here; this branch preserves them, adding only the candidate index context to the reconciled README. Integration must retain that content and the R1/RV-01 record rather than restore earlier versions.
 
 [Core #735]: https://github.com/A11yDevs/acessilia/issues/735
 [Core #1068]: https://github.com/A11yDevs/acessilia/issues/1068
@@ -81,7 +81,7 @@ Preserve original operational authority and pending work during transition. Appl
 [Core #370]: https://github.com/A11yDevs/acessilia/issues/370
 [Core #1003]: https://github.com/A11yDevs/acessilia/issues/1003
 [Toolbox #255]: https://github.com/A11yDevs/acessilia-toolbox/issues/255
-[AEP-0001]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/AEP-0001-client-sdk.md
+[AEP-0001]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/AEP-0001-client-sdk.md
 [AEP-0003]: AEP-0003-closed-loop-planning.md
 [Core Constitution]: ../constitution.md
 [Toolbox Constitution]: https://github.com/A11yDevs/acessilia-toolbox/blob/e8eadeeb64bdfb557c113e6249e4c743a8a3e652/docs/constitution.md
@@ -92,7 +92,8 @@ Preserve original operational authority and pending work during transition. Appl
 [#1097 specification]: ../architecture/core640-semantic-spec.md
 
 [Draft #1099]: https://github.com/A11yDevs/acessilia/pull/1099
-[reconciled R1 governance proposal for #1077]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md#minimum-human-governance-proposal-1077
-[reconciled R1 index/process]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md
-[S735]: https://github.com/A11yDevs/acessilia/blob/1478fb2f67487624131ab6e95363fc6e8917a23e/docs/aep/history/core-735-source.json
-[S640]: https://github.com/A11yDevs/acessilia/blob/1478fb2f67487624131ab6e95363fc6e8917a23e/docs/aep/history/core-640-source.json
+[human governance until 1.0.0 (#1077)]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md#human-governance-until-100-1077
+[reconciled R1 index/process]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md
+[S735]: https://github.com/A11yDevs/acessilia/blob/d5bc6076fa6bbf2f439a52574cfb51d6d3f3feb5/docs/aep/history/core-735-source.json
+[S640]: https://github.com/A11yDevs/acessilia/blob/d5bc6076fa6bbf2f439a52574cfb51d6d3f3feb5/docs/aep/history/core-640-source.json
+[reserved index]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md#initial-pilot-index

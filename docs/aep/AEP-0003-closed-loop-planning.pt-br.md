@@ -2,13 +2,13 @@
 
 [English (authoritative)](AEP-0003-closed-loop-planning.md)
 
-- **Identificador** AEP-0003, provisório e não reservado
-- **Repositório e caminho canônicos** `A11yDevs/acessilia:docs/aep/AEP-0003-closed-loop-planning.md` (propostos)
+- **Identificador** AEP-0003, Reserved — decisão do mantenedor em 2026-12-06; endereço no [índice reservado]
+- **Repositório e caminho canônicos** `A11yDevs/acessilia:docs/aep/AEP-0003-closed-loop-planning.md`
 - **Issue de acompanhamento** [Core #640]
 - **Release alvo** Core 0.3.0
-- **Responsável e domínios afetados** A #640 possui planejamento/consumo lógico do Core; a aplicação possui adaptadores de persistência, a #632 o contrato de observação, a #639 correlação/entrega e Toolbox #255 a autoridade operacional. Dono/substituto humano, concordância dos domínios afetados e escalonamento seguem a [proposta de governança #1077 no R1 reconciliado], ainda pendente de confirmação humana.
-- **Local da decisão** O [índice de AEPs do Core](https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md) e a #640 apontarão para eventual decisão humana de baseline no PR documental. Não existe baseline aceita desta AEP.
-- **Corte de evidências e fontes** Baseline de produto Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; dependência documental [Draft #1099] pós-AR-01 em `db8b38b09e430f61b5d40f4dda6e046e5b5a9b07`; fontes [S735] / [S640] recuperáveis em `1478fb2f67487624131ab6e95363fc6e8917a23e`. AEP-0001 R1 e governança continuam propostas, sem aceite humano inferido.
+- **Responsável e domínios afetados** A #640 possui planejamento/consumo lógico do Core; a aplicação possui adaptadores de persistência, a #632 o contrato de observação, a #639 correlação/entrega e Toolbox #255 a autoridade operacional. Responsabilidade arquitetural: Marcelo Akira; impactos em Aplicações são comunicados a Jonatha e em Observabilidade/Avaliação a Eduardo, conforme a [governança humana até 1.0.0 (#1077)]. Cada área decide autonomamente, sem aprovação interna/coletiva; suplências são referenciais. Preservar revisões independentes, avaliação proporcional ao risco, gates técnicos existentes e merge humano.
+- **Local da decisão** O [índice de AEPs do Core](https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md) e a #640 apontarão para eventual decisão humana de baseline no PR documental. Não existe baseline aceita desta AEP.
+- **Corte de evidências e fontes** Baseline de produto Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; predecessor documental final [Draft #1099], com governança autônoma e IDs reservados, em `0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7`; fontes [S735] / [S640] recuperáveis em `d5bc6076fa6bbf2f439a52574cfb51d6d3f3feb5`. O aceite exato de R1 continua pendente; autonomia #1077 e reserva dos IDs são decisões registradas, sem ratificar R1.
 
 ## 1. Objetivo, restrições e escopo
 
@@ -63,7 +63,7 @@ Vincular o pacote ao **único registro de evidências G07/G08 compartilhado na [
 
 Adotar somente o perfil de persistência opt-in explicitamente versionado para novos jobs sob ADR-0041. Manter jobs/checkpoints históricos em seus contratos registrados; sem backfill de compromissos inferidos, opt-in implícito ou downgrade por flag. Retenção, backup consistente com WAL, restauração coerente, disponibilidade de artefatos e rollback suportado devem seguir decisões humanas S1–S5 aprovadas e qualificação; estado ausente/ambíguo suspende em vez de ressuscitar trabalho. Esta AEP não seleciona janelas numéricas, codificação de chave, schema ou adaptador.
 
-Antes do aceite da AEP, reservar o ID e confirmar a rota humana #1077 pelo [processo R1 reconciliado](https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md). As fontes essenciais [S735]/[S640] já estão fixadas, com recuperação e limites de extração descritos na [AEP-0002]; mudanças posteriores exigem reconciliação explícita, sem substituição silenciosa. Antes da autorização de implementação PL-02, resolver os pré-requisitos semânticos e de qualificação ADR-0041 / S1–S5; registrar decisões humanas exatas sem promover este Draft por inferência. `observe` e durable-off permanecem. Este documento não declara homologação, autorização de implementação, conclusão de gate, permissão de merge, deploy ou ativação.
+A reserva do ID e a responsabilidade autônoma #1077 já estão registradas no [processo R1 reconciliado](https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md). Decisões sobre revisões da AEP pertencem ao mantenedor da área, sem aprovação interna/coletiva; contatos de suplência são referenciais. Reavaliar a governança na preparação da 1.0.0. Aceite da AEP e exercício piloto não são gates de release, e R1 continua sem ratificação. As fontes essenciais [S735]/[S640] já estão fixadas, com recuperação e limites de extração descritos na [AEP-0002]; mudanças posteriores exigem reconciliação explícita, sem substituição silenciosa. Antes da autorização de implementação PL-02, resolver os pré-requisitos semânticos e de qualificação ADR-0041 / S1–S5; registrar decisões humanas exatas sem promover este Draft por inferência. `observe` e durable-off permanecem. Este documento não declara homologação, autorização de implementação, conclusão de gate, permissão de merge, deploy ou ativação.
 
 [Core #640]: https://github.com/A11yDevs/acessilia/issues/640
 [Core #735]: https://github.com/A11yDevs/acessilia/issues/735
@@ -82,7 +82,7 @@ Antes do aceite da AEP, reservar o ID e confirmar a rota humana #1077 pelo [proc
 [Especificação #1097]: ../architecture/core640-semantic-spec.pt-br.md
 [contrato de observação]: ../architecture/correlated-observation-contract.pt-br.md
 [oráculos PL-02]: ../architecture/core640-pl02-oracles.pt-br.md
-[AEP-0001]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/AEP-0001-client-sdk.md
+[AEP-0001]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/AEP-0001-client-sdk.md
 [AEP-0002]: AEP-0002-030-integration.pt-br.md
 [Constituição do Core]: ../constitution.pt-br.md
 [Constituição da Toolbox]: https://github.com/A11yDevs/acessilia-toolbox/blob/e8eadeeb64bdfb557c113e6249e4c743a8a3e652/docs/constitution.pt-br.md
@@ -92,7 +92,8 @@ Antes do aceite da AEP, reservar o ID e confirmar a rota humana #1077 pelo [proc
 [ADR-0041]: ../adr/0041-pilot-logical-commitment.pt-br.md
 
 [Draft #1099]: https://github.com/A11yDevs/acessilia/pull/1099
-[proposta de governança #1077 no R1 reconciliado]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md#minimum-human-governance-proposal-1077
-[índice/processo R1 reconciliado]: https://github.com/A11yDevs/acessilia/blob/db8b38b09e430f61b5d40f4dda6e046e5b5a9b07/docs/aep/README.md
-[S735]: https://github.com/A11yDevs/acessilia/blob/1478fb2f67487624131ab6e95363fc6e8917a23e/docs/aep/history/core-735-source.json
-[S640]: https://github.com/A11yDevs/acessilia/blob/1478fb2f67487624131ab6e95363fc6e8917a23e/docs/aep/history/core-640-source.json
+[governança humana até 1.0.0 (#1077)]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md#human-governance-until-100-1077
+[índice/processo R1 reconciliado]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md
+[S735]: https://github.com/A11yDevs/acessilia/blob/d5bc6076fa6bbf2f439a52574cfb51d6d3f3feb5/docs/aep/history/core-735-source.json
+[S640]: https://github.com/A11yDevs/acessilia/blob/d5bc6076fa6bbf2f439a52574cfb51d6d3f3feb5/docs/aep/history/core-640-source.json
+[índice reservado]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/README.md#initial-pilot-index
