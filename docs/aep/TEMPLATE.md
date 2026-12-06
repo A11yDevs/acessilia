@@ -4,11 +4,11 @@
 - **Canonical repository and path** `<owner/repository>:<path>`
 - **Tracking issues** <issue links>
 - **Target release or horizon** <release or TBD>
-- **Owner and affected domains** <delivery owners and affected domains, with human ownership and approval route or their pending decision>
+- **Owner and affected domains** <delivery owners and affected domains, with named human owner, substitute, affected Core/Toolbox contract owners and approval/escalation route, or their pending decision>
 - **Decision record location** <Core index or tracking issue that links to the documentation PR decision>
 - **Evidence cutoff and source revisions** <date, time, commit SHAs and other source identities>
 
-Use the [Core AEP index](README.md) for reservation (including Withdrawn), AEP status and the accepted baseline link. Record Draft or In Review and the outcome of each formal revision in its review context or documentation PR. The human decision comment in the PR identifies the exact accepted content. Keep the document's own commit, file hash and changing review state in external records. Follow the index guide for verification of the integrated file after merge or squash. When adapting this template in another repository, update the link to the published Core index.
+Use the [Core AEP index](README.md) for reservation (including Withdrawn), AEP status and the accepted baseline link. Record Draft or In Review and the outcome of each formal revision in its review context or documentation PR. The human decision comment in the PR identifies the exact accepted content, accountable human and authority, affected scopes and their explicit agreements, outcome, reviewed commit SHA, permanent file link, Markdown SHA-256, conditions and effect on the previous baseline. An agent recommendation or shared login is not that decision. Use the [minimum human governance proposal](README.md#minimum-human-governance-proposal-1077) subject to its human agreement; it adds no gates. Keep the document's own commit, file hash and changing review state in external records. Follow the index guide for verification of the integrated file after merge or squash. When adapting this template in another repository, update the link to the published Core index.
 
 ## Objective, scope and exclusions
 
@@ -32,7 +32,7 @@ Record relevant alternatives and their trade-offs when they inform a material de
 
 ## Acceptance and evidence
 
-Define what must be observed for each deliverable. Identify supported combinations and negative cases when relevant. Distinguish this initiative's acceptance from shared qualification and release acceptance.
+Define what must be observed for each deliverable. Identify supported combinations and negative cases when relevant. Distinguish fixtures/component regressions, focal real HTTP and integrated homologation; give exact exercised revisions and limits of each claim. Distinguish this initiative's acceptance from shared qualification and release acceptance.
 
 | Criterion | Verification and expected result | Existing evidence or evidence still required |
 | --- | --- | --- |

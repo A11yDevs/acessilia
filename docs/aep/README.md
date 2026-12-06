@@ -47,7 +47,25 @@ The primary acceptance record is an identifiable human's decision comment in the
 
 After merge or squash, compare the integrated file with the approved file from Git. For example, run `git show '<review-commit>:<path>' | shasum -a 256` and repeat with the integration commit. Matching bytes establish equivalence even when commit IDs differ. If the bytes differ, compare the exact diff. Every difference must be explicitly covered by the recorded approval, otherwise send the resulting revision back for review and obtain an explicit decision. Metadata changes follow the same rule. Record the integrated permalink, hashes and comparison result in the same PR, linked to the decision comment, and link the governing baseline from the index or issue only after verification. A branch link locates the latest file.
 
-The approval route for accountable humans, affected domains, substitution and escalation is pending in [Core #1077](https://github.com/A11yDevs/acessilia/issues/1077). The minimum agreement is required before human acceptance of the pilot. Review recommendations, merges, silence, Project transitions and shared credentials do not establish the accountable human's decision. Documentation approval, permission to publish, implementation authorization, default enablement and product release acceptance have separate authority.
+The [minimum human governance proposal](#minimum-human-governance-proposal-1077) covers accountable owners, affected domains, substitution and escalation; its human agreement remains pending in [Core #1077](https://github.com/A11yDevs/acessilia/issues/1077). The minimum agreement is required before human acceptance of the pilot. Review recommendations, merges, silence, Project transitions and shared credentials do not establish the accountable human's decision. Documentation approval, permission to publish, implementation authorization, default enablement and product release acceptance have separate authority.
+
+## Minimum human governance proposal (#1077)
+
+This is a proposal for the pilot, not an adopted assignment of authority. It uses the focus areas in [Core #1077](https://github.com/A11yDevs/acessilia/issues/1077) and the existing [CODEOWNERS](../../.github/CODEOWNERS) identities. The three maintainers must confirm the domain boundaries, named owners, substitutes and escalation route in an identifiable human decision before pilot acceptance. Repository access or an agent using a maintainer login does not establish that confirmation.
+
+| Domain | Proposed accountable human | Proposed substitute | Pilot responsibility |
+| --- | --- | --- | --- |
+| Architecture & Reliability | Marcelo Akira (`@marceloakira`) | Eduardo (`@fragaeduardo`) | Core logical/SDK boundaries, Toolbox operational authority, persistence, recovery and cross-repository contracts; identify the responsible Core and Toolbox contract owners in the decision. |
+| Applications | Jonatha (`@jhonata192`) | Marcelo Akira (`@marceloakira`) | Application/CLI consumers, supported public behavior, UX/accessibility and transition effects. |
+| Observability & Evaluation | Eduardo (`@fragaeduardo`) | Jonatha (`@jhonata192`) | Evidence scope, telemetry semantics, reproducibility and qualification claims. |
+
+For a local proposal, its confirmed domain owner records the decision within existing authority. For work spanning Core/Toolbox or several domains, the AEP names all affected domains and repository contract owners; the decision record links explicit human agreement for each affected scope. One person may cover multiple scopes only when their authority is explicit. A lead owner consolidates the record without replacing another owner's decision. AEP-0001 touches all three proposed domains. Acceptance of its plan does not authorize execution or replace #639, #640, Toolbox #255 or #735 acceptance.
+
+If an owner is unavailable or recused, document that fact and the previously confirmed substitute's scope in the same review. A substitute acts only within explicitly delegated authority and cannot override a recorded disagreement. If coverage is unconfirmed, authority overlaps, or affected humans disagree, record the exact question, alternatives, evidence and unresolved scopes in #1077 and link it from the documentation PR. Refer resolution to the three human maintainers; keep only the affected decision pending while independently authorized work may proceed. This proposal establishes no voting threshold, silent approval, automatic deadline or unilateral override. Record the agreed resolution and accountable humans before treating the disputed scope as approved.
+
+Use the existing documentation PR as the review surface and the human decision comment as the primary record, with explicit **identity, scope, authority, outcome, reviewed commit SHA, permanent file link, Markdown SHA-256, conditions and effect on the prior baseline**. When credentials are shared, the human must identify themselves and their authority in the record; the login or merge alone is insufficient. The Core index links the accepted decision only after the integrated-byte verification described above. If editorial changes alter approved bytes, apply that same comparison and explicit coverage rule; “editorial” is not automatic permission.
+
+This minimum agreement adds no release gates, required CI jobs, schemas, bot checks or branch-protection changes. Existing mandatory checks and human authorization remain applicable. Contributors use ordinary public issues and documentation PRs without Orca or AI tooling; sensitive reports follow the existing disclosure route. Broader #1077 decision classes and enforcement proposals remain outside this increment.
 
 ## Material revisions
 
@@ -76,5 +94,7 @@ The GitHub Project tracks administrative and workflow state. A milestone entry, 
 | Identifier | Reservation | AEP status | Initiative | Canonical repository and path | Tracking issues | Accepted baseline (decision link) |
 | --- | --- | --- | --- | --- | --- | --- |
 | AEP-0001 | Provisional, unreserved | Proposed | Client SDK and durable Toolbox operation integration | `A11yDevs/acessilia:docs/aep/AEP-0001-client-sdk.md` (proposed) | [Core #639](https://github.com/A11yDevs/acessilia/issues/639) | None |
+
+AEP-0001 has an increment 1 R1 proposal documented in the [evidence record](history/increment-1-r1-proposal.md); RV-01 and human acceptance remain pending. The table deliberately retains **Provisional / Proposed / None**. A review decision belongs to its revision PR; execution remains in issues/Project.
 
 The proposed integration AEP for #735 follows the pilot. Its identifier is not allocated here.
