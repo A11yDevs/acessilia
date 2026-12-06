@@ -19,6 +19,7 @@ from acessilia_core.toolbox.toolbox_math_tools import (
     toolbox_recognize_formula,
     toolbox_verbalize_latex,
 )
+from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
 from backend.config.settings import settings
 from tests.core_config_support import toolbox_config
 
@@ -207,6 +208,43 @@ class TestMathTools:
             {"latex": "a", "confidence": 0.4, "page": 1},
             {"latex": "c", "confidence": None},
         ]
+
+
+class TestProviderOutputInvalid:
+    """A contract violation on the provider's own answer is a defect, not an
+    outage (ADR-0040): it must never resolve as "no formula"/empty text
+    (a decline) or as ``MathCapabilityUnavailable`` (which withdraws the
+    capability), whatever ``raise_on_unavailable`` asks for.
+    """
+
+    @respx.mock
+    @pytest.mark.parametrize("raise_on_unavailable", [False, True])
+    def test_recognize_propagates_instead_of_a_decline_or_outage(
+        self, raise_on_unavailable
+    ):
+        respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
+            return_value=httpx.Response(502, json={"code": "provider_output_invalid"})
+        )
+        with pytest.raises(ToolboxProviderOutputInvalid):
+            toolbox_recognize_formula(
+                b"png", raise_on_unavailable=raise_on_unavailable, toolbox=toolbox_config()
+            )
+
+    @respx.mock
+    def test_convert_propagates_instead_of_unavailable(self):
+        respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.convert:execute").mock(
+            return_value=httpx.Response(502, json={"code": "provider_output_invalid"})
+        )
+        with pytest.raises(ToolboxProviderOutputInvalid):
+            toolbox_convert_latex("E = mc^2", toolbox=toolbox_config())
+
+    @respx.mock
+    def test_verbalize_propagates_instead_of_unavailable(self):
+        respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.verbalize:execute").mock(
+            return_value=httpx.Response(502, json={"code": "provider_output_invalid"})
+        )
+        with pytest.raises(ToolboxProviderOutputInvalid):
+            toolbox_verbalize_latex("E = mc^2", toolbox=toolbox_config())
 
 
 class TestRecognizeUnexpectedErrors:

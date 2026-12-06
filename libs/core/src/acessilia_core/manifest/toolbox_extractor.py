@@ -28,6 +28,7 @@ from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
     ToolboxError,
     ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     ToolboxUnavailable,
@@ -141,6 +142,17 @@ class ToolboxManifestExtractor:
     always re-raised, from the primary before the secondary is ever attempted
     and from the secondary even with a complete primary result in hand --
     never recorded as a degraded extraction (#1003).
+
+    A ``ToolboxProviderOutputInvalid`` is also never a provider failure
+    eligible for degradation, even though it subclasses
+    ``ToolboxContractViolation``: it means the provider's own output failed
+    its published schema, a contract violation on the answer itself rather
+    than on availability, and ADR-0040 forbids giving it an implicit retry,
+    failover, resend or degraded result. Like a cancellation it is always
+    re-raised -- from the primary before the secondary runs and from the
+    secondary even with a complete primary result in hand. It stays a type
+    distinct from ``ToolboxOperationCancelled``: this module adds no explicit
+    recovery for it, but a future Core strategy may still decide one.
     """
 
     def __init__(
@@ -584,6 +596,14 @@ class ToolboxManifestExtractor:
         # re-raised, with or without a surviving primary result (#1003).
         if isinstance(exc, ToolboxOperationCancelled):
             raise exc from primary_error
+        # A provider-output-invalid is a contract violation on the answer
+        # itself, not an availability gap the primary's result could offset:
+        # it is always re-raised, before any degraded result or combined-
+        # failure logic below, so it never gains an implicit degraded result
+        # or gets folded into ToolboxUnavailable as though it were a mere
+        # outage (ADR-0040). Kept a distinct type from the cancellation above.
+        if isinstance(exc, ToolboxProviderOutputInvalid):
+            raise exc from primary_error
         # With the primary's result in hand the comparison is only a gain, so
         # any secondary failure degrades instead of discarding a complete extraction.
         if primary_error is not None:
@@ -806,9 +826,16 @@ def _provider_failure(exc: ToolboxError) -> bool:
     checks and is not the bare ``ToolboxError`` type either, so it is never a
     provider failure: cancellation is a terminal outcome, not a gap another
     provider could fill (#1003).
+
+    ``ToolboxProviderOutputInvalid`` is explicitly excluded even though it
+    subclasses ``ToolboxContractViolation``: ADR-0040 classifies the
+    provider's own output failing its published schema as a contract
+    violation on the answer, not an availability gap, so it must not gain the
+    implicit failover this predicate grants every other contract violation.
     """
-    return isinstance(
-        exc, (ToolboxTimeout, ToolboxProviderUnavailable, ToolboxContractViolation)
+    return (
+        isinstance(exc, (ToolboxTimeout, ToolboxProviderUnavailable, ToolboxContractViolation))
+        and not isinstance(exc, ToolboxProviderOutputInvalid)
     ) or type(exc) is ToolboxError
 
 

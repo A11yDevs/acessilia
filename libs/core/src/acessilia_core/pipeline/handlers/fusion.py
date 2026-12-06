@@ -62,7 +62,10 @@ from acessilia_core.pipeline.secondary import (
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.run_identity import fusion_reuse_identity
 from acessilia_sdk.runtime import run_sync
-from acessilia_sdk.toolbox import ToolboxOperationCancelled
+from acessilia_sdk.toolbox import (
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
 from docstruct.tables.ast import analyze_table_complexity
 
 #: Accepted Dr.DocBench table preference (TEDS): MinerU's table, unless Docling's
@@ -475,6 +478,14 @@ def _handle_dual_provider_fusion_method(
     obligation a replan into ``single-provider`` either: a cancellation
     fails the obligation outright instead of going through the ordinary
     failed-method/alternative-method bookkeeping (#1003).
+
+    A ``ToolboxProviderOutputInvalid`` is likewise not caught by the generic
+    ``except Exception`` below: letting it become an ordinary failed
+    ``MethodResult`` would make it eligible for the executor's
+    alternative-method replan (``single-provider``), an implicit recovery
+    ADR-0040 forbids for a provider's output failing its own published
+    schema. It propagates for the executor to fail the obligation outright,
+    kept a type distinct from ``ToolboxOperationCancelled``.
     """
     obligation = next(
         (o for o in manifest.obligations if o.id == obligation_id), None
@@ -488,7 +499,7 @@ def _handle_dual_provider_fusion_method(
         payload = _obtain_fusion_payload(
             manifest, config, source_path=source_path, artifact_id=artifact_id
         )
-    except ToolboxOperationCancelled:
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
         raise
     except Exception as exc:  # noqa: BLE001
         return MethodResult(

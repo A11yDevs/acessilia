@@ -38,6 +38,10 @@ from acessilia_core.pipeline.handlers.common import (
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_render
 from acessilia_core.ports import RegionCache, RunPorts, region_cache_for
 from acessilia_sdk.runtime import run_sync
+from acessilia_sdk.toolbox.errors import (
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
 from docstruct.text.latex import bare_latex as normalize_latex
 
 if TYPE_CHECKING:
@@ -344,6 +348,12 @@ def _handle_pymupdf_region_method(
             failure_kind="admission_rejected",
             message=f"Region inspection deferred: {type(exc).__name__}: {exc}",
         )
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # A cancellation (#1080) or a contract violation on the render is
+        # terminal/a defect, not a refusal of this region: a failed
+        # MethodResult here would let the executor replan into an
+        # alternative method as though the render merely declined (ADR-0040).
+        raise
     except Exception as exc:
         return MethodResult(
             success=False,
@@ -549,6 +559,12 @@ def _handle_vision_page_inspection_method(
             failure_kind="admission_rejected",
             message=f"Page inspection deferred: {type(exc).__name__}: {exc}",
         )
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # A cancellation (#1080) or a contract violation on the render is
+        # terminal/a defect, not a refusal of this page: a failed
+        # MethodResult here would let the executor replan into an
+        # alternative method as though the render merely declined (ADR-0040).
+        raise
     except Exception as exc:
         return MethodResult(
             success=False,

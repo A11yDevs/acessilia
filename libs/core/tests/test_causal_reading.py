@@ -47,6 +47,7 @@ from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.operations.formula import FormulaCrop
 from acessilia_sdk.toolbox.errors import (
     ToolboxInvalidInput,
+    ToolboxProviderOutputInvalid,
     ToolboxTimeout,
     ToolboxUnsupportedMediaType,
 )
@@ -113,6 +114,15 @@ def test_a_toolbox_outage_is_unavailable_with_its_detail(tmp_path, toolbox):
     toolbox.crops = [ToolboxTimeout("the render took too long")]
     outcome = call(registry(tmp_path), "pdf.render@2", build_manifest([formula()], []))
     assert outcome.status == "unavailable" and "the render took too long" in outcome.message
+
+
+def test_a_provider_output_invalid_crop_is_not_unavailable_but_escapes(tmp_path, toolbox):
+    # ADR-0040: a contract violation on the render's own output is a defect,
+    # not an outage; wrapping it as "unavailable" would withdraw pdf.render
+    # from the causal catalogue for the rest of the job.
+    toolbox.crops = [ToolboxProviderOutputInvalid("bad schema")]
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        call(registry(tmp_path), "pdf.render@2", build_manifest([formula()], []))
 
 
 # --- math.recognize@1 -----------------------------------------------------------------

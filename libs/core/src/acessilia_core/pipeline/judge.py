@@ -168,6 +168,8 @@ def _judge_one_page(
         ToolboxAuthenticationError,
         ToolboxContractViolation,
         ToolboxError,
+        ToolboxOperationCancelled,
+        ToolboxProviderOutputInvalid,
     )
     from docstruct.fusion.judge import DEFAULT_NEW_THR
 
@@ -180,6 +182,13 @@ def _judge_one_page(
             manifest.source.media_type,
             toolbox=toolbox,
         )
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # A cancellation (#1080) or a contract violation on the render is
+        # terminal/a defect, not a refusal of this page: a failed
+        # MethodResult here would let the executor replan into
+        # agreement-rule or human-review as though the render merely
+        # declined (ADR-0040).
+        raise
     except Exception as exc:  # noqa: BLE001 - rendering a broken source
         return None, MethodResult(
             success=False,
@@ -198,6 +207,14 @@ def _judge_one_page(
     logger.info("vlm-pairwise-judge: judging page {}", page_number)
     try:
         judgement = _judge_page(image, primary_md, secondary_md, toolbox=toolbox)
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # A cancellation (#1080) is a terminal outcome, not a quality gap to
+        # report as a failed MethodResult; a contract violation on the
+        # judge's own answer is not a refusal of this page or an outage
+        # either. Neither must become a failed MethodResult, which would let
+        # the executor replan into agreement-rule or human-review as though
+        # the judge merely declined or was cancelled (ADR-0040, #1080).
+        raise
     except (ToolboxAuthenticationError, ToolboxContractViolation) as exc:
         return None, MethodResult(
             success=False,

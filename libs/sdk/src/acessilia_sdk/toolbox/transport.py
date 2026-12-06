@@ -29,6 +29,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxOperationNotFound,
     ToolboxProviderNotBound,
     ToolboxProviderNotFound,
+    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxSplitNotFound,
     ToolboxTimeout,
@@ -157,6 +158,17 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
         code = str(body.get("code", ""))
     except Exception:
         detail = response.text[:500]
+
+    # Output contract failures are classified by code alone, ahead of every
+    # status-keyed rule below (including ``_raise_availability_error``'s 502
+    # outage check): the same bad output need not improve on a retry or
+    # another deployment, so it never inherits availability recovery no
+    # matter which status the gateway happened to answer with (ADR-0040).
+    # The message stays sanitized: no response ``detail`` is included.
+    if code == "provider_output_invalid":
+        raise ToolboxProviderOutputInvalid(
+            f"Provider output violated its contract ({context})"
+        )
 
     coded = _CODED_ERRORS.get((status, code))
     if coded is not None:

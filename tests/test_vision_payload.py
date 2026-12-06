@@ -81,6 +81,50 @@ async def test_a_toolbox_failure_returns_none_and_closes_the_client(monkeypatch)
     assert closed == [True]
 
 
+def _capture_logs(level: str) -> tuple[list[tuple[str, str]], int]:
+    from acessilia_core.logger import logger
+
+    records: list[tuple[str, str]] = []
+    sink = logger.add(
+        lambda message: records.append(
+            (message.record["level"].name, message.record["message"])
+        ),
+        level=level,
+    )
+    return records, sink
+
+
+@pytest.mark.asyncio
+async def test_a_provider_output_invalid_failure_is_named_in_the_log(monkeypatch):
+    from acessilia_core.logger import logger
+    from acessilia_core.toolbox import vision_payload
+    from acessilia_sdk.toolbox import ToolboxProviderOutputInvalid
+
+    closed = []
+
+    class FailingClient:
+        async def render(self, **_kwargs):
+            raise ToolboxProviderOutputInvalid("bad schema")
+
+        async def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(vision_payload, "make_toolbox_client", lambda _cls, _toolbox: FailingClient())
+    source = BytesIO()
+    Image.new("RGB", (400, 240), "white").save(source, format="PNG")
+
+    records, sink = _capture_logs("WARNING")
+    try:
+        # Behavior is unchanged (still a best-effort None, not a retry or
+        # failover): only the diagnostic log must name the exact type, so
+        # it reads as distinct from an ordinary downscale outage (ADR-0040).
+        assert await downscale_image(source.getvalue(), toolbox=toolbox_config()) is None
+    finally:
+        logger.remove(sink)
+    assert closed == [True]
+    assert any("ToolboxProviderOutputInvalid" in message for _level, message in records)
+
+
 @pytest.mark.asyncio
 async def test_a_client_that_cannot_be_built_returns_none(monkeypatch):
     from acessilia_core.toolbox import vision_payload

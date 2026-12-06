@@ -76,7 +76,10 @@ class _TextSpanReader:
         """The spans of every page read so far, ``wanted`` included; ``None`` when
         the Toolbox cannot read them (recorded as ``unavailable``)."""
         from acessilia_core.toolbox.text_spans import fetch_text_spans
-        from acessilia_sdk.toolbox.errors import ToolboxError
+        from acessilia_sdk.toolbox.errors import (
+            ToolboxError,
+            ToolboxProviderOutputInvalid,
+        )
 
         if self._failed:
             return None
@@ -91,6 +94,12 @@ class _TextSpanReader:
                         artifact_id=self._artifact_id,
                     )
                 )
+            except ToolboxProviderOutputInvalid:
+                # A contract violation on the spans' own answer, not a real
+                # outage: recording it as "unavailable" here would silently
+                # mask the violation as a mundane detection skip (ADR-0040).
+                # It propagates for the obligation to fail outright.
+                raise
             except ToolboxError as exc:
                 logger.info("Inline math detection skipped: document.text.spans failed ({})", exc)
                 self._failed = True

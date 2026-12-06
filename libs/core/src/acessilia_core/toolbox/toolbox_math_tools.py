@@ -22,7 +22,11 @@ from acessilia_sdk.operations.formula import (
     verbalize_formula,
 )
 from acessilia_sdk.runtime import run_sync
-from acessilia_sdk.toolbox import ToolboxError, ToolboxInvalidInput
+from acessilia_sdk.toolbox import (
+    ToolboxError,
+    ToolboxInvalidInput,
+    ToolboxProviderOutputInvalid,
+)
 from acessilia_sdk.toolbox.clients import ToolboxMathClient
 from acessilia_sdk.toolbox.clients.math import (
     CONVERT_CAPABILITY,
@@ -76,6 +80,14 @@ def toolbox_recognize_formula(
     except ToolboxInvalidInput as exc:
         logger.info("{} rejected the image ({})", RECOGNIZE_CAPABILITY, exc)
         return []
+    except ToolboxProviderOutputInvalid:
+        # A contract violation on the provider's own output, not an outage or
+        # "no formula found": returning [] would read as a decline and send
+        # the caller to the vision fallback, and wrapping it as
+        # MathCapabilityUnavailable would mark the capability unavailable --
+        # both implicit recoveries ADR-0040 forbids. Propagates unconditionally,
+        # whatever raise_on_unavailable asks for.
+        raise
     except ToolboxError as exc:
         if raise_on_unavailable:
             raise MathCapabilityUnavailable(RECOGNIZE_CAPABILITY, exc) from exc
@@ -149,6 +161,11 @@ def toolbox_convert_latex(
     except ToolboxInvalidInput as exc:
         logger.info("{} rejected the input ({}): {!r}", CONVERT_CAPABILITY, exc, latex)
         return ""
+    except ToolboxProviderOutputInvalid:
+        # A contract violation on the provider's own output, not an outage:
+        # wrapping it as MathCapabilityUnavailable would mark math.convert
+        # unavailable and withdraw it, an implicit recovery ADR-0040 forbids.
+        raise
     except ToolboxError as exc:
         raise MathCapabilityUnavailable(CONVERT_CAPABILITY, exc) from exc
 
@@ -183,6 +200,10 @@ def toolbox_verbalize_latex(
     except ToolboxInvalidInput as exc:
         logger.info("{} rejected the input ({}): {!r}", VERBALIZE_CAPABILITY, exc, latex)
         return ""
+    except ToolboxProviderOutputInvalid:
+        # Same as toolbox_convert_latex: a contract violation on the answer
+        # is not an outage and must not withdraw math.verbalize (ADR-0040).
+        raise
     except ToolboxError as exc:
         raise MathCapabilityUnavailable(VERBALIZE_CAPABILITY, exc) from exc
 

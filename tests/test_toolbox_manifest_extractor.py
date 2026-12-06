@@ -1222,6 +1222,63 @@ def test_secondary_cancellation_after_primary_success_does_not_degrade(
     secondary.close.assert_awaited_once()
 
 
+def test_primary_provider_output_invalid_fails_without_calling_secondary(mock_client, monkeypatch):
+    """ADR-0040: a contract violation on the provider's own output is not a
+    provider failure dual mode may offset -- it fails the job before the
+    secondary is ever attempted, kept a type distinct from a cancellation.
+    """
+    from acessilia_sdk.toolbox import ToolboxProviderOutputInvalid
+
+    mock_client.extract_structure.side_effect = ToolboxProviderOutputInvalid(
+        "invalid output"
+    )
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+    secondary.extract_structure.assert_not_awaited()
+
+
+def test_secondary_provider_output_invalid_after_primary_success_does_not_degrade(
+    mock_client, monkeypatch
+):
+    """ADR-0040: a secondary contract violation on the provider's own output is
+    not a quality gap to paper over with a degraded primary-only result."""
+    from acessilia_sdk.toolbox import ToolboxProviderOutputInvalid
+
+    mock_client.extract_structure.return_value = SAMPLE_TOOLBOX_RESPONSE
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://secondary.test"
+    secondary.extract_structure.side_effect = ToolboxProviderOutputInvalid(
+        "invalid output"
+    )
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+            toolbox=toolbox_config(use_artifact_store=False),
+            paths=paths_config(),
+            operations=None,
+        )
+    secondary.close.assert_awaited_once()
+
+
 def test_independent_endpoints_log_the_direct_input_policy_once(mock_client, mock_artifact_client, monkeypatch):
     from acessilia_core.i18n import t
     from acessilia_core.i18n.log_messages import LOG_ARTIFACT_STORE_DIRECT_INPUT

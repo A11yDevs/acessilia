@@ -19,6 +19,7 @@ from acessilia_core.i18n import reset_request_locale, set_request_locale
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.handlers.text_normalization import _handle_norm_fix_method
 from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
 
 ENDPOINT = "http://toolbox-render.test/v1/capabilities/document.text.normalize:execute"
 
@@ -198,6 +199,21 @@ def test_current_context_is_rechecked_before_any_update(provider, change):
     result = normalize(manifest)
     assert not result.success and "stale" in result.message
     assert manifest.elements[1].text == "ﬁ"
+    assert all("norm_fixed" not in e.metadata for e in manifest.elements)
+
+
+def test_a_provider_output_invalid_answer_escapes_instead_of_a_failed_result(respx_mock):
+    # ADR-0040: a contract violation on the provider's own answer is not a
+    # refusal of this batch; a failed MethodResult would let the executor
+    # replan into an alternative method (human-review) as though norm-fix
+    # merely declined.
+    respx_mock.post(ENDPOINT).mock(
+        return_value=httpx.Response(502, json={"code": "provider_output_invalid"})
+    )
+    manifest = manifest_for(["ﬁ"])
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        normalize(manifest)
     assert all("norm_fixed" not in e.metadata for e in manifest.elements)
 
 

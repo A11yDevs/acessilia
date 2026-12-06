@@ -31,7 +31,7 @@ from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.capabilities import provider_default
 from acessilia_sdk.toolbox.clients import ToolboxTextNormalizeClient
-from acessilia_sdk.toolbox.errors import ToolboxError
+from acessilia_sdk.toolbox.errors import ToolboxError, ToolboxProviderOutputInvalid
 from acessilia_sdk.toolbox.operation import new_operation_id, operation_context
 from acessilia_sdk.toolbox.text_normalization import (
     CAPABILITY,
@@ -173,6 +173,12 @@ def _handle_norm_fix_method(
         observations = run_sync(
             _observe(batches, _scope(before, config, ports), config=config, ports=ports)
         )
+    except ToolboxProviderOutputInvalid:
+        # A contract violation on the provider's own output, not a refusal
+        # of this batch: a failed MethodResult here would let the executor
+        # replan into an alternative method (human-review) as though
+        # norm-fix merely declined, an implicit recovery ADR-0040 forbids.
+        raise
     except (ToolboxError, ValueError) as exc:
         logger.warning("Text normalization refused: {}", exc)
         return MethodResult(

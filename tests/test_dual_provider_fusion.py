@@ -28,7 +28,10 @@ from acessilia_core.pipeline.handlers.registry import bind_run
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import RunPorts
-from acessilia_sdk.toolbox import ToolboxOperationCancelled
+from acessilia_sdk.toolbox import (
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
 from tests.core_config_support import core_config, toolbox_config
 
 
@@ -189,6 +192,23 @@ def test_fusion_handler_propagates_cancellation_instead_of_a_method_result(
     monkeypatch.setattr("acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused)
 
     with pytest.raises(ToolboxOperationCancelled):
+        _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+
+
+def test_fusion_handler_propagates_provider_output_invalid_instead_of_a_method_result(
+    tmp_path, monkeypatch
+):
+    """ADR-0040: raised, never reported as an ordinary failed MethodResult --
+    that would make it eligible for the executor's alternative-method replan.
+    """
+    manifest = _make_manifest(tmp_path)
+
+    async def _fake_extract_fused(*args, **kwargs):
+        raise ToolboxProviderOutputInvalid("invalid output")
+
+    monkeypatch.setattr("acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused)
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
         _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
 
 
@@ -376,6 +396,46 @@ def test_pddl_does_not_replan_a_cancelled_dual_fusion_to_single_provider(tmp_pat
     assert [step.method for step in fusion_steps] == ["dual-provider-fusion"]
     assert fusion_steps[0].status == "failed"
     assert "ToolboxOperationCancelled" in (fusion_steps[0].message or "")
+
+
+def test_pddl_does_not_replan_a_provider_output_invalid_dual_fusion_to_single_provider(
+    tmp_path, monkeypatch
+):
+    """ADR-0040: a contract violation on the provider's own output is terminal
+    to the executor too, not a replan trigger.
+
+    Mirrors ``test_pddl_does_not_replan_a_cancelled_dual_fusion_to_single_provider``:
+    like a cancellation, it must not take the ordinary replan path even though
+    ``single-provider`` is admissible here too, while staying a distinct type.
+    """
+    source = tmp_path / "source.pdf"
+    source.write_bytes(b"%PDF-test")
+    manifest = _make_manifest(tmp_path, source_path=source)
+    obligation = manifest.obligations[0]
+    obligation.admissible_methods.append("single-provider")
+    obligation.method_costs["single-provider"] = 20
+    monkeypatch.setattr("backend.config.settings.settings.data_dir", tmp_path)
+
+    def _invalid_output(path, **_kwargs):
+        raise ToolboxProviderOutputInvalid("invalid output")
+
+    monkeypatch.setattr(
+        "acessilia_core.pipeline.handlers.fusion._run_extract_fused", _invalid_output
+    )
+    manifest.extractor.configuration["toolbox_provider"] = "docling"
+    monkeypatch.setattr("backend.config.settings.settings.toolbox_provider", "docling")
+    executor = PddlAccessibilityOrchestrator._build_executor()
+    executor.registry = bind_run(executor.registry, core_config(), RunPorts.none())
+
+    _, plan = PlannerAgent().plan(manifest, selected_roots=["o-fuse"])
+    _, report = executor.execute(plan, manifest, dry_run=False)
+
+    assert report.replan_required is False
+    assert report.status == "failed"
+    fusion_steps = [step for step in report.steps if step.method is not None]
+    assert [step.method for step in fusion_steps] == ["dual-provider-fusion"]
+    assert fusion_steps[0].status == "failed"
+    assert "ToolboxProviderOutputInvalid" in (fusion_steps[0].message or "")
 
 
 @pytest.mark.skipif(find_spec("agno") is None, reason="Agno não instalado")

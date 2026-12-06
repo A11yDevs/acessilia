@@ -58,7 +58,10 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import NominalPlan, PlanStep
-from acessilia_sdk.toolbox import ToolboxOperationCancelled
+from acessilia_sdk.toolbox import (
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
 
 MethodHandler = Callable[[ProcessingManifest, str], MethodResult]
 #: Called before each plan step runs, as ``progress(step, position, total)`` with a
@@ -652,14 +655,17 @@ class ExecutorAgent:
                 message=f"{type(exc).__name__}: {exc}",
                 artifact_ids=[],
             )
-            if isinstance(exc, ToolboxOperationCancelled):
+            if isinstance(exc, (ToolboxOperationCancelled, ToolboxProviderOutputInvalid)):
                 # A cancellation is a terminal outcome of this method, not a
                 # quality gap another admissible method could offset: unlike
                 # an ordinary method failure, it must not leave the obligation
                 # "pending" with alternatives, which would replan into a
-                # fallback the cancellation itself motivated (#1003). The
-                # original exception, not a generic RuntimeError, keeps the
-                # cancellation visible to the caller.
+                # fallback the cancellation itself motivated (#1003). A
+                # provider's output failing its own published schema gets the
+                # same treatment: ADR-0040 forbids giving it an implicit
+                # alternative-method replan, even though it is a distinct,
+                # non-cancellation type. The original exception, not a
+                # generic RuntimeError, keeps it visible to the caller.
                 obligation.status = "failed"
                 raise
             # A closed runner is lifecycle, not capacity: it stays an

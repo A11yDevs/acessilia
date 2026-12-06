@@ -576,6 +576,34 @@ def test_a_render_over_the_pixel_limit_fails_the_method(inspection, fake_toolbox
     assert not calls
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param("ToolboxOperationCancelled", id="cancelled"),
+        pytest.param("ToolboxProviderOutputInvalid", id="invalid-output"),
+    ],
+)
+def test_a_cancelled_or_invalid_render_escapes_the_region_method(inspection, monkeypatch, error):
+    # RV-08: unlike any other render failure above (fails the method, which
+    # the executor could replan into human-review), a cancellation (#1080,
+    # terminal) or a contract violation on the render (ADR-0040) must
+    # propagate instead of becoming an ordinary failed MethodResult.
+    from acessilia_sdk.toolbox import errors as toolbox_errors
+
+    manifest, calls, _ = inspection
+    exc = getattr(toolbox_errors, error)("synthetic")
+
+    def raising(*_args, **_kwargs):
+        raise exc
+
+    monkeypatch.setattr(inspection_handlers, "_toolbox_render", raising)
+    with pytest.raises(type(exc)):
+        inspection_handlers._handle_pymupdf_region_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
+    assert not calls
+
+
 def test_an_element_without_a_page_is_inspected_only_in_a_one_page_document(inspection):
     manifest, calls, _ = inspection
     manifest.elements[0].provenance = []

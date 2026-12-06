@@ -23,6 +23,7 @@
     {"status": 413, "code": "upload_too_large", "expected": "ToolboxUploadTooLarge"},
     {"status": 415, "code": "unsupported_media_type", "expected": "ToolboxUnsupportedMediaType", "policy": "status"},
     {"status": 502, "code": "provider_execution_failed", "expected": "ToolboxError", "policy": "generic"},
+    {"status": 502, "code": "provider_output_invalid", "expected": "ToolboxProviderOutputInvalid", "source": false, "policy": "code"},
     {"status": 502, "code": "dataset_provider_error", "expected": "ToolboxProviderUnavailable", "policy": "status"},
     {"status": 503, "code": "provider_unavailable", "expected": "ToolboxProviderUnavailable", "policy": "status"},
     {"status": 504, "code": "provider_timeout", "expected": "ToolboxTimeout", "policy": "status"}
