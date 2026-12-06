@@ -26,13 +26,12 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_NORMALIZE_NO_TEXT,
     MSG_NORMALIZE_STALE,
 )
-from acessilia_core.ports import NormalizationOperationSlot, RunPorts
+from acessilia_core.ports import NormalizationOperationSlot, RunPorts, remote_operation
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.capabilities import provider_default
 from acessilia_sdk.toolbox.clients import ToolboxTextNormalizeClient
 from acessilia_sdk.toolbox.errors import ToolboxError, ToolboxProviderOutputInvalid
-from acessilia_sdk.toolbox.operation import new_operation_id, operation_context
 from acessilia_sdk.toolbox.text_normalization import (
     CAPABILITY,
     DOCSTRUCT_VERSION,
@@ -125,25 +124,23 @@ async def _observe(
                 "norm-fix:"
                 + fingerprint(canonical_json([scope, fingerprint(batch.payload)]))
             )
-            operations = ports.operations
-            operation_id = (
-                operations.begin(slot) if operations is not None else new_operation_id()
-            )
-            task_id = operations.job_id if operations is not None else scope
-            try:
-                with operation_context(task_id, operation_id):
-                    result = await client.normalize(
-                        batch, use_remote_cache=config.toolbox.use_remote_cache
-                    )
-                observations.extend(result.observations)
-                logger.debug(
-                    "Text normalization batch: {} bytes; {}",
-                    len(batch.payload),
-                    result.provenance,
+            with remote_operation(
+                ports.operations,
+                slot,
+                authority=getattr(client, "authority_id", None),
+                capability=CAPABILITY,
+                request_fingerprint=str(slot),
+                fallback_task_id=scope,
+            ):
+                result = await client.normalize(
+                    batch, use_remote_cache=config.toolbox.use_remote_cache
                 )
-            finally:
-                if operations is not None:
-                    operations.finish(operation_id)
+            observations.extend(result.observations)
+            logger.debug(
+                "Text normalization batch: {} bytes; {}",
+                len(batch.payload),
+                result.provenance,
+            )
     finally:
         await client.close()
     return tuple(observations)

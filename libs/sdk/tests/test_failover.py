@@ -13,6 +13,7 @@ import respx
 from acessilia_sdk.toolbox import (
     ArtifactRef,
     ToolboxArtifactNotFound,
+    ToolboxAuthorityMismatch,
     ToolboxCapabilityClient,
     ToolboxCapabilityNotFound,
     ToolboxContractViolation,
@@ -27,6 +28,7 @@ from acessilia_sdk.toolbox import (
     download_artifact,
     parse_endpoints,
 )
+from acessilia_sdk.toolbox.operation import operation_context
 
 PRIMARY = "http://toolbox-a.test"
 SECONDARY = "http://toolbox-b.test"
@@ -901,5 +903,99 @@ async def test_successful_but_corrupt_download_is_not_retried_on_another_endpoin
                 await client.download(PDF_ID, destination)
             assert not second.called
             assert not destination.exists()
+    finally:
+        await client.close()
+
+
+# --- no silent cross-authority failover after admission is uncertain (#639) --
+#
+# These are automated regression tests for the ratified decision that an
+# identified operation (``operation_context`` carrying ``authority_id``) must
+# never silently retry on another independent Toolbox deployment once an
+# attempt reached its bound authority, even for an idempotent capability that
+# would normally fail over (see ``test_fails_over_when_an_instance_cannot_serve``
+# above). The Core's journal, not the SDK, decides what happens to an
+# admission whose outcome is uncertain.
+
+
+@pytest.mark.asyncio
+async def test_a_call_pinned_to_an_unconfigured_authority_never_dispatches() -> None:
+    client = _client()
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            primary = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            with operation_context("task", "op-1", authority_id="http://elsewhere.test"):
+                with pytest.raises(ToolboxAuthorityMismatch):
+                    await client._execute_on("document.ocr", artifact_id="a1")
+            assert not primary.called
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_once_dispatched_an_identified_operation_never_fails_over_even_when_idempotent() -> None:
+    """Same outage as ``test_fails_over_when_an_instance_cannot_serve``, but
+    for an identified operation pinned to the primary authority: the timeout
+    must be raised, not silently retried on the secondary deployment."""
+    client = _client()
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            primary = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            secondary = router.post(SECONDARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            with operation_context("task", "op-2", authority_id=PRIMARY):
+                with pytest.raises(ToolboxTimeout):
+                    await client._execute_on("document.ocr", artifact_id="a1")
+            assert primary.called
+            assert not secondary.called
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_an_authority_replaced_at_the_same_url_is_not_treated_as_the_same_authority() -> None:
+    """#1084 AR-02: pinning must compare the endpoint's opaque authority
+    identity, not its ``base_url`` -- so a same-URL authority replacement
+    (e.g. a redeploy at a stable load-balancer address) is refused rather
+    than silently admitted as a continuation of the old authority."""
+    client = _OcrClient(
+        endpoints=[ToolboxEndpoint(PRIMARY, authority_id="authority-new")], retries=0
+    )
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            route = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            # The operation was admitted under "authority-old" -- a prior
+            # deployment that happened to share this same base_url.
+            with operation_context("task", "op-3", authority_id="authority-old"):
+                with pytest.raises(ToolboxAuthorityMismatch):
+                    await client._execute_on("document.ocr", artifact_id="a1")
+            assert not route.called
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_an_endpoint_s_authority_id_defaults_to_its_base_url_until_632() -> None:
+    """Documents the interim default (#1084 AR-02): with no explicit
+    ``authority_id``, pinning to the base_url still works exactly as before,
+    since the two are the same value pending #632's verified identity."""
+    client = _client()
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            route = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            with operation_context("task", "op-4", authority_id=PRIMARY):
+                http, result = await client._execute_on("document.ocr", artifact_id="a1")
+            assert result == SUCCEEDED
+            assert route.called
+            assert str(http.base_url).rstrip("/") == PRIMARY
     finally:
         await client.close()
