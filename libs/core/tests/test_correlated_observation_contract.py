@@ -250,3 +250,12 @@ def test_only_received_provenance_is_preserved_and_input_data_is_not_aliased():
     observation = read_correlated_observation(payload)
     payload["outcome"]["provenance"]["published"]["provider"] = "mutated"
     assert observation.outcome.provenance == {"published": {"provider": "fixture-only"}}
+
+
+def test_result_comparison_distinguishes_json_boolean_from_number_in_received_provenance():
+    payload = example()
+    payload["outcome"]["provenance"] = {"received_flag": True}
+    recorded = read_correlated_observation(payload)
+    payload["outcome"]["provenance"]["received_flag"] = 1
+    delivered = read_correlated_observation(payload)
+    assert compare_result_deliveries(recorded, delivered) == "conflict"

@@ -102,6 +102,12 @@ def compare_result_deliveries(
         != delivered.operation.model_dump(exclude={"attempt_id"})
     ):
         raise ObservationBindingMismatch("deliveries do not describe the same correlated call")
-    before = recorded.outcome.model_dump(mode="json", exclude={"evidence"})
-    after = delivered.outcome.model_dump(mode="json", exclude={"evidence"})
+    before = json.dumps(
+        recorded.outcome.model_dump(mode="json", exclude={"evidence"}),
+        sort_keys=True, ensure_ascii=False, allow_nan=False,
+    )
+    after = json.dumps(
+        delivered.outcome.model_dump(mode="json", exclude={"evidence"}),
+        sort_keys=True, ensure_ascii=False, allow_nan=False,
+    )
     return "redelivery" if before == after else "conflict"
