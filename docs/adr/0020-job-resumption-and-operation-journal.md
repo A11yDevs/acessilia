@@ -5,6 +5,14 @@
 - **Components:** core, Toolbox (through the operation identifiers of ADR-0019)
 - **Issues:** #407, #380, #409
 
+<!-- ADR-0041-PROPOSAL C00 -->
+> **Proposal notice — no effective supersession.** This ADR remains Accepted.
+> [ADR-0041](0041-pilot-logical-commitment.md) is Proposed. The clause markers below preserve the historical
+> text and are inactive until its acceptance, only for its explicitly adopted
+> pilot profile. All other clauses/profiles remain applicable; existing safety
+> guards are not relaxed.
+<!-- /ADR-0041-PROPOSAL -->
+
 ## Context
 
 A job interrupted by an API restart is lost. `recover_pending_jobs`
@@ -13,6 +21,12 @@ the stage it was on, and a long document restarts from zero if the user submits
 it again. The Toolbox result cache only helps once a run has finished, and a
 retry after a restart used a new `operation_id`, so the Toolbox could not join
 the work it had already done.
+
+<!-- ADR-0041-PROPOSAL C01 -->
+> **C01 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only the replay-safety conclusion; identifier ownership remains.
+<!-- /ADR-0041-PROPOSAL -->
 
 ADR-0019 defined `task_id`, `operation_id` and `attempt_id`, made the Toolbox
 join a known operation, and left the core's durable journal to this issue. All
@@ -25,6 +39,12 @@ one is only wasteful.
 ## Decision
 
 ### Checkpoints
+
+<!-- ADR-0041-PROPOSAL C02 -->
+> **C02 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only authority for the selected aggregate and its manifest/execution projections; unrelated phases remain.
+<!-- /ADR-0041-PROPOSAL -->
 
 The core must write one JSON checkpoint per pipeline phase, under
 `DATA_DIR/jobs/<task_id>/checkpoints/`. The core writes them through the job's
@@ -39,6 +59,12 @@ The core must write one JSON checkpoint per pipeline phase, under
 | `plan` | a plan was built | the plan, the comparison, the manifest it was built from, the gate decision and the replan count |
 | `execution` | after every plan step | the working manifest, the step results so far and `replan_required` |
 
+<!-- ADR-0041-PROPOSAL C03 -->
+> **C03 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only failure/recovery disposition for the pilot; version/hash validation stays required.
+<!-- /ADR-0041-PROPOSAL -->
+
 A checkpoint must carry a schema version and the SHA-256 of its payload. It must
 be replaced atomically, so a process killed mid-write leaves the previous
 version, never a truncated one. A checkpoint from another version, with a
@@ -49,6 +75,12 @@ read.
 Checkpoints exist only inside a job. The benchmark and the CLI call the
 orchestrator without a task id and write none, keeping their behaviour
 unchanged.
+
+<!-- ADR-0041-PROPOSAL C04 -->
+> **C04 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only automatic redo and warning-based adoption; binding checks remain and committed facts are not erased.
+<!-- /ADR-0041-PROPOSAL -->
 
 A checkpoint is reused only under the configuration it was written in
 (#549). Each phase records a digest of the configuration of the stages it
@@ -72,11 +104,23 @@ example) the extraction runs again too; only the media inspection is kept. A
 checkpoint written before these digests existed is reused with a warning, as
 it was before.
 
+<!-- ADR-0041-PROPOSAL C05 -->
+> **C05 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only the ban on a new logical representation: same-DB domain tables are proposed, without duplicate authority.
+<!-- /ADR-0041-PROPOSAL -->
+
 The checkpoint payloads are the pydantic documents the pipeline already carries
 (`ProcessingManifest`, `NominalPlan`, `PlanningComparison`, `ExecutionReport`
 steps); no second representation is introduced.
 
 ### Recovery
+
+<!-- ADR-0041-PROPOSAL C06 -->
+> **C06 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only pilot recovery/re-enqueue eligibility and failure disposition; queue idempotence remains.
+<!-- /ADR-0041-PROPOSAL -->
 
 On startup, `recover_pending_jobs` must keep its rule for `cancelling` (the job
 becomes `cancelled`) and for `queued` (the job is enqueued again). For a job left
@@ -89,14 +133,32 @@ becomes `cancelled`) and for `queued` (the job is enqueued again). For a job lef
 3. leave a job already back in the queue untouched, so a repeated recovery
    neither enqueues it twice nor invalidates its status and checkpoints.
 
+<!-- ADR-0041-PROPOSAL C07 -->
+> **C07 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only deletion on cancellation; preserve dependency-bound recovery evidence.
+<!-- /ADR-0041-PROPOSAL -->
+
 A recovered job waiting in the queue has no in-memory task yet. It must still be
 cancellable: the cancellation removes its queue entry, upload and checkpoints,
 and records the terminal status as it does for a queue-only job.
+
+<!-- ADR-0041-PROPOSAL C08 -->
+> **C08 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only the final unconditional state-clearing permission; shutdown is still not cancellation.
+<!-- /ADR-0041-PROPOSAL -->
 
 A graceful shutdown is not a cancellation. The API must mark the process as
 shutting down before it stops the queue worker, and an interrupted job must keep
 its `processing` record, upload, checkpoints and operation ids. The next startup
 then resumes it. Only an explicit user cancellation clears that state.
+
+<!-- ADR-0041-PROPOSAL C09 -->
+> **C09 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only source of committed progress and pilot semantic freeze/fail-open continuation; valid plans and budget ownership remain.
+<!-- /ADR-0041-PROPOSAL -->
 
 A resumed run must restore the durable progress the job shows (stage, progress,
 start time), skip the one-time confirmation e-mail, and let the orchestrator
@@ -106,11 +168,23 @@ from, `max_retries=0` and the fail-open behaviour for a failed
 `execute-obligation` stay, `complete-job` still refuses an open obligation, the
 replan budget has one owner, and `run_blocking` still waits.
 
+<!-- ADR-0041-PROPOSAL C10 -->
+> **C10 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only automatic export re-run permission; physical publication/email stay outside the transaction and their limitations remain.
+<!-- /ADR-0041-PROPOSAL -->
+
 Delivery is not checkpointed. A resume after the pipeline finished re-runs the
 local and Toolbox exports from the completed canonical document; every export is
 idempotent. The confirmation e-mail is never re-sent. A crash between sending
 the result e-mail and recording `email_delivery` can still duplicate it, as
 before this ADR.
+
+<!-- ADR-0041-PROPOSAL C11 -->
+> **C11 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only unconditional terminal/cancel deletion and inherited seven-day pilot sweep.
+<!-- /ADR-0041-PROPOSAL -->
 
 Checkpoints must be removed when a job reaches a terminal state or is cancelled,
 and swept by the periodic cleanup after the longest cache retention (7 days) so
@@ -118,11 +192,23 @@ a job that disappears without a terminal state does not leave data forever.
 
 ### Operation journal
 
+<!-- ADR-0041-PROPOSAL C12 -->
+> **C12 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only the unconditional provider-join/repetition inference; original correlation ownership remains.
+<!-- /ADR-0041-PROPOSAL -->
+
 The core must keep a durable mapping of `(task_id, logical slot)` to
 `operation_id` in the same SQLite database as the job records. The registry must
 reuse that id when the same logical call starts again, so a phase re-run after a
 restart names the operation the Toolbox already knows and the Toolbox joins it
 instead of running the provider twice (ADR-0019).
+
+<!-- ADR-0041-PROPOSAL C13 -->
+> **C13 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only expiry-driven repetition and unconditional deletion; identity-only operational correlation and Toolbox outcome ownership stay.
+<!-- /ADR-0041-PROPOSAL -->
 
 The journal stores identity only: the Toolbox owns the operation state and its
 result. If the Toolbox no longer retains an operation, the repeat runs under the
@@ -135,23 +221,53 @@ Toolbox calls does not change this ADR.
 
 ## Consequences
 
+<!-- ADR-0041-PROPOSAL C14 -->
+> **C14 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only latest-file/repeat-on-interruption assumptions for the pilot.
+<!-- /ADR-0041-PROPOSAL -->
+
 - Restarting the API during extraction, enrichment, planning or plan execution
   continues the document from the last checkpoint. A graceful shutdown keeps the
   job resumable instead of marking it cancelled. An interruption inside one
   phase repeats only that phase's unfinished calls; the enrichment steps persist
   each completed object, so a restart skips them, and every operation is
   idempotent.
+<!-- ADR-0041-PROPOSAL C15 -->
+> **C15 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only unconditional failure from file-checkpoint absence.
+<!-- /ADR-0041-PROPOSAL -->
+
 - A job without a usable checkpoint fails exactly as before, so the recovery
   message and the failure e-mail keep working for jobs killed before the first
   checkpoint.
 - The checkpoint is one overwritten file per phase, not a growing history. Its
   size is the size of the manifest/plan it already holds; the cost is bounded by
   the number of plan steps.
+<!-- ADR-0041-PROPOSAL C16 -->
+> **C16 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only automatic return to old semantics; stopping scheduling does not downgrade recorded profiles.
+<!-- /ADR-0041-PROPOSAL -->
+
 - `JOB_RESUME_ON_RESTART=false` restores the old behaviour without a code
   revert.
+<!-- ADR-0041-PROPOSAL C17 -->
+> **C17 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only the pilot assumption of lost results and automatic provider repetition.
+<!-- /ADR-0041-PROPOSAL -->
+
 - A Toolbox restart still loses its in-flight operation results; the core keeps
   the id but the retry runs the provider again. No durable cross-process
   operation journal exists in the Toolbox, and this ADR does not claim one.
+<!-- ADR-0041-PROPOSAL C18 -->
+> **C18 — conditional marker, not effective:** `Superseded by ADR-0041`
+> ([Proposed text](0041-pilot-logical-commitment.md#clause-reconciliation-with-adr-0020)), only after acceptance
+> and only for opted-in pilot-profile jobs. Scope: Only exclusive table count and unconditional cleanup; no second correlation journal is permitted.
+<!-- /ADR-0041-PROPOSAL -->
+
 - The journal adds one SQLite table to `history.db`; the checkpoints add one
   directory per job under `DATA_DIR`. Cleanup owns both.
 - Compliance is checked by `tests/test_job_resume.py` (checkpoint integrity,
