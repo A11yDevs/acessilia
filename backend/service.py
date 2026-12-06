@@ -79,6 +79,7 @@ def _prepare_processed_result(
         raw_text = result
 
     raw_text = merge_broken_paragraphs(raw_text)
+    processed_result: str | dict[str, Any]
     if isinstance(result, dict):
         processed_result = {**result, "text": raw_text}
     else:
