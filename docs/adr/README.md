@@ -35,7 +35,7 @@ ones here instead of restating them.
 | [0017](0017-operational-sdk-and-agentic-core.md) | Operational SDK and agentic core boundaries | Accepted |
 | [0018](0018-core-uses-sdk-public-api.md) | The core uses only the SDK's public API | Accepted |
 | [0019](0019-operation-identifiers-and-cancellation.md) | Operation identifiers and remote cancellation | Accepted |
-| [0020](0020-job-resumption-and-operation-journal.md) | Resuming a job from its durable checkpoint | Accepted |
+| [0020](0020-job-resumption-and-operation-journal.md) | Resuming a job from its durable checkpoint | Accepted; affected pilot scopes superseded by [0041](0041-pilot-logical-commitment.md) |
 | [0021](0021-bounded-model-call-execution.md) | Bounded model-call execution owned by the application | Accepted |
 | [0022](0022-export-walker-contract.md) | A shared export walker with consumer-owned rendering policy | Accepted |
 | [0023](0023-packaged-canonical-schema.md) | Package the canonical schema with an injected validation engine | Accepted |
@@ -55,7 +55,7 @@ ones here instead of restating them.
 | [0037](0037-causal-planning-profile.md) | A causal planning profile: the domain decides the composition | Proposed; proposes amendments to [0029](0029-symbolic-core-every-step-planned.md) and, for the causal profile only, [0036](0036-formula-conversion-invalidation.md) |
 | [0038](0038-domain-fragment-contract.md) | Curated domain fragments: the planning/domain-fragment@1 contract | Proposed |
 | [0040](0040-provider-output-validation.md) | Classify invalid provider output before availability recovery | Accepted |
-| [0041](0041-pilot-logical-commitment.md) | Atomic logical commitment for a bounded pilot | Proposed; proposes clause-limited amendments to 0020 and stateless/availability reconciliation; not effective |
+| [0041](0041-pilot-logical-commitment.md) | Atomic logical commitment for a bounded pilot | Accepted — direction ratified; ADR-0020 pilot clauses superseded; constitutional amendments pending explicit ratification |
 
 ## Process
 

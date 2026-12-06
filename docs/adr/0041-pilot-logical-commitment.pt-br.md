@@ -2,11 +2,12 @@
 
 [English](0041-pilot-logical-commitment.md)
 
-- **Status:** Proposta (Proposed)
+- **Status:** Aceita (Accepted) — direção ratificada; emendas constitucionais pendentes de ratificação explícita
 - **Data:** 2026-12-06
 - **Componentes:** Core, persistência da aplicação, SDK, Toolbox, infraestrutura
 - **Issues:** [#640](https://github.com/A11yDevs/acessilia/issues/640), [#639](https://github.com/A11yDevs/acessilia/issues/639), [#632](https://github.com/A11yDevs/acessilia/issues/632), [#735](https://github.com/A11yDevs/acessilia/issues/735), [Toolbox #255](https://github.com/A11yDevs/acessilia-toolbox/issues/255)
-- **Emendas propostas:** conciliação limitada a cláusulas da [ADR-0020](0020-job-resumption-and-operation-journal.pt-br.md) e esclarecimento stateless/disponibilidade abaixo para a [ADR-0006](0006-availability-and-failover.pt-br.md) e Constituição da Toolbox. Nenhuma vigora enquanto esta ADR for Proposed.
+- **Ratificação:** 2026-12-06, pelo mantenedor: direção D1–D7, conciliação normativa limitada a cláusulas da [ADR-0020](0020-job-resumption-and-operation-journal.pt-br.md) e preservação Stateless Toolbox.
+- **Ratificação explícita pendente:** textos de emenda constitucional A01–A05 abaixo para Constituição Toolbox e [ADR-0006](0006-availability-and-failover.pt-br.md). A ratificação da direção não efetiva essas redações.
 
 ## Contexto
 
@@ -23,13 +24,16 @@ formam uma transação única. Retomar passo, receber resultado ou restaurar um
 checkpoint não prova compromisso conjunto de decisão, efeito e progresso. As
 premissas históricas de replay/limpeza da ADR-0020 exigem disposição por perfil.
 
-As deliberações D1–D7 do mantenedor selecionam a direção registrada abaixo;
-unicidade semântica e política de retenção continuam abertas. Trata-se de
-**proposta**, não garantia implementada ou ratificada. A [ADR transversal
+O mantenedor ratificou a direção D1–D7, sua conciliação com ADR-0020 e a
+preservação Stateless Toolbox em **2026-12-06**. Unicidade semântica e política de
+retenção continuam abertas como **condições da autorização de implementação**,
+não permissão para inferir protocolo. Ratifica-se uma direção arquitetural, não
+garantia implementada ou qualificada. Os textos de emenda constitucional A01–A05
+ainda exigem ratificação explícita separada. A [ADR transversal
 candidata #1083](https://github.com/A11yDevs/acessilia/pull/1083) permanece Proposed;
 esta ADR não a aceita nem altera seus contratos operacionais.
 
-## Decisão (proposta; vigora somente após aceite)
+## Decisão (direção ratificada; condições de implementação permanecem)
 
 ### 1. Piloto limitado e versionado
 
@@ -56,7 +60,7 @@ Composição dinâmica, coordenação multi-host, brokers, event sourcing e a
 refatoração ampla 0.4.0 ficam fora. Bootstrap permanece aquisição de conhecimento,
 `obligations@2.4` permanece baseline suportada e o perfil causal não é promovido.
 
-### 2. Um banco, responsabilidades separadas
+### 2. SQLite no piloto, autoridades independentes e categorias de persistência
 
 A aplicação hospedeira deve comprometer **decisão, efeito e progresso do piloto
 atomicamente numa transação SQLite no `history.db` existente**. Tabelas de domínio
@@ -66,6 +70,21 @@ não é definido aqui. O journal operacional existente mantém o único mapeamen
 Core para operação/autoridade originais; a Toolbox continua dona de admissão,
 execução, cancelamento e resultado operacionais.
 
+SQLite é a tecnologia escolhida **para a persistência piloto da aplicação Core
+e para a persistência operacional piloto da Toolbox**, em bancos independentes
+com autoridades independentes. O `history.db` Core não é o store Toolbox; nenhum
+componente abre ou altera diretamente o banco do outro. Esta release não introduz
+infraestrutura adicional de persistência, Event Sourcing, journal paralelo,
+RocksDB ou PostgreSQL. A evolução tecnológica futura permanece possível por
+meio de garantias do domínio; não é proposta de migração nesta release.
+
+| Categoria de persistência | Distinção exigida |
+|---|---|
+| Estado corrente mutável | Revisão/progresso atuais do agregado e lifecycle operacional avançam por transições autorizadas em seu domínio. Estado corrente não é o registro histórico da decisão. |
+| Decisões comprometidas | Decisão e fatos de efeito/progresso comprometidos permanecem imutáveis durante a retenção limitada; atualizações correntes posteriores não os reescrevem nem transformam replay em outro efeito. |
+| Vínculos estáveis de identidade | Identidade do consumo e binding explícito de autorização/operação/resultado sobrevivem a replay, restart e troca de plano/checkpoint; plano mutável não reatribui a mesma unidade ou autoridade. |
+| Artefatos imutáveis por referência/digest | Bytes/digests referenciados identificam conteúdo imutável quando efetivamente disponíveis. Referências não tornam storage de artefato autoridade de decisão nem implicam disponibilidade/retenção ilimitada. |
+
 Estado lógico de domínio não pode sobrescrever lifecycle operacional nem inferir
 sucesso da Toolbox pela presença de cache/artefato. A cardinalidade operação para
 consumos não é limitada a um: uma operação pode atender consumos autorizados
@@ -73,16 +92,19 @@ distintos. Bindings/evidências retidas não criam outra autoridade de resultado
 
 A [ADR-0016](0016-core-package.pt-br.md) é preservada: Core mantém modelos/política
 lógicos, recebe persistência por ports da aplicação e não importa SQLite, backend
-ou configuração de ambiente. Aplicação mantém tecnologia e adapter transacional.
-Ports existentes permanecem compatíveis; evolução necessária exige coordenação/
-revisão separadas. Esta proposta docs-only não altera port ou implementação.
+ou configuração de ambiente. Aplicação mantém tecnologia e fronteira transacional.
+Ports expressam garantias exigidas pelo domínio, incluindo atomicidade, revisão
+condicional, unicidade e replay, não API especulativa de backend. Preservar ports
+existentes e coordenar evolução necessária; não criar abstrações/adapters
+especulativos para tecnologias hipotéticas. Este registro docs-only não altera
+port ou implementação.
 
 Checkpoints em arquivo podem permanecer projeções compatíveis ou carregar estado
 fora do agregado selecionado. Não podem ser a única prova de compromisso dele,
 nem sua substituição apagar essa prova. Recuperação do agregado usa a transação
 autoritativa, sem afirmar participação de arquivo, provider, artefato ou e-mail
-externos. Adapters de projeção/reconstrução e identidades históricas continuam
-sujeitos a #908 e revisão explícita.
+externos. Trabalho necessário de projeção/reconstrução e identidades históricas continuam
+sujeitos a #908 e revisão explícita; nenhum adapter especulativo é prescrito.
 
 ### 3. Identidade opaca estável e unicidade semântica
 
@@ -193,34 +215,100 @@ storage/falhas. SQLite é backend limitado do piloto, **não requisito arquitetu
 permanente da Toolbox**. Esta ADR não autoriza broker, migração de banco
 compartilhado ou implementação de réplicas.
 
-### Emendas propostas para conciliar documentos existentes
+### Textos de emenda constitucional — ratificação explícita pendente
 
-A tabela contém redação/disposição proposta **apenas dentro desta ADR**, sujeita a
-ratificação humana e revisão dos owners afetados. Constituição e ADR-0006 não são
-editadas nem adquirem novo significado por este documento Proposed.
+**A01–A05 são adendos propostos, não emendas efetivadas.** A ratificação da direção
+não ratifica estes textos exatos. Mantenedores devem ratificá-los explicitamente
+pela governança constitucional/ADR aplicável após consulta aos owners afetados
+e parecer arquitetural independente. Até lá, Constituição Toolbox e ADR-0006
+permanecem sem emendas. Após essa ratificação, acrescentar os adendos aprovados
+e datados com escopo e referência a esta ADR, preservando redação/histórico de
+cada documento de origem.
 
-| Alvo | Emenda proposta após aceite | Aplicabilidade |
-|---|---|---|
-| Toolbox Identity | “Exposição stateless” exclui workflow, planejamento, sessão de agente e decisões semânticas; deployment pode manter persistência operacional limitada independente de executores substituíveis. | Distinção arquitetural, sem transferir autoridade Core. |
-| Princípio 2 Toolbox | “Estado de decisão” significa decisão semântica/lógica do agente, não arbitragem operacional de admissão/terminal; estado local do executor continua efêmero e reiniciar executor não apaga registros autoritativos retidos do deployment. | Invariante; durabilidade limitada ao domínio de falha qualificado. |
-| Princípio 6 Toolbox | Atribuir admissão/execução/cancelamento/resultado/payload-ref-digest limitados à persistência da autoridade operacional; manter estado de agente no Core, artefatos em seu store e cache/locks separados do outcome autoritativo. | Ownership invariante; backend qualificado separadamente. |
-| ADR-0006 mecanismo principal e estado compartilhado | Preservar réplicas stateless/balanceador como objetivo; acrescentar continuidade da autoridade operacional à compatibilidade de artefatos/cache. Registrar piloto SQLite single-host como perfil limitado, não HA multi-host entregue. | Limitação piloto versus objetivo, sem acoplamento permanente a SQLite. |
-| ADR-0006 gatilhos de failover secundário | Para operação identificada vinculada, timeout/rede/503/504 ou catálogo compatível não autorizam sozinhos execução em outra autoridade; recuperar por endpoint compatível da autoridade original ou suspender/recusar. | Binding operacional síncrono/assíncrono, sem fallback novo. |
+#### A01 — Constituição Toolbox, adendo à Identity
+
+> Exposição stateless significa que workflow, planejamento, estado de sessão do
+> agente e decisões semânticas permanecem exclusivamente no Agentic Core.
+> Executores são substituíveis. Um deployment pode reter registros operacionais
+> autoritativos limitados independentemente de uma instância executora; esses
+> registros não transferem do Core a autoridade de consumo/compromisso lógico.
+
+Aplicabilidade: invariante arquitetural; persistência/topologia concretas abaixo
+são limitadas ao perfil piloto explicitamente adotado.
+
+#### A02 — Constituição Toolbox, adendo ao princípio 2
+
+> “Estado de decisão” significa decisão semântica/lógica do agente, não admissão
+> operacional, ownership de execução, arbitragem de cancelamento ou resultado
+> terminal. Estado da instância executora permanece efêmero. Persistência
+> operacional autoritativa pertence à fronteira de persistência qualificada do
+> deployment e deve sobreviver à substituição do executor no domínio de falha
+> declarado. Registros retidos não tornam Toolbox dona de workflow, planejamento
+> ou efeitos lógicos.
+
+Aplicabilidade: stateless e substituibilidade permanecem invariantes; piloto
+qualifica troca de processo em um host, não sobrevivência à perda de host/disco.
+
+#### A03 — Constituição Toolbox, adendo ao princípio 6
+
+> Estado de agente/workflow e decisões/efeitos/progresso lógicos pertencem ao Core
+> ou à sua persistência. Registros operacionais autoritativos de admissão, binding
+> de comando, execução, cancelamento e resultado/payload-referência-digest
+> pertencem à persistência operacional do deployment Toolbox, com retenção limitada.
+> Artefatos permanecem no store de seu owner; cache/locks não são resultados
+> autoritativos. O piloto escolhe SQLite para Core e Toolbox em bancos e
+> autoridades independentes. Nenhum executor adquire autoridade semântica Core
+> por meio desse store.
+
+Aplicabilidade: separação de ownership é invariante; SQLite single-host é tecnologia/
+topologia limitada do piloto, não requisito arquitetural permanente.
+
+#### A04 — ADR-0006, adendo ao mecanismo principal/estado compartilhado
+
+> Réplicas stateless compatíveis atrás de balanceador permanecem objetivo de
+> evolução arquitetural. Substituição deve preservar acesso à autoridade
+> operacional original e artefatos/resultados retidos, além de compatibilidade de
+> contrato; compatibilidade de artefatos/cache sozinha não basta. O piloto
+> explicitamente adotado usa bancos SQLite independentes Core e Toolbox em storage
+> single-host qualificado. Esse piloto não entrega HA multi-host nem autoriza
+> infraestrutura adicional. Topologia futura exige qualificação separada.
+
+Aplicabilidade: exceção SQLite somente piloto; objetivo de executor stateless/
+substituível permanece. Não se declara infraestrutura de réplicas entregue aqui.
+
+#### A05 — ADR-0006, adendo ao failover secundário
+
+> Para operação identificada vinculada a uma autoridade, timeout, falha de rede,
+> 503/504 ou catálogo compatível sozinhos não autorizam outra execução em
+> autoridade independente. Recuperar/reconciliar por endpoint compatível que sirva
+> a autoridade original ou suspender/recusar com segurança. No fluxo planejado,
+> F8 (`ToolboxOperationWaitTimeout`) permanece não terminal, não ausência comprovada
+> ou permissão de outra execução. Trocar endpoint não implica fallback silencioso
+> ou reaplicação lógica.
+
+Aplicabilidade: recuperação de operação vinculada no perfil piloto adotado,
+síncrona ou assíncrona; sem novo endpoint/estado wire/política geral de retry/replan,
+nem reescrita do comportamento de deployments independentes fora desse escopo.
+Histórico e demais cláusulas ADR-0006 permanecem intactos.
 
 Identificadores/ownership ADR-0019, cancelamento lógico versus publicação física
 ADR-0035 e tratamento code-first ADR-0040 permanecem. Cache/artefato não provam
-sucesso lógico. Observe continua default de deployment; proposta ou aceite futuro
-não ativam o perfil durável ou gate de enforcement de saída.
+sucesso lógico. Observe continua default de deployment. Ratificação da direção,
+ratificação das emendas constitucionais e autorização de implementação são
+distintas; nenhuma isoladamente ativa perfil durável ou gate de enforcement.
 
 ## Conciliação de cláusulas com ADR-0020
 
-ADR-0020 continua **Aceita**, texto histórico preservado e demais regras vigentes.
-Suas anotações citam o futuro marcador `Superseded by ADR-0041` apenas nas cláusulas
-afetadas: todo marcador é **condicional, inativo enquanto Proposed**, limitado aos
-jobs do perfil piloto aceito/adotado. O aceite ratificará esse mapa, sem substituir
-integralmente ADR-0020. Jobs legados/não selecionados mantêm contratos e guardas.
+O mantenedor ratificou este mapa C01–C18 em **2026-12-06**. Os escopos afetados
+da ADR-0020 estão **Superseded by ADR-0041** para o perfil piloto explicitamente
+adotado; isso é direção normativa, não ativação de perfil ou criação de compromisso
+histórico. ADR-0020 permanece Aceita nos escopos não afetados e jobs legados/não
+selecionados. O texto histórico permanece intacto sob anotações datadas de escopo.
+Textos constitucionais A01–A05 continuam pendentes separadamente, sem declaração
+de efetivação por esta substituição de cláusulas. Condições de implementação
+abaixo e guardas existentes continuam aplicáveis.
 
-| Cláusula | Escopo afetado na ADR-0020 | Disposição proposta para o piloto |
+| Cláusula | Escopo afetado na ADR-0020 | Disposição ratificada para o piloto |
 |---|---|---|
 | C01 | Contexto: repetir etapa inacabada é seguro/concluída só desperdício | Idempotência de capability não autoriza reaplicação lógica ou reenvio incerto. |
 | C02 | Checkpoints: arquivos por fase e linhas manifest/execution como origem de recuperação | Preservar compatibilidade de arquivo; agregado selecionado é autoritativo numa transação SQL. Media/estado não relacionado permanecem. |
@@ -286,7 +374,14 @@ de executores e continuidade da autoridade no domínio de falha escolhido.
 Reboot/power-loss, arm64 e storage produtivo permanecem não demonstrados até
 execução própria; efeitos externos preservam suas garantias separadas.
 
-## Decisões semânticas em aberto
+## Decisões semânticas em aberto — condições da autorização de implementação
+
+Mantenedores devem resolver e aprovar as condições abaixo antes de autorizar
+implementação da fatia afetada. Ratificar D1–D7 não fornece defaults para semânticas
+abertas, aprova adapter especulativo ou autoriza implementação de produção.
+Aceite de evidência e de release continuam passos posteriores distintos; emendas
+constitucionais pendentes exigem ratificação explícita própria. Implementação que
+dependa de emenda A01–A05 também exige essa ratificação antes da autorização.
 
 1. **Unicidade semântica do consumo:** trabalho/alvo/obrigação autorizados, efeito
    e revisão relevante que definem a mesma unidade; colisão/conflito, autorização
@@ -306,5 +401,16 @@ os mantenedores decidem e ratificam as cláusulas normativas afetadas pelo proce
 de governança aplicável. Decisão e ratificação pertencem exclusivamente aos
 mantenedores. Parecer arquitetural, aceite normativo, autorização de implementação
 e aceite de release permanecem distintos. #640 fornece evidência técnica e #735
-aceite integrado. Status Proposed não autoriza implementação, rollout, merge,
-ativação de feature/gate ou declaração de substituição já efetivada.
+aceite integrado. Esta ratificação da direção não autoriza implementação, rollout,
+merge ou ativação de feature/gate. Substitui somente os escopos piloto mapeados da
+ADR-0020; não efetiva A01–A05.
+
+## Histórico da decisão
+
+- **2026-12-06 — Proposta:** registro inicial D1–D7 e conciliação no Draft #1096;
+  revisão documental explicitou aquisição de backup consistente com WAL, F8 não
+  terminal e autoridade exclusiva dos mantenedores para decidir/ratificar.
+- **2026-12-06 — Direção ratificada:** mantenedor ratificou D1–D7, conciliação
+  normativa C01–C18 e preservação Stateless Toolbox. Condições de implementação
+  continuam abertas; A01–A05 aguardam ratificação constitucional explícita.
+  Nenhuma implementação, qualificação de runtime ou aceite de release é registrado.

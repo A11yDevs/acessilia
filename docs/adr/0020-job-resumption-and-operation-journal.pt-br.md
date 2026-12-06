@@ -6,11 +6,14 @@
 - **Issues:** #407, #380, #409
 
 <!-- ADR-0041-PROPOSAL C00 -->
-> **Aviso de proposta — nenhuma substituição efetivada.** Esta ADR continua Aceita.
-> A [ADR-0041](0041-pilot-logical-commitment.pt-br.md) está Proposed. Os marcadores preservam o texto histórico
-> e ficam inativos até seu aceite, somente para o perfil piloto explicitamente
-> adotado. Demais cláusulas/perfis permanecem aplicáveis; guardas existentes
-> não são relaxadas.
+> **Disposição ratificada — 2026-12-06.** Mantenedor ratificou direção e conciliação
+> C01–C18 da ADR-0041. Esta ADR permanece Aceita nos escopos não afetados e jobs
+> legados/não selecionados. Escopos marcados estão **substituídos pela ADR-0041**
+> somente no perfil piloto explicitamente adotado; ver
+> [mapa ratificado](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020).
+> Texto histórico preservado. Isso não ativa perfil ou autoriza implementação;
+> condições ADR-0041 permanecem. Textos constitucionais A01–A05 aguardam
+> ratificação explícita separada e não são efetivados aqui.
 <!-- /ADR-0041-PROPOSAL -->
 
 ## Contexto
@@ -23,9 +26,9 @@ uma execução termina, e um retry após o reinício usava um `operation_id` nov
 modo que a Toolbox não conseguia se juntar ao trabalho já feito.
 
 <!-- ADR-0041-PROPOSAL C01 -->
-> **C01 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente a conclusão de segurança do replay; ownership dos identificadores permanece.
+> **C01 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente a conclusão de segurança do replay; ownership dos identificadores permanece.
 <!-- /ADR-0041-PROPOSAL -->
 
 A ADR-0019 definiu `task_id`, `operation_id` e `attempt_id`, fez a Toolbox se
@@ -41,9 +44,9 @@ repetir uma etapa concluída é apenas desperdício.
 ### Checkpoints
 
 <!-- ADR-0041-PROPOSAL C02 -->
-> **C02 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente autoridade do agregado selecionado e projeções manifest/execution; demais fases permanecem.
+> **C02 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente autoridade do agregado selecionado e projeções manifest/execution; demais fases permanecem.
 <!-- /ADR-0041-PROPOSAL -->
 
 O core deve gravar um checkpoint JSON por fase do pipeline, em
@@ -60,9 +63,9 @@ O core deve gravar um checkpoint JSON por fase do pipeline, em
 | `execution` | após cada passo do plano | o manifesto em trabalho, os resultados dos passos até ali e `replan_required` |
 
 <!-- ADR-0041-PROPOSAL C03 -->
-> **C03 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente disposição de falha/recuperação do piloto; versão/hash continuam exigidos.
+> **C03 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente disposição de falha/recuperação do piloto; versão/hash continuam exigidos.
 <!-- /ADR-0041-PROPOSAL -->
 
 Um checkpoint deve carregar uma versão de esquema e o SHA-256 do seu payload.
@@ -76,9 +79,9 @@ Checkpoints existem apenas dentro de um job. O benchmark e a CLI chamam o
 orchestrator sem task id e não gravam nenhum, mantendo o comportamento atual.
 
 <!-- ADR-0041-PROPOSAL C04 -->
-> **C04 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente redo automático e adoção com aviso; binding permanece e fatos commitados não são apagados.
+> **C04 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente redo automático e adoção com aviso; binding permanece e fatos commitados não são apagados.
 <!-- /ADR-0041-PROPOSAL -->
 
 Um checkpoint só é reaproveitado sob a configuração em que foi gravado
@@ -104,9 +107,9 @@ também; só a inspeção de mídia é mantida. Um checkpoint gravado antes dess
 digests é reaproveitado com um aviso, como antes.
 
 <!-- ADR-0041-PROPOSAL C05 -->
-> **C05 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente proibição de representação lógica nova: tabelas de domínio no mesmo DB propostas, sem outra autoridade.
+> **C05 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente proibição de representação lógica nova: tabelas de domínio no mesmo DB permitidas, sem outra autoridade.
 <!-- /ADR-0041-PROPOSAL -->
 
 Os payloads dos checkpoints são os documentos pydantic que o pipeline já carrega
@@ -116,9 +119,9 @@ Os payloads dos checkpoints são os documentos pydantic que o pipeline já carre
 ### Recuperação
 
 <!-- ADR-0041-PROPOSAL C06 -->
-> **C06 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente elegibilidade de recuperação/reenfileiramento e falha do piloto; idempotência da fila permanece.
+> **C06 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente elegibilidade de recuperação/reenfileiramento e falha do piloto; idempotência da fila permanece.
 <!-- /ADR-0041-PROPOSAL -->
 
 Na inicialização, o `recover_pending_jobs` deve manter a regra para `cancelling`
@@ -133,9 +136,9 @@ deixado em `processing`, deve:
    não o enfileire duas vezes nem invalide seu status e seus checkpoints.
 
 <!-- ADR-0041-PROPOSAL C07 -->
-> **C07 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente exclusão por cancelamento; preservar evidência exigida pelas dependências.
+> **C07 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente exclusão por cancelamento; preservar evidência exigida pelas dependências.
 <!-- /ADR-0041-PROPOSAL -->
 
 Um job recuperado esperando na fila ainda não tem tarefa em memória. Ele deve
@@ -143,9 +146,9 @@ continuar cancelável: o cancelamento remove sua entrada na fila, o upload e os
 checkpoints, e registra o status terminal como faz para um job apenas na fila.
 
 <!-- ADR-0041-PROPOSAL C08 -->
-> **C08 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente a permissão final de limpar estado incondicionalmente; shutdown continua distinto de cancelamento.
+> **C08 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente a permissão final de limpar estado incondicionalmente; shutdown continua distinto de cancelamento.
 <!-- /ADR-0041-PROPOSAL -->
 
 Um desligamento gracioso não é um cancelamento. A API deve marcar o processo
@@ -155,9 +158,9 @@ de operação. A inicialização seguinte então o retoma. Apenas um cancelament
 explícito do usuário limpa esse estado.
 
 <!-- ADR-0041-PROPOSAL C09 -->
-> **C09 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente fonte do progresso commitado e congelamento semântico/continuação fail-open no piloto; planos válidos e dono de orçamento permanecem.
+> **C09 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente fonte do progresso commitado e congelamento semântico/continuação fail-open no piloto; planos válidos e dono de orçamento permanecem.
 <!-- /ADR-0041-PROPOSAL -->
 
 Uma execução retomada deve restaurar o progresso durável que o job mostra (etapa,
@@ -170,9 +173,9 @@ obrigação aberta, o orçamento de replanejamento tem um dono e o `run_blocking
 continua esperando.
 
 <!-- ADR-0041-PROPOSAL C10 -->
-> **C10 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente permissão de reexecutar exportação automaticamente; publicação/e-mail fora da transação e seus limites permanecem.
+> **C10 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente permissão de reexecutar exportação automaticamente; publicação/e-mail fora da transação e seus limites permanecem.
 <!-- /ADR-0041-PROPOSAL -->
 
 A entrega não é checkpointada. Uma retomada depois que o pipeline terminou
@@ -182,9 +185,9 @@ reenviado. Uma queda entre enviar o e-mail de resultado e registrar
 `email_delivery` ainda pode duplicá-lo, como antes desta ADR.
 
 <!-- ADR-0041-PROPOSAL C11 -->
-> **C11 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente exclusão terminal/cancelamento incondicional e prazo herdado de sete dias para o piloto.
+> **C11 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente exclusão terminal/cancelamento incondicional e prazo herdado de sete dias para o piloto.
 <!-- /ADR-0041-PROPOSAL -->
 
 Os checkpoints devem ser removidos quando o job chega a um estado terminal ou é
@@ -195,9 +198,9 @@ sempre.
 ### Diário de operações
 
 <!-- ADR-0041-PROPOSAL C12 -->
-> **C12 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente inferência incondicional de join/repetição do provider; ownership da correlação permanece.
+> **C12 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente inferência incondicional de join/repetição do provider; ownership da correlação permanece.
 <!-- /ADR-0041-PROPOSAL -->
 
 O core deve manter um mapeamento durável de `(task_id, slot lógico)` para
@@ -207,9 +210,9 @@ fase reexecutada após o reinício nomeie a operação que a Toolbox já conhece
 Toolbox se junte a ela em vez de executar o provider duas vezes (ADR-0019).
 
 <!-- ADR-0041-PROPOSAL C13 -->
-> **C13 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente repetição após expiry e exclusão incondicional; correlação operacional identity-only e outcome Toolbox permanecem.
+> **C13 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente repetição após expiry e exclusão incondicional; correlação operacional identity-only e outcome Toolbox permanecem.
 <!-- /ADR-0041-PROPOSAL -->
 
 O diário guarda apenas identidade: a Toolbox é dona do estado e do resultado da
@@ -224,9 +227,9 @@ muda esta ADR.
 ## Consequências
 
 <!-- ADR-0041-PROPOSAL C14 -->
-> **C14 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente premissas de último arquivo/repetição na interrupção no piloto.
+> **C14 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente premissas de último arquivo/repetição na interrupção no piloto.
 <!-- /ADR-0041-PROPOSAL -->
 
 - Reiniciar a API durante a extração, o enriquecimento, o planejamento ou a
@@ -236,9 +239,9 @@ muda esta ADR.
   daquela fase; as etapas de enriquecimento persistem cada objeto concluído, de
   modo que um reinício os pula, e toda operação é idempotente.
 <!-- ADR-0041-PROPOSAL C15 -->
-> **C15 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente falha incondicional pela ausência de checkpoint em arquivo.
+> **C15 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente falha incondicional pela ausência de checkpoint em arquivo.
 <!-- /ADR-0041-PROPOSAL -->
 
 - Um job sem checkpoint utilizável falha exatamente como antes, então a mensagem
@@ -248,26 +251,26 @@ muda esta ADR.
   Seu tamanho é o do manifesto/plano que ele já contém; o custo é limitado pelo
   número de passos do plano.
 <!-- ADR-0041-PROPOSAL C16 -->
-> **C16 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente retorno automático à semântica antiga; parar agendamento não faz downgrade do perfil registrado.
+> **C16 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente retorno automático à semântica antiga; parar agendamento não faz downgrade do perfil registrado.
 <!-- /ADR-0041-PROPOSAL -->
 
 - `JOB_RESUME_ON_RESTART=false` restaura o comportamento antigo sem reverter o
   código.
 <!-- ADR-0041-PROPOSAL C17 -->
-> **C17 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente premissa piloto de perda de resultado e repetição automática do provider.
+> **C17 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente premissa piloto de perda de resultado e repetição automática do provider.
 <!-- /ADR-0041-PROPOSAL -->
 
 - Um reinício da Toolbox ainda perde os resultados das operações em voo; o core
   mantém o id, mas o retry executa o provider de novo. Não existe diário durável
   de operações entre processos na Toolbox, e esta ADR não promete um.
 <!-- ADR-0041-PROPOSAL C18 -->
-> **C18 — marcador condicional, sem vigência:** `Superseded by ADR-0041`
-> ([Texto Proposed](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)), somente após aceite
-> e para jobs opt-in do perfil piloto. Escopo: Somente contagem exclusiva de tabelas/limpeza incondicional; outro journal de correlação é vedado.
+> **C18 — ratificado em 2026-12-06:** `Superseded by ADR-0041`
+> ([Direção ratificada](0041-pilot-logical-commitment.pt-br.md#conciliação-de-cláusulas-com-adr-0020)),
+> somente no perfil piloto explicitamente adotado; sem ativação ou autorização de implementação. Escopo: Somente contagem exclusiva de tabelas/limpeza incondicional; outro journal de correlação é vedado.
 <!-- /ADR-0041-PROPOSAL -->
 
 - O diário acrescenta uma tabela ao `history.db`; os checkpoints acrescentam um

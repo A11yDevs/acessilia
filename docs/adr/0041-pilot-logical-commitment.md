@@ -2,11 +2,12 @@
 
 [Brazilian Portuguese](0041-pilot-logical-commitment.pt-br.md)
 
-- **Status:** Proposed
+- **Status:** Accepted — direction ratified; constitutional amendments pending explicit ratification
 - **Date:** 2026-12-06
 - **Components:** Core, application persistence, SDK, Toolbox, infrastructure
 - **Issues:** [#640](https://github.com/A11yDevs/acessilia/issues/640), [#639](https://github.com/A11yDevs/acessilia/issues/639), [#632](https://github.com/A11yDevs/acessilia/issues/632), [#735](https://github.com/A11yDevs/acessilia/issues/735), [Toolbox #255](https://github.com/A11yDevs/acessilia-toolbox/issues/255)
-- **Proposed amendments:** clause-limited reconciliation of [ADR-0020](0020-job-resumption-and-operation-journal.md), and the stateless/availability clarification below for [ADR-0006](0006-availability-and-failover.md) and the Toolbox constitution. None is effective while this ADR is Proposed.
+- **Ratification:** 2026-12-06, by the maintainer: D1–D7 direction, clause-limited normative reconciliation of [ADR-0020](0020-job-resumption-and-operation-journal.md), and preservation of Stateless Toolbox.
+- **Pending explicit ratification:** constitutional amendment texts A01–A05 below for the Toolbox constitution and [ADR-0006](0006-availability-and-failover.md). Their wording is not enacted by this direction ratification.
 
 ## Context
 
@@ -23,13 +24,16 @@ one transaction. A resumed step, a received result or a restored checkpoint does
 not prove that decision, effect and progress committed together. ADR-0020's
 historical replay/cleanup assumptions therefore need a profile-limited disposition.
 
-The maintainer's D1–D7 deliberations select the direction recorded below; semantic
-uniqueness and retention policy remain open. This records a **proposal**, not an
-implemented or ratified guarantee. The transversal [recoverable-operations ADR
-candidate #1083](https://github.com/A11yDevs/acessilia/pull/1083) remains Proposed;
+The maintainer ratified the D1–D7 direction, its ADR-0020 reconciliation and
+preservation of Stateless Toolbox on **2026-12-06**. Semantic uniqueness and
+retention policy remain open as **conditions of implementation authorization**,
+not permission to infer a protocol. Ratification records an architectural
+direction, not an implemented or qualified guarantee. Constitutional amendment
+texts A01–A05 still require separate explicit ratification. The transversal
+[recoverable-operations ADR candidate #1083](https://github.com/A11yDevs/acessilia/pull/1083) remains Proposed;
 this ADR neither accepts it nor changes its operational contracts.
 
-## Decision (proposed; effective only after acceptance)
+## Decision (direction ratified; implementation conditions remain)
 
 ### 1. Bounded, versioned pilot
 
@@ -57,7 +61,7 @@ broader 0.4.0 refactor are outside this decision. Bootstrap remains knowledge
 acquisition, `obligations@2.4` remains the supported planning baseline, and the
 causal profile is not promoted.
 
-### 2. One database, separate responsibilities
+### 2. Pilot SQLite, independent authorities and persistence categories
 
 The hosting application must commit the pilot's **decision, effect and progress
 atomically in one SQLite transaction in the existing `history.db`**. Domain tables
@@ -67,6 +71,21 @@ layout is not specified here. The existing operational journal remains the sole
 Core mapping to the original operation/authority; the Toolbox remains owner of
 operational admission, execution, cancellation and result.
 
+SQLite is the selected technology for **both the Core application's pilot
+persistence and the Toolbox's pilot operational persistence**, in independent
+databases with independent authorities. Core `history.db` is not the Toolbox
+store; neither component directly opens or mutates the other's database. This
+release introduces no additional persistence infrastructure, Event Sourcing,
+parallel journal, RocksDB or PostgreSQL. Future technology evolution remains
+possible through domain guarantees; it is not a migration proposal for this release.
+
+| Persistence category | Required distinction |
+|---|---|
+| Mutable current state | Current aggregate revision, progress and operational lifecycle may advance through authorized transitions in their owning domain. Current state is not itself the historical decision record. |
+| Committed decisions | Decision and committed effect/progress facts remain immutable throughout their bounded retention; later current-state updates must not rewrite them or turn replay into another effect. |
+| Stable identity bindings | Consumption identity and its explicit authorization/operation/result binding survive replay, restart and plan/checkpoint changes; mutable plan state cannot reassign the same unit or authority. |
+| Immutable artifacts by reference/digest | Referenced bytes/digests identify immutable content when actually available. References do not turn artifact storage into decision authority or imply unlimited availability/retention. |
+
 Logical domain state must not overwrite operational lifecycle state or infer
 Toolbox success from cache/artifact presence. Operation-to-consumption cardinality
 is not constrained to one: one operation may serve distinct authorized consumptions.
@@ -75,16 +94,18 @@ Bindings and retained evidence do not create a competing Toolbox result authorit
 [ADR-0016](0016-core-package.md) is preserved: the Core owns logical models/policy,
 receives persistence through application-owned ports and imports no SQLite,
 backend or environment configuration. The application owns the technology and
-transaction adapter. Existing ports remain compatible; any necessary interface
-evolution requires separate coordination/review. This docs-only proposal changes
-no port or implementation.
+transaction boundary. Ports express required domain guarantees, including atomicity,
+conditional revision, uniqueness and replay, rather than a speculative backend
+API. Preserve existing ports and coordinate any necessary evolution; do not add
+speculative abstractions/adapters for hypothetical technologies. This docs-only
+record changes no port or implementation.
 
 File checkpoints may remain compatible projections or carry state outside the
 selected aggregate. They cannot be the sole proof of an aggregate's commitment,
 nor may their replacement erase that proof. Recovery of the selected aggregate
 must use its authoritative transaction, without claiming that unrelated file,
-provider, artifact or email effects participate in it. Projection/reconstruction
-adapters and historical identities remain subject to #908 and explicit review.
+provider, artifact or email effects participate in it. Necessary projection/reconstruction work and historical identities remain subject
+to #908 and explicit review; no speculative adapter is prescribed.
 
 ### 3. Stable opaque identity and semantic uniqueness
 
@@ -198,36 +219,99 @@ qualification. SQLite is a bounded pilot backend, **not a permanent architectura
 requirement for the Toolbox**. No broker, shared-database migration or replica
 implementation is authorized by this ADR.
 
-### Proposed amendments to reconcile existing documents
+### Constitutional amendment texts — pending explicit ratification
 
-The following is proposed wording/disposition **inside this ADR only**, requiring
-human ratification and affected-owner review. The constitution and ADR-0006 are
-not edited or given a new meaning by this Proposed document.
+**A01–A05 are proposed addenda, not enacted amendments.** The direction
+ratification does not ratify these exact texts. Maintainers must explicitly
+ratify them through the applicable constitutional/ADR governance after affected
+owners' consultation and the Architect's independent assessment. Until then,
+the existing Toolbox constitution and ADR-0006 remain unamended. After such
+ratification, append the approved, dated addenda with their scope and reference
+to this ADR, preserving each source's original wording/history.
 
-| Target | Proposed amendment after acceptance | Applicability |
-|---|---|---|
-| Toolbox Identity | “Stateless exposure” excludes workflow, planning, agent-session and semantic-decision state; a deployment may own bounded operational lifecycle persistence independent of replaceable executors. | Architectural distinction; no transfer of Core authority. |
-| Toolbox principle 2 | Clarify “decision state” as agent/logical semantic decision state, not operational admission/terminal arbitration; executor-local state stays ephemeral and restarting an executor must not erase its deployment's retained authoritative records. | Invariant; durability claims remain limited to the qualified failure domain. |
-| Toolbox principle 6 | Explicitly assign bounded admission/execution/cancellation/result/payload-ref-digest records to the operational authority's persistence layer; keep agent state in the Core, artifacts in their owner store and cache/locks distinct from authoritative outcomes. | Ownership invariant; backend choice is separately qualified. |
-| ADR-0006 primary mechanism and shared-state assumptions | Preserve stateless replicas/balancer as the architectural target; add shared operational-authority continuity to artifact/cache compatibility. Record the single-host SQLite pilot as a limited profile, not delivered multi-host HA. | Pilot limitation versus evolution target, not permanent SQLite coupling. |
-| ADR-0006 secondary failover triggers | For an identified bound operation, timeout/network/503/504 or a matching catalogue cannot alone authorize execution on an independent authority; recover on a compatible endpoint serving the original authority or suspend/refuse. | Scoped operational binding, synchronous and asynchronous; no new fallback. |
+#### A01 — Toolbox Constitution, Identity addendum
+
+> Stateless exposure means that workflow, planning, agent-session state and
+> semantic decisions remain exclusively with the Agentic Core. Executors are
+> substitutable. A deployment may retain bounded authoritative operational
+> records independently of a particular executor instance; those records do not
+> transfer logical consumption or commitment authority from the Core.
+
+Applicability: architectural invariant; the concrete persistence/topology below
+is limited to the explicitly adopted pilot profile.
+
+#### A02 — Toolbox Constitution, principle 2 addendum
+
+> “Decision state” here means agent/logical semantic decision state, not
+> operational admission, execution ownership, cancellation arbitration or terminal
+> result. Executor-instance state remains ephemeral. Authoritative operational
+> persistence belongs to the deployment's qualified persistence boundary and must
+> survive executor replacement within its declared failure domain. Retained
+> records do not make the Toolbox owner of workflow, planning or logical effects.
+
+Applicability: statelessness and substitutability remain invariants; the pilot
+qualifies process replacement on one host, not host/disk-loss survival.
+
+#### A03 — Toolbox Constitution, principle 6 addendum
+
+> Agent/workflow state and logical decisions/effects/progress belong to the Core
+> or its persistence layer. Authoritative operational admission, command binding,
+> execution, cancellation and result/payload-reference-digest records belong to
+> the Toolbox deployment's operational persistence, with limited retention.
+> Artifacts remain in their owner store; cache/locks are not authoritative results.
+> The pilot selects SQLite for Core and Toolbox in independent databases and
+> authorities. No executor may acquire Core semantic authority through this store.
+
+Applicability: ownership separation is invariant; SQLite single-host is the
+bounded pilot technology/topology, not a permanent architectural requirement.
+
+#### A04 — ADR-0006, primary mechanism/shared-state addendum
+
+> Compatible stateless replicas behind a balancer remain the architectural
+> evolution target. Substitution must preserve access to the original operational
+> authority and retained artifacts/results as well as contract compatibility;
+> artifact/cache compatibility alone is insufficient. The explicitly adopted
+> pilot uses independent Core and Toolbox SQLite databases on qualified
+> single-host storage. This pilot does not deliver multi-host HA or authorize
+> additional infrastructure. A future topology requires separate qualification.
+
+Applicability: the SQLite exception is pilot-only; the stateless/substitutable
+executor objective remains. Existing replica infrastructure is not claimed here.
+
+#### A05 — ADR-0006, secondary failover addendum
+
+> For an identified operation bound to an authority, timeout, network failure,
+> 503/504 or a compatible catalogue alone cannot authorize another execution on
+> an independent authority. Recover/reconcile through a compatible endpoint
+> serving the original authority, or suspend/refuse safely. In the planned flow,
+> F8 (`ToolboxOperationWaitTimeout`) remains non-terminal, not proven absence or
+> permission for another execution. No silent fallback or logical reapplication
+> follows from endpoint replacement.
+
+Applicability: bound-operation recovery within the adopted pilot profile,
+synchronous or asynchronous; it does not invent a new endpoint, wire state or
+blanket retry/replan policy, or rewrite independent-deployment behavior outside
+that scope. ADR-0006's existing history and other clauses remain intact.
 
 ADR-0019 identifiers/ownership, ADR-0035 logical cancellation versus physical
 publication and ADR-0040 code-first invalid-output handling remain intact. No
 successful logical outcome is inferred from cache/artifact existence. Observe
-remains the deployment default; neither this proposal nor future acceptance
-activates the durable profile or an output-enforcement gate.
+remains the deployment default. Direction ratification, constitutional amendment
+ratification and implementation authorization are distinct; none alone activates
+the durable profile or an output-enforcement gate.
 
 ## Clause reconciliation with ADR-0020
 
-ADR-0020 remains **Accepted**, its historical text is preserved and the rest of
-its rules remain applicable. Its annotations quote the future marker
-`Superseded by ADR-0041` only at affected clauses: every marker is **conditional,
-inactive while Proposed**, and limited to accepted/adopted pilot-profile jobs.
-Acceptance must ratify this clause map; it does not supersede ADR-0020 wholesale.
-Legacy/unselected jobs retain their documented contracts and existing safeguards.
+The maintainer ratified this C01–C18 clause map on **2026-12-06**. ADR-0020's
+affected scopes are now **Superseded by ADR-0041** for the explicitly adopted pilot
+profile; this is a normative direction, not activation of any profile or creation
+of historical commitments. ADR-0020 remains Accepted for all unaffected scopes
+and legacy/unselected jobs. Its historical text remains intact beneath dated
+scope annotations. Constitutional texts A01–A05 remain pending separately; they
+are not declared enacted by this clause-level supersession. Implementation
+conditions below and existing safeguards still apply.
 
-| Clause | Affected scope in ADR-0020 | Proposed pilot disposition |
+| Clause | Affected scope in ADR-0020 | Ratified pilot disposition |
 |---|---|---|
 | C01 | Context: unfinished-step replay is safe/finished replay only wasteful | Idempotent capability alone does not authorize logical reapplication or uncertain resubmission. |
 | C02 | Checkpoints: files per phase and manifest/execution rows as recovery source | Keep file compatibility; selected logical aggregate is authoritative in one SQL transaction. Media/unrelated phase state is unchanged. |
@@ -295,7 +379,15 @@ executor substitutability and authority continuity within the selected failure
 domain. Host reboot/power-loss, arm64 and production storage remain separately
 unproven until exercised; external effects keep their own guarantees.
 
-## Open semantic decisions
+## Open semantic decisions — conditions of implementation authorization
+
+Maintainers must resolve and approve the following conditions before authorizing
+implementation of the affected slice. Ratifying D1–D7 does not supply defaults
+for unresolved semantics, approve a speculative adapter or authorize production
+implementation. Evidence acceptance and release acceptance remain later, distinct
+steps; pending constitutional amendments require their own explicit ratification.
+An implementation relying on an A01–A05 amendment also requires that explicit
+ratification before authorization.
 
 1. **Consumption semantic uniqueness:** which authorized work/target/obligation,
    effect and relevant revision make the same unit; collision/conflict handling,
@@ -316,6 +408,16 @@ recommendations; maintainers decide and ratify the affected normative clauses
 through the applicable governance process. Decision and ratification belong
 exclusively to maintainers. Architectural assessment, normative acceptance,
 implementation authorization and release acceptance remain distinct. #640 supplies
-technical evidence and #735 integrated acceptance. Proposed status authorizes no
-implementation, rollout, merge, feature/gate activation or claim that supersession
-already occurred.
+technical evidence and #735 integrated acceptance. This direction ratification
+authorizes no implementation, rollout, merge or feature/gate activation. It
+supersedes only the mapped ADR-0020 pilot scopes; it does not enact A01–A05.
+
+## Decision history
+
+- **2026-12-06 — Proposed:** initial D1–D7 record and reconciliation submitted in
+  Draft #1096; documentary review clarified WAL-consistent backup acquisition,
+  non-terminal F8 and maintainers' exclusive decision/ratification authority.
+- **2026-12-06 — Direction ratified:** maintainer ratified D1–D7, the C01–C18
+  normative reconciliation and preservation of Stateless Toolbox. Implementation
+  conditions remain open; A01–A05 await explicit constitutional ratification.
+  No implementation, runtime qualification or release acceptance is recorded.

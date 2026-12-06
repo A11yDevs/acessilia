@@ -35,7 +35,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0017](0017-operational-sdk-and-agentic-core.pt-br.md) | Fronteiras entre o SDK operacional e o core agêntico | Aceito |
 | [0018](0018-core-uses-sdk-public-api.pt-br.md) | O core usa só a API pública do SDK | Aceito |
 | [0019](0019-operation-identifiers-and-cancellation.pt-br.md) | Identificadores de operação e cancelamento remoto | Aceita |
-| [0020](0020-job-resumption-and-operation-journal.pt-br.md) | Retomar um job a partir do seu checkpoint durável | Aceita |
+| [0020](0020-job-resumption-and-operation-journal.pt-br.md) | Retomar um job a partir do seu checkpoint durável | Aceita; escopos piloto afetados substituídos por [0041](0041-pilot-logical-commitment.pt-br.md) |
 | [0021](0021-bounded-model-call-execution.pt-br.md) | Execução limitada de chamadas de modelo pertencente à aplicação | Aceita |
 | [0022](0022-export-walker-contract.pt-br.md) | Um walker de exportação compartilhado com política de renderização do consumidor | Aceita |
 | [0023](0023-packaged-canonical-schema.pt-br.md) | Empacotar o schema canônico com motor de validação injetado | Aceita |
@@ -55,7 +55,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0037](0037-causal-planning-profile.pt-br.md) | Um perfil de planejamento causal: o domínio decide a composição | Proposta; propõe emendas à [0029](0029-symbolic-core-every-step-planned.pt-br.md) e, só para o perfil causal, à [0036](0036-formula-conversion-invalidation.pt-br.md) |
 | [0038](0038-domain-fragment-contract.pt-br.md) | Fragmentos de domínio curados: o contrato planning/domain-fragment@1 | Proposta |
 | [0040](0040-provider-output-validation.pt-br.md) | Classificar saída inválida antes da recuperação de disponibilidade | Aceito |
-| [0041](0041-pilot-logical-commitment.pt-br.md) | Compromisso lógico atômico para um piloto limitado | Proposta; propõe emendas limitadas à 0020 e conciliação stateless/disponibilidade; sem vigência |
+| [0041](0041-pilot-logical-commitment.pt-br.md) | Compromisso lógico atômico para um piloto limitado | Aceita — direção ratificada; cláusulas piloto ADR-0020 substituídas; emendas constitucionais pendentes de ratificação explícita |
 
 ## Processo
 
