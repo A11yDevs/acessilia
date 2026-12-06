@@ -14,10 +14,12 @@ from typing import Any, NoReturn, cast
 
 import httpx
 
+from acessilia_sdk.toolbox.authority import check_operation_response_authority
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, ToolboxCapability
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
     ToolboxAuthenticationError,
+    ToolboxAuthorityMismatch,
     ToolboxCapabilityError,
     ToolboxCapabilityNotFound,
     ToolboxContractViolation,
@@ -36,7 +38,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxUnsupportedMediaType,
     ToolboxUploadTooLarge,
 )
-from acessilia_sdk.toolbox.operation import operation_headers
+from acessilia_sdk.toolbox.operation import current_operation, operation_headers
 
 _MEDIA_TYPES = {
     ".pdf": "application/pdf",
@@ -70,6 +72,7 @@ def media_type_for(path: Path) -> str:
 #: Status-only classifications (401, 415, 503, 504, invalid input) live in the
 #: helpers below; the SDK contract fixture pins both kinds of decision.
 _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
+    (409, "authority_mismatch"): (ToolboxAuthorityMismatch, "Authority mismatch"),
     (400, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
     (400, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
     (404, "artifact_not_found"): (ToolboxArtifactNotFound, "Artifact not found"),
@@ -255,6 +258,9 @@ async def execute_capability(
             f"Toolbox indisponível em {http.base_url}: {e}"
         ) from e
 
+    check_operation_response_authority(
+        response, current_operation(), base_url=str(http.base_url)
+    )
     raise_for_error(response, capability_id)
     try:
         result = response.json()

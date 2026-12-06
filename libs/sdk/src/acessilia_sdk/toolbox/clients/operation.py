@@ -9,6 +9,7 @@ from urllib.parse import quote
 import httpx
 
 from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
+from acessilia_sdk.toolbox.clients._durable_cancel import cancel_bound_operation
 from acessilia_sdk.toolbox.errors import ToolboxError
 from acessilia_sdk.toolbox.operation import TASK_ID_HEADER
 from acessilia_sdk.toolbox.transport import raise_for_error
@@ -21,10 +22,17 @@ class OperationCancelResult:
     """Outcome of a bounded cancel request.
 
     ``cancel_requested`` is an acknowledgment, not proof that a provider
-    stopped computing.  ``not_found`` means every configured endpoint answered
+    stopped computing. For legacy callers, ``not_found`` means every endpoint answered
     that it does not know the operation, which can happen after a restart or
     when the id was never registered.  ``failed`` means at least one endpoint
     did not answer conclusively, so the operation may still be running there.
+
+    Verified durable responses preserve the candidate lifecycle in ``state``
+    and expose ``terminal`` separately: a retained ``failed`` outcome has
+    ``terminal=True`` and no transport error, while inconclusive cancellation
+    has ``terminal=None`` and an ``error``. Physical execution is independent
+    of both logical termination and cancellation intent. ``task_id`` records
+    this request's local scope; the wire contract requires no task echo.
     """
 
     operation_id: str
@@ -32,6 +40,22 @@ class OperationCancelResult:
     cancel_requested: bool
     endpoint: str | None = None
     error: str | None = None
+    authority_id: str | None = None
+    task_id: str | None = None
+    physical_execution: str | None = None
+    terminal: bool | None = None
+
+    @property
+    def legacy_state(self) -> str:
+        """Project durable intent for legacy aggregation, preserving evidence.
+
+        ``state``, ``terminal`` and ``physical_execution`` retain the server's
+        distinct dimensions. ``task_id`` is local request context, not an echo.
+        A legacy result has no terminal flag and keeps its existing state.
+        """
+        if self.terminal is False and self.cancel_requested:
+            return "cancel_requested"
+        return self.state
 
 
 @dataclass(frozen=True)
@@ -53,8 +77,18 @@ class ToolboxOperationClient(ToolboxCapabilityClient):
         *,
         task_id: str,
         timeout_seconds: float = 2.0,
+        expected_authority_id: str | None = None,
+        verify_authority: bool = False,
     ) -> OperationCancelResult:
-        """Ask *every* configured endpoint to cancel ``operation_id``.
+        """Cancel at the bound authority, or broadcast for a legacy caller.
+
+        ``verify_authority=True`` requires the journal's original
+        ``expected_authority_id``. Discovery may read other endpoints to find
+        that store; only the matching store receives a POST. Missing identity,
+        refusal, 404 and invalid evidence are inconclusive (``failed``).
+        The following broadcast rules apply only to callers without a binding.
+
+        Ask *every* configured endpoint to cancel ``operation_id``.
 
         A failover may have left the same logical operation running on another
         deployment, and the endpoints share no operation registry, so stopping
@@ -74,6 +108,24 @@ class ToolboxOperationClient(ToolboxCapabilityClient):
         """
         if not operation_id or not task_id:
             raise ValueError("operation_id and task_id are required")
+        if verify_authority or expected_authority_id is not None:
+            try:
+                evidence = await cancel_bound_operation(
+                    self.endpoints, self._clients, task_id=task_id,
+                    operation_id=operation_id, expected=expected_authority_id,
+                    timeout_seconds=timeout_seconds,
+                )
+            except Exception as exc:  # noqa: BLE001 - cancellation is best effort
+                return OperationCancelResult(
+                    operation_id, "failed", False, error=f"{type(exc).__name__}: {exc}",
+                    authority_id=expected_authority_id, task_id=task_id,
+                )
+            return OperationCancelResult(
+                operation_id, evidence.state, evidence.cancel_requested,
+                endpoint=evidence.endpoint, authority_id=expected_authority_id,
+                task_id=task_id, physical_execution=evidence.physical_execution,
+                terminal=evidence.terminal,
+            )
         path = f"/v1/operations/{quote(operation_id, safe='')}:cancel"
         if timeout_seconds <= 0:
             return _aggregate(

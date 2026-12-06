@@ -51,6 +51,10 @@ ENRICHING_STAGES: tuple[str, ...] = ("media", "extraction", "enrichment")
 IDENTITY_KEY = "config_identity"
 
 
+class CheckpointPersistenceError(RuntimeError):
+    """A required checkpoint save could not be persisted durably."""
+
+
 def manifest_payload(manifest: ProcessingManifest) -> dict[str, Any]:
     return manifest.model_dump(mode="json", by_alias=True)
 
@@ -69,14 +73,20 @@ class RunCheckpoints:
         *,
         options: Mapping[str, Mapping[str, Any]] | None = None,
         outcome: RunOutcome | None = None,
+        strict_saves: bool = False,
     ) -> None:
         """``options`` are the run's own options outside ``config``, by stage
         (the orchestrator's planner and dry run); the port's ``options``
         add the service's (its model revision). Both enter the identities.
 
-        ``outcome`` records the phases a resumed run actually reused (#944)."""
+        ``outcome`` records the phases a resumed run actually reused (#944).
+        ``strict_saves`` turns checkpoint write failures into
+        :class:`CheckpointPersistenceError` instead of warning-only degradation."""
         self._checkpoints = checkpoints
         self._outcome = outcome
+        self._strict_saves = strict_saves
+        #: Observable record of failed best-effort saves as ``(phase, error)``.
+        self.failed_saves: list[tuple[str, str]] = []
         self._identity: dict[str, str] = {}
         if checkpoints is not None:
             port_options = getattr(checkpoints, "options", None) or {}
@@ -147,20 +157,33 @@ class RunCheckpoints:
         return payload
 
     async def save(
-        self, phase: str, build: Callable[[], dict[str, Any]],
-        *, stages: Iterable[str] | None = None,
-    ) -> None:
+        self,
+        phase: str,
+        build: Callable[[], dict[str, Any]],
+        *,
+        stages: Iterable[str] | None = None,
+        required: bool = False,
+    ) -> bool:
         """Persist one phase off the event loop (``build`` runs only inside a
-        job); a failed write never fails the job."""
+        job). Returns ``True`` when persisted, ``False`` on best-effort failure,
+        and raises :class:`CheckpointPersistenceError` when ``required`` or
+        ``strict_saves`` is enabled."""
         if self._checkpoints is None:
-            return
+            return False
         payload = self._stamp(build(), stages or PHASE_STAGES[phase])
         try:
             await run_blocking(self._checkpoints.save, phase, payload)
-        except Exception as exc:  # noqa: BLE001 - a checkpoint must not fail the job
+        except Exception as exc:  # noqa: BLE001 - best-effort unless strict/required
+            self.failed_saves.append((phase, str(exc)))
             logger.warning(
                 "Job {}: {} checkpoint not written: {}", self._checkpoints.job_id, phase, exc
             )
+            if required or self._strict_saves:
+                raise CheckpointPersistenceError(
+                    f"Job {self._checkpoints.job_id}: {phase} checkpoint could not be persisted: {exc}"
+                ) from exc
+            return False
+        return True
 
     async def save_manifest(self, manifest: ProcessingManifest, *, enriching: bool) -> None:
         """The manifest checkpoint: after the extraction, or with the
@@ -336,30 +359,43 @@ class _ExecutionCheckpoint:
                 if key not in (STEP_PROGRESS_KEY, IDENTITY_KEY)
             }
 
-    def __call__(self, snapshot: dict[str, Any]) -> None:
+    def __call__(self, snapshot: dict[str, Any]) -> bool:
         if snapshot.get("plan_id") != self._plan.plan_id:
             # A snapshot from another plan must never overwrite this one.
-            return
-        self._last = dict(snapshot)
-        self._write(self._last)
+            return False
+        candidate = dict(snapshot)
+        if self._write(candidate):
+            # Advance durable baseline only after persistence actually succeeded.
+            self._last = candidate
+            return True
+        return False
 
-    def step_progress(self, obligation_id: str, manifest: dict[str, Any]) -> None:
+    def step_progress(self, obligation_id: str, manifest: dict[str, Any]) -> bool:
         if self._last is None:
-            return
-        self._write({**self._last, STEP_PROGRESS_KEY: {"obligation_id": obligation_id, "manifest": manifest}})
+            return False
+        return self._write(
+            {**self._last, STEP_PROGRESS_KEY: {"obligation_id": obligation_id, "manifest": manifest}}
+        )
 
-    def _write(self, snapshot: dict[str, Any]) -> None:
+    def _write(self, snapshot: dict[str, Any]) -> bool:
         checkpoints = self._run._checkpoints
         if checkpoints is None:
-            return
+            return False
         try:
             checkpoints.save(
                 PHASE_EXECUTION, self._run._stamp(dict(snapshot), PHASE_STAGES[PHASE_EXECUTION])
             )
-        except Exception as exc:  # noqa: BLE001 - a checkpoint must not fail a step
+        except Exception as exc:  # noqa: BLE001 - best-effort unless strict_saves
+            self._run.failed_saves.append((PHASE_EXECUTION, str(exc)))
             logger.warning(
                 "Job {}: execution checkpoint not written: {}", checkpoints.job_id, exc
             )
+            if self._run._strict_saves:
+                raise CheckpointPersistenceError(
+                    f"Job {checkpoints.job_id}: execution checkpoint could not be persisted: {exc}"
+                ) from exc
+            return False
+        return True
 
 
 class _EnrichmentCheckpoint:
@@ -396,6 +432,7 @@ __all__ = [
     "STEP_PROGRESS_KEY",
     "IDENTITY_KEY",
     "PHASE_STAGES",
+    "CheckpointPersistenceError",
     "RunCheckpoints",
     "manifest_payload",
     "load_execution_state",

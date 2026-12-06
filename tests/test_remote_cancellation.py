@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from dataclasses import dataclass
 from types import SimpleNamespace
 
 import pytest
 
+from acessilia_sdk.toolbox import OperationCancelResult
 from backend.config.settings import settings
 from backend.services import operation_registry as registry_module, remote_cancellation
 from backend.services.operation_registry import (
@@ -19,15 +19,12 @@ from backend.services.operation_registry import (
 )
 
 
-@dataclass
-class _Result:
-    state: str
-    cancel_requested: bool = False
-    error: str | None = None
+def _Result(state: str, cancel_requested: bool = False, error: str | None = None):
+    return OperationCancelResult("legacy-operation", state, cancel_requested, error=error)
 
 
 class _Client:
-    def __init__(self, results: dict[str, _Result]) -> None:
+    def __init__(self, results: dict[str, OperationCancelResult]) -> None:
         self.results = results
         self.calls: list[str] = []
         self.closed = False
@@ -58,7 +55,7 @@ def test_no_active_operation_reports_none():
 )
 def test_cancel_summarizes_each_outcome(monkeypatch, result, expected):
     operation_registry.clear("task-1")
-    operation = operation_registry.begin("task-1", "primary")
+    operation = operation_registry.begin("task-1", "primary", verify_authority=False)
     client = _Client({operation.operation_id: result})
     monkeypatch.setattr(remote_cancellation, "make_toolbox_client", lambda _cls, _toolbox: client)
 
@@ -71,8 +68,8 @@ def test_cancel_summarizes_each_outcome(monkeypatch, result, expected):
 def test_a_failure_is_not_hidden_by_another_operation(monkeypatch):
     """One inconclusive cancel means the remote work may still be running."""
     operation_registry.clear("task-1")
-    first = operation_registry.begin("task-1", "upload")
-    second = operation_registry.begin("task-1", "primary")
+    first = operation_registry.begin("task-1", "upload", verify_authority=False)
+    second = operation_registry.begin("task-1", "primary", verify_authority=False)
     client = _Client(
         {
             first.operation_id: _Result("cancel_requested", True),
@@ -87,7 +84,7 @@ def test_a_failure_is_not_hidden_by_another_operation(monkeypatch):
 
 def test_a_failed_request_does_not_raise(monkeypatch):
     operation_registry.clear("task-1")
-    operation_registry.begin("task-1", "upload")
+    operation_registry.begin("task-1", "upload", verify_authority=False)
 
     class Client(_Client):
         async def cancel(self, operation_id, *, task_id, timeout_seconds):
@@ -104,7 +101,7 @@ def test_a_failed_request_does_not_raise(monkeypatch):
 def test_a_failing_close_does_not_raise(monkeypatch):
     """The transport cleanup runs inside the budget and never fails the API."""
     operation_registry.clear("task-1")
-    operation = operation_registry.begin("task-1", "primary")
+    operation = operation_registry.begin("task-1", "primary", verify_authority=False)
 
     class Client(_Client):
         async def close(self) -> None:
@@ -119,7 +116,7 @@ def test_a_failing_close_does_not_raise(monkeypatch):
 
 def test_a_slow_close_is_cut_by_the_cancel_budget(monkeypatch):
     operation_registry.clear("task-1")
-    operation = operation_registry.begin("task-1", "primary")
+    operation = operation_registry.begin("task-1", "primary", verify_authority=False)
     monkeypatch.setattr(settings, "toolbox_cancel_timeout_seconds", 0.1)
 
     class Client(_Client):
@@ -140,7 +137,7 @@ def test_cancelled_task_refuses_new_operations():
     operation_registry.clear("task-1")
     operation_registry.cancel_task("task-1")
     with pytest.raises(RemoteOperationCancelled):
-        operation_registry.begin("task-1", "primary")
+        operation_registry.begin("task-1", "primary", verify_authority=False)
     operation_registry.clear("task-1")
 
 

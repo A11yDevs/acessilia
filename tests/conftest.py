@@ -42,6 +42,30 @@ def _locales_start_unconfigured(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _journal_assumes_a_qualified_sqlite_build(monkeypatch):
+    """Operation-journal logic tests are not coupled to this host's SQLite binary.
+
+    #1084 AR-01 makes ``operation_journal`` refuse every write below the
+    ratified SQLite floor (``>= 3.51.3``, the upstream WAL-reset corruption
+    fix). Qualifying and shipping that container build is separate,
+    not-yet-landed infrastructure work (see the candidate ADR's W1 finding);
+    a dev/CI host can legitimately run an older system SQLite in the
+    meantime. Assume a qualified build here so tests exercise the journal's
+    own logic instead of incidentally depending on this host's SQLite
+    version; a test of the guard itself overrides this explicitly with its
+    own ``monkeypatch``.
+    """
+    import sqlite3
+
+    from backend.services import operation_journal as journal
+
+    if sqlite3.sqlite_version_info < journal.MIN_SQLITE_VERSION:
+        qualified = journal.MIN_SQLITE_VERSION
+        monkeypatch.setattr(sqlite3, "sqlite_version_info", qualified)
+        monkeypatch.setattr(sqlite3, "sqlite_version", ".".join(str(p) for p in qualified))
+
+
+@pytest.fixture(autouse=True)
 def _vision_cache_stays_out_of_tests(monkeypatch):
     """Keep region-description cache hits out of the test suite.
 
@@ -130,3 +154,29 @@ def fake_pdf_ua_audit(monkeypatch):
 
     monkeypatch.setattr("backend.api.worker.audit_pdf_ua", audit)
     return audited
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _differential_http_authority():
+    """Supply protocol identity around the frozen canonical-output harness.
+
+    Keep the recorded fake and its content answers byte-for-byte unchanged;
+    this HTTP adapter adds the authority surface now required by Core callers.
+    """
+    import httpx
+
+    from tests.differential.fake_toolbox import FakeToolbox
+
+    original = FakeToolbox.handle
+
+    def handle(fake, request):
+        if request.method == "GET" and request.url.path == "/v1/operations/authority":
+            response = httpx.Response(200, json={"authority_id": "differential-store"})
+        else:
+            response = original(fake, request)
+        response.headers["X-Acessilia-Authority-Id"] = "differential-store"
+        return response
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(FakeToolbox, "handle", handle)
+        yield
