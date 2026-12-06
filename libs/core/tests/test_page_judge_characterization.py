@@ -17,7 +17,10 @@ from core_config_support import toolbox_config
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.pipeline import judge
-from acessilia_sdk.toolbox import ToolboxProviderUnavailable
+from acessilia_sdk.toolbox import (
+    ToolboxProviderOutputInvalid,
+    ToolboxProviderUnavailable,
+)
 
 PNG = b"\x89PNG\r\n\x1a\njudged-page"
 
@@ -144,6 +147,19 @@ def test_an_unavailable_judge_fails_the_method(monkeypatch, manifest) -> None:
 
     assert judgement is None
     assert "ToolboxProviderUnavailable" in failure.message
+
+
+def test_a_provider_output_invalid_answer_escapes_instead_of_failing_the_method(
+    monkeypatch, manifest
+) -> None:
+    # ADR-0040: a contract violation on the judge's own answer is not a
+    # refusal of this page; a failed MethodResult here would let the
+    # executor replan into agreement-rule or human-review as though the
+    # judge merely declined.
+    toolbox = _FakeToolbox(error=ToolboxProviderOutputInvalid("bad schema"))
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        _run(monkeypatch, manifest, toolbox)
 
 
 def test_a_long_transcription_is_judged_truncated(monkeypatch, manifest) -> None:

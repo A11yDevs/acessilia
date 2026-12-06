@@ -168,6 +168,7 @@ def _judge_one_page(
         ToolboxAuthenticationError,
         ToolboxContractViolation,
         ToolboxError,
+        ToolboxProviderOutputInvalid,
     )
     from docstruct.fusion.judge import DEFAULT_NEW_THR
 
@@ -198,6 +199,12 @@ def _judge_one_page(
     logger.info("vlm-pairwise-judge: judging page {}", page_number)
     try:
         judgement = _judge_page(image, primary_md, secondary_md, toolbox=toolbox)
+    except ToolboxProviderOutputInvalid:
+        # A contract violation on the judge's own answer, not a refusal of
+        # this page or an outage: it must not become a failed MethodResult,
+        # which would let the executor replan into agreement-rule or
+        # human-review as though the judge merely declined (ADR-0040).
+        raise
     except (ToolboxAuthenticationError, ToolboxContractViolation) as exc:
         return None, MethodResult(
             success=False,

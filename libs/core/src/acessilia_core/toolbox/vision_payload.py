@@ -38,7 +38,17 @@ async def downscale_image(
         client = make_toolbox_client(ToolboxPdfClient, toolbox)
         return await _sdk_downscale_image(client, payload, scale)
     except (ToolboxError, OSError, ValueError) as error:
-        logger.warning(t(LOG_VISION_CONTEXT_DOWNSCALE_FAILED).format(error=error))
+        # Named by its exact type, not just its message: a contract
+        # violation on the render's own output (ADR-0040) must read in the
+        # log as distinct from an ordinary downscale outage, even though
+        # both still resolve the same way here -- a best-effort None, never
+        # a retry or failover for either (this helper is not on a
+        # dual-provider path).
+        logger.warning(
+            t(LOG_VISION_CONTEXT_DOWNSCALE_FAILED).format(
+                error=f"{type(error).__name__}: {error}"
+            )
+        )
         return None
     finally:
         if client is not None:

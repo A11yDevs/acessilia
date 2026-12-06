@@ -129,6 +129,24 @@ def test_an_unavailable_capability_leaves_the_text(monkeypatch, spans):
     assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
 
 
+def test_a_provider_output_invalid_answer_escapes_instead_of_unavailable(monkeypatch, spans):
+    # Unlike a real outage (test_an_unavailable_capability_leaves_the_text
+    # above), a contract violation on the spans' own answer (ADR-0040) must
+    # not be read as a mundane detection skip: it propagates for the
+    # obligation to fail outright, instead of recording "unavailable".
+    from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
+
+    async def failing(*args, **kwargs):
+        raise ToolboxProviderOutputInvalid("bad schema")
+
+    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", failing)
+    manifest = _manifest()
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        _run(manifest)
+    assert manifest.extractor.configuration.get("inline_math_detection") != "unavailable"
+
+
 def test_off_does_not_call_the_toolbox(monkeypatch, spans):
     manifest = _manifest()
 
