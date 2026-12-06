@@ -113,11 +113,7 @@ def _formula_recognition_crop(
             toolbox=toolbox,
         )
     except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
-        # A cancellation (#1080) or a contract violation on the render is
-        # terminal/a defect, not a box the Toolbox merely refused: leaving
-        # the formula without a crop here would silently degrade the job
-        # instead of surfacing either (ADR-0040).
-        raise
+        raise  # terminal (#1080) or a defect (ADR-0040), not a refused box
     except Exception as exc:
         # A DOCX has no page to render, and the Toolbox may refuse the box;
         # both leave the formula without a crop instead of failing the job.
