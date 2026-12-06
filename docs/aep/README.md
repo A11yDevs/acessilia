@@ -1,6 +1,6 @@
 # Acessilia Enhancement Proposals
 
-This is the draft guide for the initial AEP pilot under [Core #1072](https://github.com/A11yDevs/acessilia/issues/1072). The minimum human governance agreement in [Core #1077](https://github.com/A11yDevs/acessilia/issues/1077) is pending. The rules below describe the proposed pilot process. [Core #1071](https://github.com/A11yDevs/acessilia/issues/1071) coordinates broader AAD adoption.
+This is the draft guide for the initial AEP pilot under [Core #1072](https://github.com/A11yDevs/acessilia/issues/1072). The maintainer decision for [Core #1077](https://github.com/A11yDevs/acessilia/issues/1077) establishes autonomous responsibility by domain until the model is reassessed during preparation for 1.0.0. The AEP pilot text and exact revision acceptance remain distinct from that governance decision. [Core #1071](https://github.com/A11yDevs/acessilia/issues/1071) coordinates broader AAD adoption.
 
 ## Purpose and when to use an AEP
 
@@ -27,13 +27,13 @@ Store each AEP under `docs/aep/` in its owning repository. Use `docs/aep/README.
 
 Use the global sequence `AEP-NNNN` and a descriptive filename of the form `AEP-NNNN-short-slug.md`. An identifier in a draft is provisional until reserved.
 
-The proposed reservation procedure is:
+The reservation procedure is:
 
 1. Check the Core index and open documentation PRs for a conflicting reservation.
-2. Ask the designated human maintainer to review the identifier, owner and canonical repository. The reservation is effective only when recorded through the reviewed index change.
+2. The responsible maintainer allocates the identifier, owner and canonical repository; record that decision in the Core index through the documentation change. An allocation reserves the ID, not acceptance of the AEP text. No collective approval is required for allocation.
 3. Recheck uniqueness before integrating that change. If two drafts propose the same ID, resolve the collision before either uses it as a reserved ID.
 4. Keep the ID when the document is revised or moved. Record a withdrawn reservation as **Withdrawn** and keep its index entry with the withdrawal decision link. Once reserved, an ID is never reused, including after withdrawal, rejection of the AEP or supersession. A distinct successor uses a fresh ID and links to its predecessor.
-5. The Core index coordinates global uniqueness. Approval of a Toolbox AEP follows the human approval route for its affected domains.
+5. The Core index coordinates global uniqueness. The responsible Toolbox domain maintainer decides within their authority and communicates cross-domain effects to the affected maintainers.
 
 The index records the identifier, reservation and AEP status, canonical repository and path, tracking issues and a link to the accepted baseline decision. It leaves implementation progress, checklists and workflow status in issues and Project.
 
@@ -47,35 +47,39 @@ The primary acceptance record is an identifiable human's decision comment in the
 
 After merge or squash, compare the integrated file with the approved file from Git. For example, run `git show '<review-commit>:<path>' | shasum -a 256` and repeat with the integration commit. Matching bytes establish equivalence even when commit IDs differ. If the bytes differ, compare the exact diff. Every difference must be explicitly covered by the recorded approval, otherwise send the resulting revision back for review and obtain an explicit decision. Metadata changes follow the same rule. Record the integrated permalink, hashes and comparison result in the same PR, linked to the decision comment, and link the governing baseline from the index or issue only after verification. A branch link locates the latest file.
 
-The [minimum human governance proposal](#minimum-human-governance-proposal-1077) covers accountable owners, affected domains, substitution and escalation; its human agreement remains pending in [Core #1077](https://github.com/A11yDevs/acessilia/issues/1077). The minimum agreement is required before human acceptance of the pilot. Review recommendations, merges, silence, Project transitions and shared credentials do not establish the accountable human's decision. Documentation approval, permission to publish, implementation authorization, default enablement and product release acceptance have separate authority.
+The [human governance model](#human-governance-until-100-1077) identifies autonomous domain responsibility. Review recommendations, merges, silence, Project transitions and shared credentials do not establish a human decision on the exact AEP revision. Documentation approval, permission to publish, implementation authorization, default enablement and product release acceptance have separate authority.
 
-## Minimum human governance proposal (#1077)
+<a id="minimum-human-governance-proposal-1077"></a>
 
-This is a proposal for the pilot, not an adopted assignment of authority. It uses the focus areas in [Core #1077](https://github.com/A11yDevs/acessilia/issues/1077) and the existing [CODEOWNERS](../../.github/CODEOWNERS) identities. The three maintainers must confirm the domain boundaries, named owners, substitutes and escalation route in an identifiable human decision before pilot acceptance. Repository access or an agent using a maintainer login does not establish that confirmation.
+## Human governance until 1.0.0 (#1077)
 
-| Domain | Proposed accountable human | Proposed substitute | Pilot responsibility |
+The maintainer decision under [Core #1077](https://github.com/A11yDevs/acessilia/issues/1077), supplied on 2026-12-06, establishes the following model. Each maintainer has autonomy and responsibility for decisions in their area, without internal approval by the other maintainers. Existing [CODEOWNERS](../../.github/CODEOWNERS) remains the operational reviewer list; repository access or a shared login does not itself identify the accountable human decision-maker.
+
+| Domain | Accountable human | Organizational backup reference | Responsibility |
 | --- | --- | --- | --- |
-| Architecture & Reliability | Marcelo Akira (`@marceloakira`) | Eduardo (`@fragaeduardo`) | Core logical/SDK boundaries, Toolbox operational authority, persistence, recovery and cross-repository contracts; identify the responsible Core and Toolbox contract owners in the decision. |
-| Applications | Jonatha (`@jhonata192`) | Marcelo Akira (`@marceloakira`) | Application/CLI consumers, supported public behavior, UX/accessibility and transition effects. |
-| Observability & Evaluation | Eduardo (`@fragaeduardo`) | Jonatha (`@jhonata192`) | Evidence scope, telemetry semantics, reproducibility and qualification claims. |
+| Architecture & Reliability | Marcelo Akira (`@marceloakira`) | Eduardo (`@fragaeduardo`) | Core logical/SDK boundaries, Toolbox operational authority, persistence, recovery and cross-repository contracts. |
+| Applications | Jonatha (`@jhonata192`) | Marcelo Akira (`@marceloakira`) | Application/CLI consumers, public behavior, UX/accessibility and transition effects. |
+| Observability & Evaluation | Eduardo (`@fragaeduardo`) | Jonatha (`@jhonata192`) | Evidence scope, telemetry semantics, measurement and reproducibility. |
 
-For a local proposal, its confirmed domain owner records the decision within existing authority. For work spanning Core/Toolbox or several domains, the AEP names all affected domains and repository contract owners; the decision record links explicit human agreement for each affected scope. One person may cover multiple scopes only when their authority is explicit. A lead owner consolidates the record without replacing another owner's decision. AEP-0001 touches all three proposed domains. Acceptance of its plan does not authorize execution or replace #639, #640, Toolbox #255 or #735 acceptance.
+Backup references help contributors find a contact; they confer no formal delegation, approval power or substitution procedure. The maintainers handle availability and disagreements directly, without a new quorum, voting mechanism or escalation gate.
 
-If an owner is unavailable or recused, document that fact and the previously confirmed substitute's scope in the same review. A substitute acts only within explicitly delegated authority and cannot override a recorded disagreement. If coverage is unconfirmed, authority overlaps, or affected humans disagree, record the exact question, alternatives, evidence and unresolved scopes in #1077 and link it from the documentation PR. Refer resolution to the three human maintainers; keep only the affected decision pending while independently authorized work may proceed. This proposal establishes no voting threshold, silent approval, automatic deadline or unilateral override. Record the agreed resolution and accountable humans before treating the disputed scope as approved.
+For work spanning Core/Toolbox or several domains, identify the responsible maintainer and affected areas and communicate the decision to the affected maintainers, seeking alignment when needed. Each maintainer retains responsibility within their own area; collective approval is not a mandatory gate. Record relevant communication or unresolved implications in the existing issue/PR when they affect scope or risk, without adding an approval checklist or ceremony. AEP-0001 touches architecture/reliability, applications and evaluation; its architectural planning responsibility belongs to Marcelo Akira.
 
-Use the existing documentation PR as the review surface and the human decision comment as the primary record, with explicit **identity, scope, authority, outcome, reviewed commit SHA, permanent file link, Markdown SHA-256, conditions and effect on the prior baseline**. When credentials are shared, the human must identify themselves and their authority in the record; the login or merge alone is insufficient. The Core index links the accepted decision only after the integrated-byte verification described above. If editorial changes alter approved bytes, apply that same comparison and explicit coverage rule; “editorial” is not automatic permission.
+Preserve independent technical reviews, architectural assessments proportionate to risk, existing technical gates and human merge authorization. Domain autonomy does not permit agents to approve themselves, bypass mandatory checks or merge autonomously. A favorable planning opinion, an ID reservation and an approval to merge are separate from acceptance of exact R1 bytes.
 
-This minimum agreement adds no release gates, required CI jobs, schemas, bot checks or branch-protection changes. Existing mandatory checks and human authorization remain applicable. Contributors use ordinary public issues and documentation PRs without Orca or AI tooling; sensitive reports follow the existing disclosure route. Broader #1077 decision classes and enforcement proposals remain outside this increment.
+Use the existing documentation PR and human decision comment for an AEP revision, with **identity, scope, authority, outcome, reviewed commit SHA, permanent file link, Markdown SHA-256, conditions and effect on the prior baseline**. A responsible domain maintainer can make that decision without collecting internal approvals. When credentials are shared, identify the human and their authority in the record; login or merge alone is insufficient. Link the accepted baseline only after integrated-byte verification. Editorial changes use the same explicit byte-comparison rule; “editorial” does not automatically cover changed bytes.
+
+Reassess this governance model while preparing 1.0.0, considering project maturity, community participation and the need for controls. This does not introduce controls now or delay the 0.3.0 work. AEP adoption and completion of the pilot exercise are not release gates; #735 and its existing G01–G10 retain release authority. Keep the documentation integration order **[#1099](https://github.com/A11yDevs/acessilia/pull/1099) → [#1100](https://github.com/A11yDevs/acessilia/pull/1100)** without making their acceptance a prerequisite for independently authorized 0.3.0 execution. Contributors use public issues and PRs without Orca or AI tooling; sensitive reports follow the existing disclosure route.
 
 ## Material revisions
 
 A change to scope, architecture, public contracts, operational authority, acceptance criteria, material dependencies, rollout or rollback guarantees, or significant risk requires a new review and human decision. Record the diff against the accepted revision, affected domains and decisions, and the implementation evidence or authorization that would need revalidation. The preceding accepted revision remains the governing reference until an authorized replacement is accepted and its integration verified.
 
-Routine progress and new evidence go in the issue or PR. The rule for editorial changes after acceptance is pending under #1077. Preserve original decisions, alternatives and material historical dispositions in Git and linked records. When a mutable issue is an essential source, preserve its source text once in a reviewed Git snapshot and cite the exact commit and path. Record its origin, exact content hash and extraction boundaries. A checksum verifies recovered bytes.
+Routine progress and new evidence go in the issue or PR. Editorial changes after acceptance follow the explicit approved/integrated-byte comparison above. Preserve original decisions, alternatives and material historical dispositions in Git and linked records. When a mutable issue is an essential source, preserve its source text once in a reviewed Git snapshot and cite the exact commit and path. Record its origin, exact content hash and extraction boundaries. A checksum verifies recovered bytes.
 
 ### Pilot exercise for R1 and R2
 
-1. After the minimum governance agreement and separate publication authorization, use the documentation PR to record an actual human decision on R1 and verify the integrated bytes. Link its decision and immutable document from the index or tracking issue.
+1. After presenting the final revision and under separate publication authorization, use the documentation PR to record the responsible maintainer's actual decision on R1 and verify the integrated bytes. Link its decision and immutable document from the index or tracking issue.
 2. In a later authorized documentation PR, propose R2 for the same ID using a real open decision, such as durable result retention and deduplication windows. Record the R1 permalink, R2 candidate commit and material diff. Keep any illustrative parameters explicitly hypothetical.
 3. In the R2 PR, list the affected delivery units, PRs, evidence and existing executions by reading the tracking issues and any applicable operational records. Match them to the changed dependency or acceptance criterion. Record the source revision and authorization, the revalidation needed and who must decide. Mark missing evidence or the absence of active work explicitly and use labelled examples for the exercise if needed.
 4. Show that R1 still resolves from the index or issue while R2 is in review. Record a rejection or deferral in the R2 PR and check that the R1 permalink, file hash and governing status still match. If R2 is accepted later, verify the integrated content, link the new governing revision and retain the previous decision and source.
@@ -93,8 +97,10 @@ The GitHub Project tracks administrative and workflow state. A milestone entry, 
 
 | Identifier | Reservation | AEP status | Initiative | Canonical repository and path | Tracking issues | Accepted baseline (decision link) |
 | --- | --- | --- | --- | --- | --- | --- |
-| AEP-0001 | Provisional, unreserved | Proposed | Client SDK and durable Toolbox operation integration | `A11yDevs/acessilia:docs/aep/AEP-0001-client-sdk.md` (proposed) | [Core #639](https://github.com/A11yDevs/acessilia/issues/639) | None |
+| AEP-0001 | Reserved — maintainer decision, 2026-12-06 | Proposed | Client SDK and durable Toolbox operation integration | `A11yDevs/acessilia:docs/aep/AEP-0001-client-sdk.md` ([candidate](AEP-0001-client-sdk.md)) | [Core #639](https://github.com/A11yDevs/acessilia/issues/639) | None |
+| AEP-0002 | Reserved — maintainer decision, 2026-12-06 | Proposed | Core 0.3.0 integration | `A11yDevs/acessilia:docs/aep/AEP-0002-030-integration.md` ([Draft #1100 candidate](https://github.com/A11yDevs/acessilia/blob/ba2f9e7ce8708f6cee526f73e24f364b6ebc5c1c/docs/aep/AEP-0002-030-integration.md)) | [Core #735](https://github.com/A11yDevs/acessilia/issues/735) | None |
+| AEP-0003 | Reserved — maintainer decision, 2026-12-06 | Proposed | Core closed-loop planning and logical commitment | `A11yDevs/acessilia:docs/aep/AEP-0003-closed-loop-planning.md` ([Draft #1100 candidate](https://github.com/A11yDevs/acessilia/blob/ba2f9e7ce8708f6cee526f73e24f364b6ebc5c1c/docs/aep/AEP-0003-closed-loop-planning.md)) | [Core #640](https://github.com/A11yDevs/acessilia/issues/640) | None |
 
-AEP-0001 has an increment 1 R1 proposal documented in the [evidence record](history/increment-1-r1-proposal.md); RV-01 and human acceptance remain pending. The table deliberately retains **Provisional / Proposed / None**. A review decision belongs to its revision PR; execution remains in issues/Project.
+The [maintainer reservation decision](https://github.com/A11yDevs/acessilia/issues/1077#aep-identifier-reservations) allocates these three IDs and canonical addresses; withdrawn entries stay in this index and their IDs are never reused. The #1100 links locate its exact draft bytes pending integration after #1099, not an accepted baseline.
 
-The proposed integration AEP for #735 follows the pilot. Its identifier is not allocated here.
+AEP-0001 R1 has a favorable maintainer opinion, with ratification explicitly deferred until the final HEAD, permalinks and hashes are presented. The [evidence record](history/increment-1-r1-proposal.md) preserves the candidate history; RV-01 and exact-byte acceptance remain pending. All three index entries therefore remain **Reserved / Proposed / accepted baseline None**. Revision decisions belong to their PRs; execution stays in issues/Project. The reservation changes no release gate or authorization for ongoing 0.3.0 work.
