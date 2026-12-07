@@ -485,6 +485,19 @@ def _fetch_entry(
     return _row_to_entry(row) if row is not None else None
 
 
+def _normalize_binding_authority(
+    authority: str | None,
+    existing: JournalEntry | None,
+    verify_authority: bool | None = None,
+) -> str | None:
+    """Normalize against the persisted profile, including an explicit upgrade."""
+    verified = (
+        existing.verify_authority or bool(verify_authority)
+        if existing is not None else verify_authority is not False
+    )
+    return normalize_authority_id(authority, verified=verified)
+
+
 def _validate_binding(
     existing: JournalEntry,
     *,
@@ -609,11 +622,7 @@ def reserve(
     now = time.time()
     with _connection(write=True) as conn:
         existing = _fetch_entry(conn, task_id, slot)
-        norm_authority = normalize_authority_id(
-            authority,
-            verified=(existing.verify_authority or bool(verify_authority))
-            if existing is not None else verify_authority is not False,
-        )
+        norm_authority = _normalize_binding_authority(authority, existing, verify_authority)
         if existing is not None:
             _validate_binding(
                 existing,
@@ -717,7 +726,7 @@ def mark_submitted(
                 f"Refusing to resubmit terminally cancelled operation {operation_id!r} "
                 f"for task {task_id} slot {slot}"
             )
-        norm_authority = normalize_authority_id(authority, verified=existing.verify_authority)
+        norm_authority = _normalize_binding_authority(authority, existing)
         _validate_binding(
             existing,
             authority=norm_authority,
@@ -774,9 +783,7 @@ def record(
     now = time.time()
     with _connection(write=True) as conn:
         existing = _fetch_entry(conn, task_id, slot)
-        norm_authority = normalize_authority_id(
-            authority, verified=existing.verify_authority if existing is not None else True,
-        )
+        norm_authority = _normalize_binding_authority(authority, existing)
         if existing is not None:
             if existing.operation_id != operation_id:
                 _METRICS.record_correlation_conflict()
