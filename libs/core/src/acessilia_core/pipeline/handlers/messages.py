@@ -168,6 +168,7 @@ MSG_DUAL_FUSION_SINGLE_PROVIDER = (
 MSG_DUAL_FUSION_DONE = "Dual-provider fusion completed successfully"
 
 MSG_MATH_NO_FORMULA = "No formula found for the obligation"
+MSG_FORMULA_DELIVERY_PENDING = "Logical consumption of formula observations is pending"
 MSG_MATHML_GENERATED = (
     "MathML generated for {count} formula",
     "MathML generated for {count} formulas",
@@ -264,6 +265,7 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_DUAL_FUSION_SINGLE_PROVIDER,
     MSG_DUAL_FUSION_DONE,
     MSG_MATH_NO_FORMULA,
+    MSG_FORMULA_DELIVERY_PENDING,
     MSG_JUDGE_RENDER_FAILED,
     MSG_JUDGE_REFUSED,
     MSG_JUDGE_UNAVAILABLE,

@@ -15,10 +15,10 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Literal, NewType, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, NewType, Protocol, TypeVar
 
 from acessilia_core.config import VisionConfig
 from acessilia_core.logger import logger
@@ -36,6 +36,43 @@ from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     is_automatic_recovery,
 )
+
+if TYPE_CHECKING:
+    from acessilia_core.observations import (
+        CallBinding,
+        CorrelatedObservation,
+        PlanBinding,
+    )
+
+
+@dataclass(frozen=True)
+class RetainedOperationOutcome:
+    """Already observed data with its original call context, never a command.
+
+    An HTTP attempt or plan binding is supplied only when actually retained.
+    Reading or redelivering this value does not consume a remote attempt.
+    """
+
+    call: CallBinding
+    outcome: Mapping[str, object]
+    attempt_id: str | None = None
+    plan_binding: PlanBinding | None = None
+
+
+class FormulaRecognitionDelivery(Protocol):
+    """Opt-in read-only delivery for the planned formula-recognizer (#639).
+
+    The host supplies already retained outcomes and receives validated
+    observations. Neither method may submit work, acknowledge consumption,
+    apply a logical effect or advance workflow/progress. Repeated reads may
+    return the same outcome; this port is not a journal or decision store.
+    """
+
+    def read(self, obligation_id: str) -> Sequence[RetainedOperationOutcome]:
+        """Read retained data without deleting it or reserving new identities."""
+
+    def deliver(self, observation: CorrelatedObservation) -> None:
+        """Expose a correlated observation without accepting its logical effect."""
 
 
 class RegionCache(Protocol):
@@ -236,6 +273,9 @@ class RunPorts:
     #: Where the methods report admission deferrals (#829); a service-owned
     #: counter sink, or a no-op outside a service.
     admission: AdmissionObserver = field(default_factory=NoAdmissionObserver)
+    #: Default-off delivery adapter, separate from legacy formula enrichment.
+    #: This does not enable durable submission or logical consumption (#640).
+    formula_recognition_delivery: FormulaRecognitionDelivery | None = None
 
     @classmethod
     def none(cls) -> RunPorts:

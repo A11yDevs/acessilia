@@ -2486,6 +2486,9 @@ msgstr "Dual-provider fusion completed successfully"
 msgid "No formula found for the obligation"
 msgstr "No formula found for the obligation"
 
+msgid "Logical consumption of formula observations is pending"
+msgstr "Logical consumption of formula observations is pending"
+
 #, python-brace-format
 msgid "Page {page_number} could not be rendered: {error}"
 msgstr "Page {page_number} could not be rendered: {error}"
