@@ -8,7 +8,6 @@ manifest revision. The observation package owns envelope/payload validation.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 
 from acessilia_core.observations import (
     OBSERVATION_SCHEMA_ID,
@@ -19,7 +18,10 @@ from acessilia_core.observations import (
     PlanBinding,
     read_correlated_observation,
 )
-from acessilia_core.ports import CallOperationSlot
+from acessilia_core.ports import (
+    CallOperationSlot,
+    RetainedOperationOutcome as RetainedOperationOutcome,
+)
 from acessilia_core.remote_call_correlation import (
     CorrelatedOperations,
     call_request_fingerprint,
@@ -29,20 +31,6 @@ from acessilia_core.remote_call_correlation import (
 
 class CallCorrelationUnavailable(RuntimeError):
     """A retained correlation cannot be established; this grants no new work."""
-
-
-@dataclass(frozen=True)
-class RetainedOperationOutcome:
-    """Already observed data with its original call context, never a command.
-
-    An HTTP attempt or plan binding is supplied only when actually retained.
-    Reading or redelivering this value does not consume a remote attempt.
-    """
-
-    call: CallBinding
-    outcome: Mapping[str, object]
-    attempt_id: str | None = None
-    plan_binding: PlanBinding | None = None
 
 
 def operation_call_binding(call: CallBinding) -> tuple[CallOperationSlot, str]:

@@ -79,7 +79,12 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_FORMULAS_RECOGNIZED,
     MSG_MATH_NO_FORMULA,
 )
-from acessilia_core.ports import RunPorts, region_cache_for
+from acessilia_core.ports import (
+    FormulaRecognitionDelivery,
+    RemoteOperations,
+    RunPorts,
+    region_cache_for,
+)
 from acessilia_core.remote_call_correlation import CorrelatedOperations
 from acessilia_sdk.runtime import run_sync
 
@@ -136,30 +141,46 @@ def _outcome(element: ManifestElement, before: tuple[Any, Any]) -> str:
     return str(failure) if failure else "unchanged"
 
 
+def _deliver_formula_observations(
+    delivery: FormulaRecognitionDelivery,
+    operations: RemoteOperations | None,
+    obligation_id: str,
+) -> MethodResult:
+    """Deliver retained data without enrichment, effects or progress (#639).
+
+    Historical delivery does not check current targets or manifest revisions;
+    #640 owns those checks for NEW consumption.
+    """
+    if operations is None or not callable(getattr(operations, "lookup_call", None)):
+        raise CallCorrelationUnavailable("formula delivery requires the existing journal read port")
+    correlated = cast(CorrelatedOperations, operations)
+    for retained in delivery.read(obligation_id):
+        if (retained.call.capability_id, retained.call.capability_version) != ("math.recognize", 1):
+            raise ObservationBindingMismatch("formula delivery requires math.recognize@1")
+        delivery.deliver(deliver_operation_outcome(
+            correlated, retained.call, retained.outcome,
+            attempt_id=retained.attempt_id, plan_binding=retained.plan_binding,
+        ))
+    return MethodResult(
+        success=False, validated=False,
+        message=t(MSG_FORMULA_DELIVERY_PENDING),
+    )
+
+
 def _handle_formula_recognizer_method(
     manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig, ports: RunPorts
 ) -> MethodResult:
     """Run legacy recognition, or opt into read-only retained-outcome delivery."""
     delivery = ports.formula_recognition_delivery
     if delivery is not None:
-        # A separate, default-off delivery path. It does not run enrichment,
-        # report progress or decide whether an observation can be consumed.
-        # In particular, historical delivery does not check current targets
-        # or manifest revisions; #640 owns those checks for NEW consumption.
-        if ports.operations is None or not callable(getattr(ports.operations, "lookup_call", None)):
-            raise CallCorrelationUnavailable("formula delivery requires the existing journal read port")
-        operations = cast(CorrelatedOperations, ports.operations)
-        for retained in delivery.read(obligation_id):
-            if (retained.call.capability_id, retained.call.capability_version) != ("math.recognize", 1):
-                raise ObservationBindingMismatch("formula delivery requires math.recognize@1")
-            delivery.deliver(deliver_operation_outcome(
-                operations, retained.call, retained.outcome,
-                attempt_id=retained.attempt_id, plan_binding=retained.plan_binding,
-            ))
-        return MethodResult(
-            success=False, validated=False,
-            message=t(MSG_FORMULA_DELIVERY_PENDING),
-        )
+        return _deliver_formula_observations(delivery, ports.operations, obligation_id)
+    return _recognize_formula_obligation(manifest, obligation_id, config=config, ports=ports)
+
+
+def _recognize_formula_obligation(
+    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig, ports: RunPorts
+) -> MethodResult:
+    """Run the legacy formula recognition step for the obligation's targets."""
     obligation = next((item for item in manifest.obligations if item.id == obligation_id), None)
     targets = frozenset(obligation.target_ids) if obligation is not None else frozenset()
     formulas = [element for element in manifest.elements if element.id in targets]

@@ -38,8 +38,25 @@ from acessilia_sdk.toolbox.recovery import (
 )
 
 if TYPE_CHECKING:
-    from acessilia_core.observations import CorrelatedObservation
-    from acessilia_core.operation_delivery import RetainedOperationOutcome
+    from acessilia_core.observations import (
+        CallBinding,
+        CorrelatedObservation,
+        PlanBinding,
+    )
+
+
+@dataclass(frozen=True)
+class RetainedOperationOutcome:
+    """Already observed data with its original call context, never a command.
+
+    An HTTP attempt or plan binding is supplied only when actually retained.
+    Reading or redelivering this value does not consume a remote attempt.
+    """
+
+    call: CallBinding
+    outcome: Mapping[str, object]
+    attempt_id: str | None = None
+    plan_binding: PlanBinding | None = None
 
 
 class FormulaRecognitionDelivery(Protocol):
