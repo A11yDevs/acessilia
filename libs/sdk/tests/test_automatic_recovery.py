@@ -77,14 +77,15 @@ def test_recovery_mode_requires_an_explicit_boolean(mode):
 
 
 @pytest.mark.asyncio
-async def test_pruning_after_result_read_cannot_turn_recovery_into_an_admission():
+@pytest.mark.parametrize("disclosed", ["original", "original/"])
+async def test_pruning_after_result_read_cannot_turn_recovery_into_an_admission(disclosed):
     marker_retained = [True]
 
     def prune_after_read(request):
         assert request.headers["X-Acessilia-Operation-Id"] == "original-operation"
         marker_retained[0] = False
-        return httpx.Response(200, headers={"X-Acessilia-Authority-Id": "original"}, json={
-            "operation_id": "original-operation", "authority_id": "original",
+        return httpx.Response(200, headers={"X-Acessilia-Authority-Id": disclosed}, json={
+            "operation_id": "original-operation", "authority_id": disclosed,
             "contract_version": "operations.v1-candidate", "capability": "document.structure.extract@1",
             "capability_version": 1, "provider": "docling", "status": "succeeded", "document": {},
         })

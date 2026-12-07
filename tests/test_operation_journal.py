@@ -102,12 +102,15 @@ def test_verified_authority_is_opaque_across_journal_restart():
     assert not recovered.created
     assert recovered.entry.operation_id == operation_id
     assert recovered.entry.authority == "store-a/"
+    journal.mark_submitted("task-opaque", "primary", operation_id, authority="store-a")
+    assert journal.reserve("task-opaque", "primary", authority="store-a").entry.authority == "store-a/"
+    journal.record("task-opaque", "primary", operation_id, authority="store-a")
     with pytest.raises(journal.OperationAuthorityMismatchError):
-        journal.mark_submitted("task-opaque", "primary", operation_id, authority="store-a")
+        journal.mark_submitted("task-opaque", "primary", operation_id, authority="store-other")
     with pytest.raises(journal.OperationAuthorityMismatchError):
-        journal.reserve("task-opaque", "primary", authority="store-a")
+        journal.reserve("task-opaque", "primary", authority="store-other")
     with pytest.raises(journal.OperationAuthorityMismatchError):
-        journal.record("task-opaque", "primary", operation_id, authority="store-a")
+        journal.record("task-opaque", "primary", operation_id, authority="store-other")
     assert journal.lookup("task-opaque", "primary").entry.authority == "store-a/"
 
 

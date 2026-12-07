@@ -118,7 +118,7 @@ async def test_resume_preserves_identity_and_operation_id_and_rejects_same_url_r
     original_id = entry().operation_id
     assert entry().state == "unresolved"
 
-    replacement = original_authority.rstrip("/") if original_authority.endswith("/") else original_authority + "/"
+    replacement = "store-replacement"
     discovery.respond(200, headers={AUTHORITY_ID_HEADER: replacement}, json={})
     journal.reset_migration_cache()
     # Empty registries model a Core restart; the durable expectation survives.
@@ -136,6 +136,44 @@ async def test_resume_preserves_identity_and_operation_id_and_rejects_same_url_r
     assert execution.calls.last.request.headers[OPERATION_ID_HEADER] == original_id
     assert execution.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == original_authority
     assert entry().state == "finished"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored,disclosed", [
+    ("store-original", "store-original/"),  # pre-upgrade journal collapsed the disclosed slash
+    ("store-original/", "store-original"),
+])
+async def test_upgrade_resumes_verified_inflight_binding_without_rewriting_authority(respx_mock, tmp_path, stored, disclosed):
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    reservation = journal.reserve("job-identity", "primary", authority=stored, verify_authority=True)
+    original_id = reservation.entry.operation_id
+    journal.mark_submitted("job-identity", "primary", original_id, authority=stored)
+    journal.set_state("job-identity", original_id, "unresolved")
+    stored_bytes = entry().authority.encode("utf-8")
+    journal.reset_migration_cache()
+
+    discovery = respx_mock.get(DISCOVERY).respond(
+        409, headers={AUTHORITY_ID_HEADER: disclosed}, json={"code": "authority_mismatch"},
+    )
+
+    def retained_result(request):
+        assert request.headers[OPERATION_ID_HEADER] == original_id
+        assert request.headers[EXPECTED_AUTHORITY_ID_HEADER] == disclosed
+        assert entry().authority.encode("utf-8") == stored_bytes
+        return httpx.Response(
+            200, headers={AUTHORITY_ID_HEADER: disclosed},
+            json={**SAMPLE_TOOLBOX_RESPONSE, "authority_id": disclosed},
+        )
+
+    execution = respx_mock.post(EXECUTE).mock(side_effect=retained_result)
+    result, error = await extract(source, JobOperations("job-identity", OperationRegistry()))
+    assert result == {**SAMPLE_TOOLBOX_RESPONSE, "authority_id": disclosed} and error is None
+    assert discovery.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == stored
+    assert execution.call_count == 1
+    assert entry().operation_id == original_id and entry().state == "finished"
+    assert entry().authority.encode("utf-8") == stored_bytes
+    assert entry().verify_authority is True and entry().attempt_count == 2
 
 
 @pytest.mark.asyncio
@@ -193,6 +231,28 @@ async def test_verified_extractor_keeps_terminal_errors(respx_mock, tmp_path, st
     with pytest.raises(error):
         await extract(source, JobOperations("job-identity", OperationRegistry()))
     assert entry().state == state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body_identity", [None, 42, "UNKNOWN", "store-other"])
+@pytest.mark.parametrize("header_identity", [None, "store-original"])
+@pytest.mark.parametrize("status,code,error,state", [
+    (409, "operation_cancelled", ToolboxOperationCancelled, "cancelled"),
+    (502, "provider_output_invalid", ToolboxProviderOutputInvalid, "failed"),
+])
+async def test_invalid_error_body_echo_preserves_the_original_typed_outcome(
+    respx_mock, tmp_path, body_identity, header_identity, status, code, error, state,
+):
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    respx_mock.get(DISCOVERY).respond(200, json={"authority_id": "store-original"})
+    respx_mock.post(EXECUTE).respond(
+        status, headers={} if header_identity is None else {AUTHORITY_ID_HEADER: header_identity},
+        json={"code": code, "authority_id": body_identity},
+    )
+    with pytest.raises(error):
+        await extract(source, JobOperations("job-identity", OperationRegistry()))
+    assert entry().state == state and entry().authority == "store-original"
 
 
 @pytest.mark.parametrize("error", [ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted, ToolboxAuthorityUnconfirmed])

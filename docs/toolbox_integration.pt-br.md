@@ -65,12 +65,17 @@ A retomada usa o mesmo ID de operação, perfil de verificação e autoridade;
 as consultas `found`, `absent` e `unknown` do journal continuam distintas.
 Um journal indisponível nunca autoriza uma operação substituta.
 
-Identidades verificadas preservam barras finais significativas: `store-a` e
-`store-a/` são autoridades diferentes, mesmo na mesma URL. Respostas de sucesso
+Identidades verificadas são gravadas como divulgadas. A comparação mantém
+compatibilidade com journals anteriores ao upgrade que removiam barras finais:
+`store-a` e `store-a/` coincidem sem reescrever o binding persistido. O envio
+usa a forma confirmada ao vivo. Autoridades diferentes na mesma URL continuam
+recusadas. Respostas de sucesso
 devem confirmar o binding em `X-Acessilia-Authority-Id`; qualquer eco
 `authority_id` no primeiro nível do corpo também deve coincidir. Evidência
 de identidade ausente, desconhecida ou contraditória é recusada sem failover
-para autoridade independente. Chamadas diretas de transporte verificado
+para autoridade independente. Ecos no corpo de erro não substituem o erro HTTP
+tipado original; um header com autoridade positiva divergente ainda recusa a
+resposta. Chamadas diretas de transporte verificado
 exigem um binding prévio. O comportamento legado `verify_authority=false`
 e os placeholders de URL permanecem inalterados; a verificação continua
 desligada por padrão, a ADR-0040 permanece em `observe`, e esta alteração

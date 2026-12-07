@@ -85,9 +85,9 @@ def normalize_authority_id(
     """Canonicalize an opaque authority identity for stable comparison/storage.
 
     Shared with :mod:`backend.services.operation_journal`, which persists the
-    same normalized value it compares on resubmission. Verified identities
-    are opaque: trailing slashes are significant, unlike the legacy URL
-    placeholder. The default preserves that legacy normalization.
+    same disclosed value on verified submissions. Comparisons against older
+    journal bindings use :func:`authority_ids_match` without rewriting them.
+    The default preserves the legacy URL-placeholder normalization.
     """
     if authority_id is None:
         return None
@@ -95,6 +95,18 @@ def normalize_authority_id(
     if not verified:
         normalized = normalized.rstrip("/")
     return normalized or None
+
+
+def authority_ids_match(expected: object, observed: object) -> bool:
+    """Compare with pre-upgrade journal normalization without changing stored IDs.
+
+    Historical verified bindings lost trailing slashes. Preserve continuity
+    across that upgrade; missing/UNKNOWN evidence never establishes a match.
+    """
+    if not isinstance(expected, str) or not isinstance(observed, str):
+        return False
+    bound = normalize_authority_id(expected)
+    return bound is not None and bound.casefold() != "unknown" and bound == normalize_authority_id(observed)
 
 
 def new_operation_id() -> str:
@@ -208,6 +220,7 @@ __all__ = [
     "BeforeAttemptHook",
     "OperationAttemptInfo",
     "OperationContext",
+    "authority_ids_match",
     "bind_authority",
     "current_operation",
     "new_attempt_id",

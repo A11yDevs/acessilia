@@ -66,11 +66,16 @@ the same operation ID, verification profile and authority; `found`, `absent`
 and `unknown` journal lookups remain distinct. An unavailable journal never
 authorizes a replacement operation.
 
-Verified identities preserve significant trailing slashes: `store-a` and
-`store-a/` are different authorities, even at the same URL. Successful responses
+Verified identities are stored as disclosed. Comparisons retain compatibility
+with pre-upgrade journals that collapsed trailing slashes: `store-a` and
+`store-a/` match without rewriting the stored binding. Dispatch uses the live
+confirmed form. Different authorities at the same URL are still refused.
+Successful responses
 must confirm the bound identity in `X-Acessilia-Authority-Id`; any top-level
 `authority_id` body echo must also agree. Missing, unknown or contradictory
-identity evidence is refused without independent-authority failover. Direct
+identity evidence is refused without independent-authority failover.
+Error-body echoes do not replace the route's original typed HTTP error; a
+positive mismatching authority header still refuses the response. Direct
 verified transport calls require a prior authority binding. Legacy
 `verify_authority=false` behavior and URL placeholders remain unchanged;
 verification stays off by default, ADR-0040 stays in `observe`, and no durable

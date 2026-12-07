@@ -160,7 +160,8 @@ async def test_durable_cancel_requires_binding(identity):
 
 
 @pytest.mark.asyncio
-async def test_durable_cancel_preserves_the_original_opaque_identity():
+@pytest.mark.parametrize("expected", ["store-a/", "store-a"])
+async def test_durable_cancel_preserves_the_original_opaque_identity(expected):
     with respx.mock() as router:
         discover(router, A, "store-a/")
         mutation = router.post(f"{A}/v1/operations/op-1:cancel").mock(
@@ -168,9 +169,10 @@ async def test_durable_cancel_preserves_the_original_opaque_identity():
         )
         async with client_for(base_url=A) as client:
             result = await client.cancel(
-                "op-1", task_id="task-1", verify_authority=True, expected_authority_id="store-a/",
+                "op-1", task_id="task-1", verify_authority=True, expected_authority_id=expected,
             )
         assert result.state == "cancelled" and result.error is None
+        assert result.authority_id == expected
         assert mutation.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-a/"
 
 

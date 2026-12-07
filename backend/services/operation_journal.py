@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from acessilia_core.logger import logger
-from acessilia_sdk.toolbox.operation import normalize_authority_id
+from acessilia_sdk.toolbox.operation import authority_ids_match, normalize_authority_id
 from backend.config.settings import settings
 from backend.services.sqlite_runtime import inspect_sqlite_runtime
 
@@ -508,6 +508,7 @@ def _validate_binding(
         existing.authority is not None
         and authority is not None
         and existing.authority != authority
+        and (not existing.verify_authority or not authority_ids_match(existing.authority, authority))
     ):
         _METRICS.record_authority_mismatch()
         raise OperationAuthorityMismatchError(

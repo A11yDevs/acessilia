@@ -18,6 +18,7 @@ import httpx
 from acessilia_sdk.toolbox.authority import check_operation_response_authority
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
 from acessilia_sdk.toolbox.operation import (
+    authority_ids_match,
     current_operation,
     operation_attempt,
     operation_headers,
@@ -83,7 +84,7 @@ async def recover_result(
         result = response.json()
         if not isinstance(result, dict) or any((
             result.get("operation_id") != operation.operation_id,
-            result.get("authority_id") != operation.authority_id,
+            not authority_ids_match(operation.authority_id, result.get("authority_id")),
             result.get("contract_version") != "operations.v1-candidate",
             result.get("capability") != f"{capability_id}@{version}",
             result.get("provider") != provider,
