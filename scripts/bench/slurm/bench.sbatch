@@ -26,6 +26,9 @@ toolbox_identity=$(
   } | sha256sum
 ) || exit 1
 export BENCH_SLURM_TOOLBOX_SHA256=${toolbox_identity%% *}
+BENCH_SLURM_DEPLOYMENT_JSON=$("$TB/.venv/bin/python" \
+  "$ACC/scripts/bench/slurm/deployment_identity.py" "$TB" "$PROVIDER") || exit 1
+export BENCH_SLURM_DEPLOYMENT_JSON
 
 B=$(( (SLURM_JOB_ID % 100) * 10 ))
 DOCLING_PORT=$((5001 + B)); MINERU_PORT=$((5002 + B)); TOOLBOX_PORT=$((8002 + B))

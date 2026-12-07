@@ -12,11 +12,14 @@ Port of ``scripts/drbench/{download_gt,build_submission,page_record}.py``
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shutil
 import sys
 import zipfile
 from pathlib import Path
+from uuid import uuid4
 
 from scripts.bench import toolbox
 from scripts.bench.datasets.base import BenchPage
@@ -116,10 +119,144 @@ class DrDocBench:
                 n += 1
         return n
 
+    def build_official_snapshot(
+        self,
+        pages: list[BenchPage],
+        predictions: Path,
+        snapshot_root: Path,
+        dataset_root: Path,
+        manifest: dict,
+    ) -> Path:
+        """Copy verified inputs, references and predictions for immutable official scoring."""
+        run_id = manifest.get("run_id")
+        identity_sha256 = manifest.get("identity_sha256")
+        selection = manifest.get("selection")
+        if (
+            not isinstance(run_id, str)
+            or len(run_id) != 32
+            or any(character not in "0123456789abcdef" for character in run_id)
+            or not isinstance(identity_sha256, str)
+            or not isinstance(selection, dict)
+        ):
+            raise ValueError("run manifest has no snapshot identity")
+        descriptors = {
+            item["item_id"]: item
+            for item in selection.get("items", [])
+            if isinstance(item, dict) and isinstance(item.get("item_id"), str)
+        }
+        states = manifest.get("items")
+        if not isinstance(states, dict) or len(descriptors) != len(pages):
+            raise ValueError("run manifest does not describe the selected pages")
+
+        root = dataset_root.resolve()
+        expected_files: dict[str, str] = {}
+        copy_sources: list[tuple[Path, str, str]] = []
+        for page in pages:
+            descriptor = descriptors.get(page.item_id)
+            state = states.get(page.item_id)
+            artifacts = state.get("artifacts") if isinstance(state, dict) else None
+            prediction_artifact = artifacts.get("markdown") if isinstance(artifacts, dict) else None
+            if page.gt_path is None:
+                raise ValueError(f"official evaluation requires a reference for {page.item_id}")
+            if not isinstance(descriptor, dict) or not isinstance(prediction_artifact, dict):
+                raise ValueError(f"run manifest is incomplete for {page.item_id}")
+            try:
+                image_relative = page.image_path.resolve().relative_to(root).as_posix()
+                reference_relative = page.gt_path.resolve().relative_to(root).as_posix()
+            except ValueError as exc:
+                raise ValueError(f"dataset file for {page.item_id} is outside {dataset_root}") from exc
+            official_prediction = (
+                Path("predictions")
+                / page.meta["subject"]
+                / f"{page.document_id}_page_{page.page}-{page.page}.md"
+            ).as_posix()
+            sources = (
+                (page.image_path, f"ground_truth/{image_relative}", descriptor.get("input_sha256")),
+                (page.gt_path, f"ground_truth/{reference_relative}", descriptor.get("reference_sha256")),
+                (
+                    predictions / f"{page.item_id}.md",
+                    official_prediction,
+                    prediction_artifact.get("sha256"),
+                ),
+            )
+            for source, relative, expected_hash in sources:
+                if not isinstance(expected_hash, str) or len(expected_hash) != 64:
+                    raise ValueError(f"run manifest has no valid hash for {page.item_id}")
+                if relative in expected_files:
+                    raise ValueError(f"duplicate official snapshot path: {relative}")
+                expected_files[relative] = expected_hash
+                copy_sources.append((source, relative, expected_hash))
+
+        snapshot = snapshot_root / run_id
+        snapshot_metadata = {
+            "schema": "acessilia-official-evaluation-snapshot",
+            "schema_version": 1,
+            "run_id": run_id,
+            "identity_sha256": identity_sha256,
+            "selection_sha256": selection.get("sha256"),
+            "references_sha256": selection.get("references_sha256"),
+            "files": expected_files,
+        }
+        if snapshot.exists():
+            self._validate_official_snapshot(snapshot, snapshot_metadata)
+            return snapshot
+
+        snapshot_root.mkdir(parents=True, exist_ok=True)
+        staging = snapshot_root / f".{run_id}.{uuid4().hex}.tmp"
+        try:
+            for source, relative, expected_hash in copy_sources:
+                destination = staging / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, destination)
+                if _sha256_file(destination) != expected_hash:
+                    raise ValueError(f"snapshot source changed while copying: {source}")
+            metadata_path = staging / "snapshot.json"
+            metadata_path.write_text(
+                json.dumps(snapshot_metadata, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            os.replace(staging, snapshot)
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging)
+        return snapshot
+
+    @staticmethod
+    def _validate_official_snapshot(snapshot: Path, expected_metadata: dict) -> None:
+        try:
+            metadata = json.loads((snapshot / "snapshot.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            raise ValueError(f"existing official snapshot is invalid: {snapshot}") from exc
+        if metadata != expected_metadata:
+            raise ValueError(f"existing official snapshot does not match this run: {snapshot}")
+        for path in snapshot.rglob("*"):
+            if path.is_symlink():
+                raise ValueError(f"existing official snapshot contains a symlink: {path}")
+        expected_paths = set(expected_metadata["files"]) | {"snapshot.json"}
+        actual_paths = {
+            path.relative_to(snapshot).as_posix()
+            for path in snapshot.rglob("*")
+            if path.is_file()
+        }
+        if actual_paths != expected_paths:
+            raise ValueError(f"existing official snapshot contents do not match this run: {snapshot}")
+        for relative, expected_hash in expected_metadata["files"].items():
+            path = snapshot / relative
+            if not path.is_file() or path.is_symlink() or _sha256_file(path) != expected_hash:
+                raise ValueError(f"existing official snapshot artifact is invalid: {relative}")
+
 
 def _write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
+
+
+def _sha256_file(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def _hf_download(repo_path: str, dest: Path) -> None:

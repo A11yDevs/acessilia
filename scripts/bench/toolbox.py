@@ -134,6 +134,7 @@ def execution_provenance(result: dict[str, Any]) -> dict[str, Any] | None:
         return None
     fields = (
         "capability", "capability_version", "provider", "provider_version",
+        "parameters_hash",
         "model_versions", "cache_hit", "duration_ms",
     )
     return {key: provenance.get(key) for key in fields}

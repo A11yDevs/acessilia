@@ -16,8 +16,10 @@ import os
 import platform
 import subprocess
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -156,6 +158,26 @@ def _available_cpu_count() -> int | None:
         return os.cpu_count()
 
 
+def _available_gpu_identity() -> list[dict[str, str]]:
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if result.returncode != 0:
+        return []
+    return [
+        {"model": fields[0].strip(), "driver_version": fields[1].strip()}
+        for line in result.stdout.splitlines()
+        if len(fields := line.split(",", 1)) == 2
+    ]
+
+
 def _git(root: Path, *args: str) -> bytes | None:
     try:
         result = subprocess.run(
@@ -230,23 +252,63 @@ def _endpoint_path_sha256(base_url: str) -> str:
     return hashlib.sha256(path.encode("utf-8")).hexdigest()
 
 
-def toolbox_provenance_identity(provenance: object) -> dict[str, str | int]:
-    """Extract only observed fields that identify the producer, independently of timing and cache."""
+def toolbox_provenance_identity(
+    provenance: object,
+) -> dict[str, str | int] | None:
+    """Return a complete producer identity, or ``None`` when provenance is insufficient."""
     if not isinstance(provenance, dict):
-        return {}
-    identity: dict[str, str | int] = {
-        field: value for field in ("capability", "provider", "provider_version")
-        if isinstance(value := provenance.get(field), str) and value.strip()
-    }
+        return None
+
+    def known_string(value: object) -> str | None:
+        if not isinstance(value, str) or value.strip().lower() in {
+            "", "unknown", "not_observed", "not_reported",
+        }:
+            return None
+        return value
+
+    capability = known_string(provenance.get("capability"))
+    provider = known_string(provenance.get("provider"))
+    provider_version = known_string(provenance.get("provider_version"))
     version = provenance.get("capability_version")
-    if type(version) is int:
-        identity["capability_version"] = version
+    parameters_hash = provenance.get("parameters_hash")
     models = provenance.get("model_versions")
-    if isinstance(models, dict):
-        identity.update({
-            f"model_versions.{name}": value for name, value in models.items()
-            if isinstance(value, str) and value.strip()
-        })
+    if (
+        capability is None
+        or provider is None
+        or provider_version is None
+        or type(version) is not int
+        or version < 1
+        or not isinstance(parameters_hash, str)
+        or not parameters_hash.startswith("sha256:")
+        or len(parameters_hash) != len("sha256:") + 64
+        or any(character not in "0123456789abcdef" for character in parameters_hash[len("sha256:"):])
+        or not isinstance(models, dict)
+        or any(
+            not isinstance(name, str)
+            or not name.strip()
+            or known_string(model_version) is None
+            for name, model_version in models.items()
+        )
+    ):
+        return None
+
+    model_versions = {
+        name: known_string(model_version)
+        for name, model_version in models.items()
+    }
+    identity: dict[str, str | int] = {
+        "capability": capability,
+        "capability_version": version,
+        "provider": provider,
+        "provider_version": provider_version,
+        "parameters_hash": parameters_hash,
+        "model_versions_sha256": digest(model_versions),
+    }
+    identity.update({
+        f"model_versions.{name}": model_version
+        for name, model_version in model_versions.items()
+        if model_version is not None
+    })
     return identity
 
 
@@ -259,26 +321,53 @@ def merge_toolbox_identity(
     return {**observed, **incoming}
 
 
-def completed_toolbox_identity(items: dict) -> dict[str, str | int] | None:
-    """Check the successful calls that produced the currently completed pages."""
+@dataclass(frozen=True)
+class ToolboxIdentityResult:
+    """Whether every completed page has complete and compatible producer identity."""
+
+    status: Literal["consistent", "conflicting", "insufficient"]
+    identity: dict[str, str | int] | None
+    item_ids: tuple[str, ...] = ()
+
+
+def completed_toolbox_identity(items: dict) -> ToolboxIdentityResult:
+    """Classify observed producer identity without treating missing data as agreement."""
     observed: dict[str, str | int] = {}
-    for state in items.values():
+    completed_ids: list[str] = []
+    insufficient_ids: list[str] = []
+    conflicting = False
+    for item_id, state in items.items():
+        if not isinstance(state, dict):
+            continue
         if state.get("status") != "completed":
             continue
+        if not isinstance(item_id, str):
+            item_id = "<unknown>"
+        completed_ids.append(item_id)
         calls = state.get("observed_calls")
         if not isinstance(calls, list):
+            insufficient_ids.append(item_id)
             continue
         call = next(
             (call for call in reversed(calls) if isinstance(call, dict) and call.get("status") == "completed"),
-            {},
+            None,
         )
-        merged = merge_toolbox_identity(
-            observed, toolbox_provenance_identity(call.get("toolbox_provenance"))
+        incoming = toolbox_provenance_identity(
+            call.get("toolbox_provenance") if isinstance(call, dict) else None
         )
+        if incoming is None:
+            insufficient_ids.append(item_id)
+            continue
+        merged = merge_toolbox_identity(observed, incoming)
         if merged is None:
-            return None
+            conflicting = True
+            continue
         observed = merged
-    return observed
+    if conflicting:
+        return ToolboxIdentityResult("conflicting", None, tuple(completed_ids))
+    if insufficient_ids:
+        return ToolboxIdentityResult("insufficient", None, tuple(insufficient_ids))
+    return ToolboxIdentityResult("consistent", observed)
 
 
 def _dataset_revision(root: Path | None) -> str | None:
@@ -390,6 +479,15 @@ def build_run_manifest(
     client_config = toolbox.client_config()
     effective_provider = provider or client_config.providers.get("toolbox_provider")
     slurm_toolbox = os.environ.get("BENCH_SLURM_TOOLBOX_SHA256")
+    slurm_deployment = None
+    deployment_text = os.environ.get("BENCH_SLURM_DEPLOYMENT_JSON")
+    if deployment_text:
+        try:
+            slurm_deployment = json.loads(deployment_text)
+        except json.JSONDecodeError as exc:
+            raise ValueError("invalid Slurm deployment identity") from exc
+        if not isinstance(slurm_deployment, dict):
+            raise ValueError("invalid Slurm deployment identity")
     if slurm_toolbox:
         # Only the single loopback origin created by bench.sbatch gets a
         # job-independent port identity. Remote routes keep their full origin.
@@ -427,18 +525,34 @@ def build_run_manifest(
     }
     if slurm_toolbox:
         configuration["slurm_toolbox_sha256"] = slurm_toolbox
+    if slurm_deployment is not None:
+        configuration["slurm_deployment"] = slurm_deployment
+        configuration["slurm_deployment_sha256"] = digest(slurm_deployment)
     software = software_identity()
     visible_devices = os.environ.get("CUDA_VISIBLE_DEVICES")
+    deployment_gpu = (
+        slurm_deployment.get("gpu") if isinstance(slurm_deployment, dict) else None
+    )
+    gpu_identity = (
+        [item for item in deployment_gpu if isinstance(item, dict)]
+        if isinstance(deployment_gpu, list)
+        else _available_gpu_identity()
+    )
+    deployment_cpu_model = (
+        slurm_deployment.get("cpu_model") if isinstance(slurm_deployment, dict) else None
+    )
     hardware = {
         "platform": platform.system(),
         "machine": platform.machine(),
+        "cpu_model": deployment_cpu_model or platform.processor() or "not_observed",
         "available_cpu_count": _available_cpu_count(),
         "gpu_visible": (
             None
             if visible_devices is None
             else bool(visible_devices.strip() not in {"", "-1"})
         ),
-        "gpu_model": "not_observed",
+        "gpu_model": gpu_identity[0].get("model", "not_observed") if gpu_identity else "not_observed",
+        "gpu_models": gpu_identity,
     }
     if dataset_revision is not None:
         dataset_revision = dataset_revision.strip().lower()
@@ -680,3 +794,69 @@ def completed_artifacts_are_valid(
         except OSError:
             return False
     return True
+
+
+def validate_completed_run(
+    run_dir: Path,
+    pages: list[BenchPage],
+    *,
+    dataset: str,
+    split: str,
+    root: Path | None = None,
+) -> dict:
+    """Fail closed unless a completed run matches the current dataset and artifacts."""
+    manifest = load_run_manifest(run_dir)
+    if manifest is None:
+        raise ValueError("run manifest is missing")
+    if manifest.get("status") != "completed":
+        raise ValueError(f"run status is {manifest.get('status', 'unknown')}")
+
+    identity = manifest.get("identity")
+    manifest_dataset = manifest.get("dataset")
+    if (
+        not isinstance(identity, dict)
+        or not isinstance(manifest_dataset, dict)
+        or manifest_dataset.get("name") != dataset
+        or manifest_dataset.get("split") != split
+        or identity.get("dataset") != dataset
+        or identity.get("split") != split
+    ):
+        raise ValueError("run dataset or split does not match the requested submission")
+
+    current_revision = _dataset_revision(root)
+    recorded_revision = manifest_dataset.get("revision")
+    if current_revision is not None and recorded_revision != current_revision:
+        raise ValueError("current dataset revision differs from the run manifest")
+
+    current_selection = selection_snapshot(pages)
+    selection = manifest.get("selection")
+    if (
+        not isinstance(selection, dict)
+        or selection.get("sha256") != current_selection["sha256"]
+        or selection.get("references_sha256") != current_selection["references_sha256"]
+        or selection.get("count") != current_selection["count"]
+    ):
+        raise ValueError("current dataset selection or references differ from the run manifest")
+
+    states = manifest.get("items")
+    configuration = manifest.get("configuration")
+    if not isinstance(states, dict) or not isinstance(configuration, dict):
+        raise ValueError("run manifest has no valid item states or configuration")
+    if set(states) != {page.item_id for page in pages}:
+        raise ValueError("run item selection does not cover the current dataset")
+
+    require_raw_payload = bool(configuration.get("raw_payload_saved"))
+    for page in pages:
+        state = states.get(page.item_id)
+        if not isinstance(state, dict) or not completed_artifacts_are_valid(
+            run_dir / "predictions",
+            state,
+            page.item_id,
+            require_raw_payload=require_raw_payload,
+        ):
+            raise ValueError(f"prediction artifacts are incomplete or invalid for {page.item_id}")
+
+    provenance = completed_toolbox_identity(states)
+    if provenance.status != "consistent":
+        raise ValueError(f"Toolbox producer provenance is {provenance.status}")
+    return manifest

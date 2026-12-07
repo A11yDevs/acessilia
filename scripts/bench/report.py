@@ -41,7 +41,7 @@ PAGES_FILE = "pages.jsonl"
 SELECTION_IDS_FILE = "pages.txt"  # compatibility list; run-manifest.json is authoritative
 SCORING_PROTOCOL = {
     "id": "acessilia-docstruct-local-page-metrics",
-    "version": 2,
+    "version": 3,
     "implementation": "docstruct.evaluation.markdown.score_markdown_page",
     "metrics": ["text", "reading_order", "teds", "cdm"],
     "scale": "0-100, higher is better",
@@ -49,11 +49,15 @@ SCORING_PROTOCOL = {
     "table_and_formula_pairing": "order of appearance",
     "unmatched_table_or_formula": "zero for each unmatched element on either side",
     "table_and_formula_page_denominator": "valid pairs plus unmatched elements",
+    "empty_table_or_formula_true_negative": "100 when neither side contains the element",
+    "gate_metrics": list(GATE_PROTOCOL["metrics"]),
+    "diagnostic_only_metrics": ["cdm"],
     "report_aggregation": "mean of scorable page overalls; each page averages present metrics",
     "gate_aggregation": "per-split mean over scorable pages per metric, then over present gate metrics",
     "official_evaluator": False,
 }
 ALL_METRICS = ("text", "reading_order", "teds", "cdm")
+GATE_METRICS = tuple(GATE_PROTOCOL["metrics"])
 SCORE_ARTIFACTS = ("report.json", PAGES_FILE, "drilldown.csv", "comparison.json")
 
 
@@ -312,6 +316,22 @@ def compare_run_report(base: Path, candidate: Path) -> dict:
         verdict = evaluate_candidate(base_windows, candidate_windows)
 
     diagnostic_deltas = _diagnostic_deltas(base_windows, candidate_windows)
+    base_toolbox = (
+        completed_toolbox_identity(base_manifest.get("items", {}))
+        if base_manifest is not None
+        else None
+    )
+    candidate_toolbox = (
+        completed_toolbox_identity(candidate_manifest.get("items", {}))
+        if candidate_manifest is not None
+        else None
+    )
+    metric_coverage_differences = {
+        metric: sorted(
+            _scorable_ids(base_rows, metric) ^ _scorable_ids(candidate_rows, metric)
+        )
+        for metric in ALL_METRICS
+    }
     report = {
         "schema": "acessilia-benchmark-comparison",
         "schema_version": 1,
@@ -323,18 +343,28 @@ def compare_run_report(base: Path, candidate: Path) -> dict:
         },
         "compatibility": {"compatible": not issues, "issues": _unique(issues)},
         "environment_differences": {
-            field: (
-                digest(base_manifest.get(field)) != digest(candidate_manifest.get(field))
-                if base_manifest is not None and candidate_manifest is not None
+            **{
+                field: (
+                    digest(base_manifest.get(field)) != digest(candidate_manifest.get(field))
+                    if base_manifest is not None and candidate_manifest is not None
+                    else None
+                )
+                for field in ("configuration", "software", "hardware")
+            },
+            "observed_toolbox_producer": (
+                digest(base_toolbox.identity) != digest(candidate_toolbox.identity)
+                if base_toolbox is not None
+                and candidate_toolbox is not None
+                and base_toolbox.status == candidate_toolbox.status == "consistent"
                 else None
-            )
-            for field in ("configuration", "software", "hardware")
+            ),
         },
         "runs": {
             "base": _run_summary(base, base_manifest, base_report),
             "candidate": _run_summary(candidate, candidate_manifest, candidate_report),
         },
         "diagnostic_metric_deltas": diagnostic_deltas,
+        "metric_coverage_differences": metric_coverage_differences,
         "verdict": {
             "accepted": verdict.accepted,
             "reason": verdict.reason,
@@ -386,8 +416,9 @@ def _manifest_issues(
         issues.append(f"{label} run manifest has duplicate or invalid selection ids")
     if set(valid_ids) != set(items):
         issues.append(f"{label} run manifest item states do not match its selection")
-    if completed_toolbox_identity(items) is None:
-        issues.append(f"{label} completed pages have conflicting Toolbox provenance")
+    provenance = completed_toolbox_identity(items)
+    if provenance.status != "consistent":
+        issues.append(f"{label} completed pages have {provenance.status} Toolbox provenance")
     predictions = run / "predictions"
     configuration = manifest.get("configuration")
     endpoints = configuration.get("endpoints") if isinstance(configuration, dict) else None
@@ -557,7 +588,7 @@ def _coverage_pair_issues(
             issues.append("acceptance gate differs")
     left_ids = {metric: _scorable_ids(base_rows, metric) for metric in ALL_METRICS}
     right_ids = {metric: _scorable_ids(candidate_rows, metric) for metric in ALL_METRICS}
-    for metric in ALL_METRICS:
+    for metric in GATE_METRICS:
         if left_ids[metric] != right_ids[metric]:
             issues.append(f"{metric} scorable coverage differs")
     if isinstance(base_coverage, dict) and isinstance(candidate_coverage, dict):
@@ -569,7 +600,7 @@ def _coverage_pair_issues(
         expected_reference_count = (
             len(expected_reference_ids) if expected_reference_ids is not None else None
         )
-        for metric in ALL_METRICS:
+        for metric in GATE_METRICS:
             left_metric = left_recorded.get(metric) if isinstance(left_recorded, dict) else None
             right_metric = right_recorded.get(metric) if isinstance(right_recorded, dict) else None
             left_recorded_ids = _ids_for_metric(left_recorded, metric)
@@ -690,6 +721,11 @@ def _diagnostic_deltas(base: dict[str, dict], candidate: dict[str, dict]) -> dic
 
 def _run_summary(run: Path, manifest: dict | None, report: dict | None) -> dict:
     coverage = report.get("coverage") if report else None
+    producer = (
+        completed_toolbox_identity(manifest.get("items", {}))
+        if manifest is not None
+        else None
+    )
     return {
         "path": run.name,
         "dataset": manifest.get("dataset") if manifest else None,
@@ -702,6 +738,10 @@ def _run_summary(run: Path, manifest: dict | None, report: dict | None) -> dict:
         "configuration": manifest.get("configuration") if manifest else None,
         "software": manifest.get("software") if manifest else None,
         "hardware": manifest.get("hardware") if manifest else None,
+        "observed_toolbox_producer": (
+            producer.identity if producer and producer.status == "consistent" else None
+        ),
+        "toolbox_provenance_status": producer.status if producer else "unavailable",
         "coverage": coverage,
     }
 

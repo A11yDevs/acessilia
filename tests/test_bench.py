@@ -22,13 +22,30 @@ from scripts.bench.run_manifest import (
     STRUCTURE_PROTOCOL,
     _dataset_revision,
     completed_artifacts_are_valid,
+    completed_toolbox_identity,
     digest,
     load_run_manifest,
     lock_run_directory,
     selection_snapshot,
+    toolbox_provenance_identity,
+    validate_completed_run,
 )
+from scripts.bench.slurm import deployment_identity
 
 DOC = "0a1b2c3d-0000-4000-8000-000000000001"
+
+
+def _provenance(provider="docling", provider_version="1", model_versions=None):
+    return {
+        "capability": "document.structure.extract",
+        "capability_version": 1,
+        "provider": provider,
+        "provider_version": provider_version,
+        "parameters_hash": "sha256:" + "a" * 64,
+        "model_versions": (
+            {"layout": "model-v1"} if model_versions is None else model_versions
+        ),
+    }
 
 
 def _tree(root, pages=(1, 2), gt=True):
@@ -106,6 +123,26 @@ def test_submission_requires_every_page(tmp_path):
     assert rows[0] == {"subject": "MATH", "document_id": DOC, "page": 1, "markdown": "one"}
 
 
+def test_submit_rejects_changed_predictions_and_dataset(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "data"
+    _tree(root)
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["--dataset", "drdocbench", "--root", str(root)]
+
+    assert cli.main(["run", *args]) == 0
+    prediction = run / "predictions" / f"{DOC}_p1.md"
+    original_prediction = prediction.read_bytes()
+    prediction.write_bytes(b"modified prediction")
+    assert cli.main(["submit", *args]) == 1
+    assert "artifacts are incomplete or invalid" in capsys.readouterr().err
+    prediction.write_bytes(original_prediction)
+
+    (root / "MATH" / DOC / "images" / "page_1.jpg").write_bytes(b"changed dataset")
+    assert cli.main(["submit", *args]) == 1
+    assert "selection or references differ" in capsys.readouterr().err
+    assert not (run / "submission" / "submission.zip").exists()
+
+
 def test_submit_blocks_run_until_zip_is_written(tmp_path, monkeypatch, capsys):
     root = tmp_path / "data"
     _tree(root)
@@ -124,7 +161,7 @@ def test_submit_blocks_run_until_zip_is_written(tmp_path, monkeypatch, capsys):
 
     def read_prediction(path, *read_args, **read_kwargs):
         result = read_text(path, *read_args, **read_kwargs)
-        if path == run_dir / "predictions" / f"{DOC}_p1.md":
+        if path.name == f"{DOC}_p1.md" and path != run_dir / "predictions" / f"{DOC}_p1.md":
             assert cli.main(["run", *args]) == 1
             assert "Run is already in use" in capsys.readouterr().err
         return result
@@ -147,6 +184,50 @@ def test_submit_blocks_run_until_zip_is_written(tmp_path, monkeypatch, capsys):
         for page in (1, 2)
     ]
     assert cli.main(["run", *args]) == 0
+
+
+def test_submit_rejects_prediction_changed_after_validation(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["submit", "--dataset", "drdocbench", "--root", str(root)]
+    assert cli.main(["run", *args[1:]]) == 0
+    prediction = run / "predictions" / f"{DOC}_p1.md"
+    validate = cli.validate_completed_run
+
+    def validate_then_mutate(*validate_args, **validate_kwargs):
+        manifest = validate(*validate_args, **validate_kwargs)
+        prediction.write_text("raced mutation", encoding="utf-8")
+        return manifest
+
+    monkeypatch.setattr(cli, "validate_completed_run", validate_then_mutate)
+
+    assert cli.main(args) == 1
+    assert "changed while snapshotting" in capsys.readouterr().err
+    assert not (run / "submission" / "submission.zip").exists()
+
+
+def test_submit_packages_the_hash_verified_snapshot(tmp_path, monkeypatch):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["--dataset", "drdocbench", "--root", str(root)]
+    assert cli.main(["run", *args]) == 0
+    prediction = run / "predictions" / f"{DOC}_p1.md"
+    original = prediction.read_text(encoding="utf-8")
+    build_submission = DrDocBench.build_submission
+
+    def mutate_after_snapshot(self, pages, snapshot, out):
+        prediction.write_text("late mutation", encoding="utf-8")
+        return build_submission(self, pages, snapshot, out)
+
+    monkeypatch.setattr(DrDocBench, "build_submission", mutate_after_snapshot)
+
+    assert cli.main(["submit", *args]) == 0
+    zip_path = run / "submission" / "submission.zip"
+    with zipfile.ZipFile(zip_path) as submission:
+        [row] = [json.loads(line) for line in submission.read("predictions.jsonl").splitlines()]
+    assert row["markdown"] == original
 
 
 def test_score_counts_missing_prediction_as_miss_and_compare_runs(tmp_path):
@@ -183,7 +264,7 @@ def test_cli_run_writes_markdown_and_blocks(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.toolbox, "extract_structure", lambda image, provider: {
         "document": {"elements": [{"type": "title", "text": "Page 1", "reading_order": 0},
                                   {"type": "text", "text": "Body 1", "reading_order": 1}]},
-        "provenance": {"provider": "docling", "provider_version": "1", "duration_ms": 21,
+        "provenance": {**_provenance(), "duration_ms": 21,
                        "cache_hit": True, "model_versions": {"layout": "model-v1"},
                        "cache_key": "do-not-persist"}})
 
@@ -214,6 +295,57 @@ def test_official_tree_uses_one_page_windows(tmp_path):
     assert (tmp_path / "official" / "MATH" / f"{DOC}_page_2-2.md").read_text() == "two"
 
 
+def test_official_snapshot_preserves_verified_sources(tmp_path, monkeypatch):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["run", "--dataset", "drdocbench", "--root", str(root)]
+    assert cli.main(args) == 0
+    pages = DrDocBench().pages(root)
+    manifest = validate_completed_run(
+        run, pages, dataset="drdocbench", split="dev", root=root
+    )
+
+    snapshot = DrDocBench().build_official_snapshot(
+        pages, run / "predictions", run / "official-snapshots", root, manifest
+    )
+    image = snapshot / "ground_truth" / "MATH" / DOC / "images" / "page_1.jpg"
+    reference = snapshot / "ground_truth" / "MATH" / DOC / "mds" / f"{DOC}_1.md"
+    prediction = snapshot / "predictions" / "MATH" / f"{DOC}_page_1-1.md"
+    assert image.read_bytes() == b"jpg"
+    assert reference.read_text(encoding="utf-8").startswith("# Page 1")
+    assert "Body" in prediction.read_text(encoding="utf-8")
+
+    (root / "MATH" / DOC / "images" / "page_1.jpg").write_bytes(b"changed")
+    (run / "predictions" / f"{DOC}_p1.md").write_text("changed")
+    assert image.read_bytes() == b"jpg"
+    assert "Body" in prediction.read_text(encoding="utf-8")
+
+    (snapshot / "predictions" / "MATH" / "unexpected.md").write_text("unexpected")
+    with pytest.raises(ValueError, match="snapshot contents do not match"):
+        DrDocBench().build_official_snapshot(
+            pages, run / "predictions", run / "official-snapshots", root, manifest
+        )
+
+
+def test_official_snapshot_rejects_run_id_path_traversal(tmp_path, monkeypatch):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    assert cli.main(["run", "--dataset", "drdocbench", "--root", str(root)]) == 0
+    pages = DrDocBench().pages(root)
+    manifest = validate_completed_run(
+        run, pages, dataset="drdocbench", split="dev", root=root
+    )
+    manifest["run_id"] = "../escape"
+
+    with pytest.raises(ValueError, match="snapshot identity"):
+        DrDocBench().build_official_snapshot(
+            pages, run / "predictions", run / "official-snapshots", root, manifest
+        )
+    assert not (run / "escape").exists()
+
+
 def test_cli_resume_skips_existing_predictions(tmp_path, monkeypatch):
     _tree(tmp_path / "data")
     monkeypatch.setenv("BENCH_VAR", str(tmp_path / "var"))
@@ -224,8 +356,12 @@ def test_cli_resume_skips_existing_predictions(tmp_path, monkeypatch):
     for name in ("report.json", "pages.jsonl", "drilldown.csv", "comparison.json"):
         (preds.parent / name).write_text("stale", encoding="utf-8")
     seen = []
-    monkeypatch.setattr(cli.toolbox, "extract_structure",
-                        lambda image, provider: seen.append(image.name) or {"document": {"elements": []}})
+    monkeypatch.setattr(
+        cli.toolbox,
+        "extract_structure",
+        lambda image, provider: seen.append(image.name)
+        or {"document": {"elements": []}, "provenance": _provenance()},
+    )
 
     assert cli.main(["run", "--dataset", "drdocbench", "--root", str(tmp_path / "data"), "--resume"]) == 1
     assert seen == ["page_2.jpg"]
@@ -296,9 +432,12 @@ def test_cli_resume_completed_verified_run_returns_success(tmp_path, monkeypatch
         "--dataset-revision", "a" * 40,
     ]
     seen = []
-    monkeypatch.setattr(cli.toolbox, "extract_structure", lambda image, provider: seen.append(image.name) or {
-        "document": {"elements": []}
-    })
+    monkeypatch.setattr(
+        cli.toolbox,
+        "extract_structure",
+        lambda image, provider: seen.append(image.name)
+        or {"document": {"elements": []}, "provenance": _provenance()},
+    )
 
     assert cli.main(["run", *data]) == 0
     assert cli.main(["run", *data, "--resume"]) == 0
@@ -318,7 +457,9 @@ def test_cli_resume_rejects_toolbox_changes_and_can_retry(tmp_path, monkeypatch,
     run_args = ["run", *data, "--dataset-revision", "a" * 40]
     monkeypatch.delenv("TOOLBOX_BASE_URLS", raising=False)
     monkeypatch.setenv("TOOLBOX_BASE_URL", "https://toolbox.example/blue-private-route")
-    provenance = {"provider": "docling", "provider_version": "v1", "model_versions": {"layout": "v1"}}
+    provenance = _provenance(
+        provider_version="v1", model_versions={"layout": "v1"}
+    )
     calls = []
     second_page_fails = True
 
@@ -339,9 +480,13 @@ def test_cli_resume_rejects_toolbox_changes_and_can_retry(tmp_path, monkeypatch,
     if change == "route":
         monkeypatch.setenv("TOOLBOX_BASE_URL", "https://toolbox.example/green-private-route")
     else:
-        provenance[change] = {
-            "provider": "other", "provider_version": "v2", "model_versions": {"layout": "v2"},
-        }[change]
+        provenance.update(
+            _provenance(
+                provider="other",
+                provider_version="v2",
+                model_versions={"layout": "v2"},
+            )
+        )
 
     calls.clear()
     assert cli.main([*run_args, "--resume"]) == 1
@@ -379,7 +524,7 @@ def test_slurm_resume_reuses_pages_across_ports_for_same_deployment(tmp_path, mo
         calls.append(image.name)
         if image.name == "page_2.jpg" and len(calls) == 2:
             raise TimeoutError
-        return {"document": {"elements": []}}
+        return {"document": {"elements": []}, "provenance": _provenance()}
 
     monkeypatch.setattr(cli.toolbox, "extract_structure", extract)
     assert cli.main(args) == 1
@@ -400,7 +545,7 @@ def test_cli_run_rejects_input_changed_during_extraction(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "VAR", tmp_path / "var")
     def mutate_input(image, provider):
         image.write_bytes(b"changed")
-        return {"document": {"elements": []}}
+        return {"document": {"elements": []}, "provenance": _provenance()}
 
     monkeypatch.setattr(cli.toolbox, "extract_structure", mutate_input)
 
@@ -460,6 +605,133 @@ def test_comparison_rejects_mutable_dataset_revision_names():
     assert "candidate dataset revision is unavailable" in issues
 
 
+def test_diagnostic_cdm_coverage_does_not_block_the_gate():
+    gate_metrics = ("text", "reading_order", "teds")
+    base_ids = {metric: ["page-1"] for metric in (*gate_metrics, "cdm")}
+    candidate_ids = {**base_ids, "cdm": []}
+
+    def report(metric_ids):
+        return {
+            "coverage": {
+                "expected_pages": 1,
+                "executed_pages": 1,
+                "failed_pages": 0,
+                "not_completed_pages": 0,
+                "scorable_reference_pages": 1,
+                "expected_item_ids": ["page-1"],
+                "expected_reference_item_ids": ["page-1"],
+                "scored_reference_item_ids": ["page-1"],
+                "scorable_by_metric": {
+                    metric: {
+                        "expected": 1,
+                        "scorable": len(ids),
+                        "item_ids": ids,
+                    }
+                    for metric, ids in metric_ids.items()
+                },
+            },
+            "measurement": {"protocol": {"version": 3}, "gate": {"version": 1}},
+        }
+
+    base_rows = [{
+        "item_id": "page-1", "text": 90.0, "reading_order": 90.0,
+        "teds": 90.0, "cdm": 100.0,
+    }]
+    candidate_rows = [{
+        "item_id": "page-1", "text": 91.0, "reading_order": 91.0,
+        "teds": 91.0, "cdm": None,
+    }]
+
+    assert _coverage_pair_issues(
+        report(base_ids), report(candidate_ids), base_rows, candidate_rows
+    ) == []
+
+
+def test_toolbox_identity_distinguishes_insufficient_and_conflicting_provenance():
+    def completed(provenance):
+        return {
+            "status": "completed",
+            "observed_calls": [{"status": "completed", "toolbox_provenance": provenance}],
+        }
+
+    insufficient = completed_toolbox_identity({"page-1": completed({"provider": "docling"})})
+    conflicting = completed_toolbox_identity({
+        "page-1": completed(_provenance()),
+        "page-2": completed(_provenance(provider_version="2")),
+    })
+    conflicting_models = completed_toolbox_identity({
+        "page-1": completed(_provenance(model_versions={})),
+        "page-2": completed(_provenance(model_versions={"layout": "model-v1"})),
+    })
+
+    assert insufficient.status == "insufficient"
+    assert insufficient.item_ids == ("page-1",)
+    assert conflicting.status == "conflicting"
+    assert conflicting_models.status == "conflicting"
+
+
+@pytest.mark.parametrize(
+    "parameters_hash",
+    [
+        "a" * 64,
+        "sha256:" + "a" * 40,
+        "sha256:" + "a" * 63,
+        "sha256:" + "g" * 64,
+        "sha256:" + "A" * 64,
+    ],
+)
+def test_toolbox_parameters_hash_must_be_sha256(parameters_hash):
+    provenance = {**_provenance(), "parameters_hash": parameters_hash}
+
+    assert toolbox_provenance_identity(provenance) is None
+
+
+def test_toolbox_provenance_accepts_provider_version_without_model_versions():
+    provenance = _provenance(provider="mineru", model_versions={})
+
+    identity = toolbox_provenance_identity(provenance)
+
+    assert identity is not None
+    assert identity["provider"] == "mineru"
+    assert identity["provider_version"] == "1"
+
+
+def test_cpu_model_reads_proc_cpuinfo_when_platform_processor_is_empty(tmp_path, monkeypatch):
+    cpuinfo = tmp_path / "cpuinfo"
+    cpuinfo.write_text("processor: 0\nmodel name: Example CPU 9000\n", encoding="utf-8")
+    monkeypatch.setattr(deployment_identity.platform, "processor", lambda: "")
+
+    assert deployment_identity._cpu_model(cpuinfo) == "Example CPU 9000"
+
+
+def test_toolbox_source_fingerprint_does_not_hash_model_weight_contents(tmp_path):
+    toolbox_root = tmp_path / "toolbox"
+    toolbox_root.mkdir()
+    subprocess.run(["git", "init", "-q", str(toolbox_root)], check=True)
+    (toolbox_root / "tracked.py").write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(toolbox_root), "add", "tracked.py"], check=True)
+    subprocess.run(
+        [
+            "git", "-C", str(toolbox_root), "-c", "user.name=Test",
+            "-c", "user.email=test@example.invalid", "commit", "-qm", "initial",
+        ],
+        check=True,
+    )
+    model = toolbox_root / "models" / "weights.safetensors"
+    model.parent.mkdir()
+    model.write_bytes(b"weights v1")
+    initial = deployment_identity._source_fingerprint(toolbox_root)
+    model.write_bytes(b"weights v2")
+
+    assert deployment_identity._source_fingerprint(toolbox_root) == initial
+
+    provider = toolbox_root / "provider.py"
+    provider.write_text("provider = 1\n", encoding="utf-8")
+    source_added = deployment_identity._source_fingerprint(toolbox_root)
+    provider.write_text("provider = 2\n", encoding="utf-8")
+    assert deployment_identity._source_fingerprint(toolbox_root) != source_added
+
+
 def test_dataset_revision_does_not_use_an_ancestor_repository_commit():
     nested_data = Path(__file__).resolve().parents[1] / "tests"
 
@@ -499,7 +771,9 @@ def test_compare_rows_reject_boolean_page_numbers(tmp_path):
 def _stub_toolbox(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "VAR", tmp_path / "var")
     monkeypatch.setattr(cli.toolbox, "extract_structure", lambda image, provider: {
-        "document": {"elements": [{"type": "text", "text": "Body", "reading_order": 0}]}})
+        "document": {"elements": [{"type": "text", "text": "Body", "reading_order": 0}]},
+        "provenance": _provenance(),
+    })
     return tmp_path / "var" / "drdocbench" / "dev" / "latest"
 
 
@@ -635,7 +909,7 @@ def test_comparison_applies_gate_only_to_matching_verified_scores(tmp_path, monk
                     {"type": "formula", "text": "x", "reading_order": 1},
                     {"type": "formula", "text": "y" if provider == "base" else "z",
                      "reading_order": 2}]
-        return {"document": {"elements": elements}, "provenance": {"provider_version": "v1"}}
+        return {"document": {"elements": elements}, "provenance": _provenance()}
 
     monkeypatch.setattr(cli.toolbox, "extract_structure", extract)
 

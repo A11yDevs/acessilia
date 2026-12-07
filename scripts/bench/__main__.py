@@ -21,8 +21,9 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from docstruct.export.markdown import document_to_markdown
@@ -50,6 +51,7 @@ from scripts.bench.run_manifest import (
     sha256_file,
     toolbox_provenance_identity,
     utc_now,
+    validate_completed_run,
     write_run_manifest,
 )
 
@@ -58,6 +60,29 @@ VAR = Path(os.environ.get("BENCH_VAR") or Path(__file__).resolve().parents[2] / 
 
 class ToolboxProvenanceMismatch(ValueError):
     """The reported producer differs from the one that produced completed pages."""
+
+
+class ToolboxProvenanceInsufficient(ValueError):
+    """The Toolbox response lacks enough identity to verify its producer."""
+
+
+MANIFEST_CHECKPOINT_PAGES = 16
+
+
+@contextmanager
+def _verified_submission_predictions(run_dir: Path, pages, manifest: dict):
+    """Snapshot each validated Markdown artifact and verify the copied bytes."""
+    with tempfile.TemporaryDirectory(prefix=".submission-", dir=run_dir) as temp_dir:
+        snapshot = Path(temp_dir)
+        states = manifest["items"]
+        for page in pages:
+            artifact = states[page.item_id]["artifacts"]["markdown"]
+            source = run_dir / "predictions" / artifact["path"]
+            destination = snapshot / f"{page.item_id}.md"
+            shutil.copyfile(source, destination)
+            if sha256_file(destination) != artifact["sha256"]:
+                raise ValueError(f"prediction changed while snapshotting: {page.item_id}")
+        yield snapshot
 
 
 def _non_negative_int(value: str) -> int:
@@ -130,7 +155,6 @@ def main(argv: list[str] | None = None) -> int:
     dataset = DATASETS[args.dataset]
     root = args.root or VAR / args.dataset / args.split / "data"
     run_dir = VAR / args.dataset / args.split / args.run
-    predictions = run_dir / "predictions"
 
     if args.command == "download":
         print(f"{dataset.download(args.split, root, args.limit)} pages written to {root}")
@@ -149,7 +173,25 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with lock_run_directory(run_dir):
             if args.command == "submit":
-                zip_path = dataset.build_submission(pages, predictions, run_dir / "submission")
+                try:
+                    manifest = validate_completed_run(
+                        run_dir,
+                        pages,
+                        dataset=args.dataset,
+                        split=args.split,
+                        root=root,
+                    )
+                except (OSError, ValueError, json.JSONDecodeError) as exc:
+                    print(f"Cannot submit unverified run ({exc})", file=sys.stderr)
+                    return 1
+                try:
+                    with _verified_submission_predictions(run_dir, pages, manifest) as snapshot:
+                        zip_path = dataset.build_submission(
+                            pages, snapshot, run_dir / "submission"
+                        )
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    print(f"Cannot package unverified predictions ({exc})", file=sys.stderr)
+                    return 1
                 print(f"Submission ready: {zip_path}")
                 return 0
             if args.command == "score":
@@ -257,10 +299,14 @@ def _run(
                 print("Cannot resume: saved item states do not match the selection", file=sys.stderr)
                 return 1
             completed_identity = completed_toolbox_identity(manifest["items"])
-            if completed_identity is None:
-                print("Cannot resume: completed pages have conflicting Toolbox provenance", file=sys.stderr)
+            if completed_identity.status != "consistent":
+                print(
+                    "Cannot resume: completed pages have "
+                    f"{completed_identity.status} Toolbox provenance",
+                    file=sys.stderr,
+                )
                 return 1
-            observed_toolbox = completed_identity
+            observed_toolbox = completed_identity.identity or {}
             for page in selected:
                 item = manifest["items"][page.item_id]
                 if item.get("status") == "completed" and not completed_artifacts_are_valid(
@@ -324,6 +370,7 @@ def _run(
     manifest.pop("finished_at", None)
     write_run_manifest(run_dir, manifest)
     interrupted = False
+    pages_since_manifest_checkpoint = 0
     for page in pages:
         item = manifest["items"][page.item_id]
         _remove_item_artifacts(predictions, item, page.item_id)
@@ -333,7 +380,7 @@ def _run(
         item["observed_call_count"] = call_number
         item["status"] = "running"
         item["artifacts"] = {}
-        write_run_manifest(run_dir, manifest)
+        checkpoint_now = False
         page_start = time.perf_counter()
         toolbox_call_start = time.perf_counter()
         toolbox_call_seconds = None
@@ -342,9 +389,10 @@ def _run(
             result = toolbox.extract_structure(page.image_path, provider)
             toolbox_call_seconds = time.perf_counter() - toolbox_call_start
             call["toolbox_provenance"] = toolbox.execution_provenance(result)
-            page_identity = merge_toolbox_identity(
-                observed_toolbox, toolbox_provenance_identity(call["toolbox_provenance"])
-            )
+            incoming_identity = toolbox_provenance_identity(call["toolbox_provenance"])
+            if incoming_identity is None:
+                raise ToolboxProvenanceInsufficient
+            page_identity = merge_toolbox_identity(observed_toolbox, incoming_identity)
             if page_identity is None:
                 raise ToolboxProvenanceMismatch
             input_check_start = time.perf_counter()
@@ -405,6 +453,7 @@ def _run(
             )
             item["status"] = "cancelled"
             interrupted = True
+            checkpoint_now = True
         except Exception as exc:
             if toolbox_call_seconds is None:
                 toolbox_call_seconds = time.perf_counter() - toolbox_call_start
@@ -420,10 +469,24 @@ def _run(
             item["last_error_type"] = type(exc).__name__
             print(f"[FAIL] {page.item_id} ({type(exc).__name__})", file=sys.stderr)
             if isinstance(exc, ToolboxProvenanceMismatch):
-                print("Toolbox producer changed; use the original deployment or start a new run", file=sys.stderr)
+                print(
+                    "Toolbox producer changed; use the original deployment or start a new run",
+                    file=sys.stderr,
+                )
+                checkpoint_now = True
+                break
+            if isinstance(exc, ToolboxProvenanceInsufficient):
+                print(
+                    "Toolbox producer provenance is insufficient; results cannot be accepted",
+                    file=sys.stderr,
+                )
+                checkpoint_now = True
                 break
         finally:
-            write_run_manifest(run_dir, manifest)
+            pages_since_manifest_checkpoint += 1
+            if checkpoint_now or pages_since_manifest_checkpoint >= MANIFEST_CHECKPOINT_PAGES:
+                write_run_manifest(run_dir, manifest)
+                pages_since_manifest_checkpoint = 0
         if interrupted:
             break
 

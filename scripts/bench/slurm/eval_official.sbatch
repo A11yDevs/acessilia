@@ -12,7 +12,7 @@
 #SBATCH --mem=32G
 #SBATCH --time=01:30:00
 #SBATCH --output=logs/slurm/%x_%j.log
-set -uo pipefail
+set -euo pipefail
 source "$WS/repos/acessilia/scripts/bench/slurm/env.sh"
 : "${ROOT:?}"; : "${RUNS:?}"; : "${CONFIG:?evaluator config yaml}"
 SPLIT=${SPLIT:-dev}
@@ -28,24 +28,44 @@ if [[ ! -x $VENV/bin/python ]]; then
     "tabulate==0.9.0" "tqdm" "rapidfuzz" "mmeval" "scikit-image" || { echo "PIP FAILED"; exit 1; }
 fi
 
-for r in $RUNS; do
+read -r -a RUN_NAMES <<< "$RUNS"
+for r in "${RUN_NAMES[@]}"; do
+  if [[ $r == */* || $r == "." || $r == ".." ]]; then
+    echo "invalid run name: $r" >&2
+    exit 2
+  fi
   RUN_DIR=$BENCH_VAR/drdocbench/$SPLIT/$r
+  EVAL_NAME="${r}_${SLURM_JOB_ID:-manual-$$}_$(date +%s%N)"
   echo "[$(date +%T)] === $r"
-  (cd "$WS/repos/acessilia" && uv run --frozen python - "$ROOT" "$RUN_DIR" <<'PY'
+  SNAPSHOT=$(cd "$WS/repos/acessilia" && uv run --frozen python - "$ROOT" "$RUN_DIR" "$SPLIT" <<'PY'
 import sys
 from pathlib import Path
 from scripts.bench.datasets.drdocbench import DrDocBench
+from scripts.bench.run_manifest import lock_run_directory, validate_completed_run
+
 root, run = map(Path, sys.argv[1:3])
+split = sys.argv[3]
 ds = DrDocBench()
-n = ds.build_official_tree(ds.pages(root), run / "predictions", run / "official_pred")
-print(f"{n} prediction files -> {run / 'official_pred'}")
+pages = ds.pages(root)
+with lock_run_directory(run):
+    manifest = validate_completed_run(
+        run, pages, dataset="drdocbench", split=split, root=root
+    )
+    snapshot = ds.build_official_snapshot(
+        pages, run / "predictions", run / "official-snapshots", root, manifest
+    )
+print(snapshot)
 PY
   )
+  echo "verified snapshot: $SNAPSHOT"
   mkdir -p "$RUN_DIR/official"
   (cd "$RUN_DIR/official" && "$VENV/bin/python" "$EVAL/tools/multipage_pdf_validation.py" \
-      --config "$CONFIG" --gt_root "$ROOT" --pred_path "$RUN_DIR/official_pred" --save_name "$r" \
-      2>&1 | grep -v "^\s*$" | tail -60)
-  cp -f "$RUN_DIR/official/result/${r}_metric_result.json" "$RUN_DIR/official_metric_result.json" 2>/dev/null \
-    && echo "saved $RUN_DIR/official_metric_result.json"
+      --config "$CONFIG" --gt_root "$SNAPSHOT/ground_truth" \
+      --pred_path "$SNAPSHOT/predictions" --save_name "$EVAL_NAME" \
+      2>&1 | tail -60)
+  RESULT=$RUN_DIR/official/result/${EVAL_NAME}_metric_result.json
+  test -f "$RESULT"
+  cp -f "$RESULT" "$RUN_DIR/official_metric_result.json"
+  echo "saved $RUN_DIR/official_metric_result.json"
 done
 echo "[$(date +%T)] done"
