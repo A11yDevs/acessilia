@@ -68,6 +68,9 @@ async def test_default_extractor_works_before_identity_endpoint_is_deployed(resp
     result, error = await extract(source, JobOperations("job-identity", OperationRegistry()), verify=False)
     assert result == SAMPLE_TOOLBOX_RESPONSE and error is None
     assert execution.call_count == 1 and not discovery.called
+    assert entry().authority == BASE
+    assert entry().verify_authority is False
+    assert EXPECTED_AUTHORITY_ID_HEADER not in execution.calls.last.request.headers
 
 
 @pytest.mark.asyncio
@@ -90,21 +93,22 @@ async def test_extractor_refuses_unconfirmed_identity_before_dispatch(respx_mock
 
 
 @pytest.mark.asyncio
-async def test_resume_preserves_identity_and_operation_id_and_rejects_same_url_replacement(respx_mock, tmp_path):
+@pytest.mark.parametrize("original_authority", ["store-original", "store-original/"])
+async def test_resume_preserves_identity_and_operation_id_and_rejects_same_url_replacement(respx_mock, tmp_path, original_authority):
     source = tmp_path / "input.pdf"
     source.write_bytes(b"%PDF-test")
     discovery = respx_mock.get(DISCOVERY).respond(
-        200, headers={AUTHORITY_ID_HEADER: "store-original"},
-        json={"authority_id": "store-original"},
+        200, headers={AUTHORITY_ID_HEADER: original_authority},
+        json={"authority_id": original_authority},
     )
 
     def lost_response(request):
         # Reservation, confirmed authority and intent are durable BEFORE bytes
         # leave the SDK (AR-01); only this dispatched attempt is uncertain.
-        assert request.headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-original"
+        assert request.headers[EXPECTED_AUTHORITY_ID_HEADER] == original_authority
         assert request.headers["Authorization"] == "Bearer test-key"
         assert entry().state == "submitted"
-        assert entry().authority == "store-original"
+        assert entry().authority == original_authority
         assert request.headers[OPERATION_ID_HEADER] == entry().operation_id
         raise httpx.ReadTimeout("lost answer")
 
@@ -114,22 +118,103 @@ async def test_resume_preserves_identity_and_operation_id_and_rejects_same_url_r
     original_id = entry().operation_id
     assert entry().state == "unresolved"
 
-    discovery.respond(200, headers={AUTHORITY_ID_HEADER: "store-replacement"}, json={})
+    replacement = "store-replacement"
+    discovery.respond(200, headers={AUTHORITY_ID_HEADER: replacement}, json={})
+    journal.reset_migration_cache()
     # Empty registries model a Core restart; the durable expectation survives.
     with pytest.raises(ToolboxAuthoritySubstituted):
         await extract(source, JobOperations("job-identity", OperationRegistry()))
     assert execution.call_count == 1
     assert entry().operation_id == original_id
-    assert entry().authority == "store-original" and entry().state == "unresolved"
-    assert discovery.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-original"
+    assert entry().authority == original_authority and entry().state == "unresolved"
+    assert discovery.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == original_authority
 
-    discovery.respond(200, headers={AUTHORITY_ID_HEADER: "store-original"}, json={})
-    execution.respond(200, headers={AUTHORITY_ID_HEADER: "store-original"}, json=SAMPLE_TOOLBOX_RESPONSE)
+    discovery.respond(200, headers={AUTHORITY_ID_HEADER: original_authority}, json={})
+    execution.respond(200, headers={AUTHORITY_ID_HEADER: original_authority}, json=SAMPLE_TOOLBOX_RESPONSE)
     result, error = await extract(source, JobOperations("job-identity", OperationRegistry()))
     assert result == SAMPLE_TOOLBOX_RESPONSE and error is None
     assert execution.calls.last.request.headers[OPERATION_ID_HEADER] == original_id
-    assert execution.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-original"
+    assert execution.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == original_authority
     assert entry().state == "finished"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored,disclosed", [
+    ("store-original", "store-original/"),  # pre-upgrade journal collapsed the disclosed slash
+    ("store-original/", "store-original"),
+])
+async def test_upgrade_resumes_verified_inflight_binding_without_rewriting_authority(respx_mock, tmp_path, stored, disclosed):
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    reservation = journal.reserve("job-identity", "primary", authority=stored, verify_authority=True)
+    original_id = reservation.entry.operation_id
+    journal.mark_submitted("job-identity", "primary", original_id, authority=stored)
+    journal.set_state("job-identity", original_id, "unresolved")
+    stored_bytes = entry().authority.encode("utf-8")
+    journal.reset_migration_cache()
+
+    discovery = respx_mock.get(DISCOVERY).respond(
+        409, headers={AUTHORITY_ID_HEADER: disclosed}, json={"code": "authority_mismatch"},
+    )
+
+    def retained_result(request):
+        assert request.headers[OPERATION_ID_HEADER] == original_id
+        assert request.headers[EXPECTED_AUTHORITY_ID_HEADER] == disclosed
+        assert entry().authority.encode("utf-8") == stored_bytes
+        return httpx.Response(
+            200, headers={AUTHORITY_ID_HEADER: disclosed},
+            json={**SAMPLE_TOOLBOX_RESPONSE, "authority_id": disclosed},
+        )
+
+    execution = respx_mock.post(EXECUTE).mock(side_effect=retained_result)
+    result, error = await extract(source, JobOperations("job-identity", OperationRegistry()))
+    assert result == {**SAMPLE_TOOLBOX_RESPONSE, "authority_id": disclosed} and error is None
+    assert discovery.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == stored
+    assert execution.call_count == 1
+    assert entry().operation_id == original_id and entry().state == "finished"
+    assert entry().authority.encode("utf-8") == stored_bytes
+    assert entry().verify_authority is True and entry().attempt_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body_identity", [None, "UNKNOWN", "store-replacement"])
+async def test_admission_body_refusal_preserves_the_original_binding(respx_mock, tmp_path, body_identity):
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    respx_mock.get(DISCOVERY).respond(200, json={"authority_id": "store-original"})
+    execution = respx_mock.post(EXECUTE).respond(
+        200, headers={AUTHORITY_ID_HEADER: "store-original"},
+        json={**SAMPLE_TOOLBOX_RESPONSE, "authority_id": body_identity},
+    )
+    error = ToolboxAuthoritySubstituted if body_identity == "store-replacement" else ToolboxAuthorityUnconfirmed
+    with pytest.raises(error):
+        await extract(source, JobOperations("job-identity", OperationRegistry()))
+    assert entry().authority == "store-original"
+    assert entry().state == "unresolved" and entry().attempt_count == 1
+    assert execution.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_unknown_journal_never_becomes_permission_for_new_admission(respx_mock, tmp_path, monkeypatch):
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    assert journal.lookup("job-identity", "primary").status == "absent"
+    reservation = journal.reserve("job-identity", "primary", verify_authority=True)
+    journal.mark_submitted("job-identity", "primary", reservation.entry.operation_id, authority="store-original")
+
+    def unavailable(*args, **kwargs):
+        raise journal.OperationJournalUnavailableError("journal cannot be read")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(journal, "_connection", unavailable)
+        assert journal.lookup("job-identity", "primary").status == "unknown"
+        with pytest.raises(journal.OperationJournalUnavailableError):
+            await extract(source, JobOperations("job-identity", OperationRegistry()))
+    recovered = journal.lookup("job-identity", "primary")
+    assert recovered.status == "found"
+    assert recovered.entry.operation_id == reservation.entry.operation_id
+    assert recovered.entry.authority == "store-original"
+    assert not respx_mock.calls
 
 
 @pytest.mark.asyncio
@@ -146,6 +231,28 @@ async def test_verified_extractor_keeps_terminal_errors(respx_mock, tmp_path, st
     with pytest.raises(error):
         await extract(source, JobOperations("job-identity", OperationRegistry()))
     assert entry().state == state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body_identity", [None, 42, "UNKNOWN", "store-other"])
+@pytest.mark.parametrize("header_identity", [None, "store-original"])
+@pytest.mark.parametrize("status,code,error,state", [
+    (409, "operation_cancelled", ToolboxOperationCancelled, "cancelled"),
+    (502, "provider_output_invalid", ToolboxProviderOutputInvalid, "failed"),
+])
+async def test_invalid_error_body_echo_preserves_the_original_typed_outcome(
+    respx_mock, tmp_path, body_identity, header_identity, status, code, error, state,
+):
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"%PDF-test")
+    respx_mock.get(DISCOVERY).respond(200, json={"authority_id": "store-original"})
+    respx_mock.post(EXECUTE).respond(
+        status, headers={} if header_identity is None else {AUTHORITY_ID_HEADER: header_identity},
+        json={"code": code, "authority_id": body_identity},
+    )
+    with pytest.raises(error):
+        await extract(source, JobOperations("job-identity", OperationRegistry()))
+    assert entry().state == state and entry().authority == "store-original"
 
 
 @pytest.mark.parametrize("error", [ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted, ToolboxAuthorityUnconfirmed])

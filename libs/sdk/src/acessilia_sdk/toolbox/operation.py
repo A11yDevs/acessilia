@@ -79,17 +79,34 @@ class OperationContext:
     on_before_attempt: BeforeAttemptHook | None = None
 
 
-def normalize_authority_id(authority_id: str | None) -> str | None:
+def normalize_authority_id(
+    authority_id: str | None, *, verified: bool = False,
+) -> str | None:
     """Canonicalize an opaque authority identity for stable comparison/storage.
 
     Shared with :mod:`backend.services.operation_journal`, which persists the
-    same normalized value it compares on resubmission (#1084 CI duplication
-    ratchet: one definition instead of two identical copies).
+    same disclosed value on verified submissions. Comparisons against older
+    journal bindings use :func:`authority_ids_match` without rewriting them.
+    The default preserves the legacy URL-placeholder normalization.
     """
     if authority_id is None:
         return None
-    normalized = authority_id.strip().rstrip("/")
+    normalized = authority_id.strip()
+    if not verified:
+        normalized = normalized.rstrip("/")
     return normalized or None
+
+
+def authority_ids_match(expected: object, observed: object) -> bool:
+    """Compare with pre-upgrade journal normalization without changing stored IDs.
+
+    Historical verified bindings lost trailing slashes. Preserve continuity
+    across that upgrade; missing/UNKNOWN evidence never establishes a match.
+    """
+    if not isinstance(expected, str) or not isinstance(observed, str):
+        return False
+    bound = normalize_authority_id(expected)
+    return bound is not None and bound.casefold() != "unknown" and bound == normalize_authority_id(observed)
 
 
 def new_operation_id() -> str:
@@ -126,7 +143,7 @@ def operation_context(
         task_id=task_id,
         operation_id=operation_id,
         attempt_id=attempt_id,
-        authority_id=normalize_authority_id(authority_id),
+        authority_id=normalize_authority_id(authority_id, verified=verify_authority),
         verify_authority=verify_authority,
         on_before_attempt=on_before_attempt,
     )
@@ -203,6 +220,7 @@ __all__ = [
     "BeforeAttemptHook",
     "OperationAttemptInfo",
     "OperationContext",
+    "authority_ids_match",
     "bind_authority",
     "current_operation",
     "new_attempt_id",

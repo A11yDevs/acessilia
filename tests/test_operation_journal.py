@@ -93,6 +93,38 @@ def test_mark_submitted_refuses_an_unreserved_operation_id():
         journal.mark_submitted("task-x", "primary", "never-reserved", authority="a")
 
 
+def test_verified_authority_is_opaque_across_journal_restart():
+    reservation = journal.reserve("task-opaque", "primary", verify_authority=True)
+    operation_id = reservation.entry.operation_id
+    journal.mark_submitted("task-opaque", "primary", operation_id, authority="store-a/")
+    journal.reset_migration_cache()
+    recovered = journal.reserve("task-opaque", "primary", authority="store-a/")
+    assert not recovered.created
+    assert recovered.entry.operation_id == operation_id
+    assert recovered.entry.authority == "store-a/"
+    journal.mark_submitted("task-opaque", "primary", operation_id, authority="store-a")
+    assert journal.reserve("task-opaque", "primary", authority="store-a").entry.authority == "store-a/"
+    journal.record("task-opaque", "primary", operation_id, authority="store-a")
+    with pytest.raises(journal.OperationAuthorityMismatchError):
+        journal.mark_submitted("task-opaque", "primary", operation_id, authority="store-other")
+    with pytest.raises(journal.OperationAuthorityMismatchError):
+        journal.reserve("task-opaque", "primary", authority="store-other")
+    with pytest.raises(journal.OperationAuthorityMismatchError):
+        journal.record("task-opaque", "primary", operation_id, authority="store-other")
+    assert journal.lookup("task-opaque", "primary").entry.authority == "store-a/"
+
+
+def test_unverified_url_placeholder_keeps_legacy_normalization():
+    reservation = journal.reserve(
+        "task-legacy-url", "primary", authority="http://toolbox.test/", verify_authority=False,
+    )
+    submitted = journal.mark_submitted(
+        "task-legacy-url", "primary", reservation.entry.operation_id, authority="http://toolbox.test/",
+    )
+    assert submitted.authority == "http://toolbox.test"
+    assert submitted.verify_authority is False
+
+
 # --- a lost response never mints a new id (ratified decision 1) ------------
 
 

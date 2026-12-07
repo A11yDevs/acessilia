@@ -187,10 +187,8 @@ class ToolboxCapabilityClient:
         ]
         # The primary endpoint, kept for callers that address one instance.
         self.base_url = self.endpoints[0].base_url
-        # The primary endpoint's opaque authority identity (#1084 AR-02): a
-        # caller pinning a durable operation should persist this, not
-        # ``base_url``, even though the two still default to the same value
-        # until #632's HTTP wire binding supplies a verified one.
+        # Legacy routing placeholder, never evidence of operational identity.
+        # Verified callers persist the live-confirmed pre-attempt hook value.
         self.authority_id = self.endpoints[0].authority_id
         self._client = self._clients[0]
 
@@ -321,7 +319,7 @@ class ToolboxCapabilityClient:
 
         Matches against each endpoint's configured ``authority_id`` -- a
         placeholder defaulting to ``base_url`` until it is live-verified --
-        never its ``base_url`` directly: a verified identity may one day
+        never its ``base_url`` directly: a verified identity may
         differ from the configured reachability address at the same URL
         (#639/#1084 AR-02).
 
