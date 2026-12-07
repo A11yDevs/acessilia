@@ -29,7 +29,7 @@ def test_tables_and_formulas_pair_by_order():
 
 @pytest.mark.parametrize("component, element", [("teds", TABLE), ("cdm", "$$x$$")])
 @pytest.mark.parametrize("predicted_count, reference_count, expected", [
-    (0, 0, None), (0, 1, 0.0), (1, 2, 50.0), (2, 1, 50.0),
+    (0, 0, 100.0), (0, 1, 0.0), (1, 2, 50.0), (2, 1, 50.0),
 ])
 def test_unmatched_elements_count_as_zero(
     component, element, predicted_count, reference_count, expected
@@ -39,3 +39,11 @@ def test_unmatched_elements_count_as_zero(
     page = score_markdown_page("p1", prediction, reference, penalize_unmatched=True)
 
     assert getattr(page, component) == expected
+
+
+def test_removing_a_hallucinated_table_scores_as_a_true_negative():
+    baseline = score_markdown_page("p1", TABLE, "", penalize_unmatched=True)
+    candidate = score_markdown_page("p1", "", "", penalize_unmatched=True)
+
+    assert baseline.teds == 0.0
+    assert candidate.teds == 100.0

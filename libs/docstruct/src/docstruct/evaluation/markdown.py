@@ -31,7 +31,7 @@ def score_markdown_page(
     Tables and formulas are paired by order of appearance; a component is
     non-scorable (``None``) when either side has none of that element, unless
     ``penalize_unmatched`` is set. With that policy each unmatched element
-    contributes zero, and a component absent on both sides remains unscored.
+    contributes zero, while both sides empty score 100 as a true negative.
     """
     return PageScores(
         item_id=item_id,
@@ -60,6 +60,8 @@ def _pairwise_mean(
     metric: Callable[[str, str], float | None],
     penalize_unmatched: bool,
 ) -> float | None:
+    if not preds and not gts:
+        return 100.0 if penalize_unmatched else None
     valid = [v for v in (metric(p, g) for p, g in zip(preds, gts)) if v is not None]
     unmatched = abs(len(preds) - len(gts)) if penalize_unmatched else 0
     denominator = len(valid) + unmatched
