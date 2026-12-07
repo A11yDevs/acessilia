@@ -233,7 +233,8 @@ requires the same Toolbox commit, tracked changes, provider configuration and
 other run identity fields. The manifest also captures installed package
 versions in the Toolbox and provider environments, hashes of effective
 provider configuration, HuggingFace model revisions, local model file
-inventory metadata, and CPU/GPU models and GPU driver versions when available.
+inventory metadata for Docling and MinerU, and CPU/GPU models and GPU driver
+versions when available.
 Large model weights are not content-hashed. For a materialized dataset, set
 `DATASET_REVISION` to the full source commit SHA so the job can record it for
 comparison.

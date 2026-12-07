@@ -120,6 +120,28 @@ def _model_metadata_inventory(path: Path) -> dict[str, object]:
     }
 
 
+def _mineru_model_inventory(config_path: Path) -> dict[str, object]:
+    try:
+        configuration = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError("could not read the MinerU model configuration") from exc
+    model_dirs = configuration.get("models-dir") if isinstance(configuration, dict) else None
+    if not isinstance(model_dirs, dict):
+        raise RuntimeError("MinerU model configuration has no models-dir mapping")
+
+    inventories: dict[str, object] = {}
+    for name, raw_path in sorted(model_dirs.items()):
+        if not isinstance(raw_path, str) or not raw_path:
+            continue
+        path = Path(raw_path).expanduser()
+        if not path.is_absolute():
+            path = config_path.parent / path
+        inventories[name] = _model_metadata_inventory(path.resolve())
+    if not inventories:
+        raise RuntimeError("MinerU model configuration has no local model directories")
+    return inventories
+
+
 def _hf_model_revisions() -> dict[str, str]:
     cache = Path(
         os.environ.get("HF_HUB_CACHE")
@@ -223,6 +245,11 @@ def collect(toolbox_root: Path, provider: str) -> dict[str, object]:
     docling_model_path = os.environ.get("DOCLING_ARTIFACTS_PATH")
     model_inventory = {
         "huggingface_revisions": _hf_model_revisions(),
+        "mineru_model_dirs": (
+            _mineru_model_inventory(config_files["mineru"])
+            if provider == "mineru"
+            else {"available": False}
+        ),
         "docling_artifacts": (
             _model_metadata_inventory(Path(docling_model_path))
             if provider == "docling" and docling_model_path

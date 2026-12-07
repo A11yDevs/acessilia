@@ -704,6 +704,24 @@ def test_cpu_model_reads_proc_cpuinfo_when_platform_processor_is_empty(tmp_path,
     assert deployment_identity._cpu_model(cpuinfo) == "Example CPU 9000"
 
 
+def test_mineru_model_inventory_tracks_local_model_file_metadata(tmp_path):
+    model_dir = tmp_path / "models" / "pipeline"
+    model_dir.mkdir(parents=True)
+    weights = model_dir / "weights.safetensors"
+    weights.write_bytes(b"weights-v1")
+    config = tmp_path / "mineru.json"
+    config.write_text(
+        json.dumps({"models-dir": {"pipeline": str(model_dir)}}), encoding="utf-8"
+    )
+    before = deployment_identity._mineru_model_inventory(config)
+
+    weights.write_bytes(b"weights-v2")
+    os.utime(weights, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+    after = deployment_identity._mineru_model_inventory(config)
+
+    assert before["pipeline"]["inventory_sha256"] != after["pipeline"]["inventory_sha256"]
+
+
 def test_toolbox_source_fingerprint_does_not_hash_model_weight_contents(tmp_path):
     toolbox_root = tmp_path / "toolbox"
     toolbox_root.mkdir()

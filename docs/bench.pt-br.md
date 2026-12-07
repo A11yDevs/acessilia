@@ -239,9 +239,9 @@ exige o mesmo commit da Toolbox, as mesmas alterações rastreadas, a mesma
 configuração do provider e os demais campos de identidade da rodada. O
 manifesto também registra as versões dos pacotes instalados nos ambientes da
 Toolbox e do provider, hashes das configurações efetivas, revisões de modelos
-do HuggingFace, metadados do inventário local de modelos e modelos de CPU/GPU e
-versões do driver quando disponíveis. Os pesos grandes dos modelos não são
-hashados pelo conteúdo. Para um dataset materializado, defina
+do HuggingFace, metadados do inventário local de modelos Docling e MinerU e
+modelos de CPU/GPU e versões do driver quando disponíveis. Os pesos grandes
+dos modelos não são hashados pelo conteúdo. Para um dataset materializado, defina
 `DATASET_REVISION` com o SHA completo do commit de origem para que o job
 registre a revisão usada na comparação.
 
