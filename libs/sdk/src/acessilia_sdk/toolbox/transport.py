@@ -14,7 +14,10 @@ from typing import Any, NoReturn, cast
 
 import httpx
 
-from acessilia_sdk.toolbox.authority import check_operation_response_authority
+from acessilia_sdk.toolbox.authority import (
+    check_operation_response_authority,
+    require_operation_authority,
+)
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, ToolboxCapability
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
@@ -226,6 +229,7 @@ async def execute_capability(
     and auth headers. Returns the full response envelope.
     """
     require_new_execution()
+    require_operation_authority(current_operation(), base_url=str(http.base_url))
     spec = require_capability(capability_id)
     if file_path is None and artifact_id is None and upload is None:
         raise ValueError("Forneça file_path ou artifact_id")

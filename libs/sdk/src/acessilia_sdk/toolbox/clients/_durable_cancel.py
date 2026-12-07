@@ -110,7 +110,7 @@ async def cancel_bound_operation(
     Client-side preflight cannot close that race; response checks can only
     reject evidence from the wrong store, never undo its mutation.
     """
-    authority = normalize_authority_id(expected)
+    authority = normalize_authority_id(expected, verified=True)
     if authority is None or authority.casefold() == "unknown":
         raise ValueError("durable cancellation requires its original authority")
 

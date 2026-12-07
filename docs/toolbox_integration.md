@@ -56,6 +56,26 @@ Toolbox `providers-config.yaml`.
 Validation that a provider exists happens on the Toolbox side — when it fails, the core
 receives `ToolboxCapabilityError` or `ToolboxContractViolation`.
 
+### Verified operational authority (#632)
+
+With `ToolboxConfig.verify_authority=true`, the SDK confirms the opaque identity
+from authenticated `GET /v1/operations/authority`, rather than the endpoint's
+configured `base_url` placeholder. Core persists that identity and submission
+intent in its existing SQLite operation journal before dispatch. Resume uses
+the same operation ID, verification profile and authority; `found`, `absent`
+and `unknown` journal lookups remain distinct. An unavailable journal never
+authorizes a replacement operation.
+
+Verified identities preserve significant trailing slashes: `store-a` and
+`store-a/` are different authorities, even at the same URL. Successful responses
+must confirm the bound identity in `X-Acessilia-Authority-Id`; any top-level
+`authority_id` body echo must also agree. Missing, unknown or contradictory
+identity evidence is refused without independent-authority failover. Direct
+verified transport calls require a prior authority binding. Legacy
+`verify_authority=false` behavior and URL placeholders remain unchanged;
+verification stays off by default, ADR-0040 stays in `observe`, and no durable
+Toolbox mode is enabled by this change.
+
 ### Exception hierarchy
 
 All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.toolbox.errors`, and imported directly from `acessilia_sdk.toolbox` by the core):

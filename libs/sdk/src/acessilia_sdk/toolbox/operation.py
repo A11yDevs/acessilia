@@ -79,16 +79,21 @@ class OperationContext:
     on_before_attempt: BeforeAttemptHook | None = None
 
 
-def normalize_authority_id(authority_id: str | None) -> str | None:
+def normalize_authority_id(
+    authority_id: str | None, *, verified: bool = False,
+) -> str | None:
     """Canonicalize an opaque authority identity for stable comparison/storage.
 
     Shared with :mod:`backend.services.operation_journal`, which persists the
-    same normalized value it compares on resubmission (#1084 CI duplication
-    ratchet: one definition instead of two identical copies).
+    same normalized value it compares on resubmission. Verified identities
+    are opaque: trailing slashes are significant, unlike the legacy URL
+    placeholder. The default preserves that legacy normalization.
     """
     if authority_id is None:
         return None
-    normalized = authority_id.strip().rstrip("/")
+    normalized = authority_id.strip()
+    if not verified:
+        normalized = normalized.rstrip("/")
     return normalized or None
 
 
@@ -126,7 +131,7 @@ def operation_context(
         task_id=task_id,
         operation_id=operation_id,
         attempt_id=attempt_id,
-        authority_id=normalize_authority_id(authority_id),
+        authority_id=normalize_authority_id(authority_id, verified=verify_authority),
         verify_authority=verify_authority,
         on_before_attempt=on_before_attempt,
     )

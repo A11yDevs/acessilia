@@ -40,12 +40,11 @@ class ToolboxEndpoint:
     ``authority_id`` is the instance's opaque operational-authority identity
     (ADR candidate for recoverable identified operations, #639/#1084 AR-02):
     the thing a pinned operation must still be talking to, which is not
-    necessarily the configured reachability address. Obtaining and verifying
-    that identity from Toolbox's own admission response is #632's HTTP wire
-    binding and is not implemented yet; until it lands, ``authority_id``
-    defaults to ``base_url`` here as the conservative, explicitly-named
-    placeholder it always was, so a verified value can replace it later
-    without changing any caller or comparison in this module.
+    necessarily the configured reachability address. For legacy callers it
+    defaults to ``base_url`` as a routing placeholder. Verified operations
+    ignore this configured value: they obtain and confirm the real identity
+    through :mod:`acessilia_sdk.toolbox.authority` on each SDK call and bind
+    that value through the Core's existing journal before dispatch.
     """
 
     base_url: str

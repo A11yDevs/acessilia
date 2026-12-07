@@ -606,10 +606,14 @@ def reserve(
     - Any SQLite/OS failure -> rolls back and raises :class:`OperationJournalUnavailableError`
       so submission cannot proceed without durable correlation.
     """
-    norm_authority = normalize_authority_id(authority)
     now = time.time()
     with _connection(write=True) as conn:
         existing = _fetch_entry(conn, task_id, slot)
+        norm_authority = normalize_authority_id(
+            authority,
+            verified=(existing.verify_authority or bool(verify_authority))
+            if existing is not None else verify_authority is not False,
+        )
         if existing is not None:
             _validate_binding(
                 existing,
@@ -698,7 +702,6 @@ def mark_submitted(
       (:class:`OperationAuthorityMismatchError`).
     - Re-submitting an already cancelled operation (:class:`OperationCorrelationConflictError`).
     """
-    norm_authority = normalize_authority_id(authority)
     now = time.time()
     with _connection(write=True) as conn:
         existing = _fetch_entry(conn, task_id, slot)
@@ -714,6 +717,7 @@ def mark_submitted(
                 f"Refusing to resubmit terminally cancelled operation {operation_id!r} "
                 f"for task {task_id} slot {slot}"
             )
+        norm_authority = normalize_authority_id(authority, verified=existing.verify_authority)
         _validate_binding(
             existing,
             authority=norm_authority,
@@ -767,10 +771,12 @@ def record(
     request_fingerprint: str | None = None,
 ) -> JournalEntry:
     """Durably record an operation id without ever overwriting an existing distinct id."""
-    norm_authority = normalize_authority_id(authority)
     now = time.time()
     with _connection(write=True) as conn:
         existing = _fetch_entry(conn, task_id, slot)
+        norm_authority = normalize_authority_id(
+            authority, verified=existing.verify_authority if existing is not None else True,
+        )
         if existing is not None:
             if existing.operation_id != operation_id:
                 _METRICS.record_correlation_conflict()
