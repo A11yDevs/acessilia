@@ -61,15 +61,21 @@ def _source_fingerprint(root: Path) -> str:
 def _package_versions(python: Path) -> list[dict[str, str]]:
     if not python.is_file():
         return []
+    package_script = """\
+import importlib.metadata as metadata
+import json
+
+packages = sorted(
+    (
+        {"name": distribution.metadata.get("Name", ""), "version": distribution.version}
+        for distribution in metadata.distributions()
+    ),
+    key=lambda package: (package["name"].lower(), package["version"]),
+)
+print(json.dumps(packages, separators=(",", ":")))
+"""
     result = subprocess.run(
-        [
-            str(python),
-            "-c",
-            "import importlib.metadata as m, json; "
-            "print(json.dumps(sorted(({'name': d.metadata.get('Name', ''), "
-            "'version': d.version} for d in m.distributions()), "
-            "key=lambda x: (x['name'].lower(), x['version'])), separators=(',', ':'))) ",
-        ],
+        [str(python), "-c", package_script],
         check=False,
         capture_output=True,
         text=True,
