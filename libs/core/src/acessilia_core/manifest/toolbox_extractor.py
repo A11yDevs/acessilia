@@ -21,7 +21,6 @@ from acessilia_core.i18n.log_messages import (
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
 )
 from acessilia_core.logger import logger
-from acessilia_core.manifest.toolbox_bootstrap_facts import BOOTSTRAP_FACTS_KEY
 from acessilia_core.ports import (
     RemoteOperations,
     operation_fingerprint,
@@ -702,17 +701,6 @@ class ToolboxManifestExtractor:
                 fusion["fusion_evidence"]["pages"],
                 secondary_provider=secondary_provider,
             )
-            if replaced and BOOTSTRAP_FACTS_KEY in result:
-                # Routing adopted the secondary provider's elements for at
-                # least one page, so any bootstrap_facts the primary result
-                # carried -- computed on the primary's own elements -- no
-                # longer describe the document being returned (#804 F1a,
-                # RV-01). Drop them rather than let Core correlate a stale
-                # fact against a document it does not describe; the builder
-                # already falls back to local computation on an absent fact.
-                result = {
-                    key: value for key, value in result.items() if key != BOOTSTRAP_FACTS_KEY
-                }
         return {
             **result,
             "fusion_reuse": reuse,

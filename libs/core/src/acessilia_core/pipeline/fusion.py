@@ -15,6 +15,7 @@ from typing import Any
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
+from acessilia_core.manifest.toolbox_bootstrap_facts import BOOTSTRAP_FACTS_KEY
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.operations.fusion import DualFusionUnavailable, extract_dual_fused
 from acessilia_sdk.toolbox.clients import ToolboxStructureClient
@@ -173,4 +174,11 @@ def apply_page_routes(
             secondary_provider,
             list(result.routed_pages),
         )
-    return result.payload, result.replaced
+    payload = result.payload
+    if result.replaced and BOOTSTRAP_FACTS_KEY in payload:
+        # A replaced page no longer carries the primary provider's elements,
+        # so bootstrap_facts computed on those elements can't describe the
+        # routed payload (#804 F1a, RV-01); drop them rather than let Core
+        # correlate a stale fact against a document it does not describe.
+        payload = {k: v for k, v in payload.items() if k != BOOTSTRAP_FACTS_KEY}
+    return payload, result.replaced
