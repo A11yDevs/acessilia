@@ -43,19 +43,30 @@ chooses, orders and accounts the step, not that strategy.
 **One probe per obligation.** ``math.recognize``'s outage is paid once per
 call of the method; a second obligation, for formulas found while the plan
 ran, probes again (``_MathRecognizer``).
+
+An explicit ``RunPorts.formula_recognition_delivery`` selects the separate
+read-only #639 adapter instead. It delivers already retained outcomes through
+the existing journal correlation and returns an unvalidated, unsuccessful
+method result. It never runs this enrichment step or decides logical
+consumption (#640); ``None`` preserves the legacy method described above.
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from acessilia_core.config import CoreConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
 from acessilia_core.i18n.stage_messages import STAGE_ENRICHING_FORMULAS
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.observations import ObservationBindingMismatch
+from acessilia_core.operation_delivery import (
+    CallCorrelationUnavailable,
+    deliver_operation_outcome,
+)
 from acessilia_core.pipeline.enrichment.common import run_breaker
 from acessilia_core.pipeline.enrichment.formulas import _enrich_formula_latex
 from acessilia_core.pipeline.handlers.common import (
@@ -64,10 +75,12 @@ from acessilia_core.pipeline.handlers.common import (
     step_checkpoint,
 )
 from acessilia_core.pipeline.handlers.messages import (
+    MSG_FORMULA_DELIVERY_PENDING,
     MSG_FORMULAS_RECOGNIZED,
     MSG_MATH_NO_FORMULA,
 )
 from acessilia_core.ports import RunPorts, region_cache_for
+from acessilia_core.remote_call_correlation import CorrelatedOperations
 from acessilia_sdk.runtime import run_sync
 
 
@@ -126,7 +139,27 @@ def _outcome(element: ManifestElement, before: tuple[Any, Any]) -> str:
 def _handle_formula_recognizer_method(
     manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig, ports: RunPorts
 ) -> MethodResult:
-    """Recognize the document's formulas; satisfied once the step ran for all of them."""
+    """Run legacy recognition, or opt into read-only retained-outcome delivery."""
+    delivery = ports.formula_recognition_delivery
+    if delivery is not None:
+        # A separate, default-off delivery path. It does not run enrichment,
+        # report progress or decide whether an observation can be consumed.
+        # In particular, historical delivery does not check current targets
+        # or manifest revisions; #640 owns those checks for NEW consumption.
+        if ports.operations is None or not callable(getattr(ports.operations, "lookup_call", None)):
+            raise CallCorrelationUnavailable("formula delivery requires the existing journal read port")
+        operations = cast(CorrelatedOperations, ports.operations)
+        for retained in delivery.read(obligation_id):
+            if (retained.call.capability_id, retained.call.capability_version) != ("math.recognize", 1):
+                raise ObservationBindingMismatch("formula delivery requires math.recognize@1")
+            delivery.deliver(deliver_operation_outcome(
+                operations, retained.call, retained.outcome,
+                attempt_id=retained.attempt_id, plan_binding=retained.plan_binding,
+            ))
+        return MethodResult(
+            success=False, validated=False,
+            message=t(MSG_FORMULA_DELIVERY_PENDING),
+        )
     obligation = next((item for item in manifest.obligations if item.id == obligation_id), None)
     targets = frozenset(obligation.target_ids) if obligation is not None else frozenset()
     formulas = [element for element in manifest.elements if element.id in targets]
