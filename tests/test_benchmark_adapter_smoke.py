@@ -50,37 +50,47 @@ sys.path[:0] = [
 calls = []
 
 if engine == "structure":
-    import acessilia_sdk.toolbox.clients as sdk_clients
-    import backend.tools.toolbox_client as core_toolbox
+    import httpx
+    import acessilia_sdk.toolbox.client as sdk_client
 
-    class SmokeClient:
-        async def extract_structure(self, *, file_path, use_remote_cache):
-            assert Path(file_path).is_file()
-            assert isinstance(use_remote_cache, bool)
-            calls.append(("extract", use_remote_cache))
-            return {
+    os.environ["TOOLBOX_BASE_URL"] = "http://toolbox.smoke"
+    os.environ["TOOLBOX_USE_REMOTE_CACHE"] = "false"
+    real_async_client = sdk_client.httpx.AsyncClient
+
+    def handle_toolbox_request(request):
+        assert request.method == "POST"
+        assert request.url.path == (
+            "/v1/capabilities/document.structure.extract:execute"
+        )
+        body = request.read()
+        assert b'name="provider"\r\n\r\ndocling\r\n' in body
+        assert b'name="no_cache"\r\n\r\ntrue\r\n' in body
+        calls.append(("http", request.url.path))
+        return httpx.Response(
+            200,
+            json={
+                "status": "succeeded",
                 "document": {
                     "elements": [{"type": "paragraph", "text": "Adapter smoke page"}]
                 },
                 "provenance": {
                     "capability": "document.structure.extract",
+                    "capability_version": 1,
                     "provider": "docling",
+                    "provider_version": "1.0",
+                    "parameters_hash": "sha256:" + "a" * 64,
+                    "model_versions": {"layout": "model-v1"},
                     "cache_hit": False,
                     "duration_ms": 1,
                 },
-            }
+            },
+        )
 
-        async def close(self):
-            calls.append(("close",))
+    def offline_async_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handle_toolbox_request)
+        return real_async_client(*args, **kwargs)
 
-    def smoke_factory(client_class, **overrides):
-        assert client_class is SmokeClient
-        assert overrides == {"provider": "docling"}
-        calls.append(("factory", overrides["provider"]))
-        return SmokeClient()
-
-    sdk_clients.ToolboxStructureClient = SmokeClient
-    core_toolbox.make_toolbox_client = smoke_factory
+    sdk_client.httpx.AsyncClient = offline_async_client
 else:
     import inspect
     import backend.service as core_service
@@ -89,24 +99,48 @@ else:
     assert inspect.signature(core_service.process).parameters["config"].default is None
     assert isinstance(core_service._resolve_process_config(None), CoreConfig)
 
-    async def smoke_process(
-        file_path, status_callback=None, mode="normal", custom_prompt=None,
-        thinking_mode=False, task_id=None, display_filename=None, resumed=False, *, config=None
+    class SmokeStateManager:
+        def criar_tarefa(self, *_args, **_kwargs):
+            return "adapter-smoke-task"
+
+        def obter(self, _task_id):
+            return None
+
+        def verificar_cancelamento(self, _task_id):
+            return None
+
+        def atualizar(self, _task_id, **_kwargs):
+            return None
+
+        def finalizar(self, _task_id, _result):
+            return None
+
+    async def no_cached_result(*_args, **_kwargs):
+        return None
+
+    async def no_op(*_args, **_kwargs):
+        return None
+
+    async def smoke_pipeline(
+        file_path, status_callback, mode, custom_prompt, thinking_mode, config,
+        task_id, run_outcome,
     ):
         assert Path(file_path).is_file()
         assert mode == "normal"
-        assert isinstance(core_service._resolve_process_config(config), CoreConfig)
+        assert isinstance(config, CoreConfig)
+        assert task_id == "adapter-smoke-task"
         calls.append(("pipeline", mode))
         return {
-            "title": "Adapter smoke page",
-            "sections": [{
-                "level": 1,
-                "title": "",
-                "blocks": [{"type": "paragraph", "text": "Adapter smoke page"}],
-            }],
+            "text": "Adapter smoke page",
         }
 
-    core_service.process = smoke_process
+    core_service.state_manager = SmokeStateManager()
+    core_service.registrar_conversao = no_op
+    core_service.get_cached = no_cached_result
+    core_service._execute_pipeline = smoke_pipeline
+    core_service._store_processed_result = no_op
+    core_service._salvar_json_canonico = lambda *_args, **_kwargs: None
+    core_service.finalizar_conversao = no_op
 
 adapter_path = Path(os.environ["ACESSILIA_BENCHMARK_ADAPTER"]).resolve()
 spec = importlib.util.spec_from_file_location("external_acessilia_adapter", adapter_path)
@@ -128,10 +162,7 @@ metadata = json.loads(output.with_suffix(".metadata.json").read_text(encoding="u
 assert metadata["engine"] == engine
 if engine == "structure":
     assert metadata["structure_execution"]["provenance"]["provider"] == "docling"
-    assert len(calls) == 3
-    assert calls[0] == ("factory", "docling")
-    assert calls[1][0] == "extract"
-    assert calls[2] == ("close",)
+    assert calls == [("http", "/v1/capabilities/document.structure.extract:execute")]
 else:
     assert calls == [("pipeline", "normal")]
 """
