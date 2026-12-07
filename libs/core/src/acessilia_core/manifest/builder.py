@@ -44,6 +44,12 @@ from acessilia_core.manifest.slides import (
     split_across_slides,
     structure_as_slides,
 )
+from acessilia_core.manifest.toolbox_bootstrap_facts import (
+    BootstrapFacts,
+    HeadingGapFact,
+    ReadingOrderFacts,
+    read_bootstrap_facts,
+)
 from docstruct.fusion.payload import normalize_element_ids
 from docstruct.geometry import ReadingItem, order_reading_items, reading_role
 from docstruct.placeholders import (
@@ -314,8 +320,17 @@ def _prepare_manifest_data(
     *,
     digest: str,
     language: str,
+    facts: BootstrapFacts,
 ) -> dict[str, Any]:
-    data: dict[str, Any] = normalize_element_ids(extraction.document["document"])
+    raw_document = extraction.document["document"]
+    identity = facts.structural_identity
+    if identity is not None and identity.ids_normalized:
+        # The Toolbox already guarantees usable ids and consistent page
+        # membership for this response (#804 F1a); normalize_element_ids
+        # would only recompute that, so it is retired here.
+        data: dict[str, Any] = {**raw_document}
+    else:
+        data = normalize_element_ids(raw_document)
     data["manifest_id"] = data.get("manifest_id") or f"manifest-{digest[:16]}-r1"
     data["source"] = {
         "document_id": f"doc-{digest[:16]}",
@@ -380,6 +395,29 @@ def _sync_page_element_ids(manifest: ProcessingManifest) -> None:
         page.element_ids = by_page.get(page.page_number, [])
 
 
+def _apply_reading_order_facts(
+    manifest: ProcessingManifest, facts: ReadingOrderFacts
+) -> None:
+    """Reorder ``manifest.elements`` to the Toolbox's already-refined order.
+
+    Equivalent to ``_refine_reading_order``, without calling
+    ``docstruct.geometry.order_reading_items``/``reading_role`` again: the
+    Toolbox already ran them (#804 F1a). ``facts.element_ids`` must name
+    every element exactly once; a mismatch means the facts do not describe
+    this response, so this raises instead of silently reordering a subset
+    (ADR-0032: Core rejects a result it cannot correlate to its input).
+    """
+    by_id = {element.id: element for element in manifest.elements}
+    if set(facts.element_ids) != set(by_id) or len(facts.element_ids) != len(by_id):
+        raise ValueError(
+            "reading_order facts do not match this document's element ids"
+        )
+    reordered = [by_id[element_id] for element_id in facts.element_ids]
+    for index, element in enumerate(reordered, start=1):
+        element.reading_order = index
+    manifest.elements = reordered
+
+
 def _apply_layout_passes(
     manifest: ProcessingManifest,
     *,
@@ -387,11 +425,15 @@ def _apply_layout_passes(
     refine_reading_order: bool,
     slide_visual_coverage: float,
     slide_fold_figure_labels: bool,
+    facts: BootstrapFacts,
 ) -> None:
     if presentation:
         split_across_slides(manifest)
     if refine_reading_order:
-        manifest.elements = _refine_reading_order(manifest.elements)
+        if facts.reading_order is not None:
+            _apply_reading_order_facts(manifest, facts.reading_order)
+        else:
+            manifest.elements = _refine_reading_order(manifest.elements)
         _sync_page_element_ids(manifest)
     if presentation:
         page_sizes = {
@@ -425,8 +467,9 @@ def _build_from_toolbox_json(
     The Toolbox already returns a complete ProcessingManifest-compatible JSON
     payload inside ``extraction.document["document"]``, so we parse it directly.
     """
+    facts = read_bootstrap_facts(extraction.document)
     data = _prepare_manifest_data(
-        source_path, extraction, digest=digest, language=language
+        source_path, extraction, digest=digest, language=language, facts=facts
     )
     manifest = ProcessingManifest.model_validate(data)
     for element in manifest.elements:
@@ -438,8 +481,11 @@ def _build_from_toolbox_json(
         refine_reading_order=refine_reading_order,
         slide_visual_coverage=slide_visual_coverage,
         slide_fold_figure_labels=slide_fold_figure_labels,
+        facts=facts,
     )
-    observations, obligations = _derive_processing_needs(manifest.elements)
+    observations, obligations = _derive_processing_needs(
+        manifest.elements, heading_gap_facts=facts.heading_gaps
+    )
     document_observations, document_obligations = inspect_document_needs(
         manifest.elements,
         page_sizes={
@@ -598,21 +644,43 @@ def _is_structural_container(
     )
 
 
-def _derive_heading_gap_needs(
-    elements: list[ManifestElement],
-) -> tuple[list[Observation], list[Obligation]]:
-    observations: list[Observation] = []
-    obligations: list[Obligation] = []
+def _local_heading_gaps(elements: list[ManifestElement]) -> list[tuple[str, int, int]]:
+    """Heading-hierarchy gaps computed locally via ``docstruct.sections.find_heading_gaps``.
+
+    Retired for a response whose ``heading_gaps`` facts are present (#804 F1a).
+    """
     heading_levels = [
         (element.id, 1 if element.type == "title" else element.hierarchy_level)
         for element in sorted(elements, key=lambda item: item.reading_order)
         if element.type in {"title", "heading"}
     ]
-    for gap in find_heading_gaps([level for _, level in heading_levels]):
-        element_id = heading_levels[gap.index][0]
+    return [
+        (heading_levels[gap.index][0], gap.previous_level, gap.current_level)
+        for gap in find_heading_gaps([level for _, level in heading_levels])
+    ]
+
+
+def _derive_heading_gap_needs(
+    elements: list[ManifestElement],
+    heading_gap_facts: tuple[HeadingGapFact, ...] | None,
+) -> tuple[list[Observation], list[Obligation]]:
+    """Projects heading-gap evidence into observations and obligations.
+
+    ``heading_gap_facts``, when the Toolbox supplied it, replaces the local
+    ``find_heading_gaps`` computation (#804 F1a); projection into logical
+    observations/obligations stays here either way.
+    """
+    gaps = (
+        [(fact.element_id, fact.previous_level, fact.current_level) for fact in heading_gap_facts]
+        if heading_gap_facts is not None
+        else _local_heading_gaps(elements)
+    )
+    observations: list[Observation] = []
+    obligations: list[Obligation] = []
+    for element_id, previous_level, current_level in gaps:
         suffix = element_id.removeprefix("element-")
         message = t(MSG_HEADING_GAP).format(
-            previous=gap.previous_level, level=gap.current_level
+            previous=previous_level, level=current_level
         )
         observations.append(
             Observation(
@@ -622,8 +690,8 @@ def _derive_heading_gap_needs(
                 message=message,
                 target_ids=[element_id],
                 evidence={
-                    "previous_level": gap.previous_level,
-                    "current_level": gap.current_level,
+                    "previous_level": previous_level,
+                    "current_level": current_level,
                 },
             )
         )
@@ -647,6 +715,8 @@ def _derive_heading_gap_needs(
 
 def _derive_processing_needs(
     elements: list[ManifestElement],
+    *,
+    heading_gap_facts: tuple[HeadingGapFact, ...] | None = None,
 ) -> tuple[list[Observation], list[Obligation]]:
     observations: list[Observation] = []
     obligations: list[Obligation] = []
@@ -686,7 +756,9 @@ def _derive_processing_needs(
             )
         )
 
-    heading_observations, heading_obligations = _derive_heading_gap_needs(elements)
+    heading_observations, heading_obligations = _derive_heading_gap_needs(
+        elements, heading_gap_facts
+    )
     observations.extend(heading_observations)
     obligations.extend(heading_obligations)
     return observations, obligations
