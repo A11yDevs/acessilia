@@ -116,7 +116,10 @@ provider ou versões de provider/modelo conflitantes com as páginas concluídas
 a página falha antes de gravar a predição. Manifestos antigos sem os hashes
 dos caminhos ainda podem ser pontuados para diagnóstico. O gate exige esses
 hashes e consistência da proveniência reportada. Arquivos Markdown sem
-manifesto continuam como `legacy_unverified`.
+manifesto continuam como `legacy_unverified`. Cada chamada concluída deve
+informar capability e versão, provider e versão, um hash `sha256:` dos
+parâmetros e um mapa `model_versions`. Esse mapa pode estar vazio para
+provedores como MinerU, cuja versão é informada como versão do provider.
 
 `run`, `score` e `submit` usam um bloqueio exclusivo por diretório de rodada. `compare`
 bloqueia os dois diretórios enquanto verifica os artefatos e grava o relatório.
@@ -142,34 +145,41 @@ cada métrica local. `compare` aplica o gate de melhoria de
 é por documento (1/3 no holdout), e um candidato só é aceito se ganhar no tune,
 não perder no holdout e nenhuma métrica cair além da tolerância. Sai com 1
 quando o candidato é rejeitado, inclusive quando um dos subconjuntos não tem
-páginas pontuáveis (amostra pequena demais) e quando uma métrica pontuada na
-base não tem nenhum valor no candidato (por exemplo, ele parou de emitir
-tabelas): sem isso a métrica sairia da média e contaria como ganho. Valores que
-não podem ser calculados saem como `null`.
+páginas pontuáveis (amostra pequena demais) ou quando a cobertura das métricas
+do gate diverge entre as rodadas. Valores que não podem ser calculados saem
+como `null`.
 
-O avaliador local v2 pareia tabelas e fórmulas display por ordem de aparição.
+O avaliador local v3 pareia tabelas e fórmulas display por ordem de aparição.
 Cada elemento sem par vale zero, inclusive quando a previsão omite só parte
-da referência. O denominador da página conta pares válidos e elementos sem
-par. Um componente ausente nos dois lados fica sem nota. O TEDS local ignora
-a mesclagem de células e o CDM local compara multiconjuntos de tokens. Para
-usar o avaliador v2, repontue as duas rodadas offline. O gate exige o
-protocolo `toolbox-structure@2`, que desativa o enriquecimento remoto de
-fórmulas.
+da referência. Quando nenhum dos lados contém tabelas ou fórmulas, o componente
+vale 100 como verdadeiro negativo; assim, remover um elemento alucinado não
+faz a métrica desaparecer de uma rodada. O denominador da página conta pares
+válidos e elementos sem par. O TEDS local ignora a mesclagem de células e o
+CDM local compara multiconjuntos de tokens. Para usar o avaliador v3, repontue
+as duas rodadas offline. O gate exige o protocolo `toolbox-structure@2`, que
+desativa o enriquecimento remoto de fórmulas.
 
 O resultado fica em `comparison.json` e registra se a compatibilidade
-permitiu aplicar o gate de melhoria. `CDM` é apenas diagnóstico e não participa deste
-gate. A comparação é rejeitada se faltar manifesto concluído e com artefatos
-verificados, ou se divergirem revisão do dataset, seleção, referências,
-unidade, protocolo de pontuação ou cobertura por métrica. O relatório também
-lista software, hardware e configuração efetiva para explicitar mudanças
-intencionais do runtime. IDs de item/página duplicados invalidam a comparação,
-em vez de sobrescrever uma linha.
+permitiu aplicar o gate de melhoria. `CDM` é apenas diagnóstico e não participa
+deste gate. A comparação é rejeitada se faltar manifesto concluído e com
+artefatos verificados, ou se divergirem revisão do dataset, seleção,
+referências, unidade, protocolo de pontuação ou cobertura das métricas do gate.
+A cobertura de CDM fica visível em `metric_coverage_differences`, mas não pode
+bloquear o gate. O relatório compara a identidade observada de providers e
+modelos em `environment_differences`, junto com software, hardware e
+configuração efetiva, para explicitar mudanças intencionais do runtime. IDs de
+item/página duplicados invalidam a comparação, em vez de sobrescrever uma linha.
 
 O manifesto reutiliza o contrato de identidade e relatório definido para a
 #370. Este protocolo de estrutura não chama a pipeline de processamento do
 Core, então não aplica `processing_cache_configuration()`. Uma medição futura da
 pipeline completa deve reutilizar essa função para as configurações de
 processamento do Core.
+
+O estado da execução é salvo a cada 16 páginas. Cancelamentos e falhas de
+identidade do produtor são salvos imediatamente; uma interrupção forçada pode
+fazer até 15 páginas recentes serem reprocessadas. Arquivos de previsão sem
+confirmação no manifesto não são aceitos como resultados concluídos.
 
 Os limites medidos hoje e os contratos propostos para etapas estão em
 [`benchmarks/regions.pt-br.md`](benchmarks/regions.pt-br.md); as
@@ -222,13 +232,18 @@ isoladas; execução de campanhas públicas e relatórios oficiais ficam no
 |---|---|
 | `setup.sbatch` | venvs e modelos da Toolbox, do docling-serve e do MinerU, venv deste repositório; opcionalmente um snapshot de dataset do HuggingFace (`HF_DATASET`, `HF_PATTERN`, `DATASET_DIR`) |
 | `bench.sbatch` | sobe o provider (`PROVIDER=docling\|mineru`) e a Toolbox dentro do job, em portas derivadas do id do job, e roda `scripts.bench run --resume` e `score` |
-| `eval_official.sbatch` | monta a árvore de janelas de uma página do avaliador oficial para cada execução em `RUNS` e pontua com `$WS/repos/DrDocBench` (`CONFIG` é a configuração do avaliador; `cdm_env.sh` para o CDM) |
+| `eval_official.sbatch` | adquire o lock e valida cada execução concluída, cria um snapshot das previsões, referências e entradas, e pontua esse snapshot imutável com `$WS/repos/DrDocBench` (`CONFIG` é a configuração do avaliador; `cdm_env.sh` para o CDM) |
 
 A porta local da Toolbox pode mudar entre jobs. Retomar o mesmo `RUN` ainda
 exige o mesmo commit da Toolbox, as mesmas alterações rastreadas, a mesma
-configuração do provider e os demais campos de identidade da rodada. Para um
-dataset materializado, defina `DATASET_REVISION` com o SHA completo do commit de
-origem para que o job registre a revisão usada na comparação.
+configuração do provider e os demais campos de identidade da rodada. O
+manifesto também registra as versões dos pacotes instalados nos ambientes da
+Toolbox e do provider, hashes das configurações efetivas, revisões de modelos
+do HuggingFace, metadados do inventário local de modelos e modelos de CPU/GPU e
+versões do driver quando disponíveis. Os pesos grandes dos modelos não são
+hashados pelo conteúdo. Para um dataset materializado, defina
+`DATASET_REVISION` com o SHA completo do commit de origem para que o job
+registre a revisão usada na comparação.
 
 ```bash
 cd $WS

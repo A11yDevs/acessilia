@@ -115,7 +115,10 @@ path text. If a new response contradicts the reported capability, provider or
 model versions of completed pages, the page fails before writing predictions.
 Old manifests without endpoint path fingerprints can be scored for diagnosis.
 The gate requires those fingerprints and consistent reported provenance. A
-Markdown file without a manifest remains `legacy_unverified`.
+Markdown file without a manifest remains `legacy_unverified`. A completed call
+must report its capability and version, provider and version, a `sha256:` hash
+of its parameters, and a `model_versions` mapping. That mapping may be empty
+for providers such as MinerU, whose version is reported as the provider version.
 
 `run`, `score`, and `submit` take an exclusive lock on the run directory. `compare`
 locks both run directories while checking the artifacts and writing the report.
@@ -140,32 +143,39 @@ local metric. `compare` applies the improvement gate of
 the split is per document (1/3 held out), and a candidate is accepted only if it
 gains on tune, does not lose on holdout and no metric drops beyond the
 tolerance. It exits 1 when the candidate is rejected, including when one of the
-subsets has no scorable pages (too small a sample) and when a metric scored in
-the base has no value in the candidate (for example, it stopped emitting
-tables): the metric would otherwise leave the mean and count as a gain. Values
-that cannot be computed are printed as `null`.
+subsets has no scorable pages (too small a sample) or when gate-metric coverage
+differs between the runs. Values that cannot be computed are printed as `null`.
 
-The local evaluator v2 pairs tables and display formulas by appearance. Each
+The local evaluator v3 pairs tables and display formulas by appearance. Each
 unmatched element contributes zero, including when a page omits only part of
-the reference. The per-page denominator counts valid pairs plus unmatched
-elements. A component absent from both sides is unscored, and local TEDS
-ignores cell spans while local CDM compares bags of tokens. Rescore both runs
-offline to use evaluator v2. Only structure protocol `toolbox-structure@2`
-is eligible for this gate because it disables remote formula enrichment.
+the reference. When neither side contains tables or formulas, the component
+scores 100 as a true negative, so removing a hallucinated element cannot make
+the metric disappear from one run. The per-page denominator counts valid pairs
+plus unmatched elements. Local TEDS ignores cell spans while local CDM compares
+bags of tokens. Rescore both runs offline to use evaluator v3. Only structure
+protocol `toolbox-structure@2` is eligible for this gate because it disables
+remote formula enrichment.
 
 The comparison is written to `comparison.json` and records whether compatibility
 allowed the improvement gate to run. `CDM` is diagnostic only and is not part of this
 gate. A comparison is rejected when either run lacks a completed,
 artifact-verified manifest, or the dataset revision, selection, references,
-unit, scoring protocol or metric coverage differs. The report also lists
-software, hardware and effective configuration so intentional runtime changes
-remain visible. Duplicate item/page ids are rejected instead of being
-overwritten.
+unit, scoring protocol or gate-metric coverage differs. CDM coverage remains
+visible in `metric_coverage_differences` but cannot block this diagnostic-only
+metric's gate. The report compares observed provider and model identity in
+`environment_differences` alongside software, hardware and effective
+configuration so intentional runtime changes remain visible. Duplicate
+item/page ids are rejected instead of being overwritten.
 
 The manifest reuses the run identity and reporting contract defined for #370.
 This structure-only protocol does not call the Core processing pipeline, so it
 does not apply `processing_cache_configuration()`. Any future full-pipeline
 measurement must use that existing function for Core processing settings.
+
+Run state is checkpointed every 16 pages. Cancellation and producer-identity
+failures checkpoint immediately; a forced process termination can cause up to
+15 recent pages to be retried. Their unverified prediction files are not
+accepted as completed results.
 
 The current measurement boundary and proposed stage contracts are described in
 [`benchmarks/regions.md`](benchmarks/regions.md); the ownership and coverage map
@@ -216,12 +226,17 @@ campaign execution and official reporting belong in `acessilia-benchmark`.
 |---|---|
 | `setup.sbatch` | Toolbox, docling-serve and MinerU venvs and models, this repo's venv; optionally a HuggingFace dataset snapshot (`HF_DATASET`, `HF_PATTERN`, `DATASET_DIR`) |
 | `bench.sbatch` | starts the provider (`PROVIDER=docling\|mineru`) and the Toolbox inside the job, on ports derived from the job id, then `scripts.bench run --resume` and `score` |
-| `eval_official.sbatch` | builds the official evaluator's one-page tree for each run in `RUNS` and scores it with `$WS/repos/DrDocBench` (`CONFIG` is the evaluator config; `cdm_env.sh` for CDM) |
+| `eval_official.sbatch` | locks and validates each completed run, snapshots its predictions, references and inputs, then scores that immutable snapshot with `$WS/repos/DrDocBench` (`CONFIG` is the evaluator config; `cdm_env.sh` for CDM) |
 
 The local Toolbox port can change between jobs. Resuming the same `RUN` still
 requires the same Toolbox commit, tracked changes, provider configuration and
-other run identity fields. For a materialized dataset, set `DATASET_REVISION`
-to the full source commit SHA so the job can record it for comparison.
+other run identity fields. The manifest also captures installed package
+versions in the Toolbox and provider environments, hashes of effective
+provider configuration, HuggingFace model revisions, local model file
+inventory metadata, and CPU/GPU models and GPU driver versions when available.
+Large model weights are not content-hashed. For a materialized dataset, set
+`DATASET_REVISION` to the full source commit SHA so the job can record it for
+comparison.
 
 ```bash
 cd $WS
