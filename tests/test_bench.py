@@ -1,7 +1,9 @@
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -983,6 +985,128 @@ def test_slurm_collects_identity_after_configuring_the_service_environment(tmp_p
         "TOOLBOX_PROVIDER": "mineru",
         "TOOLBOX_TIMEOUT_SECONDS": "3600",
     }
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Slurm batch jobs require Bash")
+@pytest.mark.parametrize(("mode", "expected_exit"), [
+    ("failed_run", 1), ("failed_score", 3), ("cancelled", 130), ("port_busy", 1),
+])
+def test_slurm_job_propagates_failures_and_waits_for_the_cancel_checkpoint(
+    tmp_path, mode, expected_exit
+):
+    source = Path(__file__).resolve().parents[1]
+    core_checkout = tmp_path / "repos" / "acessilia"
+    toolbox = tmp_path / "repos" / "acessilia-toolbox"
+    core_checkout.mkdir(parents=True)
+    (core_checkout / "scripts").symlink_to(source / "scripts", target_is_directory=True)
+    stubs = {
+        toolbox / ".venv/bin/python": "#!/bin/sh\nprintf '{}\\n'\n",
+        toolbox / ".venv/bin/uvicorn": "#!/bin/sh\nexec sleep 30\n",
+        toolbox / ".venv-mineru/bin/mineru-api": "#!/bin/sh\nexec sleep 30\n",
+        core_checkout / ".venv/bin/python": f"""#!{sys.executable}
+import os
+import runpy
+import sys
+import time
+from pathlib import Path
+
+mode = os.environ["BENCH_TEST_MODE"]
+sys.argv = sys.argv[2:]
+trace = Path(os.environ["BENCH_TEST_TRACE"])
+if sys.argv[1] == "score":
+    trace.write_text("scored")
+    sys.exit(3)
+if mode == "failed_run":
+    sys.exit(1)
+if mode == "failed_score":
+    sys.exit(0)
+
+sys.path.insert(0, str(Path.cwd()))
+from scripts.bench import toolbox
+
+def slow_extract(*args):
+    trace.write_text("extracting")
+    time.sleep(30)
+    raise AssertionError("expected a signal before extraction completed")
+
+toolbox.extract_structure = slow_extract
+runpy.run_module("scripts.bench", run_name="__main__")
+""",
+    }
+    for path, program in stubs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(program)
+        path.chmod(0o755)
+
+    bash_env = tmp_path / "bash-env"
+    bash_env.write_text(
+        'uv() { [[ "$*" == "sync --frozen --inexact" ]]; }\n'
+        'curl() { return 0; }\n'
+        'git() { printf "fixture\\n"; }\n'
+        'sleep() { [[ "$1" == 3 ]] || command sleep "$@"; }\n'
+    )
+    provider_config = toolbox / "providers-config.yaml"
+    provider_config.write_text("providers: {}")
+    data = tmp_path / "data"
+    _tree(data, pages=(1,))
+    trace = tmp_path / "trace"
+    env = {
+        **os.environ,
+        "BASH_ENV": str(bash_env),
+        "WS": str(tmp_path),
+        "CACHE_ROOT": str(tmp_path / "cache"),
+        "BENCH_VAR": str(tmp_path / "bench"),
+        "ROOT": str(data),
+        "RUN": "test",
+        "DATASET": "drdocbench",
+        "SPLIT": "dev",
+        "SCORE": "1",
+        "PROVIDER": "mineru",
+        "SLURM_JOB_ID": "123",
+        "SLURM_JOB_NAME": "bench-fixture",
+        "SLURMD_NODENAME": "bench-node",
+        "UV_PROJECT_ENVIRONMENT": ".venv",
+        "TOOLBOX_PROVIDERS_CONFIG": str(provider_config),
+        "BENCH_TEST_MODE": mode,
+        "BENCH_TEST_TRACE": str(trace),
+    }
+    logs = tmp_path / "logs/slurm"
+    logs.mkdir(parents=True)
+    lease = (logs / ".ports_bench-node_8232.lock").open("a+b")
+    if mode == "port_busy":
+        import fcntl
+
+        fcntl.flock(lease.fileno(), fcntl.LOCK_EX)
+    with lease, subprocess.Popen(
+        ["bash", str(source / "scripts/bench/slurm/bench.sbatch")],
+        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    ) as job:
+        try:
+            if mode == "cancelled":
+                deadline = time.monotonic() + 10
+                while not trace.exists() and job.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                assert trace.exists()
+                job.send_signal(signal.SIGUSR1)
+            stdout, stderr = job.communicate(timeout=15)
+        finally:
+            if job.poll() is None:
+                job.terminate()
+                job.communicate(timeout=10)
+    assert job.returncode == expected_exit, stdout + stderr
+
+    if mode == "failed_run":
+        assert not trace.exists()
+    elif mode == "failed_score":
+        assert trace.read_text() == "scored"
+    elif mode == "port_busy":
+        assert not trace.exists()
+        assert "Port slot 8232 is reserved by another benchmark" in stderr
+    else:
+        assert trace.read_text() == "extracting"
+        manifest = load_run_manifest(tmp_path / "bench/drdocbench/dev/test")
+        assert manifest["status"] == "cancelled"
+        assert manifest["items"][f"{DOC}_p1"]["status"] == "cancelled"
 
 
 def test_toolbox_source_fingerprint_does_not_hash_model_weight_contents(tmp_path):

@@ -34,6 +34,8 @@ export TOOLBOX_BASE_URL=http://localhost:$TOOLBOX_PORT
 export TOOLBOX_BASE_URLS=
 export TOOLBOX_PROVIDER=$PROVIDER
 export TOOLBOX_TIMEOUT_SECONDS=3600
+export NO_PROXY="localhost,127.0.0.1,${no_proxy:-${NO_PROXY:-}}"
+export no_proxy=$NO_PROXY
 if [[ -z "${CUDA_VISIBLE_DEVICES:-}" || -z "${SLURM_JOB_GPUS:-}" ]]; then
   export CUDA_VISIBLE_DEVICES="" DOCLING_DEVICE=cpu MINERU_DEVICE_MODE=cpu
   echo "DEVICE=cpu"
@@ -46,50 +48,105 @@ BENCH_SLURM_DEPLOYMENT_JSON=$("$TB/.venv/bin/python" \
   "$ACC/scripts/bench/slurm/deployment_identity.py" "$TB" "$PROVIDER") || exit 1
 export BENCH_SLURM_DEPLOYMENT_JSON
 
+case "$PROVIDER" in
+  docling) PROVIDER_PORT=$DOCLING_PORT ;;
+  mineru) PROVIDER_PORT=$MINERU_PORT ;;
+  *) echo "unknown PROVIDER=$PROVIDER"; exit 2 ;;
+esac
+# Jobs on a node can have the same port slot when their IDs differ by 100.
+node=${SLURMD_NODENAME:-$(hostname)}
+exec {PORT_LEASE}>"$WS/logs/slurm/.ports_${node}_${TOOLBOX_PORT}.lock" || exit 1
+if ! flock -n "$PORT_LEASE"; then
+  echo "Port slot $TOOLBOX_PORT is reserved by another benchmark on $node" >&2
+  exit 1
+fi
+for port in "$PROVIDER_PORT" "$TOOLBOX_PORT"; do
+  if ( : > "/dev/tcp/127.0.0.1/$port" ) 2>/dev/null; then
+    echo "Port $port already has a listener on $node" >&2
+    exit 1
+  fi
+done
+
+(cd "$ACC" && uv sync --frozen --inexact) || exit 1
 echo "JOB=$SLURM_JOB_ID DATASET=$DATASET SPLIT=$SPLIT RUN=$RUN PROVIDER=$PROVIDER ROOT=$ROOT"
 echo "acessilia=$(git -C "$ACC" rev-parse --short HEAD) toolbox=$(git -C "$TB" rev-parse --short HEAD)"
 
-PIDS=(); CHILD=; STOP=0
+PIDS=(); CHILD=; STOP=0; FORWARDED=0
 cleanup() {
   for p in "${PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done
   sleep 3; for p in "${PIDS[@]:-}"; do [[ -n "$p" ]] && kill -9 "$p" 2>/dev/null; done
 }
-on_signal() { echo "[$(date -u +%T)] signal received, stopping (resubmit to resume)"; STOP=1; kill "${CHILD:-}" 2>/dev/null; }
+stop_child() {
+  if [[ -n "$CHILD" ]] && (( ! FORWARDED )); then
+    FORWARDED=1
+    kill -TERM "$CHILD" 2>/dev/null
+  fi
+}
+on_signal() {
+  (( STOP )) && return
+  STOP=1
+  echo "[$(date -u +%T)] signal received, stopping (resubmit to resume)"
+  stop_child
+}
 trap on_signal SIGUSR1 SIGTERM SIGINT
 trap cleanup EXIT
 
 SVCLOG=$WS/logs/slurm/${SLURM_JOB_NAME}_${SLURM_JOB_ID}
-cd "$TB"
+cd "$TB" || exit 1
 case "$PROVIDER" in
-  docling) .venv-docling/bin/docling-serve run --host 0.0.0.0 --port "$DOCLING_PORT" > "${SVCLOG}_docling.log" 2>&1 &
+  docling) .venv-docling/bin/docling-serve run --host 0.0.0.0 --port "$DOCLING_PORT" {PORT_LEASE}>&- > "${SVCLOG}_docling.log" 2>&1 &
            PROV_URL=$DOCLING_SERVE_URL/health ;;
-  mineru)  .venv-mineru/bin/mineru-api --host 0.0.0.0 --port "$MINERU_PORT" > "${SVCLOG}_mineru.log" 2>&1 &
+  mineru)  .venv-mineru/bin/mineru-api --host 0.0.0.0 --port "$MINERU_PORT" {PORT_LEASE}>&- > "${SVCLOG}_mineru.log" 2>&1 &
            PROV_URL=$MINERU_SERVE_URL/openapi.json ;;
-  *) echo "unknown PROVIDER=$PROVIDER"; exit 2 ;;
 esac
-PIDS+=($!)
+PROVIDER_PID=$!
+PIDS+=("$PROVIDER_PID")
 .venv/bin/uvicorn acessilia_toolbox.api.app:create_app --factory --host 0.0.0.0 --port "$TOOLBOX_PORT" \
-    > "${SVCLOG}_toolbox.log" 2>&1 &
-PIDS+=($!)
+    {PORT_LEASE}>&- > "${SVCLOG}_toolbox.log" 2>&1 &
+TOOLBOX_PID=$!
+PIDS+=("$TOOLBOX_PID")
 
-wait_health() { # url timeout
-  local t=0; until curl -sf -o /dev/null "$1"; do
-    sleep 5; t=$((t+5)); (( STOP )) && exit 1
-    if (( t >= $2 )); then echo "health timeout: $1"; return 1; fi
-  done; echo "[$(date -u +%T)] healthy: $1 (${t}s)"; }
-wait_health "$PROV_URL" "$HEALTH_TIMEOUT" || exit 1
-wait_health "$TOOLBOX_BASE_URL/v1/health" 120 || exit 1
+wait_health() {
+  local url=$1 timeout=$2 pid=$3 started=$SECONDS
+  while (( SECONDS - started < timeout )); do
+    (( ! STOP )) || return 130
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo "Process $pid exited before becoming healthy: $url" >&2
+      return 1
+    fi
+    if curl --max-time 5 -sf -o /dev/null "$url" && kill -0 "$pid" 2>/dev/null; then
+      echo "[$(date -u +%T)] healthy: $url ($((SECONDS - started))s)"
+      return 0
+    fi
+    sleep 5
+  done
+  echo "health timeout: $url" >&2
+  return 1
+}
+wait_health "$PROV_URL" "$HEALTH_TIMEOUT" "$PROVIDER_PID" || exit $?
+wait_health "$TOOLBOX_BASE_URL/v1/health" 120 "$TOOLBOX_PID" || exit $?
+(( ! STOP )) || exit 130
+kill -0 "$PROVIDER_PID" "$TOOLBOX_PID" 2>/dev/null || exit 1
 
-cd "$ACC"
-BENCH=(uv run --frozen python -m scripts.bench)
+cd "$ACC" || exit 1
+# Start Python directly so the job signal reaches the process writing checkpoints.
+BENCH=("${UV_PROJECT_ENVIRONMENT:-.venv}/bin/python" -m scripts.bench)
 RUN_ARGS=(run --dataset "$DATASET" --split "$SPLIT" --root "$ROOT" --run "$RUN"
           --provider "$PROVIDER" --resume)
 if [[ -n "${SAMPLE:-}" ]]; then RUN_ARGS+=(--sample "$SAMPLE"); fi
 if [[ -n "${DATASET_REVISION:-}" ]]; then RUN_ARGS+=(--dataset-revision "$DATASET_REVISION"); fi
-"${BENCH[@]}" "${RUN_ARGS[@]}" &
-CHILD=$!; wait $CHILD; rc=$?
+"${BENCH[@]}" "${RUN_ARGS[@]}" {PORT_LEASE}>&- &
+CHILD=$!
+if (( STOP )); then stop_child; fi
+wait "$CHILD"; rc=$?
+if (( STOP )); then
+  # The trap interrupts wait before the child finishes saving its checkpoint.
+  wait "$CHILD"; rc=$?
+fi
+CHILD=
 echo "[$(date -u +%T)] run exit=$rc"
-if (( ! STOP )) && [[ "$SCORE" == 1 ]]; then
-  "${BENCH[@]}" score --dataset "$DATASET" --split "$SPLIT" --root "$ROOT" --run "$RUN"
+if (( ! STOP && rc == 0 )) && [[ "$SCORE" == 1 ]]; then
+  "${BENCH[@]}" score --dataset "$DATASET" --split "$SPLIT" --root "$ROOT" --run "$RUN" {PORT_LEASE}>&-
+  rc=$?
 fi
 exit $rc
