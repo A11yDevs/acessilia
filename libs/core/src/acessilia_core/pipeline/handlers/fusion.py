@@ -522,9 +522,13 @@ def _handle_dual_provider_fusion_method(
     compiler must not select it.
 
     Reuses the initial fusion when the hash, the document and the configuration
-    match. Missing, corrupt or incompatible evidence triggers a new dual
-    extraction, whose secondary provider is the run's
-    ``FusionConfig.secondary_provider``.
+    match. For a run with no retained Toolbox candidate, missing, corrupt or
+    incompatible evidence triggers a new dual extraction, whose secondary
+    provider is the run's ``FusionConfig.secondary_provider``. Once a Toolbox
+    ``fusion-candidate@1`` record exists for this run instead, a missing,
+    corrupt, stale or mismatched candidate raises the contract's typed
+    ``FusionCandidateBindingError`` rather than quietly becoming a fresh local
+    extraction (#804 F1b, MG-07): see the propagation note below.
 
     A ``ToolboxOperationCancelled`` from either provider is not caught here:
     it is a terminal outcome, not a quality gap to report as a failed,
@@ -541,6 +545,13 @@ def _handle_dual_provider_fusion_method(
     ADR-0040 forbids for a provider's output failing its own published
     schema. It propagates for the executor to fail the obligation outright,
     kept a type distinct from ``ToolboxOperationCancelled``.
+
+    A ``FusionCandidateBindingError`` propagates for the same ADR-0040
+    reasoning: a retained Toolbox candidate failing its own contract's
+    invariants (missing, corrupt, tampered, or bound to another source or
+    invocation) is the candidate's own evidence failing validation, not an
+    ordinary extraction failure the executor may recover from by replanning
+    to ``single-provider``.
     """
     obligation = next(
         (o for o in manifest.obligations if o.id == obligation_id), None
@@ -558,7 +569,7 @@ def _handle_dual_provider_fusion_method(
     except (
         ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
         ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
-        ToolboxProviderOutputInvalid,
+        ToolboxProviderOutputInvalid, FusionCandidateBindingError,
     ):
         raise
     except Exception as exc:  # noqa: BLE001

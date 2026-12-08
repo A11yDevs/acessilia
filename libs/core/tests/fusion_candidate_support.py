@@ -14,6 +14,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import toolbox_fingerprint_reference as independent
+
 from acessilia_core.manifest import toolbox_fusion_candidate as fc
 
 FIXTURES = Path(__file__).parent / "fixtures" / "fusion_candidate"
@@ -93,3 +95,60 @@ def extraction_envelope(case: dict[str, Any], side: str = "primary") -> dict[str
         "status": "succeeded",
         "document": copy.deepcopy(case[side]["structure"]),
     }
+
+
+def independent_exchange_for(case: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+    """Build the wire envelope with ``toolbox_fingerprint_reference`` (RV-02).
+
+    Same shape as :func:`exchange_for`, but every digest and the final
+    canonical encoding use the literal copy of the Toolbox's own
+    ``canonical_json``/``fingerprint_bytes`` instead of
+    ``acessilia_core.manifest.toolbox_fusion_candidate``'s. A divergence in
+    Core's encoding or fingerprint formula would make this fail even though
+    every self-referential fixture test still passed.
+    """
+    request = {
+        "contract": fc.CONTRACT,
+        "context": {
+            "document_id": "fixture-document",
+            "revision": "r1",
+            "mode": case["mode"],
+            "strategy": case["strategy"],
+            "input_digest": independent.digest(
+                {"primary": case["primary"], "secondary": case["secondary"]}
+            ),
+        },
+        "primary": copy.deepcopy(case["primary"]),
+        "secondary": copy.deepcopy(case["secondary"]),
+    }
+    sources = {
+        "primary": {
+            "provider": case["primary"]["provider"],
+            "digest": independent.digest(case["primary"]["structure"]),
+        },
+        "secondary": (
+            None
+            if case["secondary"] is None
+            else {
+                "provider": case["secondary"]["provider"],
+                "digest": independent.digest(case["secondary"]["structure"]),
+            }
+        ),
+    }
+    versions = {"composition": fc.REVISION, "docstruct": fc.DOCSTRUCT_VERSION}
+    result = {
+        "contract": fc.CONTRACT,
+        "binding": {
+            "request_fingerprint": independent.digest(
+                {"request": request, "versions": versions}
+            ),
+            "sources_digest": independent.digest(sources),
+            "candidate_digest": independent.digest(case["expected_candidate"]),
+            "versions": versions,
+        },
+        "mode": case["mode"],
+        "sources": sources,
+        "candidate": copy.deepcopy(case["expected_candidate"]),
+    }
+    encoded = independent.canonical_json(result, allow_nan=False).encode("utf-8")
+    return request, encoded

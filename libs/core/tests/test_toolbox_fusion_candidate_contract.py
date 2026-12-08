@@ -15,6 +15,7 @@ import pytest
 from fusion_candidate_support import (
     case as fixture_case,
     exchange_for,
+    independent_exchange_for,
     load_negative,
     load_positive,
     result_for,
@@ -263,3 +264,111 @@ def test_core_payload_shape_is_distinct_from_the_contract_status():
     assert payload["provider"] == "docling+mineru"
     assert payload["document"] == DUAL_CASE["expected_candidate"]["document"]
     assert fc.fusion_candidate_evidence(parsed)["status"] == "fused"
+
+
+def _empty_dual_result() -> tuple[dict, bytes]:
+    request, _, changed = _altered_dual_result()
+    changed["candidate"]["document"] = {"elements": []}
+    changed["binding"]["candidate_digest"] = fc.digest(changed["candidate"])
+    return request, fc.canonical_json(changed).encode("utf-8")
+
+
+def test_empty_dual_candidate_is_accepted():
+    """RV-01: the published composition and its own verifier accept an empty
+    fused document when both sources share pages but carry no elements; Core
+    must accept the same result instead of refusing it as corrupt."""
+    request, encoded = _empty_dual_result()
+    verified = fc.verify_fusion_candidate(
+        encoded, request=request, trusted_result_digest=fc.fingerprint_bytes(encoded)
+    )
+    assert verified.candidate.document == {"elements": []}
+    assert fc.parse_fusion_candidate(encoded).candidate.document == {"elements": []}
+
+
+def test_non_list_fused_container_is_still_refused():
+    """The empty-list acceptance must not loosen the container-type check."""
+    _, _, changed = _altered_dual_result()
+    changed["candidate"]["document"] = {"elements": "not-a-list"}
+    changed["binding"]["candidate_digest"] = fc.digest(changed["candidate"])
+    altered = fc.canonical_json(changed).encode("utf-8")
+    with pytest.raises(fc.FusionCandidateSourceCorruptError):
+        fc.parse_fusion_candidate(altered)
+
+
+def test_independent_envelope_construction_is_verified():
+    """RV-02: build the wire envelope with a standalone reimplementation of the
+    Toolbox encoding (``toolbox_fingerprint_reference``, copied from
+    ``acessilia_toolbox.core.fingerprint`` rather than imported from
+    ``toolbox_fusion_candidate``), so a divergence in Core's canonical
+    encoding or fingerprint formula would fail this test even though every
+    self-referential fixture test still passed.
+    """
+    request, encoded = independent_exchange_for(DUAL_CASE)
+    verified = fc.verify_fusion_candidate(
+        encoded, request=request, trusted_result_digest=fc.fingerprint_bytes(encoded)
+    )
+    assert verified.candidate.document == DUAL_CASE["expected_candidate"]["document"]
+    assert verified.candidate.fusion_stats == DUAL_CASE["expected_candidate"]["fusion_stats"]
+    assert (
+        verified.candidate.fusion_evidence
+        == DUAL_CASE["expected_candidate"]["fusion_evidence"]
+    )
+
+
+def test_strict_validation_refuses_a_numeric_string_page_number():
+    """RV-03: the contract validates sources with ``strict=True``; a value
+    pydantic would otherwise coerce (a string page number) must be refused
+    the same way Core's own composition reader would refuse it.
+    """
+    request, _ = exchange_for(DUAL_CASE)
+    request["primary"]["structure"]["pages"][0]["page_number"] = "1"
+    request["context"]["input_digest"] = fc.digest(
+        {"primary": request["primary"], "secondary": request["secondary"]}
+    )
+    _, encoded = exchange_for(DUAL_CASE)
+    with pytest.raises(fc.FusionCandidateSourceCorruptError):
+        fc.verify_fusion_candidate(encoded, request=request)
+
+
+def test_well_formed_tampered_secondary_digest_is_refused():
+    """RV-05: a Core-side case with a well-formed but wrong 64-hex digest,
+    exercising the source-digest binding path. The copied
+    ``tampered-secondary-digest`` case in ``negative.json`` stays
+    byte-identical to the Toolbox original; it has 61 hex characters, so it
+    is refused by digest syntax before reaching this check, which this test
+    covers separately without touching the copied fixture.
+    """
+    request, _, changed = _altered_dual_result()
+    changed["sources"]["secondary"]["digest"] = (
+        "sha256:" + "0" * 63 + "1"
+    )
+    changed["binding"]["sources_digest"] = fc.digest(changed["sources"])
+    altered = fc.canonical_json(changed).encode("utf-8")
+    with pytest.raises(
+        fc.FusionCandidateBindingError, match="secondary source does not match"
+    ):
+        fc.verify_fusion_candidate(altered, request=request)
+
+
+def test_mapping_input_is_bound_by_the_same_limits_as_bytes(monkeypatch):
+    """RV-08: parse_fusion_candidate must apply the same byte and depth
+    limits whether the result arrives as a Mapping or as encoded bytes.
+    """
+    deep = {"contract": fc.CONTRACT, "payload": []}
+    cursor = deep["payload"]
+    for _ in range(fc.MAX_DEPTH + 2):
+        child: list = []
+        cursor.append(child)
+        cursor = child
+    with pytest.raises(fc.FusionCandidateError):
+        fc.parse_fusion_candidate(deep)
+    with pytest.raises(fc.FusionCandidateError):
+        fc.parse_fusion_candidate(fc.canonical_json(deep))
+
+    _, encoded = exchange_for(DUAL_CASE)
+    value = json.loads(encoded)
+    monkeypatch.setattr(fc, "MAX_RESULT_BYTES", 10)
+    with pytest.raises(fc.FusionCandidateError):
+        fc.parse_fusion_candidate(value)
+    with pytest.raises(fc.FusionCandidateError):
+        fc.parse_fusion_candidate(encoded)

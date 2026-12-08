@@ -223,6 +223,8 @@ def test_handler_adopts_the_verified_candidate_and_records_distinct_evidence(
 def test_present_but_corrupt_candidate_never_falls_back_locally(
     tmp_path, monkeypatch
 ):
+    """RV-07: a corrupt retained candidate propagates rather than failing the
+    method, so the executor cannot replan it to single-provider (ADR-0040)."""
     config = _config(tmp_path)
     source, result = _run_extractor(tmp_path, config, _provider())
     manifest = _manifest(source, result, config)
@@ -232,12 +234,11 @@ def test_present_but_corrupt_candidate_never_falls_back_locally(
         pytest.fail("a corrupt retained candidate fell back to local fusion")
 
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
-    outcome = fusion_handlers._handle_dual_provider_fusion_method(
-        manifest, "o-fuse", config=config
-    )
+    with pytest.raises(fc.FusionCandidateBindingError):
+        fusion_handlers._handle_dual_provider_fusion_method(
+            manifest, "o-fuse", config=config
+        )
 
-    assert outcome.success is False
-    assert "FusionCandidateBindingError" in (outcome.message or "")
     assert manifest.elements[0].text == PRIMARY_TEXTS[0]
 
 
@@ -253,12 +254,10 @@ def test_missing_reuse_record_with_candidate_evidence_never_falls_back(
         pytest.fail("a missing candidate record fell back to local fusion")
 
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
-    outcome = fusion_handlers._handle_dual_provider_fusion_method(
-        manifest, "o-fuse", config=config
-    )
-
-    assert outcome.success is False
-    assert "FusionCandidateBindingError" in (outcome.message or "")
+    with pytest.raises(fc.FusionCandidateBindingError):
+        fusion_handlers._handle_dual_provider_fusion_method(
+            manifest, "o-fuse", config=config
+        )
 
 
 def test_candidate_for_another_source_is_refused(tmp_path, monkeypatch):
@@ -271,12 +270,50 @@ def test_candidate_for_another_source_is_refused(tmp_path, monkeypatch):
         pytest.fail("a stale candidate fell back to local fusion")
 
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
-    outcome = fusion_handlers._handle_dual_provider_fusion_method(
-        manifest, "o-fuse", config=config
-    )
+    with pytest.raises(fc.FusionCandidateBindingError):
+        fusion_handlers._handle_dual_provider_fusion_method(
+            manifest, "o-fuse", config=config
+        )
 
-    assert outcome.success is False
-    assert "FusionCandidateBindingError" in (outcome.message or "")
+
+def test_mono_candidate_is_refused_for_a_dual_invocation():
+    """RV-04: the invocation's mode must bind, not just its sources.
+
+    The invocation's primary source is built to match the mono fixture's
+    primary exactly, so only the mode differs; this isolates the mode check
+    from the pre-existing source-digest check.
+    """
+    mono_item = fixture_case("mono-single-source")
+    request, encoded = exchange_for(mono_item)
+    exchange = FusionCandidateExchange(
+        request=request, result=encoded, trusted_result_digest=fc.fingerprint_bytes(encoded)
+    )
+    invocation = fusion_module.FusionCandidateInvocation(
+        primary_res=extraction_envelope(mono_item, "primary"),
+        secondary_res={"status": "succeeded", "document": {"pages": [], "elements": []}},
+        primary_provider=mono_item["primary"]["provider"],
+        secondary_provider="mineru",
+        mode="dual",
+    )
+    with pytest.raises(fc.FusionCandidateBindingError):
+        fusion_module.consume_fusion_candidate(exchange, invocation)
+
+
+def test_mismatched_strategy_is_refused():
+    """RV-04: the invocation's strategy must bind too, where the request carries one."""
+    request, encoded = exchange_for(ITEM)
+    exchange = FusionCandidateExchange(
+        request=request, result=encoded, trusted_result_digest=fc.fingerprint_bytes(encoded)
+    )
+    invocation = fusion_module.FusionCandidateInvocation(
+        primary_res=extraction_envelope(ITEM, "primary"),
+        secondary_res=extraction_envelope(ITEM, "secondary"),
+        primary_provider="docling",
+        secondary_provider="mineru",
+        strategy="other-strategy",
+    )
+    with pytest.raises(fc.FusionCandidateBindingError):
+        fusion_module.consume_fusion_candidate(exchange, invocation)
 
 
 def test_reusing_the_candidate_does_not_recompute_fusion(tmp_path, monkeypatch):

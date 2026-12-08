@@ -60,8 +60,10 @@ SUPPORTED_STRATEGIES = frozenset({"default"})
 MODES = frozenset({"mono", "dual"})
 STATUS_BY_MODE = {"mono": "single-source", "dual": "fused"}
 
-#: The same bounded shapes the composition enforces (PR #266).
-MAX_BYTES = 8 * 1024 * 1024
+#: The same bounded shapes the composition enforces (PR #266). The composition
+#: also bounds its own request payload at 8 MiB; Core never parses a request
+#: payload (it only ever holds one as an already-decoded mapping), so that
+#: bound has no corresponding constant here.
 MAX_RESULT_BYTES = 16 * 1024 * 1024
 MAX_DEPTH = 32
 MAX_ELEMENTS = 20_000
@@ -238,12 +240,17 @@ def _value_and_bytes(
 ) -> tuple[dict[str, Any], bytes]:
     if isinstance(result, Mapping):
         try:
-            value = json.loads(canonical_json(dict(result)))
+            text = canonical_json(dict(result))
         except (TypeError, ValueError, RecursionError, UnicodeError):
             raise FusionCandidateError(
                 "Fusion result must be bounded strict UTF-8 JSON."
             ) from None
-        return value, canonical_json(value).encode("utf-8")
+        # Route through the same byte-limit and depth checks as the bytes/text
+        # forms: a Mapping input must not accept what those forms refuse.
+        return (
+            _parse_json(text, limit=limit, error=FusionCandidateError),
+            text.encode("utf-8"),
+        )
     if isinstance(result, (bytes, bytearray)):
         raw = bytes(result)
         if len(raw) > limit:
@@ -352,8 +359,13 @@ def _validate_structure(structure: Any) -> None:
     if any(not isinstance(item, dict) for item in pages_raw + elements_raw):
         raise FusionCandidateSourceCorruptError("Source entries must be objects.")
     try:
-        pages = [PageDescriptor.model_validate(page) for page in pages_raw]
-        elements = [ManifestElement.model_validate(element) for element in elements_raw]
+        pages = [
+            PageDescriptor.model_validate(page, strict=True) for page in pages_raw
+        ]
+        elements = [
+            ManifestElement.model_validate(element, strict=True)
+            for element in elements_raw
+        ]
     except ValueError:
         raise FusionCandidateSourceCorruptError("Invalid source structural fields.") from None
     if document_invariant_findings(pages, elements):
@@ -394,9 +406,16 @@ def _validate_fused_element(
 
 
 def _validate_fused_document(document: Any, page_numbers: set[int] | None) -> None:
+    """Validate a fused ``{elements}`` candidate, including the empty case.
+
+    The composition publishes an empty ``elements`` list when both sources
+    share pages but carry no elements, and its own verifier accepts an empty
+    list; refusing it here would make Core reject a result the contract
+    permits.
+    """
     value = _exact_keys(document, {"elements"}, FusionCandidateSourceCorruptError)
     elements = value["elements"]
-    if not isinstance(elements, list) or not elements or len(elements) > MAX_ELEMENTS:
+    if not isinstance(elements, list) or len(elements) > MAX_ELEMENTS:
         raise FusionCandidateSourceCorruptError("Unsupported fused element container.")
     for expected_order, element in enumerate(elements, start=1):
         _validate_fused_element(element, expected_order, page_numbers)

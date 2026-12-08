@@ -136,11 +136,30 @@ self-reference limitation; matching them does not establish correctness. The
 comparison is fixture evidence, not live-provider or cross-process evidence.
 
 The negative cases mutate the published result (text, status, mode, provider,
-source digest, stats) and expect a binding refusal both with the original
-trusted digest and with a digest recomputed from the altered bytes. Additional
-tests cover corrupt sources, missing/incompatible sources, an unsupported
-strategy, stale versions, duplicate JSON keys, non-finite numbers, depth and
-element limits, and trusted-digest mismatch.
+stats, and a malformed secondary digest) and expect a binding refusal both
+with the original trusted digest and with a digest recomputed from the
+altered bytes. The copied `tampered-secondary-digest` case uses a
+61-character value, so it is refused by digest syntax before it reaches the
+source-digest binding check; a Core-side `test_well_formed_tampered_secondary_digest_is_refused`
+exercises that binding path separately with a well-formed but wrong
+64-character digest, without touching the byte-identical Toolbox copy.
+Additional tests cover corrupt sources, missing/incompatible sources, an
+unsupported strategy, stale versions, duplicate JSON keys, non-finite
+numbers, depth and element limits, trusted-digest mismatch, an empty dual
+candidate (accepted, matching the composition's own verifier), strict
+source validation (a coerced numeric-string field is refused, matching the
+contract's `strict=True`), and the `Mapping` input form (bound by the same
+byte/depth limits as bytes and text).
+
+`test_independent_envelope_construction_is_verified` builds one of the
+published cases' wire envelope with `toolbox_fingerprint_reference`, a
+literal copy of `acessilia_toolbox.core.fingerprint`'s own
+`canonical_json`/`fingerprint_bytes` kept apart from
+`toolbox_fusion_candidate.py`. Every other positive/negative test builds its
+envelope with `toolbox_fusion_candidate`'s own `canonical_json`/`digest`; a
+wrong encoding or fingerprint formula there would make every one of those
+tests pass while rejecting every real candidate. This one test does not
+depend on that implementation to build its input.
 
 ## Consumer guards
 
@@ -153,10 +172,23 @@ preparatory producer (a fixture exchange) and proves:
   adoption evidence;
 - a present-but-corrupt candidate, a candidate for another source, and a
   candidate record without a reuse record all fail closed without calling the
-  local producer;
+  local producer, by propagating `FusionCandidateBindingError` rather than
+  becoming an ordinary failed `MethodResult`;
+- a mono candidate is refused for a dual invocation, and a mismatched
+  request strategy is refused, even when the candidate's own sources match;
 - a provider error and a typed cancellation propagate without invoking the
   local producer;
 - warm reuse verifies without recomputing fusion.
+
+`FusionCandidateBindingError` propagating out of the handler is, by itself,
+not enough: `ExecutorAgent._run_obligation_handler` only withholds the
+ordinary alternative-method replan for a short list of known refusal types
+(`ToolboxAuthorityMismatch`, `ToolboxAuthoritySubstituted`,
+`ToolboxAuthorityUnconfirmed`, `ToolboxOperationCancelled`,
+`ToolboxProviderOutputInvalid`). `FusionCandidateBindingError` is added to
+that list for the same ADR-0040 reasoning Toolbox output-contract failures
+already get; `tests/test_dual_provider_fusion.py::test_pddl_does_not_replan_a_refused_dual_fusion_to_single_provider`
+is parametrized to cover it end to end through the real executor.
 
 ## Remaining gaps and decisions
 

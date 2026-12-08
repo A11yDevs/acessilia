@@ -240,10 +240,26 @@ def _structure(document: dict[str, Any]) -> dict[str, Any]:
     return {"pages": document.get("pages") or [], "elements": document.get("elements") or []}
 
 
+def _check_invocation_strategy(
+    request: Mapping[str, Any], invocation: FusionCandidateInvocation
+) -> None:
+    """Refuse an exchange answering a different strategy than was invoked."""
+    context = request.get("context") if isinstance(request, Mapping) else None
+    strategy = context.get("strategy") if isinstance(context, Mapping) else None
+    if strategy != invocation.strategy:
+        raise FusionCandidateBindingError(
+            "The fusion candidate request strategy does not match the invocation."
+        )
+
+
 def _check_invocation_sources(
     candidate: FusionCandidateResult, invocation: FusionCandidateInvocation
 ) -> None:
     """Refuse a result the producer did not build from these exact sources."""
+    if candidate.mode != invocation.mode:
+        raise FusionCandidateBindingError(
+            "The fusion candidate's mode does not match the invocation."
+        )
     primary = _structure(invocation.primary_res.get("document") or {})
     expected = {
         "provider": invocation.primary_provider,
@@ -295,6 +311,7 @@ def consume_fusion_candidate(
         request=exchange.request,
         trusted_result_digest=exchange.trusted_result_digest,
     )
+    _check_invocation_strategy(exchange.request, invocation)
     _check_invocation_sources(candidate, invocation)
     return candidate
 
