@@ -176,8 +176,15 @@ def _effective_configuration() -> dict[str, str]:
         name: value
         for name, value in os.environ.items()
         if name.startswith(prefixes)
+        and name != "CUDA_VISIBLE_DEVICES"
         and not any(part in name.upper() for part in excluded_names)
     }
+    visible_devices = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if visible_devices is not None:
+        # Slurm may assign different device indices to equivalent jobs.
+        values["CUDA_VISIBLE_DEVICE_COUNT"] = str(
+            sum(device.strip() not in {"", "-1"} for device in visible_devices.split(","))
+        )
     encoded = json.dumps(values, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return {"sha256": _sha256(encoded)}
 
@@ -252,7 +259,7 @@ def collect(toolbox_root: Path, provider: str) -> dict[str, object]:
     model_inventory = {
         "huggingface_revisions": _hf_model_revisions(),
         "mineru_model_dirs": (
-            _mineru_model_inventory(config_files["mineru"])
+            _mineru_model_inventory(config_files["mineru_tools"])
             if provider == "mineru"
             else {"available": False}
         ),

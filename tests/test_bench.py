@@ -877,7 +877,7 @@ def test_cpu_model_reads_proc_cpuinfo_when_platform_processor_is_empty(tmp_path,
     assert deployment_identity._cpu_model(cpuinfo) == "Example CPU 9000"
 
 
-def test_mineru_model_inventory_tracks_local_model_file_metadata(tmp_path):
+def test_mineru_deployment_collect_tracks_local_model_file_metadata(tmp_path, monkeypatch):
     model_dir = tmp_path / "models" / "pipeline"
     model_dir.mkdir(parents=True)
     weights = model_dir / "weights.safetensors"
@@ -886,13 +886,103 @@ def test_mineru_model_inventory_tracks_local_model_file_metadata(tmp_path):
     config.write_text(
         json.dumps({"models-dir": {"pipeline": str(model_dir)}}), encoding="utf-8"
     )
-    before = deployment_identity._mineru_model_inventory(config)
+    providers_config = tmp_path / "providers.yaml"
+    providers_config.write_text("providers: {}")
+    for venv in (".venv", ".venv-mineru"):
+        python = tmp_path / venv / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.symlink_to(sys.executable)
+    monkeypatch.setenv("TOOLBOX_PROVIDERS_CONFIG", str(providers_config))
+    monkeypatch.setenv("MINERU_TOOLS_CONFIG_JSON", str(config))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf"))
+    monkeypatch.setattr(deployment_identity, "_gpu_identity", lambda: [])
+    before = deployment_identity.collect(tmp_path, "mineru")
 
     weights.write_bytes(b"weights-v2")
     os.utime(weights, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
-    after = deployment_identity._mineru_model_inventory(config)
+    after = deployment_identity.collect(tmp_path, "mineru")
 
-    assert before["pipeline"]["inventory_sha256"] != after["pipeline"]["inventory_sha256"]
+    assert before["provider_configurations"]["mineru_tools"]["sha256"] == sha256_file(config)
+    assert before["model_inventory"]["mineru_model_dirs"]["pipeline"]["file_count"] == 1
+    assert before["model_inventory_sha256"] != after["model_inventory_sha256"]
+
+
+def test_slurm_fingerprint_excludes_job_ports_and_gpu_indices(monkeypatch):
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1")
+    monkeypatch.setenv("MINERU_SERVE_URL", "http://localhost:5012")
+    monkeypatch.setenv("TOOLBOX_BASE_URL", "http://localhost:8012")
+    monkeypatch.setenv("MINERU_MODEL_SOURCE", "local")
+    fingerprint = deployment_identity._effective_configuration()
+
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "2,3")
+    monkeypatch.setenv("MINERU_SERVE_URL", "http://localhost:5022")
+    monkeypatch.setenv("TOOLBOX_BASE_URL", "http://localhost:8022")
+    assert deployment_identity._effective_configuration() == fingerprint
+
+    monkeypatch.setenv("MINERU_MODEL_SOURCE", "huggingface")
+    assert deployment_identity._effective_configuration() != fingerprint
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Slurm batch jobs require Bash")
+def test_slurm_collects_identity_after_configuring_the_service_environment(tmp_path, monkeypatch):
+    repos = tmp_path / "repos"
+    repos.mkdir()
+    source = Path(__file__).resolve().parents[1]
+    (repos / "acessilia").symlink_to(source, target_is_directory=True)
+    toolbox = repos / "acessilia-toolbox"
+    collector = toolbox / ".venv" / "bin" / "python"
+    collector.parent.mkdir(parents=True)
+    (toolbox / "providers-config.yaml").write_text("providers: {}")
+    subprocess.run(["git", "init", "-q", str(toolbox)], check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit",
+         "--no-verify", "--allow-empty", "-qm", "fixture"],
+        cwd=toolbox, check=True,
+    )
+    collector.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "keys = ('DOCLING_DEVICE', 'MINERU_DEVICE_MODE', 'MINERU_MODEL_SOURCE', "
+        "'OMP_NUM_THREADS', 'DOCLING_NUM_THREADS', 'DOCLING_SERVE_ENG_LOC_NUM_WORKERS', "
+        "'DOCLING_SERVE_ENABLE_UI', 'TOOLBOX_PROVIDER', 'TOOLBOX_TIMEOUT_SECONDS')\n"
+        "print(json.dumps({key: os.environ.get(key) for key in keys}), file=sys.stderr)\n"
+        "sys.exit(23)\n"
+    )
+    collector.chmod(0o755)
+    monkeypatch.setenv("WS", str(tmp_path))
+    monkeypatch.setenv("CACHE_ROOT", str(tmp_path / "cache"))
+    monkeypatch.setenv("BENCH_VAR", str(tmp_path / "bench"))
+    monkeypatch.setenv("ROOT", str(tmp_path / "data"))
+    monkeypatch.setenv("DATASET", "drdocbench")
+    monkeypatch.setenv("RUN", "mineru-test")
+    monkeypatch.setenv("PROVIDER", "mineru")
+    monkeypatch.setenv("SLURM_JOB_ID", "123")
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "12")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    monkeypatch.setenv("MINERU_MODEL_SOURCE", "huggingface")
+    monkeypatch.setenv("TOOLBOX_PROVIDERS_CONFIG", str(toolbox / "providers-config.yaml"))
+    for name in ("HF_HOME", "UV_CACHE_DIR", "PIP_CACHE_DIR", "TORCH_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(name, raising=False)
+
+    result = subprocess.run(
+        ["bash", str(source / "scripts/bench/slurm/bench.sbatch")],
+        capture_output=True, text=True, check=False,
+    )
+
+    # The collector exits before either service is launched.
+    assert result.returncode == 1, result.stderr
+    observed = json.loads(result.stderr.strip())
+    assert observed == {
+        "DOCLING_DEVICE": "cpu",
+        "MINERU_DEVICE_MODE": "cpu",
+        "MINERU_MODEL_SOURCE": "local",
+        "OMP_NUM_THREADS": "12",
+        "DOCLING_NUM_THREADS": "12",
+        "DOCLING_SERVE_ENG_LOC_NUM_WORKERS": "1",
+        "DOCLING_SERVE_ENABLE_UI": "0",
+        "TOOLBOX_PROVIDER": "mineru",
+        "TOOLBOX_TIMEOUT_SECONDS": "3600",
+    }
 
 
 def test_toolbox_source_fingerprint_does_not_hash_model_weight_contents(tmp_path):

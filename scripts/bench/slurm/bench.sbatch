@@ -26,10 +26,6 @@ toolbox_identity=$(
   } | sha256sum
 ) || exit 1
 export BENCH_SLURM_TOOLBOX_SHA256=${toolbox_identity%% *}
-BENCH_SLURM_DEPLOYMENT_JSON=$("$TB/.venv/bin/python" \
-  "$ACC/scripts/bench/slurm/deployment_identity.py" "$TB" "$PROVIDER") || exit 1
-export BENCH_SLURM_DEPLOYMENT_JSON
-
 B=$(( (SLURM_JOB_ID % 100) * 10 ))
 DOCLING_PORT=$((5001 + B)); MINERU_PORT=$((5002 + B)); TOOLBOX_PORT=$((8002 + B))
 export DOCLING_SERVE_URL=http://localhost:$DOCLING_PORT
@@ -46,6 +42,10 @@ else
 fi
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-8} DOCLING_NUM_THREADS=${SLURM_CPUS_PER_TASK:-8}
 export DOCLING_SERVE_ENABLE_UI=0 DOCLING_SERVE_ENG_LOC_NUM_WORKERS=1 MINERU_MODEL_SOURCE=local
+BENCH_SLURM_DEPLOYMENT_JSON=$("$TB/.venv/bin/python" \
+  "$ACC/scripts/bench/slurm/deployment_identity.py" "$TB" "$PROVIDER") || exit 1
+export BENCH_SLURM_DEPLOYMENT_JSON
+
 echo "JOB=$SLURM_JOB_ID DATASET=$DATASET SPLIT=$SPLIT RUN=$RUN PROVIDER=$PROVIDER ROOT=$ROOT"
 echo "acessilia=$(git -C "$ACC" rev-parse --short HEAD) toolbox=$(git -C "$TB" rev-parse --short HEAD)"
 
