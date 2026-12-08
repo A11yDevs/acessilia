@@ -84,8 +84,13 @@ _UNICODE_MATH_MAP: dict[str, str] = {
 def bare_latex(latex: str) -> str:
     """Strip one pair of outer math delimiters and collapse whitespace.
 
+    Delimiters are ``$$...$$``, ``$...$``, ``\\[...\\]``, ``\\(...\\)`` or one
+    ``\\begin{equation}...\\end{equation}``/``\\begin{equation*}...\\end{equation*}``
+    wrapper (the same ``_EQUATION_ENV_RE`` ``strip_latex_delimiters`` uses).
     Leaves the expression itself untouched, unlike ``normalize_latex``, which
-    rewrites symbols. Returns ``""`` when nothing but delimiters is left.
+    rewrites symbols. Only the outermost pair is stripped, so a nested or
+    repeated wrapper leaves its inner delimiters in place. Returns ``""`` when
+    nothing but delimiters and whitespace is left.
     """
     text = latex.strip()
     if text.startswith("$$") and text.endswith("$$") and len(text) > 4:
@@ -96,6 +101,10 @@ def bare_latex(latex: str) -> str:
         text.startswith("\\(") and text.endswith("\\)")
     ):
         text = text[2:-2]
+    else:
+        match = _EQUATION_ENV_RE.match(text)
+        if match:
+            text = match.group(1)
     if not text.strip("$ "):
         return ""
     return " ".join(text.split())

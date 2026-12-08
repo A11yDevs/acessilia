@@ -237,6 +237,24 @@ def test_the_2_4_readability_gate_counts_mathml_only_when_it_is_mathml(text, mat
     assert _formula_has_readable_content(verbalize, manifest) is readable
 
 
+@pytest.mark.parametrize(
+    ("text", "readable"),
+    [
+        pytest.param(r"\begin{equation}x + y\end{equation}", True, id="equation-env-with-content"),
+        pytest.param(r"\begin{equation}   \end{equation}", False, id="equation-env-whitespace-only"),
+    ],
+)
+def test_the_readability_gate_sees_through_an_equation_environment(text, readable) -> None:
+    """#1121: bare_latex (the gate's normalize_latex) now strips one outer
+    \\begin{equation} wrapper, so a whitespace-only one is no longer mistaken
+    for readable LaTeX just because it still contains the wrapper's text."""
+    formula = build_element("f1", "formula", text=text)
+    verbalize = build_obligation("verbalize-formula", ["f1"], ["mathml", "human-review"])
+    manifest = build_manifest([formula], [verbalize])
+
+    assert _formula_has_readable_content(verbalize, manifest) is readable
+
+
 def _plan_state(manifest: ProcessingManifest, selected: list[str], **recovery) -> dict:
     plan = NominalPlan(
         plan_id="plan-legacy",
