@@ -167,14 +167,21 @@ def test_the_retired_method_is_gone_from_every_catalogue(method, kind) -> None:
     assert specs[kind] == []
 
 
-def test_a_delimited_formula_is_observed_but_not_planned() -> None:
+def test_a_delimited_formula_is_neither_observed_nor_planned() -> None:
     formula = build_element("f1", "formula", text="$ x + y $")
 
     observations, obligations = inspect_document_needs([formula])
 
-    assert [item.kind for item in observations] == ["normalize-formula-detected"]
-    assert observations[0].evidence == {"before": "$ x + y $", "after": "x + y"}
+    assert observations == []
     assert obligations == []
+
+
+def test_a_historical_manifest_with_normalize_formula_detected_still_validates() -> None:
+    payload = _legacy_manifest(kind="normalize-formula").model_dump(mode="json", by_alias=True)
+
+    manifest = ProcessingManifest.model_validate(payload)
+
+    assert [item.kind for item in manifest.observations] == ["normalize-formula-detected"]
 
 
 def test_an_observation_only_kind_refuses_to_plan() -> None:

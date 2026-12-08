@@ -1,4 +1,4 @@
-"""Pure text, formula and legacy-Unicode detectors for manifest needs."""
+"""Pure text and legacy-Unicode detectors for manifest needs."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from collections import Counter
 from acessilia_core.manifest.detectors.types import NeedCandidate
 from acessilia_core.manifest.models import ManifestElement
 from docstruct.tables.ast import raw_rows_from_table_ast as _rows_from_table_ast
-from docstruct.text.latex import normalize_latex
 from docstruct.text.unicode_repair import detect_legacy_unicode
 
 TEXT_NORMALIZATION_ELEMENT_TYPES = frozenset(
@@ -66,8 +65,8 @@ def detect_text_and_formula_normalizations(
 
     Each supplied nonempty prose target belongs to exactly one page cohort.
     Later discoveries form new cohorts over the supplied new elements only;
-    they do not reopen an earlier cohort. A delimited formula is recorded as an
-    observation only; its conversions strip the delimiters (#804).
+    they do not reopen an earlier cohort. Formula normalization emission was
+    retired (#804, #1111); formula conversions strip delimiters themselves.
     """
     pages: dict[int | None, list[ManifestElement]] = {}
     for element in elements:
@@ -77,23 +76,9 @@ def detect_text_and_formula_normalizations(
         targets.sort(key=lambda element: (element.reading_order, element.id))
     candidates: list[NeedCandidate] = []
     for element in elements:
-        text = element.text or ""
-        if not text:
+        if not element.text:
             continue
-        if element.type == "formula":
-            normalized = normalize_latex(text)
-            if normalized != text:
-                candidates.append(
-                    NeedCandidate(
-                        "normalize-formula",
-                        [element],
-                        {"before": text, "after": normalized},
-                        # Evidence only (#804): the conversions strip the
-                        # delimiters themselves, so nothing is planned.
-                        emit_obligation=False,
-                    )
-                )
-        elif element.type in TEXT_NORMALIZATION_ELEMENT_TYPES:
+        if element.type in TEXT_NORMALIZATION_ELEMENT_TYPES:
             # Emit once, at the page's first prose occurrence; targets are canonical.
             targets = pages.pop(element.page_number, [])
             if targets:

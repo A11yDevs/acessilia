@@ -588,9 +588,6 @@
       "libs/core/src/acessilia_core/manifest/builder.py": [
         "has_latex_markup"
       ],
-      "libs/core/src/acessilia_core/manifest/detectors/text.py": [
-        "normalize_latex"
-      ],
       "libs/core/src/acessilia_core/pipeline/canonical_builder.py": [
         "bare_latex"
       ],
