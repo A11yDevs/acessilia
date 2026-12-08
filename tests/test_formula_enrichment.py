@@ -67,6 +67,13 @@ def test_normalize_latex_strips_delimiters():
     assert normalize_latex("  x  =  1  ") == "x = 1"
 
 
+def test_normalize_latex_strips_one_equation_environment():
+    """#1121: bare_latex now sees through \\begin{equation}, like strip_latex_delimiters."""
+    assert normalize_latex(r"\begin{equation}E=mc^2\end{equation}") == "E=mc^2"
+    assert normalize_latex(r"\begin{equation*}E=mc^2\end{equation*}") == "E=mc^2"
+    assert normalize_latex(r"\begin{equation}   \end{equation}") == ""
+
+
 def test_label_spoken_formula():
     assert label_spoken_formula("a sobre b") == "Fórmula: a sobre b"
     assert label_spoken_formula("  ") == ""
@@ -139,6 +146,24 @@ def test_canonical_document_enriches_math_blocks(toolbox_math):
     assert block["metadata"]["mathml"] == FAKE_MATHML
     assert block["alt_text"] == "Fórmula: maiúscula e é igual a, m c ao quadrado"
     assert not document.get("technical_warnings")
+
+
+def test_canonical_document_strips_equation_environment_wrapper(toolbox_math):
+    """#1121: canonical_builder.normalize (bare_latex) strips a
+    \\begin{equation} wrapper before the block text is stored and sent to the
+    Toolbox, instead of showing the literal wrapper in the delivered document."""
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+
+    document = build_canonical_document(
+        {"pages": [{"blocks": [
+            {"type": "math", "text": r"\begin{equation}E=mc^2\end{equation}"},
+        ]}]},
+        title="t", toolbox=toolbox_config(),
+    )
+
+    block = document["sections"][0]["blocks"][0]
+    assert block["text"] == "E=mc^2"
+    assert toolbox_math == {"convert": ["E=mc^2"], "verbalize": ["E=mc^2"]}
 
 
 def test_rejected_formula_keeps_latex_and_is_counted(monkeypatch, toolbox_math):
