@@ -78,12 +78,15 @@ uv run python -m scripts.bench score --dataset drdocbench --split dev --run base
 # 4. Depois de uma mudança, roda e pontua de novo com outro nome e compara
 uv run python -m scripts.bench compare var/bench/drdocbench/dev/baseline var/bench/drdocbench/dev/candidate
 
-# 5. Empacota uma execução para o benchmark (Dr.DocBench: submission.zip do EvalAI)
-uv run python -m scripts.bench submit --dataset drdocbench --split test --run baseline
+# 5. Roda o split test completo e empacota as predições para o EvalAI
+uv run python -m scripts.bench download --dataset drdocbench --split test
+uv run python -m scripts.bench run --dataset drdocbench --split test --run submission
+uv run python -m scripts.bench submit --dataset drdocbench --split test --run submission
 ```
 
 `--root` aponta para uma árvore local existente em vez de `var/bench/.../data`;
 `run` também aceita `--sample N`, `--item <id>`, `--provider` e `--save-raw`.
+Mantenha a raiz do dataset separada do diretório da execução e de suas predições.
 Cada execução grava `run-manifest.json` com hashes das imagens selecionadas e
 referências, identidade do Core e dos pacotes, configuração efetiva da Toolbox,
 hashes das saídas, estado por página e tempos observados. O manifesto não grava
@@ -149,26 +152,34 @@ páginas pontuáveis (amostra pequena demais) ou quando a cobertura das métrica
 do gate diverge entre as rodadas. Valores que não podem ser calculados saem
 como `null`.
 
-O avaliador local v3 pareia tabelas e fórmulas display por ordem de aparição.
-Cada elemento sem par vale zero, inclusive quando a previsão omite só parte
-da referência. Quando nenhum dos lados contém tabelas ou fórmulas, o componente
-vale 100 como verdadeiro negativo; assim, remover um elemento alucinado não
-faz a métrica desaparecer de uma rodada. O denominador da página conta pares
-válidos e elementos sem par. O TEDS local ignora a mesclagem de células e o
-CDM local compara multiconjuntos de tokens. Para usar o avaliador v3, repontue
-as duas rodadas offline. O gate exige o protocolo `toolbox-structure@2`, que
-desativa o enriquecimento remoto de fórmulas.
+O avaliador local v4 pareia tabelas e fórmulas display por ordem de aparição.
+TEDS e CDM medem a extração nas páginas cuja referência contém o elemento
+correspondente. Cada elemento sem par vale zero, inclusive quando a previsão
+omite só parte da referência. O denominador da página conta pares válidos e
+elementos sem par. Nas páginas cuja referência não contém tabela ou fórmula,
+a especificidade correspondente vale 100 se a previsão também não contém
+esse elemento e zero se contém um ou mais. A especificidade de tabelas segue
+a tolerância de regressão do gate nos dois subconjuntos e fica fora do Overall.
+CDM e especificidade de fórmulas são diagnósticos. O TEDS local ignora a
+mesclagem de células e o CDM local compara multiconjuntos de tokens. Para usar
+o avaliador v4, repontue as duas rodadas offline. O gate exige o protocolo
+`toolbox-structure@2`, que desativa o enriquecimento remoto de fórmulas.
 
 O resultado fica em `comparison.json` e registra se a compatibilidade
-permitiu aplicar o gate de melhoria. `CDM` é apenas diagnóstico e não participa
-deste gate. A comparação é rejeitada se faltar manifesto concluído e com
-artefatos verificados, ou se divergirem revisão do dataset, seleção,
+permitiu aplicar o gate de melhoria. A comparação é rejeitada se faltar
+manifesto concluído e com artefatos verificados, ou se divergirem revisão do dataset, seleção,
 referências, unidade, protocolo de pontuação ou cobertura das métricas do gate.
-A cobertura de CDM fica visível em `metric_coverage_differences`, mas não pode
-bloquear o gate. O relatório compara a identidade observada de providers e
+A cobertura das métricas diagnósticas aparece em `metric_coverage_differences`.
+O relatório compara a identidade observada de providers e
 modelos em `environment_differences`, junto com software, hardware e
-configuração efetiva, para explicitar mudanças intencionais do runtime. IDs de
-item/página duplicados invalidam a comparação, em vez de sobrescrever uma linha.
+configuração efetiva. Cada relatório de pontuação vincula as linhas de página
+aos hashes exatos das predições e referências lidas. Se uma retomada regenerar
+as predições, repontue a execução antes de comparar. IDs de item/página
+duplicados invalidam a comparação.
+
+`submit` empacota predições verificadas de uma execução que cobre todo o
+split local e publica o ZIP de forma atômica. Substituir uma execução ou
+regenerar suas predições remove o ZIP anterior.
 
 O manifesto reutiliza o contrato de identidade e relatório definido para a
 #370. Este protocolo de estrutura não chama a pipeline de processamento do
@@ -231,19 +242,34 @@ isoladas; execução de campanhas públicas e relatórios oficiais ficam no
 | Job | O quê |
 |---|---|
 | `setup.sbatch` | venvs e modelos da Toolbox, do docling-serve e do MinerU, venv deste repositório; opcionalmente um snapshot de dataset do HuggingFace (`HF_DATASET`, `HF_PATTERN`, `DATASET_DIR`) |
-| `bench.sbatch` | sobe o provider (`PROVIDER=docling\|mineru`) e a Toolbox dentro do job, em portas derivadas do id do job, e roda `scripts.bench run --resume` e `score` |
-| `eval_official.sbatch` | adquire o lock e valida cada execução concluída, cria um snapshot das previsões, referências e entradas, e pontua esse snapshot imutável com `$WS/repos/DrDocBench` (`CONFIG` é a configuração do avaliador; `cdm_env.sh` para o CDM) |
+| `bench.sbatch` | reserva no nó as portas derivadas do ID do job, sobe o provider (`PROVIDER=docling\|mineru`) e a Toolbox, roda `scripts.bench run --resume` e pontua execuções bem-sucedidas com `SCORE=1` |
+| `eval_official.sbatch` | valida e cria o snapshot de cada execução concluída do split inteiro sob lock e o pontua com `$WS/repos/DrDocBench` (`CONFIG` é a configuração do avaliador; `cdm_env.sh` para o CDM) |
+
+`bench.sbatch` usa `flock` para reservar as portas entre jobs do mesmo
+workspace no mesmo nó. Se a faixa estiver reservada ou uma porta necessária
+já estiver em uso, o job falha antes de iniciar os serviços. Ao receber um
+cancelamento, aguarda o processo Python salvar o checkpoint. Falhas de
+pontuação também fazem o job falhar.
+
+Cada avaliação oficial grava as saídas brutas em um diretório próprio sob
+`official/`. Antes de publicar `official_metric_result.json`, o job readquire
+o lock e verifica se a execução atual e seus artefatos ainda correspondem ao
+snapshot avaliado. O resultado inclui o ID da execução e os hashes do snapshot
+e do inventário de arquivos em `acessilia_snapshot`. Substituir a execução ou
+regenerar as previsões invalida o resultado compartilhado.
 
 A porta local da Toolbox pode mudar entre jobs. Retomar o mesmo `RUN` ainda
 exige o mesmo commit da Toolbox, as mesmas alterações rastreadas, a mesma
 configuração do provider e os demais campos de identidade da rodada. O
 manifesto também registra as versões dos pacotes instalados nos ambientes da
-Toolbox e do provider, hashes das configurações efetivas, revisões de modelos
-do HuggingFace, metadados do inventário local de modelos Docling e MinerU e
+Toolbox e do provider, hashes das configurações efetivas após os exports do
+job e antes de iniciar os serviços, revisões de modelos do HuggingFace,
+metadados do inventário local de modelos Docling e MinerU e
 modelos de CPU/GPU e versões do driver quando disponíveis. Os pesos grandes
 dos modelos não são hashados pelo conteúdo. Para um dataset materializado, defina
 `DATASET_REVISION` com o SHA completo do commit de origem para que o job
-registre a revisão usada na comparação.
+registre a revisão usada na comparação. Se a raiz do dataset for um checkout
+Git, qualquer revisão explícita deve corresponder ao commit atual.
 
 ```bash
 cd $WS

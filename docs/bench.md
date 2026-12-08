@@ -76,12 +76,15 @@ uv run python -m scripts.bench score --dataset drdocbench --split dev --run base
 # 4. After a change, run and score again under another name and compare
 uv run python -m scripts.bench compare var/bench/drdocbench/dev/baseline var/bench/drdocbench/dev/candidate
 
-# 5. Package a run for the benchmark (Dr.DocBench: EvalAI submission.zip)
-uv run python -m scripts.bench submit --dataset drdocbench --split test --run baseline
+# 5. Run the full test split and package its predictions for EvalAI
+uv run python -m scripts.bench download --dataset drdocbench --split test
+uv run python -m scripts.bench run --dataset drdocbench --split test --run submission
+uv run python -m scripts.bench submit --dataset drdocbench --split test --run submission
 ```
 
 `--root` points at an existing local tree instead of `var/bench/.../data`;
 `run` also takes `--sample N`, `--item <id>`, `--provider` and `--save-raw`.
+Keep the dataset root separate from the run directory and its predictions.
 Each run writes `run-manifest.json` with selected input and reference hashes,
 Core and package identity, effective Toolbox configuration, output hashes,
 per-page status and observed durations. It never records the API key or raw
@@ -146,26 +149,33 @@ tolerance. It exits 1 when the candidate is rejected, including when one of the
 subsets has no scorable pages (too small a sample) or when gate-metric coverage
 differs between the runs. Values that cannot be computed are printed as `null`.
 
-The local evaluator v3 pairs tables and display formulas by appearance. Each
-unmatched element contributes zero, including when a page omits only part of
-the reference. When neither side contains tables or formulas, the component
-scores 100 as a true negative, so removing a hallucinated element cannot make
-the metric disappear from one run. The per-page denominator counts valid pairs
-plus unmatched elements. Local TEDS ignores cell spans while local CDM compares
-bags of tokens. Rescore both runs offline to use evaluator v3. Only structure
-protocol `toolbox-structure@2` is eligible for this gate because it disables
-remote formula enrichment.
+The local evaluator v4 pairs tables and display formulas by appearance.
+TEDS and CDM measure extraction on pages whose references contain the
+corresponding element. Each unmatched element contributes zero, including when
+a page omits only part of the reference. The per-page denominator counts valid
+pairs plus unmatched elements. On pages without a reference table or formula,
+the corresponding specificity metric is 100 if no such element was predicted
+and zero if one or more were predicted. Table specificity uses the gate's
+regression tolerance in both subsets and is excluded from the Overall. CDM
+and formula specificity are diagnostic. Local TEDS ignores cell spans and
+local CDM compares bags of tokens. Rescore both runs offline for evaluator
+v4. The gate requires structure protocol `toolbox-structure@2`, which
+disables remote formula enrichment.
 
 The comparison is written to `comparison.json` and records whether compatibility
-allowed the improvement gate to run. `CDM` is diagnostic only and is not part of this
-gate. A comparison is rejected when either run lacks a completed,
-artifact-verified manifest, or the dataset revision, selection, references,
-unit, scoring protocol or gate-metric coverage differs. CDM coverage remains
-visible in `metric_coverage_differences` but cannot block this diagnostic-only
-metric's gate. The report compares observed provider and model identity in
-`environment_differences` alongside software, hardware and effective
-configuration so intentional runtime changes remain visible. Duplicate
-item/page ids are rejected instead of being overwritten.
+allowed the improvement gate to run. A comparison is rejected when either run
+lacks a completed, artifact-verified manifest, or the dataset revision, selection, references,
+unit, scoring protocol or gate-metric coverage differs. Diagnostic metric
+coverage appears in `metric_coverage_differences`. The report compares observed
+provider and model identity in `environment_differences` alongside software,
+hardware and effective configuration. Each score report binds its page rows
+to the exact prediction and reference hashes read during scoring. If a resume
+regenerates the predictions, rescore the run before comparing. Duplicate
+item/page IDs invalidate a comparison.
+
+`submit` packages verified predictions from a completed run covering the full
+local split and publishes the ZIP atomically. Replacing a run or regenerating
+its predictions removes the previous ZIP.
 
 The manifest reuses the run identity and reporting contract defined for #370.
 This structure-only protocol does not call the Core processing pipeline, so it
@@ -225,19 +235,33 @@ campaign execution and official reporting belong in `acessilia-benchmark`.
 | Job | What |
 |---|---|
 | `setup.sbatch` | Toolbox, docling-serve and MinerU venvs and models, this repo's venv; optionally a HuggingFace dataset snapshot (`HF_DATASET`, `HF_PATTERN`, `DATASET_DIR`) |
-| `bench.sbatch` | starts the provider (`PROVIDER=docling\|mineru`) and the Toolbox inside the job, on ports derived from the job id, then `scripts.bench run --resume` and `score` |
-| `eval_official.sbatch` | locks and validates each completed run, snapshots its predictions, references and inputs, then scores that immutable snapshot with `$WS/repos/DrDocBench` (`CONFIG` is the evaluator config; `cdm_env.sh` for CDM) |
+| `bench.sbatch` | reserves job-derived ports on the node, starts the provider (`PROVIDER=docling\|mineru`) and the Toolbox, then runs `scripts.bench run --resume` and scores a successful run when `SCORE=1` |
+| `eval_official.sbatch` | validates and snapshots each completed full-split run under lock, then scores it with `$WS/repos/DrDocBench` (`CONFIG` is the evaluator config; `cdm_env.sh` for CDM) |
+
+`bench.sbatch` uses `flock` to reserve ports among jobs in the same workspace
+on the same node. It fails before starting services if the port slot is
+reserved or a required port is already listening. On cancellation, it waits
+for the Python process to save its checkpoint. Score failures fail the job.
+
+Each official evaluation writes raw outputs to its own directory under
+`official/`. Before publishing `official_metric_result.json`, the job
+reacquires the run lock and verifies that the current run and its artifacts
+still match the evaluated snapshot. The result includes the run ID and the
+snapshot and file inventory hashes in `acessilia_snapshot`. Replacing the run
+or regenerating its predictions invalidates the shared result.
 
 The local Toolbox port can change between jobs. Resuming the same `RUN` still
 requires the same Toolbox commit, tracked changes, provider configuration and
 other run identity fields. The manifest also captures installed package
 versions in the Toolbox and provider environments, hashes of effective
-provider configuration, HuggingFace model revisions, local model file
+provider configuration after the job sets its environment and before services
+start, HuggingFace model revisions, local model file
 inventory metadata for Docling and MinerU, and CPU/GPU models and GPU driver
 versions when available.
 Large model weights are not content-hashed. For a materialized dataset, set
 `DATASET_REVISION` to the full source commit SHA so the job can record it for
-comparison.
+comparison. When the dataset root is a Git checkout, any explicit revision
+must match its current commit.
 
 ```bash
 cd $WS
