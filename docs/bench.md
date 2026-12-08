@@ -2,19 +2,11 @@
 
 > Brazilian Portuguese version: [versão pt-BR](bench.pt-br.md)
 
-`python -m scripts.bench` measures the structure-only harness on document
-pages. It calls the Toolbox `document.structure.extract` capability, converts
-that response to the benchmark's canonical document and writes Markdown. It
-does not run the Core planner or executor, visual or remote math enrichment,
-or final product exports. Treat its timings and scores as structure-harness measurements, not
-full Core pipeline results. The scorecards for product cases 036 and 006 stay
-in Core; public benchmark campaigns and their official evaluators belong in
-`acessilia-benchmark`.
-
-The existing Core Dr.DocBench downloader, submission packager and Slurm jobs
-are retained as compatibility tools for local structure runs. Do not extend
-them into campaign orchestration or official result ownership; the public
-campaign workflow is being consolidated in `acessilia-benchmark`.
+`python -m scripts.bench` measures page structure extraction. It calls
+`document.structure.extract` in Toolbox, converts the response to canonical
+form, and writes Markdown. Its scores cover those steps. The 036 and 006
+scorecards cover product outputs. Public campaigns and official evaluators
+belong in `acessilia-benchmark`.
 
 ## Where things live
 
@@ -177,51 +169,26 @@ item/page IDs invalidate a comparison.
 local split and publishes the ZIP atomically. Replacing a run or regenerating
 its predictions removes the previous ZIP.
 
-The manifest reuses the run identity and reporting contract defined for #370.
-This structure-only protocol does not call the Core processing pipeline, so it
-does not apply `processing_cache_configuration()`. Any future full-pipeline
-measurement must use that existing function for Core processing settings.
-
 Run state is checkpointed every 16 pages. Cancellation and producer-identity
 failures checkpoint immediately; a forced process termination can cause up to
 15 recent pages to be retried. Their unverified prediction files are not
 accepted as completed results.
 
-The current measurement boundary and proposed stage contracts are described in
-[`benchmarks/regions.md`](benchmarks/regions.md); the ownership and coverage map
-is in [`benchmarks/coverage-map.md`](benchmarks/coverage-map.md). Future stage
-capture hooks should build on the Orchestrator modularization in #381. This
-issue adds no runtime import from `scripts/bench` and does not create a second
-public benchmark runner.
+Use an isolated environment for runs. A shared gateway requires an admission
+policy, an execution window and a stop condition.
 
 ## Compatibility adapter and migration
 
-`backend/tools/toolbox_client.py` is a temporary settings-based compatibility
-factory retained for the pinned `acessilia-benchmark` adapter (`810c748`). It is
-not a public Core API. New Core code should use
-`backend.core.toolbox.toolbox_client.make_toolbox_client` and pass an explicit
+The pinned Benchmark adapter (`810c748`) uses a compatibility factory in
+`backend/tools/toolbox_client.py`. For new Core callers, use
+`acessilia_core.toolbox.toolbox_client.make_toolbox_client` with an explicit
 `ToolboxConfig`.
 
-Removing the bridge depends on two migrations:
-
-- The adapter's `structure` mode should use SDK clients directly. This follows
-  #402, whose acceptance requires the benchmark scripts not to import
-  `backend.tools.toolbox_*`.
-- The adapter's `pipeline` mode needs a stable public Core API. ADR-0016 proposes
-  the separate `acessilia_core` package; this is distinct from #402's move of
-  Toolbox transport into the SDK.
-
-ADR-0018 is still Proposed and concerns the Core's own use of the SDK public
-API; it does not define the public Core API needed by `pipeline` mode. Until the
-adapter stops importing Core internals, the P3 dependency exception remains
-unresolved. The ADR process requires an accepted ADR to record an exception's
-scope, owner and exit criterion. Keep P3 unchecked until the exception is
-accepted or those imports are removed.
-
-Prefer offline scoring/replay and isolated Slurm jobs. The current run is serial
-(`worker_count=1`), but that does not reserve capacity on a shared gateway. Do
-not target a shared production gateway until an admission policy, execution
-window and stop condition are defined.
+[ADR-0042](adr/0042-benchmark-adapter-compatibility.md) proposes the temporary
+exception and its exit criteria. Migration follows the accepted Core package
+and SDK boundaries in [ADR-0016](adr/0016-core-package.md) and
+[ADR-0018](adr/0018-core-uses-sdk-public-api.md). Benchmark maintainers own
+the external adapter migration.
 
 ## On a Slurm cluster
 

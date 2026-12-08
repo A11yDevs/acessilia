@@ -2,20 +2,11 @@
 
 > English version: [English guide](bench.md)
 
-`python -m scripts.bench` mede o harness de estrutura por página. Ele chama a
-capacidade `document.structure.extract` da Toolbox, converte a resposta para o
-documento canônico do benchmark e grava Markdown. Não executa o planner ou
-executor do Core, enriquecimento visual ou matemático remoto, nem as exportações
-finais do produto.
-Trate tempos e pontuações como medidas deste harness, não do pipeline completo
-do Core. Os scorecards de produto dos casos 036 e 006 continuam no Core; as
-campanhas públicas e seus avaliadores oficiais ficam em `acessilia-benchmark`.
-
-O downloader de Dr.DocBench, o empacotador de submissão e os jobs Slurm já
-existentes no Core são mantidos como ferramentas de compatibilidade para
-execuções locais de estrutura. Não os amplie para orquestrar campanhas ou serem
-dono de resultados oficiais; o fluxo público está sendo consolidado em
-`acessilia-benchmark`.
+`python -m scripts.bench` mede a extração de estrutura por página. Chama
+`document.structure.extract` na Toolbox, converte a resposta em canônico e
+grava Markdown. As métricas cobrem essas etapas. Os scorecards 036 e 006
+avaliam saídas do produto. Campanhas públicas e avaliadores oficiais ficam
+no `acessilia-benchmark`.
 
 ## Onde fica cada parte
 
@@ -181,53 +172,26 @@ duplicados invalidam a comparação.
 split local e publica o ZIP de forma atômica. Substituir uma execução ou
 regenerar suas predições remove o ZIP anterior.
 
-O manifesto reutiliza o contrato de identidade e relatório definido para a
-#370. Este protocolo de estrutura não chama a pipeline de processamento do
-Core, então não aplica `processing_cache_configuration()`. Uma medição futura da
-pipeline completa deve reutilizar essa função para as configurações de
-processamento do Core.
-
 O estado da execução é salvo a cada 16 páginas. Cancelamentos e falhas de
 identidade do produtor são salvos imediatamente; uma interrupção forçada pode
 fazer até 15 páginas recentes serem reprocessadas. Arquivos de previsão sem
 confirmação no manifesto não são aceitos como resultados concluídos.
 
-Os limites medidos hoje e os contratos propostos para etapas estão em
-[`benchmarks/regions.pt-br.md`](benchmarks/regions.pt-br.md); as
-responsabilidades e cobertura estão em
-[`benchmarks/coverage-map.pt-br.md`](benchmarks/coverage-map.pt-br.md). A
-captura futura de etapas depende da modularização do Orchestrator na #381. Esta
-issue não adiciona importação de `scripts/bench` no runtime nem cria outro
-runner público de benchmark.
+Use um ambiente isolado para a execução. Um gateway compartilhado exige
+política de admissão, janela de execução e condição de parada.
 
 ## Adaptador de compatibilidade e migração
 
-`backend/tools/toolbox_client.py` é uma factory temporária baseada em settings,
-mantida para o adaptador `acessilia-benchmark` fixado em `810c748`. Ela não é uma
-API pública do Core. Código novo do Core deve usar
-`backend.core.toolbox.toolbox_client.make_toolbox_client` e passar um
+O adaptador do Benchmark fixado em `810c748` usa a factory de compatibilidade
+em `backend/tools/toolbox_client.py`. Em chamadas novas no Core, use
+`acessilia_core.toolbox.toolbox_client.make_toolbox_client` com um
 `ToolboxConfig` explícito.
 
-A remoção dessa compatibilidade depende de duas migrações:
-
-- O modo `structure` do adaptador deve usar diretamente os clientes do SDK.
-  Isso acompanha a #402, cujo critério de aceite exige que os scripts de
-  benchmark não importem `backend.tools.toolbox_*`.
-- O modo `pipeline` do adaptador precisa de uma API pública estável do Core. A
-  ADR-0016 propõe o pacote separado `acessilia_core`; essa mudança é distinta da
-  transferência do transporte da Toolbox para o SDK na #402.
-
-A ADR-0018 continua proposta e trata do uso da API pública do SDK pelo próprio
-Core; ela não define a API pública do Core necessária para o modo `pipeline`.
-Enquanto o adaptador importar internos do Core, a exceção de dependência P3
-continua sem resolução. O processo de ADR exige um registro aceito que informe
-escopo, responsável e critério de saída da exceção. Mantenha P3 sem marcar até
-que a exceção seja aceita ou esses imports sejam removidos.
-
-Prefira pontuação/replay offline e jobs Slurm isolados. A execução atual é
-serial (`worker_count=1`), mas isso não reserva capacidade em um gateway
-compartilhado. Não direcione o harness a um gateway de produção compartilhado
-antes de definir política de admissão, janela de execução e condição de parada.
+A [ADR-0042](adr/0042-benchmark-adapter-compatibility.pt-br.md) propõe a
+exceção temporária e define quando retirá-la. A migração segue as fronteiras
+já aceitas do pacote Core e do SDK na [ADR-0016](adr/0016-core-package.pt-br.md)
+e na [ADR-0018](adr/0018-core-uses-sdk-public-api.pt-br.md). Os mantenedores
+do Benchmark conduzem a migração do adaptador externo.
 
 ## Em um cluster Slurm
 
