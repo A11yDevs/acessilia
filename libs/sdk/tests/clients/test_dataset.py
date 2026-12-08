@@ -191,7 +191,7 @@ async def test_rest_calls_skip_a_secondary_missing_the_required_version_despite_
         assert not secondary.called
         error = info.value.causes[1][1]
         assert isinstance(error, ToolboxIncompatibleEndpoint)
-        assert "publica v2, v3, cliente espera v1" in str(error)
+        assert "publishes v2, v3, client expects v1" in str(error)
     finally:
         await client.close()
 

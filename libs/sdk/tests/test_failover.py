@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import pickle
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
 import pytest
 import respx
 
+from acessilia_sdk.i18n.context import reset_request_locale, set_request_locale
 from acessilia_sdk.toolbox import (
     ArtifactRef,
     ToolboxArtifactNotFound,
@@ -472,9 +475,9 @@ async def test_endpoint_key_overrides_the_client_key() -> None:
 @pytest.mark.parametrize(
     ("catalog", "reason"),
     [
-        ({"version": 2}, "cliente espera v1"),
-        ({"provider": "mineru-ocr"}, "não registrado"),
-        (None, "catálogo da Toolbox indisponível"),
+        ({"version": 2}, "client expects v1"),
+        ({"provider": "mineru-ocr"}, "not registered"),
+        (None, "Toolbox catalog unavailable"),
     ],
 )
 async def test_incompatible_secondary_is_skipped(catalog, reason) -> None:
@@ -1198,5 +1201,131 @@ async def test_authority_probe_logs_diagnostic_build_fields(caplog):
             with operation_context("task", "logged", verify_authority=True):
                 await client._execute("document.ocr", artifact_id="a1")
         assert "outcome=confirmed authority=store-logged diagnostic_fingerprint=1.2|abc|" in caplog.text
+    finally:
+        await client.close()
+
+
+# i18n (#1120): client.py routes its caller-facing text through
+# acessilia_sdk.i18n (en default, pt-BR translation); the exception types and
+# conditions above are unchanged, only the wording.
+
+
+@contextlib.contextmanager
+def _locale(name: str) -> Iterator[None]:
+    token = set_request_locale(name)
+    try:
+        yield
+    finally:
+        reset_request_locale(token)
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "Pass exactly one of base_url or endpoints"),
+        ("pt_BR", "Informe exatamente um entre base_url ou endpoints"),
+    ],
+)
+def test_init_pins_the_base_url_xor_endpoints_wording(locale, expected) -> None:
+    with _locale(locale), pytest.raises(ValueError) as info:
+        _OcrClient()
+    assert str(info.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "retries must be zero or positive"),
+        ("pt_BR", "retries deve ser zero ou positivo"),
+    ],
+)
+def test_init_pins_the_negative_retries_wording(locale, expected) -> None:
+    with _locale(locale), pytest.raises(ValueError) as info:
+        _client(retries=-1)
+    assert str(info.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "retry_backoff_seconds must be zero or positive"),
+        ("pt_BR", "retry_backoff_seconds deve ser zero ou positivo"),
+    ],
+)
+def test_init_pins_the_negative_backoff_wording(locale, expected) -> None:
+    with _locale(locale), pytest.raises(ValueError) as info:
+        _client(retry_backoff_seconds=-1)
+    assert str(info.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "At least one Toolbox endpoint is required"),
+        ("pt_BR", "É necessário ao menos um endpoint da Toolbox"),
+    ],
+)
+def test_normalize_endpoints_pins_the_empty_list_wording(locale, expected) -> None:
+    with _locale(locale), pytest.raises(ValueError) as info:
+        _OcrClient(endpoints=[])
+    assert str(info.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "Toolbox endpoints must be URLs or ToolboxEndpoint, got 1"),
+        ("pt_BR", "Os endpoints da Toolbox devem ser URLs ou ToolboxEndpoint; recebido 1"),
+    ],
+)
+def test_normalize_endpoints_pins_the_wrong_type_wording(locale, expected) -> None:
+    with _locale(locale), pytest.raises(TypeError) as info:
+        _OcrClient(endpoints=[1])
+    assert str(info.value) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "document.ocr: Toolbox catalog unavailable"),
+        ("pt_BR", "document.ocr: catálogo da Toolbox indisponível"),
+    ],
+)
+async def test_incompatible_secondary_pins_its_wording_and_keeps_its_type(
+    locale, expected
+) -> None:
+    """Also covers the acceptance criteria: the type stays ``ToolboxIncompatibleEndpoint``
+    (wrapped in ``ToolboxUnavailable.causes``) across both locales, only the wording moves."""
+    client = _client()
+    try:
+        with _locale(locale), respx.mock(assert_all_called=False) as router:
+            router.post(PRIMARY + EXECUTE).mock(side_effect=httpx.ConnectError("a"))
+            router.get(f"{SECONDARY}/v1/capabilities").mock(side_effect=httpx.ConnectError("b"))
+            with pytest.raises(ToolboxUnavailable) as info:
+                await client._execute("document.ocr", artifact_id="a1")
+        cause = info.value.causes[1][1]
+        assert isinstance(cause, ToolboxIncompatibleEndpoint)
+        assert str(cause) == expected
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "Timeout checking the Toolbox's health: {e}"),
+        ("pt_BR", "Timeout ao verificar health da Toolbox: {e}"),
+    ],
+)
+async def test_health_pins_the_timeout_wording(locale, expected) -> None:
+    client = _OcrClient(base_url=PRIMARY)
+    try:
+        with _locale(locale), respx.mock() as router:
+            router.get(f"{PRIMARY}/v1/health").mock(side_effect=httpx.ReadTimeout("slow"))
+            with pytest.raises(ToolboxTimeout) as info:
+                await client.health()
+        assert str(info.value) == expected.format(e=info.value.__cause__)
     finally:
         await client.close()

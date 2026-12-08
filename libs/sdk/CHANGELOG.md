@@ -7,6 +7,19 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** Caller-facing text raised or printed by `acessilia_sdk.toolbox.catalog`,
+  `acessilia_sdk.toolbox.client` and `acessilia_sdk.cli` now resolves through
+  `acessilia_sdk.i18n` (pt-BR and en catalogs under
+  `acessilia_sdk/toolbox/locales/`) instead of hand-written strings, per the
+  maintainer's language-policy decision for #1120. The default locale is
+  `en_US`: `client`'s and `cli`'s messages, already English, are unchanged by
+  default; `catalog`'s messages, previously hardcoded Portuguese (including
+  the shared `capability_unavailable_reason` helper introduced by #1114), are
+  now English by default and Portuguese becomes the `pt_BR` translation
+  (byte-identical to the previous wording), selected with
+  `acessilia_sdk.i18n.context.set_request_locale("pt_BR")`. No exception
+  type, raising condition or return shape changed; only the message text and,
+  for `catalog`, its default language move.
 - **Changed** `TOOLBOX_CAPABILITIES` now binds `math.convert` and
   `math.verbalize` to `contract_version=2` (reusing `mathml@1` and
   `verbalized@1`), consuming the Toolbox's in-process `bare_latex` and

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
@@ -14,6 +16,7 @@ import pytest
 import respx
 
 from acessilia_sdk import cli
+from acessilia_sdk.i18n.context import reset_request_locale, set_request_locale
 from acessilia_sdk.toolbox.clients.artifact import ToolboxArtifactClient
 from acessilia_sdk.toolbox.clients.dataset import ToolboxDatasetClient
 
@@ -1172,3 +1175,153 @@ def test_judge_closes_its_clients_on_success_and_on_failure(pdf, monkeypatch) ->
         )[0] == 1
 
     assert closed == ["pdf", "adjudicate", "pdf", "adjudicate"]
+
+
+# i18n (#1120): cli.py routes its caller-facing text through acessilia_sdk.i18n
+# (en default, pt-BR translation); every case above already pins the English
+# wording end to end through ``main()`` (exit status and typed-error handling
+# unchanged). These pin the matching pt-BR wording for the same sites.
+
+
+@contextlib.contextmanager
+def _locale(name: str) -> Iterator[None]:
+    token = set_request_locale(name)
+    try:
+        yield
+    finally:
+        reset_request_locale(token)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (("formula", "--box", "1,2,3"), "--box recebe quatro números"),
+        (("formula", "--box", "1,2,3,4", "--page", "0"), "--page é baseado em 1"),
+        (("formula", "--box", "1,2,3,4", "--candidate", "0"), "--candidate é baseado em 1"),
+        (("judge", "--page", "0"), "--page é baseado em 1"),
+        (("judge", "--page", "1", "--dpi", "0"), "--dpi deve ser positivo"),
+        (("judge", "--page", "1", "--max-side", "0"), "--max-side deve ser positivo"),
+        (("judge", "--page", "1", "--prompt", "   "), "--prompt não deve estar vazio"),
+    ],
+)
+def test_formula_and_judge_argument_checks_pin_their_pt_br_wording(pdf, arguments, message) -> None:
+    command, *rest = arguments
+    if command == "formula" and "--page" not in rest:
+        rest = (*rest, "--page", "1")
+    extra = ("--candidate-a", "A", "--candidate-b", "B") if command == "judge" else ()
+    with _locale("pt_BR"), respx.mock() as router:
+        status, _, err = _run(
+            "--endpoint", A, command, "--file", str(pdf), *rest, *extra,
+        )
+        assert not router.calls
+
+    assert status == 2
+    assert err.startswith(f"erro: {message}")
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (("--timeout", "-1", "catalog"), "--timeout deve ser positivo"),
+    ],
+)
+def test_top_level_argument_checks_pin_their_pt_br_wording(arguments, message) -> None:
+    with _locale("pt_BR"), respx.mock() as router:
+        status, _, err = _run("--endpoint", A, *arguments)
+        assert not router.calls
+
+    assert status == 2
+    assert err.startswith(f"erro: {message}")
+
+
+def test_offset_without_all_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"), respx.mock() as router:
+        status, _, err = _run(
+            "--endpoint", A, "dataset", "items", "d", "dev", "--all", "--offset", "5",
+        )
+        assert not router.calls
+
+    assert status == 2
+    assert err == "erro: --offset não se aplica com --all\n"
+
+
+def test_missing_file_pins_its_pt_br_wording(tmp_path: Path) -> None:
+    missing = tmp_path / "no-such-file"
+    with _locale("pt_BR"):
+        status, out, err = _run("--endpoint", A, "upload", str(missing))
+
+    assert (status, out) == (2, "")
+    assert err == f"erro: não é um arquivo: {str(missing)!r}\n"
+
+
+def test_malformed_artifact_id_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"):
+        status, out, err = _run("--endpoint", A, "download", "not-an-id", "out")
+
+    assert (status, out) == (2, "")
+    assert err == "erro: não é um id de artefato: 'not-an-id'\n"
+
+
+def test_unregistered_capability_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"):
+        status, out, err = _run("--endpoint", A, "run", "no.such.capability", "--artifact", ARTIFACT_ID)
+
+    assert (status, out) == (2, "")
+    assert err == (
+        "erro: 'no.such.capability' não está no registro de capacidades do SDK; "
+        "o SDK chama apenas os contratos para os quais foi escrito\n"
+    )
+
+
+def test_rest_capability_run_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"):
+        status, out, err = _run(
+            "--endpoint", A, "run", "artifact.retrieve", "--artifact", ARTIFACT_ID
+        )
+
+    assert (status, out) == (2, "")
+    assert err == (
+        "erro: artifact.retrieve é uma capacidade REST, não uma de :execute; "
+        "use o comando 'download'\n"
+    )
+
+
+def test_malformed_parameters_json_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"), respx.mock() as router:
+        status, out, err = _run(
+            "--endpoint", A, "run", "media.inspect", "--artifact", ARTIFACT_ID,
+            "--parameters", "{",
+        )
+        assert not router.calls
+
+    assert (status, out) == (2, "")
+    assert err.startswith("erro: --parameters não é um JSON válido: ")
+
+
+def test_non_object_parameters_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"), respx.mock() as router:
+        status, out, err = _run(
+            "--endpoint", A, "run", "media.inspect", "--artifact", ARTIFACT_ID,
+            "--parameters", "[1]",
+        )
+        assert not router.calls
+
+    assert (status, out) == (2, "")
+    assert err == "erro: --parameters deve ser um objeto JSON\n"
+
+
+def test_failover_warning_pins_its_pt_br_wording(tmp_path: Path) -> None:
+    output = tmp_path / "out.pdf"
+    with _locale("pt_BR"), respx.mock() as router:
+        router.get(f"{A}/v1/artifacts/{DIGEST}").mock(return_value=httpx.Response(404))
+        _publish_retrieve(router, B)
+        router.get(f"{B}/v1/artifacts/{DIGEST}").mock(
+            return_value=httpx.Response(200, content=CONTENT)
+        )
+        status, out, err = _run("--endpoint", A, "--endpoint", B, "download", DIGEST, str(output))
+
+    assert (status, out) == (0, f"{output}\n")
+    assert output.read_bytes() == CONTENT
+    lines = err.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith(f"aviso: endpoint {A} falhou: ToolboxArtifactNotFound: ")
