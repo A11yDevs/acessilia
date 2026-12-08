@@ -34,7 +34,8 @@ SNAPSHOT_PATH = REPO_ROOT / "tests" / "fixtures" / "toolbox-contract.json"
 #
 # Empty since the Toolbox publishes the Dr.DocBench VLM capabilities
 # (acessilia-toolbox#50, provider qwen3-vl-8b) and the SDK defaults point at
-# that provider. The snapshot was regenerated from Toolbox develop c777886.
+# that provider. The snapshot was regenerated from Toolbox develop 9788754
+# (#1117/C-01, to pick up document.fusion.candidate@1, acessilia-toolbox#273).
 KNOWN_DRIFT: frozenset[str] = frozenset()
 
 # Capabilities the Toolbox exposes that the core has no client for at all. These
@@ -46,6 +47,7 @@ EXPECTED_UNCONSUMED = frozenset(
         "chem.convert",
         "chem.recognize",
         "code.normalize",
+        "document.text.guard_repetition",
         "music.omr",
         "text.postprocess",
     }

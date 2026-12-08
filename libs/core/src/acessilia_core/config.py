@@ -115,6 +115,10 @@ class FusionConfig:
     secondary_provider: str
     apply_page_routes: bool
     judge_max_pages: int
+    # Enable only after the Toolbox's document.fusion.candidate@1 capability
+    # (#804 F1b/C-01) is deployed; while False the dual-provider bootstrap
+    # keeps the local docstruct fusion as its only producer.
+    candidate_enabled: bool = False
 
 
 @dataclass(frozen=True)

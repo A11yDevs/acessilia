@@ -71,6 +71,7 @@ Legend for **Call path**: how the core reaches the capability.
 | `table.recognize` | `acessilia_sdk/toolbox/clients/table.py` | `TOOLBOX_TABLE_PROVIDER=qwen3-vl-8b` | `qwen3-vl-8b` (acessilia-toolbox#50) | published; `table-specialist` handler pending (selection rule to decide) |
 | `image.page.orient` | `acessilia_sdk/toolbox/clients/orientation.py` | `TOOLBOX_ORIENTATION_PROVIDER=rapidocr-orient` | `rapidocr-orient` | contract-valid; PDDL trigger and production effect validation pending |
 | `document.text.normalize` | `acessilia_sdk/toolbox/clients/text_normalization.py` | `TOOLBOX_TEXT_NORMALIZE_PROVIDER=docstruct-text` | `docstruct-text` | `norm-fix`: contract 1, bounded batches and atomic acceptance per obligation; no local fallback (#929) |
+| `document.fusion.candidate` | `acessilia_sdk/toolbox/clients/fusion_candidate.py` | `TOOLBOX_FUSION_CANDIDATE_PROVIDER=docstruct-fusion` | `docstruct-fusion` | `ToolboxManifestExtractor._fuse_dual_extractions`, gated by `FUSION_CANDIDATE_TOOLBOX_ENABLED` (default `false`, #804 F1b/#1117): the candidate is verified and recorded as evidence only on a dual-provider bootstrap run, never adopted there (MG-02); `dual-provider-fusion` (`pipeline/handlers/fusion.py`) is the authorized step that later adopts a verified, recorded candidate. Local `docstruct` fusion runs only when the toggle is `false` with no injected provider and no retained candidate; a retained candidate stays subject to verification even with the toggle off, and with the toggle on any provider failure (including construction/configuration, transport, or typed `FusionCandidateError`) propagates without silent fallback (#804 MG-07) |
 | `audio.synthesize` | **absent** | — | `edge-tts`, `piper-tts` | published; Core TTS migration pending (Toolbox #73) |
 | `accessibility.mark` | **absent** | — | `pure-accessibility` | pending: evidence-driven client and obligation/method/handler |
 | `chem.convert` | **absent** | — | `pure-chem` | pending: evidence-driven client and obligation/method/handler |
@@ -78,6 +79,7 @@ Legend for **Call path**: how the core reaches the capability.
 | `code.normalize` | **absent** | — | `pure-code` | not planned: the payload builder normalizes every code block, and the retired `pandoc-code` was redundant (#993); `code.normalize@1` runs a different algorithm |
 | `text.postprocess` | **absent** | — | `pure-text` | pending: evidence-driven client and obligation/method/handler |
 | `music.omr` | **absent** | — | `homr`, `audiveris` | pending: evidence-driven client and obligation/method/handler |
+| `document.text.guard_repetition` | **absent** | — | `docstruct-repetition` | pending: tracked separately (#992), out of scope for #1117/C-01 |
 | `cache.get` / `cache.put` | — (internal) | — | `valkey` | Toolbox-internal cache; not a public capability |
 
 ## Confirmed drift (as of the review)
@@ -96,7 +98,7 @@ Measured against the running staging Toolbox with
    `qwen3-vl-page` and `qwen3-vl-judge`, from the experiments' 32B profile).
 3. `KNOWN_DRIFT` is empty against the Toolbox develop catalogue; staging still
    runs an image older than #50 until it is redeployed.
-4. Seven capabilities have no core client at all (see the matrix).
+4. Eight capabilities have no core client at all (see the matrix).
 
 The orientation contract drift was resolved: the client posted to
 `document.orientation.detect` with provider `rapidocr-orientation`, neither of

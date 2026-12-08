@@ -102,7 +102,7 @@
         "by_reference": true
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
         "cacheable": true,
         "timeout_hint_seconds": 300
@@ -236,7 +236,7 @@
         "by_reference": false
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
         "cacheable": false,
         "timeout_hint_seconds": 120
@@ -262,9 +262,9 @@
         "by_reference": false
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
-        "cacheable": true,
+        "cacheable": false,
         "timeout_hint_seconds": 30
       }
     },
@@ -314,7 +314,7 @@
         "by_reference": false
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
         "cacheable": false,
         "timeout_hint_seconds": 60
@@ -340,7 +340,7 @@
         "by_reference": false
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
         "cacheable": false,
         "timeout_hint_seconds": 30
@@ -509,6 +509,33 @@
       }
     },
     {
+      "id": "document.fusion.candidate",
+      "version": 1,
+      "providers": [
+        "docstruct-fusion"
+      ],
+      "input": {
+        "schema": "artifact/fusion-candidate-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/fusion-candidate-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 60
+      }
+    },
+    {
       "id": "document.layout.analyze",
       "version": 1,
       "providers": [
@@ -631,6 +658,33 @@
         "idempotent": true,
         "cacheable": true,
         "timeout_hint_seconds": 600
+      }
+    },
+    {
+      "id": "document.text.guard_repetition",
+      "version": 1,
+      "providers": [
+        "docstruct-repetition"
+      ],
+      "input": {
+        "schema": "artifact/repetition-guard-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/repetition-guard-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": false,
+        "cacheable": true,
+        "timeout_hint_seconds": 5
       }
     },
     {
@@ -1098,6 +1152,18 @@
       ]
     },
     {
+      "id": "docstruct-fusion",
+      "capabilities": [
+        "document.fusion.candidate"
+      ]
+    },
+    {
+      "id": "docstruct-repetition",
+      "capabilities": [
+        "document.text.guard_repetition"
+      ]
+    },
+    {
       "id": "docstruct-text",
       "capabilities": [
         "document.text.normalize"
@@ -1401,6 +1467,18 @@
       "note": null
     },
     {
+      "ref": "artifact/fusion-candidate-request@1",
+      "status": "published",
+      "file": "schemas/fusion-candidate-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/fusion-candidate-result@1",
+      "status": "published",
+      "file": "schemas/fusion-candidate-result@1.json",
+      "note": null
+    },
+    {
       "ref": "artifact/image@1",
       "status": "published",
       "file": "schemas/image@1.json",
@@ -1524,6 +1602,18 @@
       "ref": "artifact/region-transcription@1",
       "status": "published",
       "file": "schemas/region-transcription@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/repetition-guard-request@1",
+      "status": "published",
+      "file": "schemas/repetition-guard-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/repetition-guard-result@1",
+      "status": "published",
+      "file": "schemas/repetition-guard-result@1.json",
       "note": null
     },
     {
