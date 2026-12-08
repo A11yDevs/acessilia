@@ -73,6 +73,7 @@ Legenda de **Caminho de chamada**: como o core alcança a capacidade.
 | `table.recognize` | `acessilia_sdk/toolbox/clients/table.py` | `TOOLBOX_TABLE_PROVIDER=qwen3-vl-8b` | `qwen3-vl-8b` (acessilia-toolbox#50) | publicada; handler do `table-specialist` pendente (regra de seleção a decidir) |
 | `image.page.orient` | `acessilia_sdk/toolbox/clients/orientation.py` | `TOOLBOX_ORIENTATION_PROVIDER=rapidocr-orient` | `rapidocr-orient` | contrato válido; falta gatilho PDDL e validação do efeito em produção |
 | `document.text.normalize` | `acessilia_sdk/toolbox/clients/text_normalization.py` | `TOOLBOX_TEXT_NORMALIZE_PROVIDER=docstruct-text` | `docstruct-text` | `norm-fix`: contrato 1, lotes delimitados e aceite atômico por obrigação; sem fallback local (#929) |
+| `document.fusion.candidate` | `acessilia_sdk/toolbox/clients/fusion_candidate.py` | `TOOLBOX_FUSION_CANDIDATE_PROVIDER=docstruct-fusion` | `docstruct-fusion` | `ToolboxManifestExtractor._fuse_dual_extractions`, controlado por `FUSION_CANDIDATE_TOOLBOX_ENABLED` (padrão `false`, #804 F1b/#1117): o candidato é verificado e registrado apenas como evidência em uma execução dual de bootstrap, nunca adotado ali (MG-02); `dual-provider-fusion` (`pipeline/handlers/fusion.py`) é a etapa autorizada que depois adota um candidato verificado e registrado. Alternância desabilitada, provider ausente ou qualquer `FusionCandidateError` tipado deixam a fusão local `docstruct` como produtora; uma falha tipada se propaga em vez de um fallback silencioso (#804 MG-07) |
 | `audio.synthesize` | **ausente** | — | `edge-tts`, `piper-tts` | publicado; migração do TTS do Core pendente (Toolbox #73) |
 | `accessibility.mark` | **ausente** | — | `pure-accessibility` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `chem.convert` | **ausente** | — | `pure-chem` | pendente: cliente e obrigação/método/handler acionados por evidência |
@@ -80,6 +81,7 @@ Legenda de **Caminho de chamada**: como o core alcança a capacidade.
 | `code.normalize` | **ausente** | — | `pure-code` | não planejado: o construtor do payload normaliza todo bloco de código, e o `pandoc-code` aposentado era redundante (#993); o `code.normalize@1` usa outro algoritmo |
 | `text.postprocess` | **ausente** | — | `pure-text` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `music.omr` | **ausente** | — | `homr`, `audiveris` | pendente: cliente e obrigação/método/handler acionados por evidência |
+| `document.text.guard_repetition` | **ausente** | — | `docstruct-repetition` | pendente: rastreado separadamente (#992), fora do escopo de #1117/C-01 |
 | `cache.get` / `cache.put` | — (interno) | — | `valkey` | cache interno da Toolbox; não é capacidade pública |
 
 ## Deriva confirmada (no momento da revisão)
@@ -98,7 +100,7 @@ Medida contra a Toolbox de homologação em execução com
    `qwen3-vl-page` e `qwen3-vl-judge`, do perfil de 32B dos experimentos).
 3. O `KNOWN_DRIFT` está vazio contra o catálogo do develop da Toolbox; a
    homologação ainda roda uma imagem anterior ao #50 até ser reimplantada.
-4. Sete capacidades não têm nenhum cliente no core (ver a matriz).
+4. Oito capacidades não têm nenhum cliente no core (ver a matriz).
 
 A deriva de contrato de orientação foi resolvida: o cliente postava em
 `document.orientation.detect` com provider `rapidocr-orientation`, nenhum dos dois

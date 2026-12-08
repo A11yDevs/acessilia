@@ -67,6 +67,7 @@ FIELD_SETTINGS: dict[str, str] = {
     "fusion.secondary_provider": "fusion_secondary_provider",
     "fusion.apply_page_routes": "fusion_apply_page_routes",
     "fusion.judge_max_pages": "fusion_judge_max_pages",
+    "fusion.candidate_enabled": "fusion_candidate_toolbox_enabled",
     "document.max_pages": "max_pages",
     "document.legacy_unicode_repair": "legacy_unicode_repair",
     "document.inline_math_detection": "inline_math_detection",
@@ -137,6 +138,7 @@ def core_config_from_settings(settings: Settings | None = None) -> CoreConfig:
             secondary_provider=s.fusion_secondary_provider,
             apply_page_routes=s.fusion_apply_page_routes,
             judge_max_pages=s.fusion_judge_max_pages,
+            candidate_enabled=s.fusion_candidate_toolbox_enabled,
         ),
         document=DocumentConfig(
             max_pages=s.max_pages,

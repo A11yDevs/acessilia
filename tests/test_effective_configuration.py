@@ -349,6 +349,9 @@ BOOLEAN_CASES: dict[str, tuple[str, str, str | None, str]] = {
     "fusion_apply_page_routes": (
         "fusion.apply_page_routes", "processing", "core", "fusion.apply_page_routes",
     ),
+    "fusion_candidate_toolbox_enabled": (
+        "fusion.candidate_enabled", "processing", "core", "fusion.candidate_enabled",
+    ),
     "slide_fold_figure_labels": (
         "document.slide_fold_figure_labels", "processing", "core",
         "document.slide_fold_figure_labels",
