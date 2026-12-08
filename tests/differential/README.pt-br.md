@@ -410,14 +410,39 @@ as respostas salvas e servidas. Uma regressão força essa sequência de
 requisições sem esperas temporizadas (#900). Essa guarda pertence ao teste
 de retomada; as gravações usam diretamente o harness compartilhado.
 
-O que ele não mostra: `Interrupted` para a execução, mas o processo
-continua vivo, então os blocos `finally` rodam e nada é cortado no meio de
-uma escrita. As garantias do próprio armazenamento (versão do schema, hash
-do payload, arquivo corrompido) são testadas em `tests/test_job_resume.py`;
-um processo morto pelo
-sistema, uma queda entre uma resposta e o seu salvamento, uma interrupção
-com várias requisições em andamento e a retomada de uma execução degradada
-ficam para a #900.
+O que ele também cobre (#900, independente do caminho durável da 0.3.0):
+
+- **Morte abrupta do processo (`SIGKILL`):** um subprocesso worker é encerrado
+  com `SIGKILL` no meio do passo depois que o `step_progress` de `pic1` foi
+  persistido em disco (provando que blocos `finally` não rodam e nenhum objeto
+  em memória sobrevive), e um novo processo do sistema operacional retoma
+  estritamente a partir dos arquivos de checkpoint e do armazenamento do falso.
+- **Resposta recebida e ainda não salva:** interrupção depois que a Toolbox
+  responde `pic2`, mas antes de `step_progress` ser gravado; checkpoints não
+  garantem entrega exatamente uma vez, então a retomada pede novamente apenas
+  `pic2`, mantendo `pic1` e concluindo `pic3`.
+- **Outros pontos de interrupção:** antes da primeira resposta do passo, após a
+  última resposta mas antes de o passo consolidar, entre passos, durante a
+  transição de um replanejamento por descoberta (novo plano salvo antes da
+  remoção do checkpoint de execução antigo) e durante uma segunda retomada
+  (#857).
+- **Concorrência:** três requisições de visão simultâneas sincronizadas com
+  barreira e eventos (sem `sleep`), concluindo fora de ordem (`pic3` depois
+  `pic2`) antes de interromper `pic1` e `pic4`; a retomada pede apenas `pic1` e
+  `pic4`.
+- **Retomada degradada (#882):** falhas de capacidade e de VLM consolidadas
+  antes da interrupção não são repetidas na retomada, mas o resultado mantém
+  as advertências, obrigações insatisfeitas e `cacheable=False`.
+- **Invalidação (#840):** a detecção `inline_math_detection` consolidada de uma
+  tabela é invalidada quando `select-table-source` adota a tabela secundária na
+  retomada, levando a retomada a replanejar legitimamente e chamar
+  `document.text.spans` de novo sem repetir passos anteriores inalterados.
+
+O que segue pendente: as garantias do próprio armazenamento (versão do schema,
+hash do payload, arquivo corrompido) são testadas em `tests/test_job_resume.py`.
+A prova durável da 0.3.0 — recuperar o resultado já disponível de uma operação
+durável por meio da autoridade e identidade originais, sem perda nem duplicação
+— depende das issues #255, #639, #640 e #908 e não integra esta fatia.
 
 ## Gravação
 

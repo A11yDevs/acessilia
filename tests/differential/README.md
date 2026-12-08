@@ -387,12 +387,39 @@ served answers. A regression forces this request sequence without sleeps
 (#900). This guard belongs to the resume test; recorded runs use the shared
 harness directly.
 
-What it does not show: `Interrupted` stops the run, but the process lives
-on, so `finally` blocks run and nothing is cut mid-write. The store's own
-guarantees (schema version, payload hash, corrupt file) are tested in
-`tests/test_job_resume.py`; a process killed by the system, a crash between an answer and its save, an
-interruption with several requests in flight, and a resume of a degraded
-run are left to #900.
+What it also covers (#900, independent of the 0.3.0 durable-operation path):
+
+- **Abrupt process death (`SIGKILL`):** a worker subprocess is killed with
+  `SIGKILL` mid-step after `pic1`'s `step_progress` is durably persisted
+  (proving `finally` blocks do not run and no in-memory state survives), and a
+  brand-new OS process resumes strictly from the persisted checkpoint files
+  and fake Toolbox store.
+- **Answer received, not yet saved:** interruption after the Toolbox answers
+  `pic2` but before `step_progress` is written; checkpoints do not give
+  exactly-once delivery, so the resume asks again for `pic2` only while keeping
+  `pic1` and finishing `pic3`.
+- **Other interruption points:** before a step's first answer, after its last
+  answer but before the step commits, between steps, during a discovery replan
+  transition (new plan saved before the old execution checkpoint is removed),
+  and across multiple resumes including during a second resume (#857).
+- **Concurrency:** three in-flight vision requests synchronized with a barrier
+  and events (no sleeps), finishing strictly out of order (`pic3` then `pic2`)
+  before interrupting `pic1` and `pic4`; the resume asks only for `pic1` and
+  `pic4`.
+- **Degraded resume (#882):** capability and VLM failures committed before the
+  interruption are not repeated on resume, yet the resumed run preserves
+  warnings, unsatisfied obligations, and `cacheable=False`.
+- **Invalidation (#840):** a table's committed `inline_math_detection` is
+  invalidated when `select-table-source` adopts the secondary table on resume,
+  so the resumed run legitimately replans and calls `document.text.spans` again
+  without repeating unchanged earlier steps.
+
+What remains pending: the store's own integrity guarantees (schema version,
+payload hash, corrupt file) are tested in `tests/test_job_resume.py`. The
+0.3.0 durable-operation proof — recovering an already-available durable
+operation result through the original operational authority and identity
+without loss or duplication — depends on #255, #639, #640 and #908 and is not
+part of this slice.
 
 ## Recording
 
