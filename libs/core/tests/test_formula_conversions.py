@@ -330,3 +330,39 @@ def test_a_table_without_an_ast_still_carries_text_evidence() -> None:
     table = build_element("t1", "table", text="seja $h \\neq 0$")
 
     assert carries_inline_math(table) is True
+
+
+def test_marked_latex_preserves_delimiters_and_named_operators_for_toolbox_v2() -> None:
+    """#1112: Core only applies implicit-product marking; Toolbox @2 owns
+    bare_latex and named_operators so outer delimiters are never stripped twice."""
+    from acessilia_core.pipeline.formula_conversions import marked_latex
+
+    nested = build_element("f1", "formula", text="$$$a$$$", reading_order=1)
+    spaced = build_element(
+        "f2", "formula", text=r"$ \operatorname{D o m}(h) + h(12 + h) $", reading_order=2
+    )
+    blank = build_element("f3", "formula", text="   ", reading_order=3)
+
+    assert marked_latex(nested, frozenset({"a"})) == "$$$a$$$"
+    assert (
+        marked_latex(spaced, frozenset({"h", "m"}))
+        == r"$ \operatorname{D o m}(h) + h" + INVISIBLE_TIMES + "(12 + h) $"
+    )
+    assert marked_latex(blank, frozenset({"h"})) == ""
+
+
+def test_selective_invalidation_works_on_delimited_and_named_operator_formulas() -> None:
+    """ADR-0036 selective invalidation stays intact without local bare_latex or
+    normalize_named_operators."""
+    affected = build_element("f1", "formula", text="$ h(12+h) $", reading_order=1)
+    unaffected = build_element("f2", "formula", text=r"$ \operatorname{D o m}(x) $", reading_order=2)
+    evidence = build_element("p1", "paragraph", text=r"seja $h \neq 0$ e $m = 2$", reading_order=3)
+    _converted(affected)
+    _converted(unaffected)
+    manifest = build_manifest([affected, unaffected, evidence], [])
+
+    assert invalidate_affected_conversions(manifest) is True
+    assert "mathml" not in affected.metadata
+    assert "verbalization" not in affected.metadata
+    assert unaffected.metadata["mathml"] == "<math/>"
+    assert unaffected.metadata["verbalization"] == "fala antiga"

@@ -947,9 +947,44 @@ def test_the_formula_methods_need_the_math_transform_provider(method, capability
     offered = toolbox_gate.evaluate([method], _staging_snapshot(), mode="enforce", config=_config())
     missing = toolbox_gate.evaluate([method], _staging_snapshot(), mode="enforce", config=config)
 
-    assert offered.requirements[method] == [(f"{capability}@1", "math-speech")]
+    assert offered.requirements[method] == [(f"{capability}@2", "math-speech")]
     assert method not in offered.blocked
     assert "not-registered" in " ".join(missing.blocked[method])
+
+
+@pytest.mark.parametrize(
+    ("method", "capability"),
+    [("mathml", "math.convert"), ("latex-verbalizer", "math.verbalize")],
+)
+def test_formula_methods_fail_closed_against_v1_only_toolbox_and_accept_coexistence(
+    method, capability
+) -> None:
+    """#1112: Core requires math.convert@2 and math.verbalize@2; a v1-only
+    Toolbox is blocked fail-closed, while coexisting v1 + v2 is accepted."""
+    from acessilia_sdk.toolbox import CatalogSnapshot
+
+    base = _staging_snapshot()
+    v1_only = CatalogSnapshot(
+        revision="rev-v1-only",
+        capabilities={**base.capabilities, capability: frozenset({1})},
+        bindings=base.bindings,
+        fetched_at=base.fetched_at,
+    )
+    coexisting = CatalogSnapshot(
+        revision="rev-v1-v2",
+        capabilities={**base.capabilities, capability: frozenset({1, 2})},
+        bindings=base.bindings,
+        fetched_at=base.fetched_at,
+    )
+
+    blocked = toolbox_gate.evaluate([method], v1_only, mode="enforce", config=_config())
+    accepted = toolbox_gate.evaluate([method], coexisting, mode="enforce", config=_config())
+
+    assert method in blocked.blocked
+    assert "publica v1, cliente espera v2" in " ".join(blocked.blocked[method])
+    assert (f"{capability}@2", "math-speech") not in blocked.offered
+    assert method not in accepted.blocked
+    assert (f"{capability}@2", "math-speech") in accepted.offered
 
 
 @pytest.mark.parametrize(
@@ -1045,8 +1080,8 @@ def test_versioned_requirements_reach_the_problem() -> None:
 
     compiled = PlannerAgent().compile_problem(manifest, catalogue=decision.catalogue_facts())
 
-    assert "(requires mathml math-convert-1 math-speech)" in compiled.text
-    assert "(offered math-verbalize-1 math-speech)" in compiled.text
+    assert "(requires mathml math-convert-2 math-speech)" in compiled.text
+    assert "(offered math-verbalize-2 math-speech)" in compiled.text
 
 
 def test_a_checkpoint_with_unversioned_requirements_still_restores() -> None:

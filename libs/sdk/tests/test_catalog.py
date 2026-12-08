@@ -120,6 +120,29 @@ def test_publishing_only_an_older_version_rejects_a_client_requiring_a_newer_one
     assert "publica v1, cliente espera v2" in message
 
 
+@pytest.mark.parametrize("capability_id", ["math.convert", "math.verbalize"])
+def test_math_v2_rejects_v1_only_toolbox_and_accepts_coexisting_v1_and_v2(
+    capability_id: str,
+) -> None:
+    """#1112: Core expects v2 for math.convert and math.verbalize."""
+    providers = [*PROVIDERS, {"id": "math-speech", "capabilities": [capability_id]}]
+    v1_only = _snapshot(
+        capabilities=[{"id": capability_id, "version": 1, "providers": ["math-speech"]}],
+        providers=providers,
+    )
+    coexisting = _snapshot(
+        capabilities=[
+            {"id": capability_id, "version": 1, "providers": ["math-speech"]},
+            {"id": capability_id, "version": 2, "providers": ["math-speech"]},
+        ],
+        providers=providers,
+    )
+
+    [message] = missing_requirements(v1_only, [Requirement(capability_id, "math-speech")])
+    assert "publica v1, cliente espera v2" in message
+    assert missing_requirements(coexisting, [Requirement(capability_id, "math-speech")]) == []
+
+
 def test_without_a_snapshot_every_requirement_fails_closed() -> None:
     requirements = [Requirement(EXTRACT, "docling")]
     assert missing_requirements(None, requirements) == [

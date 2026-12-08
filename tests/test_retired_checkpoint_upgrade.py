@@ -20,11 +20,20 @@ from unittest.mock import patch
 import pytest
 
 from tests.differential import build_cases
+from tests.differential.math_v2_fake import use_math_v2_fake
 from tests.differential.runner import run_case
 from tests.test_differential_resume import _case, _dies, job_checkpoints  # noqa: F401 - fixture
 
 E = build_cases.element
 PROSE = build_cases.PROSE
+
+
+@pytest.fixture(autouse=True)
+def _math_v2_toolbox():
+    """Serve math.convert@2 and math.verbalize@2 via a FakeToolbox subclass
+    outside runner.HARNESS_FILES so historical references keep their hash (#1112)."""
+    with use_math_v2_fake():
+        yield
 
 #: A delimited formula, which 0.3.36 normalized, and two pictures to die in.
 UPGRADE = {

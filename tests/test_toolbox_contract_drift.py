@@ -46,6 +46,10 @@ EXPECTED_UNCONSUMED = frozenset(
         "chem.convert",
         "chem.recognize",
         "code.normalize",
+        # Published in Toolbox develop ahead of Core F2 consumer wiring (#804).
+        "document.fusion.candidate",
+        # Published in Toolbox develop ahead of Core repetition-guard consumer wiring.
+        "document.text.guard_repetition",
         "music.omr",
         "text.postprocess",
     }
@@ -130,6 +134,18 @@ def test_a_toolbox_without_the_sdk_contract_version_is_drift(checker) -> None:
     failures, _ = checker.compare(core, toolbox)
 
     assert "core sends pdf.render@2 but the Toolbox publishes pdf.render@1" in failures
+
+
+@pytest.mark.parametrize("capability", ["math.convert", "math.verbalize"])
+def test_a_v1_only_toolbox_fails_math_v2_contract_check(checker, capability: str) -> None:
+    """#1112: math.convert@2 and math.verbalize@2 fail drift check against @1-only Toolbox."""
+    core = checker.read_core_contract()
+    toolbox = checker.read_toolbox_snapshot(SNAPSHOT_PATH)
+    toolbox.versions[capability] = {1}
+
+    failures, _ = checker.compare(core, toolbox)
+
+    assert f"core sends {capability}@2 but the Toolbox publishes {capability}@1" in failures
 
 
 def _without_binding(toolbox, capability: str, provider: str) -> None:

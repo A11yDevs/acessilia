@@ -264,7 +264,7 @@ def _composed_plan(problem: str, tmp_path: Path) -> list[str]:
         for name in ("recognize", "convert", "verbalize")
     ]
     # The catalogue snapshot is explicit, as on any production path.
-    snapshot = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+    snapshot = {"math.recognize@1", "math.convert@2", "math.verbalize@2"}
     domain_text = compose(base, fragments, offered=snapshot).text
     actions = _solve(domain_text, (_FRAGMENTS / f"problem-{problem}.pddl").read_text(encoding="utf-8"), tmp_path)
     assert actions is not None, f"no plan for {problem}"
@@ -292,8 +292,8 @@ def test_fast_downward_calls_no_capability_when_every_representation_holds(tmp_p
 # Problems compiled from manifests by planning.causal_formulas, over the
 # production fragments: no obligation, no imposed order.
 
-_FULL = frozenset({"pdf.render@2", "math.recognize@1", "math.convert@1", "math.verbalize@1"})
-_PARTIAL = frozenset({"pdf.render@2", "math.recognize@1", "math.convert@1"})
+_FULL = frozenset({"pdf.render@2", "math.recognize@1", "math.convert@2", "math.verbalize@2"})
+_PARTIAL = frozenset({"pdf.render@2", "math.recognize@1", "math.convert@2"})
 _READERS = _FULL | {"vision.formula@1"}
 
 
@@ -451,7 +451,7 @@ def test_fast_downward_pilot_plans_under_explicit_limits_with_statistics():
     assert result.statistics["return_code"] == 0
     assert result.statistics["reported_plan_cost"] == result.plan.expected_total_cost == 30
     assert sorted(step.binding or "symbolic" for step in result.plan.steps) == [
-        "math.convert@1", "math.verbalize@1", "symbolic"
+        "math.convert@2", "math.verbalize@2", "symbolic"
     ]
 
 
@@ -493,23 +493,23 @@ def _refusing(status):
 
 
 def test_fast_downward_loop_completes_a_formula():
-    report = _loop({"math.convert@1": _recording("mathml", "<math/>"),
-                    "math.verbalize@1": _recording("verbalization", "a vezes b mais c")})
+    report = _loop({"math.convert@2": _recording("mathml", "<math/>"),
+                    "math.verbalize@2": _recording("verbalization", "a vezes b mais c")})
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
-    assert report.calls == {"math.convert@1": 1, "math.verbalize@1": 1}
+    assert report.calls == {"math.convert@2": 1, "math.verbalize@2": 1}
 
 
 def test_fast_downward_loop_degrades_after_the_budget_is_spent():
-    report = _loop({"math.convert@1": _recording("mathml", "<math/>"), "math.verbalize@1": _refusing("failed")},
+    report = _loop({"math.convert@2": _recording("mathml", "<math/>"), "math.verbalize@2": _refusing("failed")},
                    failure_budget=2)
-    assert report.withdrawn["math.verbalize@1"] == "failures-exhausted"
+    assert report.withdrawn["math.verbalize@2"] == "failures-exhausted"
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered-degraded"}
 
 
 def test_fast_downward_loop_proves_unsolvable_without_the_route_or_the_policy():
-    report = _loop({"math.convert@1": _recording("mathml", "<math/>"), "math.verbalize@1": _refusing("unavailable")},
+    report = _loop({"math.convert@2": _recording("mathml", "<math/>"), "math.verbalize@2": _refusing("unavailable")},
                    allow=False)
-    assert report.withdrawn["math.verbalize@1"] == "unavailable"
+    assert report.withdrawn["math.verbalize@2"] == "unavailable"
     assert report.outcome == "unsolvable" and report.formulas == {"f1": "pending"}
 
 
@@ -544,7 +544,7 @@ def test_fast_downward_loop_reads_by_vision_after_math_recognize_refuses(tmp_pat
 
     report = _loop(
         {"pdf.render@2": crop, "math.recognize@1": refuse, "vision.formula@1": read,
-         "math.convert@1": _recording("mathml", "<math/>"), "math.verbalize@1": _recording("verbalization", "a mais b")},
+         "math.convert@2": _recording("mathml", "<math/>"), "math.verbalize@2": _recording("verbalization", "a mais b")},
         formula=_pilot_formula(text="a mais b"), offered=_READERS,
     )
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}

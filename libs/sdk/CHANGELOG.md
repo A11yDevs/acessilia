@@ -7,6 +7,12 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** `TOOLBOX_CAPABILITIES` now binds `math.convert` and
+  `math.verbalize` to `contract_version=2` (reusing `mathml@1` and
+  `verbalized@1`), consuming the Toolbox's in-process `bare_latex` and
+  `named_operators` preparation (Lot 2a/2b). A Toolbox that only publishes `@1`
+  is rejected fail-closed by the `#848` availability gate and failover checks,
+  while coexisting `@1` and `@2` remain accepted (#1112).
 - **Changed** `CatalogSnapshot.capabilities` (`acessilia_sdk.toolbox.catalog`)
   now tracks every version a Toolbox publishes per capability as a
   `frozenset[int]` instead of collapsing them to the highest one. The new

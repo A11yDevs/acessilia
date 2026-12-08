@@ -356,7 +356,7 @@ def test_pddl_mathml_handler_enriches_formula_element(toolbox_math):
     result = _handle_mathml_method(manifest, "o-f", config=core_config())
 
     assert result.success
-    assert toolbox_math["convert"] == ["E=mc^2"]
+    assert toolbox_math["convert"] == ["$E=mc^2$"]
     assert manifest.elements[0].metadata["mathml"] == FAKE_MATHML
 
 
@@ -548,43 +548,139 @@ def _domain_speech(latex: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("handler", "capability", "expected"),
+    ("handler", "capability"),
     [
-        ("_handle_mathml_method", "convert", DOMAIN_CANONICAL),
-        ("_handle_latex_verbalizer_method", "verbalize", DOMAIN_SPOKEN),
+        ("_handle_mathml_method", "convert"),
+        ("_handle_latex_verbalizer_method", "verbalize"),
     ],
 )
-def test_pddl_handlers_send_the_domain_operator_as_one_name(
-    toolbox_math, handler, capability, expected
+def test_pddl_handlers_delegate_named_operators_to_toolbox_v2(
+    toolbox_math, handler, capability
 ):
-    """A recognizer's spaced operator name is not read as a product of letters:
-    the MathML gets one identifier, the speech its pt-BR name (#546)."""
+    """#1112: Core no longer runs normalize_named_operators or speak_named_operators
+    before calling math.convert@2 / math.verbalize@2; the Toolbox absorbs them."""
     manifest = _manifest_with_formulas(DOMAIN)
 
     assert getattr(formula_handlers, handler)(manifest, "o-f", config=core_config()).success
 
-    assert toolbox_math[capability] == [expected]
+    assert toolbox_math[capability] == [DOMAIN]
     # The document keeps the source's LaTeX.
     assert manifest.elements[0].text == DOMAIN
 
 
-def test_pddl_verbalizer_names_the_domain_operator_in_portuguese(
-    toolbox_math, monkeypatch
-):
-    monkeypatch.setattr(
-        formula_handlers,
-        "toolbox_verbalize_latex",
-        lambda latex, **_kwargs: _domain_speech(latex),
-    )
+def test_pddl_formula_handlers_consume_toolbox_v2_preparation_and_provenance():
+    """#1112: Spaced named operators and pt-BR speech come from math.convert@2 /
+    math.verbalize@2 on the Toolbox path, while Core keeps label_spoken_formula
+    and document.latex stays canonical with docstruct provenance."""
+    from acessilia_core.toolbox.toolbox_math_tools import toolbox_convert_latex
+    from tests.differential.fake_toolbox import BASE_URL, installed
+    from tests.differential.math_v2_fake import DOCSTRUCT_VERSION, MathV2FakeToolbox
+
+    fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
+    cfg = core_config(toolbox={"base_url": BASE_URL})
     manifest = _manifest_with_formulas(DOMAIN)
 
-    assert formula_handlers._handle_latex_verbalizer_method(
-        manifest, "o-f", config=core_config()
-    ).success
+    with installed(fake):
+        assert formula_handlers._handle_mathml_method(manifest, "o-f", config=cfg).success
+        assert formula_handlers._handle_latex_verbalizer_method(manifest, "o-f", config=cfg).success
+        reverse = toolbox_convert_latex(
+            "<math><mi>x</mi></math>", direction="mathml-to-latex", toolbox=cfg.toolbox
+        )
 
+    assert [call[:3] for call in fake.math_wire_calls] == [
+        ("math.convert", 2, DOMAIN),
+        ("math.verbalize", 2, DOMAIN),
+        ("math.convert", 2, "<math><mi>x</mi></math>"),
+    ]
+    assert fake.math_engine_inputs == [
+        ("math.convert", 2, DOMAIN_CANONICAL),
+        ("math.verbalize", 2, DOMAIN_SPOKEN),
+        ("math.convert", 2, "<math><mi>x</mi></math>"),
+    ]
+    # MathML and pt-BR speech reflect Toolbox @2 preparation; Core keeps its label.
+    assert DOMAIN_CANONICAL in manifest.elements[0].metadata["mathml"]
     speech = manifest.elements[0].metadata["verbalization"]
-    assert speech.startswith("Fórmula: domínio de")
-    assert "vezes" not in speech and "multiplicado" not in speech
+    assert speech == f"Fórmula: spoken {DOMAIN_SPOKEN}"
+    assert manifest.elements[0].text == DOMAIN
+    assert reverse == "<math><mi>x</mi></math>"
+    # Provenance & cache identity: @2 latex-to-mathml and verbalize carry docstruct;
+    # mathml-to-latex omits it.
+    convert_prov, verbalize_prov, reverse_prov = fake.math_provenances
+    assert convert_prov["capability_version"] == 2
+    assert convert_prov["model_versions"]["docstruct"] == DOCSTRUCT_VERSION
+    assert verbalize_prov["capability_version"] == 2
+    assert verbalize_prov["model_versions"]["docstruct"] == DOCSTRUCT_VERSION
+    assert "docstruct" not in reverse_prov["model_versions"]
+
+
+def test_toolbox_v2_strips_delimiters_once_and_rejects_empty_delimited_formulas():
+    """#1112: Core sends raw delimited formulas to math.convert@2 / math.verbalize@2
+    without pre-stripping, avoiding double-strip on nested delimiters ($$$a$$$) and
+    propagating 400 invalid_input on empty delimiters ($ $) cleanly as no result."""
+    from tests.differential.fake_toolbox import BASE_URL, installed
+    from tests.differential.math_v2_fake import MathV2FakeToolbox
+
+    fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
+    cfg = core_config(toolbox={"base_url": BASE_URL})
+    nested_manifest = _manifest_with_formulas("$$$a$$$")
+    empty_manifest = _manifest_with_formulas("$ $")
+
+    with installed(fake):
+        assert formula_handlers._handle_mathml_method(nested_manifest, "o-f", config=cfg).success
+        assert formula_handlers._handle_latex_verbalizer_method(
+            nested_manifest, "o-f", config=cfg
+        ).success
+        empty_convert = formula_handlers._handle_mathml_method(empty_manifest, "o-f", config=cfg)
+        empty_verbalize = formula_handlers._handle_latex_verbalizer_method(
+            empty_manifest, "o-f", config=cfg
+        )
+
+    assert [call[:3] for call in fake.math_wire_calls] == [
+        ("math.convert", 2, "$$$a$$$"),
+        ("math.verbalize", 2, "$$$a$$$"),
+        ("math.convert", 2, "$ $"),
+        ("math.verbalize", 2, "$ $"),
+    ]
+    assert fake.math_engine_inputs == [
+        ("math.convert", 2, "$a$"),
+        ("math.verbalize", 2, "$a$"),
+    ]
+    assert nested_manifest.elements[0].metadata["verbalization"] == "Fórmula: spoken $a$"
+    assert not empty_convert.success
+    assert not empty_verbalize.success
+    assert "mathml" not in empty_manifest.elements[0].metadata
+    assert "verbalization" not in empty_manifest.elements[0].metadata
+
+
+def test_math_v2_fake_keeps_v1_passthrough_separate_from_v2():
+    """@1 stays strict passthrough without docstruct provenance; @2 prepares input
+    and keeps document.latex canonical (never leaking speak_named_operators)."""
+    import httpx
+
+    from tests.differential.fake_toolbox import BASE_URL, installed
+    from tests.differential.math_v2_fake import DOCSTRUCT_VERSION, MathV2FakeToolbox
+
+    fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
+    with installed(fake), httpx.Client(base_url=BASE_URL) as http:
+        v1 = http.post(
+            "/v1/capabilities/math.verbalize:execute",
+            data={"version": "1", "provider": "math-speech", "parameters": '{"language":"pt-BR"}'},
+            files={"file": ("formula.tex", f"$ {DOMAIN} $".encode(), "text/plain")},
+        ).json()
+        v2 = http.post(
+            "/v1/capabilities/math.verbalize:execute",
+            data={"version": "2", "provider": "math-speech", "parameters": '{"language":"pt-BR"}'},
+            files={"file": ("formula.tex", f"$ {DOMAIN} $".encode(), "text/plain")},
+        ).json()
+
+    assert v1["document"]["latex"] == f"$ {DOMAIN} $"
+    assert v1["document"]["verbalized"] == f"spoken $ {DOMAIN} $"
+    assert "docstruct" not in v1["provenance"]["model_versions"]
+
+    assert v2["document"]["latex"] == DOMAIN_CANONICAL
+    assert r"\mathop{\text{domínio}}" not in v2["document"]["latex"]
+    assert v2["document"]["verbalized"] == f"spoken {DOMAIN_SPOKEN}"
+    assert v2["provenance"]["model_versions"]["docstruct"] == DOCSTRUCT_VERSION
 
 
 def test_canonical_build_names_the_domain_operator(toolbox_math, monkeypatch):

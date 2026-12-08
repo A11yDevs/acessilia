@@ -21,7 +21,7 @@ conversions (#934 PR 3b):
   model); whether it is asked after math.recognize is the planner's decision,
   through the facts (a refusal of math.recognize leaves the crop to it) and
   the costs, not a sequence written here;
-- ``math.convert@1`` and ``math.verbalize@1`` produce MathML and speech.
+- ``math.convert@2`` and ``math.verbalize@2`` produce MathML and speech.
 
 How a call went, per target:
 
@@ -364,10 +364,10 @@ def formula_action_registry(
     """
     agreement_min = config.document.formula_text_agreement_min
     handlers: dict[str, CausalActionHandler] = {
-        "math.convert@1": _per_formula(
+        "math.convert@2": _per_formula(
             lambda element, variables: convert_formula(element, variables, toolbox=config.toolbox), "MathML"
         ),
-        "math.verbalize@1": _per_formula(
+        "math.verbalize@2": _per_formula(
             lambda element, variables: verbalize_formula(element, variables, toolbox=config.toolbox), "speech"
         ),
     }

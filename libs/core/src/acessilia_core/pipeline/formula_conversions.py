@@ -52,9 +52,7 @@ from docstruct.text.implicit_products import (
     implicit_product_variables,
     mark_implicit_products,
 )
-from docstruct.text.latex import bare_latex as normalize_latex
 from docstruct.text.math_spans import block_prose, inline_math_sources
-from docstruct.text.named_operators import normalize_named_operators
 
 
 def document_variables(manifest: ProcessingManifest) -> frozenset[str]:
@@ -86,11 +84,16 @@ def marked_latex(element: ManifestElement, variables: frozenset[str]) -> str:
     """The LaTeX the conversion sends for ``element`` under ``variables``.
 
     The handlers and the invalidation share it, so the comparison of the old
-    and the new variables reads exactly what the conversion sent.
+    and the new variables reads exactly what the conversion sent. Outer
+    delimiter stripping (``bare_latex``) and named-operator preparation run on
+    the Toolbox under ``math.convert@2`` and ``math.verbalize@2`` (#1112), so
+    the core only applies document-level implicit-product marking (ADR-0036)
+    without stripping outer delimiters twice.
     """
-    return mark_implicit_products(
-        normalize_named_operators(normalize_latex(element.text or "")), variables
-    )
+    text = (element.text or "").strip()
+    if not text:
+        return ""
+    return mark_implicit_products(text, variables)
 
 
 def conversion_digest(value: Any) -> str:

@@ -186,7 +186,7 @@ def toolbox_verbalize_latex(
 
     Args:
         latex: LaTeX expression.
-        language: Target language; ``math.verbalize@1`` speaks pt-BR only.
+        language: Target language; ``math.verbalize@2`` speaks pt-BR only.
         toolbox: The run's Toolbox configuration.
 
     Returns:

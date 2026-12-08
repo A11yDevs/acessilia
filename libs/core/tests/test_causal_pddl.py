@@ -13,7 +13,7 @@ from acessilia_core.planning.causal_pddl import (
     read_problem,
 )
 
-FULL = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+FULL = {"math.recognize@1", "math.convert@2", "math.verbalize@2"}
 
 
 @pytest.fixture(scope="module")

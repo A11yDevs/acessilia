@@ -55,8 +55,8 @@ Legend for **Call path**: how the core reaches the capability.
 | `document.layout.analyze` | `acessilia_sdk/toolbox/clients/layout.py` | `TOOLBOX_LAYOUT_PROVIDER=docling-layout` | `docling-layout`, `mineru-layout` | no core caller since the legacy pipeline was removed; the SDK client and its E2E tests remain |
 | `document.ocr` | `acessilia_sdk/toolbox/clients/ocr.py` | `TOOLBOX_OCR_PROVIDER=docling-ocr` | `docling-ocr`, `mineru-ocr` | no core caller; the SDK client stays, with its unit and E2E tests, available to scripts |
 | `math.recognize` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_RECOGNIZE_PROVIDER=pp-formulanet` | `pp-formulanet`, `docling-math`, `rapid-latex-ocr` | `toolbox_math_tools.py` → `_enrich_formula_latex` before planning (formula crops the extractor left without LaTeX; the vision model is the fallback). The core sends single-formula crops, so the provider must be a chip model (`pp-formulanet`, `rapid-latex-ocr`): `docling-math` detects formulas on a whole page, answers a crop with no formula, and sends every formula to vision; the log then reports `N of M formula(s) fell back to the vision model` |
-| `math.convert` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_PROVIDER=math-speech` | `math-speech` | `toolbox_math_tools.py` → canonical builder (formula MathML) and the PDDL `mathml` handler |
-| `math.verbalize` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_PROVIDER=math-speech` | `math-speech` | `toolbox_math_tools.py` → canonical builder (formula alt text) and the PDDL `latex-verbalizer` handler |
+| `math.convert` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_PROVIDER=math-speech` | `math-speech` | version 2 (`bare_latex` and `named_operators` absorbed on `latex-to-mathml`, #1112): `toolbox_math_tools.py` → canonical builder (formula MathML), PDDL `mathml` handler and causal pilot |
+| `math.verbalize` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_PROVIDER=math-speech` | `math-speech` | version 2 (`bare_latex` and `named_operators` including pt-BR speech absorbed, #1112): `toolbox_math_tools.py` → canonical builder (formula alt text), PDDL `latex-verbalizer` handler and causal pilot |
 | `pdf.split` | `acessilia_sdk/toolbox/clients/pdf.py` | `TOOLBOX_PDF_PROVIDER=pymupdf-pdf` | `pymupdf-pdf` | no core caller; the PDDL engine reads pages through `pdf.render` |
 | `pdf.render` | `acessilia_sdk/toolbox/clients/pdf.py` | `TOOLBOX_PDF_PROVIDER=pymupdf-pdf` | `pymupdf-pdf` | version 2 (clip, `max_side`, PNG/JPEG, PNG by reference): PDDL methods `vision-page-inspection`, `pymupdf-region` (region crop) and `vlm-pairwise-judge` (bounded page), and the picture enrichment before planning; no local rendering in the orchestrator |
 | `media.inspect` | `acessilia_sdk/toolbox/clients/media_inspect.py` | `TOOLBOX_MEDIA_INSPECT_PROVIDER=pure-media-inspect` | `pure-media-inspect` | `libs/core/src/acessilia_core/toolbox/media_inspect.py` (Toolbox only; no local fallback, ADR-0003), skipped when `TOOLBOX_MEDIA_INSPECT_ENABLED=false` |
@@ -76,6 +76,8 @@ Legend for **Call path**: how the core reaches the capability.
 | `chem.convert` | **absent** | — | `pure-chem` | pending: evidence-driven client and obligation/method/handler |
 | `chem.recognize` | **absent** | — | `docling-chem` | pending: evidence-driven client and obligation/method/handler |
 | `code.normalize` | **absent** | — | `pure-code` | not planned: the payload builder normalizes every code block, and the retired `pandoc-code` was redundant (#993); `code.normalize@1` runs a different algorithm |
+| `document.fusion.candidate` | **absent** | — | `docstruct-fusion` | published ahead of Core F2 consumer wiring (#804) |
+| `document.text.guard_repetition` | **absent** | — | `docstruct-repetition` | published ahead of Core repetition-guard consumer wiring |
 | `text.postprocess` | **absent** | — | `pure-text` | pending: evidence-driven client and obligation/method/handler |
 | `music.omr` | **absent** | — | `homr`, `audiveris` | pending: evidence-driven client and obligation/method/handler |
 | `cache.get` / `cache.put` | — (internal) | — | `valkey` | Toolbox-internal cache; not a public capability |
@@ -96,7 +98,7 @@ Measured against the running staging Toolbox with
    `qwen3-vl-page` and `qwen3-vl-judge`, from the experiments' 32B profile).
 3. `KNOWN_DRIFT` is empty against the Toolbox develop catalogue; staging still
    runs an image older than #50 until it is redeployed.
-4. Seven capabilities have no core client at all (see the matrix).
+4. Nine capabilities have no core client at all (see the matrix).
 
 The orientation contract drift was resolved: the client posted to
 `document.orientation.detect` with provider `rapidocr-orientation`, neither of

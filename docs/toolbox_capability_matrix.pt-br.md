@@ -57,8 +57,8 @@ Legenda de **Caminho de chamada**: como o core alcança a capacidade.
 | `document.layout.analyze` | `acessilia_sdk/toolbox/clients/layout.py` | `TOOLBOX_LAYOUT_PROVIDER=docling-layout` | `docling-layout`, `mineru-layout` | sem chamador no core desde a remoção do pipeline legacy; o cliente do SDK e os testes E2E dele permanecem |
 | `document.ocr` | `acessilia_sdk/toolbox/clients/ocr.py` | `TOOLBOX_OCR_PROVIDER=docling-ocr` | `docling-ocr`, `mineru-ocr` | nenhum chamador no core; o cliente do SDK continua, com seus testes unitários e E2E, disponível para scripts |
 | `math.recognize` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_RECOGNIZE_PROVIDER=pp-formulanet` | `pp-formulanet`, `docling-math`, `rapid-latex-ocr` | `toolbox_math_tools.py` → `_enrich_formula_latex` antes do planejamento (recortes de fórmula que o extrator deixou sem LaTeX; o modelo de visão é o fallback). O core envia recortes com uma única fórmula, então o provedor precisa ser um modelo de recorte (`pp-formulanet`, `rapid-latex-ocr`): o `docling-math` detecta fórmulas na página inteira, responde a um recorte sem nenhuma fórmula e manda todas para a visão; o log então mostra `N de M fórmula(s) recorreram ao modelo de visão` |
-| `math.convert` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_PROVIDER=math-speech` | `math-speech` | `toolbox_math_tools.py` → builder canônico (MathML das fórmulas) e o handler `mathml` do PDDL |
-| `math.verbalize` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_PROVIDER=math-speech` | `math-speech` | `toolbox_math_tools.py` → builder canônico (texto alternativo das fórmulas) e o handler `latex-verbalizer` do PDDL |
+| `math.convert` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_PROVIDER=math-speech` | `math-speech` | versão 2 (`bare_latex` e `named_operators` absorvidos em `latex-to-mathml`, #1112): `toolbox_math_tools.py` → builder canônico (MathML das fórmulas), handler `mathml` do PDDL e piloto causal |
+| `math.verbalize` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_PROVIDER=math-speech` | `math-speech` | versão 2 (`bare_latex` e `named_operators` incluindo fala pt-BR absorvidos, #1112): `toolbox_math_tools.py` → builder canônico (texto alternativo das fórmulas), handler `latex-verbalizer` do PDDL e piloto causal |
 | `pdf.split` | `acessilia_sdk/toolbox/clients/pdf.py` | `TOOLBOX_PDF_PROVIDER=pymupdf-pdf` | `pymupdf-pdf` | sem chamador no core; o motor PDDL lê as páginas por `pdf.render` |
 | `pdf.render` | `acessilia_sdk/toolbox/clients/pdf.py` | `TOOLBOX_PDF_PROVIDER=pymupdf-pdf` | `pymupdf-pdf` | versão 2 (clip, `max_side`, PNG/JPEG, PNG por referência): métodos PDDL `vision-page-inspection`, `pymupdf-region` (recorte de região) e `vlm-pairwise-judge` (página com tamanho limitado), e o enriquecimento de imagens anterior ao plano; sem renderização local no orquestrador |
 | `media.inspect` | `acessilia_sdk/toolbox/clients/media_inspect.py` | `TOOLBOX_MEDIA_INSPECT_PROVIDER=pure-media-inspect` | `pure-media-inspect` | `libs/core/src/acessilia_core/toolbox/media_inspect.py` (só na Toolbox; sem fallback local, ADR-0003), pulado quando `TOOLBOX_MEDIA_INSPECT_ENABLED=false` |
@@ -78,6 +78,8 @@ Legenda de **Caminho de chamada**: como o core alcança a capacidade.
 | `chem.convert` | **ausente** | — | `pure-chem` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `chem.recognize` | **ausente** | — | `docling-chem` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `code.normalize` | **ausente** | — | `pure-code` | não planejado: o construtor do payload normaliza todo bloco de código, e o `pandoc-code` aposentado era redundante (#993); o `code.normalize@1` usa outro algoritmo |
+| `document.fusion.candidate` | **ausente** | — | `docstruct-fusion` | publicada antes da integração do consumidor F2 no Core (#804) |
+| `document.text.guard_repetition` | **ausente** | — | `docstruct-repetition` | publicada antes da integração do consumidor de guarda de repetição no Core |
 | `text.postprocess` | **ausente** | — | `pure-text` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `music.omr` | **ausente** | — | `homr`, `audiveris` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `cache.get` / `cache.put` | — (interno) | — | `valkey` | cache interno da Toolbox; não é capacidade pública |
@@ -98,7 +100,7 @@ Medida contra a Toolbox de homologação em execução com
    `qwen3-vl-page` e `qwen3-vl-judge`, do perfil de 32B dos experimentos).
 3. O `KNOWN_DRIFT` está vazio contra o catálogo do develop da Toolbox; a
    homologação ainda roda uma imagem anterior ao #50 até ser reimplantada.
-4. Sete capacidades não têm nenhum cliente no core (ver a matriz).
+4. Nove capacidades não têm nenhum cliente no core (ver a matriz).
 
 A deriva de contrato de orientação foi resolvida: o cliente postava em
 `document.orientation.detect` com provider `rapidocr-orientation`, nenhum dos dois

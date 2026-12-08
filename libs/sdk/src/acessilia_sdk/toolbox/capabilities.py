@@ -105,9 +105,9 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('document.text.normalize', 1): ('text-normalization-result@1', True),
     ('document.text.spans', 1): ('text-spans@1', True),
     ('image.page.orient', 1): ('page-orientation@1', True),
-    ('math.convert', 1): ('mathml@1', True),
+    ('math.convert', 2): ('mathml@1', True),
     ('math.recognize', 1): ('latex@1', True),
-    ('math.verbalize', 1): ('verbalized@1', True),
+    ('math.verbalize', 2): ('verbalized@1', True),
     ('media.inspect', 1): ('media-inspection@1', True),
     ('pdf.render', 2): ('image@2', True),
     ('pdf.split', 1): ('page-collection@1', True),
@@ -164,9 +164,10 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
         "math.recognize", 1, "Reconhecimento de fórmula",
         provider_key="toolbox_math_recognize_provider",
     ),
-    _selected("math.convert", 1, "Conversão de fórmula", provider_key="toolbox_math_provider"),
+    # Version 2: Toolbox absorbs bare_latex and named_operators (#980, Lot 2a/2b).
+    _selected("math.convert", 2, "Conversão de fórmula", provider_key="toolbox_math_provider"),
     _selected(
-        "math.verbalize", 1, "Verbalização de fórmula", provider_key="toolbox_math_provider"
+        "math.verbalize", 2, "Verbalização de fórmula", provider_key="toolbox_math_provider"
     ),
     _selected("document.ocr", 1, "OCR", provider_key="toolbox_ocr_provider"),
     _selected(

@@ -15,8 +15,8 @@ In the pilot, there is no obligation. The goal is the delivery of each formula, 
 | `crop-formula-region` | `pdf.render@2` | `has-region` | `has-crop`; drops `has-region` | 5 |
 | `recognize-formula` | `math.recognize@1` | `has-crop`, `awaits-math-reading` | `has-latex`; drops `has-crop`, `awaits-math-reading`, `has-mathml`, `has-speech` | 15 (`formula-recognizer`) |
 | `read-formula-by-vision` | `vision.formula@1` | `has-crop` | `has-latex`; drops `has-crop`, `awaits-math-reading`, `has-mathml`, `has-speech` | 20 (`vision-description`) |
-| `convert-formula-to-mathml` | `math.convert@1` | `has-latex` | `has-mathml` | 10 (`mathml`) |
-| `verbalize-formula` | `math.verbalize@1` | `has-latex` | `has-speech` | 20 (`latex-verbalizer`) |
+| `convert-formula-to-mathml` | `math.convert@2` | `has-latex` | `has-mathml` | 10 (`mathml`) |
+| `verbalize-formula` | `math.verbalize@2` | `has-latex` | `has-speech` | 20 (`latex-verbalizer`) |
 | `deliver-formula` | core, symbolic | `has-mathml`, `has-speech` | `formula-delivered` | 0 |
 | `deliver-formula-degraded` | core, symbolic | `has-latex`, `degradation-allowed` | `formula-delivered` | 1000 |
 
@@ -62,7 +62,7 @@ The pinned Fast Downward job solves problems compiled from manifests:
 - a formula with LaTeX is not recognized;
 - a formula whose results are all current is only delivered;
 - a current result is reused, and only the stale one is redone;
-- without `math.verbalize@1` in the snapshot, the formula is delivered degraded;
+- without `math.verbalize@2` in the snapshot, the formula is delivered degraded;
 - a result recognition replaces is made again, not reused;
 - without the full route, a formula without LaTeX is recognized, then delivered degraded; with a restrictive policy, it has no plan;
 - a formula with no LaTeX and no possible crop has no plan;
@@ -101,7 +101,7 @@ The pinned Fast Downward job solves problems compiled from manifests:
 `execution.causal_loop.run_causal_loop` plans, executes and observes in rounds, within bounds.
 
 - **Actions by binding.** `execution.causal_actions.CausalActionRegistry` is a read-only map from a capability binding (`capability@version`, version ≥ 1) to its handler, never from an action name. The production registry (`formula_action_registry`) holds:
-  - `math.convert@1` and `math.verbalize@1`, through the same per-formula functions as the 2.4 methods (`convert_formula`, `verbalize_formula`);
+  - `math.convert@2` and `math.verbalize@2`, through the same per-formula functions as the 2.4 methods (`convert_formula`, `verbalize_formula`);
   - with a `FormulaSource`, the crop actions: `pdf.render@2`, `math.recognize@1` and, with a vision reader, `vision.formula@1` (#934 PR 3c-2, *Recognition as an action*).
 
   A capability without a handler is not offered to the planner. A handler states an expected failure as its outcome: `failed` (no result) or `unavailable` (ADR-0007).
