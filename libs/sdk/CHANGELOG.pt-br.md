@@ -7,6 +7,17 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Alterado** `CatalogSnapshot.capabilities` (`acessilia_sdk.toolbox.catalog`)
+  agora rastreia toda versão publicada pela Toolbox por capacidade como um
+  `frozenset[int]`, em vez de reduzi-las à mais alta. O novo helper público
+  `capability_unavailable_reason` passa a embasar `missing_requirements` e
+  `_require_published` com verificações de pertencimento de versão, de modo
+  que uma Toolbox publicando `@1` e `@2` juntas não rejeita mais um cliente
+  que ainda exige `@1`. O `catalog_document` (comando
+  `python -m acessilia_sdk ... catalog`) agora imprime as versões de cada
+  capacidade como uma lista ordenada em vez de um único inteiro; é uma
+  mudança não versionada de saída de inspeção, não um contrato público
+  (#1114).
 - **Alterado** 409 `operation_cancelled` agora levanta `ToolboxOperationCancelled`,
   um `ToolboxError` direto fora das famílias de indisponibilidade e violação de
   contrato e excluído de `FAILOVER_ERRORS`: nunca sofre retry ou failover.
