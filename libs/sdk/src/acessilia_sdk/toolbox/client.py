@@ -21,6 +21,7 @@ from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, provider_de
 from acessilia_sdk.toolbox.catalog import (
     CatalogCache,
     Requirement,
+    capability_unavailable_reason,
     fetch_catalog,
     missing_requirements,
 )
@@ -673,15 +674,9 @@ async def _require_compatible(
 
 async def _require_published(catalog: CatalogCache, capability_id: str) -> None:
     """A REST capability has no provider: check only that it is published."""
-    snapshot = await catalog.get()
-    if snapshot is None:
-        raise ToolboxIncompatibleEndpoint(f"{capability_id}: Toolbox catalogue unavailable")
-    published = snapshot.capabilities.get(capability_id)
-    expected = TOOLBOX_CAPABILITIES[capability_id].contract_version
-    if published != expected:
-        raise ToolboxIncompatibleEndpoint(
-            f"{capability_id}: Toolbox publishes v{published}, client expects v{expected}"
-        )
+    reason = capability_unavailable_reason(await catalog.get(), capability_id)
+    if reason is not None:
+        raise ToolboxIncompatibleEndpoint(reason)
 
 
 async def _health(http: httpx.AsyncClient, base_url: str) -> dict[str, Any]:

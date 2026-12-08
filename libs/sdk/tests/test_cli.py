@@ -69,7 +69,7 @@ def test_catalog_prints_the_first_endpoint_s_catalogue(key_file) -> None:
     assert (status, err) == (0, "")
     document = json.loads(out)
     assert document["endpoint"] == A
-    assert document["capabilities"] == {"document.structure.extract": 1, "math.recognize": 1}
+    assert document["capabilities"] == {"document.structure.extract": [1], "math.recognize": [1]}
     assert document["providers"] == {
         "docling": ["document.structure.extract"],
         "pp-formulanet": ["math.recognize"],
@@ -79,6 +79,23 @@ def test_catalog_prints_the_first_endpoint_s_catalogue(key_file) -> None:
     assert request.headers["Authorization"] == "Bearer secret-key"
     assert set(request.extensions["timeout"].values()) == {cli.CATALOG_TIMEOUT_SECONDS}
     assert not other.called
+
+
+def test_catalog_lists_every_coexisting_version_sorted() -> None:
+    coexisting = [*CAPABILITIES, {"id": "document.structure.extract", "version": 2}]
+    with respx.mock() as router:
+        router.get(f"{A}/v1/providers").mock(return_value=httpx.Response(200, json=PROVIDERS))
+        router.get(f"{A}/v1/capabilities").mock(
+            return_value=httpx.Response(200, json=coexisting)
+        )
+        status, out, _ = _run("--endpoint", A, "catalog")
+
+    assert status == 0
+    document = json.loads(out)
+    assert document["capabilities"] == {
+        "document.structure.extract": [1, 2],
+        "math.recognize": [1],
+    }
 
 
 def test_the_key_can_come_from_standard_input_and_the_timeout_from_an_argument() -> None:

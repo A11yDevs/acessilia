@@ -21,7 +21,9 @@ def pilot_snapshot(config, *, without=(), version=None, unbound=()):
     """A catalogue publishing the pilot's capabilities on the providers ``config`` calls."""
     requirements = causal_pilot_requirements(config)
     capabilities = {
-        item.capability_id: (version or {}).get(item.capability_id, TOOLBOX_CAPABILITIES[item.capability_id].contract_version)
+        item.capability_id: frozenset(
+            {(version or {}).get(item.capability_id, TOOLBOX_CAPABILITIES[item.capability_id].contract_version)}
+        )
         for item in requirements if item.capability_id not in without
     }
     bindings: dict[str, set[str]] = {}
