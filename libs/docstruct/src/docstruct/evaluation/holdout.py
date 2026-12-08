@@ -56,7 +56,7 @@ def score(
     ``subset`` é ``"tune"``, ``"hold"`` ou ``"all"``. Métricas ausentes
     (``None``) não entram na média; uma métrica sem nenhum valor no subconjunto
     fica ``nan`` e não entra no ``evalai``, que só é ``nan`` sem nenhuma.
-    Métricas adicionais de regressão são calculadas fora do ``evalai``.
+    Additional regression metrics are tracked separately from ``evalai``.
     """
     out: dict[str, float] = {}
     for metric in (*metrics, *regression_metrics):
@@ -97,8 +97,9 @@ def evaluate_candidate(
     Aceita quando: Δtune ≥ ``min_tune_gain``, Δhold ≥ ``min_holdout_gain`` e
     nenhuma métrica cai mais que ``max_metric_loss`` em nenhum dos dois
     subconjuntos. Uma métrica com valores na base e sem nenhum no candidato
-    (no mesmo subconjunto) rejeita o candidato. As métricas adicionais de
-    regressão estão sujeitas ao limite de perda e ficam fora do Overall.
+    (no mesmo subconjunto) rejeita o candidato.
+    Additional regression metrics must meet the loss limit in both subsets
+    and are excluded from the Overall.
     """
     tune_base = score(base, "tune", metrics, regression_metrics=regression_metrics)
     tune_cand = score(candidate, "tune", metrics, regression_metrics=regression_metrics)
