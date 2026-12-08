@@ -7,6 +7,13 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Alterado** `TOOLBOX_CAPABILITIES` agora vincula `math.convert` e
+  `math.verbalize` a `contract_version=2` (reutilizando `mathml@1` e
+  `verbalized@1`), consumindo o preparo in-process de `bare_latex` e
+  `named_operators` da Toolbox (Lote 2a/2b). Uma Toolbox que publique apenas
+  `@1` é rejeitada de forma fail-closed pelo gate de disponibilidade `#848` e
+  pelas checagens de failover, enquanto a coexistência `@1` + `@2` é aceita
+  (#1112).
 - **Adicionado** `ToolboxFusionCandidateClient` (`acessilia_sdk.toolbox.clients`)
   para a capacidade publicada `document.fusion.candidate@1`, junto com o
   provider padrão `toolbox_fusion_candidate_provider` (`docstruct-fusion`) e o

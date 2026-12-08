@@ -34,8 +34,8 @@ SNAPSHOT_PATH = REPO_ROOT / "tests" / "fixtures" / "toolbox-contract.json"
 #
 # Empty since the Toolbox publishes the Dr.DocBench VLM capabilities
 # (acessilia-toolbox#50, provider qwen3-vl-8b) and the SDK defaults point at
-# that provider. The snapshot was regenerated from Toolbox develop 9788754
-# (#1117/C-01, to pick up document.fusion.candidate@1, acessilia-toolbox#273).
+# that provider. The snapshot was regenerated from Toolbox develop b078e99
+# (#1112, Lot 2b, to pick up math.convert@2 and math.verbalize@2, acessilia-toolbox#280).
 KNOWN_DRIFT: frozenset[str] = frozenset()
 
 # Capabilities the Toolbox exposes that the core has no client for at all. These
@@ -132,6 +132,18 @@ def test_a_toolbox_without_the_sdk_contract_version_is_drift(checker) -> None:
     failures, _ = checker.compare(core, toolbox)
 
     assert "core sends pdf.render@2 but the Toolbox publishes pdf.render@1" in failures
+
+
+@pytest.mark.parametrize("capability", ["math.convert", "math.verbalize"])
+def test_a_v1_only_toolbox_fails_math_v2_contract_check(checker, capability: str) -> None:
+    """#1112: math.convert@2 and math.verbalize@2 fail drift check against @1-only Toolbox."""
+    core = checker.read_core_contract()
+    toolbox = checker.read_toolbox_snapshot(SNAPSHOT_PATH)
+    toolbox.versions[capability] = {1}
+
+    failures, _ = checker.compare(core, toolbox)
+
+    assert f"core sends {capability}@2 but the Toolbox publishes {capability}@1" in failures
 
 
 def _without_binding(toolbox, capability: str, provider: str) -> None:

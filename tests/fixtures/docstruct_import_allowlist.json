@@ -595,9 +595,6 @@
         "bare_latex",
         "latex_text_agreement"
       ],
-      "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [
-        "bare_latex"
-      ],
       "libs/core/src/acessilia_core/pipeline/handlers/inspection.py": [
         "bare_latex"
       ],
@@ -615,17 +612,6 @@
       "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [
         "block_prose",
         "inline_math_sources"
-      ]
-    }
-  },
-  "docstruct.text.named_operators": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [
-        "normalize_named_operators"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/formula.py": [
-        "speak_named_operators"
       ]
     }
   },

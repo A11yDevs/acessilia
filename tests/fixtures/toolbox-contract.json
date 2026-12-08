@@ -800,6 +800,34 @@
       }
     },
     {
+      "id": "math.convert",
+      "version": 2,
+      "providers": [
+        "math-speech"
+      ],
+      "input": {
+        "schema": "artifact/latex@1",
+        "media_types": [
+          "application/json",
+          "text/plain"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/mathml@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30
+      }
+    },
+    {
       "id": "math.recognize",
       "version": 1,
       "providers": [
@@ -833,6 +861,34 @@
     {
       "id": "math.verbalize",
       "version": 1,
+      "providers": [
+        "math-speech"
+      ],
+      "input": {
+        "schema": "artifact/latex@1",
+        "media_types": [
+          "application/json",
+          "text/plain"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/verbalized@1",
+        "media_types": [
+          "text/plain"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 15
+      }
+    },
+    {
+      "id": "math.verbalize",
+      "version": 2,
       "providers": [
         "math-speech"
       ],

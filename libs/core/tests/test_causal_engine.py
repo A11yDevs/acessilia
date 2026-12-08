@@ -32,7 +32,7 @@ from acessilia_core.planning.profiles import (
     require_backend,
 )
 
-FULL = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+FULL = {"math.recognize@1", "math.convert@2", "math.verbalize@2"}
 VALID = "(convert-formula-to-mathml f1)\n(verbalize-formula f1)\n(deliver-formula f1)\n; cost = 30 (general cost)\n"
 
 

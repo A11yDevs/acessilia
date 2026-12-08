@@ -89,8 +89,8 @@ CAPABILITY_FRAGMENTS = (
     "pdf-render-2.json",
     "math-recognize-1.json",
     "vision-formula-1.json",
-    "math-convert-1.json",
-    "math-verbalize-1.json",
+    "math-convert-2.json",
+    "math-verbalize-2.json",
 )
 #: Capabilities the core serves itself, not the Toolbox: no SDK contract
 #: version (``toolbox_gate.capability_ref`` does not know them), so their refs

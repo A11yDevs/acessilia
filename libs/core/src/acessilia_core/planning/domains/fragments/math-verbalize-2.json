@@ -1,9 +1,9 @@
 {
   "schema": "planning/domain-fragment@1",
-  "description": "math.verbalize v1 reads marked LaTeX, not MathML, and produces speech. Cost: DEFAULT_METHOD_COSTS['latex-verbalizer']. Curated in the core until the Toolbox serves it (acessilia-toolbox#221).",
+  "description": "math.verbalize v2 reads marked LaTeX, not MathML (absorbing bare_latex and pt-BR named_operators on the Toolbox side, #1112), and produces speech. Cost: DEFAULT_METHOD_COSTS['latex-verbalizer']. Curated in the core until the Toolbox serves it (acessilia-toolbox#221).",
   "owner": {
     "capability": "math.verbalize",
-    "version": 1
+    "version": 2
   },
   "revision": 1,
   "requirements": [
@@ -31,7 +31,7 @@
       "name": "verbalize-formula",
       "binding": {
         "capability": "math.verbalize",
-        "version": 1
+        "version": 2
       },
       "pddl": "(:action verbalize-formula\n  :parameters (?f - formula)\n  :precondition (has-latex ?f)\n  :effect (and (has-speech ?f) (increase (total-cost) 20)))"
     }
