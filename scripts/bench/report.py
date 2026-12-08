@@ -26,6 +26,7 @@ from docstruct.evaluation.metrics import overall_score
 from scripts.bench.datasets import BenchPage
 from scripts.bench.run_manifest import (
     GATE_PROTOCOL,
+    OFFICIAL_RESULT_FILE,
     RUN_MANIFEST_FILE,
     STRUCTURE_PROTOCOL,
     atomic_write_json,
@@ -67,8 +68,10 @@ SCORING_PROTOCOL = {
 SCORE_ARTIFACTS = ("report.json", PAGES_FILE, "drilldown.csv", "comparison.json")
 
 
-def invalidate_score_artifacts(run_dir: Path) -> None:
+def invalidate_score_artifacts(run_dir: Path, *, include_official: bool = True) -> None:
     """Remove scores and verdicts when a run's predictions may have changed."""
+    if include_official:
+        (run_dir / OFFICIAL_RESULT_FILE).unlink(missing_ok=True)
     for name in SCORE_ARTIFACTS:
         (run_dir / name).unlink(missing_ok=True)
 
@@ -80,7 +83,7 @@ def score_run(pages: list[BenchPage], predictions: Path, out: Path) -> dict:
     without a prediction is scored as an empty prediction and counts as a miss.
     """
     out.mkdir(parents=True, exist_ok=True)
-    invalidate_score_artifacts(out)
+    invalidate_score_artifacts(out, include_official=False)
     manifest, manifest_error = _load_manifest(predictions.parent)
     manifest_items = manifest["items"] if manifest else {}
     scored_content = {}

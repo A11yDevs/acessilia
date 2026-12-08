@@ -33,6 +33,7 @@ from scripts.bench import toolbox
 from scripts.bench.datasets.base import BenchPage
 
 RUN_MANIFEST_FILE = "run-manifest.json"
+OFFICIAL_RESULT_FILE = "official_metric_result.json"
 RUN_MANIFEST_SCHEMA = "acessilia-benchmark-run"
 RUN_MANIFEST_VERSION = 1
 GATE_PROTOCOL = {

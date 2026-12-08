@@ -19,7 +19,9 @@ from scripts.bench.report import (
     score_run,
 )
 from scripts.bench.run_manifest import (
+    OFFICIAL_RESULT_FILE,
     STRUCTURE_PROTOCOL,
+    RunInUseError,
     _dataset_revision,
     completed_artifacts_are_valid,
     completed_toolbox_identity,
@@ -27,10 +29,11 @@ from scripts.bench.run_manifest import (
     load_run_manifest,
     lock_run_directory,
     selection_snapshot,
+    sha256_file,
     toolbox_provenance_identity,
     validate_completed_run,
 )
-from scripts.bench.slurm import deployment_identity
+from scripts.bench.slurm import deployment_identity, official_evaluation
 
 DOC = "0a1b2c3d-0000-4000-8000-000000000001"
 
@@ -370,6 +373,85 @@ def test_official_snapshot_rejects_run_id_path_traversal(tmp_path, monkeypatch):
             pages, run / "predictions", run / "official-snapshots", root, manifest
         )
     assert not (run / "escape").exists()
+
+
+@pytest.mark.parametrize("change", [None, "replacement", "repair", "snapshot"])
+def test_official_result_is_bound_to_the_current_snapshot(tmp_path, monkeypatch, change):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["--dataset", "drdocbench", "--root", str(root)]
+    assert cli.main(["run", *args]) == 0
+    manifest = load_run_manifest(run)
+    published = run / OFFICIAL_RESULT_FILE
+    if change in {"replacement", "repair"}:
+        published.write_text('{"TEDS": 20}')
+    evaluator = tmp_path / "evaluator.py"
+    evaluator.write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "output = Path('result')\n"
+        "output.mkdir()\n"
+        "(output / f'{sys.argv[-1]}_metric_result.json')"
+        ".write_text('{\"TEDS\": 91, \"CDM\": NaN}')\n"
+    )
+    run_subprocess = subprocess.run
+
+    def run_and_change_snapshot(command, *run_args, **kwargs):
+        finished = run_subprocess(command, *run_args, **kwargs)
+        if len(command) < 2 or command[1] != str(evaluator):
+            return finished
+        if change == "replacement":
+            assert cli.main(["run", *args]) == 0
+        elif change == "repair":
+            (run / "predictions" / f"{DOC}_p1.md").write_text("corrupted")
+            monkeypatch.setattr(cli.toolbox, "extract_structure", lambda *args: {
+                "document": {"elements": []}, "provenance": _provenance(),
+            })
+            assert cli.main(["run", *args, "--resume"]) == 0
+            assert load_run_manifest(run)["run_id"] == manifest["run_id"]
+        elif change == "snapshot":
+            predictions = Path(command[command.index("--pred_path") + 1])
+            next(predictions.rglob("*.md")).write_text("corrupted snapshot")
+        return finished
+
+    monkeypatch.setattr(official_evaluation.subprocess, "run", run_and_change_snapshot)
+    write_json = official_evaluation.atomic_write_json
+
+    def publish_under_lock(path, metrics):
+        with pytest.raises(RunInUseError), lock_run_directory(run):
+            pytest.fail("publishing without the run lock")
+        write_json(path, metrics)
+
+    monkeypatch.setattr(official_evaluation, "atomic_write_json", publish_under_lock)
+    evaluation_args = (root, run, "dev", Path(sys.executable), evaluator, tmp_path / "config.yaml")
+    if change:
+        with pytest.raises(ValueError, match="snapshot"):
+            official_evaluation.evaluate_official(*evaluation_args)
+        assert not published.exists()
+        if change == "repair":
+            change = None
+            assert official_evaluation.evaluate_official(*evaluation_args) == published
+            assert len(list((run / "official-snapshots").glob("*/snapshot.json"))) == 2
+        return
+
+    assert official_evaluation.evaluate_official(*evaluation_args) == published
+    result = json.loads(published.read_text())
+    snapshot_metadata = next((run / "official-snapshots").glob("*/snapshot.json"))
+    assert result["TEDS"] == 91
+    assert result["CDM"] is None
+    assert result["acessilia_snapshot"] == {
+        "run_id": manifest["run_id"],
+        "identity_sha256": manifest["identity_sha256"],
+        "selection_sha256": manifest["selection"]["sha256"],
+        "references_sha256": manifest["selection"]["references_sha256"],
+        "snapshot_sha256": sha256_file(snapshot_metadata),
+        "files_sha256": digest(json.loads(snapshot_metadata.read_text())["files"]),
+    }
+    assert cli.main(["score", *args]) == 0
+    assert published.exists()
+    assert cli.main(["run", *args]) == 0
+    assert not published.exists()
 
 
 def test_cli_resume_skips_existing_predictions(tmp_path, monkeypatch):

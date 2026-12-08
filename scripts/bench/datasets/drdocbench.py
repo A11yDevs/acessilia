@@ -131,8 +131,10 @@ class DrDocBench:
         snapshot_root: Path,
         dataset_root: Path,
         manifest: dict,
+        *,
+        expected_snapshot: Path | None = None,
     ) -> Path:
-        """Copy verified inputs, references and predictions for immutable official scoring."""
+        """Build or revalidate a snapshot of the exact official scoring inputs."""
         run_id = manifest.get("run_id")
         identity_sha256 = manifest.get("identity_sha256")
         selection = manifest.get("selection")
@@ -192,7 +194,6 @@ class DrDocBench:
                 expected_files[relative] = expected_hash
                 copy_sources.append((source, relative, expected_hash))
 
-        snapshot = snapshot_root / run_id
         snapshot_metadata = {
             "schema": "acessilia-official-evaluation-snapshot",
             "schema_version": 1,
@@ -202,7 +203,13 @@ class DrDocBench:
             "references_sha256": selection.get("references_sha256"),
             "files": expected_files,
         }
-        if snapshot.exists():
+        metadata_bytes = (
+            json.dumps(snapshot_metadata, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+        ).encode("utf-8")
+        snapshot = snapshot_root / f"{run_id}-{hashlib.sha256(metadata_bytes).hexdigest()}"
+        if expected_snapshot is not None and snapshot != expected_snapshot:
+            raise ValueError("the current run no longer matches the evaluated snapshot")
+        if expected_snapshot is not None or snapshot.exists():
             self._validate_official_snapshot(snapshot, snapshot_metadata)
             return snapshot
 
@@ -215,11 +222,7 @@ class DrDocBench:
                 shutil.copyfile(source, destination)
                 if _sha256_file(destination) != expected_hash:
                     raise ValueError(f"snapshot source changed while copying: {source}")
-            metadata_path = staging / "snapshot.json"
-            metadata_path.write_text(
-                json.dumps(snapshot_metadata, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            (staging / "snapshot.json").write_bytes(metadata_bytes)
             os.replace(staging, snapshot)
         finally:
             if staging.exists():
@@ -228,6 +231,8 @@ class DrDocBench:
 
     @staticmethod
     def _validate_official_snapshot(snapshot: Path, expected_metadata: dict) -> None:
+        if snapshot.is_symlink():
+            raise ValueError(f"official snapshot is a symlink: {snapshot}")
         try:
             metadata = json.loads((snapshot / "snapshot.json").read_text(encoding="utf-8"))
         except (OSError, ValueError, json.JSONDecodeError) as exc:

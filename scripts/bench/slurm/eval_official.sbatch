@@ -17,6 +17,7 @@ source "$WS/repos/acessilia/scripts/bench/slurm/env.sh"
 : "${ROOT:?}"; : "${RUNS:?}"; : "${CONFIG:?evaluator config yaml}"
 SPLIT=${SPLIT:-dev}
 EVAL=$WS/repos/DrDocBench
+CONFIG=$(realpath -- "$CONFIG")
 
 VENV=$EVAL/.venv
 if [[ ! -x $VENV/bin/python ]]; then
@@ -35,37 +36,10 @@ for r in "${RUN_NAMES[@]}"; do
     exit 2
   fi
   RUN_DIR=$BENCH_VAR/drdocbench/$SPLIT/$r
-  EVAL_NAME="${r}_${SLURM_JOB_ID:-manual-$$}_$(date +%s%N)"
   echo "[$(date +%T)] === $r"
-  SNAPSHOT=$(cd "$WS/repos/acessilia" && uv run --frozen python - "$ROOT" "$RUN_DIR" "$SPLIT" <<'PY'
-import sys
-from pathlib import Path
-from scripts.bench.datasets.drdocbench import DrDocBench
-from scripts.bench.run_manifest import lock_run_directory, validate_completed_run
-
-root, run = map(Path, sys.argv[1:3])
-split = sys.argv[3]
-ds = DrDocBench()
-pages = ds.pages(root)
-with lock_run_directory(run):
-    manifest = validate_completed_run(
-        run, pages, dataset="drdocbench", split=split, root=root
-    )
-    snapshot = ds.build_official_snapshot(
-        pages, run / "predictions", run / "official-snapshots", root, manifest
-    )
-print(snapshot)
-PY
-  )
-  echo "verified snapshot: $SNAPSHOT"
-  mkdir -p "$RUN_DIR/official"
-  (cd "$RUN_DIR/official" && "$VENV/bin/python" "$EVAL/tools/multipage_pdf_validation.py" \
-      --config "$CONFIG" --gt_root "$SNAPSHOT/ground_truth" \
-      --pred_path "$SNAPSHOT/predictions" --save_name "$EVAL_NAME" \
+  (cd "$WS/repos/acessilia" && uv run --frozen python -m scripts.bench.slurm.official_evaluation \
+      "$ROOT" "$RUN_DIR" "$SPLIT" "$VENV/bin/python" \
+      "$EVAL/tools/multipage_pdf_validation.py" "$CONFIG" \
       2>&1 | tail -60)
-  RESULT=$RUN_DIR/official/result/${EVAL_NAME}_metric_result.json
-  test -f "$RESULT"
-  cp -f "$RESULT" "$RUN_DIR/official_metric_result.json"
-  echo "saved $RUN_DIR/official_metric_result.json"
 done
 echo "[$(date +%T)] done"
