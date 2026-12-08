@@ -448,6 +448,37 @@ def test_cli_resume_completed_verified_run_returns_success(tmp_path, monkeypatch
     assert saved["dataset"]["revision_source"] == "explicit"
 
 
+def test_run_rejects_an_explicit_pin_that_disagrees_with_the_checkout(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    monkeypatch.setattr("scripts.bench.run_manifest._dataset_revision", lambda _: "b" * 40)
+    args = ["run", "--dataset", "drdocbench", "--root", str(root), "--dataset-revision"]
+    assert cli.main([*args, "a" * 40]) == 1
+    assert "--dataset-revision differs from the dataset checkout" in capsys.readouterr().err
+    assert not (run / "run-manifest.json").exists()
+    assert cli.main([*args, "b" * 40]) == 0
+
+
+@pytest.mark.parametrize("overlap", ["run", "predictions"])
+def test_run_rejects_a_dataset_inside_the_output_it_would_replace(
+    tmp_path, monkeypatch, capsys, overlap
+):
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    if overlap == "run":
+        data = run.with_name("data")
+        args = ["--run", "data"]
+    else:
+        data = run / "predictions"
+        args = ["--root", str(data)]
+    _tree(data, pages=(1,))
+    with pytest.raises(SystemExit) as error:
+        cli.main(["run", "--dataset", "drdocbench", *args])
+    assert error.value.code == 2
+    assert "dataset root overlaps the run directory or its predictions" in capsys.readouterr().err
+    assert (data / "MATH" / DOC / "images" / "page_1.jpg").read_bytes() == b"jpg"
+
+
 @pytest.mark.parametrize("change", ["route", "provider", "provider_version", "model_versions"])
 def test_cli_resume_rejects_toolbox_changes_and_can_retry(tmp_path, monkeypatch, change):
     root = tmp_path / "data"

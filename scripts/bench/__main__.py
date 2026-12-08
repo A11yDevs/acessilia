@@ -160,6 +160,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{dataset.download(args.split, root, args.limit)} pages written to {root}")
         return 0
 
+    if args.command == "run":
+        dataset_root = root.resolve()
+        if dataset_root == run_dir.resolve() or dataset_root.is_relative_to(
+            (run_dir / "predictions").resolve()
+        ):
+            parser.error("dataset root overlaps the run directory or its predictions")
+
     pages = dataset.pages(root)
     if not pages:
         print(f"No pages under {root}; run `download` first or pass --root", file=sys.stderr)
@@ -268,16 +275,20 @@ def _run(
         return 1
 
     run_dir.mkdir(parents=True, exist_ok=True)
-    expected = build_run_manifest(
-        dataset=dataset,
-        split=split,
-        run_name=run_dir.name,
-        pages=selected,
-        provider=provider,
-        save_raw=save_raw,
-        root=root,
-        dataset_revision=dataset_revision,
-    )
+    try:
+        expected = build_run_manifest(
+            dataset=dataset,
+            split=split,
+            run_name=run_dir.name,
+            pages=selected,
+            provider=provider,
+            save_raw=save_raw,
+            root=root,
+            dataset_revision=dataset_revision,
+        )
+    except (OSError, ValueError) as exc:
+        print(f"Cannot prepare benchmark run ({exc})", file=sys.stderr)
+        return 1
     legacy_ids: set[str] = set()
     observed_toolbox: dict[str, str | int] = {}
     if resume:

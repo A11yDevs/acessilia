@@ -554,11 +554,14 @@ def build_run_manifest(
         "gpu_model": gpu_identity[0].get("model", "not_observed") if gpu_identity else "not_observed",
         "gpu_models": gpu_identity,
     }
+    checkout_revision = _dataset_revision(root)
     if dataset_revision is not None:
         dataset_revision = dataset_revision.strip().lower()
         if not is_pinned_revision(dataset_revision):
             raise ValueError("dataset revision must be a full commit SHA")
-    resolved_dataset_revision = dataset_revision or _dataset_revision(root)
+        if checkout_revision is not None and dataset_revision != checkout_revision:
+            raise ValueError("--dataset-revision differs from the dataset checkout")
+    resolved_dataset_revision = dataset_revision or checkout_revision
     if dataset_revision is not None:
         dataset_revision_source = "explicit"
     elif resolved_dataset_revision is not None:
