@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from acessilia_core.manifest.models import ManifestElement, PageDescriptor
+from acessilia_sdk.toolbox.text_normalization import fingerprint as _fingerprint
 from docstruct.manifest import document_invariant_findings
 
 #: Wire contract name and revision this reader accepts.
@@ -188,8 +189,13 @@ def digest(value: Any) -> str:
 
 
 def fingerprint_bytes(data: bytes) -> str:
-    """``sha256:`` of raw result bytes, the retained-cache identity."""
-    return "sha256:" + hashlib.sha256(data).hexdigest()
+    """``sha256:`` of raw result bytes, the retained-cache identity.
+
+    Delegates to the published ``text-normalization@1`` fingerprint helper:
+    same ``sha256:`` digest shape, so the two contracts' retained identities
+    stay comparable and the hashing is not duplicated.
+    """
+    return _fingerprint(data)
 
 
 def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
