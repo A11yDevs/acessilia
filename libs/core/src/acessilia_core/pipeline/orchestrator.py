@@ -489,7 +489,7 @@ class PddlAccessibilityOrchestrator:
             manifest.extractor.configuration.update(media_configuration)
             record_inline_math_policy(manifest, ctx.config.document.inline_math_detection)
             # Saved before a kind was retired, it may still plan one (#804).
-            retire_obligations(manifest, on_retired=ctx.checkpoints.record_retired, phase=PHASE_ENRICHED)
+            retire_obligations(manifest, on_retired=getattr(ctx.checkpoints, "record_retired", None), phase=PHASE_ENRICHED)
             ctx.checkpoints.accept(PHASE_ENRICHED)
             return manifest
         await self._enrich_before_planning(manifest, media_inspection, ctx.checkpoints)
@@ -498,7 +498,7 @@ class PddlAccessibilityOrchestrator:
         # LaTeX (M3) and the tables (M2) are enriched inside the plan. A
         # checkpoint from before that already has them enriched, so it gets
         # no obligation for them.
-        reconcile_document_steps(manifest, on_retired=ctx.checkpoints.record_retired, phase=PHASE_ENRICHED)
+        reconcile_document_steps(manifest, on_retired=getattr(ctx.checkpoints, "record_retired", None), phase=PHASE_ENRICHED)
         await ctx.checkpoints.save(PHASE_ENRICHED, lambda: {"manifest": manifest_payload(manifest)})
         return manifest
 
@@ -517,7 +517,7 @@ class PddlAccessibilityOrchestrator:
                 saved.extractor.configuration.update(media_configuration)
             # A plan with a retired kind is migrated, not reused (#804).
             seed = migrate_plan_checkpoint(
-                plan_state, saved, ctx.config.toolbox, ctx.config.document.inline_math_detection, on_retired=ctx.checkpoints.record_retired
+                plan_state, saved, ctx.config.toolbox, ctx.config.document.inline_math_detection, on_retired=getattr(ctx.checkpoints, "record_retired", None)
             )
         if plan_state is not None and seed is None:
             availability = toolbox_gate.AvailabilityDecision.from_metadata(
@@ -600,7 +600,7 @@ class PddlAccessibilityOrchestrator:
         # baseline; every mutation happens on the executor's own copy.
         resume = None
         if execution_state is not None:
-            resumed = resumed_without_retired(ProcessingManifest.model_validate(resumed_manifest(execution_state, plan)), on_retired=checkpoints.record_retired)
+            resumed = resumed_without_retired(ProcessingManifest.model_validate(resumed_manifest(execution_state, plan)), on_retired=getattr(checkpoints, "record_retired", None))
             # A checkpoint from before #847 gets the facts the plan's manifest records.
             if (facts := planning_manifest.extractor.configuration.get("media_facts")) is not None:
                 resumed.extractor.configuration["media_facts"] = dict(facts)
@@ -739,13 +739,13 @@ class PddlAccessibilityOrchestrator:
         # admission deferrals spend the failure budget, never discovery (#828).
         deferred_ids: set[str] = set(admission_deferred_ids)
         availability = refresh_availability(availability, manifest, config)
-        while replan_needed(self.execute_dry_run, execution_report, manifest, config, on_retired=checkpoints.record_retired, phase="replan"):
+        while replan_needed(self.execute_dry_run, execution_report, manifest, config, on_retired=getattr(checkpoints, "record_retired", None), phase="replan"):
             # A failure replan counts toward ``max_replans``; a discovery replan
             # follows changed obligations with its own bound and signature guard.
             failure = any(step.status == "failed" for step in execution_report.steps)
             deferred_ids.update(admission_deferred_obligation_ids(execution_report.steps))
             # Reconciled first, so the guard and the roots see the same state.
-            reconcile_document_steps(manifest, replan=True, on_retired=checkpoints.record_retired, phase="replan")
+            reconcile_document_steps(manifest, replan=True, on_retired=getattr(checkpoints, "record_retired", None), phase="replan")
             validate_obligation_graph(manifest)
             signature = planning_signature(manifest)
             kind = self._replan_kind(failure, replans, discoveries, signature, previous_signature)
