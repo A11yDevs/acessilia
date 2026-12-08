@@ -49,6 +49,7 @@ PROCESSING_FIELDS: frozenset[str] = frozenset({
     "fusion.secondary_provider",
     "fusion.apply_page_routes",
     "fusion.judge_max_pages",
+    "fusion.candidate_enabled",
     "document.max_pages",
     "document.legacy_unicode_repair",
     "document.inline_math_detection",
@@ -102,6 +103,7 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
     "toolbox_orientation_provider",
     "toolbox_media_inspect_provider",
     "toolbox_text_normalize_provider",
+    "toolbox_fusion_candidate_provider",
 })
 
 #: Toolbox providers the processed document does not depend on, with reasons
@@ -158,6 +160,7 @@ STAGE_FIELDS: dict[str, frozenset[str]] = {
         "fusion.secondary_provider",
         "fusion.apply_page_routes",
         "fusion.judge_max_pages",
+        "fusion.candidate_enabled",
         "document.max_pages",
         "document.legacy_unicode_repair",
         "document.slide_visual_coverage",
@@ -201,7 +204,14 @@ def _processing_providers(toolbox: ToolboxConfig) -> dict[str, str]:
 
 def fusion_reuse_identity(fusion: FusionConfig, toolbox: ToolboxConfig) -> dict[str, Any]:
     """What a stored fused extraction depends on: the fusion options, the
-    deployment and providers that extracted it, and the strategy version."""
+    deployment and providers that extracted it, and the strategy version.
+
+    ``candidate_enabled`` and ``fusion_candidate_provider`` (#1117) are part of
+    this identity so that toggling the Toolbox candidate seam, or changing its
+    provider, never reuses a record the other configuration produced: a
+    mismatch simply misses the cache (``_reusable_fusion_payload_source``),
+    the same way any other identity change does.
+    """
     return {
         "version": FUSION_REUSE_VERSION,
         "fusion": {
@@ -209,12 +219,16 @@ def fusion_reuse_identity(fusion: FusionConfig, toolbox: ToolboxConfig) -> dict[
             "secondary_provider": fusion.secondary_provider,
             "apply_page_routes": fusion.apply_page_routes,
             "judge_max_pages": fusion.judge_max_pages,
+            "candidate_enabled": fusion.candidate_enabled,
         },
         "toolbox": {
             "base_url": toolbox.base_url,
             "base_urls": toolbox.base_urls,
             # The fused payload is the structure provider's and the secondary's.
             "structure_provider": toolbox.providers.get("toolbox_provider", ""),
+            "fusion_candidate_provider": toolbox.providers.get(
+                "toolbox_fusion_candidate_provider", ""
+            ),
         },
     }
 

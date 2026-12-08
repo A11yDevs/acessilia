@@ -14,6 +14,12 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   `@1` é rejeitada de forma fail-closed pelo gate de disponibilidade `#848` e
   pelas checagens de failover, enquanto a coexistência `@1` + `@2` é aceita
   (#1112).
+- **Adicionado** `ToolboxFusionCandidateClient` (`acessilia_sdk.toolbox.clients`)
+  para a capacidade publicada `document.fusion.candidate@1`, junto com o
+  provider padrão `toolbox_fusion_candidate_provider` (`docstruct-fusion`) e o
+  vínculo de resultado (`fusion-candidate-result@1`). O cliente apenas
+  transporta o envelope JSON de requisição/resposta; parsing, verificação e
+  qualquer decisão de adoção permanecem no Core (#1117, #804 F1b).
 - **Alterado** `CatalogSnapshot.capabilities` (`acessilia_sdk.toolbox.catalog`)
   agora rastreia toda versão publicada pela Toolbox por capacidade como um
   `frozenset[int]`, em vez de reduzi-las à mais alta. O novo helper público

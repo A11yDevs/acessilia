@@ -67,6 +67,7 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_pdf_ua_provider": "pandoc-pdf-ua",
     "toolbox_pdf_validate_provider": "verapdf",
     "toolbox_docx_provider": "pandoc-docx",
+    "toolbox_fusion_candidate_provider": "docstruct-fusion",
 }
 
 #: Default provider for each provider key of a Toolbox route that is not a
@@ -98,6 +99,7 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('document.adjudicate.region', 1): ('region-transcription@1', True),
     ('document.export.docx', 1): ('docx-export@1', True),
     ('document.export.pdf_ua', 1): ('pdf-export@1', True),
+    ('document.fusion.candidate', 1): ('fusion-candidate-result@1', True),
     ('document.layout.analyze', 1): ('layout-analysis@1', True),
     ('document.ocr', 1): ('ocr-result@1', True),
     ('document.ocr.page', 1): ('page-transcription@1', True),
@@ -188,6 +190,12 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     ),
     # The DOCX also comes back as a stored artifact.
     _selected("document.export.docx", 1, "Exportação DOCX", provider_key="toolbox_docx_provider"),
+    # Mono/dual fusion candidate composition (#804 F1b/C-01); never adopted by
+    # the SDK itself, only verified and consumed by an authorized Core caller.
+    _selected(
+        "document.fusion.candidate", 1, "Fusão (candidato)",
+        provider_key="toolbox_fusion_candidate_provider",
+    ),
     # Vision-language capabilities (Dr.DocBench, PR #125), served by the
     # Toolbox's OpenAI-compatible VLM provider.
     _selected("document.ocr.page", 1, "OCR de página", provider_key="toolbox_page_ocr_provider"),

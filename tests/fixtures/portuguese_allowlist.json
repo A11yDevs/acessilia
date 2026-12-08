@@ -109,7 +109,7 @@
     "libs/docstruct/tests/test_types.py": 1,
     "libs/docstruct/tests/test_verse.py": 1,
     "libs/sdk/pyproject.toml": 1,
-    "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py": 15,
+    "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py": 16,
     "libs/sdk/src/acessilia_sdk/toolbox/catalog.py": 11,
     "libs/sdk/src/acessilia_sdk/toolbox/client.py": 2,
     "libs/sdk/src/acessilia_sdk/toolbox/errors.py": 6,
