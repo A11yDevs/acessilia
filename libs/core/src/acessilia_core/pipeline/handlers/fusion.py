@@ -516,42 +516,25 @@ def _handle_dual_provider_fusion_method(
     Reuses ``acessilia_core.pipeline.fusion.extract_fused`` (phase 4) to produce the
     fused payload, writes the JSON to ``data_dir/artifacts/fusion/`` and returns
     it in ``MethodResult.artifacts``, leaving the ``ExecutorAgent`` to fold it
-    into the manifest and record the provenance on the attempt.
+    into the manifest and record the provenance on the attempt. Not admissible
+    in single mode (FUSION_MODE=single).
 
-    In single mode (FUSION_MODE=single) the method is not admissible and the
-    compiler must not select it.
-
-    Reuses the initial fusion when the hash, the document and the configuration
-    match. For a run with no retained Toolbox candidate, missing, corrupt or
-    incompatible evidence triggers a new dual extraction, whose secondary
-    provider is the run's ``FusionConfig.secondary_provider``. Once a Toolbox
+    Reuses the initial fusion when the hash, document and configuration match.
+    With no retained Toolbox candidate, missing, corrupt or incompatible
+    evidence triggers a new dual extraction. Once a Toolbox
     ``fusion-candidate@1`` record exists for this run instead, a missing,
     corrupt, stale or mismatched candidate raises the contract's typed
     ``FusionCandidateBindingError`` rather than quietly becoming a fresh local
-    extraction (#804 F1b, MG-07): see the propagation note below.
+    extraction (#804 F1b, MG-07).
 
-    A ``ToolboxOperationCancelled`` from either provider is not caught here:
-    it is a terminal outcome, not a quality gap to report as a failed,
-    degraded or single-provider ``MethodResult``. The executor
-    (``ExecutorAgent._run_obligation_handler``) does not offer this
-    obligation a replan into ``single-provider`` either: a cancellation
-    fails the obligation outright instead of going through the ordinary
-    failed-method/alternative-method bookkeeping (#1003).
-
-    A ``ToolboxProviderOutputInvalid`` is likewise not caught by the generic
-    ``except Exception`` below: letting it become an ordinary failed
-    ``MethodResult`` would make it eligible for the executor's
-    alternative-method replan (``single-provider``), an implicit recovery
-    ADR-0040 forbids for a provider's output failing its own published
-    schema. It propagates for the executor to fail the obligation outright,
-    kept a type distinct from ``ToolboxOperationCancelled``.
-
-    A ``FusionCandidateBindingError`` propagates for the same ADR-0040
-    reasoning: a retained Toolbox candidate failing its own contract's
-    invariants (missing, corrupt, tampered, or bound to another source or
-    invocation) is the candidate's own evidence failing validation, not an
-    ordinary extraction failure the executor may recover from by replanning
-    to ``single-provider``.
+    ``ToolboxOperationCancelled``, ``ToolboxProviderOutputInvalid`` and
+    ``FusionCandidateBindingError`` all propagate uncaught below: each is the
+    input's own evidence failing on its own terms (cancellation, a provider's
+    output failing its own published schema, a retained candidate failing its
+    own contract's invariants), not a quality gap the executor's
+    alternative-method replan (``single-provider``) should recover from
+    (ADR-0040, #1003). The executor's own no-replan handling for these types
+    lives in ``ExecutorAgent._run_obligation_handler``.
     """
     obligation = next(
         (o for o in manifest.obligations if o.id == obligation_id), None
