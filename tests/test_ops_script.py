@@ -82,6 +82,7 @@ case "$url" in
   *api.github.com*base=develop*) cat "$GH_FIXTURES/develop.json" ;;
   *api.github.com*pulls*) cat "$GH_FIXTURES/open.json" ;;
   *health*) [ -n "${HEALTH_UP:-}" ] || exit 7; echo '{"status": "healthy"}' ;;
+  *ready*) [ -n "${READY_UP:-}" ] || exit 7; echo '{"status": "ready"}' ;;
   *) exit 7 ;;
 esac
 """,
@@ -95,6 +96,27 @@ def _git(*args: str, cwd: Path) -> str:
     return subprocess.run(
         ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
     ).stdout.strip()
+
+
+def _real_git() -> str:
+    git = shutil.which("git")
+    assert git is not None
+    return git
+
+
+def _make_toolbox_repo(server, path: Path, real_git: str) -> Path:
+    """A local Toolbox bare repo carrying the release branch BHS looks up."""
+    subprocess.run(
+        [real_git, "clone", "--quiet", "--bare", str(server["origin"]), str(path)],
+        check=True,
+        env=server["env"],
+    )
+    subprocess.run(
+        [real_git, "--git-dir", str(path), "branch", "release/0.3.0", "develop"],
+        check=True,
+        env=server["env"],
+    )
+    return path
 
 
 @pytest.fixture
@@ -158,7 +180,16 @@ def server(tmp_path):
             text=True,
         )
 
-    return {"clone": clone, "origin": origin, "seed": seed, "home": home, "env": env, "run": run, "log": tmp_path / "ops.log"}
+    return {
+        "bin": bin_dir,
+        "clone": clone,
+        "origin": origin,
+        "seed": seed,
+        "home": home,
+        "env": env,
+        "run": run,
+        "log": tmp_path / "ops.log",
+    }
 
 
 def _env_lines(clone: Path) -> list[str]:
@@ -471,6 +502,7 @@ def _healthy_install(server, **extra):
         "DOCKER_PROJECT": "test-staging",
         "DOCKER_IMAGE": "ghcr.io/a11ydevs/acessilia:release-0.2.0",
         "HEALTH_UP": "1",
+        "READY_UP": "1",
     }
     env.update(extra)
     return env
@@ -502,6 +534,7 @@ def test_check_passes_on_a_healthy_install(server):
         ({"DOCKER_IMAGE": "ghcr.io/a11ydevs/acessilia:develop"}, "expected ghcr.io/a11ydevs/acessilia:release-0.2.0"),
         ({"DOCKER_PROJECT": "staging"}, "belongs to project 'staging', .env says 'test-staging'"),
         ({"HEALTH_UP": ""}, "health endpoint does not answer"),
+        ({"READY_UP": ""}, "readiness endpoint does not answer or reports unavailable"),
         ({"SYSTEMD_DOWN": "1"}, "cannot reach the systemd user instance"),
     ],
 )
@@ -571,35 +604,179 @@ def test_bhs_start_cuts_the_release_with_the_version_bump(server, tmp_path):
     subprocess.run(["git", "commit", "-q", "-m", "project"], cwd=seed, check=True, env=env)
     subprocess.run(["git", "push", "-q", "origin", "develop"], cwd=seed, check=True, env=env)
 
-    result = server["run"]("bhs", "start", "0.3.0", OPS_TOOLBOX_REPO=str(server["origin"]))
+    real_git = _real_git()
+    toolbox_repo = _make_toolbox_repo(server, tmp_path / "toolbox.git", real_git)
+    toolbox_lookup = tmp_path / "toolbox-lookup"
+    (server["bin"] / "git").write_text(
+        """#!/usr/bin/env bash
+if [ "$1" = "ls-remote" ]; then
+  # BHS uses: git ls-remote --exit-code --heads|--tags <remote> <ref>.
+  case "$4" in
+    origin) ;;
+    "$OPS_TEST_TOOLBOX_REPO") printf '%s\\n' "$@" > "$OPS_TEST_TOOLBOX_LOOKUP" ;;
+    *) printf 'Unexpected remote: %s\\n' "$4" >&2; exit 1 ;;
+  esac
+fi
+exec "$OPS_TEST_REAL_GIT" "$@"
+"""
+    )
+    (server["bin"] / "git").chmod(0o755)
+    run_env = {
+        "OPS_TOOLBOX_REPO": str(toolbox_repo),
+        "OPS_TEST_TOOLBOX_REPO": str(toolbox_repo),
+        "OPS_TEST_TOOLBOX_LOOKUP": str(toolbox_lookup),
+        "OPS_TEST_REAL_GIT": real_git,
+    }
 
+    result = server["run"]("bhs", "start", "0.3.0", **run_env)
+
+    assert toolbox_lookup.is_file(), result.stderr
+    assert toolbox_lookup.read_text().splitlines() == [
+        "ls-remote", "--exit-code", "--heads", str(toolbox_repo), "release/0.3.0",
+    ]
+    assert "The Toolbox has no release/0.3.0 yet" not in result.stdout
     origin = server["origin"]
     assert _git("log", "-1", "--format=%s", "release/0.3.0", cwd=origin) == "chore(release): bump to 0.3.0"
     assert 'version = "0.3.0"' in _git("show", "release/0.3.0:pyproject.toml", cwd=origin)
     assert 'version = "0.3.0"' in _git("show", "release/0.3.0:uv.lock", cwd=origin)
     assert "ops.sh track release/0.3.0" in result.stdout
 
-    again = server["run"]("bhs", "start", "0.3.0", OPS_TOOLBOX_REPO=str(server["origin"]), check=False)
+    again = server["run"]("bhs", "start", "0.3.0", check=False, **run_env)
     assert again.returncode == 1
     assert "already exists" in again.stderr
 
 
-def test_bhs_start_removes_its_temp_dir_when_the_worktree_fails(server, tmp_path):
-    bin_dir = tmp_path / "bin"
-    real_git = shutil.which("git")
+@pytest.mark.parametrize("launcher_cache", [False, True], ids=["native-git", "launcher-cache"])
+def test_bhs_start_removes_its_temp_dir_when_the_worktree_fails(server, tmp_path, launcher_cache):
+    bin_dir = server["bin"]
+    real_git = _real_git()
+    toolbox_repo = _make_toolbox_repo(server, tmp_path / "toolbox.git", real_git)
+    toolbox_lookup = tmp_path / "toolbox-lookup"
+    git_temp = tmp_path / "git-temp"
+    git_temp.mkdir()
+    launcher = real_git
+    if launcher_cache:
+        # Exercise the macOS developer-tool cache behavior on Linux too.
+        cached_launcher = tmp_path / "cached-git"
+        cached_launcher.write_text(
+            '#!/usr/bin/env bash\nprintf cache > "$TMPDIR/simulated-launcher-cache"\n'
+            'exec "$OPS_TEST_REAL_GIT" "$@"\n'
+        )
+        cached_launcher.chmod(0o755)
+        launcher = str(cached_launcher)
+    attempted_worktree = tmp_path / "attempted-worktree"
+    attempted_partial = tmp_path / "attempted-partial"
     (bin_dir / "git").write_text(
-        f"""#!/usr/bin/env bash
-[ "$1 $2" = "worktree add" ] && exit 1
-exec {real_git} "$@"
+        """#!/usr/bin/env bash
+if [ "$1" = "ls-remote" ]; then
+  # BHS uses: git ls-remote --exit-code --heads|--tags <remote> <ref>.
+  case "$4" in
+    origin) ;;
+    "$OPS_TEST_TOOLBOX_REPO") printf '%s\\n' "$@" > "$OPS_TEST_TOOLBOX_LOOKUP" ;;
+    *) printf 'Unexpected remote: %s\\n' "$4" >&2; exit 1 ;;
+  esac
+fi
+if [ "$1 $2" = "worktree add" ]; then
+  # ops.sh calls: git worktree add --quiet --detach <path> origin/develop.
+  worktree="${@: -2:1}"
+  printf '%s\\n' "$worktree" > "$OPS_TEST_WORKTREE"
+  if mkdir -p "$worktree/partial-checkout"; then
+    printf '%s\\n' "$worktree/partial-checkout" > "$OPS_TEST_PARTIAL"
+  fi
+  exit 1
+fi
+# Keep Git/xcrun's own cache separate from the BHS scratch space under test.
+TMPDIR="${OPS_TEST_GIT_TMPDIR:?}" exec "$OPS_TEST_GIT_LAUNCHER" "$@"
 """
     )
     (bin_dir / "git").chmod(0o755)
     temp = tmp_path / "temp"
     temp.mkdir()
 
-    result = server["run"]("bhs", "start", "0.3.0", check=False, TMPDIR=str(temp))
+    result = server["run"](
+        "bhs", "start", "0.3.0", check=False, TMPDIR=str(temp),
+        OPS_TOOLBOX_REPO=str(toolbox_repo),
+        OPS_TEST_TOOLBOX_REPO=str(toolbox_repo), OPS_TEST_TOOLBOX_LOOKUP=str(toolbox_lookup),
+        OPS_TEST_REAL_GIT=real_git, OPS_TEST_GIT_LAUNCHER=launcher,
+        OPS_TEST_GIT_TMPDIR=str(git_temp), OPS_TEST_WORKTREE=str(attempted_worktree),
+        OPS_TEST_PARTIAL=str(attempted_partial),
+    )
 
     assert result.returncode != 0
+    assert toolbox_lookup.is_file(), result.stderr
+    assert toolbox_lookup.read_text().splitlines() == [
+        "ls-remote", "--exit-code", "--heads", str(toolbox_repo), "release/0.3.0",
+    ]
+    assert "The Toolbox has no release/0.3.0 yet" not in result.stdout
+    assert attempted_worktree.is_file(), result.stderr
+    worktree = Path(attempted_worktree.read_text().strip())
+    assert worktree.parent == temp
+    assert worktree.name.startswith("bhs-worktree.")
+    assert attempted_partial.is_file(), result.stderr
+    partial = Path(attempted_partial.read_text().strip())
+    assert partial == worktree / "partial-checkout"
+    assert not partial.exists()
+    assert not worktree.exists()
+    assert list(temp.iterdir()) == []
+    if launcher_cache:
+        assert (git_temp / "simulated-launcher-cache").read_text() == "cache"
+
+
+@pytest.mark.parametrize("remove_fails", [False, True], ids=["remove-succeeds", "remove-fails"])
+def test_bhs_start_cleans_a_registered_worktree_when_the_worktree_fails(
+    server, tmp_path, remove_fails
+):
+    real_git = _real_git()
+    toolbox_repo = _make_toolbox_repo(server, tmp_path / "toolbox.git", real_git)
+    git_temp = tmp_path / "git-temp"
+    git_temp.mkdir()
+    attempted_worktree = tmp_path / "attempted-worktree"
+    attempted_metadata = tmp_path / "attempted-metadata"
+    (server["bin"] / "git").write_text(
+        """#!/usr/bin/env bash
+if [ "$1 $2" = "worktree add" ]; then
+  # Create a real worktree registration, then fail as a checkout failure would.
+  worktree="${@: -2:1}"
+  printf '%s\\n' "$worktree" > "$OPS_TEST_WORKTREE"
+  TMPDIR="${OPS_TEST_GIT_TMPDIR:?}" "$OPS_TEST_REAL_GIT" "$@" || exit 1
+  printf '%s\\n' "$OPS_TEST_CLONE/.git/worktrees/$(basename "$worktree")" > "$OPS_TEST_METADATA"
+  exit 1
+fi
+if [ "$1 $2" = "worktree remove" ] && [ -n "${OPS_TEST_FAIL_REMOVE:-}" ]; then
+  exit 1
+fi
+# Keep Git/xcrun's own cache separate from the BHS scratch space under test.
+TMPDIR="${OPS_TEST_GIT_TMPDIR:?}" exec "$OPS_TEST_REAL_GIT" "$@"
+"""
+    )
+    (server["bin"] / "git").chmod(0o755)
+    temp = tmp_path / "temp"
+    temp.mkdir()
+
+    run_env = {
+        "OPS_TOOLBOX_REPO": str(toolbox_repo),
+        "OPS_TEST_REAL_GIT": real_git,
+        "OPS_TEST_GIT_TMPDIR": str(git_temp),
+        "OPS_TEST_WORKTREE": str(attempted_worktree),
+        "OPS_TEST_METADATA": str(attempted_metadata),
+        "OPS_TEST_CLONE": str(server["clone"]),
+    }
+    if remove_fails:
+        run_env["OPS_TEST_FAIL_REMOVE"] = "1"
+    result = server["run"](
+        "bhs", "start", "0.3.0", check=False, TMPDIR=str(temp), **run_env
+    )
+
+    assert result.returncode != 0
+    assert attempted_worktree.is_file(), result.stderr
+    worktree = Path(attempted_worktree.read_text().strip())
+    assert worktree.parent == temp
+    assert worktree.name.startswith("bhs-worktree.")
+    assert attempted_metadata.is_file(), result.stderr
+    metadata = Path(attempted_metadata.read_text().strip())
+    assert metadata == server["clone"] / ".git" / "worktrees" / worktree.name
+    assert not metadata.exists()
+    assert not worktree.exists()
     assert list(temp.iterdir()) == []
 
 

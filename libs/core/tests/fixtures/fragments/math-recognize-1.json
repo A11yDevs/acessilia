@@ -1,0 +1,39 @@
+{
+  "schema": "planning/domain-fragment@1",
+  "description": "Test fixture: math.recognize reads a formula region and produces LaTeX.",
+  "owner": {
+    "capability": "math.recognize",
+    "version": 1
+  },
+  "revision": 1,
+  "requirements": [
+    ":strips",
+    ":typing",
+    ":action-costs"
+  ],
+  "types": {
+    "element": "object",
+    "formula": "element"
+  },
+  "predicates": {
+    "has-region": [
+      "formula"
+    ],
+    "has-latex": [
+      "formula"
+    ]
+  },
+  "functions": {
+    "total-cost": []
+  },
+  "actions": [
+    {
+      "name": "recognize-formula",
+      "binding": {
+        "capability": "math.recognize",
+        "version": 1
+      },
+      "pddl": "(:action recognize-formula\n  :parameters (?f - formula)\n  :precondition (has-region ?f)\n  :effect (and (has-latex ?f) (increase (total-cost) 10)))"
+    }
+  ]
+}

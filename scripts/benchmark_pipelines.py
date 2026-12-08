@@ -9,8 +9,11 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any
 
-from backend.agents.pddl_orchestrator import PddlAccessibilityOrchestrator
-from backend.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
+from backend.config.core_config import core_config_from_settings
+from backend.services.model_calls import get_model_calls
+from backend.services.run_ports import service_run_ports
 from docstruct.profiles import verbosity_for_mode
 
 
@@ -89,16 +92,20 @@ async def _run_pddl(file_path: Path, tmpdir: Path) -> dict[str, Any]:
         execute_dry_run=True,
         extractor_backend="toolbox",
     )
-    structured = await orchestrator.executar(
+    structured = await orchestrator.execute(
         file_path=file_path,
         tmpdir=tmpdir,
         structured_output=True,
+        config=core_config_from_settings(),
+        model_calls=get_model_calls(),
+        ports=service_run_ports(),
     )
     canonical_metadata = structured.get("canonical_metadata")
     technical_warnings = structured.get("technical_warnings")
 
     canonical = build_canonical_document(
         structured,
+        toolbox=core_config_from_settings().toolbox,
         title=file_path.stem,
         language="pt-BR",
         verbosity=verbosity_for_mode("normal"),
@@ -127,32 +134,43 @@ def _export_outputs(
     output_suffix = {
         "pdf_ua": "pdf_ua.pdf",
     }
+    # One snapshot for the engine's exports, as the worker takes per job.
+    snapshot = core_config_from_settings()
+    export, toolbox = snapshot.export, snapshot.toolbox
 
     for fmt in export_formats:
         output_path = output_dir / f"{engine_name}.{output_suffix.get(fmt, fmt)}"
         try:
             if fmt == "pdf_ua":
                 export_pdf_ua = getattr(
-                    import_module("backend.export.exporters.pdf_exporter"),
+                    import_module("acessilia_core.export.exporters.pdf_exporter"),
                     "export_pdf_ua",
                 )
                 export_pdf_ua(
                     canonical,
                     output_path,
                     title=canonical.get("title", engine_name),
+                    export=export,
+                    toolbox=toolbox,
                 )
             elif fmt == "txt":
                 export_txt = getattr(
-                    import_module("backend.export.exporters.txt_exporter"),
+                    import_module("acessilia_core.export.exporters.txt_exporter"),
                     "export_txt",
                 )
                 export_txt(canonical, output_path, title=canonical.get("title", engine_name))
             elif fmt == "docx":
                 export_docx = getattr(
-                    import_module("backend.export.exporters.docx_exporter"),
+                    import_module("acessilia_core.export.exporters.docx_exporter"),
                     "export_docx",
                 )
-                export_docx(canonical, output_path, filename=canonical.get("title", engine_name))
+                export_docx(
+                    canonical,
+                    output_path,
+                    filename=canonical.get("title", engine_name),
+                    export=export,
+                    toolbox=toolbox,
+                )
             elif fmt == "pdf":
                 export_errors.append("Formato pdf removido: use pdf_ua, o unico PDF exportado")
                 continue

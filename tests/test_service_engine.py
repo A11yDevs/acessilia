@@ -13,7 +13,6 @@ import pytest
 
 from backend.config.settings import settings
 
-
 # ---------------------------------------------------------------------------
 # _normalized_engine
 # ---------------------------------------------------------------------------
@@ -77,13 +76,55 @@ def test_build_orchestrator_returns_legacy_by_default(monkeypatch):
 
 
 def test_build_orchestrator_returns_pddl_when_configured(monkeypatch):
-    from backend.agents.pddl_orchestrator import PddlAccessibilityOrchestrator
+    from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 
     monkeypatch.setattr(settings, "pddl_fast_downward", "")
     monkeypatch.setattr(settings, "pddl_fast_downward_alias", "")
     svc = _reimport_service(monkeypatch, "pddl")
     orchestrator = svc._build_orchestrator()
     assert isinstance(orchestrator, PddlAccessibilityOrchestrator)
+
+
+def test_build_orchestrator_passes_the_planning_profile(monkeypatch, tmp_path):
+    """#934 PR 3c-3c-2: the causal profile is opt-in and needs Fast Downward."""
+    planner = tmp_path / "fast-downward.py"
+    planner.write_text("")
+    monkeypatch.setattr(settings, "pddl_fast_downward", str(planner))
+    monkeypatch.setattr(settings, "pddl_fast_downward_alias", "")
+    monkeypatch.setattr(settings, "pddl_planning_profile", "causal@1")
+    svc = _reimport_service(monkeypatch, "pddl")
+    assert svc._build_orchestrator().planning_profile == "causal@1"
+
+
+@pytest.mark.parametrize(
+    ("env", "profile"),
+    [
+        pytest.param({"PDDL_PLANNING_PROFILE": ""}, "obligations@2.4", id="blank-is-the-default"),
+        pytest.param({"PDDL_PLANNING_PROFILE": "  causal@1 "}, "causal@1", id="trimmed"),
+        pytest.param({"PMV_PLANNING_PROFILE": "causal@1"}, "obligations@2.4", id="no-deprecated-pmv-alias"),
+    ],
+)
+def test_the_planning_profile_setting(monkeypatch, env, profile):
+    cfg_mod = importlib.import_module("backend.config.settings")
+
+    for key in ("PDDL_PLANNING_PROFILE", "PMV_PLANNING_PROFILE"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert cfg_mod.Settings().pddl_planning_profile == profile
+
+
+def test_the_causal_profile_without_fast_downward_fails_at_start(monkeypatch):
+    svc = importlib.import_module("backend.service")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings, "pddl_fast_downward", "")
+        patch.setattr(settings, "pddl_fast_downward_alias", "")
+        patch.setattr(settings, "pddl_planning_profile", "causal@1")
+        # The service builds its orchestrator on import: the service does not start.
+        with pytest.raises(ValueError, match="needs Fast Downward"):
+            _reimport_service(patch, "pddl")
+    importlib.reload(svc)  # back to a service built with the original settings
 
 
 # ---------------------------------------------------------------------------
@@ -93,8 +134,8 @@ def test_build_orchestrator_returns_pddl_when_configured(monkeypatch):
 
 def test_build_orchestrator_pddl_with_toolbox_uses_toolbox_extractor(monkeypatch):
     """PIPELINE_ENGINE=pddl always extracts through ToolboxManifestExtractor."""
-    from backend.agents.pddl_orchestrator import PddlAccessibilityOrchestrator
-    from backend.core.manifest.toolbox_extractor import ToolboxManifestExtractor
+    from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
+    from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 
     monkeypatch.setattr(settings, "pddl_fast_downward", "")
     monkeypatch.setattr(settings, "pddl_fast_downward_alias", "")
@@ -166,6 +207,7 @@ def test_settings_pddl_defaults():
         "PDDL_FAST_DOWNWARD",
         "PDDL_FAST_DOWNWARD_ALIAS",
         "PDDL_FAST_DOWNWARD_SEARCH",
+        "PDDL_PLANNING_PROFILE",
     ):
         os.environ.pop(key, None)
 
@@ -180,6 +222,7 @@ def test_settings_pddl_defaults():
     assert fresh.pddl_fast_downward == ""
     assert fresh.pddl_fast_downward_alias == ""
     assert fresh.pddl_fast_downward_search == "astar(blind())"
+    assert fresh.pddl_planning_profile == "obligations@2.4"
 
 
 def test_settings_pmv_aliases_reflect_pddl_values(monkeypatch):
@@ -190,12 +233,19 @@ def test_settings_pmv_aliases_reflect_pddl_values(monkeypatch):
     monkeypatch.setattr(settings, "pddl_fast_downward_alias", "lama-first")
     monkeypatch.setattr(settings, "pddl_fast_downward_search", "custom()")
 
-    assert settings.pmv_execute_dry_run is False
-    assert settings.pmv_planner_backend == "fast-downward"
-    assert settings.pmv_preferred_plan == "fast-downward"
-    assert settings.pmv_fast_downward == "/usr/bin/downward"
-    assert settings.pmv_fast_downward_alias == "lama-first"
-    assert settings.pmv_fast_downward_search == "custom()"
+    # Deprecated: each read warns, naming its replacement.
+    with pytest.warns(DeprecationWarning, match="use Settings.pddl_execute_dry_run"):
+        assert settings.pmv_execute_dry_run is False
+    with pytest.warns(DeprecationWarning, match="use Settings.pddl_planner_backend"):
+        assert settings.pmv_planner_backend == "fast-downward"
+    with pytest.warns(DeprecationWarning, match="use Settings.pddl_preferred_plan"):
+        assert settings.pmv_preferred_plan == "fast-downward"
+    with pytest.warns(DeprecationWarning, match="use Settings.pddl_fast_downward$"):
+        assert settings.pmv_fast_downward == "/usr/bin/downward"
+    with pytest.warns(DeprecationWarning, match="use Settings.pddl_fast_downward_alias"):
+        assert settings.pmv_fast_downward_alias == "lama-first"
+    with pytest.warns(DeprecationWarning, match="use Settings.pddl_fast_downward_search"):
+        assert settings.pmv_fast_downward_search == "custom()"
 
 
 def test_settings_api_defaults():

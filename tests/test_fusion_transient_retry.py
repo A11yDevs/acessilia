@@ -11,9 +11,10 @@ import httpx
 import pytest
 import respx
 
+from acessilia_core.pipeline.fusion import extract_fused
+from acessilia_sdk.toolbox import ToolboxProviderUnavailable
 from backend.config.settings import settings
-from backend.pipeline.fusion import extract_fused
-from backend.tools.toolbox_client import ToolboxProviderUnavailable
+from tests.core_config_support import toolbox_config
 
 BASE_URL = "http://toolbox.test"
 EXECUTE = f"{BASE_URL}/v1/capabilities/document.structure.extract:execute"
@@ -21,12 +22,9 @@ EXECUTE = f"{BASE_URL}/v1/capabilities/document.structure.extract:execute"
 
 @pytest.fixture(autouse=True)
 def toolbox_settings(monkeypatch):
-    from acessilia_sdk.toolbox import client as client_module
-
-    async def no_wait(_delay):
-        return None
-
-    monkeypatch.setattr(client_module, "_sleep", no_wait)
+    # No wait between retries, through the public setting rather than the
+    # SDK's internal sleep (ADR-0018).
+    monkeypatch.setattr(settings, "toolbox_retry_backoff_seconds", 0)
     monkeypatch.setattr(settings, "toolbox_base_url", BASE_URL)
     monkeypatch.setattr(settings, "toolbox_base_urls", "")
     monkeypatch.setattr(settings, "toolbox_api_key", "")
@@ -101,7 +99,8 @@ async def test_transient_failure_recovers_without_repeating_success(
             else _ok(p),
         )
         result = await extract_fused(
-            source, primary_provider="docling", secondary_provider="mineru"
+            source, primary_provider="docling", secondary_provider="mineru",
+            toolbox=toolbox_config(),
         )
     assert result["provider"] == "docling+mineru"
     assert calls[provider] == 2
@@ -119,7 +118,8 @@ async def test_permanent_failure_is_not_retried(source, status):
             else _ok(p),
         )
         result = await extract_fused(
-            source, primary_provider="docling", secondary_provider="mineru"
+            source, primary_provider="docling", secondary_provider="mineru",
+            toolbox=toolbox_config(),
         )
     assert result["provider"] == "mineru"
     assert calls == {"docling": 1, "mineru": 1}
@@ -130,7 +130,7 @@ async def test_unexpected_error_is_propagated_without_retry(monkeypatch, source)
     calls = Counter()
 
     class Client:
-        def __init__(self, provider):
+        def __init__(self, provider, _toolbox):
             self.provider = provider
 
         async def close(self):
@@ -142,10 +142,11 @@ async def test_unexpected_error_is_propagated_without_retry(monkeypatch, source)
                 raise RuntimeError("synthetic bug")
             return _payload(self.provider)
 
-    monkeypatch.setattr("backend.pipeline.fusion._structure_client", Client)
+    monkeypatch.setattr("acessilia_core.pipeline.fusion._structure_client", Client)
     with pytest.raises(RuntimeError):
         await extract_fused(
-            source, primary_provider="docling", secondary_provider="mineru"
+            source, primary_provider="docling", secondary_provider="mineru",
+            toolbox=toolbox_config(),
         )
     assert calls["docling"] == 1
 
@@ -160,7 +161,8 @@ async def test_persistent_transient_failure_keeps_single_provider_fallback(sourc
             else _ok(p),
         )
         result = await extract_fused(
-            source, primary_provider="docling", secondary_provider="mineru"
+            source, primary_provider="docling", secondary_provider="mineru",
+            toolbox=toolbox_config(),
         )
     assert result["provider"] == "mineru"
     assert calls == {"docling": 2, "mineru": 1}
@@ -174,7 +176,8 @@ async def test_both_persistently_unavailable_stop_after_the_retries(source):
         )
         with pytest.raises(ToolboxProviderUnavailable):
             await extract_fused(
-                source, primary_provider="docling", secondary_provider="mineru"
+                source, primary_provider="docling", secondary_provider="mineru",
+                toolbox=toolbox_config(),
             )
     assert calls == {"docling": 2, "mineru": 2}
 
@@ -190,7 +193,8 @@ async def test_retries_follow_the_setting(monkeypatch, source):
             else _ok(p),
         )
         result = await extract_fused(
-            source, primary_provider="docling", secondary_provider="mineru"
+            source, primary_provider="docling", secondary_provider="mineru",
+            toolbox=toolbox_config(),
         )
     assert result["provider"] == "mineru"
     assert calls == {"docling": 1, "mineru": 1}

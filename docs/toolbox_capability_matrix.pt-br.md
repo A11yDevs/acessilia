@@ -20,7 +20,10 @@ A matriz abaixo é o *contrato*. A Toolbox publica o lado dela como
 o registro do SDK contra o arquivo publicado na branch correspondente da
 Toolbox. O verificador também roda contra uma Toolbox em execução (`--url`) ou
 contra `tests/fixtures/toolbox-contract.json`, uma cópia do arquivo publicado
-atualizada com `scripts/capture_toolbox_contract.py --ref develop`.
+atualizada com `scripts/capture_toolbox_contract.py --ref <immutable-toolbox-sha>`,
+substituindo o marcador pelo SHA de 40 caracteres do commit revisado. Capturas de
+uma Toolbox em execução usam `--out` explícito fora de `tests/fixtures` e nunca
+substituem as entradas da geração.
 
 ## Pontos de acionamento exigidos por capacidade
 
@@ -39,9 +42,9 @@ sem descartar a capacidade por falta de acionamento atual.
 | Registro do provider | entrada em `providers-config.yaml` com adapter | `acessilia-toolbox` |
 
 Para o trabalho guiado por planejamento há dois elos adicionais: a entrada de
-obrigação/método em `DEFAULT_METHOD_COSTS` (`backend/core/manifest/builder.py`),
-um handler registrado em `PddlAccessibilityOrchestrator._build_executor`
-(`backend/agents/pddl_orchestrator.py`) e uma evidência real que faça o
+obrigação/método em `DEFAULT_METHOD_COSTS` (`libs/core/src/acessilia_core/manifest/builder.py`),
+um handler em
+`METHOD_HANDLERS` (`libs/core/src/acessilia_core/pipeline/handlers/registry.py`) e uma evidência real que faça o
 compilador emitir os fatos necessários em `problem.pddl`.
 
 ## Matriz
@@ -58,21 +61,23 @@ Legenda de **Caminho de chamada**: como o core alcança a capacidade.
 | `math.verbalize` | `acessilia_sdk/toolbox/clients/math.py` | `TOOLBOX_MATH_PROVIDER=math-speech` | `math-speech` | `toolbox_math_tools.py` → builder canônico (texto alternativo das fórmulas) e o handler `latex-verbalizer` do PDDL |
 | `pdf.split` | `acessilia_sdk/toolbox/clients/pdf.py` | `TOOLBOX_PDF_PROVIDER=pymupdf-pdf` | `pymupdf-pdf` | sem chamador no core; o motor PDDL lê as páginas por `pdf.render` |
 | `pdf.render` | `acessilia_sdk/toolbox/clients/pdf.py` | `TOOLBOX_PDF_PROVIDER=pymupdf-pdf` | `pymupdf-pdf` | versão 2 (clip, `max_side`, PNG/JPEG, PNG por referência): métodos PDDL `vision-page-inspection`, `pymupdf-region` (recorte de região) e `vlm-pairwise-judge` (página com tamanho limitado), e o enriquecimento de imagens anterior ao plano; sem renderização local no orquestrador |
-| `media.inspect` | `acessilia_sdk/toolbox/clients/media_inspect.py` | `TOOLBOX_MEDIA_INSPECT_PROVIDER=pure-media-inspect` | `pure-media-inspect` | `backend/tools/media_inspect.py` (só na Toolbox; sem fallback local, ADR-0003), pulado quando `TOOLBOX_MEDIA_INSPECT_ENABLED=false` |
-| `document.export.pdf_ua` | `acessilia_sdk/toolbox/clients/pdf_ua.py` | `TOOLBOX_PDF_UA_PROVIDER=pandoc-pdf-ua` | `pandoc-pdf-ua` (sidecar `pdf-ua-render`) | `backend/export/pandoc_exporter.py` (só na Toolbox, PDF baixado e verificado de `/v1/artifacts`; sem fallback local, ADR-0003), pulado quando `TOOLBOX_PDF_UA_ENABLED=false` |
-| `pdf.validate.pdf_ua` | `acessilia_sdk/toolbox/clients/pdf_validate.py` | `TOOLBOX_PDF_VALIDATE_PROVIDER=verapdf` | `verapdf` (sidecar `verapdf-validate`) | `backend/tools/pdf_ua_audit.py`: o worker audita o PDF/UA exportado (PDF/UA-1), resume no e-mail de resultado e empacota o relatório; uma falha não derruba o job; pulado quando `TOOLBOX_PDF_VALIDATE_ENABLED=false`. Todo deploy precisa rodar o `verapdf-validate`: sem ele, todo e-mail de resultado traz "Auditoria indisponível" |
-| `document.export.docx` | `acessilia_sdk/toolbox/clients/docx.py` | `TOOLBOX_DOCX_PROVIDER=pandoc-docx` | `pandoc-docx` (rota `/render/docx` do sidecar `pdf-ua-render`) | `backend/export/pandoc_exporter.py` (só na Toolbox, DOCX baixado e verificado de `/v1/artifacts`; sem fallback local, ADR-0003), pulado quando `TOOLBOX_DOCX_ENABLED=false` |
+| `media.inspect` | `acessilia_sdk/toolbox/clients/media_inspect.py` | `TOOLBOX_MEDIA_INSPECT_PROVIDER=pure-media-inspect` | `pure-media-inspect` | `libs/core/src/acessilia_core/toolbox/media_inspect.py` (só na Toolbox; sem fallback local, ADR-0003), pulado quando `TOOLBOX_MEDIA_INSPECT_ENABLED=false` |
+| `document.export.pdf_ua` | `acessilia_sdk/toolbox/clients/pdf_ua.py` | `TOOLBOX_PDF_UA_PROVIDER=pandoc-pdf-ua` | `pandoc-pdf-ua` (sidecar `pdf-ua-render`) | `libs/core/src/acessilia_core/export/pandoc_exporter.py` (só na Toolbox, PDF baixado e verificado de `/v1/artifacts`; sem fallback local, ADR-0003), pulado quando `TOOLBOX_PDF_UA_ENABLED=false` |
+| `pdf.validate.pdf_ua` | `acessilia_sdk/toolbox/clients/pdf_validate.py` | `TOOLBOX_PDF_VALIDATE_PROVIDER=verapdf` | `verapdf` (sidecar `verapdf-validate`) | `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py`: o worker audita o PDF/UA exportado (PDF/UA-1), resume no e-mail de resultado e empacota o relatório; uma falha não derruba o job; pulado quando `TOOLBOX_PDF_VALIDATE_ENABLED=false`. Todo deploy precisa rodar o `verapdf-validate`: sem ele, todo e-mail de resultado traz "Auditoria indisponível" |
+| `document.export.docx` | `acessilia_sdk/toolbox/clients/docx.py` | `TOOLBOX_DOCX_PROVIDER=pandoc-docx` | `pandoc-docx` (rota `/render/docx` do sidecar `pdf-ua-render`) | `libs/core/src/acessilia_core/export/pandoc_exporter.py` (só na Toolbox, DOCX baixado e verificado de `/v1/artifacts`; sem fallback local, ADR-0003), pulado quando `TOOLBOX_DOCX_ENABLED=false` |
 | `artifact.store` / `artifact.retrieve` | `acessilia_sdk/toolbox/clients/artifact.py` (REST `/v1/artifacts`) | — | `minio`, `filesystem` | upload antes da extração |
 | `dataset.*` (8 capacidades) | `acessilia_sdk/toolbox/clients/dataset.py` (REST `/v1/datasets`) | — | `dataset-github`, `dataset-huggingface` | `scripts/bench/toolbox.py` (harness de benchmark, Dr.DocBench) |
 | `document.ocr.page` | `acessilia_sdk/toolbox/clients/page_ocr.py` | `TOOLBOX_PAGE_OCR_PROVIDER=qwen3-vl-8b` | `qwen3-vl-8b` (acessilia-toolbox#50) | publicada; nenhum método PDDL a chama ainda |
 | `document.adjudicate.page` | `acessilia_sdk/toolbox/clients/adjudicate.py` | `TOOLBOX_ADJUDICATE_PROVIDER=qwen3-vl-8b` | `qwen3-vl-8b` (acessilia-toolbox#50) | `vlm-pairwise-judge` em `adjudicate-page`; limiares a revalidar no modelo 8B |
-| `document.adjudicate.region` | `acessilia_sdk/toolbox/clients/adjudicate.py` | `TOOLBOX_ADJUDICATE_PROVIDER=qwen3-vl-8b` | `qwen3-vl-8b` (acessilia-toolbox#50) | publicada; handler do `rescue-omitted` pendente |
+| `document.adjudicate.region` | `acessilia_sdk/toolbox/clients/adjudicate.py` | `TOOLBOX_ADJUDICATE_PROVIDER=qwen3-vl-8b` | `qwen3-vl-8b` (acessilia-toolbox#50) | publicada; nenhum método PDDL a chama ainda (o `rescue-omitted` restaura os blocos do provider primário de forma determinística, #236) |
 | `table.recognize` | `acessilia_sdk/toolbox/clients/table.py` | `TOOLBOX_TABLE_PROVIDER=qwen3-vl-8b` | `qwen3-vl-8b` (acessilia-toolbox#50) | publicada; handler do `table-specialist` pendente (regra de seleção a decidir) |
 | `image.page.orient` | `acessilia_sdk/toolbox/clients/orientation.py` | `TOOLBOX_ORIENTATION_PROVIDER=rapidocr-orient` | `rapidocr-orient` | contrato válido; falta gatilho PDDL e validação do efeito em produção |
+| `document.text.normalize` | `acessilia_sdk/toolbox/clients/text_normalization.py` | `TOOLBOX_TEXT_NORMALIZE_PROVIDER=docstruct-text` | `docstruct-text` | `norm-fix`: contrato 1, lotes delimitados e aceite atômico por obrigação; sem fallback local (#929) |
+| `audio.synthesize` | **ausente** | — | `edge-tts`, `piper-tts` | publicado; migração do TTS do Core pendente (Toolbox #73) |
 | `accessibility.mark` | **ausente** | — | `pure-accessibility` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `chem.convert` | **ausente** | — | `pure-chem` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `chem.recognize` | **ausente** | — | `docling-chem` | pendente: cliente e obrigação/método/handler acionados por evidência |
-| `code.normalize` | **ausente** | — | `pure-code` | pendente: cliente e obrigação/método/handler acionados por evidência |
+| `code.normalize` | **ausente** | — | `pure-code` | não planejado: o construtor do payload normaliza todo bloco de código, e o `pandoc-code` aposentado era redundante (#993); o `code.normalize@1` usa outro algoritmo |
 | `text.postprocess` | **ausente** | — | `pure-text` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `music.omr` | **ausente** | — | `homr`, `audiveris` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `cache.get` / `cache.put` | — (interno) | — | `valkey` | cache interno da Toolbox; não é capacidade pública |
@@ -93,7 +98,7 @@ Medida contra a Toolbox de homologação em execução com
    `qwen3-vl-page` e `qwen3-vl-judge`, do perfil de 32B dos experimentos).
 3. O `KNOWN_DRIFT` está vazio contra o catálogo do develop da Toolbox; a
    homologação ainda roda uma imagem anterior ao #50 até ser reimplantada.
-4. Seis capacidades não têm nenhum cliente no core (ver a matriz).
+4. Sete capacidades não têm nenhum cliente no core (ver a matriz).
 
 A deriva de contrato de orientação foi resolvida: o cliente postava em
 `document.orientation.detect` com provider `rapidocr-orientation`, nenhum dos dois
@@ -138,16 +143,21 @@ esgotadas": o `Executor` levanta `EXE_NO_HANDLER_REGISTERED` quando `handler is 
 e esse raise fica *fora* do `try/except` que calcula `alternatives` e liga a flag. A
 flag nunca era avaliada para um método não registrado.
 
-Além disso, `executar()` só invocava o executor dentro de `if self.execute_dry_run:`,
+Além disso, `execute()` só invocava o executor dentro de `if self.execute_dry_run:`,
 então `PDDL_EXECUTE_DRY_RUN=false` produzia **execução nenhuma** e
 `execution_report=None`. O default de dry-run era o que mantinha o pipeline parecendo
 saudável; desligá-lo pulava a execução em vez de expor a lacuna.
 
 ### Estado depois da correção
 
+> Retrato histórico dessa correção. Os métodos locais atuais estão em
+> `LOCAL_METHODS`, em `planning/toolbox_gate.py`; o `latex-normalizer` foi
+> aposentado no core 0.3.37 (#804), o `rep-guard` no core 0.3.39 (#986) e o
+> `pandoc-code` no core 0.3.42 (#993).
+
 - **Todo método admissível está contabilizado.** Cada um resolve para um handler
   registrado ou é reportado ao planejador como indisponível;
-  `tests/test_pddl_actionability.py` falha para qualquer método que não seja nenhum
+  `libs/core/tests/test_pddl_actionability.py` falha para qualquer método que não seja nenhum
   dos dois.
 - **19 handlers registrados** (antes: 3 reais + 8 no-op): os 3 com modelo,
   `single-provider` como fallback executável e 14 handlers determinísticos
@@ -170,10 +180,12 @@ saudável; desligá-lo pulava a execução em vez de expor a lacuna.
   rejeita nomes desconhecidos), então `_validate_methods` falha cedo, em tempo de
   plano, em vez de deixar um passo inexequível chegar ao executor.
 - **`PDDL_EXECUTE_DRY_RUN` agora escolhe o modo, não se a execução acontece.**
-- **`replan-required` deixou de ser terminal.** `executar()` replaneja até
+- **`replan-required` deixou de ser terminal.** `execute()` replaneja até
   `PDDL_MAX_REPLANS` vezes (padrão 2), reutilizando o estado `(tried ?o ?m)` que o
   executor registrou, de modo que um método que falhou passa para o próximo
-  admissível.
+  admissível. Esses são os replanejamentos depois de um passo falho. Os
+  replanejamentos depois de uma execução que mudou as obrigações sem falhar
+  (#832) têm um limite próprio, `PDDL_MAX_DISCOVERY_REPLANS` (padrão 3).
 
 ### P2: obrigações v2.3 baseadas em evidências
 

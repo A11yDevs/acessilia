@@ -1,14 +1,15 @@
-from backend.services.blocking import offload
-import threading
 import sqlite3
-from backend.i18n import t
-from backend.log_messages import (
+import threading
+
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
     LOG_ORPHAN_TASKS_CLEANED,
     LOG_ORPHAN_TASKS_CLEANUP_FAILED,
     LOG_STALE_PROCESS_INTERRUPTED,
 )
-from backend.tools.logger import logger
+from acessilia_core.logger import logger
 from backend.config.settings import settings
+from backend.services.blocking import offload
 
 _connection: sqlite3.Connection | None = None
 _connection_lock = threading.RLock()

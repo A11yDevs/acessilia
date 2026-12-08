@@ -18,6 +18,7 @@ import httpx
 import pytest
 import pytest_asyncio
 
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox import ToolboxCapabilityError
 from acessilia_sdk.toolbox.clients import (
     ToolboxLayoutClient,
@@ -26,8 +27,8 @@ from acessilia_sdk.toolbox.clients import (
     ToolboxPdfClient,
     ToolboxStructureClient,
 )
-from backend.tools.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox.clients.math import recognized_formulas
+from tests.core_config_support import toolbox_config
 
 TOOLBOX_BASE_URL = os.getenv("TOOLBOX_BASE_URL", "").strip()
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -68,10 +69,9 @@ def _get_pdf() -> Path:
 
 def _make_formula_image() -> bytes:
     """Create a small PNG image with a formula-like drawing."""
-    try:
-        from PIL import Image, ImageDraw, ImageFont  # type: ignore[import-untyped]
-    except ImportError:
-        pytest.skip("Pillow not available — cannot create test image")
+    Image = pytest.importorskip("PIL.Image")
+    ImageDraw = pytest.importorskip("PIL.ImageDraw")
+    ImageFont = pytest.importorskip("PIL.ImageFont")
     img = Image.new("RGB", (400, 100), color="white")
     draw = ImageDraw.Draw(img)
     draw.text((10, 30), "E = mc", fill="black", font=ImageFont.load_default(size=36))
@@ -89,28 +89,28 @@ def _make_formula_image() -> bytes:
 
 @pytest_asyncio.fixture
 async def layout_client() -> ToolboxLayoutClient:
-    client = make_toolbox_client(ToolboxLayoutClient, base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
+    client = make_toolbox_client(ToolboxLayoutClient, toolbox_config(), base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
     yield client
     await client.close()
 
 
 @pytest_asyncio.fixture
 async def pdf_client() -> ToolboxPdfClient:
-    client = make_toolbox_client(ToolboxPdfClient, base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
+    client = make_toolbox_client(ToolboxPdfClient, toolbox_config(), base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
     yield client
     await client.close()
 
 
 @pytest_asyncio.fixture
 async def math_client() -> ToolboxMathClient:
-    client = make_toolbox_client(ToolboxMathClient, base_url=TOOLBOX_BASE_URL, timeout_seconds=300)
+    client = make_toolbox_client(ToolboxMathClient, toolbox_config(), base_url=TOOLBOX_BASE_URL, timeout_seconds=300)
     yield client
     await client.close()
 
 
 @pytest_asyncio.fixture
 async def ocr_client() -> ToolboxOcrClient:
-    client = make_toolbox_client(ToolboxOcrClient, base_url=TOOLBOX_BASE_URL, timeout_seconds=300)
+    client = make_toolbox_client(ToolboxOcrClient, toolbox_config(), base_url=TOOLBOX_BASE_URL, timeout_seconds=300)
     yield client
     await client.close()
 
@@ -287,8 +287,8 @@ class TestMathClientE2E:
     @pytest.mark.asyncio
     async def test_recognize_formula(self, math_client: ToolboxMathClient) -> None:
         image = _make_formula_image()
-        from pathlib import Path as _Path
         import tempfile
+        from pathlib import Path as _Path
 
         tmp = _Path(tempfile.mkdtemp()) / "formula.png"
         tmp.write_bytes(image)
@@ -336,8 +336,8 @@ class TestWorkflowE2E:
     @pytest.mark.e2e
     @pytest.mark.asyncio
     async def test_pdf_split_then_render_first_page(self) -> None:
-        pdf_client = make_toolbox_client(ToolboxPdfClient, base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
-        layout_client = make_toolbox_client(ToolboxLayoutClient, base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
+        pdf_client = make_toolbox_client(ToolboxPdfClient, toolbox_config(), base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
+        layout_client = make_toolbox_client(ToolboxLayoutClient, toolbox_config(), base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
         try:
             pdf = _get_pdf()
 
@@ -359,7 +359,7 @@ class TestWorkflowE2E:
     @pytest.mark.e2e
     @pytest.mark.asyncio
     async def test_math_convert_then_verbalize(self) -> None:
-        math_client = make_toolbox_client(ToolboxMathClient, base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
+        math_client = make_toolbox_client(ToolboxMathClient, toolbox_config(), base_url=TOOLBOX_BASE_URL, timeout_seconds=120)
         try:
             convert_result = await math_client.convert(
                 r"\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}",
@@ -387,23 +387,23 @@ class TestStructureClientE2E:
     async def test_extract_structure_no_tabs_in_prose_export(self, tmp_path) -> None:
         """Extract the issue's PDF and verify prose in TXT, HTML and DOCX."""
         from datetime import datetime, timezone
-        from zipfile import ZipFile
         from xml.etree import ElementTree
+        from zipfile import ZipFile
 
+        from acessilia_core.manifest.builder import build_processing_manifest
+        from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
+        from acessilia_core.pipeline.canonical_builder import build_canonical_document
+        from acessilia_core.pipeline.payload import _manifest_pages_to_payload
         from acessilia_sdk.toolbox.clients import ToolboxDocxClient
-        from backend.agents.pddl_orchestrator import _manifest_pages_to_payload
-        from backend.core.manifest.builder import build_processing_manifest
-        from backend.core.manifest.toolbox_extractor import ToolboxExtraction
-        from backend.pipeline.canonical_builder import build_canonical_document
         from docstruct.export.html import document_to_html
         from docstruct.export.pandoc_ast import build_pandoc_ast
         from docstruct.export.txt import document_to_txt_lines
 
         structure = make_toolbox_client(
-            ToolboxStructureClient, base_url=TOOLBOX_BASE_URL,
+            ToolboxStructureClient, toolbox_config(), base_url=TOOLBOX_BASE_URL,
             provider="docling", timeout_seconds=300,
         )
-        docx = make_toolbox_client(ToolboxDocxClient, base_url=TOOLBOX_BASE_URL)
+        docx = make_toolbox_client(ToolboxDocxClient, toolbox_config(), base_url=TOOLBOX_BASE_URL)
         try:
             pdf = FIXTURES_DIR / "tutorials" / "java-oo-3pgs.pdf"
             assert pdf.is_file()
@@ -422,7 +422,8 @@ class TestStructureClientE2E:
                 for page in pages
             ]
             canonical = build_canonical_document(
-                {"pages": prose_pages}, title="java-oo-3pgs"
+                {"pages": prose_pages}, title="java-oo-3pgs",
+                toolbox=toolbox_config(),
             )
             txt = "\n".join(document_to_txt_lines(canonical))
             assert "CAPÍTULO 9" in txt

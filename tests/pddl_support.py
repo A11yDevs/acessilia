@@ -8,8 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from backend.agents.pddl_orchestrator import PddlAccessibilityOrchestrator
-from backend.core.manifest.models import (
+from acessilia_core.manifest.models import (
     ExtractorRun,
     ManifestElement,
     ManifestSummary,
@@ -18,7 +17,11 @@ from backend.core.manifest.models import (
     ProcessingManifest,
     SourceDocument,
 )
-from backend.core.planning.planner_agent import PlannerAgent
+from acessilia_core.pipeline.handlers.registry import bind_run
+from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
+from acessilia_core.planning.planner_agent import PlannerAgent
+from acessilia_core.ports import RunPorts
+from tests.core_config_support import core_config
 
 NOW = datetime(2026, 10, 14, tzinfo=timezone.utc)
 
@@ -27,6 +30,14 @@ def build_manifest(
     elements: list[ManifestElement],
     obligations: list[Obligation],
 ) -> ProcessingManifest:
+    page_numbers = sorted(
+        {element.page_number for element in elements if element.page_number is not None}
+        | {
+            provenance.page_number
+            for element in elements
+            for provenance in element.provenance
+        }
+    ) or [1]
     return ProcessingManifest(
         manifest_id="manifest-actionability",
         created_at=NOW,
@@ -47,11 +58,21 @@ def build_manifest(
         ),
         title="Actionability",
         language="pt-BR",
-        pages=[PageDescriptor(page_number=1, element_ids=[e.id for e in elements])],
+        pages=[
+            PageDescriptor(
+                page_number=page_number,
+                element_ids=[
+                    element.id
+                    for element in elements
+                    if (element.page_number or 1) == page_number
+                ],
+            )
+            for page_number in page_numbers
+        ],
         elements=elements,
         obligations=obligations,
         summary=ManifestSummary(
-            page_count=1,
+            page_count=len(page_numbers),
             element_count=len(elements),
             observation_count=0,
             obligation_count=len(obligations),
@@ -100,7 +121,11 @@ def build_orchestrator(*, max_replans: int = 0) -> PddlAccessibilityOrchestrator
     planning and execution, so the extractor is irrelevant.
     """
     orchestrator = PddlAccessibilityOrchestrator.__new__(PddlAccessibilityOrchestrator)
-    orchestrator.executor = PddlAccessibilityOrchestrator._build_executor()
+    # The test's executor has the handlers bound to the service's config, so
+    # a test that calls it directly runs them; a run binds its own again.
+    executor = PddlAccessibilityOrchestrator._build_executor()
+    executor.registry = bind_run(executor.registry, core_config(), RunPorts.none())
+    orchestrator.executor = executor
     orchestrator.planner_backend = "internal"
     orchestrator.preferred_plan = "internal"
     orchestrator.fast_downward = None
@@ -110,3 +135,20 @@ def build_orchestrator(*, max_replans: int = 0) -> PddlAccessibilityOrchestrator
     orchestrator.max_replans = max_replans
     orchestrator.planner = PlannerAgent()
     return orchestrator
+
+
+def install_formula_recognizer(monkeypatch, answer) -> None:
+    """Stand in for ``toolbox_recognize_formula`` with a provider ``answer(image, **kwargs)``.
+
+    The real function returns the SDK's ``recognize_formula`` candidates: the
+    provider's formulas ranked by ``ranked_latex_candidates``. The stand-in
+    applies the same ranking, so a test states what the provider said.
+    """
+    from acessilia_core.pipeline.enrichment import formulas as formula_stage
+    from docstruct.text.latex import ranked_latex_candidates
+
+    def recognize(image, *, toolbox, **kwargs):
+        # The stand-in requires the run's ToolboxConfig, as the real function does.
+        return ranked_latex_candidates(answer(image, **kwargs))
+
+    monkeypatch.setattr(formula_stage, "toolbox_recognize_formula", recognize)

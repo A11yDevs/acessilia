@@ -12,12 +12,8 @@ import asyncio
 
 import pytest
 
-from backend.agents.pddl_orchestrator import _pages_label, _plan_progress
-from backend.agents.state_manager import describe_failure, state_manager
-from backend.config.settings import settings
-from backend.core.planning.models import PlanStep
-from backend.i18n import t
-from backend.stage_messages import (
+from acessilia_core.i18n import t
+from acessilia_core.i18n.stage_messages import (
     STAGE_DESCRIBING_IMAGE,
     STAGE_EXECUTING_PLAN_STEP,
     STAGE_PAGE,
@@ -27,16 +23,15 @@ from backend.stage_messages import (
     STAGE_PENDING_UPLOAD_MISSING,
     STAGE_RESTART_INTERRUPTED_DURING,
 )
+from acessilia_core.pipeline.obligations import _pages_label
+from acessilia_core.pipeline.orchestrator import _plan_progress
+from acessilia_core.planning.models import PlanStep
+from backend.agents.state_manager import describe_failure, state_manager
+from backend.config.settings import settings
 from tests.pddl_support import (
     build_element as _element,
-)
-from tests.pddl_support import (
     build_manifest as _manifest,
-)
-from tests.pddl_support import (
     build_obligation as _obligation,
-)
-from tests.pddl_support import (
     build_orchestrator as _orchestrator,
 )
 
@@ -101,7 +96,7 @@ class TestPagesLabel:
 
 
 def test_the_image_progress_message_names_the_location_with_the_page_total():
-    from backend.i18n import reset_request_locale, set_request_locale
+    from acessilia_core.i18n import reset_request_locale, set_request_locale
 
     token = set_request_locale("en_US")
     try:
@@ -209,7 +204,7 @@ async def test_a_broken_label_translation_does_not_fail_the_step(monkeypatch):
 
     # A catalog entry with a placeholder the code does not pass.
     monkeypatch.setattr(
-        "backend.agents.pddl_orchestrator.t", lambda msgid: "{missing} {current}"
+        "acessilia_core.pipeline.progress.t", lambda msgid: "{missing} {current}"
     )
     report = _plan_progress(manifest, status_callback, asyncio.get_running_loop())
     step = PlanStep(
@@ -243,7 +238,7 @@ async def test_pipeline_failure_names_the_stage_once_and_emails_the_user(
         persisted_mid_run.append(load_record(task_id)["status"]["etapa_atual"])
         raise RuntimeError("vision model crashed")
 
-    monkeypatch.setattr(service.agente, "executar", fail_on_page_four)
+    monkeypatch.setattr(service.agente, "execute", fail_on_page_four)
 
     await JobExecutor().run(
         ApiJob(
@@ -317,7 +312,7 @@ async def test_a_broken_failure_email_keeps_the_job_error_and_records_the_failur
     async def broken_mailer(to_email, filename, error):
         raise OSError("smtp offline")
 
-    monkeypatch.setattr(service.agente, "executar", fail_pipeline)
+    monkeypatch.setattr(service.agente, "execute", fail_pipeline)
     monkeypatch.setattr("backend.api.worker.send_failure_email", broken_mailer)
 
     await JobExecutor().run(
@@ -437,7 +432,7 @@ async def test_failure_is_durable_before_the_email_and_history_does_not_block_it
     async def broken_history(*args, **kwargs):
         raise OSError("history database is locked")
 
-    monkeypatch.setattr(service.agente, "executar", fail_pipeline)
+    monkeypatch.setattr(service.agente, "execute", fail_pipeline)
     monkeypatch.setattr("backend.api.worker.send_failure_email", record_email)
     monkeypatch.setattr("backend.api.worker.finalizar_conversao", broken_history)
 

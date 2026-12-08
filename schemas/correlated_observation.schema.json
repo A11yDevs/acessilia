@@ -1,0 +1,599 @@
+{
+  "$defs": {
+    "CallBinding": {
+      "additionalProperties": false,
+      "description": "Immutable call context supplied by the Core, not inferred from a URL.",
+      "properties": {
+        "call_id": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Call Id",
+          "type": "string"
+        },
+        "target_id": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Target Id",
+          "type": "string"
+        },
+        "manifest_id": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Manifest Id",
+          "type": "string"
+        },
+        "manifest_revision": {
+          "minimum": 1,
+          "title": "Manifest Revision",
+          "type": "integer"
+        },
+        "context_fingerprint": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Context Fingerprint",
+          "type": "string"
+        },
+        "input_fingerprint": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Input Fingerprint",
+          "type": "string"
+        },
+        "capability_id": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Capability Id",
+          "type": "string"
+        },
+        "capability_version": {
+          "minimum": 1,
+          "title": "Capability Version",
+          "type": "integer"
+        },
+        "request_fingerprint": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Request Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "call_id",
+        "target_id",
+        "manifest_id",
+        "manifest_revision",
+        "context_fingerprint",
+        "input_fingerprint",
+        "capability_id",
+        "capability_version",
+        "request_fingerprint"
+      ],
+      "title": "CallBinding",
+      "type": "object"
+    },
+    "CancelledOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "cancelled",
+          "title": "Kind",
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutcomeEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provenance"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "CancelledOutcome",
+      "type": "object"
+    },
+    "FailureOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "failure",
+          "title": "Kind",
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutcomeEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provenance"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "FailureOutcome",
+      "type": "object"
+    },
+    "InconclusiveOutcome": {
+      "additionalProperties": false,
+      "description": "Pending, transport uncertainty, expiry and unavailable result stay explicit.",
+      "properties": {
+        "kind": {
+          "const": "inconclusive",
+          "title": "Kind",
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutcomeEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provenance"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "InconclusiveOutcome",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "OperationBinding": {
+      "additionalProperties": false,
+      "description": "Original journal binding; attempt_id is HTTP diagnostics only.",
+      "properties": {
+        "operation_id": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "authority_id": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Authority Id",
+          "type": "string"
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "const": "operations.v1-candidate",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Profile"
+        },
+        "attempt_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attempt Id"
+        }
+      },
+      "required": [
+        "operation_id",
+        "authority_id"
+      ],
+      "title": "OperationBinding",
+      "type": "object"
+    },
+    "OutcomeEvidence": {
+      "additionalProperties": false,
+      "description": "Only signals actually observed; absence never becomes confirmation.",
+      "properties": {
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "queued",
+                "running",
+                "reconciling",
+                "finished",
+                "failed",
+                "cancelled"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        },
+        "terminal": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Terminal"
+        },
+        "physical_execution": {
+          "anyOf": [
+            {
+              "enum": [
+                "idle",
+                "active",
+                "possibly_active",
+                "drained"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Physical Execution"
+        },
+        "observed_authority_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Observed Authority Id"
+        }
+      },
+      "title": "OutcomeEvidence",
+      "type": "object"
+    },
+    "PayloadContract": {
+      "additionalProperties": false,
+      "description": "Explicit first-slice contract and derived reader selection.",
+      "properties": {
+        "identity": {
+          "const": "urn:a11y-devs:schema:latex:1.0.0",
+          "title": "Identity",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        },
+        "validator_id": {
+          "const": "acessilia_sdk.toolbox.results.LatexResult",
+          "title": "Validator Id",
+          "type": "string"
+        },
+        "validator_version": {
+          "const": 1,
+          "title": "Validator Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "identity",
+        "version",
+        "validator_id",
+        "validator_version"
+      ],
+      "title": "PayloadContract",
+      "type": "object"
+    },
+    "PlanBinding": {
+      "additionalProperties": false,
+      "description": "Authorization context, never a logical consumption key.",
+      "properties": {
+        "plan_id": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "step_index": {
+          "minimum": 0,
+          "title": "Step Index",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "plan_id",
+        "step_index"
+      ],
+      "title": "PlanBinding",
+      "type": "object"
+    },
+    "ResultOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "result",
+          "title": "Kind",
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutcomeEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provenance"
+        },
+        "contract": {
+          "$ref": "#/$defs/PayloadContract"
+        },
+        "payload": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payload"
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Digest"
+        }
+      },
+      "required": [
+        "kind",
+        "contract"
+      ],
+      "title": "ResultOutcome",
+      "type": "object"
+    }
+  },
+  "$id": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Core correlated observation boundary; use the full reader for payload and binding validation. No logical effect is applied.",
+  "properties": {
+    "$schema": {
+      "const": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+      "title": "$Schema",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "task_id": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Task Id",
+      "type": "string"
+    },
+    "call": {
+      "$ref": "#/$defs/CallBinding"
+    },
+    "operation": {
+      "$ref": "#/$defs/OperationBinding"
+    },
+    "outcome": {
+      "discriminator": {
+        "mapping": {
+          "cancelled": "#/$defs/CancelledOutcome",
+          "failure": "#/$defs/FailureOutcome",
+          "inconclusive": "#/$defs/InconclusiveOutcome",
+          "result": "#/$defs/ResultOutcome"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ResultOutcome"
+        },
+        {
+          "$ref": "#/$defs/FailureOutcome"
+        },
+        {
+          "$ref": "#/$defs/CancelledOutcome"
+        },
+        {
+          "$ref": "#/$defs/InconclusiveOutcome"
+        }
+      ],
+      "title": "Outcome"
+    },
+    "plan_binding": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlanBinding"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "$schema",
+    "schema_version",
+    "task_id",
+    "call",
+    "operation",
+    "outcome"
+  ],
+  "title": "CorrelatedObservation",
+  "type": "object"
+}

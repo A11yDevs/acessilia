@@ -5,7 +5,7 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 An Architecture Decision Record (ADR) captures one significant architectural
 decision: its context, the decision itself and its consequences. This
 directory is the **single source of truth for decisions that cross component
-boundaries** in the Acessilia ecosystem: the core (`backend/`), the SDK
+boundaries** in the Acessilia ecosystem: the core (`libs/core`, package `acessilia_core`), the SDK
 (`libs/sdk`), docstruct (`libs/docstruct`) and the
 [Acessilia Toolbox](https://github.com/A11yDevs/acessilia-toolbox).
 
@@ -21,7 +21,7 @@ ones here instead of restating them.
 | [0003](0003-remote-only-operational-capabilities.md) | Operational capabilities run remotely, without local fallbacks | Accepted |
 | [0004](0004-single-source-of-truth-for-contracts.md) | One source of truth per contract | Accepted |
 | [0005](0005-artifact-references.md) | Reference-oriented processing with `ArtifactRef` | Superseded by [0015](0015-artifact-reference-v1.md) |
-| [0006](0006-availability-and-failover.md) | Availability through replicas; SDK failover as a secondary mechanism | Accepted |
+| [0006](0006-availability-and-failover.md) | Availability through replicas; SDK failover as a secondary mechanism | Accepted; ratified v2 A04–A05 addenda in separate [Draft #1098](https://github.com/A11yDevs/acessilia/pull/1098) |
 | [0007](0007-manifest-model-and-mathml-conversion.md) | Canonical manifest model, and MathML conversion and verbalization of formulas | Accepted |
 | [0008](0008-math-capabilities-on-mathjax-and-mathcat.md) | The math capabilities run on MathJax and MathCAT | Accepted |
 | [0009](0009-legacy-unicode-repair.md) | Legacy PDF Unicode repair is a pure docstruct stage orchestrated by the core | Accepted |
@@ -31,7 +31,33 @@ ones here instead of restating them.
 | [0013](0013-source-files-for-independent-toolboxes.md) | Source files for independent Toolbox deployments | Accepted |
 | [0014](0014-artifact-download-not-found-failover.md) | Search endpoints for missing artifact downloads | Accepted |
 | [0015](0015-artifact-reference-v1.md) | The artifact reference contract, `artifact/reference@1`, phased | Accepted |
-| [0016](0016-dataset-reference-contract.md) | Dataset reference contract ownership and migration | Accepted |
+| [0016](0016-core-package.md) | The core as a package of its own, `acessilia_core` | Accepted |
+| [0017](0017-operational-sdk-and-agentic-core.md) | Operational SDK and agentic core boundaries | Accepted |
+| [0018](0018-core-uses-sdk-public-api.md) | The core uses only the SDK's public API | Accepted |
+| [0019](0019-operation-identifiers-and-cancellation.md) | Operation identifiers and remote cancellation | Accepted |
+| [0020](0020-job-resumption-and-operation-journal.md) | Resuming a job from its durable checkpoint | Accepted; affected pilot scopes superseded by [0041](0041-pilot-logical-commitment.md) |
+| [0021](0021-bounded-model-call-execution.md) | Bounded model-call execution owned by the application | Accepted |
+| [0022](0022-export-walker-contract.md) | A shared export walker with consumer-owned rendering policy | Accepted |
+| [0023](0023-packaged-canonical-schema.md) | Package the canonical schema with an injected validation engine | Accepted |
+| [0024](0024-legacy-canonical-type-deprecation.md) | Deprecate legacy canonical dataclasses while retaining compatibility | Accepted |
+| [0025](0025-format-catalogue-ownership.md) | Share format identity and delivery metadata with a worker-owned plan | Accepted |
+| [0026](0026-strict-canonical-export-gate.md) | Validate the canonical schema at the Core export gate | Accepted |
+| [0027](0027-mcp-core-toolbox-contract.md) | Versioned capability contracts, invoked over MCP, between the core and the Toolbox | Proposed |
+| [0028](0028-operational-execution-in-the-toolbox.md) | All document computation runs in the Toolbox | Proposed |
+| [0029](0029-symbolic-core-every-step-planned.md) | The core plans and coordinates: every semantic workflow step is planned | Proposed |
+| [0030](0030-providers-compete-per-capability.md) | Providers compete per capability; the structure suites stay structural | Proposed |
+| [0031](0031-job-goals-and-plan-selection.md) | Job goals outlive the selection of a plan | Accepted |
+| [0032](0032-toolbox-runtime-library-placement.md) | Toolbox operations use local libraries within deployment families | Accepted |
+| [0033](0033-page-normalization-goals.md) | Plan prose normalization as page cohorts | Accepted |
+| [0034](0034-model-call-admission-metrics.md) | Model-call admission metrics are owned by the service | Accepted |
+| [0035](0035-cancellation-publication-boundary.md) | Cancellation commits a logical outcome without rolling back publication | Accepted; amends [0019](0019-operation-identifiers-and-cancellation.md) |
+| [0036](0036-formula-conversion-invalidation.md) | Formula conversions are invalidated selectively and regenerated outside the plan | Accepted |
+| [0037](0037-causal-planning-profile.md) | A causal planning profile: the domain decides the composition | Proposed; proposes amendments to [0029](0029-symbolic-core-every-step-planned.md) and, for the causal profile only, [0036](0036-formula-conversion-invalidation.md) |
+| [0038](0038-domain-fragment-contract.md) | Curated domain fragments: the planning/domain-fragment@1 contract | Proposed |
+| [0040](0040-provider-output-validation.md) | Classify invalid provider output before availability recovery | Accepted |
+| [0041](0041-pilot-logical-commitment.md) | Atomic logical commitment for a bounded pilot | Accepted — direction and A01–A05 explicitly ratified; implementation prerequisites remain |
+| [0042](0042-benchmark-adapter-compatibility.md) | Temporary compatibility for the pinned Benchmark adapter | Proposed |
+| [0043](0043-dataset-reference-contract.md) | Dataset reference contract ownership and migration | Proposed |
 
 ## Process
 

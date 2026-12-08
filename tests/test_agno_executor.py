@@ -4,11 +4,12 @@ from importlib.util import find_spec
 
 import pytest
 
-from backend.core.execution.executor import ExecutorAgent, MethodRegistry
-from backend.core.execution.models import MethodResult
-from backend.core.planning.planner_agent import PlannerAgent
+from acessilia_core.execution.executor import ExecutorAgent, MethodRegistry
+from acessilia_core.execution.models import MethodResult
+from acessilia_core.pipeline.handlers.review import _handle_human_review_method
+from acessilia_core.planning.planner_agent import PlannerAgent
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 from tests.test_pddl_planning import make_manifest
-from backend.agents.pddl_orchestrator import _handle_human_review_method
 
 
 @pytest.mark.skipif(find_spec("agno") is None, reason="Agno não instalado")
@@ -114,3 +115,36 @@ def test_handler_exception_is_recorded_as_failed_attempt_and_replan_is_requested
     assert described.attempts[0].method == "vision"
     assert described.attempts[0].status == "failed"
     assert described.attempts[0].message == "RuntimeError: falha inesperada"
+
+
+def test_recovery_required_leaves_the_planned_method_unconsumed():
+    manifest = make_manifest()
+    _, plan = PlannerAgent().plan(manifest, selected_roots=["o-describe"])
+    registry = MethodRegistry()
+    seen = []
+    snapshots = []
+    error = ToolboxRecoveryRequired("result_unavailable", http_status=404)
+
+    def uncertain(working, obligation_id):
+        seen.append(next(item for item in working.obligations if item.id == obligation_id))
+        raise error
+
+    def alternative(*_args):
+        pytest.fail("Recovery uncertainty must not authorize an alternative method")
+
+    registry.register("vision", uncertain)
+    registry.register("docling", lambda *_args: MethodResult(success=True, validated=True))
+    registry.register("human-review", alternative)
+    with pytest.raises(ToolboxRecoveryRequired) as raised:
+        ExecutorAgent(registry).execute(plan, manifest, on_step=snapshots.append)
+
+    assert raised.value is error  # reason, HTTP status and original traceback survive Agno
+    assert len(seen) == 1
+    expected = next(item for item in manifest.obligations if item.id == "o-describe")
+    assert seen[0].status == expected.status and seen[0].attempts == []
+    assert snapshots
+    assert all(not snapshot["replan_required"] for snapshot in snapshots)
+    assert all(
+        result["status"] != "failed"
+        for snapshot in snapshots for result in snapshot["results"]
+    )

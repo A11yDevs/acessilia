@@ -1,0 +1,34 @@
+{
+  "fixture_version": 1,
+  "kind": "synthetic-journal-failure-timelines",
+  "source_revision": "c56b874119ac7562c7de4039e38c164a9d432fab",
+  "contract_reference": "c5f75142383c1b9c0ce7a62aa76cb4a7fa34d298",
+  "toolbox_revision": "2c5e2885655b245556861dacc4ed4a93933b40d0",
+  "identity": {
+    "task_id": "core640-fixture-task",
+    "slot": "primary",
+    "operation_id": "core640-retained-operation",
+    "authority": "core640-fixture-store",
+    "capability": "math.recognize@1",
+    "request_fingerprint": "synthetic-immutable-command"
+  },
+  "cases": [
+    {"id": "before-reservation-read", "boundary": "before-reservation", "fault": "read", "before_state": null},
+    {"id": "before-reservation-commit", "boundary": "before-reservation", "fault": "commit", "before_state": null},
+    {"id": "reserved-read", "boundary": "reserved", "fault": "read", "before_state": "reserved"},
+    {"id": "reserved-commit", "boundary": "reserved", "fault": "commit", "before_state": "reserved"},
+    {"id": "possible-admission-read", "boundary": "possible-admission", "fault": "read", "before_state": "unresolved"},
+    {"id": "possible-admission-commit", "boundary": "possible-admission", "fault": "commit", "before_state": "unresolved"}
+  ],
+  "oracle": {
+    "dispatches_during_fault": 0,
+    "lookup_during_read_fault": "unknown",
+    "lookup_before_reservation": "absent",
+    "lookup_after_recovery": "found"
+  },
+  "limits": [
+    "Unit journal logic using the repository's qualified-SQLite assumption, not actual SQLite runtime or host durability qualification",
+    "No HTTP execution, provider qualification, new target/call slot design or logical consumption commitment",
+    "math.recognize@1 is an opaque correlation label here, not approval of the final capability/provider or no-recognition mapping"
+  ]
+}

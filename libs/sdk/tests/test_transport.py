@@ -10,16 +10,29 @@ import pytest
 import respx
 
 from acessilia_sdk.toolbox import (
+    FAILOVER_ERRORS,
     TOOLBOX_CAPABILITIES,
     ToolboxArtifactNotFound,
     ToolboxAuthenticationError,
     ToolboxCapabilityClient,
     ToolboxCapabilityError,
+    ToolboxCapabilityNotFound,
     ToolboxContractViolation,
+    ToolboxDatasetNotFound,
+    ToolboxError,
     ToolboxInvalidInput,
+    ToolboxItemNotFound,
+    ToolboxOperationCancelled,
+    ToolboxOperationNotFound,
+    ToolboxProviderNotBound,
+    ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
+    ToolboxSplitNotFound,
     ToolboxTimeout,
+    ToolboxUploadTooLarge,
+    errors as toolbox_errors,
     execute_capability,
+    raise_for_error,
 )
 
 BASE_URL = "http://toolbox.test"
@@ -111,7 +124,37 @@ async def test_file_upload_uses_the_extension_media_type(tmp_path: Path) -> None
         (httpx.Response(200, json={"status": "failed"}), ToolboxContractViolation, "OCR falhou"),
         (httpx.Response(401, json={"detail": "no"}), ToolboxAuthenticationError, "Autenticação"),
         (httpx.Response(404, json={"detail": "x"}), ToolboxArtifactNotFound, "não encontrado"),
+        (
+            httpx.Response(404, json={"code": "artifact_not_found", "message": "gone"}),
+            ToolboxArtifactNotFound,
+            "gone",
+        ),
+        (
+            httpx.Response(404, json={"code": "capability_not_found", "message": "unknown capability"}),
+            ToolboxCapabilityNotFound,
+            "Capability not found",
+        ),
+        (
+            httpx.Response(404, json={"code": "provider_not_found", "message": "unknown provider"}),
+            ToolboxProviderNotFound,
+            "Provider not found",
+        ),
+        (
+            httpx.Response(404, json={"code": "dataset_not_found", "message": "legacy gap"}),
+            ToolboxDatasetNotFound,
+            "Dataset not found",
+        ),
+        (httpx.Response(404, text="<html>proxy</html>"), ToolboxArtifactNotFound, "html"),
+        (httpx.Response(404, json=["x"]), ToolboxArtifactNotFound, r"\[\"x\"\]"),
         (httpx.Response(502, json={"detail": "gateway"}), ToolboxProviderUnavailable, "gateway"),
+        (
+            httpx.Response(
+                502,
+                json={"code": "provider_execution_failed", "message": "mineru-api rejected the document"},
+            ),
+            ToolboxError,
+            "Erro HTTP 502.*mineru-api rejected the document",
+        ),
         (httpx.Response(503, json={"detail": "x"}), ToolboxProviderUnavailable, "indisponível"),
         (
             httpx.Response(400, json={"code": "invalid_input", "message": "LaTeX rejected"}),
@@ -120,8 +163,13 @@ async def test_file_upload_uses_the_extension_media_type(tmp_path: Path) -> None
         ),
         (
             httpx.Response(400, json={"code": "capability_not_found", "message": "x"}),
-            ToolboxCapabilityError,
-            "Capacidade inválida",
+            ToolboxCapabilityNotFound,
+            "Capability not found",
+        ),
+        (
+            httpx.Response(400, json={"code": "provider_not_found", "message": "x"}),
+            ToolboxProviderNotFound,
+            "Provider not found",
         ),
     ],
 )
@@ -133,6 +181,72 @@ async def test_maps_failures_to_toolbox_errors(response, error, message) -> None
                 await execute_capability(
                     http, "document.ocr", provider="p", artifact_id="a1"
                 )
+
+
+def test_every_published_toolbox_code_has_a_deliberate_mapping() -> None:
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures" / "toolbox_error_codes.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    entries = fixture["entries"]
+    typed = {
+        (entry["status"], entry["code"]): getattr(toolbox_errors, entry["expected"])
+        for entry in entries
+        if entry["expected"] != "ToolboxError"
+        and entry.get("policy") not in ("status", "code")
+    }
+    from acessilia_sdk.toolbox.transport import _CODED_ERRORS
+
+    assert set(_CODED_ERRORS) == set(typed)
+    for entry in entries:
+        error = getattr(toolbox_errors, entry["expected"])
+        response = httpx.Response(
+            entry["status"], json={"code": entry["code"], "message": "mapped"}
+        )
+        with pytest.raises(error) as caught:
+            raise_for_error(response, "contract")
+        assert type(caught.value) is error, entry
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "error"),
+    [
+        (404, "upload_too_large", ToolboxArtifactNotFound),
+        (400, "dataset_not_found", ToolboxCapabilityError),
+        (404, "operation_cancelled", ToolboxArtifactNotFound),
+    ],
+)
+def test_an_incompatible_status_code_pair_does_not_gain_a_typed_class(
+    status: int, code: str, error: type[ToolboxError]
+) -> None:
+    response = httpx.Response(status, json={"code": code, "message": "mismatched"})
+    with pytest.raises(error) as caught:
+        raise_for_error(response, "contract")
+    assert type(caught.value) is error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ToolboxDatasetNotFound,
+        ToolboxSplitNotFound,
+        ToolboxItemNotFound,
+        ToolboxOperationCancelled,
+        ToolboxOperationNotFound,
+        ToolboxProviderNotBound,
+        ToolboxUploadTooLarge,
+    ],
+)
+def test_new_typed_errors_are_not_failover_errors(error: type[ToolboxError]) -> None:
+    assert not issubclass(error, FAILOVER_ERRORS)
+
+
+def test_missing_capability_and_provider_are_not_retried_or_failed_over() -> None:
+    """A 404 capability/provider is a configuration answer, not a transient one (#949)."""
+    for error in (ToolboxCapabilityNotFound, ToolboxProviderNotFound):
+        assert not any(issubclass(error, candidate) for candidate in FAILOVER_ERRORS)
+        assert issubclass(error, ToolboxCapabilityError)
 
 
 @pytest.mark.asyncio

@@ -6,13 +6,37 @@ enrichment is injected via the ``MathEnricher`` protocol and ids via
 """
 from __future__ import annotations
 
-
-from typing import Any, Callable, Iterator
-
-
 import re
 from copy import deepcopy
+from typing import Any, Iterator
 
+from docstruct.blocks.parser import parse_text_to_blocks
+from docstruct.tables.ast import raw_rows_from_table_ast, table_ast_from_rows
+from docstruct.text.equations import (
+    equation_number,
+    numbered_speech,
+    preserve_equation_number,
+)
+from docstruct.text.implicit_products import (
+    implicit_product_variables,
+    mark_implicit_products,
+)
+from docstruct.text.math_spans import (
+    block_prose,
+    inline_math_entries,
+    inline_math_sources,
+    whole_inline_math,
+)
+from docstruct.text.named_operators import (
+    normalize_named_operators,
+    speak_named_operators,
+)
+from docstruct.text.sanitize import (
+    sanitize_block_text,
+    sanitize_text,
+    sanitize_title_text,
+)
+from docstruct.types import DocumentIdFactory
 
 
 class MathEnricher:
@@ -52,22 +76,6 @@ def _source_type(source_path: str) -> str:
     return ""
 
 
-from docstruct.text.sanitize import sanitize_block_text
-from docstruct.text.sanitize import sanitize_text
-from docstruct.text.sanitize import sanitize_title_text
-from docstruct.blocks.parser import parse_text_to_blocks
-from docstruct.tables.ast import raw_rows_from_table_ast
-from docstruct.text.math_spans import block_prose
-from docstruct.text.math_spans import inline_math_entries
-from docstruct.text.math_spans import inline_math_sources
-from docstruct.text.equations import equation_number
-from docstruct.text.equations import numbered_speech
-from docstruct.text.equations import preserve_equation_number
-from docstruct.text.implicit_products import implicit_product_variables
-from docstruct.text.implicit_products import mark_implicit_products
-from docstruct.text.math_spans import whole_inline_math
-
-
 def build_canonical_document(
     source_text: str | dict[str, Any],
     *,
@@ -80,14 +88,17 @@ def build_canonical_document(
     metadata: dict[str, Any] | None = None,
     technical_warnings: list[str] | None = None,
     math_enricher: MathEnricher | None = None,
-    id_factory: Callable[[str], str] | None = None,
+    id_factory: DocumentIdFactory | None = None,
     inline_math_promote: bool = True,
 ) -> dict[str, Any]:
     """Build the canonical document from a structured payload or plain text.
 
-    ``inline_math_promote`` (``FusionPolicy.inline_math_promote``) turns a
-    paragraph whose whole text is one inline math span into a display
-    ``math`` block (#296).
+    ``id_factory`` (a ``DocumentIdFactory``) is a zero-argument callable
+    producing the document id; the default is deterministic. It is not the
+    per-block ``BlockIdFactory`` of ``docstruct.blocks.parser.parse_text_to_blocks``,
+    which takes the block index. ``inline_math_promote``
+    (``FusionPolicy.inline_math_promote``) turns a paragraph whose whole text is
+    one inline math span into a display ``math`` block (#296).
     """
     if isinstance(source_text, dict):
         source_payload: dict[str, Any] = source_text
@@ -116,7 +127,7 @@ def build_canonical_document(
     }
     return {
         "schema_version": "1.0.0",
-        "id": (id_factory or _default_doc_id)() if id_factory else _default_doc_id(),
+        "id": (id_factory or _default_doc_id)(),
         "title": inferred_title or title or "Documento acessível",
         "language": language,
         "verbosity": verbosity,
@@ -140,6 +151,24 @@ def build_canonical_document(
         },
         "sections": sections,
     }
+
+
+def payload_math_variables(
+    source_payload: dict[str, Any], *, inline_math_promote: bool = True
+) -> frozenset[str]:
+    """The document variables this payload gives the canonical enrichment.
+
+    Shares the parse, promotion and section building of
+    :func:`build_canonical_document`, so a caller that invalidates a formula
+    conversion before the build compares it with the same context the
+    enrichment later reads. That includes the payload's projection: content
+    the payload dropped (scene text, for example) is not evidence here either.
+    """
+    cleaned = sanitize_text(str(source_payload.get("text", "")))
+    blocks = _parse_structured_blocks(source_payload, cleaned)
+    if inline_math_promote:
+        _promote_whole_inline_math(blocks)
+    return implicit_product_variables(_math_sources(_build_sections(blocks)))
 
 
 def _promote_whole_inline_math(blocks: list[dict[str, Any]]) -> None:
@@ -200,7 +229,10 @@ def _enrich_math_blocks(
     The LaTeX sent for MathML and speech marks the implicit products of the
     document's variables (``mark_implicit_products``), so ``h(12 + h)`` is
     spoken "h vezes", not "h de"; the block keeps its text unmarked.
-    ``variables`` are read once from every formula of the document.
+    ``variables`` are read once from every formula of the document. Recognized
+    named operators are normalized before that (``normalize_named_operators``),
+    and written for pt-BR speech (``speak_named_operators``), so
+    ``\\operatorname{D o m}`` is not read as a product of letters (#546).
     """
     if not sections:
         return
@@ -229,14 +261,14 @@ def _enrich_math_blocks(
                 latex = math_enricher.normalize(latex)
                 block["text"] = latex
                 metadata = block.get("metadata") or {}
-                marked = mark_implicit_products(latex, variables)
+                marked = mark_implicit_products(normalize_named_operators(latex), variables)
                 if not metadata.get("mathml"):
                     mathml = math_enricher.to_mathml(marked)
                     if mathml:
                         block.setdefault("metadata", {})["mathml"] = mathml
                 if not block.get("alt_text"):
-                    block["alt_text"] = (
-                        metadata.get("verbalization") or math_enricher.verbalize(marked)
+                    block["alt_text"] = metadata.get("verbalization") or math_enricher.verbalize(
+                        speak_named_operators(marked)
                     )
             if equation_number(metadata):
                 block["alt_text"] = numbered_speech(str(block.get("alt_text") or latex), metadata)
@@ -281,12 +313,12 @@ def _enrich_inline_math(
         if source not in cache:
             latex = math_enricher.normalize(source)
             entry = {"source": source, "latex": latex}
-            marked = mark_implicit_products(latex, variables)
+            marked = mark_implicit_products(normalize_named_operators(latex), variables)
             mathml = math_enricher.to_mathml(marked)
             if mathml:
                 entry["mathml"] = mathml
             verbalize_inline = getattr(math_enricher, "verbalize_inline", None)
-            speech = verbalize_inline(marked) if verbalize_inline else ""
+            speech = verbalize_inline(speak_named_operators(marked)) if verbalize_inline else ""
             if speech:
                 entry["speech"] = speech
             cache[source] = entry
@@ -342,20 +374,17 @@ def _build_minimal_non_textual_sections(*, title: str) -> list[dict[str, Any]]:
 
 def _infer_title(blocks: list[dict[str, Any]]) -> str:
     headings = [
-        {
-            "level": int(block.get("level", 1)),
-            "text": str(block.get("text", "")).strip(),
-        }
+        (int(block.get("level", 1)), str(block.get("text", "")).strip())
         for block in blocks
         if block.get("type") == "heading" and str(block.get("text", "")).strip()
     ]
     if not headings:
         return ""
-    first_heading = headings[0]["text"]
+    first_heading = headings[0][1]
     if _looks_like_chapter_heading(first_heading):
-        for candidate in headings[1:]:
-            if candidate["level"] <= 2:
-                return f"{first_heading} - {candidate['text']}"
+        for level, text in headings[1:]:
+            if level <= 2:
+                return f"{first_heading} - {text}"
     return first_heading
 
 
@@ -445,17 +474,7 @@ def _sanitize_structured_blocks(
             ]
 
         if block_type == "table" and isinstance(clean.get("rows"), list):
-            rows: list[list[str]] = []
-            for row in clean["rows"]:
-                if not isinstance(row, list):
-                    continue
-                rows.append([
-                    sanitize_block_text(str(cell), block_type="table_cell")
-                    for cell in row
-                ])
-            clean["rows"] = rows
-            if rows and not isinstance(clean.get("table_ast"), dict):
-                clean["table_ast"] = _table_ast_from_rows(rows)
+            _sanitize_table_rows(clean)
 
         if block_type == "table" and isinstance(clean.get("table_ast"), dict):
             table_ast = _sanitize_table_ast(clean["table_ast"])
@@ -470,6 +489,23 @@ def _sanitize_structured_blocks(
 
         sanitized_blocks.append(clean)
     return sanitized_blocks
+
+
+def _sanitize_table_rows(block: dict[str, Any]) -> None:
+    """Sanitize a table block's rows, then build its AST if it has none."""
+    rows: list[list[str]] = []
+    for row in block["rows"]:
+        if not isinstance(row, list):
+            continue
+        rows.append([
+            sanitize_block_text(str(cell), block_type="table_cell")
+            for cell in row
+        ])
+    block["rows"] = rows
+    if rows and not isinstance(block.get("table_ast"), dict):
+        table_ast = table_ast_from_rows(rows, caption=block.get("caption"))
+        if table_ast is not None:
+            block["table_ast"] = table_ast
 
 
 def _sanitize_table_ast(raw: dict[str, Any]) -> dict[str, Any]:
@@ -526,16 +562,6 @@ def _sanitize_table_ast(raw: dict[str, Any]) -> dict[str, Any]:
         table_ast["metadata"] = metadata
 
     return table_ast
-
-
-def _table_ast_from_rows(rows: list[list[str]]) -> dict[str, Any]:
-    """Build a table AST from rows the caller has already sanitized."""
-    body = []
-    for row in rows:
-        cells = [{"text": str(cell)} for cell in row]
-        if cells:
-            body.append({"cells": cells})
-    return {"body": body}
 
 
 def _make_id(prefix: str, text: str, counter: int) -> str:

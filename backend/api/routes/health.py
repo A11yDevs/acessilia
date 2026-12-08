@@ -8,13 +8,17 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from acessilia_core.agents.ai_client import active_model_name
+from acessilia_core.toolbox.toolbox_client import (
+    toolbox_endpoints,
+    toolbox_vlm_endpoint,
+)
 from acessilia_sdk.toolbox import vlm_provider_healthy
-from backend.ai.models.ai_client import active_model_name
 from backend.api.limiter import limiter
 from backend.api.schemas import HealthResponse
+from backend.config.core_config import core_config_from_settings
 from backend.config.settings import settings
 from backend.services.queue_service import unified_queue
-from backend.tools.toolbox_client import toolbox_endpoints, toolbox_vlm_endpoint
 
 router = APIRouter(tags=["health"])
 
@@ -30,7 +34,7 @@ async def ready() -> JSONResponse:
     providers = {settings.toolbox_provider}
     if settings.fusion_mode == "dual":
         providers.add(settings.fusion_secondary_provider)
-    for endpoint in toolbox_endpoints():
+    for endpoint in toolbox_endpoints(core_config_from_settings().toolbox):
         for provider in sorted(providers):
             if not await vlm_provider_healthy(
                 endpoint,
@@ -109,7 +113,7 @@ def _update_check_is_stale(last_check: str, now: datetime | None = None) -> bool
 async def _check_model_reachable() -> bool:
     if settings.ai_client == "toolbox":
         return await vlm_provider_healthy(
-            toolbox_vlm_endpoint(),
+            toolbox_vlm_endpoint(core_config_from_settings().toolbox),
             settings.toolbox_vlm_provider,
             api_key=settings.toolbox_api_key,
             timeout_seconds=TOOLBOX_VLM_HEALTH_TIMEOUT_SECONDS,
@@ -130,7 +134,7 @@ async def _check_model_reachable() -> bool:
 @router.get("/health", response_model=HealthResponse)
 @limiter.limit("30/minute")
 async def health(request: Request):
-    model_name = active_model_name()
+    model_name = active_model_name(core_config_from_settings().models)
     staging = _read_staging_status()
     ghcr_latest = _staging_str(staging, "latest_digest")
     running_digest = _staging_str(staging, "running_digest") or settings.image_digest

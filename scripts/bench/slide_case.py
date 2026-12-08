@@ -65,6 +65,7 @@ SLIDE_TASKS = (
     "presentation_degraded_run_behavior",
 )
 PROTOCOL_VERSION = "presentation-reference-v3"
+CASE_PDF = "006.pdf"
 
 #: A slide heading as the exporters write it, in pt-BR or English. A page
 #: break also starts a line: ``pdftotext -raw`` may end the previous page with
@@ -755,19 +756,21 @@ def _comparison_mismatches(base: Scorecard, candidate: Scorecard, cross_format_m
     mismatches = []
     if not base.dataset.get("references_digest") or not candidate.dataset.get("references_digest"):
         mismatches.append("missing reference digest")
-    canonical_selection = lambda value: {
-        **value,
-        "tasks": sorted(value.get("tasks", [])),
-        "pages": sorted(value.get("pages", [])),
-        "object_ids": sorted(value.get("object_ids", [])),
-    }
+    def canonical_selection(value: dict[str, Any]) -> dict[str, Any]:
+        return {
+            **value,
+            "tasks": sorted(value.get("tasks", [])),
+            "pages": sorted(value.get("pages", [])),
+            "object_ids": sorted(value.get("object_ids", [])),
+        }
+
     if canonical_selection(base.selection) != canonical_selection(candidate.selection):
         mismatches.append("selection")
     if sorted(base.criteria_ids) != sorted(candidate.criteria_ids):
         mismatches.append("criterion IDs")
-    for field in ("repository", "revision", "references_digest", "references_schema_version", "input_id"):
-        if base.dataset.get(field) != candidate.dataset.get(field):
-            mismatches.append(f"Dataset {field}")
+    for key in ("repository", "revision", "references_digest", "references_schema_version", "input_id"):
+        if base.dataset.get(key) != candidate.dataset.get(key):
+            mismatches.append(f"Dataset {key}")
     if base.dataset.get("tasks") != candidate.dataset.get("tasks"):
         mismatches.append("reference coverage")
     if base.protocol_version != candidate.protocol_version:
@@ -823,6 +826,7 @@ def compare(
         if candidate_checks[criterion_id].page is not None
     }
     lines = [
+        "Gate: diagnostic only; this comparison does not accept or reject a candidate.",
         f"Base: {base.output}", f"Candidate: {candidate.output}", "",
         f"Reference: {base.dataset.get('revision') or 'legacy/unversioned'} ({base.dataset.get('references_digest') or 'no digest'})",
         f"Scope/protocol/output: {base.selection} / {base.protocol_version} / {base.output_mode}",

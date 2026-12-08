@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.core_config_support import core_config, toolbox_config
 from tests.test_pending_fixes import isolated_runtime as runtime_fixture
 
 isolated_runtime = runtime_fixture
@@ -37,7 +38,7 @@ def _patch_pipeline(monkeypatch, *, cached=None):
     monkeypatch.setattr(service, "get_cached", get_cached)
     monkeypatch.setattr(service, "set_cache", ignore)
     monkeypatch.setattr(service, "drop_cache", ignore)
-    monkeypatch.setattr(service, "agente", SimpleNamespace(executar=execute))
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute))
     monkeypatch.setattr(service, "_salvar_json_canonico", lambda *a, **k: None)
 
 
@@ -53,12 +54,13 @@ async def test_untitled_document_takes_the_uploaded_name(
     _patch_pipeline(monkeypatch, cached=_untitled_payload() if from_cache else None)
 
     document = await service.process(
-        source, task_id=f"untitled-{from_cache}", display_filename=UPLOADED
+        source, task_id=f"untitled-{from_cache}", display_filename=UPLOADED,
+        config=core_config(),
     )
 
     assert document["title"] == "51-pages"
     assert document["source"]["name"] == UPLOADED
-    from backend.export.renderers.html_renderer import render_html
+    from acessilia_core.export.renderers.html_renderer import render_html
 
     html = render_html(document, tmp_path / "result.html").read_text(encoding="utf-8")
     assert "<title>51-pages</title>" in html
@@ -81,7 +83,8 @@ async def test_a_client_path_in_the_uploaded_name_is_reduced_to_the_name(
     _patch_pipeline(monkeypatch)
 
     document = await service.process(
-        source, task_id="untitled-path", display_filename=filename
+        source, task_id="untitled-path", display_filename=filename,
+        config=core_config(),
     )
 
     assert document["title"] == "relat\u00f3rio"
@@ -99,7 +102,7 @@ async def test_without_an_uploaded_name_the_file_name_is_still_the_fallback(
     source.write_bytes(b"%PDF")
     _patch_pipeline(monkeypatch)
 
-    document = await service.process(source, task_id="untitled-local")
+    document = await service.process(source, task_id="untitled-local", config=core_config())
 
     assert document["title"] == "relatorio-local"
 
@@ -108,8 +111,8 @@ async def test_without_an_uploaded_name_the_file_name_is_still_the_fallback(
 async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
     isolated_runtime, tmp_path, monkeypatch
 ):
-    from backend.config.settings import settings
     from backend.api.worker import ApiJob, JobExecutor
+    from backend.config.settings import settings
 
     task_id = "untitled-worker"
     _, manager = isolated_runtime
@@ -121,8 +124,8 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
         seen.update(kwargs)
         if manager.obter(task_id) is None:
             manager.criar_tarefa(stored, task_id=task_id)
-        from backend.pipeline.canonical_builder import build_canonical_document
-        return build_canonical_document(_untitled_payload(), title="51-pages")
+        from acessilia_core.pipeline.canonical_builder import build_canonical_document
+        return build_canonical_document(_untitled_payload(), title="51-pages", toolbox=toolbox_config())
 
     monkeypatch.setattr("backend.service.process", fake_process)
 
@@ -130,7 +133,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
     monkeypatch.setattr(settings, "toolbox_pdf_ua_enabled", False)
     executor = JobExecutor()
     try:
-        await executor.run(
+        outcome = await executor.run(
             ApiJob(
                 task_id=task_id,
                 file_path=stored,
@@ -138,6 +141,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
                 output_dir=tmp_path / "output" / task_id,
             )
         )
+        assert outcome == "done"
         assert seen["display_filename"] == UPLOADED
         assert manager.obter(task_id)["status"] == "done"
     finally:
@@ -150,6 +154,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
 ])
 async def test_api_keeps_only_the_uploaded_basename(isolated_runtime, filename):
     import httpx
+
     from backend.api.app import create_app
     from backend.services.job_store import load_record
 
@@ -165,3 +170,54 @@ async def test_api_keeps_only_the_uploaded_basename(isolated_runtime, filename):
     stored_name = Path(record['request']['file_path']).name
     assert stored_name != record['request']['filename']
     assert stored_name.endswith('.pdf')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("from_cache", [False, True], ids=["processed", "cache-hit"])
+async def test_the_canonical_build_takes_the_job_toolbox_config(
+    isolated_runtime, monkeypatch, tmp_path, from_cache
+):
+    """ADR-0016 step 3: the formulas are enriched on the job's Toolbox, on both paths."""
+    from backend import service
+
+    source = tmp_path / STORED
+    source.write_bytes(b"%PDF")
+    _patch_pipeline(monkeypatch, cached=_untitled_payload() if from_cache else None)
+    build = service.build_canonical_document
+    toolboxes = []
+
+    def recording_build(*args, toolbox, **kwargs):
+        toolboxes.append(toolbox)
+        return build(*args, toolbox=toolbox, **kwargs)
+
+    monkeypatch.setattr(service, "build_canonical_document", recording_build)
+    job_config = core_config(toolbox={"retries": 7})
+
+    await service.process(
+        source, task_id=f"toolbox-{from_cache}", display_filename=UPLOADED, config=job_config,
+    )
+
+    assert toolboxes == [job_config.toolbox] and toolboxes[0] is job_config.toolbox
+
+
+@pytest.mark.asyncio
+async def test_the_processing_cache_is_keyed_by_the_job_config(isolated_runtime, monkeypatch, tmp_path):
+    """#544: the key a job reads and writes describes its config, not the settings."""
+    from backend import service
+
+    source = tmp_path / STORED
+    source.write_bytes(b"%PDF")
+    _patch_pipeline(monkeypatch)
+    keys = []
+
+    async def get_cached(_path, extra):
+        keys.append(extra)
+        return None
+
+    monkeypatch.setattr(service, "get_cached", get_cached)
+    job_config = core_config(fusion={"secondary_provider": "only-in-the-job-config"})
+
+    await service.process(source, task_id="cache-key", config=job_config)
+
+    assert keys == [service._cache_version(job_config, "normal", None, False)]
+    assert keys[0] != service._cache_version(core_config(), "normal", None, False)

@@ -12,19 +12,48 @@ class ToolboxProviderUnavailable(ToolboxError):
 
 
 class ToolboxTimeout(ToolboxError):
-    """A requisição excedeu o timeout configurado."""
+    """A request/provider timed out; ``code`` identifies a known HTTP timeout.
+
+    Network timeouts and unrecognized HTTP 504 responses have no code.
+    """
+
+    def __init__(self, *args: object, code: str | None = None) -> None:
+        super().__init__(*args)
+        self.code = code
+
+
+class ToolboxOperationWaitTimeout(ToolboxError):
+    """The synchronous wait elapsed while the admitted operation is non-terminal.
+
+    This is not a provider timeout and grants no automatic retry or endpoint
+    failover. Recovery must use the same operation and its bound authority.
+    """
+
+    code = "operation_wait_timeout"
 
 
 class ToolboxUnsupportedMediaType(ToolboxError):
     """Tipo de mídia não suportado pela capacidade solicitada."""
 
 
-class ToolboxArtifactNotFound(ToolboxError):
+class ToolboxResourceNotFound(ToolboxError):
+    """A requested Toolbox resource was not found (HTTP 404)."""
+
+
+class ToolboxArtifactNotFound(ToolboxResourceNotFound):
     """Artefato requisitado não foi encontrado na Toolbox."""
 
 
 class ToolboxContractViolation(ToolboxError):
     """Resposta da Toolbox violou o contrato esperado."""
+
+
+class ToolboxProviderOutputInvalid(ToolboxContractViolation):
+    """The provider's output failed its declared contract, not the request.
+
+    This is neither endpoint unavailability nor permission for automatic retry,
+    endpoint failover or direct-input resend. Recovery remains a Core decision.
+    """
 
 
 class ToolboxCapabilityError(ToolboxError):
@@ -44,12 +73,31 @@ class ToolboxAuthenticationError(ToolboxError):
 
 
 class ToolboxUnavailable(ToolboxProviderUnavailable):
-    """No Toolbox endpoint could serve the request; ``causes`` holds each failure."""
+    """No Toolbox provider completed the request; ``causes`` holds each failure.
+
+    When at least one cause is not exclusively a timeout or an unavailable
+    instance -- for example a :class:`ToolboxContractViolation`, the bare
+    :class:`ToolboxError` of an unmapped HTTP 500, or a capability/catalog
+    rejection -- the message says that no provider completed the request
+    instead of claiming unavailability. This does not assert that the provider
+    executed the requested capability; the typed causes keep that distinction.
+    Causes that are only a :class:`ToolboxTimeout` or a
+    :class:`ToolboxProviderUnavailable` keep the unavailability wording (#700).
+    """
 
     def __init__(self, causes: list[tuple[str, ToolboxError]]) -> None:
         self.causes = causes
         details = "; ".join(f"{url}: {_describe(exc)}" for url, exc in causes)
-        super().__init__(f"No Toolbox endpoint available ({details})")
+        has_non_availability_failure = any(
+            not isinstance(exc, (ToolboxTimeout, ToolboxProviderUnavailable))
+            for _, exc in causes
+        )
+        prefix = (
+            "No Toolbox provider completed the request"
+            if has_non_availability_failure
+            else "No Toolbox endpoint available"
+        )
+        super().__init__(f"{prefix} ({details})")
 
     def __reduce__(self):
         # ``args`` holds the formatted message; rebuild from ``causes`` so the
@@ -57,8 +105,88 @@ class ToolboxUnavailable(ToolboxProviderUnavailable):
         return (type(self), (self.causes,))
 
 
+class ToolboxCapabilityNotFound(ToolboxCapabilityError):
+    """The Toolbox does not publish the requested capability (HTTP 404, ``capability_not_found``)."""
+
+
+class ToolboxProviderNotFound(ToolboxCapabilityError):
+    """The Toolbox does not know the requested provider (HTTP 404, ``provider_not_found``)."""
+
+
+class ToolboxProviderNotBound(ToolboxCapabilityError):
+    """The provider exists but is not bound to the requested capability (HTTP 409, ``provider_not_bound``)."""
+
+
+class ToolboxOperationCancelled(ToolboxError):
+    """A cancellation won the Toolbox's terminal transition (HTTP 409, ``operation_cancelled``).
+
+    This is an intentional terminal outcome, not provider unavailability or a
+    contract violation: it carries no retry, failover or secondary-provider
+    permission, and it is deliberately not a :class:`ToolboxProviderUnavailable`,
+    :class:`ToolboxTimeout` or :class:`ToolboxContractViolation` subclass so
+    callers that fail over on those families leave this one alone (#1003).
+    """
+
+
+class ToolboxDatasetNotFound(ToolboxResourceNotFound):
+    """The requested Toolbox dataset does not exist (HTTP 404, ``dataset_not_found``)."""
+
+
+class ToolboxSplitNotFound(ToolboxResourceNotFound):
+    """The requested Toolbox dataset split does not exist (HTTP 404, ``split_not_found``)."""
+
+
+class ToolboxItemNotFound(ToolboxResourceNotFound):
+    """The requested Toolbox dataset item does not exist (HTTP 404, ``item_not_found``)."""
+
+
+class ToolboxOperationNotFound(ToolboxResourceNotFound):
+    """The requested Toolbox operation does not exist (HTTP 404, ``operation_not_found``)."""
+
+
+class ToolboxUploadTooLarge(ToolboxError):
+    """The uploaded request exceeds the Toolbox limit (HTTP 413, ``upload_too_large``)."""
+
+
 class ToolboxIncompatibleEndpoint(ToolboxCapabilityError):
     """A secondary endpoint does not publish the capability as the SDK expects."""
+
+
+class ToolboxAuthorityMismatch(ToolboxError):
+    """The bound authority is absent from the endpoints or refused by the server.
+
+    This is never an availability failure and never authorizes silent failover
+    to another independent Toolbox deployment (#639).
+    """
+
+
+class ToolboxAuthoritySubstituted(ToolboxError):
+    """A positively disclosed authority differs from the one expected (#1084/#1085 AR-02).
+
+    Raised only when the Toolbox's authenticated contractual surface
+    (``X-Acessilia-Authority-Id``, ref c5f75142) actually discloses a
+    *different* identity than the one previously bound in the Core journal
+    -- a confirmed substitution, never a guess. Deliberately not a
+    :class:`ToolboxProviderUnavailable` or :class:`ToolboxTimeout` subclass,
+    so callers that fail over on those families leave this one alone: an
+    identified operation must never be silently resumed or re-admitted under
+    a replacement authority, including one answering at the same URL.
+    """
+
+
+class ToolboxAuthorityUnconfirmed(ToolboxError):
+    """The effective operational authority could not be confirmed (#1084/#1085 AR-02).
+
+    Raised when the Toolbox's authenticated contractual surface is
+    unreachable, times out, refuses authentication, or simply discloses no
+    identity (including UNKNOWN) -- i.e. whenever the
+    probe itself is inconclusive. This is deliberately distinct from
+    :class:`ToolboxAuthoritySubstituted`: a probe failure is never proof of
+    substitution, but it is equally never accepted as a positive identity
+    match -- a build/version fingerprint is diagnostic only and is never
+    substituted for a verified identity. Fails closed: no silent failover,
+    no implicit retry under an unconfirmed identity.
+    """
 
 
 def _describe(exc: ToolboxError) -> str:
@@ -68,13 +196,28 @@ def _describe(exc: ToolboxError) -> str:
 __all__ = [
     "ToolboxArtifactNotFound",
     "ToolboxAuthenticationError",
+    "ToolboxAuthorityMismatch",
+    "ToolboxAuthoritySubstituted",
+    "ToolboxAuthorityUnconfirmed",
     "ToolboxCapabilityError",
+    "ToolboxCapabilityNotFound",
     "ToolboxContractViolation",
+    "ToolboxDatasetNotFound",
     "ToolboxError",
     "ToolboxIncompatibleEndpoint",
     "ToolboxInvalidInput",
+    "ToolboxItemNotFound",
+    "ToolboxOperationCancelled",
+    "ToolboxOperationNotFound",
+    "ToolboxOperationWaitTimeout",
+    "ToolboxProviderNotBound",
+    "ToolboxProviderNotFound",
+    "ToolboxProviderOutputInvalid",
     "ToolboxProviderUnavailable",
+    "ToolboxResourceNotFound",
+    "ToolboxSplitNotFound",
     "ToolboxTimeout",
     "ToolboxUnavailable",
     "ToolboxUnsupportedMediaType",
+    "ToolboxUploadTooLarge",
 ]

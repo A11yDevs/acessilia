@@ -1,7 +1,7 @@
 """docstruct.fusion — fusão multi-provider de documentos.
 
 Porta do Tree Differ v2 (PR #98, Dr.DocBench) como biblioteca pura.
-API principal: ``merge_blocks`` + ``blocks_from_provider``.
+API principal: ``merge_blocks`` + ``fuse_extraction_payloads``.
 """
 from docstruct.fusion.adjudication import (
     clean_transcription,
@@ -14,6 +14,7 @@ from docstruct.fusion.adjudication import (
     nrm,
     useful_text,
 )
+from docstruct.fusion.convert import block_to_diff
 from docstruct.fusion.differ import merge_blocks
 from docstruct.fusion.flood import flood_guard
 from docstruct.fusion.hf_end import (
@@ -23,7 +24,14 @@ from docstruct.fusion.hf_end import (
     move_body_hf_to_tail,
     move_hf_to_end,
 )
-from docstruct.fusion.noise import is_junk, quality
+from docstruct.fusion.judge import debias, decide_pair, p2_from_logprobs, should_judge
+from docstruct.fusion.line_numbers import extract_line_numbers, line_number_chain
+from docstruct.fusion.noise import (
+    MIN_LEGITIMATE_QUALITY,
+    is_junk,
+    is_legitimate_text,
+    quality,
+)
 from docstruct.fusion.oracle import (
     best_score,
     gt_text_blocks,
@@ -32,15 +40,6 @@ from docstruct.fusion.oracle import (
     page_scores,
     summarize,
 )
-from docstruct.fusion.types import DiffBlock, ProviderBlocks
-from docstruct.fusion.convert import block_to_diff
-from docstruct.fusion.judge import (
-    debias,
-    decide_pair,
-    p2_from_logprobs,
-    should_judge,
-)
-from docstruct.fusion.line_numbers import extract_line_numbers, line_number_chain
 from docstruct.fusion.page_select import (
     blocks,
     fuse,
@@ -51,6 +50,23 @@ from docstruct.fusion.page_select import (
     swap_low_agreement_pages,
     swap_norm,
 )
+from docstruct.fusion.payload import (
+    STRUCTURAL_TYPES,
+    TEXT_KINDS,
+    PageRouteResult,
+    adopt_elements,
+    apply_page_routes,
+    element_to_canonical_block,
+    fuse_extraction_payloads,
+    group_payload_by_page,
+    normalize_element_ids,
+    page_content_signature,
+    page_scales,
+    page_similarity,
+    route_pages,
+    scaled_box,
+    structure_signature,
+)
 from docstruct.fusion.repetition import (
     collapse,
     guard_page,
@@ -58,13 +74,7 @@ from docstruct.fusion.repetition import (
     max_run,
     strip_comment,
 )
-from docstruct.fusion.tailjoin import (
-    is_page_number,
-    join_tail,
-    page_number_position,
-    tail_start,
-    tailjoin3,
-)
+from docstruct.fusion.skeleton import DEFAULT_MIN_SKELETON_MATCH, skeleton_reading_order
 from docstruct.fusion.table_specialist import (
     build_candidates,
     extract_table,
@@ -75,6 +85,14 @@ from docstruct.fusion.table_specialist import (
     select_greedy,
     select_table,
 )
+from docstruct.fusion.tailjoin import (
+    is_page_number,
+    join_tail,
+    page_number_position,
+    tail_start,
+    tailjoin3,
+)
+from docstruct.fusion.types import DiffBlock, ProviderBlocks
 from docstruct.fusion.verse import (
     chunk_verse,
     record_like,
@@ -84,8 +102,15 @@ from docstruct.fusion.verse import (
 )
 
 __all__ = [
+    "DEFAULT_MIN_SKELETON_MATCH",
     "DiffBlock",
+    "MIN_LEGITIMATE_QUALITY",
+    "PageRouteResult",
     "ProviderBlocks",
+    "STRUCTURAL_TYPES",
+    "TEXT_KINDS",
+    "adopt_elements",
+    "apply_page_routes",
     "block_to_diff",
     "blocks",
     "best_score",
@@ -98,11 +123,14 @@ __all__ = [
     "decide_pair",
     "decide_v0",
     "decide_v1",
+    "element_to_canonical_block",
     "extract_line_numbers",
     "extract_table",
     "filter_decision",
     "flood_guard",
     "fuse",
+    "fuse_extraction_payloads",
+    "group_payload_by_page",
     "guard_page",
     "gt_text_blocks",
     "hf_categories_texts",
@@ -110,6 +138,7 @@ __all__ = [
     "hf_texts",
     "is_blank_page",
     "is_junk",
+    "is_legitimate_text",
     "is_page_number",
     "is_struct",
     "is_valid_table",
@@ -123,23 +152,31 @@ __all__ = [
     "move_hf_to_end",
     "norm_table",
     "norm_text",
+    "normalize_element_ids",
     "nrm",
     "oracle_page",
     "page_agreement",
+    "page_content_signature",
     "page_norm",
     "page_number_position",
+    "page_scales",
     "page_scores",
+    "page_similarity",
     "pairwise_similarity",
     "p2_from_logprobs",
     "quality",
     "ratio",
     "record_like",
+    "route_pages",
+    "scaled_box",
     "select_by_agreement",
     "select_greedy",
     "select_table",
     "should_judge",
+    "skeleton_reading_order",
     "split_box_rows",
     "strip_comment",
+    "structure_signature",
     "summarize",
     "swap_low_agreement_pages",
     "swap_norm",

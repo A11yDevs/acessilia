@@ -23,7 +23,24 @@ core (backend)  →  acessilia-sdk  →  contrato HTTP da Toolbox
   Toolbox ([ADR-0003](../../docs/adr/0003-remote-only-operational-capabilities.pt-br.md)).
   Ele pode chamar os algoritmos puros da docstruct no próprio processo.
 
+## Instalação
+
+O SDK depende do `httpx`, do Babel e do `acessilia-docstruct`, os algoritmos
+puros do repositório ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)).
+`httpx` e Babel vêm de um índice de pacotes. O SDK e o docstruct não estão
+publicados num índice: instale os dois a partir deste repositório, ou dos
+wheels de release, **o docstruct primeiro**, porque o pip não consegue
+resolvê-lo sozinho. Dentro do repositório, o uv o resolve pelo caminho.
+
+```bash
+pip install ./libs/docstruct ./libs/sdk
+```
+
+Publicar o SDK num índice exigiria publicar o docstruct nele antes.
+
 ## API pública
+
+O `__all__` de cada módulo é a API pública do SDK ([ADR-0018](../../docs/adr/0018-core-uses-sdk-public-api.pt-br.md)); um nome fora dele é interno e pode mudar em qualquer release. Esta tabela o resume, e o `tests/test_public_api.py` a confere contra o `__all__` e confere que as tabelas em inglês e em português coincidem.
 
 | Módulo | Símbolos |
 |---|---|
@@ -31,16 +48,25 @@ core (backend)  →  acessilia-sdk  →  contrato HTTP da Toolbox
 | `acessilia_sdk.toolbox.transport` | `execute_capability` — único caminho para `POST /v1/capabilities/{id}:execute`; `require_capability`, `raise_for_error`, `auth_headers`, `media_type_for` |
 | `acessilia_sdk.toolbox.client` | `ToolboxCapabilityClient` — base dos clientes por capacidade (conexões, header Bearer, provider, failover, `health`, `close`); `FailoverHook` |
 | `acessilia_sdk.toolbox.config` | `ToolboxClientConfig`, `make_client` — toda a configuração de um cliente como valores explícitos (endpoints, chave de API, timeouts, retries, providers por `provider_key`, timeouts de exportação por `timeout_key`, hook de failover) e a factory que monta um cliente a partir dela |
-| `acessilia_sdk.toolbox.clients` | `ToolboxAdjudicateClient`, `ToolboxArtifactClient`, `ToolboxDatasetClient`, `ToolboxDocxClient`, `ToolboxLayoutClient`, `ToolboxMathClient`, `ToolboxMediaInspectClient`, `ToolboxOcrClient`, `ToolboxOrientationClient`, `ToolboxPageOcrClient`, `ToolboxPdfClient`, `ToolboxPdfUaClient`, `ToolboxStructureClient`, `ToolboxTableClient` — um cliente por família de capacidades; sem settings e sem logs |
+| `acessilia_sdk.toolbox.clients` | `ToolboxAdjudicateClient`, `ToolboxArtifactClient`, `ToolboxDatasetClient`, `ToolboxDocxClient`, `ToolboxLayoutClient`, `ToolboxMathClient`, `ToolboxMediaInspectClient`, `ToolboxOcrClient`, `ToolboxOperationClient`, `ToolboxOrientationClient`, `ToolboxPageOcrClient`, `ToolboxPdfClient`, `ToolboxPdfUaClient`, `ToolboxPdfValidateClient`, `ToolboxStructureClient`, `ToolboxTableClient`, `ToolboxTextNormalizeClient` — um cliente por família de capacidades; sem settings e sem logs; `client_timeout_keys` lista os timeouts próprios dos clientes para quem monta um ToolboxClientConfig |
+| `acessilia_sdk.toolbox.text_normalization` | `TextTarget`, `TextObservation`, `NormalizationBatch`, `NormalizedBatch`, `NormalizationProvenance`, `normalization_batches`, `read_normalization`, `target_fingerprint`, `canonical_json`, `fingerprint`, `CAPABILITY`, `PROVIDER_VERSION`, `DOCSTRUCT_VERSION`, `MAX_TARGETS`, `MAX_PAYLOAD_BYTES` — DTOs imutáveis, lotes delimitados da requisição original, fingerprints do protocolo e validação estrita de observações/proveniência |
+| `acessilia_sdk.toolbox.clients.adjudicate` | `page_judgement_probability` — o `pB` de uma resposta do `document.adjudicate.page`, ou `None` quando ausente ou fora de [0, 1] |
 | `acessilia_sdk.toolbox.endpoints` | `ToolboxEndpoint`, `parse_endpoints`, `FAILOVER_ERRORS` — as instâncias da Toolbox que um cliente tenta, em ordem |
-| `acessilia_sdk.toolbox.clients.pdf` | `RenderedPage` (o PNG de `ToolboxPdfClient.render`, o recorte aplicado e o resultado `image@2`), `ClipOrigin` |
+| `acessilia_sdk.toolbox.clients.pdf` | `RenderedPage` (o PNG de `ToolboxPdfClient.render`, o recorte aplicado e o resultado `image@2`), `ClipOrigin`, `RENDER_MEDIA_TYPES` (as entradas que o `pdf.render@2` abre: PDF, PNG, JPEG), `check_renderable` (pré-valida um arquivo de entrada contra `RENDER_MEDIA_TYPES`), `plan_downscale` (o maior lado que uma redução renderizaria e o sufixo do arquivo, ou nada quando a imagem não reduziria), `downscale_image` (reduz PNG/JPEG via `pdf.render@2` usando dimensões de cabeçalho da docstruct); `ToolboxPdfClient.text_spans_by_page` lê as páginas `text-spans@1` de qualquer número de páginas, em chamadas de no máximo `TEXT_SPANS_MAX_PAGES` |
 | `acessilia_sdk.toolbox.artifacts` | `ArtifactRef`, `download_artifact`, `read_artifact` — artefatos endereçados por conteúdo, seu download verificado e atômico para um arquivo e sua leitura verificada, com tamanho limitado, para a memória; `parse_reference` lê um documento `artifact/reference@1`; `artifact_endpoint_urls` e `one_artifact_endpoint` dizem se um id de artefato pode ser compartilhado entre clientes (só dentro de uma implantação, ADR-0013) |
 | `acessilia_sdk.toolbox.reference` | `ArtifactReference`, `SCHEMA_ID`, `REQUIRED` — o `artifact/reference@1` publicado (ADR-0015), **gerado** a partir do schema da Toolbox pelo `scripts/generate_sdk_bindings.py` do core; nunca editado à mão |
 | `acessilia_sdk.toolbox.catalog` | `fetch_catalog`, `read_catalog`, `CatalogSnapshot`, `Requirement`, `missing_requirements`, `CatalogCache` — o catálogo publicado, as verificações contra ele (que só restringem) e o cache do último snapshot válido |
 | `acessilia_sdk.toolbox.vlm` | `vlm_gateway_base_url`, `vlm_provider_healthy`, `VLM_GATEWAY_PATH` — o gateway VLM da Toolbox, uma rota de chat compatível com OpenAI que não é capacidade, e a saúde do seu provider ([ADR-0012](../../docs/adr/0012-agents-reach-the-vlm-through-the-toolbox.pt-br.md)) |
 | `acessilia_sdk.toolbox.errors` | `ToolboxError` e subclasses, incluindo `ToolboxUnavailable` (todos os endpoints falharam; `causes` lista cada falha) |
-| `acessilia_sdk.runtime` | `run_sync` — executa uma coroutine a partir de código síncrono, dentro ou fora de um event loop |
-| `acessilia_sdk.cli` | `main` — a linha de comando, `python -m acessilia_sdk` (veja [Linha de comando](#linha-de-comando)) |
+| `acessilia_sdk.operations.formula` | `formula_chain` — recorta a caixa de uma fórmula (`pdf.render`, nunca a página inteira), reconhece (`math.recognize`, candidatos ordenados pelo docstruct), converte e verbaliza o candidato escolhido; cada passo é uma função própria (`crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula`, e `speak_formula` para os dois) que informa um `Step` (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; `FormulaCrop`, `FormulaCandidates`, `FormulaText`, `FormulaSpeech`, `FormulaChain`, `FORMULA_CROP_DPI`, `FORMULA_CROP_MIN_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
+| `acessilia_sdk.operations.page_judge` | `page_judgement` — renderiza uma página inteira para o juiz (`pdf.render`, 144 dpi, lado maior de 1600 px) e pergunta ao `document.adjudicate.page` qual de duas transcrições ela contém, lendo a resposta; cada passo é uma função própria (`render_judge_page`, `judge_page`) que informa um passo (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; uma resposta sem probabilidade válida é um julgamento cujo `p_b` é None, não uma decisão; `JudgePage`, `PageJudgement`, `PageJudgementChain`, `JUDGE_PAGE_DPI`, `JUDGE_PAGE_MAX_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
+| `acessilia_sdk.operations.fusion` | `extract_dual_fused` — executa dois clientes `document.structure.extract` em paralelo (reutilizando id de artefato com fallback para upload quando ausente) e funde ambos os payloads com `docstruct.fusion.payload`; devolve `DualFusionResult` (`payload`, `fused`, `failures`, `artifact_fallbacks`, `steps`) ou levanta `DualFusionUnavailable` com os erros dos dois provedores quando nenhum tem sucesso. Um cancelamento de qualquer provedor nunca degrada nem se combina em `DualFusionUnavailable`: sempre se propaga inalterado, cancelando ou aguardando antes a tarefa da chamada irmã ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md), #1003) |
+| `acessilia_sdk.runtime` | `run_sync` — executa uma coroutine a partir de código síncrono, dentro ou fora de um event loop, preservando contextvars na worker thread |
+| `acessilia_sdk.i18n` | `parse_locales`, `normalize_locale` — parsing e normalização de listas de locales compartilhados entre componentes; o core mantém catálogos e políticas (#712) |
+| `acessilia_sdk.i18n.context` | `request_locale`, `set_request_locale`, `reset_request_locale` — override de locale por tarefa compartilhado entre componentes; o core o compõe com o locale do servidor (#712) |
+| `acessilia_sdk.i18n.negotiation` | `expand_locale_candidates`, `shell_locale_candidates`, `negotiate_locale`, `negotiate_server_locale` — negociação genérica de ambiente/candidatos; quem chama fornece os locales disponíveis e o default (#712) |
+| `acessilia_sdk.i18n.translation` | `compile_catalog`, `catalog_for`, `gettext`, `ngettext` — compila um `.po` em memória, cai para o locale default/identidade em inglês e faz lookup gettext/plural; o dono fornece o diretório de catálogos e a política de locale (#712); `resolve_findings` formata findings estruturados `(msgid, kwargs)` por um lookup de locale fornecido pelo chamador (#656) |
+| `acessilia_sdk.cli` | `main` — a linha de comando, `python -m acessilia_sdk` (veja [Linha de comando](#linha-de-comando)); `formula_document`, o JSON que o comando formula imprime; `judge_document`, o JSON que o comando judge imprime |
 
 ## Configurar um cliente
 
@@ -78,7 +104,7 @@ chave ausente mantém o padrão de `PROVIDER_DEFAULTS`. `timeouts` liga a
 vale o `timeout_seconds` compartilhado. Argumentos nomeados de `make_client`
 sobrepõem a configuração; `None` é ignorado, e `base_url` substitui os
 endpoints configurados. O core monta o mesmo objeto a partir dos seus
-`settings` (`backend/tools/toolbox_client.py`).
+`settings` (`libs/core/src/acessilia_core/toolbox/toolbox_client.py`).
 
 ## Disponibilidade e failover
 
@@ -87,8 +113,9 @@ para um balanceador na frente de réplicas stateless da Toolbox que compartilham
 o armazenamento de artefatos (MinIO) e o cache (Valkey): os ids de artefato
 continuam válidos qualquer que seja a réplica que responda. As operações nunca
 caem para execução local. Um `base_url` precisa ser uma URL `http(s)`
-absoluta; qualquer outra coisa levanta `ValueError` na criação do cliente, em
-vez de parecer uma indisponibilidade depois.
+absoluta que o `httpx` consiga interpretar, com porta entre 0 e 65535 quando ela
+for informada; qualquer outra coisa levanta `ValueError` na criação do endpoint
+ou do cliente, em vez de parecer uma indisponibilidade depois.
 
 Além disso, o cliente oferece:
 
@@ -181,7 +208,36 @@ python -m acessilia_sdk $TB download sha256:<64 hex> out.pdf
 python -m acessilia_sdk $TB dataset list
 python -m acessilia_sdk $TB dataset items dr-docbench dev --all --limit 50
 python -m acessilia_sdk $TB dataset artifact dr-docbench dev <item> images/page_1.jpg page_1.jpg
+
+# A cadeia de fórmula numa caixa da página 3: recorte, reconhecimento, conversão, verbalização
+python -m acessilia_sdk $TB formula --file doc.pdf --page 3 --box 72,410,310,438 --crop-output crop.png
+
+# O juiz de página na página 2: renderiza a página e compara duas transcrições
+python -m acessilia_sdk $TB judge --file doc.pdf --page 2 --candidate-a-file a.md --candidate-b-file b.md --page-output page2.png
 ```
+
+**O `formula` roda o `acessilia_sdk.operations.formula.formula_chain`**
+([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) e
+imprime cada passo em JSON: o recorte (página, recorte aplicado, tamanho, ou
+por que não há recorte), os candidatos ordenados, o LaTeX escolhido
+(`--candidate`, a partir de 1), o MathML e o texto falado dele, e a
+capacidade, o provider e os parâmetros de cada passo. O `--box` é
+`ESQUERDA,TOPO,DIREITA,BASE` em unidades da página, com `--origin` ou uma
+origem inferida das bordas. Uma caixa inutilizável não gera recorte nem
+requisição, e nunca vira a página inteira. `--recognize-provider` e
+`--transform-provider` substituem os providers do registro.
+
+**O `judge` roda o `acessilia_sdk.operations.page_judge.page_judgement`**
+([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) e
+imprime o resumo da página renderizada (número da página e tamanho do PNG),
+`p_b` (probabilidade de o candidato B ser mais fiel, ou `null` quando ausente
+ou fora de `[0, 1]`), `p_b_ab`, `p_a_ba`, `model`, o objeto `document` bruto e
+a capacidade, o provider e os parâmetros de cada passo. Cada candidato vem de texto direto (`--candidate-a`,
+`--candidate-b`) ou de arquivo UTF-8 (`--candidate-a-file`,
+`--candidate-b-file`). `--provider` e `--render-provider` substituem os
+providers do registro, `--prompt` escolhe a variante de prompt, `--dpi` e
+`--max-side` limitam a renderização e `--page-output` grava o PNG renderizado.
+O comando informa `p_b` sem aplicar um limiar de decisão.
 
 **`run` despacha pelo transporte.** Chama as capacidades `execute` do registro
 por `POST /v1/capabilities/{id}:execute`, com o provider e a versão de contrato
@@ -212,6 +268,18 @@ endpoint que o cliente HTTP não aceita, uma capacidade desconhecida ou `rest`
 em `run`, um id malformado, um arquivo de entrada ausente, `--parameters` que
 não é um objeto JSON).
 
+## Bindings de resultados gerados
+
+`ArtifactReference` é atualmente o único modelo de resultado gerado. O
+[inventário de schemas consumidos](../../docs/sdk-result-bindings.pt-br.md)
+mapeia todas as saídas de capacidades selecionadas para seus leitores no
+SDK/core, distingue bindings operacionais dos tipos canônicos da docstruct
+e de descritores binários, e registra o escopo por etapas da #213, contratos
+ausentes da Toolbox e o fluxo de atualização por snapshot imutável.
+Revisar esse escopo antes de acrescentar schemas a `MODELS` e
+`SDK_MODEL_SCHEMAS`; um schema publicado, sozinho, não seleciona uma
+capacidade nem altera o tipo de retorno de um cliente.
+
 ## Adicionar uma capacidade
 
 1. Selecioná-la em `_CAPABILITIES` com `_selected(id, versão, rótulo,
@@ -219,7 +287,8 @@ não é um objeto JSON).
    Depois, rodar `python scripts/generate_sdk_bindings.py` no core, que escreve
    o schema de saída e o `idempotent` da capacidade, a partir do contrato
    publicado pela Toolbox (`tests/fixtures/toolbox-contract.json`, atualizado
-   com `scripts/capture_toolbox_contract.py --ref <ref>`), no bloco gerado de
+   com o SHA de 40 caracteres de um commit revisado por meio de
+   `scripts/capture_toolbox_contract.py --ref <immutable-toolbox-sha>`), no bloco gerado de
    `capabilities.py`. Esse bloco nunca é editado à mão (ADR-0004, #213); um
    teste falha enquanto ele estiver desatualizado ou quando o contrato não
    publicar a versão selecionada. Uma chave de provider nova também precisa de
@@ -232,8 +301,8 @@ não é um objeto JSON).
    e deixa `provider_key` sem valor. Os dois caminhos seguem as mesmas regras de
    failover e retry. Exportar o cliente em `acessilia_sdk.toolbox.clients` e
    testá-lo em `tests/clients/` com um `base_url` explícito.
-3. No core, criá-lo com `backend.tools.toolbox_client.make_toolbox_client`, que
-   repassa a configuração do `settings`.
+3. No core, criá-lo com `acessilia_core.toolbox.toolbox_client.make_toolbox_client`, que
+   repassa a `ToolboxConfig` da execução.
 
 ## Testes
 
@@ -242,6 +311,21 @@ cd libs/sdk && python -m pytest
 ```
 
 Downloads por identificador também procuram no próximo endpoint compatível após
-um 404. Essa exceção vale somente para `ToolboxArtifactClient.download`: outros
-erros 4xx e chamadas de capacidade mantêm seu comportamento. Se todos retornarem
-404, o SDK lança `ToolboxArtifactNotFound`; falhas de integridade não são repetidas.
+um 404, incluindo o 404 tipado de `capability_not_found`/`provider_not_found` na
+rota de artefato. Essa exceção vale somente para
+`ToolboxArtifactClient.download`: outros erros 4xx e chamadas de capacidade
+mantêm seu comportamento, e a execução de capacidade não sofre failover pelos
+404 tipados de configuração. Se todos retornarem artefato inexistente, o SDK
+lança `ToolboxArtifactNotFound`; respostas mistas mantêm cada causa tipada.
+Falhas de integridade não são repetidas.
+
+## Normalização de texto
+
+Use `normalization_batches([TextTarget(id="p1", text="ﬁrst  text")])` e
+aguarde `client.normalize(batch)` para cada lote retornado, usando um
+`ToolboxTextNormalizeClient` configurado por `make_client`. Sua chave de provider é
+`toolbox_text_normalize_provider` (padrão `docstruct-text`). Preserve os lotes
+originais entre tentativas; aplique os resultados somente após conferir o contexto
+atual do chamador. Um alvo que ultrapasse o limite de requisição de 1 MiB é
+rejeitado, nunca dividido. Consulte os limites de retomada e compatibilidade no
+[relatório do consumidor](../../docs/architecture/norm-fix-consumer.pt-br.md).

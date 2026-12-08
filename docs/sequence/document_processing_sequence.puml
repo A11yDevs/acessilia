@@ -5,24 +5,26 @@ title Processing sequence — PDDL engine
 
 actor User
 participant "Frontend\n(Web/Telegram/CLI, via REST API)" as Front
-participant "PddlAccessibilityOrchestrator\nbackend/agents/pddl_orchestrator.py" as Orchestrator
-participant "ToolboxManifestExtractor\nbackend/core/manifest" as Manifest
-participant "PlannerAgent\nbackend/core/planning" as Planner
+participant "PddlAccessibilityOrchestrator\nlibs/core/src/acessilia_core/pipeline/orchestrator.py" as Orchestrator
+participant "ToolboxManifestExtractor\nlibs/core/src/acessilia_core/manifest" as Manifest
+participant "PlanningEngine\n(default: PddlPlanningEngine over PlannerAgent)\nlibs/core/src/acessilia_core/planning" as Planner
 participant "ExecutorAgent\n(Agno Workflow)" as Executor
 participant "VisionAgent / DataAgent\n(Agno LLM)" as Agents
 participant "Acessilia Toolbox\n(via acessilia-sdk)" as Toolbox
-participant "Canonical builder\nbackend/pipeline" as Builder
-participant "Renderers\nbackend/export" as Export
+participant "Canonical builder\nlibs/core/src/acessilia_core/pipeline" as Builder
+participant "Renderers\nlibs/core/src/acessilia_core/export" as Export
+participant "Pure serializers\nlibs/docstruct/export" as PureExport
+participant "Shared walker\ndocstruct.export.walk" as Walker
 
 User -> Front: Upload a document (PDF/image)
-Front -> Orchestrator: executar(file_path)
+Front -> Orchestrator: execute(file_path)
 
 Orchestrator -> Manifest: extract(document)
 Manifest -> Toolbox: structure extraction (regions, tables, OCR)
 Toolbox --> Manifest: structure
 Manifest --> Orchestrator: processing manifest (elements + obligations)
 
-Orchestrator -> Planner: plan(manifest)
+Orchestrator -> Planner: plan(PlanningProblem)
 Planner --> Orchestrator: validated PDDL plan
 
 Orchestrator -> Executor: run(plan, manifest)
@@ -47,7 +49,29 @@ end note
 Orchestrator -> Builder: build_canonical_document()
 Builder --> Orchestrator: validated canonical document
 
+note over Builder, Export
+  The canonical JSON Schema ships in docstruct's wheel.
+  The builder returns dictionaries; legacy dataclasses remain
+  compatibility exports, deprecated since 0.5.3 (ADR-0024).
+  Builder/schema parity is tested, including child sections.
+  Normalization and existing audit precede schema validation.
+  Core 0.2.0 rejects schema-invalid documents before profile
+  selection or rendering (E1.2b, ADR-0026).
+end note
+
 Orchestrator -> Export: render formats
+loop requested pure exports (TXT, HTML, Pandoc AST, benchmark Markdown)
+  Export -> PureExport: canonical document, format options
+  PureExport -> Walker: walk(document, visitor, select)
+  Walker -> PureExport: section hooks and per-type/default callbacks
+  PureExport --> Walker: rendered values (no I/O)
+  Walker --> PureExport: ordered results
+  PureExport --> Export: text / HTML / AST / Markdown
+end
+note over PureExport, Walker
+  Each serializer keeps its current omission/filter policy.
+  HTML filters the collected blocks before rendering.
+end note
 Export -> Toolbox: PDF/UA render
 Export --> Front: accessible files (TXT, DOCX, PDF, PDF/UA, HTML, MP3)
 Front --> User: deliver the accessible document

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import os
 import shutil
-import csv
 from pathlib import Path
 
 import pytest
@@ -15,13 +15,16 @@ from scripts.bench.dataset_reference import (
     EXPECTED_DATASET_REVISION,
     EXPECTED_REFERENCES_DIGEST,
     DatasetReferenceError,
+    EvaluationSelection,
     assert_pinned_dataset,
     git_revision,
     load_references,
-    EvaluationSelection,
 )
 from scripts.bench.math_case import resolve_case as resolve_math_case, score_case
-from scripts.bench.pipeline_fixtures import load_pipeline_fixtures, resolve_pipeline_input
+from scripts.bench.pipeline_fixtures import (
+    load_pipeline_fixtures,
+    resolve_pipeline_input,
+)
 from scripts.bench.slide_case import resolve_case as resolve_slide_case, score_text
 
 REPO = Path(__file__).resolve().parents[1]
@@ -71,9 +74,9 @@ def test_ci_dataset_contract_and_case_readers_when_checkout_is_provided(tmp_path
     assert identity["revision"] == EXPECTED_DATASET_REVISION
     assert identity["expected_revision"] == EXPECTED_DATASET_REVISION
     assert identity["references_digest"] == EXPECTED_REFERENCES_DIGEST
-    assert len(math_rows) == 91
-    assert len(math_expectations["speech"]["formulas"]) == 8
-    assert len(slide_rows) == 237
+    assert len(math_rows) == 131
+    assert len(math_expectations["speech"]["formulas"]) == 16
+    assert len(slide_rows) == 304
     assert math_meta["references_schema_version"] == "1.2.0"
     assert slide_meta["references_schema_version"] == "1.2.0"
     assert math_meta["tasks"]["math_formula_speech"]["eligible_count"] == 16
@@ -131,7 +134,7 @@ def test_ci_dataset_contract_and_case_readers_when_checkout_is_provided(tmp_path
         selection=EvaluationSelection(pages=(1,)),
         dataset_metadata=math_meta,
     )
-    assert [check.id for check in page_one.speech] == ["speech:p1-d01"]
+    assert [check.id for check in page_one.speech] == ["speech:p1-d01", "speech:p1-d02"]
     assert page_one.summary()["speech_presence"]["total"] == 2
 
     copied = tmp_path / "core-dataset-reference-test"

@@ -1,0 +1,125 @@
+{
+  "fixture_version": 1,
+  "source_revision": "0b6351dd5fbf81384816a1209c44f64b36771d70",
+  "source_fixture": "libs/core/tests/fixtures/correlated-observation/v1/observations.json",
+  "source_fixture_sha256": "110bcc5f2a7c0b4ef5857d62d412fffde2783fa8f24ff9cde7c360a20cc5bcbd",
+  "observations": {
+    "original": {
+      "$schema": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+      "schema_version": "1.0.0",
+      "task_id": "fixture-task",
+      "call": {
+        "call_id": "fixture-call-formula-a",
+        "target_id": "formula-a",
+        "manifest_id": "fixture-manifest",
+        "manifest_revision": 3,
+        "context_fingerprint": "fixture-context-a-r3",
+        "input_fingerprint": "fixture-crop-a",
+        "capability_id": "math.recognize",
+        "capability_version": 1,
+        "request_fingerprint": "fixture-immutable-command-a"
+      },
+      "operation": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "profile": "operations.v1-candidate",
+        "attempt_id": "fixture-http-1"
+      },
+      "outcome": {
+        "kind": "result",
+        "contract": {
+          "identity": "urn:a11y-devs:schema:latex:1.0.0",
+          "version": "1.0.0",
+          "validator_id": "acessilia_sdk.toolbox.results.LatexResult",
+          "validator_version": 1
+        },
+        "payload": {
+          "latex": "x + y",
+          "confidence": 0.9
+        }
+      },
+      "plan_binding": {
+        "plan_id": "fixture-plan-1",
+        "step_index": 1
+      }
+    },
+    "replay": {
+      "$schema": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+      "schema_version": "1.0.0",
+      "task_id": "fixture-task",
+      "call": {
+        "call_id": "fixture-call-formula-a",
+        "target_id": "formula-a",
+        "manifest_id": "fixture-manifest",
+        "manifest_revision": 3,
+        "context_fingerprint": "fixture-context-a-r3",
+        "input_fingerprint": "fixture-crop-a",
+        "capability_id": "math.recognize",
+        "capability_version": 1,
+        "request_fingerprint": "fixture-immutable-command-a"
+      },
+      "operation": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "profile": "operations.v1-candidate",
+        "attempt_id": "fixture-http-2"
+      },
+      "outcome": {
+        "kind": "result",
+        "contract": {
+          "identity": "urn:a11y-devs:schema:latex:1.0.0",
+          "version": "1.0.0",
+          "validator_id": "acessilia_sdk.toolbox.results.LatexResult",
+          "validator_version": 1
+        },
+        "payload": {
+          "latex": "x + y",
+          "confidence": 0.9
+        }
+      },
+      "plan_binding": {
+        "plan_id": "fixture-plan-2",
+        "step_index": 2
+      }
+    },
+    "conflict": {
+      "$schema": "urn:a11y-devs:schema:correlated-observation:1.0.0",
+      "schema_version": "1.0.0",
+      "task_id": "fixture-task",
+      "call": {
+        "call_id": "fixture-call-formula-a",
+        "target_id": "formula-a",
+        "manifest_id": "fixture-manifest",
+        "manifest_revision": 3,
+        "context_fingerprint": "fixture-context-a-r3",
+        "input_fingerprint": "fixture-crop-a",
+        "capability_id": "math.recognize",
+        "capability_version": 1,
+        "request_fingerprint": "fixture-immutable-command-a"
+      },
+      "operation": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "profile": "operations.v1-candidate",
+        "attempt_id": "fixture-http-1"
+      },
+      "outcome": {
+        "kind": "result",
+        "contract": {
+          "identity": "urn:a11y-devs:schema:latex:1.0.0",
+          "version": "1.0.0",
+          "validator_id": "acessilia_sdk.toolbox.results.LatexResult",
+          "validator_version": 1
+        },
+        "payload": {
+          "latex": "x - y",
+          "confidence": 0.9
+        }
+      },
+      "plan_binding": {
+        "plan_id": "fixture-plan-1",
+        "step_index": 1
+      }
+    }
+  }
+}

@@ -1,13 +1,17 @@
 """
 What this module verifies: the result e-mail sent when a job finishes lists only the actually-completed
 output formats and appends any optional-format failures, with every user-visible line resolved through the
-active locale's Babel catalog (backend.i18n.t) so the assertions stay correct under any supported server locale.
+active locale's Babel catalog (acessilia_core.i18n.t) so the assertions stay correct under any supported server locale.
 """
 
 import pytest
 
-from backend.i18n import t
-from backend.log_messages import EMAIL_FAILURE_SUBJECT, EMAIL_FORMAT_MP3, EMAIL_FORMAT_TXT
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
+    EMAIL_FAILURE_SUBJECT,
+    EMAIL_FORMAT_MP3,
+    EMAIL_FORMAT_TXT,
+)
 from backend.config.settings import settings
 from backend.services.email_service import send_failure_email, send_result_email
 
@@ -52,6 +56,7 @@ async def test_failure_email_names_the_file_and_the_reason(monkeypatch):
 @pytest.mark.parametrize("recipient", ["invalid\nrecipient@example.test", "invalid\rrecipient@example.test"])
 async def test_invalid_legacy_recipient_returns_false_without_smtp(monkeypatch, recipient):
     from unittest.mock import AsyncMock
+
     from backend.services import email_service
 
     monkeypatch.setattr(settings, "smtp_user", "audit@example.test")

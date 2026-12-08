@@ -8,8 +8,7 @@ from typing import Any
 
 import pytest
 
-from backend.agents.pddl_orchestrator import build_pddl_structured_payload
-from backend.core.manifest.models import (
+from acessilia_core.manifest.models import (
     ExtractorRun,
     ManifestElement,
     ManifestSummary,
@@ -17,6 +16,7 @@ from backend.core.manifest.models import (
     ProcessingManifest,
     SourceDocument,
 )
+from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from docstruct.export.html import document_to_html
 from docstruct.export.markdown import document_to_markdown
 from docstruct.export.pandoc_ast import build_pandoc_ast
@@ -110,6 +110,24 @@ def test_callout_title_comes_from_the_repaired_title_text() -> None:
 
     note = next(block for block in blocks if block["type"] == "note")
     assert note["title"] == "Notes on the r\u00e9sum\u00e9:"
+
+
+def test_callout_titles_are_read_per_callout_from_their_title_elements() -> None:
+    """Which elements give a callout its title (#402: characterized before the move)."""
+    from docstruct.blocks.callouts import callout_titles as _callout_titles
+
+    elements = [
+        _element(1, "paragraph", " Note ", callout_id="c1", callout_role="Title"),
+        _element(2, "paragraph", "body", callout_id="c1", callout_role="content"),
+        _element(3, "paragraph", "   ", callout_id="c2", callout_role="title"),
+        _element(4, "paragraph", "Numbered", callout_id=7, callout_role="TITLE"),
+        _element(5, "paragraph", "No id", callout_role="title"),
+        _element(6, "paragraph", "First", callout_id="c3", callout_role="title"),
+        _element(7, "paragraph", "Second", callout_id="c3", callout_role="title"),
+        _element(8, "paragraph", "Empty id", callout_id="", callout_role="title"),
+    ]
+
+    assert _callout_titles(elements) == {"c1": "Note", "7": "Numbered", "c3": "Second"}
 
 
 @pytest.mark.parametrize("slide_role,level", [("slide_heading", 2), ("deck_title", 1)])
@@ -341,9 +359,39 @@ def test_a_sentence_after_the_last_question_stays_in_it() -> None:
     assert list_block["items"] == ["First", "Second. This sentence closes the paragraph."]
 
 
+def test_two_paragraphs_that_fit_one_empty_list_recover_neither() -> None:
+    """An ambiguous source is left alone: no paragraph gives its text away."""
+    first = "Set A: a) Alpha b) Beta"
+    second = "Set B: a) Gamma b) Delta"
+    page = _page([
+        _item(1, "", "a)", "exercise-list"),
+        _item(2, "", "b)", "exercise-list"),
+        _element(3, "paragraph", first),
+        _element(4, "paragraph", second),
+    ])
+
+    assert [block["type"] for block in page["blocks"]] == ["paragraph", "paragraph"]
+    assert [block["text"] for block in page["blocks"]] == [first, second]
+
+
+def test_one_paragraph_that_fits_two_empty_lists_feeds_neither() -> None:
+    """The paragraph's text is consumed at most once, so two takers get none."""
+    source_text = "Answer: a) Alpha b) Beta"
+    page = _page([
+        _item(1, "", "a)", "first-list"),
+        _item(2, "", "b)", "first-list"),
+        _item(3, "", "a)", "second-list"),
+        _item(4, "", "b)", "second-list"),
+        _element(5, "paragraph", source_text),
+    ])
+
+    assert [block["type"] for block in page["blocks"]] == ["paragraph"]
+    assert page["blocks"][0]["text"] == source_text
+
+
 def test_dropped_empty_list_items_are_logged() -> None:
-    from backend import i18n
-    from backend.tools.logger import logger
+    from acessilia_core import i18n
+    from acessilia_core.logger import logger
 
     warnings: list[str] = []
     sink = logger.add(warnings.append, level="WARNING", format="{message}")

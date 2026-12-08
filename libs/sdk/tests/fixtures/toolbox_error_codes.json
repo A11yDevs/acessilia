@@ -1,0 +1,33 @@
+{
+  "source": {
+    "repository": "A11yDevs/acessilia-toolbox",
+    "commit": "47be63e17b362210f15d1ff90801e816a8723891",
+    "path": "src/acessilia_toolbox/core/errors.py"
+  },
+  "entries": [
+    {"status": 500, "code": "internal_error", "expected": "ToolboxError", "policy": "generic"},
+    {"status": 500, "code": "configuration_error", "expected": "ToolboxError", "policy": "generic"},
+    {"status": 400, "code": "invalid_input", "expected": "ToolboxInvalidInput", "policy": "status"},
+    {"status": 400, "code": "capability_not_found", "expected": "ToolboxCapabilityNotFound", "source": false, "policy": "legacy"},
+    {"status": 400, "code": "provider_not_found", "expected": "ToolboxProviderNotFound", "source": false, "policy": "legacy"},
+    {"status": 401, "code": "authorization_failed", "expected": "ToolboxAuthenticationError", "policy": "status"},
+    {"status": 404, "code": "artifact_not_found", "expected": "ToolboxArtifactNotFound"},
+    {"status": 404, "code": "capability_not_found", "expected": "ToolboxCapabilityNotFound"},
+    {"status": 404, "code": "provider_not_found", "expected": "ToolboxProviderNotFound"},
+    {"status": 404, "code": "dataset_not_found", "expected": "ToolboxDatasetNotFound"},
+    {"status": 404, "code": "split_not_found", "expected": "ToolboxSplitNotFound"},
+    {"status": 404, "code": "item_not_found", "expected": "ToolboxItemNotFound"},
+    {"status": 404, "code": "operation_not_found", "expected": "ToolboxOperationNotFound"},
+    {"status": 409, "code": "authority_mismatch", "expected": "ToolboxAuthorityMismatch", "source": false, "policy": "durable-operations", "reference": "A11yDevs/acessilia-toolbox#259 (separate durable store error taxonomy)"},
+    {"status": 409, "code": "provider_not_bound", "expected": "ToolboxProviderNotBound"},
+    {"status": 409, "code": "operation_cancelled", "expected": "ToolboxOperationCancelled"},
+    {"status": 413, "code": "upload_too_large", "expected": "ToolboxUploadTooLarge"},
+    {"status": 415, "code": "unsupported_media_type", "expected": "ToolboxUnsupportedMediaType", "policy": "status"},
+    {"status": 502, "code": "provider_execution_failed", "expected": "ToolboxError", "policy": "generic"},
+    {"status": 502, "code": "provider_output_invalid", "expected": "ToolboxProviderOutputInvalid", "policy": "code"},
+    {"status": 502, "code": "dataset_provider_error", "expected": "ToolboxProviderUnavailable", "policy": "status"},
+    {"status": 503, "code": "provider_unavailable", "expected": "ToolboxProviderUnavailable", "policy": "status"},
+    {"status": 504, "code": "provider_timeout", "expected": "ToolboxTimeout", "policy": "status"},
+    {"status": 504, "code": "operation_wait_timeout", "expected": "ToolboxOperationWaitTimeout", "source": false, "policy": "durable-operations", "reference": "A11yDevs/acessilia-toolbox#259 (separate durable store error taxonomy)"}
+  ]
+}

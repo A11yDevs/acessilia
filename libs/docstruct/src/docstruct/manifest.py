@@ -16,13 +16,15 @@ verify their wire models against it in contract tests. ``*_from_payload`` and
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
+import functools
 import types
 import typing
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from docstruct.geometry.boxes import OrientedBox
 from docstruct.validation import Finding
@@ -119,15 +121,8 @@ _CONSTRAINT_KEYWORDS = {
 }
 
 
-def field_specs(cls: type) -> dict[str, dict[str, Any]]:
-    """Each field of ``cls`` as JSON Schema-like constraints.
-
-    A spec has ``type`` (a JSON type, or ``"ref"`` with ``ref`` naming a wire
-    type), ``nullable``, ``required``, ``default`` when the field has a plain
-    default, ``items`` for arrays, ``enum`` for literals and the numeric and
-    length bounds (``minimum``, ``exclusiveMinimum``, ``maximum``,
-    ``minLength``).
-    """
+@functools.cache
+def _build_field_specs(cls: type) -> dict[str, dict[str, Any]]:
     hints = typing.get_type_hints(cls)
     specs: dict[str, dict[str, Any]] = {}
     for item in dataclasses.fields(cls):
@@ -142,6 +137,22 @@ def field_specs(cls: type) -> dict[str, dict[str, Any]]:
                 spec[keyword] = item.metadata[key]
         specs[item.name] = spec
     return specs
+
+
+def field_specs(cls: type) -> dict[str, dict[str, Any]]:
+    """Each field of ``cls`` as JSON Schema-like constraints.
+
+    A spec has ``type`` (a JSON type, or ``"ref"`` with ``ref`` naming a wire
+    type), ``nullable``, ``required``, ``default`` when the field has a plain
+    default, ``items`` for arrays, ``enum`` for literals and the numeric and
+    length bounds (``minimum``, ``exclusiveMinimum``, ``maximum``,
+    ``minLength``).
+
+    The constraints are built once per class: resolving the type hints again
+    for every element dominated validation of large documents. Each caller
+    receives an independent copy, so the cache cannot leak a mutation.
+    """
+    return copy.deepcopy(_build_field_specs(cls))
 
 
 def _type_spec(hint: Any) -> dict[str, Any]:
@@ -246,6 +257,17 @@ MSG_SELF_PARENT: str = "Element {element_id} is its own parent"
 MSG_PARENT_CYCLE: str = "Cycle detected in the element hierarchy"
 MSG_DUPLICATE_PAGE_NUMBERS: str = "Duplicate page numbers"
 MSG_PAGE_UNKNOWN_ELEMENTS: str = "Page {page_number} references unknown elements: {element_ids}"
+MSG_PAGE_DUPLICATE_ELEMENT_IDS: str = (
+    "Page {page_number} lists duplicate elements: {element_ids}"
+)
+MSG_ELEMENT_UNKNOWN_PAGE: str = (
+    "Element {element_id} references missing page {page_number}"
+)
+MSG_PROVENANCE_UNKNOWN_PAGE: str = "{path} references missing page {page_number}"
+MSG_PARENT_REF_MISMATCH: str = (
+    "Element {element_id} parent_ref {parent_ref!r} does not match parent "
+    "{parent_id} source_ref {source_ref!r}"
+)
 MSG_CHAR_RANGE_REVERSED: str = "{path} ends at {char_end}, before its start {char_start}"
 
 _RULES = {
@@ -282,11 +304,27 @@ def document_invariant_findings(
 
     In this order: unique element ids, existing parents that are not the
     element itself, an acyclic hierarchy, unique page numbers, pages that
-    list known elements only, and provenance character ranges that do not end
-    before they start. Pages need ``page_number`` and ``element_ids``;
-    elements need ``id``, ``parent_id`` and ``provenance`` (with
-    ``char_start`` and ``char_end``). Wire models can therefore be checked
-    without conversion.
+    list known elements only, repeated ids inside a page, element/provenance
+    page references that exist when the document describes pages,
+    ``parent_ref``/``parent_id`` agreement, and provenance character ranges
+    that do not end before they start. Pages need ``page_number`` and
+    ``element_ids``; elements need ``id``, ``parent_id``, ``parent_ref``,
+    ``source_ref``, ``page_number`` and ``provenance`` (with ``char_start``
+    and ``char_end``). Wire models can therefore be checked without
+    conversion.
+
+    Decisions for the four open invariants (#404):
+
+    - Page references are enforced only when ``pages`` is non-empty. An empty
+      page list means the document carries no page descriptors (a fragment or
+      an element-only document); its page numbers are trusted because there is
+      nothing to check them against. This keeps both shapes accepted.
+    - A page may not repeat an element id in ``element_ids``; each page gets
+      one finding naming the repeated ids.
+    - An element may appear on no page: groups and elements read across slides
+      are legitimate, and page membership is not made an invariant.
+    - ``parent_ref`` and ``parent_id`` are compared only when both are set and
+      the parent has a ``source_ref``; the source reference must then agree.
     """
     findings: list[tuple[str, dict[str, Any]]] = []
     element_ids = [element.id for element in elements]
@@ -323,6 +361,60 @@ def document_invariant_findings(
                     element_ids=sorted(unknown),
                 )
             )
+        repeated = sorted(
+            id_ for id_, count in Counter(page.element_ids).items() if count > 1
+        )
+        if repeated:
+            findings.append(
+                Finding(
+                    MSG_PAGE_DUPLICATE_ELEMENT_IDS,
+                    page_number=page.page_number,
+                    element_ids=repeated,
+                )
+            )
+
+    # Page references are checkable only when the document describes pages.
+    # pages=[] is an element-only fragment whose page numbers are accepted as
+    # given; a document with neither pages nor references stays valid too.
+    if page_numbers:
+        known_pages = set(page_numbers)
+        for index, element in enumerate(elements):
+            if (
+                element.page_number is not None
+                and element.page_number not in known_pages
+            ):
+                findings.append(
+                    Finding(
+                        MSG_ELEMENT_UNKNOWN_PAGE,
+                        element_id=element.id,
+                        page_number=element.page_number,
+                    )
+                )
+            for position, provenance in enumerate(element.provenance):
+                if provenance.page_number not in known_pages:
+                    findings.append(
+                        Finding(
+                            MSG_PROVENANCE_UNKNOWN_PAGE,
+                            path=f"elements[{index}].provenance[{position}]",
+                            page_number=provenance.page_number,
+                        )
+                    )
+
+    source_refs = {element.id: element.source_ref for element in elements}
+    for element in elements:
+        if element.parent_id is None or element.parent_ref is None:
+            continue
+        parent_source_ref = source_refs.get(element.parent_id)
+        if parent_source_ref is not None and parent_source_ref != element.parent_ref:
+            findings.append(
+                Finding(
+                    MSG_PARENT_REF_MISMATCH,
+                    element_id=element.id,
+                    parent_id=element.parent_id,
+                    parent_ref=element.parent_ref,
+                    source_ref=parent_source_ref,
+                )
+            )
 
     for index, element in enumerate(elements):
         for position, provenance in enumerate(element.provenance):
@@ -356,7 +448,9 @@ def _has_cycle(parent_graph: dict[str, str]) -> bool:
 
 def _type_findings(value: Any, path: str) -> list[tuple[str, dict[str, Any]]]:
     findings: list[tuple[str, dict[str, Any]]] = []
-    specs = field_specs(type(value))
+    # Internal readers never mutate the constraints; skip the defensive copy
+    # that the public boundary performs for external callers.
+    specs = _build_field_specs(cast(Hashable, type(value)))
     for item in dataclasses.fields(value):
         current = getattr(value, item.name)
         where = f"{path}.{item.name}" if path else item.name
@@ -386,20 +480,23 @@ def _value_type_findings(value: Any, spec: dict[str, Any], path: str) -> list[tu
 def _is_json_type(value: Any, json_type: str) -> bool:
     if isinstance(value, bool):
         return json_type == "boolean"
-    expected = {
+    expected_map: dict[str, type[Any] | tuple[type[Any], ...]] = {
         "string": str,
         "integer": int,
         "number": (int, float),
         "boolean": bool,
         "array": list,
         "object": dict,
-    }[json_type]
+    }
+    expected = expected_map[json_type]
     return isinstance(value, expected)
 
 
 def _field_findings(value: Any, path: str) -> list[tuple[str, dict[str, Any]]]:
     findings: list[tuple[str, dict[str, Any]]] = []
-    specs = field_specs(type(value))
+    # Internal readers never mutate the constraints; skip the defensive copy
+    # that the public boundary performs for external callers.
+    specs = _build_field_specs(cast(Hashable, type(value)))
     for item in dataclasses.fields(value):
         current = getattr(value, item.name)
         where = f"{path}.{item.name}" if path else item.name
@@ -441,11 +538,15 @@ __all__ = [
     "MSG_CHAR_RANGE_REVERSED",
     "MSG_DUPLICATE_ELEMENT_IDS",
     "MSG_DUPLICATE_PAGE_NUMBERS",
+    "MSG_ELEMENT_UNKNOWN_PAGE",
     "MSG_FIELD_NOT_ALLOWED",
     "MSG_FIELD_OUT_OF_RANGE",
     "MSG_FIELD_WRONG_TYPE",
+    "MSG_PAGE_DUPLICATE_ELEMENT_IDS",
     "MSG_PAGE_UNKNOWN_ELEMENTS",
     "MSG_PARENT_CYCLE",
+    "MSG_PARENT_REF_MISMATCH",
+    "MSG_PROVENANCE_UNKNOWN_PAGE",
     "MSG_SELF_PARENT",
     "MSG_UNKNOWN_PARENT",
     "PageDescriptor",

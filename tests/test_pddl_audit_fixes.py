@@ -4,7 +4,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.agents import pddl_orchestrator as pddl
+from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.pipeline import (
+    payload as pipeline_payload,
+    preflight as pipeline_preflight,
+)
+from acessilia_core.pipeline.handlers import (
+    content as content_handlers,
+    pictures as picture_method,
+    tables as _table_method,
+)
+from acessilia_core.ports import RunPorts
+from tests.core_config_support import core_config
 from tests.pddl_support import (
     build_element as _element,
     build_manifest as _manifest,
@@ -24,10 +35,10 @@ def test_completed_short_vision_description_is_valid(text):
     manifest = _manifest(
         [element], [_obligation("describe-image", ["image"], ["vision-description"])]
     )
-    result = pddl._handle_vision_description_method(manifest, "o-1")
+    result = content_handlers._handle_vision_description_method(manifest, "o-1")
     assert result.success and result.validated
     element.metadata.clear()
-    assert not pddl._handle_vision_description_method(manifest, "o-1").success
+    assert not content_handlers._handle_vision_description_method(manifest, "o-1").success
 
 
 @pytest.mark.parametrize("text", [None, "", "   "])
@@ -38,7 +49,7 @@ def test_completed_flag_does_not_certify_empty_description(text):
     manifest = _manifest(
         [element], [_obligation("describe-image", ["image"], ["vision-description"])]
     )
-    assert not pddl._handle_vision_description_method(manifest, "o-1").success
+    assert not content_handlers._handle_vision_description_method(manifest, "o-1").success
 
 
 @pytest.mark.parametrize("ast", [
@@ -77,7 +88,7 @@ def test_diagnostic_payload_warns_about_failed_or_pending_execution(tmp_path, me
     plan, _ = orchestrator._build_plan(manifest)
     updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
     assert report.status in {"failed", "replan-required"}
-    payload = pddl.build_pddl_structured_payload(
+    payload = pipeline_payload.build_pddl_structured_payload(
         file_path=tmp_path / "doc.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )
@@ -96,11 +107,11 @@ async def test_orchestration_rejects_failed_or_exhausted_plan(monkeypatch, tmp_p
     async def noop(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(pddl, "inspect_source_media", noop)
-    monkeypatch.setattr(pddl, "_enrich_picture_descriptions", noop)
-    monkeypatch.setattr(pddl, "_enrich_table_structures", noop)
+    monkeypatch.setattr(pipeline_preflight, "inspect_source_media", noop)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
+    monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
     with pytest.raises(RuntimeError, match="linearize-table"):
-        await orchestrator.executar(tmp_path / "doc.pdf", tmp_path, structured_output=True)
+        await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, structured_output=True, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
 
 
 @pytest.mark.asyncio
@@ -122,9 +133,9 @@ async def test_failed_plan_marks_api_job_error_without_caching_or_download(
     async def forbidden(*args, **kwargs):
         pytest.fail("A failed plan must not be cached or published")
 
-    monkeypatch.setattr(pddl, "inspect_source_media", noop)
-    monkeypatch.setattr(pddl, "_enrich_picture_descriptions", noop)
-    monkeypatch.setattr(pddl, "_enrich_table_structures", noop)
+    monkeypatch.setattr(pipeline_preflight, "inspect_source_media", noop)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
+    monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
     monkeypatch.setattr(service, "agente", orchestrator)
     monkeypatch.setattr(service, "get_cached", noop)
     monkeypatch.setattr(service, "set_cache", forbidden)

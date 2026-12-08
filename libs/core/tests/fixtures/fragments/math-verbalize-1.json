@@ -1,0 +1,39 @@
+{
+  "schema": "planning/domain-fragment@1",
+  "description": "Test fixture: math.verbalize reads marked LaTeX (not MathML) and produces speech.",
+  "owner": {
+    "capability": "math.verbalize",
+    "version": 1
+  },
+  "revision": 1,
+  "requirements": [
+    ":strips",
+    ":typing",
+    ":action-costs"
+  ],
+  "types": {
+    "element": "object",
+    "formula": "element"
+  },
+  "predicates": {
+    "has-latex": [
+      "formula"
+    ],
+    "has-speech": [
+      "formula"
+    ]
+  },
+  "functions": {
+    "total-cost": []
+  },
+  "actions": [
+    {
+      "name": "verbalize-formula",
+      "binding": {
+        "capability": "math.verbalize",
+        "version": 1
+      },
+      "pddl": "(:action verbalize-formula\n  :parameters (?f - formula)\n  :precondition (has-latex ?f)\n  :effect (and (has-speech ?f) (increase (total-cost) 5)))"
+    }
+  ]
+}

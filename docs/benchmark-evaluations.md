@@ -1,6 +1,8 @@
 # Benchmark evaluation contracts
 
-[ADR-0016](adr/0016-dataset-reference-contract.md) records who owns the
+Brazilian Portuguese: [português brasileiro](benchmark-evaluations.pt-br.md).
+
+[ADR-0043](adr/0043-dataset-reference-contract.md) records who owns the
 Dataset reference contract and how the consumers migrate to it.
 
 The math and presentation scorecards consume Dataset references through
@@ -33,19 +35,19 @@ ran and the reasons it left other criteria unevaluated.
 
 | Input/task | Reference and declared coverage | Evaluator criterion | Artifact | Unit and denominator |
 |---|---|---|---|---|
-| `036` `math_formula_transcription` | Complete, 91 of 91 formula records | Display match, inline-as-math, table header/cell checks | Canonical JSON; rows filtered by `manifest_id=036` | 91 records total: 16 display, 68 inline, 6 table-header, 1 table-cell |
+| `036` `math_formula_transcription` | Complete, 131 of 131 formula records | Display match, inline-as-math, table header/cell checks | Canonical JSON; rows filtered by `manifest_id=036` | 131 records total: 16 display, 84 inline, 6 table-header, 25 table-cell |
 | `036` `math_text_quality` | Partial, 14 rules; eligible total unknown | Required/forbidden text patterns | TXT and, when provided, PDF/UA text | 14 annotated rules per output mode; each check ID is reported |
 | `036` `math_document_structure` | Partial, 14 declared rules; eligible total unknown | Headings, page numbers, lists, table dimensions, equation numbers | Canonical JSON; page/object-linked expectations | Executed rule count only; image/callout/page-header checks are marked unsupported by this scorecard |
-| `036` `math_formula_speech` | Partial, 8 lexical rules for 16 eligible display formulas | Accepted word marker for each listed formula | Canonical formula `alt_text` | 8 lexical checks; `8/16` is reference coverage, not a speech-quality score |
-| `006` `presentation_slide_content` | Partial, 237 assertions; eligible total unknown | Text, image/chemical-description terms, table rows, formulas | TXT or text extracted from PDF/UA | Supported selected assertions; 12 `table` shape rows are not evaluated by this text-only reader |
+| `036` `math_formula_speech` | Partial, 16 lexical rules for 16 eligible display formulas | Accepted word marker for each listed formula | Canonical formula `alt_text` | 16 lexical checks; the reference does not cover whole-formula verbalization |
+| `006` `presentation_slide_content` | Partial, 304 assertions; eligible total unknown | Text, image/chemical-description terms, table rows, formulas | TXT or text extracted from PDF/UA | Supported selected assertions; 12 `table` shape rows are not evaluated by this text-only reader |
 | `006` `presentation_output_safety` | Partial, 9 patterns; eligible total unknown | Forbidden-output pattern per selected slide | TXT or text extracted from PDF/UA | 9 patterns × selected slides, with one criterion ID per pattern and slide |
 | `006` `presentation_structure` | Partial, 14 expectation checks plus 12 shared CSV table-shape assertions | Slide count, deck title, selected slide titles; table shapes are explicitly unsupported by the text-only reader | TXT or text extracted from PDF/UA | The 14 expectation checks and 12 table-shape references retain separate selectors and counts; slide count and deck title are unevaluated for partial page/object scope |
 | `006` `presentation_degraded_run_behavior` | Partial, 2 declared rules | Preserve selected text assertions and disable caching after degradation | Run behavior/cache state | Not evaluated by the text scorecard; reported as an orchestration-level limitation |
 
 The `036` scorecard reports speech presence separately: it counts non-empty
 spoken forms across the selected display formulas (16 in the full case). The
-eight lexical checks are a selected subset and do not establish complete or
-correct verbalization. A speech-only selection still reports presence for its
+16 lexical checks cover word markers and leave complete verbalization
+quality unevaluated. A speech-only selection still reports presence for its
 selected display-formula dependencies; the lexical-check denominator remains
 separate.
 
@@ -80,18 +82,10 @@ Protocol `presentation-reference-v3` preserves the degraded-image threshold
 in partial evaluations and reports regressions by criterion ID even when the
 slide total stays equal.
 
-The Dr.DocBench `report.compare_runs()` applies the same identity gate using the
-selected page IDs, verified source-image identities, reference-content digest,
-protocol, and Markdown output mode. Its acceptance gate checks CDM alongside
-text, reading order, and TEDS.
-Protocol `drdocbench-markdown-v2` determines CDM and TEDS eligibility from
-the reference. Missing expected formulas and tables score zero, including when
-a page prediction is entirely absent. Both runs must cover the same pages
-for each metric. Rescore v1 runs before comparison.
-A single score run also rejects pages whose Dataset identifiers or
-revisions differ, so one revision cannot be hidden behind the first page's
-metadata. Rescore reports created before the input digest was added. If the
-extraction predates input tracking, rerun extraction before scoring for the gate.
+For the local Dr.DocBench compatibility gate, the
+[benchmark guide](bench.md) defines the current protocol, metric denominators
+and conditions for comparing two runs. TEDS is aggregated on reference-bearing
+pages with false-positive safeguards. CDM is diagnostic.
 
 ## Historical pipeline comparator
 
@@ -123,11 +117,5 @@ operator-managed with no automatic pruning; remove a run only under the data
 owner's retention policy. Snapshots can contain source documents and model
 responses.
 
-Dr.DocBench runs bind each page prediction to its Dataset identifier/revision,
-document/page identity and source-image SHA-256 in `inputs.json` and the page's
-extraction metadata. Resume checks these identities before changing the run;
-scoring checks them again, so using a different root cannot relabel old
-predictions as a new Dataset revision. Moving an identical local tree is valid.
-Runs created before this binding remain scoreable, with
-`prediction_inputs_verified=false`. The comparison gate and resume require
-verified inputs. A new input or Dataset revision requires a new run name.
+The [benchmark guide](bench.md) also describes the input and artifact identity
+checks used for local Dr.DocBench resume, scoring and submission.

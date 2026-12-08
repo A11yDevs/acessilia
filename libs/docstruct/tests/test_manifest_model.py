@@ -6,11 +6,15 @@ from docstruct.manifest import (
     MSG_CHAR_RANGE_REVERSED,
     MSG_DUPLICATE_ELEMENT_IDS,
     MSG_DUPLICATE_PAGE_NUMBERS,
+    MSG_ELEMENT_UNKNOWN_PAGE,
     MSG_FIELD_NOT_ALLOWED,
     MSG_FIELD_OUT_OF_RANGE,
     MSG_FIELD_WRONG_TYPE,
+    MSG_PAGE_DUPLICATE_ELEMENT_IDS,
     MSG_PAGE_UNKNOWN_ELEMENTS,
     MSG_PARENT_CYCLE,
+    MSG_PARENT_REF_MISMATCH,
+    MSG_PROVENANCE_UNKNOWN_PAGE,
     MSG_SELF_PARENT,
     MSG_UNKNOWN_PARENT,
     BoundingBox,
@@ -103,6 +107,18 @@ def test_field_specs_describe_bounds_defaults_and_references():
     assert field_specs(StructuredDocument)["language"]["minLength"] == 2
 
 
+def test_field_specs_are_cached_without_sharing_mutable_state():
+    first = field_specs(DocumentElement)
+    first["id"]["minLength"] = 99
+    first["provenance"]["items"]["ref"] = "Changed"
+
+    second = field_specs(DocumentElement)
+
+    assert second["id"]["minLength"] == 1
+    assert second["provenance"]["items"]["ref"] == "Provenance"
+    assert first is not second
+
+
 def findings_for(change):
     data = payload()
     change(data)
@@ -116,8 +132,38 @@ def test_document_invariants():
     assert findings_for(lambda p: p["elements"][0].update(parent_id="b")) == [MSG_PARENT_CYCLE]
     assert findings_for(lambda p: p["pages"].append(dict(p["pages"][0]))) == [MSG_DUPLICATE_PAGE_NUMBERS]
     assert findings_for(lambda p: p["pages"][0]["element_ids"].append("z")) == [MSG_PAGE_UNKNOWN_ELEMENTS]
-    reversed_range = lambda p: p["elements"][0]["provenance"][0].update(char_start=10, char_end=5)
+    assert findings_for(lambda p: p["pages"][0]["element_ids"].append("a")) == [
+        MSG_PAGE_DUPLICATE_ELEMENT_IDS
+    ]
+    assert findings_for(lambda p: p["elements"][0].update(page_number=2)) == [
+        MSG_ELEMENT_UNKNOWN_PAGE
+    ]
+    assert findings_for(
+        lambda p: p["elements"][0]["provenance"][0].update(page_number=2)
+    ) == [MSG_PROVENANCE_UNKNOWN_PAGE]
+    def mismatched_parent_ref(p):
+        p["elements"][1].update(parent_ref="#/texts/1")
+
+    def reversed_range(p):
+        p["elements"][0]["provenance"][0].update(char_start=10, char_end=5)
+
+    assert findings_for(mismatched_parent_ref) == [MSG_PARENT_REF_MISMATCH]
     assert findings_for(reversed_range) == [MSG_CHAR_RANGE_REVERSED]
+
+
+def test_page_membership_and_empty_pages_are_accepted():
+    """Groups and cross-page elements are not page-membership violations."""
+    assert findings_for(lambda p: p["pages"][0]["element_ids"].remove("a")) == []
+    assert findings_for(lambda p: p["elements"][1].update(parent_ref="#/texts/0")) == []
+
+
+def test_an_element_only_document_is_accepted():
+    """With no page descriptors, the page numbers are trusted rather than checked."""
+    data = payload()
+    data["pages"] = []
+    document = structured_document_from_payload(data)
+
+    assert validate_structured_document(document) == []
 
 
 def test_long_parent_chains_are_acyclic():
@@ -165,7 +211,9 @@ def test_field_constraints():
     assert findings_for(lambda p: p["elements"][0].update(reading_order=0)) == [MSG_FIELD_OUT_OF_RANGE]
     assert findings_for(lambda p: p["pages"][0].update(width=0)) == [MSG_FIELD_OUT_OF_RANGE]
     assert findings_for(lambda p: p.update(language="p")) == [MSG_FIELD_OUT_OF_RANGE]
-    bad_origin = lambda p: p["elements"][0]["provenance"][0]["bbox"].update(coord_origin="X")
+    def bad_origin(p):
+        p["elements"][0]["provenance"][0]["bbox"].update(coord_origin="X")
+
     assert findings_for(bad_origin) == [MSG_FIELD_NOT_ALLOWED]
 
 

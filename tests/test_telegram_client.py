@@ -5,15 +5,54 @@ import httpx
 import pytest
 import respx
 
-from frontend.clients.api_client import ApiClient
+from acessilia_core.i18n import (
+    get_translations,
+    reset_request_locale,
+    set_request_locale,
+    t,
+)
+from acessilia_core.i18n.log_messages import LOG_PDF_UA_GENERATION_FAILED
 from backend.config.settings import settings
-from backend.i18n import t
-from backend.log_messages import LOG_PDF_UA_GENERATION_FAILED
-from frontend.telegram import user_context
-from frontend.telegram.handlers import document as doc_module
-from frontend.telegram.handlers import start as start_module
+from backend.services.validators import MSG_FILE_TOO_LARGE, MSG_UNSUPPORTED_FORMAT
+from frontend.clients.api_client import ApiClient, ApiError
+from frontend.telegram import state_store, user_context
+from frontend.telegram.handlers import document as doc_module, start as start_module
+from frontend.telegram.messages import (
+    MSG_ADMIN_ONLY,
+    MSG_BOT_PAUSED,
+    MSG_BOT_RESUMED,
+    MSG_CACHE_CLEAR_FAILED,
+    MSG_CACHE_CLEARED,
+    MSG_CONTACT_SERVER_FAILED,
+    MSG_FILE_RECEIVED,
+    MSG_HELP_TEXT,
+    MSG_MODE_BAIXO_ON,
+    MSG_MODE_DETAILED_ON,
+    MSG_MODE_MEDIO_ON,
+    MSG_MODE_NORMAL_ON,
+    MSG_MODE_OCR_ON,
+    MSG_PACKAGE_PDF_UA_MISSING,
+    MSG_TELEGRAM_FILE_TOO_LARGE,
+)
+from frontend.telegram.middlewares import pause_middleware
 
 BASE = "http://localhost:8000"
+
+
+@pytest.fixture(autouse=True)
+def _operator_configured(monkeypatch):
+    """The command tests act as an operator unless a test overrides the list."""
+    monkeypatch.setattr(settings, "telegram_admin_ids", frozenset({456}))
+
+
+@pytest.fixture(autouse=True)
+def _messages_in_pt_br():
+    """These tests pin the pt-BR bot replies; the locale switch covers the rest."""
+    token = set_request_locale("pt_BR")
+    try:
+        yield
+    finally:
+        reset_request_locale(token)
 
 
 def _fake_pdf_bytes() -> bytes:
@@ -148,6 +187,9 @@ class _FakePhoto:
 @pytest.fixture()
 def doc_module_isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "temp_dir", tmp_path)
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    state_store.reset_state_store(tmp_path / "data" / "telegram_state.db")
+    pause_middleware.reset_paused_cache()
     monkeypatch.setattr(doc_module, "client", ApiClient(base_url=BASE))
     monkeypatch.setattr(start_module, "client", ApiClient(base_url=BASE))
     monkeypatch.setattr(doc_module, "POLL_INTERVAL_SECONDS", 0.01)
@@ -158,6 +200,8 @@ def doc_module_isolated(monkeypatch, tmp_path):
     user_context.user_modes.clear()
     user_context.user_emails.clear()
     user_context.user_task_ids.clear()
+    state_store.reset_state_store()
+    pause_middleware.reset_paused_cache()
 
 
 def _mock_job_api(status_body: dict, task_id: str = "tg12345"):
@@ -199,6 +243,158 @@ def test_document_flow_sends_download_link(doc_module_isolated, pdf_ua_failed):
     assert any("http://localhost:8000/api/v1/download/tok123" in s for s in bot.sent)
     assert any("Não foi possível gerar o PDF/UA" in s for s in bot.sent) == pdf_ua_failed
     assert user_context.user_task_ids[(123, None, 456)] == "tg12345"
+    # #396: a finished task stops being resumed on the next startup.
+    assert state_store.get_state_store().load_tasks() == []
+
+
+def test_document_flow_sends_the_download_link_in_the_user_locale(
+    doc_module_isolated,
+):
+    """The most important reply must follow the user, not the server locale (#394)."""
+    content = _fake_pdf_bytes()
+    status = _done_status()
+    worker_token = set_request_locale("pt_BR")
+    try:
+        status["erros"] = [t(LOG_PDF_UA_GENERATION_FAILED).format(error="pandoc offline")]
+    finally:
+        reset_request_locale(worker_token)
+    token = set_request_locale("en_US")
+    try:
+        _mock_job_api(status)
+        user_context.user_emails[(123, None, 456)] = "reader@example.com"
+        bot = _FakeBot(content)
+        msg = _FakeMessage(bot, document=_FakeDocument("doc.pdf", len(content), "file1"))
+
+        with respx.mock:
+            asyncio.run(doc_module_isolated.handle_document(msg))
+    finally:
+        reset_request_locale(token)
+
+    sent = "\n".join(bot.sent)
+    assert "✅ Accessible package generated!" in sent
+    assert "📥 Download link (valid for 7 days):" in sent
+    assert "The PDF/UA could not be generated" in sent
+    assert "E-mail configured: reader@example.com" in sent
+    assert "Link para download" not in sent
+
+
+@pytest.mark.parametrize(
+    ("worker_locale", "user_locale"),
+    [("pt_BR", "en_US"), ("en_US", "pt_BR")],
+)
+def test_pdf_ua_warning_survives_worker_and_user_locales_differing(
+    doc_module_isolated, worker_locale, user_locale
+):
+    """The warning decision must not depend on the msgid translation (#394 review)."""
+    content = _fake_pdf_bytes()
+    status = _done_status()
+    worker_token = set_request_locale(worker_locale)
+    try:
+        status["erros"] = [t(LOG_PDF_UA_GENERATION_FAILED).format(error="pandoc offline")]
+    finally:
+        reset_request_locale(worker_token)
+    _mock_job_api(status)
+    bot = _FakeBot(content)
+    msg = _FakeMessage(bot, document=_FakeDocument("doc.pdf", len(content), "file1"))
+
+    token = set_request_locale(user_locale)
+    try:
+        with respx.mock:
+            asyncio.run(doc_module_isolated.handle_document(msg))
+    finally:
+        reset_request_locale(token)
+
+    expected = get_translations(user_locale).gettext(MSG_PACKAGE_PDF_UA_MISSING)
+    assert expected in "\n".join(bot.sent)
+
+
+def test_document_over_the_telegram_limit_is_refused_with_the_web_panel(
+    monkeypatch, doc_module_isolated
+):
+    monkeypatch.setattr(settings, "max_file_size_mb", 50)
+    monkeypatch.setattr(settings, "web_base_url", "https://panel.test")
+    bot = _FakeBot(b"")
+    message = _FakeMessage(
+        bot,
+        document=_FakeDocument("big.pdf", 21 * 1024 * 1024, "file1"),
+    )
+
+    asyncio.run(doc_module_isolated.handle_document(message))
+
+    assert message.answers == [
+        t(MSG_TELEGRAM_FILE_TOO_LARGE).format(
+            limit=20, web_url="https://panel.test"
+        )
+    ]
+    assert "File received" not in message.answers
+
+
+def test_document_at_the_telegram_limit_is_processed(
+    monkeypatch, doc_module_isolated
+):
+    calls: list[tuple[str, str, str]] = []
+
+    async def fake_process(message, file_id, filename, mode="normal"):
+        calls.append((file_id, filename, mode))
+
+    monkeypatch.setattr(settings, "max_file_size_mb", 50)
+    monkeypatch.setattr(doc_module_isolated, "process_file", fake_process)
+    message = _FakeMessage(
+        _FakeBot(b""),
+        document=_FakeDocument("limit.pdf", 20 * 1024 * 1024, "file1"),
+    )
+
+    asyncio.run(doc_module_isolated.handle_document(message))
+
+    assert calls == [("file1", "limit.pdf", "normal")]
+    assert message.answers == [t(MSG_FILE_RECEIVED)]
+
+
+def test_a_file_over_the_general_limit_keeps_the_common_error(
+    monkeypatch, doc_module_isolated
+):
+    """The panel applies the same limit, so recommending it here would be false."""
+    monkeypatch.setattr(settings, "max_file_size_mb", 5)
+    monkeypatch.setattr(settings, "web_base_url", "https://panel.test")
+    message = _FakeMessage(
+        _FakeBot(b""),
+        document=_FakeDocument("big.pdf", 6 * 1024 * 1024, "file1"),
+    )
+
+    asyncio.run(doc_module_isolated.handle_document(message))
+
+    assert message.answers == [t(MSG_FILE_TOO_LARGE).format(limit=5)]
+    assert not any("panel" in answer for answer in message.answers)
+
+
+def test_a_file_over_the_general_limit_keeps_the_common_error_at_default(
+    monkeypatch, doc_module_isolated
+):
+    monkeypatch.setattr(settings, "max_file_size_mb", 50)
+    message = _FakeMessage(
+        _FakeBot(b""),
+        document=_FakeDocument("big.pdf", 60 * 1024 * 1024, "file1"),
+    )
+
+    asyncio.run(doc_module_isolated.handle_document(message))
+
+    assert message.answers == [t(MSG_FILE_TOO_LARGE).format(limit=50)]
+    assert not any("panel" in answer for answer in message.answers)
+
+
+def test_an_oversized_invalid_type_keeps_the_extension_error(
+    monkeypatch, doc_module_isolated
+):
+    monkeypatch.setattr(settings, "web_base_url", "https://panel.test")
+    message = _FakeMessage(
+        _FakeBot(b""),
+        document=_FakeDocument("program.exe", 21 * 1024 * 1024, "file1"),
+    )
+
+    asyncio.run(doc_module_isolated.handle_document(message))
+
+    assert message.answers == [t(MSG_UNSUPPORTED_FORMAT)]
+    assert not any("panel" in answer for answer in message.answers)
 
 
 def test_document_submits_with_mode_and_source(doc_module_isolated):
@@ -271,6 +467,54 @@ def test_user_preferences_are_stored_per_sender(doc_module_isolated):
     assert user_context.user_emails[(123, None, 202)] == "second@example.com"
     assert user_context.user_modes[(123, None, 101)] == "detalhado"
     assert user_context.user_modes[(123, None, 202)] == "baixo"
+
+
+@pytest.mark.parametrize(
+    ("handler", "mode", "reply"),
+    [
+        ("cmd_ocr", "ocr", MSG_MODE_OCR_ON),
+        ("cmd_detailed", "detalhado", MSG_MODE_DETAILED_ON),
+        ("cmd_medium", "medio", MSG_MODE_MEDIO_ON),
+        ("cmd_low", "baixo", MSG_MODE_BAIXO_ON),
+        ("cmd_normal", "medio", MSG_MODE_NORMAL_ON),
+    ],
+)
+def test_mode_commands_store_the_mode_and_reply(
+    handler, mode, reply, doc_module_isolated
+):
+    bot = _FakeBot(b"")
+    message = _FakeMessage(bot)
+
+    asyncio.run(getattr(start_module, handler)(message))
+
+    assert user_context.user_modes[(123, None, 456)] == mode
+    assert message.answers == [t(reply)]
+
+
+@pytest.mark.parametrize(
+    ("handler", "action", "reply"),
+    [
+        ("cmd_desativar", "pause", MSG_BOT_PAUSED),
+        ("cmd_ativar", "resume", MSG_BOT_RESUMED),
+    ],
+)
+def test_pause_commands_apply_the_action_and_reply(
+    handler, action, reply, monkeypatch, doc_module_isolated
+):
+    calls = []
+    monkeypatch.setattr(
+        start_module, "pause_chat", lambda chat_id: calls.append(("pause", chat_id))
+    )
+    monkeypatch.setattr(
+        start_module, "resume_chat", lambda chat_id: calls.append(("resume", chat_id))
+    )
+    bot = _FakeBot(b"")
+    message = _FakeMessage(bot, chat_id=-100123)
+
+    asyncio.run(getattr(start_module, handler)(message))
+
+    assert calls == [(action, -100123)]
+    assert message.answers == [t(reply)]
 
 
 def test_document_does_not_consume_another_senders_preferences(doc_module_isolated):
@@ -449,6 +693,134 @@ def test_photo_flow(doc_module_isolated):
     assert any("http://localhost:8000/api/v1/download/tok123" in s for s in bot.sent)
 
 
+def test_start_formats_and_help_match_the_validator(monkeypatch):
+    start = _FakeMessage(_FakeBot(b""), user_id=456)
+    formats = _FakeMessage(_FakeBot(b""), user_id=456)
+    help_message = _FakeMessage(_FakeBot(b""), user_id=456)
+
+    token = set_request_locale("en_US")
+    try:
+        asyncio.run(start_module.cmd_start(start))
+        asyncio.run(start_module.cmd_formats(formats))
+        asyncio.run(start_module.cmd_help(help_message))
+    finally:
+        reset_request_locale(token)
+
+    start_text = start.answers[0]
+    formats_text = formats.answers[0]
+    help_text = help_message.answers[0]
+    for label in ("PDF", "PNG", "JPG", "JPEG", "TIFF", "TIF", "DOCX", "HTML"):
+        assert label in start_text
+        assert label in formats_text
+    assert "BMP" not in start_text and "WEBP" not in start_text
+    assert "BMP" not in formats_text and "WEBP" not in formats_text
+    assert "PDF/UA" in formats_text
+    assert "Audio description (MP3)" in formats_text
+    assert "Markdown" not in formats_text
+    assert "Searchable PDF" not in formats_text
+    assert "/email" in help_text
+    assert "&lt;address&gt;" in help_text
+    assert "<" not in help_text and ">" not in help_text
+
+
+@pytest.mark.parametrize("locale", ["en_US", "pt_BR"])
+def test_help_text_is_safe_for_the_html_parse_mode(locale):
+    token = set_request_locale(locale)
+    try:
+        text = t(MSG_HELP_TEXT)
+    finally:
+        reset_request_locale(token)
+
+    # aiogram sends commands with ParseMode.HTML; literal angle brackets in
+    # "/email <address>" would be parsed as an unsupported tag and drop the reply.
+    assert "<" not in text and ">" not in text
+    assert "&lt;" in text and "&gt;" in text
+
+
+def test_formats_follow_a_changed_validator_configuration(monkeypatch):
+    monkeypatch.setattr(settings, "allowed_extensions", {".pdf", ".epub"})
+    message = _FakeMessage(_FakeBot(b""), user_id=456)
+
+    token = set_request_locale("en_US")
+    try:
+        asyncio.run(start_module.cmd_formats(message))
+    finally:
+        reset_request_locale(token)
+
+    answer = message.answers[0]
+    inputs = answer.split("Output formats", 1)[0]
+    assert "PDF" in inputs
+    assert "EPUB" in inputs
+    assert "DOCX" not in inputs and "HTML" not in inputs
+
+
+def test_operator_commands_reject_non_admins(monkeypatch):
+    monkeypatch.setattr(settings, "telegram_admin_ids", frozenset({999}))
+    message = _FakeMessage(_FakeBot(b""), user_id=456)
+
+    asyncio.run(start_module.cmd_limpar(message))
+    asyncio.run(start_module.cmd_health(message))
+
+    assert message.answers == [t(MSG_ADMIN_ONLY), t(MSG_ADMIN_ONLY)]
+
+
+def test_operator_commands_are_disabled_without_configured_ids(monkeypatch):
+    monkeypatch.setattr(settings, "telegram_admin_ids", frozenset())
+    message = _FakeMessage(_FakeBot(b""), user_id=456)
+
+    asyncio.run(start_module.cmd_limpar(message))
+
+    assert message.answers == [t(MSG_ADMIN_ONLY)]
+
+
+def test_operator_clears_the_cache_through_the_api(monkeypatch):
+    calls: list[bool] = []
+
+    class _Client:
+        async def clear_cache(self):
+            calls.append(True)
+            return 4
+
+    monkeypatch.setattr(start_module, "client", _Client())
+    message = _FakeMessage(_FakeBot(b""), user_id=456)
+
+    asyncio.run(start_module.cmd_limpar(message))
+
+    assert calls == [True]
+    assert message.answers == [t(MSG_CACHE_CLEARED).format(count=4)]
+
+
+@pytest.mark.parametrize("status_code", [401, 503, 429])
+def test_operator_clear_reports_api_errors(monkeypatch, status_code):
+    class _Client:
+        async def clear_cache(self):
+            raise ApiError(status_code, "nope")
+
+    monkeypatch.setattr(start_module, "client", _Client())
+    message = _FakeMessage(_FakeBot(b""), user_id=456)
+
+    asyncio.run(start_module.cmd_limpar(message))
+
+    assert message.answers == [
+        t(MSG_CACHE_CLEAR_FAILED).format(status_code=status_code, detail="nope")
+    ]
+    assert not any("Cache limpo" in answer for answer in message.answers)
+
+
+def test_operator_clear_reports_a_transport_failure(monkeypatch):
+    class _Client:
+        async def clear_cache(self):
+            raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(start_module, "client", _Client())
+    message = _FakeMessage(_FakeBot(b""), user_id=456)
+
+    asyncio.run(start_module.cmd_limpar(message))
+
+    assert message.answers == [t(MSG_CONTACT_SERVER_FAILED)]
+    assert not any("Cache limpo" in answer for answer in message.answers)
+
+
 def test_health_uses_provider_reported_by_api(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "temp_dir", tmp_path)
     monkeypatch.setattr(start_module, "client", ApiClient(base_url=BASE))
@@ -485,3 +857,48 @@ def test_health_reports_api_error(monkeypatch, tmp_path):
         asyncio.run(start_module.cmd_health(message))
 
     assert "❌ API: erro 503 (indisponível)" in message.answers[0]
+
+
+def test_health_labels_follow_the_user_locale(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "temp_dir", tmp_path)
+    monkeypatch.setattr(start_module, "client", ApiClient(base_url=BASE))
+    message = _FakeMessage(_FakeBot(b""))
+    health = {
+        "status": "ok",
+        "model_client": "openrouter",
+        "model_name": "openai/gpt-4.1-mini",
+        "model_reachable": True,
+        "queue_size": 0,
+    }
+    token = set_request_locale("en_US")
+    try:
+        with respx.mock:
+            respx.get(f"{BASE}/api/v1/health").mock(
+                return_value=httpx.Response(200, json=health)
+            )
+            asyncio.run(start_module.cmd_health(message))
+    finally:
+        reset_request_locale(token)
+
+    answer = message.answers[0]
+    assert "✅ API: ok" in answer
+    assert "✅ Provider: openrouter" in answer
+    assert "🤖 Model: openai/gpt-4.1-mini" in answer
+    assert "Provedor" not in answer and "Modelo" not in answer
+
+
+def test_health_error_labels_follow_the_user_locale(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "temp_dir", tmp_path)
+    monkeypatch.setattr(start_module, "client", ApiClient(base_url=BASE))
+    message = _FakeMessage(_FakeBot(b""))
+    token = set_request_locale("en_US")
+    try:
+        with respx.mock:
+            respx.get(f"{BASE}/api/v1/health").mock(
+                return_value=httpx.Response(503, json={"detail": "unavailable"})
+            )
+            asyncio.run(start_module.cmd_health(message))
+    finally:
+        reset_request_locale(token)
+
+    assert "❌ API: error 503 (unavailable)" in message.answers[0]

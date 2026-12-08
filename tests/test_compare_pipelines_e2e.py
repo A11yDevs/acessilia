@@ -18,6 +18,11 @@ from pathlib import Path
 
 import pytest
 
+from scripts.bench.dataset_reference import dataset_dir
+from scripts.bench.pipeline_fixtures import (
+    load_pipeline_fixtures,
+    resolve_pipeline_input,
+)
 from scripts.compare_pipelines import (
     _extract_formulas,
     _extract_tables,
@@ -26,9 +31,6 @@ from scripts.compare_pipelines import (
     _summarize_document,
     run_comparison,
 )
-from scripts.bench.dataset_reference import dataset_dir
-from scripts.bench.pipeline_fixtures import load_pipeline_fixtures, resolve_pipeline_input
-
 
 # ---------------------------------------------------------------------------
 # Fixtures

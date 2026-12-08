@@ -18,7 +18,7 @@ distinguishes the two possible scenarios and defines the implementation policy b
 
 ## 1. Toolbox contract as seen by the core
 
-The core talks to the Toolbox over HTTP. All clients live in `backend/tools/` and share
+The core talks to the Toolbox over HTTP. All its adapters live in `libs/core/src/acessilia_core/toolbox/` and share
 the same pattern:
 
 | Endpoint | Method | Use |
@@ -56,17 +56,68 @@ Toolbox `providers-config.yaml`.
 Validation that a provider exists happens on the Toolbox side — when it fails, the core
 receives `ToolboxCapabilityError` or `ToolboxContractViolation`.
 
+### Verified operational authority (#632)
+
+With `ToolboxConfig.verify_authority=true`, the SDK confirms the opaque identity
+from authenticated `GET /v1/operations/authority`, rather than the endpoint's
+configured `base_url` placeholder. Core persists that identity and submission
+intent in its existing SQLite operation journal before dispatch. Resume uses
+the same operation ID, verification profile and authority; `found`, `absent`
+and `unknown` journal lookups remain distinct. An unavailable journal never
+authorizes a replacement operation.
+
+Verified identities are stored as disclosed. Comparisons retain compatibility
+with pre-upgrade journals that collapsed trailing slashes: `store-a` and
+`store-a/` match without rewriting the stored binding. Dispatch uses the live
+confirmed form. Different authorities at the same URL are still refused.
+Successful responses
+must confirm the bound identity in `X-Acessilia-Authority-Id`; any top-level
+`authority_id` body echo must also agree. Missing, unknown or contradictory
+identity evidence is refused without independent-authority failover.
+Error-body echoes do not replace the route's original typed HTTP error; a
+positive mismatching authority header still refuses the response. Direct
+verified transport calls require a prior authority binding. Legacy
+`verify_authority=false` behavior and URL placeholders remain unchanged;
+verification stays off by default, ADR-0040 stays in `observe`, and no durable
+Toolbox mode is enabled by this change.
+
 ### Exception hierarchy
 
-All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.toolbox.errors`, and re-exported by `backend/tools/toolbox_client.py`):
+All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.toolbox.errors`, and imported directly from `acessilia_sdk.toolbox` by the core):
 
 - `ToolboxProviderUnavailable` — service/provider unavailable (HTTP 502, 503)
 - `ToolboxTimeout` — exceeded `toolbox_timeout_seconds`
 - `ToolboxUnsupportedMediaType` — unsupported media type
-- `ToolboxArtifactNotFound` — artifact does not exist
+- `ToolboxResourceNotFound` — base for a missing Toolbox resource (HTTP 404)
+  - `ToolboxArtifactNotFound` — artifact does not exist, or a legacy 404 without a typed code
+  - `ToolboxDatasetNotFound`, `ToolboxSplitNotFound`, `ToolboxItemNotFound`, `ToolboxOperationNotFound` — non-artifact resources missing (HTTP 404 with their published code)
+- `ToolboxUploadTooLarge` — the uploaded request exceeds the Toolbox limit (HTTP 413, `upload_too_large`)
 - `ToolboxContractViolation` — response does not meet the contract (e.g. `status != "succeeded"`)
-- `ToolboxCapabilityError` — unknown capability/provider
+- `ToolboxCapabilityError` — base for a capability or provider the Toolbox refuses
+  - `ToolboxInvalidInput` — the 400 `invalid_input` rejection (the request reached a provider)
+  - `ToolboxCapabilityNotFound` — capability not published (404 or legacy 400, `capability_not_found`)
+  - `ToolboxProviderNotFound` — provider not configured (404 or legacy 400, `provider_not_found`)
+  - `ToolboxProviderNotBound` — provider exists but is not bound to the capability (HTTP 409, `provider_not_bound`)
+  - `ToolboxIncompatibleEndpoint` — secondary catalogue does not publish the capability as expected
+- `ToolboxOperationCancelled` — a cancellation won the Toolbox's terminal transition (HTTP 409, `operation_cancelled`); an intentional terminal outcome, never a provider failure, so it is not retried, failed over, or used to call a dual-mode secondary provider ([ADR-0035](adr/0035-cancellation-publication-boundary.md), #1003)
 - `ToolboxAuthenticationError` — invalid credentials
+- `ToolboxProviderUnavailable` — HTTP 502/503 or a transport failure; eligible for retry
+- `ToolboxTimeout` — timeout; eligible for retry
+- `ToolboxUnavailable` — every endpoint failed; `causes` keeps each typed cause
+
+Only `ToolboxTimeout` and `ToolboxProviderUnavailable` are in `FAILOVER_ERRORS`
+and are retried. A typed capability/provider 404 does not fail over on
+capability execution; artifact download treats it like other 404s (ADR-0014).
+Each published `(status, code)` pair has a deliberate mapping, including the
+generic `ToolboxError` decisions for `provider_execution_failed` and
+configuration errors. `dataset_provider_error` stays
+a 502 `ToolboxProviderUnavailable` so retry/failover is preserved until the
+Toolbox separates transient from permanent dataset-provider failures. The
+fixture also records the status-only classifications (401, 415, 503, 504 and
+`invalid_input`). A new pair must be added to the SDK contract fixture and
+mapping before the transport test passes. The fixture records the Toolbox
+source commit. Artifact download and artifact-id fallback treat any typed
+resource 404 as not-found, preserving ADR-0014.
 
 ---
 
@@ -226,16 +277,18 @@ class Toolbox<X>Client(ToolboxCapabilityClient):
         )
 ```
 
-**3. Build it in the core** with `make_toolbox_client` (`backend/tools/toolbox_client.py`).
-It fills the endpoints, the provider from the `settings` attribute named by
-`provider_key`, the timeout, the API key and a failover log hook; keyword
-arguments override them:
+**3. Build it in the core** with `make_toolbox_client` (`libs/core/src/acessilia_core/toolbox/toolbox_client.py`)
+and the run's `ToolboxConfig` (ADR-0016, step 3). It fills the endpoints, the
+provider the config names for `provider_key`, the timeout, the API key and a
+failover log hook; keyword arguments override them. The core never builds a
+client from `settings`: the function that calls the capability takes the
+run's `toolbox` and passes it on.
 
 ```python
 from acessilia_sdk.toolbox.clients import Toolbox<X>Client
-from backend.tools.toolbox_client import make_toolbox_client
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 
-client = make_toolbox_client(Toolbox<X>Client)
+client = make_toolbox_client(Toolbox<X>Client, toolbox)
 try:
     result = await client.run(file_path=path)
 finally:
@@ -256,18 +309,63 @@ client hard-codes an `:execute` route or uses an unregistered id.
 
 ### 4.2 Agno tool wrapper (optional)
 
-To expose the capability to an agent, create `backend/tools/toolbox_<x>_tools.py`
+To expose the capability to an agent, create `libs/core/src/acessilia_core/toolbox/toolbox_<x>_tools.py`
 that calls the client from 4.1 and turns `ToolboxError` into the tool's failure
 result. Do not add a local implementation behind it (see 2.3).
 
 ### 4.3 Pipeline integration (if applicable)
 
-- **Dual fusion** (`backend/pipeline/fusion.py`): if the capability produces canonical
+- **Dual fusion** (`libs/core/src/acessilia_core/pipeline/fusion.py`): if the capability produces canonical
   blocks, it can participate as a provider in `extract_fused()`.
-- **PDDL method** (`backend/core/planning/toolbox_gate.py`): if a planning method's
-  handler calls the capability, declare it in `METHOD_TOOLBOX_REQUIREMENTS`
-  (capability and provider). The availability gate then checks it against the live
-  catalogue before each document is planned (see below).
+- **PDDL method** (`libs/core/src/acessilia_core/planning/toolbox_gate.py`): if a planning method's
+  handler calls the capability, declare it:
+  - in `METHOD_TOOLBOX_REQUIREMENTS` when the method cannot run without it:
+    missing, it rules the method out;
+  - in `METHOD_OPTIONAL_CAPABILITIES` when missing it only degrades the
+    method per element (a picture without its crop, a formula read by the
+    vision fallback), so it never rules the method out (#848).
+
+  A method is in one map or the other, never both. A required entry is a
+  function of the run's `CoreConfig`; an optional entry is a function of the
+  document's manifest and the run's `CoreConfig`, so it can return no call
+  when the document will not make it (#859). Both return the calls
+  (capability and provider), so the provider checked is the one the run
+  calls; an empty provider setting resolves to the registry default, as the
+  client does:
+
+  ```python
+  # METHOD_TOOLBOX_REQUIREMENTS
+  "my-method": lambda config: [
+      Requirement("my.capability", config.toolbox.providers["toolbox_my_provider"]),
+  ],
+  # METHOD_OPTIONAL_CAPABILITIES: no call when this document will not make it
+  "my-other-method": lambda manifest, config: [
+      Requirement("pdf.render", config.toolbox.providers["toolbox_pdf_provider"]),
+  ] if manifest is None or manifest.source.media_type == "application/pdf" else [],
+  ```
+
+  Put the predicate next to the step in `pipeline/enrichment/` (as
+  `pictures_need_crop`, `tables_for_enrichment`, `formula_recognition_calls`,
+  `formula_regions_need_render`, `inline_math_reads_spans` and
+  `table_enrichment_reads_spans` do) and call it from both the step and the
+  gate, so the two never disagree on what the document will call (#859).
+
+  The availability gate then checks it against the live catalogue before each
+  document is planned (see below).
+
+  A method left out of `METHOD_TOOLBOX_REQUIREMENTS` is never ruled out: it
+  stays runnable whatever the catalogue says (its optional calls are still
+  checked, for the degradation report). So every method, with a cost or a
+  handler, is either declared there or classified next to it in
+  `planning/toolbox_gate.py`, and a test fails for one that is neither (#789):
+  - `LOCAL_METHODS` gives each method without required Toolbox calls a role
+    and a reason; it may still have optional calls. The role says where the
+    implementation lives, a separate dimension from the calls. `transitional` is document computation still in the core: the
+    current state, not a permanent allowance. ADR-0028 moves it to Toolbox
+    capabilities (#804), and the set only shrinks. `validation` checks work
+    done before planning, which becomes a planned action (ADR-0029).
+    `symbolic` is a workflow decision that stays in the core (`human-review`);
+  - `NEVER_AVAILABLE_METHODS` lists methods with a cost but no handler.
 
 #### Availability gate
 
@@ -279,19 +377,81 @@ published with the exact contract version, and the configured provider must be
 registered and implement it. The catalogue only restricts; it never makes a method
 available.
 
+It also checks each requested method's calls in `METHOD_OPTIONAL_CAPABILITIES`.
+A missing one never removes the method: it is recorded, with the reasons,
+under `degraded_methods` (next to `optional`) in
+`canonical_metadata.pddl_toolbox_availability`, and logged as a method that
+*will* run degraded. The calls are filtered by the document (#859): a DOCX
+picture carries its bytes and a DOCX formula is not rendered, so neither is
+listed; the text layer's spans are only read in a PDF with
+`INLINE_MATH_DETECTION=fonts`; a table is only cropped when it is read from
+an image and not parsed from its own text. `optional` is the same per-document
+list, so a method that makes no call appears with an empty list, and
+`document_filtered: true` says the report was filtered (the key is absent when
+it was not). Each step owns the predicate
+that answers "will this document make the call" (`pictures_need_crop`,
+`tables_for_enrichment`, `formula_recognition_calls`,
+`formula_regions_need_render`, `inline_math_reads_spans`,
+`table_enrichment_reads_spans`), so the gate and the step share one source of
+truth. `evaluate` without a manifest has no document to filter by and reports
+every optional call, with `document_filtered` false and the log saying *may*.
+
+The delivered report is cumulative across replans and resumes (#996): a later
+manifest adds calls, and an entry from the first plan is never removed. The
+decision freezes `optional_evidence` from the plan's snapshot, so refreshing
+the report does not read the catalogue or the network. New degraded entries
+are logged incrementally. When that evidence is absent (a checkpoint from
+before 0.3.48, `TOOLBOX_AVAILABILITY_GATE=off`, or an unavailable catalogue),
+the new calls are still listed but receive no availability verdict and
+`report_partial_reason` names the missing evidence. `document_filtered`
+describes the original decision; a cumulative report can contain both
+per-document and per-method entries, so it is an upper bound, not an execution
+log.
+
 The snapshot is read from the capability clients' primary endpoint: the first
 of `TOOLBOX_BASE_URLS`, else `TOOLBOX_BASE_URL`. Every capability call goes
 there first, and the clients do not check it themselves; they check a
 secondary's catalogue before failing over to it (ADR-0006). The catalogue read
 has no failover: a secondary's snapshot would admit methods that execution
-still sends to the primary. When the primary's catalogue cannot be read,
-`enforce` fails closed as described below.
+still sends to the primary. When the primary's catalogue cannot be read, the
+gate fails closed as described below.
+
+The gate deliberately reads **only** the primary catalogue. Secondary endpoints
+are independent deployments, not replicas: the SDK checks a secondary's
+catalogue before failing over to it at execution time, but the gate never
+unions the catalogues. With `TOOLBOX_BASE_URLS` whose deployments publish
+different capability/provider sets, a method the secondary could serve is still
+ruled out when the primary does not publish it. This is the conservative
+policy already recorded in `toolbox_gate._catalog_endpoint` (#429). The #938
+audit kept it. Production pins `TOOLBOX_BASE_URL` and an empty
+`TOOLBOX_BASE_URLS`. Staging defaults `TOOLBOX_BASE_URL` to the host-local
+Toolbox but does not override the list, so an inherited `.env` can add
+independent secondaries; an operator relying on primary-only must keep it
+empty. The architecture intends compatible replicas behind a load balancer
+(ADR-0006), but these files prove one endpoint by default, not the balancer or
+the live server state. If the list is non-empty, the gate still reads the first
+endpoint and the documented limitation applies; a test pins that a secondary
+capability cannot admit a method the primary does not publish.
 
 | `TOOLBOX_AVAILABILITY_GATE` | Effect |
 |---|---|
-| `observe` (default) | Logs what would be removed and records it in `canonical_metadata.pddl_toolbox_availability`; the plan is unchanged |
-| `enforce` | Removes those methods from the plan and from every replan of the document. When the catalogue cannot be read and the last good snapshot is older than `TOOLBOX_CATALOG_STALE_SECONDS`, every method with Toolbox requirements is removed (fail closed) |
-| `off` | No check |
+| `enforce` (default) | The snapshot decides what the problem offers. Methods whose requirements it does not publish are ruled out by the planner, and so is every method with Toolbox requirements when the catalogue cannot be read and the last good snapshot is older than `TOOLBOX_CATALOG_STALE_SECONDS` (fail closed). The gate only logs the decision and records it in `canonical_metadata.pddl_toolbox_availability` |
+| `off` | No check; an emergency switch. Every method runs as if the catalogue offered everything |
+
+The former `observe` mode was removed once the snapshot became the problem's
+input (#809). A run still configured with `observe` falls back to the default,
+`enforce`. Any other value, including a typo, also falls back to `enforce` and
+is reported once per process, so a mistyped emergency switch cannot silently
+turn the check off.
+
+A plan checkpoint keeps the decision it was built under. A job resumed from a
+plan built under the former `observe` mode keeps `offered: null` in its
+metadata, so its replans keep offering every requirement; delete the plan
+checkpoint to replan under the snapshot. The resume logs the mismatch between
+the checkpoint's mode and the run's effective mode.
+
+To reproduce the production evidence required before enabling `enforce`, follow
+[toolbox_availability_validation.md](toolbox_availability_validation.md).
 
 ### 4.4 Tests
 
@@ -307,16 +467,17 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
 
 - **Client:** `acessilia_sdk.toolbox.clients.ToolboxMediaInspectClient`
   (`ToolboxMediaInspectClient` → `POST /v1/capabilities/media.inspect:execute`).
-- **Core wrapper:** `backend/tools/media_inspect.py` (`inspect_source_media`) calls
-  only the Toolbox; there is no local fallback (ADR-0003, #150 F3). With
-  `TOOLBOX_MEDIA_INSPECT_ENABLED=false` it returns `None` without calling the
+- **Core wrapper:** `libs/core/src/acessilia_core/toolbox/media_inspect.py` (`inspect_source_media`) calls
+  only the Toolbox; there is no local fallback (ADR-0003, #150 F3). It takes
+  the run's `ToolboxConfig`: with `media_inspect_enabled` false
+  (`TOOLBOX_MEDIA_INSPECT_ENABLED=false`) it returns `None` without calling the
   Toolbox, and a Toolbox failure raises `ToolboxError`.
-- **Integration:** `backend/agents/pddl_orchestrator.py` calls
-  `inspect_source_media()` **before** extraction and uses three signals:
+- **Integration:** `libs/core/src/acessilia_core/pipeline/preflight.py` (`_inspect_media`, run first by
+  `PddlAccessibilityOrchestrator.execute()`) calls `inspect_source_media()` **before** extraction and uses three signals:
   - `document_genre` (`pure-media-inspect` 1.1.0+): a PDF reported as a
     `presentation` is extracted by the configured provider alone (no
     dual-provider fusion) and structured slide by slide
-    (`backend/core/manifest/slides.py`): one H1 for the deck, an H2
+    (`libs/core/src/acessilia_core/manifest/slides.py`): one H1 for the deck, an H2
     "Slide N of T: <title>" (or "Slide N of T") per slide, reading order kept
     within each slide. A slide whose pictures cover at least
     `SLIDE_VISUAL_COVERAGE` (0.5) of it (their union, a full-page background
@@ -367,8 +528,12 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   exception, not only `ToolboxError`) does not fail the job: the run continues
   without it, logs a warning and records the outcome in
   `manifest.extractor.configuration` (`media_inspection`: `toolbox`, `disabled`,
-  `source_missing` or `failed`, plus `media_inspection_error` with the cause).
-  The status and the cause also reach the document as
+  `source_missing` or `failed`, plus `media_inspection_error` with the cause,
+  and the derived `media_facts`: `document_artifact`, `scene_artifact` and the
+  `artifact_nature` of a document page). The raw inspection stays in the media
+  checkpoint; the manifest records only the derived facts the planned picture
+  method reads (#847), not the raw inspection. The status and the cause also
+  reach the document as
   `canonical_metadata.pddl_media_inspection` (`{"status": ..., "error": ...,
   "document_genre": ..., "genre_signals": [...]}`).
 
@@ -386,21 +551,23 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   placeholders of a mostly visual document are described too; the reason sits
   in `metadata.vision_failure_reason`, and a table's in
   `metadata.table_read_failure`. The document says how many images could not
-  be described and how many tables could not be read. An empty description
-  and a table reading refused as worse than the table are the model's answers,
-  so they neither count nor keep the run uncached. A cached entry that records
-  a failure is not replayed, and a rerun that is still degraded drops it.
+  be described and how many tables could not be read. An empty answer is not
+  recorded as such: the output contract rejects it before any fold, so the
+  attempt becomes `model_failed` like any other failure without an answer,
+  and it counts. A table reading refused as worse than the table is the
+  model's answer, so it neither counts nor keeps the run uncached. A cached
+  entry that records a failure is not replayed, and a rerun that is still
+  degraded drops it.
 
   Before a picture or table is left that way, its stage tries it once more:
   after `VISION_RETRY_PASS_DELAY_SECONDS` (60), the objects left without a
-  usable description or reading (and pictures the model answered empty) are
-  sent again, one at a time. A provider that keeps failing is not called for
-  every object: after `VISION_BREAKER_THRESHOLD` (3) calls in a row without a
-  usable answer, the rest of the job's picture, formula and table calls are
-  skipped and recorded as `model_failed`, with
-  `metadata.vision_failure_detail` saying they were skipped. The first
-  call of the second pass gets through anyway, to test whether the provider
-  came back.
+  usable description or reading are sent again, one at a time. A provider
+  that keeps failing is not called for every object: after
+  `VISION_BREAKER_THRESHOLD` (3) calls in a row without a usable answer, the
+  rest of the job's picture, formula and table calls are skipped and recorded
+  as `model_failed`, with `metadata.vision_failure_detail` saying they were
+  skipped. The first call of the second pass gets through anyway, to test
+  whether the provider came back.
 
 The PDDL predicates `media_inspected`/`media_profile_classified` belong to the Toolbox
 domain; the core consumes the signal only as an enrichment heuristic and it does not
@@ -418,15 +585,20 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 | `TOOLBOX_BASE_URLS` | *(empty)* | Comma-separated URLs of independent Toolbox deployments, tried in order by the capability clients; the availability gate reads the first one's catalogue; empty means `TOOLBOX_BASE_URL` only |
 | `TOOLBOX_PROVIDER` | `docling` | Primary extraction provider |
 | `TOOLBOX_API_KEY` | *(empty)* | Key for `Authorization: Bearer` |
-| `TOOLBOX_AVAILABILITY_GATE` | `observe` | Availability gate: `observe`, `enforce` or `off` (section 4.3) |
+| `TOOLBOX_AVAILABILITY_GATE` | `enforce` | Availability gate: `enforce` or `off`; the removed `observe` falls back to `enforce` (section 4.3) |
 | `TOOLBOX_CATALOG_REFRESH_SECONDS` | `60` | How long a catalogue snapshot is reused |
 | `TOOLBOX_CATALOG_STALE_SECONDS` | `900` | How long the last good snapshot is served when the catalogue cannot be read |
-| `TOOLBOX_TIMEOUT_SECONDS` | `3600` | Request timeout |
+| `TOOLBOX_TIMEOUT_SECONDS` | `3600` | Request timeout for the capability clients that do not declare their own |
+| `TOOLBOX_STRUCTURE_TIMEOUT_SECONDS` | `600` | Per-attempt HTTP timeout of `document.structure.extract`; matches the Toolbox providers' 600 s timeout |
+| `TOOLBOX_EXTRACTION_TIMEOUT_SECONDS` | `1500` | Total wall-clock budget for the extraction step: upload, retries, failover and both providers. Retries/failover cannot extend it, and a cancelled job waits at most this long for the extraction thread. In dual mode, once the primary has answered, the secondary gets only the time left, minus a reserve for the fusion (at most 60 s, at most a tenth of the budget): a secondary that does not answer in that time degrades the extraction to the primary instead of failing it (#603) |
+| `TOOLBOX_CANCEL_TIMEOUT_SECONDS` | `5` | Wall-clock budget for the batch of best-effort remote cancellations when a job is cancelled, including closing the HTTP client. A failed or late cancel is recorded as `failed`, not retried indefinitely |
+| `JOB_RESUME_ON_RESTART` | `true` | Resume a job interrupted by a restart from its last durable pipeline checkpoint. `false` marks it interrupted for resubmission, as before #407 |
 | `TOOLBOX_RETRIES` | `1` | Retries on the same endpoint after a timeout or an unavailable instance (502/503/504), for the capabilities the Toolbox contract marks idempotent (all but `dataset.sample`); a non-idempotent call gets one attempt and no failover (#406). `0` disables them (ADR-0006). A timeout is retried too, so the worst case for a hung call is `TOOLBOX_TIMEOUT_SECONDS × (TOOLBOX_RETRIES + 1)` per endpoint in `TOOLBOX_BASE_URLS` (2 h per endpoint with the defaults) |
 | `TOOLBOX_RETRY_BACKOFF_SECONDS` | `0.5` | Base of the exponential backoff between retries, with jitter |
 | `TOOLBOX_USE_ARTIFACT_STORE` | `true` | Upload the file to `/v1/artifacts` before extracting, when the clients share one deployment. With independent endpoints in `TOOLBOX_BASE_URLS` the file is sent directly on each call instead (ADR-0013); a transient upload failure (timeout, unavailable) also falls back to direct input |
 | `TOOLBOX_USE_REMOTE_CACHE` | `true` | Use the remote cache (`no_cache=false`) |
 | `TOOLBOX_MEDIA_INSPECT_PROVIDER` | `pure-media-inspect` | Provider for the `media.inspect` capability |
+| `TOOLBOX_TEXT_NORMALIZE_PROVIDER` | `docstruct-text` | Provider for `document.text.normalize@1` / `norm-fix`, without local fallback; bump `PROCESSING_MODEL_REVISION` when changing configuration at the same id/version ([policy](architecture/norm-fix-consumer.md)) |
 | `TOOLBOX_MEDIA_INSPECT_ENABLED` | `true` | Run `media.inspect` on the Toolbox or skip it. There is no local fallback: when `false`, the step is skipped; a Toolbox failure is logged and recorded in the manifest, the run continues without the standalone-image signal, and the degraded result is not cached |
 | `SLIDE_VISUAL_COVERAGE` | `0.5` | Share of a slide its pictures must cover for a presentation slide (`document_genre=presentation`) to be described as one image instead of read as text |
 | `SLIDE_FOLD_FIGURE_LABELS` | `true` | On a presentation slide read as text, fold the short text lying on or just around a picture into it (merging pictures a caption row spans), whose description transcribes it in place |
@@ -460,13 +632,34 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 > spans) send the file again. With the remote cache on, the Toolbox can answer
 > from `cache_key` without reprocessing.
 >
-> In `FUSION_MODE=dual`, a provider failure (timeout, unavailable, or an unmapped
-> HTTP error such as 500) of either provider degrades the extraction to the
-> other one: the document carries a technical warning
-> (`extraction_degraded`, `extraction_failures`) and is not cached. A rejection
-> of the document itself (unsupported media, invalid input, contract,
-> authentication) by the primary fails the job; by the secondary, it only
-> degrades.
+> In `FUSION_MODE=dual`, a provider failure of either provider degrades the
+> extraction to the other one: a timeout, an unavailable instance, an unmapped
+> HTTP error such as 500, or a contract violation. A contract violation is
+> provider-specific in both forms: one raised by the transport (HTTP 422,
+> invalid JSON, a non-`succeeded` status) and one raised by the core's envelope
+> validation (an answer that is not an object, one whose `status` is not
+> `succeeded`, one without a `document` object, or one with a non-object
+> `provenance`). This is the same classification the SDK's
+> `extract_dual_fused` applies. The degraded document carries a technical
+> warning (`extraction_degraded`, `extraction_failures`) and is not cached. A
+> rejection of the document itself that no provider would solve (for example
+> unsupported media, invalid input or authentication) is permanent: from the
+> primary it fails the job. From the secondary it degrades when the primary's
+> result is in hand; when the primary failed, it is raised with the primary
+> failure as its cause. A permanent primary fails before the secondary is
+> attempted. If both failures are provider failures, the core raises a
+> `ToolboxUnavailable` carrying both causes. When at least one cause is not
+> exclusively a timeout or an unavailable instance (a contract violation, an
+> unmapped HTTP error such as 500, or a capability/catalog rejection), the
+> shared SDK message says that no provider completed the request instead of
+> claiming that no endpoint was available (#700). The message does not assert
+> that the provider executed the capability; the typed causes keep that
+> distinction. The core's context is the extraction, but the exception is
+> generic and is used by other operations too.
+>
+> The `status` case is what an injected or duck-typed client can produce; the
+> shipped transport rejects a non-`succeeded` answer before it reaches the
+> core's guard, as a contract violation of its own.
 
 ---
 
@@ -475,7 +668,7 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 ```
 service.py: _build_orchestrator()
   └─ PddlAccessibilityOrchestrator(extractor_backend="toolbox")
-       └─ ToolboxManifestExtractor (backend/core/manifest/toolbox_extractor.py)
+       └─ ToolboxManifestExtractor (libs/core/src/acessilia_core/manifest/toolbox_extractor.py)
             ├─ [artifact store, one deployment] upload_artifact() → /v1/artifacts
             │    (transient failure → direct input)
             ├─ extract_structure(artifact_id=... | file_path=..., use_remote_cache=...)
@@ -492,15 +685,15 @@ service.py: _build_orchestrator()
 
 - `libs/sdk/src/acessilia_sdk/toolbox/` — capability registry, transport, client base class, failover, artifacts and exception hierarchy (SDK)
 - `libs/sdk/src/acessilia_sdk/toolbox/clients/` — one client per capability family; `layout.py` is the Scenario B template
-- `backend/tools/toolbox_client.py` — `make_toolbox_client` (SDK clients configured from the core settings) and the re-exported error types
+- `libs/core/src/acessilia_core/toolbox/toolbox_client.py` — `make_toolbox_client` (SDK clients configured from the run's `ToolboxConfig`); errors, clients and transport are imported directly from `acessilia_sdk.toolbox`
 - `clients/structure.py`, `clients/artifact.py`, `clients/dataset.py` — structure extraction, the artifact store and the dataset routes
-- `backend/tools/toolbox_math_tools.py` — the core's policy over the math client: a rejected input gives an empty result, an unavailable capability raises `MathCapabilityUnavailable` (ADR-0007); reading the two `math.recognize@1` document shapes is the SDK's `clients.math.recognized_formulas`
-- `backend/tools/media_inspect.py`, `backend/tools/pdf_ua_audit.py`, `backend/export/pandoc_exporter.py` (`_toolbox_export`) — when to call `media.inspect`, `pdf.validate.pdf_ua` and the exports (enable flags, remote cache), logging and the e-mail summary; each call is one SDK client method
+- `libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py` — the core's policy over the math client: a rejected input gives an empty result, an unavailable capability raises `MathCapabilityUnavailable` (ADR-0007); reading the two `math.recognize@1` document shapes is the SDK's `clients.math.recognized_formulas`
+- `libs/core/src/acessilia_core/toolbox/media_inspect.py`, `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py`, `libs/core/src/acessilia_core/export/pandoc_exporter.py` (`_toolbox_export`) — when to call `media.inspect`, `pdf.validate.pdf_ua` and the exports (enable flags, remote cache), logging and the e-mail summary; each call is one SDK client method
 - `clients/page_ocr.py` — `document.ocr.page` (whole-page VLM)
 - `clients/adjudicate.py` — `document.adjudicate.page` / `.region`
 - `clients/orientation.py` — `image.page.orient`
-- `backend/core/manifest/toolbox_extractor.py` — `ToolboxManifestExtractor`
-- `backend/pipeline/fusion.py` — `extract_fused()` (dual fusion)
+- `libs/core/src/acessilia_core/manifest/toolbox_extractor.py` — `ToolboxManifestExtractor`
+- `libs/core/src/acessilia_core/pipeline/fusion.py` — `extract_fused()` (dual fusion)
 - `backend/config/settings.py` — Toolbox configuration
 - `docs/drbench.md` — provider benchmark (Docling vs MinerU)
 
@@ -539,15 +732,70 @@ is reached, further work waits for a callback to finish, even if another job
 is cancelled. Deployments must budget memory for this bounded overlap.
 
 `GET /api/v1/jobs/{task_id}` reports `cancellation_requested_at` (Unix seconds),
-`cancellation_elapsed_seconds` while waiting, and a localized stage explaining
-the wait. The web status page displays that stage on its normal refresh.
+`cancellation_elapsed_seconds` while waiting, `remote_cancellation` with the
+best-effort Toolbox outcome, and a localized stage explaining the wait. The web status page displays that stage on its normal refresh.
 The API persists `cancelling` and the request timestamp before acknowledging
 the cancellation; after a restart, recovery marks that durable request
 `cancelled` and preserves the timestamp. The elapsed counter is derived on
 reads and cleared for terminal jobs. Direct use of the internal synchronous
 cancel helper changes memory only; its caller owns persistence. A crash
 before the API acknowledges a cancellation is not covered by this guarantee.
-Cancelling does not send an abort command to the Toolbox; remote work may
-continue until it finishes or times out. Queue shutdown still joins active
-operations, and no cancelled result is published. This change does not alter
-provider timeouts or the existing early `MAX_PAGES` check.
+Cancelling now also asks the Toolbox to stop the job's active operations
+(ADR-0019). The upload, primary and secondary calls carry `X-Acessilia-Task-Id`,
+`X-Acessilia-Operation-Id` and `X-Acessilia-Attempt-Id`; the SDK keeps the
+operation id across retries/failover and gives every HTTP attempt a new attempt
+id. The SDK asks every configured endpoint to cancel, since a failover may have
+left the operation running in another deployment, and the API aggregates their
+answers into one best-effort `remote_cancellation` value: `none` (no active
+operation), `requested` (at least one cancel accepted), `finished` (only work
+that had already ended), `not_found` (every endpoint answered that it did not
+know the operation) or `failed` (an answer was inconclusive — timeout, `5xx`,
+exhausted budget — or the batch exceeded `TOOLBOX_CANCEL_TIMEOUT_SECONDS`,
+including closing the HTTP client). A failure is never hidden by another
+endpoint's or operation's success, and a failed cancel never becomes a job
+error, retry, failover or input resend.
+
+`requested` is not confirmation that the provider stopped computing. The
+Toolbox registry is in memory and per process; a restart, an independent
+endpoint or a load balancer that routes the cancel elsewhere can produce
+`not_found`. An idempotent retry keeps the operation id, but a Toolbox that
+rejected the operation before execution — for example `503` for lack of an
+execution slot — releases it, so the retry can be admitted once capacity is
+available; a retry only joins an operation that may have run or whose outcome
+is unknown. `cancelled` still means the local job finished. Work that a
+provider cannot interrupt may continue until it ends. If cancellation wins the
+Toolbox registry's terminal transition, no successful operation result is
+retained or returned; artifact/cache writes already started may remain and are
+not rolled back. Cancellation is not a data-deletion guarantee. See
+[ADR-0035](adr/0035-cancellation-publication-boundary.md) and the
+[merged publication guide](https://github.com/A11yDevs/acessilia-toolbox/blob/ddd6f8308cbe30cc0631f7d3c39b15031ddda7fc/docs/operation-identity.md#artifact-publication-and-cancellation).
+Owner/retry REST outcomes depend on matching request identity, the owning
+replica and entry retention. The SDK/Core consumer follow-up is
+[#1003](https://github.com/A11yDevs/acessilia/issues/1003): a remote cancellation
+response is not yet typed, although the service's local registry already
+refuses new operations for a task marked cancelled.
+
+The extraction thread remains bounded by
+`TOOLBOX_EXTRACTION_TIMEOUT_SECONDS` (default 1500 s), with
+`TOOLBOX_STRUCTURE_TIMEOUT_SECONDS` (default 600 s) as the per-attempt HTTP
+timeout. Queue shutdown joins active operations; the execution slot stays held
+until the worker ends and a cancelled logical result is not delivered. This
+withholding does not undo persisted artifacts/cache. The early `MAX_PAGES`
+check is unchanged.
+
+A restart no longer loses a job that reached a pipeline checkpoint. The core
+writes versioned, hashed checkpoints of the media inspection, the extracted and
+enriched manifest, the plan and every executed plan step under
+`DATA_DIR/jobs/<task_id>/checkpoints`. Recovery re-enqueues a `processing` job
+that has a usable checkpoint and the orchestrator continues from the latest
+phase, restoring the stage and progress the user saw and skipping the
+confirmation e-mail; a job without one still fails with the stage it was on.
+Operations the core already names keep their `operation_id` in the SQLite
+journal, so a phase that is re-run reaches the Toolbox as the same operation
+and the Toolbox joins it instead of executing the provider again. A graceful
+shutdown keeps the job resumable: the API marks the shutdown before stopping the
+queue, so the record, upload, checkpoints and operation ids survive, and a
+recovered job waiting in the queue can still be cancelled. Checkpoints and
+journal rows are removed when the job ends and swept after seven days
+otherwise. ADR-0020 records the decision; `JOB_RESUME_ON_RESTART=false` keeps
+the old behaviour.

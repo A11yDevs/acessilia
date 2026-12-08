@@ -1,6 +1,6 @@
-"""A presentation is structured slide by slide (backend.core.manifest.slides).
+"""A presentation is structured slide by slide (acessilia_core.manifest.slides).
 
-Every user-visible heading is resolved through backend.i18n.t, so the
+Every user-visible heading is resolved through acessilia_core.i18n.t, so the
 assertions hold under any supported server locale.
 """
 
@@ -11,12 +11,28 @@ from datetime import UTC, datetime
 
 import pytest
 
-from backend.core.manifest.builder import build_processing_manifest
-from backend.core.manifest.models import ProcessingManifest
-from backend.core.manifest.slides import is_slide_heading
-from backend.core.manifest.toolbox_extractor import ToolboxExtraction
-from backend.i18n import t
-from backend.log_messages import MSG_SLIDE_HEADING, MSG_SLIDE_HEADING_WITH_TITLE
+from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
+    MSG_SLIDE_HEADING,
+    MSG_SLIDE_HEADING_WITH_TITLE,
+)
+from acessilia_core.manifest.builder import build_processing_manifest
+from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.slides import is_slide_heading
+from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
+from acessilia_core.pipeline import preflight as pipeline_preflight
+from acessilia_core.pipeline.enrichment import pictures as picture_stage
+from acessilia_core.pipeline.handlers import tables as _table_method
+from acessilia_core.ports import RunPorts
+from tests.core_config_support import (
+    core_config,
+    fusion_config,
+    model_config,
+    paths_config,
+    toolbox_config,
+    vision_config,
+)
 
 NOW = datetime(2026, 10, 23, tzinfo=UTC)
 WIDTH, HEIGHT = 960, 540
@@ -317,16 +333,13 @@ def test_a_document_is_not_restructured(source):
 def test_a_presentation_is_not_fused_with_a_second_provider(monkeypatch):
     from unittest.mock import AsyncMock
 
+    from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
     from acessilia_sdk.toolbox.clients import ToolboxStructureClient
-
-    from backend.config.settings import settings
-    from backend.core.manifest.toolbox_extractor import ToolboxManifestExtractor
     from tests.test_toolbox_manifest_extractor import (
         FIXTURE_PDF,
         SAMPLE_TOOLBOX_RESPONSE,
     )
 
-    monkeypatch.setattr(settings, "fusion_mode", "dual")
     client = AsyncMock(spec=ToolboxStructureClient)
     client.provider = "docling"
     client.base_url = "http://localhost:8002"
@@ -336,11 +349,14 @@ def test_a_presentation_is_not_fused_with_a_second_provider(monkeypatch):
         pytest.fail("the secondary provider was called for a presentation")
 
     monkeypatch.setattr(
-        "backend.core.manifest.toolbox_extractor.make_toolbox_client", no_secondary
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client", no_secondary
     )
 
-    result = ToolboxManifestExtractor(client=client, use_artifact_store=False).extract(
-        FIXTURE_PDF, dual_fusion=False
+    result = ToolboxManifestExtractor(client=client).extract(
+        FIXTURE_PDF, dual_fusion=False,
+        fusion=fusion_config(mode="dual"),
+        toolbox=toolbox_config(use_artifact_store=False),
+        paths=paths_config(), operations=None
     )
 
     assert "fusion_evidence" not in result.document
@@ -348,8 +364,7 @@ def test_a_presentation_is_not_fused_with_a_second_provider(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_whole_slide_is_described_with_the_page_prompt(source, monkeypatch):
-    from backend.agents import pddl_orchestrator as pddl
-    from backend.agents.output_schemas import VisionOutput
+    from acessilia_core.agents.output_schemas import VisionOutput
 
     manifest = _build(source)
     classifications = {}
@@ -365,10 +380,10 @@ async def test_a_whole_slide_is_described_with_the_page_prompt(source, monkeypat
                 language="pt-BR", confidence=0.9,
             )
 
-    monkeypatch.setattr(pddl, "VisionAgent", Vision)
-    monkeypatch.setattr(pddl, "_extract_picture_bytes", lambda _s, element, page, *_a: (b"png", page))
+    monkeypatch.setattr(picture_stage, "VisionAgent", Vision)
+    monkeypatch.setattr(picture_stage, "_extract_picture_bytes", lambda _s, element, page, *_a, **_k: (b"png", page))
 
-    await pddl._enrich_picture_descriptions(manifest, source, mode="medio")
+    await picture_stage._enrich_picture_descriptions(manifest, source, mode="medio", vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
 
     # Slide 3 is one picture of the whole slide; slide 2 keeps an embedded one.
     assert classifications == {3: "full_page_image", 2: "embedded_image"}
@@ -380,15 +395,14 @@ async def test_media_inspection_decides_the_structure_before_extraction(
 ):
     from types import SimpleNamespace
 
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+    from acessilia_core.pipeline.handlers import pictures as picture_method
     from docstruct.validation import validate_canonical_document
-
-    from backend.agents import pddl_orchestrator as pddl
-    from backend.pipeline.canonical_builder import build_canonical_document
     from tests.pddl_support import build_orchestrator
 
     calls = []
 
-    async def inspect(_path):
+    async def inspect(_path, *, toolbox):
         calls.append("media.inspect")
         return {"document_genre": "presentation", "genre_signals": ["creator:PowerPoint"]}
 
@@ -406,11 +420,11 @@ async def test_media_inspection_decides_the_structure_before_extraction(
 
     orchestrator = build_orchestrator(max_replans=0)
     orchestrator.information_structural = SimpleNamespace(process=process)
-    monkeypatch.setattr(pddl, "inspect_source_media", inspect)
-    monkeypatch.setattr(pddl, "_enrich_picture_descriptions", noop)
-    monkeypatch.setattr(pddl, "_enrich_table_structures", noop)
+    monkeypatch.setattr(pipeline_preflight, "inspect_source_media", inspect)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
+    monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
 
-    payload = await orchestrator.executar(source, tmp_path, structured_output=True)
+    payload = await orchestrator.execute(source, tmp_path, structured_output=True, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
 
     assert calls == ["media.inspect", ("extract", True)]
     assert payload["canonical_metadata"]["pddl_media_inspection"] == {
@@ -426,7 +440,7 @@ async def test_media_inspection_decides_the_structure_before_extraction(
         if block["type"] == "heading"
     ]
     assert t(MSG_SLIDE_HEADING_WITH_TITLE).format(number=2, total=3, title="Results") in texts
-    canonical = build_canonical_document(payload)
+    canonical = build_canonical_document(payload, toolbox=toolbox_config())
     # One H1, then H2 per slide: the canonical document is valid.
     assert not validate_canonical_document(canonical)
 
@@ -559,10 +573,8 @@ def test_an_undescribed_picture_gives_its_labels_back_as_paragraphs(source):
     006.pdf v5 listed them as the picture's alt text ("Aquecedor para vaporizar
     a; amostra; ..."); they go back to the slide after the picture instead.
     """
-    from backend.agents.pddl_orchestrator import (
-        MSG_UNDESCRIBED_PICTURE_ALT,
-        _manifest_pages_to_payload,
-    )
+    from acessilia_core.pipeline.elements import MSG_UNDESCRIBED_PICTURE_ALT
+    from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 
     manifest = _build_edited(
         source,
@@ -590,21 +602,19 @@ async def test_a_failed_description_gives_the_labels_back_past_the_extractor_alt
     source, monkeypatch
 ):
     """A failed vision call leaves the extractor's alt in place; it carries no labels."""
-    from backend.agents.pddl_orchestrator import (
-        _enrich_picture_descriptions,
-        _manifest_pages_to_payload,
-    )
+    from acessilia_core.pipeline.enrichment.pictures import _enrich_picture_descriptions
+    from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 
     class FailingVision:
-        def __init__(self, mode: str) -> None:
+        def __init__(self, mode: str, *, region_cache, toolbox, models) -> None:
             pass
 
         async def describe_region(self, *, errors=None, **kwargs):
             return None
 
-    monkeypatch.setattr("backend.agents.pddl_orchestrator.VisionAgent", FailingVision)
+    monkeypatch.setattr("acessilia_core.pipeline.enrichment.pictures.VisionAgent", FailingVision)
     monkeypatch.setattr(
-        "backend.agents.pddl_orchestrator._extract_picture_bytes",
+        "acessilia_core.pipeline.enrichment.pictures._extract_picture_bytes",
         lambda *_args, **_kwargs: (b"image-bytes", 2),
     )
     extraction = _with_labels(
@@ -617,7 +627,7 @@ async def test_a_failed_description_gives_the_labels_back_past_the_extractor_alt
     extracted["text"] = "Scale diagram"
     manifest = _build_edited(source, extraction)
 
-    await _enrich_picture_descriptions(manifest, source, mode="medio")
+    await _enrich_picture_descriptions(manifest, source, mode="medio", vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
 
     [picture] = [e for e in manifest.elements if e.id == "e-6"]
     assert picture.metadata["vision_failure_reason"] == "model_failed"
@@ -629,10 +639,8 @@ async def test_a_failed_description_gives_the_labels_back_past_the_extractor_alt
 
 def test_an_undescribed_slide_picture_gives_back_the_text_it_replaced(source):
     """A slide read as one picture keeps its text when the picture goes undescribed."""
-    from backend.agents.pddl_orchestrator import (
-        MSG_UNDESCRIBED_PICTURE_ALT,
-        _manifest_pages_to_payload,
-    )
+    from acessilia_core.pipeline.elements import MSG_UNDESCRIBED_PICTURE_ALT
+    from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 
     manifest = _build(source)
     [picture] = [e for e in manifest.elements if e.metadata.get("slide_visual")]
@@ -922,7 +930,7 @@ def test_text_read_across_two_slides_is_split_back_into_each(source):
 @pytest.mark.parametrize("top", [450, 510], ids=["on-picture", "beside-picture"])
 def test_split_labels_stay_as_text_when_the_picture_is_described(source, top):
     """006.pdf 26/37: a split part can name pictures in separate columns."""
-    from backend.agents.pddl_orchestrator import _manifest_pages_to_payload
+    from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 
     labels = "Molecule macromolecule"
     exercise = "For vitamin C, calculate the following:"

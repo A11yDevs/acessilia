@@ -2,23 +2,22 @@ import asyncio
 import time
 from pathlib import Path
 
-from backend.i18n import t
-from backend.log_messages import (
+from acessilia_core.blocking import run_blocking
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
     LOG_CLEANUP_OUTPUT_FAILED,
     LOG_CLEANUP_PERIODIC_ERROR,
 )
-from backend.tools.logger import logger
+from acessilia_core.logger import logger
 from backend.agents.state_manager import state_manager
 from backend.config.settings import settings
-from backend.services.queue_service import unified_queue
-from backend.services.blocking import run_blocking
 from backend.services.download_token_service import (
     TOKEN_EXPIRY_DAYS,
+    active_download_directories,
     limpar_tokens_expirados,
     remove_unreferenced_output_directory,
-    active_download_directories,
 )
-
+from backend.services.queue_service import unified_queue
 
 CLEANUP_INTERVAL = 3600
 FILE_MAX_AGE = 7200
@@ -72,6 +71,40 @@ def _clean_fusion_artifact_directory() -> None:
         logger.debug("Expired fusion artifacts removed: {}", removed)
 
 
+def _clean_operation_journal() -> None:
+    """Drop operation ids of jobs outside the bounded retention window (#407, #639)."""
+    from backend.services import operation_journal
+    from backend.services.operation_registry import operation_registry
+
+    policy = operation_journal.JournalRetentionPolicy(
+        terminal_retention_seconds=CACHE_MAX_AGE,
+        unresolved_retention_seconds=CACHE_MAX_AGE,
+    )
+    try:
+        sweep = operation_journal.expire_with_policy(
+            policy, protected_task_ids=operation_registry.active_task_ids()
+        )
+    except operation_journal.OperationJournalError as exc:
+        logger.warning("Operation journal retention sweep failed: {}", exc)
+        return
+    if sweep.total_removed:
+        logger.debug(
+            "Operation journal rows expired: total={} (terminal={}, unresolved={})",
+            sweep.total_removed,
+            sweep.terminal_removed,
+            sweep.unresolved_removed,
+        )
+
+
+def _clean_job_checkpoints() -> None:
+    """Drop pipeline checkpoints of jobs that no longer resume (#407)."""
+    from backend.services import job_checkpoint
+
+    removed = job_checkpoint.expire(CACHE_MAX_AGE)
+    if removed:
+        logger.debug("Job checkpoint directories expired: {}", removed)
+
+
 async def periodic_cleanup() -> None:
     while True:
         try:
@@ -80,6 +113,8 @@ async def periodic_cleanup() -> None:
             await run_blocking(_clean_output_directory)
             await run_blocking(_clean_cache_directory)
             await run_blocking(_clean_fusion_artifact_directory)
+            await run_blocking(_clean_job_checkpoints)
+            await run_blocking(_clean_operation_journal)
             _clean_in_memory_statuses()
             await limpar_tokens_expirados()
         except Exception:

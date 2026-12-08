@@ -14,18 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from backend.agents.pddl_orchestrator import (
-    PddlAccessibilityOrchestrator,
-    _handle_agreement_rule_method,
-    _handle_skeleton_order_method,
-    _handle_table_smart_fusion_method,
-)
-from backend.core.manifest.builder import (
+from acessilia_core.i18n import reset_request_locale, set_request_locale
+from acessilia_core.manifest.builder import (
     DEFAULT_METHOD_COSTS,
     SECONDARY_EXTRACTION_ARTIFACT_ID,
     SECONDARY_EXTRACTION_KIND,
 )
-from backend.core.manifest.models import (
+from acessilia_core.manifest.models import (
     Artifact,
     BoundingBox,
     ExtractorRun,
@@ -37,7 +32,16 @@ from backend.core.manifest.models import (
     Provenance,
     SourceDocument,
 )
-from backend.core.planning.planner_agent import PlannerAgent
+from acessilia_core.pipeline import secondary as pipeline_secondary
+from acessilia_core.pipeline.handlers.fusion import (
+    _handle_agreement_rule_method,
+    _handle_table_smart_fusion_method,
+)
+from acessilia_core.pipeline.handlers.order import _handle_skeleton_order_method
+from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
+from acessilia_core.planning.planner_agent import PlannerAgent
+from tests.core_config_support import core_config, toolbox_config
+from tests.judge_support import judged
 
 NOW = datetime(2026, 10, 16, tzinfo=timezone.utc)
 W, H = 600.0, 800.0
@@ -175,6 +179,16 @@ SIMPLE_AST = {"body": [{"cells": [{"text": "a"}, {"text": "b"}]}]}
 SPAN_AST = {"body": [{"cells": [{"text": "a", "colspan": 2}]}]}
 MINERU_AST = {"body": [{"cells": [{"text": "A"}, {"text": "B"}]}]}
 
+
+
+@pytest.fixture(autouse=True)
+def _step_messages_in_pt_br():
+    """These tests pin the pt-BR user-facing step messages (#410)."""
+    token = set_request_locale("pt_BR")
+    try:
+        yield
+    finally:
+        reset_request_locale(token)
 
 class TestTableSmartFusion:
     def _run(self, tmp_path, primary_ast, secondary, **kwargs):
@@ -516,22 +530,24 @@ class TestVlmPairwiseJudge:
     def _fake_judge(self, monkeypatch, p_b, document=None):
         seen = {}
 
-        def judge(image, candidate_a, candidate_b):
+        def judge(image, candidate_a, candidate_b, *, toolbox):
             seen.update(image=image, a=candidate_a, b=candidate_b)
             if document is not None:
-                return {"document": document}
-            return {"document": {"pB": p_b, "pB_ab": p_b, "pA_ba": 1 - p_b, "model": "qwen3-vl-8b"}}
+                return judged(document)
+            return judged({"pB": p_b, "pB_ab": p_b, "pA_ba": 1 - p_b, "model": "qwen3-vl-8b"})
 
-        monkeypatch.setattr("backend.agents.pddl_orchestrator._judge_page", judge)
+        monkeypatch.setattr("acessilia_core.pipeline.judge._judge_page", judge)
         return seen
 
     def test_keeps_the_primary_page(self, tmp_path, monkeypatch) -> None:
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
 
         manifest = self._manifest(tmp_path)
         seen = self._fake_judge(monkeypatch, 0.1)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert result.success and result.validated
         assert seen["image"].startswith(b"\x89PNG")
@@ -557,12 +573,14 @@ class TestVlmPairwiseJudge:
     def test_a_page_taken_from_mineru_is_judged_against_docling(
         self, tmp_path, monkeypatch, p_b, confirmed
     ) -> None:
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
 
         manifest = self._routed_manifest(tmp_path)
         seen = self._fake_judge(monkeypatch, p_b)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert seen["a"] == self.TEXT + " (mineru)" and seen["b"] == self.TEXT
         judgement = manifest.elements[0].metadata["page_judgement"]
@@ -579,25 +597,29 @@ class TestVlmPairwiseJudge:
         MinerU page itself, and comparing it with itself would report a
         confirmation.
         """
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
 
         manifest = self._manifest(tmp_path, primary=self.TEXT + " (mineru)")
         manifest.elements[0].metadata["provider"] = "mineru"
         seen = self._fake_judge(monkeypatch, 0.1)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert not result.success and not result.validated
         assert not seen
         assert "page_judgement" not in manifest.elements[0].metadata
 
     def test_preferred_secondary_is_recorded_and_escalated(self, tmp_path, monkeypatch) -> None:
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
 
         manifest = self._manifest(tmp_path)
         self._fake_judge(monkeypatch, 0.9)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert not result.success
         assert "pB=0.90" in result.message
@@ -605,17 +627,19 @@ class TestVlmPairwiseJudge:
         assert manifest.elements[0].text == self.TEXT
 
     def test_toolbox_failure_lets_the_planner_move_on(self, tmp_path, monkeypatch) -> None:
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
-        from backend.tools.toolbox_client import ToolboxProviderUnavailable
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
+        from acessilia_sdk.toolbox import ToolboxProviderUnavailable
 
         manifest = self._manifest(tmp_path)
 
-        def down(*_args):
+        def down(*_args, **_kwargs):
             raise ToolboxProviderUnavailable("VLM offline")
 
-        monkeypatch.setattr("backend.agents.pddl_orchestrator._judge_page", down)
+        monkeypatch.setattr("acessilia_core.pipeline.judge._judge_page", down)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert not result.success
         assert "indisponível" in result.message
@@ -628,12 +652,14 @@ class TestVlmPairwiseJudge:
     def test_answer_without_valid_pb_fails_instead_of_keeping_the_primary(
         self, tmp_path, monkeypatch, document
     ) -> None:
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
 
         manifest = self._manifest(tmp_path)
         self._fake_judge(monkeypatch, None, document=document)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert not result.success and not result.validated
         assert "pB válido" in result.message
@@ -642,12 +668,14 @@ class TestVlmPairwiseJudge:
     def test_agreeing_pages_keep_the_primary_without_calling_the_judge(
         self, tmp_path, monkeypatch
     ) -> None:
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
 
         manifest = self._manifest(tmp_path, secondary=self.TEXT)
         seen = self._fake_judge(monkeypatch, 0.9)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert result.success and result.validated
         assert not seen
@@ -656,30 +684,93 @@ class TestVlmPairwiseJudge:
             "content": "docling", "choice": "docling", "pB": None, "reason": "agree",
         }
 
+    # Characterization (#402), written on develop before the handler was split.
+
+    def test_a_page_that_cannot_be_rendered_fails_the_method(self, tmp_path, monkeypatch) -> None:
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
+
+        manifest = self._manifest(tmp_path)
+        seen = self._fake_judge(monkeypatch, 0.1)
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("broken source")
+
+        monkeypatch.setattr("acessilia_core.pipeline.judge._render_page_png", broken)
+
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+
+        assert not result.success and not result.validated
+        assert result.message.endswith(" 1 n\u00e3o p\u00f4de ser renderizada: broken source")
+        assert not seen
+        assert "page_judgement" not in manifest.elements[0].metadata
+
+    def test_the_confirmation_names_each_page_and_how_it_was_confirmed(self, tmp_path, monkeypatch) -> None:
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
+
+        manifest = self._manifest(tmp_path)
+        second = manifest.elements[0].model_copy(deep=True)
+        second.id, second.page_number, second.reading_order = "p-2", 2, 2
+        second.provenance[0].page_number = 2
+        manifest.elements.append(second)
+        manifest.obligations[0].target_ids.append("p-2")
+        monkeypatch.setattr("acessilia_core.pipeline.judge._render_page_png", lambda *a, **k: b"\x89PNG")
+        calls = []
+
+        def judge(image, candidate_a, candidate_b, *, toolbox):
+            calls.append(candidate_a)
+            return judged({"pB": 0.25, "pB_ab": 0.2, "pA_ba": 0.7, "model": "m"})
+
+        monkeypatch.setattr("acessilia_core.pipeline.judge._judge_page", judge)
+        secondary, _ = pipeline_secondary._secondary_or_failure(manifest)
+        monkeypatch.setattr(
+            "acessilia_core.pipeline.handlers.judge._secondary_or_failure",
+            lambda m: (pipeline_secondary._SecondaryExtraction(secondary.provider, {1: secondary.pages[1], 2: [
+                {"type": "paragraph", "text": manifest.elements[1].text}]}, secondary.sizes), None),
+        )
+
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+
+        assert result.success and result.validated
+        assert result.message.startswith("Juiz VLM confirma a p")
+        assert result.message.endswith(" aplicada: 1 (docling, pB=0.25), 2 (docling, concordam)")
+        assert len(calls) == 1
+        assert manifest.elements[0].metadata["page_judgement"] == {
+            "content": "docling", "choice": "docling", "pB": 0.25, "pB_ab": 0.2, "pA_ba": 0.7,
+            "model": "m", "truncated": False,
+        }
+
     def test_page_without_both_transcriptions_is_not_judged(self, tmp_path, monkeypatch) -> None:
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
 
         manifest = self._manifest(tmp_path, secondary="")
         seen = self._fake_judge(monkeypatch, 0.1)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert not result.success
         assert "Sem páginas com as duas transcrições" in result.message
         assert not seen
 
     def test_rejected_call_is_not_reported_as_unavailable(self, tmp_path, monkeypatch) -> None:
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
-        from backend.tools.toolbox_client import ToolboxAuthenticationError
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
+        from acessilia_sdk.toolbox import ToolboxAuthenticationError
 
         manifest = self._manifest(tmp_path)
 
-        def rejected(*_args):
+        def rejected(*_args, **_kwargs):
             raise ToolboxAuthenticationError("401")
 
-        monkeypatch.setattr("backend.agents.pddl_orchestrator._judge_page", rejected)
+        monkeypatch.setattr("acessilia_core.pipeline.judge._judge_page", rejected)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert not result.success
         assert "recusou" in result.message and "ToolboxAuthenticationError" in result.message
@@ -687,23 +778,28 @@ class TestVlmPairwiseJudge:
     def test_unexpected_judge_error_is_not_labelled_as_rendering(
         self, tmp_path, monkeypatch
     ) -> None:
-        from backend.agents.pddl_orchestrator import _handle_vlm_pairwise_judge_method
+        from acessilia_core.pipeline.handlers.judge import (
+            _handle_vlm_pairwise_judge_method,
+        )
 
         manifest = self._manifest(tmp_path)
 
         def broken(*_args):
             raise TypeError("resposta inesperada")
 
-        monkeypatch.setattr("backend.agents.pddl_orchestrator._judge_page", broken)
+        monkeypatch.setattr("acessilia_core.pipeline.judge._judge_page", broken)
 
         with pytest.raises(TypeError):
-            _handle_vlm_pairwise_judge_method(manifest, "o-1")
+            _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
+    @pytest.mark.integration
+    @pytest.mark.slow
+    @pytest.mark.timeout(300)  # CPU-heavy: 60-80s under xdist; headroom over 180s
     def test_long_page_is_flagged_as_truncated(self, tmp_path, monkeypatch) -> None:
-        from backend.agents.pddl_orchestrator import (
-            _JUDGE_MAX_CHARS,
+        from acessilia_core.pipeline.handlers.judge import (
             _handle_vlm_pairwise_judge_method,
         )
+        from acessilia_core.pipeline.judge import _JUDGE_MAX_CHARS
 
         words = [f"palavra{i}" for i in range(_JUDGE_MAX_CHARS // 8)]
         manifest = self._manifest(
@@ -711,18 +807,20 @@ class TestVlmPairwiseJudge:
         )
         self._fake_judge(monkeypatch, 0.1)
 
-        _handle_vlm_pairwise_judge_method(manifest, "o-1")
+        _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
 
         assert manifest.elements[0].metadata["page_judgement"]["truncated"] is True
 
     def test_judge_page_sends_the_png_through_the_adjudicate_client(
         self, tmp_path, monkeypatch
     ) -> None:
-        from backend.agents.pddl_orchestrator import _judge_page
+        from acessilia_core.pipeline.judge import _judge_page
 
         calls = {}
 
         class FakeClient:
+            provider = "qwen3-vl-8b"
+
             async def judge_page(self, candidate_a, candidate_b, file_path=None, **kwargs):
                 calls.update(a=candidate_a, b=candidate_b, kwargs=kwargs)
                 calls["bytes"] = file_path.read_bytes()
@@ -734,17 +832,17 @@ class TestVlmPairwiseJudge:
 
         from acessilia_sdk.toolbox.clients import ToolboxAdjudicateClient
 
-        def fake_factory(client_cls, **overrides):
+        def fake_factory(client_cls, _toolbox, **overrides):
             calls["client_cls"] = client_cls
             return FakeClient()
 
         monkeypatch.setattr(
-            "backend.tools.toolbox_client.make_toolbox_client", fake_factory
+            "acessilia_core.toolbox.toolbox_client.make_toolbox_client", fake_factory
         )
 
-        result = _judge_page(b"\x89PNG-fake", "A", "B")
+        result = _judge_page(b"\x89PNG-fake", "A", "B", toolbox=toolbox_config())
 
-        assert result == {"document": {"pB": 0.3}}
+        assert result.p_b == 0.3 and result.document == {"pB": 0.3}
         assert calls["bytes"] == b"\x89PNG-fake" and calls["suffix"] == ".png"
         assert (calls["a"], calls["b"]) == ("A", "B")
         assert calls["closed"]
@@ -753,8 +851,9 @@ class TestVlmPairwiseJudge:
     def test_rendered_page_fits_the_server_slot(self, tmp_path) -> None:
         import fitz
 
-        from backend.agents.pddl_orchestrator import _JUDGE_PAGE_MAX_SIDE, _render_page_png
+        from acessilia_core.pipeline.judge import _render_page_png
+        from acessilia_sdk.operations.page_judge import JUDGE_PAGE_MAX_SIDE
 
         self._manifest(tmp_path)
-        pixmap = fitz.Pixmap(_render_page_png(tmp_path / "doc.pdf", 1))
-        assert max(pixmap.width, pixmap.height) <= _JUDGE_PAGE_MAX_SIDE
+        pixmap = fitz.Pixmap(_render_page_png(tmp_path / "doc.pdf", 1, toolbox=toolbox_config()))
+        assert max(pixmap.width, pixmap.height) <= JUDGE_PAGE_MAX_SIDE

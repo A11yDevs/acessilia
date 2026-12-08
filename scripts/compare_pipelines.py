@@ -21,14 +21,18 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
 import platform
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from backend.agents.pddl_orchestrator import PddlAccessibilityOrchestrator
-from backend.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
+from backend.config.core_config import core_config_from_settings
+from backend.services.model_calls import get_model_calls
+from backend.services.run_ports import service_run_ports
 from docstruct.profiles import verbosity_for_mode
 from scripts.bench.dataset_reference import git_revision
 
@@ -92,7 +96,6 @@ def _write_run_metadata(output_dir: Path, report: dict[str, Any], configuration:
             "observability_export": False,
         },
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
 
 # ---------------------------------------------------------------------------
 # Canonical document inspection helpers
@@ -236,59 +239,20 @@ async def _run_toolbox(
         enable_ocr=enable_ocr,
         extractor_backend="toolbox",
     )
-    structured = await orchestrator.executar(
+    structured = await orchestrator.execute(
         file_path=file_path,
         tmpdir=tmpdir,
         structured_output=True,
+        config=core_config_from_settings(),
+        model_calls=get_model_calls(),
+        ports=service_run_ports(),
     )
     canonical_metadata = structured.get("canonical_metadata")
     technical_warnings = structured.get("technical_warnings")
 
     canonical = build_canonical_document(
         structured,
-        title=file_path.stem,
-        language="pt-BR",
-        verbosity=verbosity_for_mode(mode),
-        source_name=file_path.name,
-        source_path=str(file_path),
-        audience=["reader"],
-        metadata=canonical_metadata if isinstance(canonical_metadata, dict) else None,
-        technical_warnings=(
-            [str(item) for item in technical_warnings]
-            if isinstance(technical_warnings, list)
-            else None
-        ),
-    )
-    return {"structured": structured, "canonical": canonical}
-
-
-async def _run_toolbox(
-    file_path: Path,
-    tmpdir: Path,
-    mode: str = "normal",
-    *,
-    planner_backend: str = "internal",
-    execute_plan: bool = False,
-    enable_ocr: bool = False,
-) -> dict[str, Any]:
-    """Run the PDDL pipeline with ToolboxManifestExtractor."""
-    orchestrator = PddlAccessibilityOrchestrator(
-        planner_backend=planner_backend,
-        preferred_plan=planner_backend,
-        execute_dry_run=not execute_plan,
-        enable_ocr=enable_ocr,
-        extractor_backend="toolbox",
-    )
-    structured = await orchestrator.executar(
-        file_path=file_path,
-        tmpdir=tmpdir,
-        structured_output=True,
-    )
-    canonical_metadata = structured.get("canonical_metadata")
-    technical_warnings = structured.get("technical_warnings")
-
-    canonical = build_canonical_document(
-        structured,
+        toolbox=core_config_from_settings().toolbox,
         title=file_path.stem,
         language="pt-BR",
         verbosity=verbosity_for_mode(mode),
@@ -327,10 +291,10 @@ def _compare_documents(
     all_types = sorted(set(ref_by_type) | set(tb_by_type))
     type_deltas: dict[str, dict[str, int]] = {}
     for t in all_types:
-        l = ref_by_type.get(t, 0)
-        p = tb_by_type.get(t, 0)
-        if l != p:
-            type_deltas[t] = {"reference": l, "toolbox": p}
+        ref_count = ref_by_type.get(t, 0)
+        tb_count = tb_by_type.get(t, 0)
+        if ref_count != tb_count:
+            type_deltas[t] = {"reference": ref_count, "toolbox": tb_count}
 
     # Text similarity
     similarity = _jaccard_similarity(ref_text, tb_text)
@@ -395,14 +359,14 @@ def _format_comparison_summary(
     if type_deltas:
         lines.append("  Block type deltas (reference \u2192 toolbox):")
         for bt, vals in type_deltas.items():
-            l = vals.get("reference", 0)
-            p = vals.get("toolbox", 0)
-            delta = p - l
+            ref_count = vals.get("reference", 0)
+            tb_count = vals.get("toolbox", 0)
+            delta = tb_count - ref_count
             sign = "+" if delta > 0 else ""
-            lines.append(f"    {bt}: {l} \u2192 {p} ({sign}{delta})")
+            lines.append(f"    {bt}: {ref_count} \u2192 {tb_count} ({sign}{delta})")
 
     t = comparison.get("text", {})
-    lines.append(f"\n[Text]")
+    lines.append("\n[Text]")
     lines.append(f"  Length:       reference={t.get('reference_length', '?')}, "
                   f"toolbox={t.get('toolbox_length', '?')}")
     sim = t.get("jaccard_similarity", 0)
@@ -412,21 +376,21 @@ def _format_comparison_summary(
     lines.append(f"  Jaccard sim:  {sim:.1%}  [{bar}]")
 
     f = comparison.get("formulas", {})
-    lines.append(f"\n[Formulas]")
+    lines.append("\n[Formulas]")
     lines.append(f"  Count: reference={f.get('reference_count', '?')}, "
                   f"toolbox={f.get('toolbox_count', '?')}")
     lines.append(f"  Common: {f.get('common_formulas', '?')}")
 
     tbl = comparison.get("tables", {})
-    lines.append(f"\n[Tables]")
+    lines.append("\n[Tables]")
     lines.append(f"  Count: reference={tbl.get('reference_count', '?')}, "
                   f"toolbox={tbl.get('toolbox_count', '?')}")
 
-    lines.append(f"\n[Performance]")
+    lines.append("\n[Performance]")
     lines.append(f"  Toolbox:     {toolbox_elapsed:.1f}s")
 
     verdict = _compute_verdict(comparison)
-    lines.append(f"\n[Verdict]")
+    lines.append("\n[Verdict]")
     lines.append(f"  {verdict}")
 
     return "\n".join(lines)
@@ -517,6 +481,11 @@ async def run_comparison(
             "elapsed_s": round(toolbox_elapsed, 2),
             "summary": _summarize_document(toolbox["canonical"]),
         }
+    except NameError:
+        # A missing helper or constant is a bug in this script, not a pipeline
+        # failure: let it fail loudly instead of recording it as an engine
+        # error in the report (#646).
+        raise
     except Exception as exc:
         toolbox_elapsed = time.perf_counter() - toolbox_start
         report["engines"]["toolbox"] = {
@@ -581,125 +550,64 @@ def _write_artifacts(
     )
 
 
-async def run_comparison_with_reference(
-    file_path: Path,
-    reference_path: Path,
-    output_dir: Path,
-    mode: str = "normal",
-    *,
-    planner_backend: str = "internal",
-    execute_plan: bool = False,
-    enable_ocr: bool = False,
-) -> Path:
-    """Run PDDL+Toolbox and compare against a reference canonical document.
-
-    This is the fastest E2E validation: it loads a pre-computed reference
-        canonical document (from tests/fixtures/pipeline-comparison/canonical/)
-    and compares it against the toolbox output, without running any local
-    pipeline.
-
-    Args:
-        file_path: Input file to process with Toolbox.
-        reference_path: Path to the reference canonical JSON.
-        output_dir: Output directory for artifacts and report.
-        mode: Verbosity mode.
-        planner_backend: PDDL planner backend.
-        execute_plan: Whether to execute the plan.
-        enable_ocr: Whether to enable OCR.
-    """
-    output_dir.mkdir(parents=True, exist_ok=True)
-    tmpdir = output_dir / "tmp"
-    tmpdir.mkdir(parents=True, exist_ok=True)
-
-    # Load reference
-    reference = json.loads(reference_path.read_text(encoding="utf-8"))
-
-    report: dict[str, Any] = {
-        "source_file": str(file_path.resolve()),
-        "reference_file": str(reference_path.resolve()),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "mode": mode,
-        "comparison_protocol": COMPARISON_PROTOCOL,
-        "comparison_limitations": COMPARISON_LIMITATIONS,
-        "evaluation_identity": _evaluation_identity(file_path, reference_path, reference),
-        "engines": {},
-        "comparison": {},
-    }
-
-    # --- PDDL + Toolbox pipeline ---
-    toolbox_start = time.perf_counter()
-    try:
-        toolbox = await _run_pddl_toolbox(
-            file_path, tmpdir, mode=mode,
-            planner_backend=planner_backend,
-            execute_plan=execute_plan,
-            enable_ocr=enable_ocr,
-        )
-        toolbox_elapsed = time.perf_counter() - toolbox_start
-        _write_artifacts(toolbox, output_dir, "pddl_toolbox")
-        report["engines"]["pddl_toolbox"] = {
-            "status": "ok",
-            "elapsed_s": round(toolbox_elapsed, 2),
-            "summary": _summarize_document(toolbox["canonical"]),
-        }
-    except Exception as exc:
-        toolbox_elapsed = time.perf_counter() - toolbox_start
-        report["engines"]["pddl_toolbox"] = {
-            "status": "error",
-            "elapsed_s": round(toolbox_elapsed, 2),
-            "error_type": type(exc).__name__,
-            "error": str(exc),
-        }
-
-    # --- Comparison ---
-    toolbox_ok = report["engines"].get("pddl_toolbox", {}).get("status") == "ok"
-    if toolbox_ok:
-        comparison = _compare_documents(reference, toolbox["canonical"])
-        report["comparison"] = comparison
-        report["reference_summary"] = _summarize_document(reference)
-        verdict = _compute_verdict(comparison)
-        report["verdict"] = verdict
-    else:
-        tb_error = report["engines"]["pddl_toolbox"].get("error", "unknown error")
-        report["verdict"] = f"\u26a0\ufe0f  Toolbox falhou: {tb_error}"
-
-    # --- Cleanup and save ---
-    import shutil
-    shutil.rmtree(tmpdir, ignore_errors=True)
-
-    report_path = output_dir / "comparison_report.json"
-    report_path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    _write_run_metadata(output_dir, report, {
-        "mode": mode,
-        "planner_backend": planner_backend,
-        "execute_plan": execute_plan,
-        "enable_ocr": enable_ocr,
-    })
-
-    # Console summary
-    print(_format_comparison_summary(
-        report.get("comparison", {}),
-        0,
-        report["engines"].get("pddl_toolbox", {}).get("elapsed_s", 0),
-    ))
-
-    return report_path
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
 
+#: File suffixes accepted from a batch input directory. An explicit set avoids
+#: the ``*.[pj][np]g`` glob, which missed ``.jpeg`` and matched ``.jng``/``.ppg``.
+_INPUT_SUFFIXES = frozenset({".pdf", ".jpg", ".jpeg", ".png"})
+
+
 def _collect_inputs(file_or_dir: Path, recursive: bool) -> list[Path]:
-    """Collect input files from a path (single file or directory)."""
+    """Collect supported inputs from a path (an explicit file or a directory)."""
     if file_or_dir.is_file():
         return [file_or_dir]
-    pdfs = sorted(file_or_dir.rglob("*.pdf") if recursive else file_or_dir.glob("*.pdf"))
-    images = sorted(
-        file_or_dir.rglob("*.[pj][np]g") if recursive else file_or_dir.glob("*.[pj][np]g")
-    )
+    if not file_or_dir.is_dir():
+        return []
+    try:
+        paths = list(file_or_dir.rglob("*") if recursive else file_or_dir.iterdir())
+    except OSError:
+        return []
+    inputs = [
+        path
+        for path in paths
+        if path.is_file() and path.suffix.lower() in _INPUT_SUFFIXES
+    ]
+    pdfs = sorted(path for path in inputs if path.suffix.lower() == ".pdf")
+    images = sorted(path for path in inputs if path.suffix.lower() != ".pdf")
     return pdfs + images
+
+
+def _batch_input_root(input_path: Path) -> Path:
+    """The absolute base of a batch input: its directory, or a file's parent.
+
+    ``abspath`` normalises ``.``/``..`` without resolving symlinks, so a
+    symlinked entry keeps its name and stays under the input root (#671).
+    """
+    root = Path(os.path.abspath(input_path))
+    return root if root.is_dir() else root.parent
+
+
+def _relative_input(file_path: Path, input_root: Path) -> Path:
+    """``file_path`` relative to ``input_root``, without following its symlink."""
+    return Path(os.path.abspath(file_path)).relative_to(input_root)
+
+
+def _non_negative_int(value: str) -> int:
+    """argparse type for counts where a negative value would silently slice.
+
+    Mirrors ``scripts.bench.__main__._non_negative_int`` (#704); keep the two
+    copies in sync.
+    """
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected an integer") from exc
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be 0 or greater")
+    return number
 
 
 def parse_args() -> argparse.Namespace:
@@ -710,7 +618,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "input",
         type=Path,
-        help="Input file or directory with input files.",
+        help=(
+            "Input file, or a directory scanned for .pdf/.jpg/.jpeg/.png "
+            "(case-insensitive)."
+        ),
     )
     parser.add_argument(
         "-o",
@@ -749,7 +660,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--max-files",
-        type=int,
+        type=_non_negative_int,
         default=0,
         help="Maximum number of files to process in batch mode (0 = unlimited).",
     )
@@ -786,10 +697,11 @@ def main() -> int:
         results: list[dict[str, Any]] = []
         max_files = args.max_files or len(files)
         ref_dir = args.reference_dir
+        input_root = _batch_input_root(args.input)
 
         for i, file_path in enumerate(files[:max_files]):
-            rel = file_path.relative_to(args.input.resolve() if args.input.is_dir()
-                                         else args.input.parent)
+            rel = _relative_input(file_path, input_root)
+            absolute_file = input_root / rel
             stem = "_".join(rel.with_suffix("").parts)
             out_dir = output_base / stem
 
@@ -800,14 +712,14 @@ def main() -> int:
                 ref_path = args.reference
             else:
                 print(f"  [{i + 1}/{min(max_files, len(files))}] {rel} -- ERRO: --reference ou --reference-dir necessario")
-                results.append({"file": str(file_path), "status": "ERRO: sem referencia", "report_path": ""})
+                results.append({"file": str(absolute_file), "status": "ERRO: sem referencia", "report_path": ""})
                 continue
 
             print(f"\n[{i + 1}/{min(max_files, len(files))}] {rel}")
 
             report_path = asyncio.run(
                 run_comparison(
-                    file_path=file_path,
+                    file_path=absolute_file,
                     reference_path=ref_path,
                     output_dir=out_dir,
                     mode=args.mode,
@@ -818,7 +730,7 @@ def main() -> int:
             )
             report = json.loads(report_path.read_text(encoding="utf-8"))
             results.append({
-                "file": str(file_path),
+                "file": str(absolute_file),
                 "status": report.get("verdict", "?"),
                 "report_path": str(report_path),
             })

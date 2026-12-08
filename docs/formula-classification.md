@@ -23,12 +23,11 @@ data agent remains unchanged.
   The crop the model read becomes the picture (`metadata.src`), so the export
   shows the drawing it describes. Reconcile its processing obligations with
   `reconcile_reclassified_element_processing_needs`, which also drops the
-  formula-only needs (`normalize-formula`). The picture-enrichment pass skips
+  formula-only observations (`normalize-formula-detected`). The picture-enrichment pass skips
   this completed description, avoiding another visual request.
 - **Unresolved** (the model sets `classification_uncertain`): retain the source
   content and region, record classification metadata, skip mathematical
-  recognition, restrict `verbalize-formula` to `human-review` and drop
-  `normalize-formula`. This is an explicit escalation and may prevent automatic
+  recognition and restrict `verbalize-formula` to `human-review`. This is an explicit escalation and may prevent automatic
   job completion; it does not certify the region as mathematics.
 - **Unclassified** (no answer: an open provider breaker, no crop, a failed
   visual request): this is no evidence against mathematics, so the region keeps

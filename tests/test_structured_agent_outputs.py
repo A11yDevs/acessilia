@@ -5,17 +5,19 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from agno.run.base import RunStatus
 import pytest
+from agno.exceptions import ModelProviderError
+from agno.run.base import RunStatus
 from pydantic import ValidationError
 
-from backend.agents.output_schemas import (
+from acessilia_core.agents.output_schemas import (
     DataOutput,
     VisionOutput,
     validate_structured_content,
     validate_structured_run,
 )
-from backend.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from tests.core_config_support import model_config, toolbox_config
 
 
 @pytest.mark.parametrize(
@@ -108,9 +110,12 @@ def test_a_description_with_only_a_formula_becomes_a_formula(description: str) -
     assert VisionOutput.model_validate(output.model_dump()) == output
 
 
-def test_a_description_with_neither_text_nor_formula_is_still_rejected() -> None:
+@pytest.mark.parametrize("description", ["", "   "])
+def test_a_description_with_neither_text_nor_formula_is_still_rejected(description: str) -> None:
     with pytest.raises(ValidationError, match="description is required"):
-        validate_structured_content(_vision_json(kind="description"), VisionOutput)
+        validate_structured_content(
+            _vision_json(kind="description", description=description), VisionOutput
+        )
 
 
 def test_json_content_is_validated_into_the_requested_schema() -> None:
@@ -206,7 +211,8 @@ def test_data_table_preserves_cells_spans_and_warnings_in_canonical_ast() -> Non
     assert ast["metadata"]["warnings"] == ["Uma célula está ilegível."]
 
     document = build_canonical_document(
-        {"pages": [{"blocks": [{"type": "table", "table_ast": ast}]}]}
+        {"pages": [{"blocks": [{"type": "table", "table_ast": ast}]}]},
+        toolbox=toolbox_config(),
     )
     table = document["sections"][0]["blocks"][0]
     assert table["rows"][1] == ["Arroz", ""]
@@ -315,7 +321,7 @@ def test_all_header_table_keeps_final_row_in_body() -> None:
 
 @pytest.mark.asyncio
 async def test_vision_agent_requests_and_returns_its_output_schema(monkeypatch) -> None:
-    from backend.agents import vision_agent as vision_module
+    from acessilia_core.agents import vision_agent as vision_module
 
     captured: dict = {}
 
@@ -334,14 +340,10 @@ async def test_vision_agent_requests_and_returns_its_output_schema(monkeypatch) 
             }
             return type("Response", (), {"content": content})()
 
-    async def run_inline(function, *args):
-        return function(*args)
-
     monkeypatch.setattr(vision_module, "Agent", FakeAgent)
-    monkeypatch.setattr(vision_module, "get_agno_model", lambda **_kwargs: object())
-    monkeypatch.setattr(vision_module.asyncio, "to_thread", run_inline)
+    monkeypatch.setattr(vision_module, "get_agno_model", lambda *_args, **_kwargs: object())
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image"
     )
 
@@ -356,7 +358,7 @@ TRUNCATED_FORMULA = '{\n  "kind": "formula",\n  "formula_latex": "x = ' + "\\\\t
 
 
 def _scripted_vision_agent(monkeypatch, answers: list[object]):
-    from backend.agents import vision_agent as vision_module
+    from acessilia_core.agents import vision_agent as vision_module
 
     calls: list[dict] = []
 
@@ -371,17 +373,46 @@ def _scripted_vision_agent(monkeypatch, answers: list[object]):
                 raise answer
             return type("Response", (), {"content": answer})()
 
-    async def run_inline(function, *args):
-        return function(*args)
-
     monkeypatch.setattr(vision_module, "Agent", FakeAgent)
-    monkeypatch.setattr(vision_module, "get_agno_model", lambda **_kwargs: object())
-    monkeypatch.setattr(vision_module.asyncio, "to_thread", run_inline)
+    monkeypatch.setattr(vision_module, "get_agno_model", lambda *_args, **_kwargs: object())
     return vision_module, calls
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", ["describe_region", "inspect_page"])
+async def test_each_vision_call_takes_its_model_and_deadline_from_the_agent_models(
+    monkeypatch, model_calls, call
+) -> None:
+    """The agent's ``ModelConfig`` (distinct values, not the settings') reaches the
+    model factory and bounds the call."""
+    vision_module, _ = _scripted_vision_agent(
+        monkeypatch, [VALID_FORMULA if call == "describe_region" else BLANK_PAGE]
+    )
+    models = model_config(model_call_timeout_seconds=17)
+    built, deadlines = [], []
+    run = model_calls.run
+
+    async def capture_deadline(function, *, timeout, label):
+        deadlines.append(timeout)
+        return await run(function, timeout=timeout, label=label)
+
+    monkeypatch.setattr(
+        vision_module, "get_agno_model", lambda m, _t, **_k: built.append(m) or object()
+    )
+    monkeypatch.setattr(model_calls, "run", capture_deadline)
+    agent = vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=models)
+
+    if call == "describe_region":
+        await agent.describe_region(b"image", "embedded_image")
+    else:
+        await agent.inspect_page(b"image", page_num=1, total_pages=1)
+
+    assert built and all(m is models for m in built)
+    assert deadlines == [vision_module.model_call_deadline(17)]
+
+
 def _context_retry_vision(monkeypatch, answers: list[object]):
-    from backend.agents import vision_agent as vision_module
+    from acessilia_core.agents import vision_agent as vision_module
 
     calls: list[dict] = []
     model_budgets: list[int | None] = []
@@ -400,16 +431,12 @@ def _context_retry_vision(monkeypatch, answers: list[object]):
                 return answer
             return type("Response", (), {"content": answer})()
 
-    def fake_model(**kwargs):
+    def fake_model(*_args, **kwargs):
         model_budgets.append(kwargs["max_tokens"])
         return object()
 
-    async def run_inline(function, *args):
-        return function(*args)
-
     monkeypatch.setattr(vision_module, "Agent", FakeAgent)
     monkeypatch.setattr(vision_module, "get_agno_model", fake_model)
-    monkeypatch.setattr(vision_module.asyncio, "to_thread", run_inline)
     return vision_module, calls, model_budgets
 
 
@@ -425,7 +452,7 @@ VALID_FORMULA = {
 
 @pytest.mark.asyncio
 async def test_vision_agent_retries_a_truncated_answer(monkeypatch) -> None:
-    from backend.tools.logger import logger
+    from acessilia_core.logger import logger
 
     vision_module, calls = _scripted_vision_agent(
         monkeypatch, [TRUNCATED_FORMULA, VALID_FORMULA]
@@ -433,7 +460,7 @@ async def test_vision_agent_retries_a_truncated_answer(monkeypatch) -> None:
     infos: list[str] = []
     sink = logger.add(infos.append, level="INFO", format="{message}")
     try:
-        result = await vision_module.VisionAgent().describe_region(
+        result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
             b"image", "embedded_image", page_num=25
         )
     finally:
@@ -452,8 +479,8 @@ async def test_vision_agent_retries_a_truncated_answer(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_vision_agent_gives_up_after_its_attempts(monkeypatch) -> None:
-    from backend.agents.vision_agent import REGION_ATTEMPTS
-    from backend.tools.logger import logger
+    from acessilia_core.agents.vision_agent import REGION_ATTEMPTS
+    from acessilia_core.logger import logger
 
     vision_module, calls = _scripted_vision_agent(
         monkeypatch, [TRUNCATED_FORMULA] * REGION_ATTEMPTS
@@ -470,7 +497,7 @@ async def test_vision_agent_gives_up_after_its_attempts(monkeypatch) -> None:
         ),
     ]
     try:
-        result = await vision_module.VisionAgent().describe_region(
+        result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
             b"image", "embedded_image", page_num=25
         )
     finally:
@@ -493,10 +520,10 @@ async def test_vision_agent_does_not_retry_a_provider_failure(monkeypatch) -> No
     # A timeout gets one more try (see the timeout tests below); any other
     # provider error may be permanent and fails at once.
     vision_module, calls = _scripted_vision_agent(
-        monkeypatch, [RuntimeError("HTTP 500 from the provider"), VALID_FORMULA]
+        monkeypatch, [ModelProviderError("HTTP 500 from the provider"), VALID_FORMULA]
     )
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", page_num=25
     )
 
@@ -522,10 +549,10 @@ async def test_context_overflow_retries_full_page_with_smaller_image_and_token_c
 
     from PIL import Image as PILImage
 
-    from backend.agents.run_helpers import AgentRunError
+    from acessilia_core.agents.run_helpers import AgentRunError
+    from acessilia_core.i18n import reset_request_locale, set_request_locale
+    from acessilia_core.logger import logger
     from backend.config.settings import settings
-    from backend.i18n import reset_request_locale, set_request_locale
-    from backend.tools.logger import logger
 
     vision_module, calls, budgets = _context_retry_vision(
         monkeypatch,
@@ -534,12 +561,11 @@ async def test_context_overflow_retries_full_page_with_smaller_image_and_token_c
             VALID_FORMULA,
         ],
     )
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
     monkeypatch.setattr(settings, "vision_region_max_tokens", 1234)
     model_options = []
     model_factory = vision_module.get_agno_model
 
-    def capture_model(**kwargs):
+    def capture_model(*_args, **kwargs):
         model_options.append(kwargs)
         return model_factory(**kwargs)
 
@@ -559,7 +585,7 @@ async def test_context_overflow_retries_full_page_with_smaller_image_and_token_c
     # Pinned, so the expected English message holds on a pt_BR machine too.
     token = set_request_locale("en_US")
     try:
-        result = await vision_module.VisionAgent().describe_region(
+        result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
             image, "full_page_image", page_num=14, total_pages=14
         )
     finally:
@@ -587,7 +613,7 @@ async def test_context_overflow_retries_full_page_with_smaller_image_and_token_c
 
 @pytest.mark.asyncio
 async def test_context_retry_does_not_consume_a_region_answer_attempt(monkeypatch, fake_toolbox_render):
-    from backend.agents.run_helpers import AgentRunError
+    from acessilia_core.agents.run_helpers import AgentRunError
     from backend.config.settings import settings
 
     vision_module, calls, budgets = _context_retry_vision(
@@ -598,10 +624,9 @@ async def test_context_retry_does_not_consume_a_region_answer_attempt(monkeypatc
             VALID_FORMULA,
         ],
     )
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
     monkeypatch.setattr(settings, "vision_region_max_tokens", 1234)
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         _png_bytes(400, 240), "full_page_image", page_num=14, total_pages=14
     )
 
@@ -618,14 +643,12 @@ async def test_context_retry_does_not_consume_a_region_answer_attempt(monkeypatc
 async def test_context_overflow_is_critical_only_after_the_smaller_request_fails(
     monkeypatch, fake_toolbox_render,
 ):
-    from backend.agents.run_helpers import AgentRunError
-    from backend.config.settings import settings
-    from backend.i18n import reset_request_locale, set_request_locale
-    from backend.tools.logger import logger
+    from acessilia_core.agents.run_helpers import AgentRunError
+    from acessilia_core.i18n import reset_request_locale, set_request_locale
+    from acessilia_core.logger import logger
 
     error = AgentRunError("model run failed: maximum context length exceeded")
     vision_module, calls, _ = _context_retry_vision(monkeypatch, [error, error])
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
     warnings: list[str] = []
     critical: list[str] = []
     sinks = [
@@ -640,7 +663,7 @@ async def test_context_overflow_is_critical_only_after_the_smaller_request_fails
     # Pinned, so the expected English message holds on a pt_BR machine too.
     token = set_request_locale("en_US")
     try:
-        result = await vision_module.VisionAgent().describe_region(
+        result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
             _png_bytes(400, 240), "full_page_image", page_num=11, total_pages=14
         )
     finally:
@@ -686,10 +709,9 @@ async def test_context_overflow_from_the_run_status_is_recovered(
             VALID_FORMULA,
         ],
     )
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
     monkeypatch.setattr(settings, "vision_region_max_tokens", 1234)
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         _png_bytes(400, 240), "full_page_image", page_num=14, total_pages=14
     )
 
@@ -703,7 +725,7 @@ async def test_context_overflow_from_the_run_status_is_recovered(
 async def test_page_inspection_recovers_with_the_whole_page_budget(
     monkeypatch, fake_toolbox_render
 ):
-    from backend.agents.output_schemas import PageInspectionOutput
+    from acessilia_core.agents.output_schemas import PageInspectionOutput
     from backend.config.settings import settings
 
     vision_module, calls, budgets = _context_retry_vision(
@@ -714,13 +736,13 @@ async def test_page_inspection_recovers_with_the_whole_page_budget(
     model_options = []
     model_factory = vision_module.get_agno_model
 
-    def capture_model(**kwargs):
+    def capture_model(*_args, **kwargs):
         model_options.append(kwargs)
         return model_factory(**kwargs)
 
     monkeypatch.setattr(vision_module, "get_agno_model", capture_model)
 
-    output = await vision_module.VisionAgent().inspect_page(
+    output = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).inspect_page(
         _png_bytes(400, 240), page_num=11, total_pages=14
     )
 
@@ -732,9 +754,8 @@ async def test_page_inspection_recovers_with_the_whole_page_budget(
 
 @pytest.mark.asyncio
 async def test_a_failed_toolbox_render_lets_the_context_error_stand(monkeypatch):
-    from backend.config.settings import settings
-    from backend.tools import vision_payload
-    from backend.tools.logger import logger
+    from acessilia_core.logger import logger
+    from acessilia_core.toolbox import vision_payload
 
     def unreachable_toolbox(*_args, **_kwargs):
         raise ValueError("Toolbox base_url must be an absolute http(s) URL")
@@ -744,11 +765,10 @@ async def test_a_failed_toolbox_render_lets_the_context_error_stand(monkeypatch)
         monkeypatch,
         [_errored_run("error", "Context size has been exceeded."), VALID_FORMULA],
     )
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
     critical: list[str] = []
     sink = logger.add(critical.append, level="CRITICAL", format="{message}")
     try:
-        result = await vision_module.VisionAgent().describe_region(
+        result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
             _png_bytes(400, 240), "full_page_image", page_num=11, total_pages=14
         )
     finally:
@@ -757,6 +777,31 @@ async def test_a_failed_toolbox_render_lets_the_context_error_stand(monkeypatch)
     assert result is None
     assert len(calls) == 1
     assert len(critical) == 1 and "Context size has been exceeded" in critical[0]
+
+
+@pytest.mark.asyncio
+async def test_the_smaller_image_is_rendered_with_the_agent_toolbox_config(monkeypatch):
+    """The context retry renders on the run's Toolbox, not one built from the settings."""
+    from acessilia_core.toolbox import vision_payload
+
+    run_toolbox = toolbox_config(retries=7)
+    seen = []
+
+    def factory(_cls, toolbox, **_kwargs):
+        seen.append(toolbox)
+        raise ValueError("stop after the config is seen")
+
+    monkeypatch.setattr(vision_payload, "make_toolbox_client", factory)
+    vision_module, _, _ = _context_retry_vision(
+        monkeypatch,
+        [_errored_run("error", "Context size has been exceeded."), VALID_FORMULA],
+    )
+
+    await vision_module.VisionAgent(region_cache=None, toolbox=run_toolbox, models=model_config()).describe_region(
+        _png_bytes(400, 240), "full_page_image", page_num=11, total_pages=14
+    )
+
+    assert seen == [run_toolbox] and seen[0] is run_toolbox
 
 
 #: 006.pdf, page 23 (a periodic table): the description was whole and
@@ -782,13 +827,13 @@ TRUNCATED_IN_THE_DESCRIPTION = (
 
 @pytest.mark.asyncio
 async def test_a_description_cut_off_in_a_later_field_is_salvaged(monkeypatch) -> None:
-    from backend.agents.vision_agent import REGION_ATTEMPTS, SALVAGE_WARNING
+    from acessilia_core.agents.vision_agent import REGION_ATTEMPTS, SALVAGE_WARNING
 
     vision_module, calls = _scripted_vision_agent(
         monkeypatch, [TRUNCATED_IN_A_LATER_FIELD] * REGION_ATTEMPTS
     )
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", page_num=23
     )
 
@@ -807,13 +852,13 @@ async def test_a_description_cut_off_in_a_later_field_is_salvaged(monkeypatch) -
 
 @pytest.mark.asyncio
 async def test_a_looping_description_is_salvaged_without_the_loop(monkeypatch) -> None:
-    from backend.agents.vision_agent import REGION_ATTEMPTS
+    from acessilia_core.agents.vision_agent import REGION_ATTEMPTS
 
     vision_module, _ = _scripted_vision_agent(
         monkeypatch, [TRUNCATED_IN_THE_DESCRIPTION] * REGION_ATTEMPTS
     )
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", page_num=23
     )
 
@@ -824,13 +869,13 @@ async def test_a_looping_description_is_salvaged_without_the_loop(monkeypatch) -
 
 
 def test_a_description_over_the_region_budget_is_truncated_and_warns() -> None:
-    from backend.agents.vision_agent import (
+    from acessilia_core.agents.vision_agent import (
         DESCRIPTION_CHARS_PER_TOKEN,
         _truncate_description,
     )
+    from acessilia_core.i18n import t
+    from acessilia_core.i18n.log_messages import MSG_VISION_TRUNCATION_NOTICE
     from backend.config.settings import settings
-    from backend.i18n import t
-    from backend.log_messages import MSG_VISION_TRUNCATION_NOTICE
 
     limit_chars = settings.vision_region_max_tokens * DESCRIPTION_CHARS_PER_TOKEN
     output = VisionOutput(
@@ -855,7 +900,7 @@ def test_a_description_over_the_region_budget_is_truncated_and_warns() -> None:
 
 
 def test_a_description_within_the_region_budget_is_kept_whole() -> None:
-    from backend.agents.vision_agent import _truncate_description
+    from acessilia_core.agents.vision_agent import _truncate_description
     from backend.config.settings import settings
 
     output = VisionOutput(
@@ -882,7 +927,7 @@ async def test_a_region_on_the_general_budget_is_never_truncated(monkeypatch) ->
         [{"kind": "description", "description": description, "language": "en", "confidence": 0.9}],
     )
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", full_budget=True
     )
 
@@ -894,7 +939,7 @@ async def test_a_region_on_the_general_budget_is_never_truncated(monkeypatch) ->
 
 @pytest.mark.asyncio
 async def test_a_rate_limited_region_waits_and_is_retried(monkeypatch) -> None:
-    from backend.agents.vision_agent import REGION_ATTEMPTS, _RATE_LIMIT_RETRIES
+    from acessilia_core.agents.vision_agent import _RATE_LIMIT_RETRIES
 
     class RateLimited(Exception):
         status_code = 429
@@ -904,7 +949,7 @@ async def test_a_rate_limited_region_waits_and_is_retried(monkeypatch) -> None:
     )
     monkeypatch.setattr(vision_module, "_RATE_LIMIT_RETRY_SECONDS", 0)
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", page_num=7
     )
 
@@ -918,39 +963,45 @@ async def test_a_rate_limited_region_waits_and_is_retried(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_a_hung_model_call_is_abandoned_at_the_deadline(monkeypatch) -> None:
     """The HTTP timeout is per read; a call that never answers must still end."""
-    import time
+    import asyncio
+    import threading
 
-    from backend.agents import vision_agent as vision_module
-    from backend.config.settings import settings
+    from acessilia_core.agents import model_call_policy, vision_agent as vision_module
+
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
 
     class HangingAgent:
         def __init__(self, **_kwargs):
             pass
 
         def run(self, **_kwargs):
-            time.sleep(1)
-            raise AssertionError("the caller should already have given up")
+            started.set()
+            try:
+                release.wait()
+                raise AssertionError("the caller should already have given up")
+            finally:
+                finished.set()
 
     monkeypatch.setattr(vision_module, "Agent", HangingAgent)
-    monkeypatch.setattr(vision_module, "get_agno_model", lambda **_kwargs: object())
-    monkeypatch.setattr(settings, "model_call_timeout_seconds", 0)
-    monkeypatch.setattr(vision_module, "CALL_DEADLINE_GRACE_SECONDS", 0.05)
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
+    monkeypatch.setattr(vision_module, "get_agno_model", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(model_call_policy, "CALL_DEADLINE_GRACE_SECONDS", 0.05)
 
-    started = time.monotonic()
-    result = await vision_module.VisionAgent().describe_region(
+    call = asyncio.create_task(vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config(model_call_timeout_seconds=0)).describe_region(
         b"image", "full_page_image", page_num=14
-    )
-
-    assert result is None
-    assert time.monotonic() - started < 2
+    ))
+    try:
+        assert await asyncio.wait_for(call, 2) is None
+        assert started.is_set() and not finished.is_set()
+    finally:
+        release.set()
+        call.cancel()
+        await asyncio.gather(call, return_exceptions=True)
 
 
 @pytest.mark.asyncio
 async def test_a_provider_timeout_is_not_rewritten_as_the_deadline(monkeypatch) -> None:
     """A call that raises TimeoutError itself finishes; only an expiry is ours."""
-    from backend.agents import vision_agent as vision_module
-    from backend.config.settings import settings
+    from acessilia_core.agents import vision_agent as vision_module
 
     class ProviderTimeoutAgent:
         def __init__(self, **_kwargs):
@@ -960,24 +1011,21 @@ async def test_a_provider_timeout_is_not_rewritten_as_the_deadline(monkeypatch) 
             raise TimeoutError("provider gave up")
 
     monkeypatch.setattr(vision_module, "Agent", ProviderTimeoutAgent)
-    monkeypatch.setattr(vision_module, "get_agno_model", lambda **_kwargs: object())
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
+    monkeypatch.setattr(vision_module, "get_agno_model", lambda *_args, **_kwargs: object())
 
     with pytest.raises(TimeoutError, match="provider gave up"):
-        await vision_module.VisionAgent().inspect_page(b"image", 1, 1)
+        await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).inspect_page(b"image", 1, 1)
 
 
 @pytest.mark.asyncio
 async def test_a_call_that_times_out_is_tried_once_more(monkeypatch) -> None:
     """A stalled provider says nothing about the image, like a rate limit."""
-    from backend.config.settings import settings
 
     vision_module, calls = _scripted_vision_agent(
         monkeypatch, [TimeoutError("provider gave up"), VALID_FORMULA]
     )
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", page_num=14
     )
 
@@ -990,16 +1038,14 @@ async def test_a_call_that_times_out_is_tried_once_more(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_a_call_that_keeps_timing_out_reports_the_error(monkeypatch) -> None:
-    from backend.agents.vision_agent import _TIMEOUT_RETRIES
-    from backend.config.settings import settings
+    from acessilia_core.agents.vision_agent import _TIMEOUT_RETRIES
 
     vision_module, calls = _scripted_vision_agent(
         monkeypatch, [TimeoutError("provider gave up")] * (_TIMEOUT_RETRIES + 1)
     )
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
     errors: list[str] = []
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", page_num=14, errors=errors
     )
 
@@ -1010,7 +1056,7 @@ async def test_a_call_that_keeps_timing_out_reports_the_error(monkeypatch) -> No
 
 @pytest.mark.asyncio
 async def test_a_rate_limit_budget_exhausted_degrades_the_region(monkeypatch) -> None:
-    from backend.agents.vision_agent import _RATE_LIMIT_RETRIES
+    from acessilia_core.agents.vision_agent import _RATE_LIMIT_RETRIES
 
     class RateLimited(Exception):
         status_code = 429
@@ -1020,7 +1066,7 @@ async def test_a_rate_limit_budget_exhausted_degrades_the_region(monkeypatch) ->
     )
     monkeypatch.setattr(vision_module, "_RATE_LIMIT_RETRY_SECONDS", 0)
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", page_num=7
     )
 
@@ -1039,7 +1085,7 @@ async def test_an_incomplete_run_rejected_as_a_rate_limit_is_retried(monkeypatch
     )
     monkeypatch.setattr(vision_module, "_RATE_LIMIT_RETRY_SECONDS", 0)
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", page_num=7
     )
 
@@ -1065,7 +1111,7 @@ async def test_completed_content_mentioning_429_is_not_mistaken_for_a_rate_limit
         ],
     )
 
-    result = await vision_module.VisionAgent().describe_region(
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
         b"image", "embedded_image", page_num=7
     )
 
@@ -1077,20 +1123,39 @@ async def test_completed_content_mentioning_429_is_not_mistaken_for_a_rate_limit
 
 @pytest.mark.asyncio
 async def test_an_identical_region_reuses_the_cached_description(monkeypatch, tmp_path) -> None:
-    from backend.config.settings import settings
     from backend.services import cache as cache_module
 
     vision_module, calls = _scripted_vision_agent(monkeypatch, [VALID_FORMULA])
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", True)
     monkeypatch.setattr(cache_module, "CACHE_DIR", tmp_path / "cache")
 
-    first = await vision_module.VisionAgent().describe_region(b"image", "embedded_image")
-    second = await vision_module.VisionAgent().describe_region(b"image", "embedded_image")
+    first = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
+    second = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
 
     assert isinstance(first, VisionOutput)
     assert second.model_dump(mode="json") == first.model_dump(mode="json")
     # The second identical call never reached the model.
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_agent_without_the_region_cache_neither_reads_nor_writes_it(
+    monkeypatch, tmp_path
+) -> None:
+    """``region_cache=None`` asks the model even when an entry is stored, and stores nothing."""
+    from backend.services import cache as cache_module
+
+    vision_module, calls = _scripted_vision_agent(monkeypatch, [VALID_FORMULA] * 3)
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setattr(cache_module, "CACHE_DIR", cache_dir)
+
+    await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
+    stored = sorted(cache_dir.rglob("*"))
+    await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
+    await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(b"other", "embedded_image")
+
+    assert stored
+    assert len(calls) == 3
+    assert sorted(cache_dir.rglob("*")) == stored
 
 
 @pytest.mark.asyncio
@@ -1107,11 +1172,10 @@ async def test_a_truncated_description_is_not_cached(monkeypatch, tmp_path) -> N
         "warnings": [],
     }
     vision_module, calls = _scripted_vision_agent(monkeypatch, [long_answer, long_answer])
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", True)
     monkeypatch.setattr(cache_module, "CACHE_DIR", tmp_path / "cache")
 
-    first = await vision_module.VisionAgent().describe_region(b"image", "embedded_image")
-    second = await vision_module.VisionAgent().describe_region(b"image", "embedded_image")
+    first = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
+    second = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
 
     # A truncated answer is degraded: a rerun asks the model again instead of
     # being served the same cut text for the TTL.
@@ -1122,18 +1186,16 @@ async def test_a_truncated_description_is_not_cached(monkeypatch, tmp_path) -> N
 
 @pytest.mark.asyncio
 async def test_a_salvaged_description_is_not_cached(monkeypatch, tmp_path) -> None:
-    from backend.agents.vision_agent import REGION_ATTEMPTS
-    from backend.config.settings import settings
+    from acessilia_core.agents.vision_agent import REGION_ATTEMPTS
     from backend.services import cache as cache_module
 
     vision_module, calls = _scripted_vision_agent(
         monkeypatch, [TRUNCATED_IN_A_LATER_FIELD] * (2 * REGION_ATTEMPTS)
     )
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", True)
     monkeypatch.setattr(cache_module, "CACHE_DIR", tmp_path / "cache")
 
-    first = await vision_module.VisionAgent().describe_region(b"image", "embedded_image")
-    second = await vision_module.VisionAgent().describe_region(b"image", "embedded_image")
+    first = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
+    second = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
 
     assert isinstance(first, VisionOutput) and isinstance(second, VisionOutput)
     assert first.warnings and second.warnings
@@ -1141,41 +1203,35 @@ async def test_a_salvaged_description_is_not_cached(monkeypatch, tmp_path) -> No
     assert len(calls) == 2 * REGION_ATTEMPTS
 
 
-def test_the_region_cache_key_varies_with_what_the_answer_depends_on(monkeypatch) -> None:
-    from backend.agents.vision_agent import _region_cache_extra
-    from backend.config.settings import settings
-    from backend.i18n import reset_request_locale, set_request_locale
+def test_the_region_cache_key_varies_with_what_the_answer_depends_on() -> None:
+    from acessilia_core.agents.vision_agent import _region_cache_extra
+    from acessilia_core.i18n import reset_request_locale, set_request_locale
 
-    monkeypatch.setattr(settings, "ai_client", "openrouter")
-    monkeypatch.setattr(settings, "openrouter_model", "test/model")
+    openrouter = model_config(ai_client="openrouter", openrouter_model="test/model")
+
+    def key(prompt="a prompt", mode="medio", budget=2000, models=openrouter, **kwargs):
+        return _region_cache_extra(prompt, mode, budget, models, **kwargs)
 
     token = set_request_locale("en_US")
-    base = _region_cache_extra("a prompt", "medio", 2000)
+    base = key()
     reset_request_locale(token)
 
-    assert _region_cache_extra("another prompt", "medio", 2000) != base
-    assert _region_cache_extra("a prompt", "detalhado", 2000) != base
-    assert _region_cache_extra("a prompt", "medio", 1500) != base
+    assert key(prompt="another prompt") != base
+    assert key(mode="detalhado") != base
+    assert key(budget=1500) != base
     # The same model name under another client is a different ask.
-    monkeypatch.setattr(settings, "ai_client", "ollama")
-    monkeypatch.setattr(settings, "ollama_model", "test/model")
-    assert _region_cache_extra("a prompt", "medio", 2000) != base
-    monkeypatch.setattr(settings, "ai_client", "toolbox")
-    monkeypatch.setattr(settings, "toolbox_vlm_provider", "test/model")
-    assert _region_cache_extra("a prompt", "medio", 2000) != base
-    monkeypatch.setattr(settings, "ai_client", "openrouter")
+    assert key(models=model_config(ai_client="ollama", ollama_model="test/model")) != base
+    assert key(
+        models=model_config(ai_client="toolbox", toolbox_vlm_provider="test/model")
+    ) != base
     # The stored notice text is localized, so the locale is part of the key.
     token = set_request_locale("pt_BR")
-    localized = _region_cache_extra("a prompt", "medio", 2000)
+    localized = key()
     reset_request_locale(token)
     assert localized != base
 
-    full_page_key = _region_cache_extra(
-        "a prompt", "medio", None, context_retry_max_tokens=2000
-    )
-    assert _region_cache_extra(
-        "a prompt", "medio", None, context_retry_max_tokens=1500
-    ) != full_page_key
+    full_page_key = key(budget=None, context_retry_max_tokens=2000)
+    assert key(budget=None, context_retry_max_tokens=1500) != full_page_key
 
 
 BLANK_PAGE = {"kind": "blank", "language": "und", "confidence": 0.9}
@@ -1200,18 +1256,18 @@ BLANK_PAGE = {"kind": "blank", "language": "und", "confidence": 0.9}
     ids=["picture", "full-page", "region-inspection", "page-inspection"],
 )
 async def test_the_token_budget_of_each_vision_call(monkeypatch, call, answer, budget) -> None:
-    from backend.config.settings import settings
-
     vision_module, _ = _scripted_vision_agent(monkeypatch, [answer])
     budgets: list = []
     monkeypatch.setattr(
         vision_module,
         "get_agno_model",
-        lambda **kwargs: budgets.append(kwargs.get("max_tokens")),
+        lambda *_args, **kwargs: budgets.append(kwargs.get("max_tokens")),
     )
-    monkeypatch.setattr(settings, "vision_region_max_tokens", 1234)
 
-    await call(vision_module.VisionAgent())
+    await call(vision_module.VisionAgent(
+        region_cache=None, toolbox=toolbox_config(),
+        models=model_config(vision_region_max_tokens=1234),
+    ))
 
     assert budgets == [budget]
 
@@ -1222,34 +1278,34 @@ async def test_the_token_budget_of_each_vision_call(monkeypatch, call, answer, b
     [
         # Complete, but with an unquoted label inside the description.
         '{"kind": "description", "description": "A bar chart of monthly revenue '
-        'for the whole year, labelled "Revenue" on its axis.", "language": "en", '
+        + 'for the whole year, labelled "Revenue" on its axis.", "language": "en", '
         '"confidence": 0.9}',
         # Complete, but with an invalid escape.
         '{"kind": "description", "description": "A bar chart of monthly revenue '
-        'for the whole year \\q with its axis.", "language": "en", "confidence": 0.9}',
+        + 'for the whole year \\q with its axis.", "language": "en", "confidence": 0.9}',
     ],
     ids=["inner-quote", "invalid-escape"],
 )
 async def test_an_answer_malformed_before_its_end_is_not_salvaged(monkeypatch, answer) -> None:
     """Only a cut answer is salvaged; a malformed one would be kept as a fragment."""
-    from backend.agents.vision_agent import REGION_ATTEMPTS
+    from acessilia_core.agents.vision_agent import REGION_ATTEMPTS
 
     vision_module, _ = _scripted_vision_agent(monkeypatch, [answer] * REGION_ATTEMPTS)
 
-    result = await vision_module.VisionAgent().describe_region(b"image", "embedded_image")
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
 
     assert result is None
 
 
 @pytest.mark.asyncio
 async def test_inspect_page_retries_a_truncated_answer(monkeypatch) -> None:
-    from backend.agents.output_schemas import PageInspectionOutput
+    from acessilia_core.agents.output_schemas import PageInspectionOutput
 
     truncated = '{\n  "kind": "content",\n  "description": "' + "a " * 200
     blank = {"kind": "blank", "language": "und", "confidence": 0.9}
     vision_module, calls = _scripted_vision_agent(monkeypatch, [truncated, blank])
 
-    output = await vision_module.VisionAgent().inspect_page(b"image", page_num=2, total_pages=3)
+    output = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).inspect_page(b"image", page_num=2, total_pages=3)
 
     assert isinstance(output, PageInspectionOutput) and output.kind == "blank"
     assert len(calls) == 2
@@ -1258,7 +1314,7 @@ async def test_inspect_page_retries_a_truncated_answer(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_data_agent_rejects_output_for_the_wrong_region_kind(monkeypatch) -> None:
-    from backend.agents import data_agent as data_module
+    from acessilia_core.agents import data_agent as data_module
 
     class FakeAgent:
         def __init__(self, **_kwargs):
@@ -1273,24 +1329,27 @@ async def test_data_agent_rejects_output_for_the_wrong_region_kind(monkeypatch) 
             )
             return type("Response", (), {"content": content})()
 
-    async def run_inline(function, *args):
-        return function(*args)
-
     monkeypatch.setattr(data_module, "Agent", FakeAgent)
-    monkeypatch.setattr(data_module, "get_agno_model", lambda **_kwargs: object())
+    monkeypatch.setattr(data_module, "get_agno_model", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(data_module, "load_region_prompt", lambda _key: "prompt")
-    monkeypatch.setattr(data_module.asyncio, "to_thread", run_inline)
 
-    result = await data_module.DataAgent().process_region(b"image", "table")
+    result = await data_module.DataAgent(models=model_config(), toolbox=toolbox_config()).process_region(b"image", "table")
 
     assert result is None
 
 
 @pytest.mark.asyncio
-async def test_data_agent_uses_larger_token_budget_for_tables(monkeypatch) -> None:
-    from backend.agents import data_agent as data_module
+async def test_data_agent_uses_larger_token_budget_for_tables(monkeypatch, model_calls) -> None:
+
+    from acessilia_core.agents import data_agent as data_module
 
     captured: dict[str, object] = {}
+    deadlines: list[float] = []
+    run = model_calls.run
+
+    async def capture_deadline(call, *, timeout, label):
+        deadlines.append(timeout)
+        return await run(call, timeout=timeout, label=label)
 
     class FakeAgent:
         def __init__(self, **kwargs):
@@ -1305,37 +1364,37 @@ async def test_data_agent_uses_larger_token_budget_for_tables(monkeypatch) -> No
             )
             return type("Response", (), {"content": content})()
 
-    async def run_inline(function, *args):
-        return function(*args)
-
     monkeypatch.setattr(data_module, "Agent", FakeAgent)
     monkeypatch.setattr(
         data_module,
         "get_agno_model",
-        lambda **kwargs: (captured.update(model_kwargs=kwargs) or object()),
+        lambda *_args, **kwargs: (captured.update(model_kwargs=kwargs) or object()),
     )
     monkeypatch.setattr(data_module, "load_region_prompt", lambda _key: "prompt")
-    monkeypatch.setattr(data_module.asyncio, "to_thread", run_inline)
-    monkeypatch.setattr(data_module.settings, "data_agent_max_tokens", 8192)
-    monkeypatch.setattr(data_module.settings, "data_agent_timeout_seconds", 3600)
+    monkeypatch.setattr(model_calls, "run", capture_deadline)
+    models = model_config(data_agent_max_tokens=8191, data_agent_timeout_seconds=3599)
 
-    result = await data_module.DataAgent().process_region(b"image", "table")
+    result = await data_module.DataAgent(models=models, toolbox=toolbox_config()).process_region(
+        b"image", "table"
+    )
 
     assert result is not None and result.kind == "table"
     # Table transcription keeps the long ceiling: a local Ollama may run long
     # with the 8192-token budget.
     assert captured["model_kwargs"] == {
-        "max_tokens": 8192,
-        "timeout_seconds": 3600,
+        "max_tokens": 8191,
+        "timeout_seconds": 3599,
+        "max_retries": 0,
     }
     assert captured["output_schema"] is DataOutput
+    assert deadlines == [3629]
 
 
 def test_run_content_raises_when_the_run_failed() -> None:
     """Agno reports provider errors as a run with status=error, not an exception."""
     from agno.run.base import RunStatus
 
-    from backend.agents.run_helpers import AgentRunError, run_content
+    from acessilia_core.agents.run_helpers import AgentRunError, run_content
 
     failed = type("Run", (), {"status": RunStatus.error, "content": "Invalid API Key"})()
     with pytest.raises(AgentRunError, match="Invalid API Key"):
@@ -1361,9 +1420,9 @@ async def test_failed_run_is_logged_with_its_real_cause(monkeypatch, agent_modul
 
     from agno.run.base import RunStatus
 
-    from backend.tools.logger import logger
+    from acessilia_core.logger import logger
 
-    module = importlib.import_module(f"backend.agents.{agent_module}")
+    module = importlib.import_module(f"acessilia_core.agents.{agent_module}")
 
     class FakeAgent:
         def __init__(self, **_kwargs):
@@ -1372,12 +1431,8 @@ async def test_failed_run_is_logged_with_its_real_cause(monkeypatch, agent_modul
         def run(self, **_kwargs):
             return type("Run", (), {"status": RunStatus.error, "content": "Invalid API Key"})()
 
-    async def run_inline(function, *args):
-        return function(*args)
-
     monkeypatch.setattr(module, "Agent", FakeAgent)
-    monkeypatch.setattr(module, "get_agno_model", lambda **_kwargs: object())
-    monkeypatch.setattr(module.asyncio, "to_thread", run_inline)
+    monkeypatch.setattr(module, "get_agno_model", lambda *_args, **_kwargs: object())
     if agent_module == "data_agent":
         monkeypatch.setattr(module, "load_region_prompt", lambda _key: "prompt")
 
@@ -1385,9 +1440,9 @@ async def test_failed_run_is_logged_with_its_real_cause(monkeypatch, agent_modul
     sink = logger.add(lambda message: messages.append(str(message)), level="CRITICAL")
     try:
         if agent_module == "vision_agent":
-            result = await module.VisionAgent().describe_region(b"image", "embedded_image")
+            result = await module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
         else:
-            result = await module.DataAgent().process_region(b"image", "table")
+            result = await module.DataAgent(models=model_config(), toolbox=toolbox_config()).process_region(b"image", "table")
     finally:
         logger.remove(sink)
 
@@ -1401,8 +1456,7 @@ def _assembled_prompt(monkeypatch, classification: str) -> str:
     """The prompt describe_region sends for ``classification``, prompt files included."""
     import asyncio
 
-    from backend.agents import vision_agent as vision_module
-    from backend.config.settings import settings
+    from acessilia_core.agents import vision_agent as vision_module
 
     sent = []
 
@@ -1411,9 +1465,8 @@ def _assembled_prompt(monkeypatch, classification: str) -> str:
         return vision_module.VisionOutput.model_validate(VALID_FORMULA)
 
     monkeypatch.setattr(vision_module, "_run_with_retry", capture)
-    monkeypatch.setattr(settings, "vision_region_cache_enabled", False)
     asyncio.run(
-        vision_module.VisionAgent().describe_region(b"image", classification, page_num=1)
+        vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(b"image", classification, page_num=1)
     )
     return sent[0]
 
@@ -1423,8 +1476,8 @@ def _assembled_prompt(monkeypatch, classification: str) -> str:
 )
 def test_a_picture_or_page_prompt_carries_the_chemistry_rules(monkeypatch, classification):
     """006.pdf slides 25-26: drawn molecules came back as LaTeX formulas."""
-    from backend.agents.output_schemas import VISION_SCHEMA_INSTRUCTION
-    from backend.tools.prompt_tools import load_chemistry_prompt
+    from acessilia_core.agents.output_schemas import VISION_SCHEMA_INSTRUCTION
+    from acessilia_core.agents.prompt_tools import load_chemistry_prompt
 
     chemistry = load_chemistry_prompt()
     prompt = _assembled_prompt(monkeypatch, classification)
@@ -1437,6 +1490,6 @@ def test_a_picture_or_page_prompt_carries_the_chemistry_rules(monkeypatch, class
 def test_a_formula_prompt_stays_without_the_chemistry_rules(monkeypatch):
     # Its answer is only kept as a formula, and the data agent shares it with a
     # schema that has no description.
-    from backend.tools.prompt_tools import load_chemistry_prompt
+    from acessilia_core.agents.prompt_tools import load_chemistry_prompt
 
     assert load_chemistry_prompt() not in _assembled_prompt(monkeypatch, "formula")

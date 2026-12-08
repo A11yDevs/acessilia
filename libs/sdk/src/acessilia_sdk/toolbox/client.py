@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -11,6 +12,11 @@ from typing import Any, ClassVar, TypeVar
 
 import httpx
 
+from acessilia_sdk.toolbox.authority import (
+    check_operation_response_authority,
+    confirm_authority,
+    probe_authority,
+)
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, provider_default
 from acessilia_sdk.toolbox.catalog import (
     CatalogCache,
@@ -25,12 +31,29 @@ from acessilia_sdk.toolbox.endpoints import (
 )
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
+    ToolboxAuthorityMismatch,
     ToolboxCapabilityError,
+    ToolboxCapabilityNotFound,
     ToolboxError,
     ToolboxIncompatibleEndpoint,
+    ToolboxProviderNotFound,
     ToolboxProviderUnavailable,
+    ToolboxResourceNotFound,
     ToolboxTimeout,
     ToolboxUnavailable,
+)
+from acessilia_sdk.toolbox.operation import (
+    OperationAttemptInfo,
+    OperationContext,
+    bind_authority,
+    current_operation,
+    operation_attempt,
+    operation_headers,
+)
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    is_automatic_recovery,
+    recover_result,
 )
 from acessilia_sdk.toolbox.transport import (
     auth_headers,
@@ -42,6 +65,7 @@ from acessilia_sdk.toolbox.transport import (
 #: The core always injects ``settings.toolbox_timeout_seconds``, so this value
 #: does not need to track the core default.
 DEFAULT_TIMEOUT_SECONDS = 3600
+_logger = logging.getLogger(__name__)
 
 #: Called with the endpoint that failed and its error before the next one is
 #: tried. The SDK has no logger; the caller decides what to record.
@@ -163,6 +187,9 @@ class ToolboxCapabilityClient:
         ]
         # The primary endpoint, kept for callers that address one instance.
         self.base_url = self.endpoints[0].base_url
+        # Legacy routing placeholder, never evidence of operational identity.
+        # Verified callers persist the live-confirmed pre-attempt hook value.
+        self.authority_id = self.endpoints[0].authority_id
         self._client = self._clients[0]
 
     async def _execute(
@@ -188,6 +215,9 @@ class ToolboxCapabilityClient:
         client, not through ``self._client``.
         """
         provider = provider or self.provider
+        if is_automatic_recovery():
+            http = self._clients[0]
+            return http, await recover_result(http, capability_id, provider=provider)
         if provider is None:
             raise ValueError(f"{capability_id} needs a provider")
 
@@ -220,22 +250,32 @@ class ToolboxCapabilityClient:
         to ``httpx.AsyncClient.request``. Returns the HTTP client of the
         endpoint that answered and its successful response.
         """
+        if is_automatic_recovery() and method != "GET" and not (
+            capability_id == "artifact.store" and current_operation() is None
+        ):
+            raise ToolboxRecoveryRequired("rest_submission_forbidden")
         if timeout_seconds is not None:
             kwargs["timeout"] = httpx.Timeout(timeout_seconds)
+        extra_headers = kwargs.pop("headers", {})
 
         async def call(http: httpx.AsyncClient) -> httpx.Response:
+            # Built inside the attempt so every retry gets a fresh attempt id.
+            headers = {**operation_headers(), **extra_headers}
             try:
                 if files_factory is None:
-                    response = await http.request(method, path, **kwargs)
+                    response = await http.request(method, path, headers=headers, **kwargs)
                 else:
                     with files_factory() as files:
-                        response = await http.request(method, path, files=files, **kwargs)
+                        response = await http.request(
+                            method, path, files=files, headers=headers, **kwargs
+                        )
             except httpx.TimeoutException as e:
                 raise ToolboxTimeout(f"Timed out on {method} {path}: {e}") from e
             except httpx.RequestError as e:
                 raise ToolboxProviderUnavailable(
                     f"Toolbox unavailable at {http.base_url}: {e}"
                 ) from e
+            _check_dispatched_authority(response, http.base_url)
             raise_for_error(response, capability_id)
             return response
 
@@ -272,6 +312,45 @@ class ToolboxCapabilityClient:
             missing_artifact_failover=missing_artifact_failover,
         )
 
+    def _select_targets(
+        self, operation: OperationContext | None
+    ) -> list[tuple[ToolboxEndpoint, httpx.AsyncClient, CatalogCache | None]]:
+        """Endpoints eligible for this call, enforcing any pinned operation authority.
+
+        Matches against each endpoint's configured ``authority_id`` -- a
+        placeholder defaulting to ``base_url`` until it is live-verified --
+        never its ``base_url`` directly: a verified identity may
+        differ from the configured reachability address at the same URL
+        (#639/#1084 AR-02).
+
+        A call that opted into live verification
+        (``operation.verify_authority``) skips this static placeholder
+        match entirely: its expected identity is a confirmed opaque value
+        from a prior admission (recovered from the Core journal), which the
+        static per-endpoint placeholder was never meant to equal, and
+        :meth:`_confirm_authority` enforces the real match against each
+        endpoint's live-probed identity instead, inside the failover loop.
+        """
+        targets = list(zip(self.endpoints, self._clients, self._catalogs))
+        if (
+            operation is None
+            or operation.authority_id is None
+            or operation.verify_authority
+        ):
+            return targets
+        matched = [
+            target for target in targets
+            if target[0].authority_id == operation.authority_id
+        ]
+        if not matched:
+            configured = [endpoint.authority_id for endpoint in self.endpoints]
+            raise ToolboxAuthorityMismatch(
+                f"Operation {operation.operation_id!r} is bound to authority "
+                f"{operation.authority_id!r}, which is not among configured authorities "
+                f"{configured}"
+            )
+        return matched
+
     async def _with_failover(
         self,
         call: Callable[[httpx.AsyncClient], Awaitable[T]],
@@ -286,50 +365,97 @@ class ToolboxCapabilityClient:
         :class:`ToolboxIncompatibleEndpoint` to skip it. When ``idempotent`` is
         false, a timeout or an unavailable instance ends the call: no retry,
         no other endpoint, and the error of that attempt is raised as it is.
+        For an identified operation (``current_operation()`` is set), once an
+        attempt has been dispatched to an authority, an availability/timeout
+        failure leaves admission uncertain and never silently fails over to
+        another independent endpoint (#639).
+
+        When the operation opted into live verification
+        (``OperationContext.verify_authority``, #1084/#1085 AR-02), the
+        endpoint's effective authority is probed and confirmed against the
+        identity recovered from the Core journal (``operation.authority_id``)
+        BEFORE the first attempt dispatches -- this runs here unconditionally
+        for such an operation, never merely as a side effect of an optional
+        ``on_before_attempt`` hook. A probe failure
+        (:class:`ToolboxAuthorityUnconfirmed`) or a confirmed mismatch
+        (:class:`ToolboxAuthoritySubstituted`) is neither retried on this
+        endpoint nor a reason to fail over to another one: both propagate at
+        once, since they are never evidence that the endpoint is merely
+        unavailable.
         """
+        operation = current_operation()
+        targets = self._select_targets(operation)
         causes: list[tuple[str, ToolboxError]] = []
-        errors: tuple[type[ToolboxError], ...] = (
-            *FAILOVER_ERRORS,
-            ToolboxIncompatibleEndpoint,
-        )
-        if missing_artifact_failover:
-            errors = (*errors, ToolboxArtifactNotFound)
-        for endpoint, http, catalog in zip(self.endpoints, self._clients, self._catalogs):
+        errors = _failover_error_types(missing_artifact_failover)
+        for endpoint, http, catalog in targets:
+            dispatched = False
+
+            def _mark_dispatched() -> None:
+                nonlocal dispatched
+                dispatched = True
+
             try:
                 if catalog is not None:
                     await check(catalog)
-                result = await self._with_retries(
-                    lambda: call(http), retries=self.retries if idempotent else 0
-                )
+                confirmed = await self._confirm_authority(operation, endpoint, http)
+                with bind_authority(confirmed):
+                    result = await self._with_retries(
+                        lambda: call(http),
+                        retries=self.retries if idempotent else 0,
+                        authority_id=confirmed or endpoint.authority_id,
+                        on_dispatch=_mark_dispatched,
+                    )
             except errors as exc:
-                if not idempotent and isinstance(exc, FAILOVER_ERRORS):
-                    # The request may have reached the Toolbox: repeating it,
-                    # here or on another deployment, could run it twice.
+                if _blocks_failover(
+                    exc,
+                    idempotent=idempotent,
+                    identified=operation is not None,
+                    dispatched=dispatched,
+                ):
                     raise
                 self._record_failover(causes, endpoint, exc)
                 continue
             return http, result
         if missing_artifact_failover:
-            # An endpoint that cannot serve the download says nothing about
-            # the artifact, so only the endpoints that answered decide.
-            answered = [
-                (url, error)
-                for url, error in causes
-                if not isinstance(error, ToolboxIncompatibleEndpoint)
-            ]
-            if answered and all(
-                isinstance(error, ToolboxArtifactNotFound) for _, error in answered
-            ):
-                if len(answered) == 1:
-                    raise answered[0][1]
-                details = "; ".join(f"{url}: {error}" for url, error in answered)
-                raise ToolboxArtifactNotFound(
-                    f"Artifact not found on any configured endpoint ({details})"
-                ) from answered[-1][1]
+            missing_error = _missing_artifact_error(causes)
+            if missing_error is not None:
+                raise missing_error
         raise _combined(causes)
 
+    async def _confirm_authority(
+        self,
+        operation: OperationContext | None,
+        endpoint: ToolboxEndpoint,
+        http: httpx.AsyncClient,
+    ) -> str | None:
+        """The endpoint's live-confirmed authority, or ``None`` when not requested.
+
+        ``None`` means the call did not opt into verification
+        (``operation.verify_authority``): the caller keeps using
+        ``endpoint.authority_id`` (the #1084 placeholder) exactly as before.
+        Otherwise probes and confirms (see
+        :mod:`acessilia_sdk.toolbox.authority`), returning the identity every
+        attempt on this endpoint should now report and expect.
+        """
+        if operation is None or not operation.verify_authority:
+            return None
+        probe = await probe_authority(http, expected=operation.authority_id)
+        _logger.debug(
+            "Toolbox authority probe: outcome=%s authority=%s diagnostic_fingerprint=%s",
+            probe.outcome, probe.authority_id, probe.diagnostic_fingerprint,
+        )
+        confirmation = confirm_authority(
+            probe, expected=operation.authority_id, base_url=endpoint.base_url
+        )
+        return confirmation.authority_id
+
     async def _with_retries(
-        self, attempt_call: Callable[[], Awaitable[T]], *, retries: int
+        self,
+        attempt_call: Callable[[], Awaitable[T]],
+        *,
+        retries: int,
+        authority_id: str | None = None,
+        on_dispatch: Callable[[], None] | None = None,
     ) -> T:
         """Call, re-sending after a timeout or an unavailable instance ``retries`` times.
 
@@ -338,7 +464,24 @@ class ToolboxCapabilityClient:
         """
         for attempt in range(retries + 1):
             try:
-                return await attempt_call()
+                with operation_attempt() as attempt_ctx:
+                    if (
+                        attempt_ctx is not None
+                        and attempt_ctx.on_before_attempt is not None
+                        and attempt_ctx.attempt_id is not None
+                        and authority_id is not None
+                    ):
+                        attempt_ctx.on_before_attempt(
+                            OperationAttemptInfo(
+                                task_id=attempt_ctx.task_id,
+                                operation_id=attempt_ctx.operation_id,
+                                attempt_id=attempt_ctx.attempt_id,
+                                authority_id=authority_id,
+                            )
+                        )
+                    if on_dispatch is not None:
+                        on_dispatch()
+                    return await attempt_call()
             except FAILOVER_ERRORS:
                 if attempt == retries:
                     raise
@@ -361,7 +504,7 @@ class ToolboxCapabilityClient:
             return await execute_capability(
                 http, capability_id, provider=provider, **kwargs
             )
-        except ToolboxArtifactNotFound:
+        except ToolboxResourceNotFound:
             has_file = (
                 kwargs.get("file_path") is not None or kwargs.get("upload") is not None
             )
@@ -448,11 +591,74 @@ def _idempotent(capability_id: str) -> bool:
     return spec.idempotent if spec is not None else False
 
 
+def _failover_error_types(
+    missing_artifact_failover: bool,
+) -> tuple[type[ToolboxError], ...]:
+    errors: tuple[type[ToolboxError], ...] = (
+        *FAILOVER_ERRORS,
+        ToolboxIncompatibleEndpoint,
+    )
+    if missing_artifact_failover:
+        # A typed configuration 404 on the artifact route says nothing
+        # about the artifact and ran nothing, so another endpoint may
+        # still serve it; ADR-0014's exception covers this 404 too (#949).
+        return (
+            *errors,
+            ToolboxResourceNotFound,
+            ToolboxCapabilityNotFound,
+            ToolboxProviderNotFound,
+        )
+    return errors
+
+
+def _blocks_failover(
+    exc: ToolboxError, *, idempotent: bool, identified: bool, dispatched: bool
+) -> bool:
+    """Block cross-authority failover when non-idempotent or after uncertain admission."""
+    return isinstance(exc, FAILOVER_ERRORS) and (
+        not idempotent or (identified and dispatched)
+    )
+
+
+def _missing_artifact_error(
+    causes: list[tuple[str, ToolboxError]],
+) -> ToolboxError | None:
+    answered = [
+        (url, error)
+        for url, error in causes
+        if not isinstance(error, ToolboxIncompatibleEndpoint)
+    ]
+    if not answered or not all(
+        isinstance(error, ToolboxResourceNotFound) for _, error in answered
+    ):
+        return None
+    if len(answered) == 1:
+        return answered[0][1]
+    details = "; ".join(f"{url}: {error}" for url, error in answered)
+    return ToolboxArtifactNotFound(
+        f"Artifact not found on any configured endpoint ({details})"
+    )
+
+
 def _combined(causes: list[tuple[str, ToolboxError]]) -> ToolboxError:
     """The only failure itself, or every cause once two or more endpoints failed."""
     if len(causes) == 1:
         return causes[0][1]
     return ToolboxUnavailable(causes)
+
+
+def _check_dispatched_authority(response: httpx.Response, base_url: httpx.URL) -> None:
+    """Defense-in-depth AR-02 check on the actual dispatched request's response.
+
+    A no-op unless the current operation opted into verification and has a
+    confirmed/expected authority bound
+    (:func:`acessilia_sdk.toolbox.operation.bind_authority` puts it there
+    before this call is made). Catches a substitution that happened between
+    the endpoint's pre-flight probe and this specific attempt.
+    """
+    check_operation_response_authority(
+        response, current_operation(), base_url=str(base_url)
+    )
 
 
 async def _require_compatible(

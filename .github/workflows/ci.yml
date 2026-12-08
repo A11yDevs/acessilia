@@ -16,6 +16,7 @@ on:
 permissions:
   contents: read
   packages: write
+  security-events: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -44,12 +45,62 @@ jobs:
               ;;
           esac
 
-  # The SDK is a public API for scripts and benchmarks (#402): it must install
-  # and run with neither the core nor docstruct present.
-  sdk-isolated:
-    name: SDK alone (Python 3.11)
+  # Shadow mode for the architecture-aware selection of #644. It records what
+  # an impact-aware CI would run; it does not skip any suite or gate.
+  detect-changes:
+    name: detect changed components (shadow)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Fetch the base branch
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+
+      - name: Select impacted suites in shadow mode
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # Standard-library-only tooling; no project install is needed.
+          python scripts/tests/select_suites.py \
+            --base-ref "origin/${BASE_REF}" --head-ref HEAD \
+            --output var/selection.json \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the shadow selection
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-selection-shadow
+          path: var/selection.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  changes:
+    name: detect app integration changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      integration: ${{ steps.filter.outputs.integration }}
 
     steps:
       - name: Check out repository
@@ -57,25 +108,82 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python 3.11
+      - name: Filter integration paths
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        with:
+          filters: |
+            integration:
+              - 'backend/**'
+              - 'frontend/**'
+              - 'libs/core/**'
+              - 'libs/sdk/**'
+              - 'libs/docstruct/**'
+              - 'tests/test_provider_choice_methods.py'
+              - 'tests/conftest.py'
+              - 'tests/judge_support.py'
+              - 'tests/core_config_support.py'
+              - 'tests/toolbox_render_fake.py'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.github/workflows/ci.yml'
+
+  # The SDK is a public API for scripts and benchmarks (#402): it must install
+  # and run with neither the core nor docstruct present.
+  sdk-isolated:
+    name: SDK alone (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
 
-      - name: Install the SDK alone
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.17"
+
+      - name: Restore uv cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-sdk-py${{ matrix.python-version }}-${{ hashFiles('libs/sdk/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-sdk-py${{ matrix.python-version }}-
+
+      - name: Install the SDK alone from its lock
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install "./libs/sdk[dev]" --no-cache-dir
+          # The SDK's project dependencies (ADR-0002): its operations compose
+          # Toolbox capabilities with docstruct's algorithms, and its i18n
+          # infrastructure uses Babel (#712).
+          # --locked keeps this extra check reproducible from its own lock, and
+          # --no-editable installs the wheel users install.
+          uv lock --check --project libs/sdk
+          uv sync --locked --extra dev --project libs/sdk --no-editable
 
       - name: Check that the core is not importable
         working-directory: libs/sdk
         run: |
-          python - <<'PY'
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/sdk" python - <<'PY'
           import importlib.util
 
           present = [
               name
-              for name in ("backend", "docstruct", "acessilia_toolbox", "agno", "fastapi")
+              for name in ("backend", "acessilia_core", "acessilia_toolbox", "agno", "fastapi")
               if importlib.util.find_spec(name) is not None
           ]
           if present:
@@ -85,15 +193,16 @@ jobs:
 
       - name: Run the SDK test suite
         working-directory: libs/sdk
-        run: python -m pytest -rs --junitxml=sdk-isolated-results.xml
+        run: uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/sdk" python -m pytest -rs --junitxml=sdk-isolated-results.xml
 
       - name: Run the command line
         working-directory: libs/sdk
         run: |
-          python -m acessilia_sdk --help
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/sdk" python -m acessilia_sdk --help
           # Nothing listens on port 9: a typed transport error and exit status 1.
           status=0
-          python -m acessilia_sdk --endpoint http://127.0.0.1:9 --timeout 2 catalog \
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/sdk" python -m acessilia_sdk \
+            --endpoint http://127.0.0.1:9 --timeout 2 catalog \
             2> "$RUNNER_TEMP/cli-error.txt" || status=$?
           cat "$RUNNER_TEMP/cli-error.txt"
           test "$status" -eq 1
@@ -102,7 +211,7 @@ jobs:
       - name: Reject unexpected skipped tests
         working-directory: libs/sdk
         run: |
-          python - <<'PY'
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/sdk" python - <<'PY'
           from xml.etree import ElementTree
 
           root = ElementTree.parse("sdk-isolated-results.xml").getroot()
@@ -112,10 +221,28 @@ jobs:
           print("No SDK test was skipped.")
           PY
 
-  tests:
-    name: tests (Python 3.11)
+      - name: Upload SDK isolation report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sdk-isolated-report-py${{ matrix.python-version }}
+          path: libs/sdk/sdk-isolated-results.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The core is a package of its own (ADR-0016, step 6): it must install
+  # from its lock without the service or the front ends, and work from the
+  # wheel, with its PDDL domains, prompts and catalogs as package data.
+  core-isolated:
+    name: core alone (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
       - name: Check out repository
@@ -123,10 +250,330 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python 3.11
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.17"
+
+      - name: Restore uv cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-core-py${{ matrix.python-version }}-${{ hashFiles('libs/core/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-core-py${{ matrix.python-version }}-
+
+      - name: Install the core alone from its lock
+        run: |
+          # --no-editable installs the wheel users install, so the package
+          # data must travel in it.
+          uv lock --check --project libs/core
+          uv sync --locked --extra dev --project libs/core --no-editable
+
+      - name: Check that the service is not importable
+        working-directory: ${{ runner.temp }}
+        run: |
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/core" python - <<'PY'
+          import importlib.util
+          import acessilia_core
+
+          present = [
+              name
+              for name in ("backend", "frontend", "fastapi", "acessilia_toolbox")
+              if importlib.util.find_spec(name) is not None
+          ]
+          if present:
+              raise SystemExit(f"importable next to the core: {present}")
+          if "site-packages" not in (acessilia_core.__file__ or ""):
+              raise SystemExit(f"the core does not come from its wheel: {acessilia_core.__file__}")
+          print("The core is installed alone, from its wheel.")
+          PY
+
+      - name: Run the core library test suite from the wheel
+        working-directory: libs/core
+        run: uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/core" python -m pytest -rs --junitxml=core-isolated-results.xml tests
+
+      - name: Run the smoke test outside the checkout
+        run: |
+          # Importing the modules alone would not load the domains, the
+          # prompts or the catalogs: the smoke test uses them all.
+          mkdir -p "$RUNNER_TEMP/core-smoke"
+          cp libs/core/tests/test_smoke.py "$RUNNER_TEMP/core-smoke/"
+          cd "$RUNNER_TEMP/core-smoke"
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/core" \
+            python -m pytest -rs --junitxml=core-smoke-results.xml test_smoke.py
+
+      - name: Run the table stage from a script
+        run: |
+          # ADR-0016's proof of concept, where the service is not even
+          # installed: an explicit CoreConfig and a runner of its own.
+          cd "$RUNNER_TEMP/core-smoke"
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/core" \
+            python "$GITHUB_WORKSPACE/libs/core/examples/table_stage.py" \
+            "$GITHUB_WORKSPACE/libs/core/examples/fixtures/tables_manifest.json" \
+            "$RUNNER_TEMP/core-smoke/tables.pdf" "$RUNNER_TEMP/core-smoke/tables.json"
+          grep -q '"table_linearization_hint": "text-heuristic"' "$RUNNER_TEMP/core-smoke/tables.json"
+
+      - name: Reject unexpected skipped tests
+        working-directory: ${{ runner.temp }}/core-smoke
+        run: |
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/core" python - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          reports = [
+              Path("core-smoke-results.xml"),
+              Path(os.environ["GITHUB_WORKSPACE"]) / "libs/core/core-isolated-results.xml",
+          ]
+          skipped = 0
+          for report in reports:
+              root = ElementTree.parse(report).getroot()
+              skipped += sum(
+                  int(suite.attrib.get("skipped", "0"))
+                  for suite in root.iter("testsuite")
+              )
+          if skipped:
+              raise SystemExit(f"{skipped} core test(s) skipped.")
+          print("No core test was skipped.")
+          PY
+
+  # docstruct is the pure structural core under the core, the SDK and the
+  # Toolbox (ADR-0002, ADR-0017): it must install from its wheel and pass its
+  # runtime on the standard library alone, without its optional accelerator.
+  # jsonschema is a development-only engine for the injected validation tests.
+  docstruct-isolated:
+    name: docstruct alone (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.17"
+
+      - name: Restore uv cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-docstruct-py${{ matrix.python-version }}-${{ hashFiles('libs/docstruct/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-docstruct-py${{ matrix.python-version }}-
+
+      - name: Install docstruct alone from its lock
+        run: |
+          # The library's own lock builds and tests it on its own; the gate for
+          # the application is the root environment. --no-editable installs the
+          # wheel that is published.
+          uv lock --check --project libs/docstruct
+          uv sync --locked --extra dev --project libs/docstruct --no-editable
+
+      - name: Check that no other project package or accelerator is importable
+        working-directory: libs/docstruct
+        run: |
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/docstruct" python - <<'PY'
+          import importlib.util
+          from pathlib import Path
+
+          import docstruct
+
+          present = [
+              name
+              for name in (
+                  "backend", "acessilia_core", "acessilia_sdk", "acessilia_toolbox", "agno",
+                  "fastapi", "pydantic", "httpx", "rapidfuzz",
+              )
+              if importlib.util.find_spec(name) is not None
+          ]
+          if present:
+              raise SystemExit(f"importable next to docstruct: {present}")
+          # The suite must test the installed wheel, not the source tree.
+          location = Path(docstruct.__file__).resolve()
+          if "site-packages" not in location.parts:
+              raise SystemExit(f"docstruct imported from {location}, not from the wheel")
+          print(f"docstruct is installed alone: {location.parent}")
+          PY
+
+      - name: Validate the bundled canonical schema away from the checkout
+        run: |
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/libs/docstruct/.venv/bin/python" -I - <<'PY'
+          from importlib.resources import files
+          from pathlib import Path
+          from jsonschema import Draft202012Validator, ValidationError, validate
+          from docstruct.canonical import build_canonical_document
+          from docstruct.schemas import accessible_document_schema
+          from docstruct.validation import validate_against_schema
+
+          resource = files("docstruct.schemas").joinpath("accessible_document.schema.json")
+          if "site-packages" not in Path(str(resource)).parts:
+              raise SystemExit(f"schema is not from the installed wheel: {resource}")
+          Draft202012Validator.check_schema(accessible_document_schema())
+          document = build_canonical_document("# Main\n\nBody.\n\n## Child\n\nChild text.")
+          validate_against_schema(document, validate)
+          document["sections"][0]["children"][0]["blocks"][0]["type"] = "custom"
+          try:
+              validate_against_schema(document, validate)
+          except ValidationError:
+              pass
+          else:
+              raise SystemExit("bundled schema did not reject an invalid child")
+          print(f"Installed canonical schema validated outside the checkout: {resource}")
+          PY
+
+      - name: Run the docstruct test suite
+        working-directory: libs/docstruct
+        run: uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/docstruct" python -m pytest -rs --junitxml=docstruct-isolated-results.xml
+
+      - name: Reject unexpected skipped tests
+        working-directory: libs/docstruct
+        run: |
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/docstruct" python - <<'PY'
+          from xml.etree import ElementTree
+
+          root = ElementTree.parse("docstruct-isolated-results.xml").getroot()
+          skipped = sum(int(s.attrib.get("skipped", "0")) for s in root.iter("testsuite"))
+          if skipped:
+              raise SystemExit(f"{skipped} docstruct test(s) skipped on the standard library alone.")
+          print("No docstruct test was skipped.")
+          PY
+
+      - name: Characterize exports in a locked container
+        run: |
+          docker build --file tests/fixtures/export_snapshots/Dockerfile --tag acessilia-export-characterization .
+          docker run --rm --volume "$GITHUB_WORKSPACE:/workspace:ro" acessilia-export-characterization
+
+      - name: Upload docstruct isolation report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: docstruct-isolated-report-py${{ matrix.python-version }}
+          path: libs/docstruct/docstruct-isolated-results.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  quality:
+    name: quality (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UV_PYTHON: "3.12"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up root environment
+        uses: ./.github/actions/setup-root
+        with:
+          python-version: "3.12"
+          lock-hash: ${{ hashFiles('uv.lock') }}
+
+      - name: Run Ruff against the shrinking baseline
+        run: uv run --locked --extra dev python scripts/check_ruff_baseline.py
+
+      - name: Run Mypy on the configured scope
+        run: uv run --locked --extra dev mypy --no-incremental
+
+      - name: Check the duplication ratchet
+        run: uv run --locked --extra dev python scripts/check_duplication_ratchet.py
+
+      - name: Check the Toolbox capability contract
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          TOOLBOX_REF=$(uv run --locked --extra dev python scripts/toolbox_contract_ref.py "$TARGET_BRANCH")
+          url="https://raw.githubusercontent.com/A11yDevs/acessilia-toolbox/${TOOLBOX_REF}/contract/toolbox-contract.json"
+          echo "Toolbox contract: $url"
+          if ! curl --fail --silent --show-error --location --retry 3 \
+              --output "$RUNNER_TEMP/toolbox-contract.json" "$url"; then
+            echo "::error::Failed to download the Toolbox contract from ${TOOLBOX_REF} (missing file or network error; see the curl output above)."
+            exit 1
+          fi
+          uv run --locked --extra dev python scripts/check_capability_contract.py --snapshot "$RUNNER_TEMP/toolbox-contract.json"
+
+      - name: Check the Toolbox error taxonomy
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          TOOLBOX_REF=$(uv run --locked --extra dev python scripts/toolbox_contract_ref.py "$TARGET_BRANCH")
+          url="https://raw.githubusercontent.com/A11yDevs/acessilia-toolbox/${TOOLBOX_REF}/src/acessilia_toolbox/core/errors.py"
+          echo "Toolbox error taxonomy: $url"
+          if ! curl --fail --silent --show-error --location --retry 3 \
+              --output "$RUNNER_TEMP/toolbox-errors.py" "$url"; then
+            echo "::error::Failed to download the Toolbox error taxonomy from ${TOOLBOX_REF}."
+            exit 1
+          fi
+          uv run --locked --extra dev python scripts/check_toolbox_error_taxonomy.py \
+            --source "$RUNNER_TEMP/toolbox-errors.py" \
+            --fixture libs/sdk/tests/fixtures/toolbox_error_codes.json
+
+      - name: Report the Toolbox's docstruct pin
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: uv run --locked --extra dev python scripts/check_docstruct_pin.py "$TARGET_BRANCH" --report-only
+
+      - name: Verify GitHub Action pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            uv run --locked --extra dev python scripts/check_action_pins.py --report-only
+          else
+            uv run --locked --extra dev python scripts/check_action_pins.py
+          fi
+
+  benchmark-adapter:
+    name: benchmark adapter (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_PYTHON: "3.12"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Keep this adapter pin on a reviewed acessilia-benchmark revision.
+      - name: Check out acessilia-benchmark adapter
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: A11yDevs/acessilia-benchmark
+          ref: 810c748d3a2caf0074cfddab68bf307c59976f40
+          path: external/acessilia-benchmark
+          persist-credentials: false
+
+      - name: Set up root environment
+        uses: ./.github/actions/setup-root
+        with:
+          python-version: "3.12"
+          lock-hash: ${{ hashFiles('uv.lock') }}
 
       - name: Read the Dataset lock
         id: dataset-lock
@@ -140,7 +587,7 @@ jobs:
           print(f"revision={lock['revision']}")
           PY
 
-      - name: Check out pinned Dataset reference contract
+      - name: Check out the pinned Dataset
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ steps.dataset-lock.outputs.repository }}
@@ -148,102 +595,587 @@ jobs:
           path: tests/dataset
           persist-credentials: false
 
-      - name: Restore dependency cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Smoke test the Dataset reference readers offline
+        env:
+          ACESSILIA_TEST_DATASET_DIR: tests/dataset
+        run: |
+          test -f "$ACESSILIA_TEST_DATASET_DIR/references/manifest.csv"
+          uv run --locked --extra dev python -m pytest -q \
+            tests/test_dataset_references.py::test_ci_dataset_contract_and_case_readers_when_checkout_is_provided
+
+      - name: Smoke test the external benchmark adapter against Core
+        env:
+          ACESSILIA_BENCHMARK_ADAPTER: ${{ github.workspace }}/external/acessilia-benchmark/src/acessilia_benchmark/adapters/acessilia.py
+        run: |
+          mkdir -p var/test-results
+          test -f "$ACESSILIA_BENCHMARK_ADAPTER"
+          uv run --locked --extra dev python -m pytest -m external_adapter \
+            tests/test_benchmark_adapter_smoke.py \
+            --junitxml=var/test-results/benchmark-adapter.xml -q
+
+      - name: Upload benchmark adapter report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          path: ~/.cache/pip
-          key: pip-${{ runner.os }}-py3.11-${{ hashFiles('pyproject.toml') }}
-          restore-keys: |
-            pip-${{ runner.os }}-py3.11-
+          name: test-report-benchmark-adapter
+          path: var/test-results/benchmark-adapter.xml
+          if-no-files-found: ignore
+          retention-days: 7
 
-      - name: Install project dependencies
+  app-integration:
+    name: app integration (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: "!cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.integration == 'true')"
+    env:
+      UV_PYTHON: "3.12"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up root environment
+        uses: ./.github/actions/setup-root
+        with:
+          python-version: "3.12"
+          lock-hash: ${{ hashFiles('uv.lock') }}
+
+      - name: Run application integration tests
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install ./libs/docstruct --no-cache-dir
-          python -m pip install "./libs/sdk[dev]" --no-cache-dir
-          python -m pip install ".[dev]" --no-cache-dir
-
-      - name: Smoke test pinned Dataset references (no Toolbox)
-        env:
-          ACESSILIA_TEST_DATASET_DIR: tests/dataset
-        run: python -m pytest -q tests/test_dataset_references.py::test_ci_dataset_contract_and_case_readers_when_checkout_is_provided
-
-      # The SDK registry must match the contract the Toolbox publishes on the
-      # branch this code is deployed with (#186): main runs against the
-      # Toolbox's main, release/x.y.z against the Toolbox's release/x.y.z
-      # while its BHS is open and its vx.y.z tag once the Toolbox closed the
-      # cycle (both are cut together, the Toolbox first), and everything else
-      # against its develop. See scripts/toolbox_contract_ref.py.
-      - name: Check the Toolbox capability contract
-        env:
-          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
-        run: |
-          # Fails (bash -e) when a release has neither ref: no fallback.
-          TOOLBOX_REF=$(python scripts/toolbox_contract_ref.py "$TARGET_BRANCH")
-          # Same URL as PUBLISHED_URL in scripts/capture_toolbox_contract.py.
-          # curl stays here for --retry, which the script's urllib fetch lacks.
-          url="https://raw.githubusercontent.com/A11yDevs/acessilia-toolbox/${TOOLBOX_REF}/contract/toolbox-contract.json"
-          echo "Toolbox contract: $url"
-          if ! curl --fail --silent --show-error --location --retry 3 \
-              --output "$RUNNER_TEMP/toolbox-contract.json" "$url"; then
-            echo "::error::Failed to download the Toolbox contract from ${TOOLBOX_REF} (missing file or network error; see the curl output above)."
-            exit 1
-          fi
-          python scripts/check_capability_contract.py --snapshot "$RUNNER_TEMP/toolbox-contract.json"
-
-      - name: Collect complete test suite
-        run: python -m pytest --collect-only -q -m "not e2e"
-
-      - name: Run complete test suite
-        env:
-          ACESSILIA_TEST_DATASET_DIR: tests/dataset
-        run: python -m pytest -m "not e2e" --junitxml=test-results.xml
-
-      - name: Run docstruct library test suite
-        working-directory: libs/docstruct
-        run: python -m pytest --junitxml=docstruct-test-results.xml
-
-      - name: Run SDK library test suite
-        working-directory: libs/sdk
-        run: python -m pytest --junitxml=sdk-test-results.xml
+          mkdir -p var/test-results
+          uv run --locked --extra dev python -m pytest -m integration --durations=25 \
+            --junitxml=var/test-results/app-integration.xml
 
       - name: Reject unexpected skipped tests
         run: |
-          python - <<'PY'
+          uv run --locked --extra dev python - <<'PY'
           from pathlib import Path
           from xml.etree import ElementTree
 
-          reports = [
-              Path("test-results.xml"),
-              Path("libs/docstruct/docstruct-test-results.xml"),
-              Path("libs/sdk/sdk-test-results.xml"),
-          ]
-          skipped = 0
-          for report in reports:
-              root = ElementTree.parse(report).getroot()
-              skipped += sum(
-                  int(suite.attrib.get("skipped", "0"))
-                  for suite in root.iter("testsuite")
-              )
+          report = Path("var/test-results/app-integration.xml")
+          root = ElementTree.parse(report).getroot()
+          skipped = sum(
+              int(suite.attrib.get("skipped", "0"))
+              for suite in root.iter("testsuite")
+          )
+          if skipped:
+              raise SystemExit(f"CI incomplete: {skipped} integration test(s) skipped.")
+          print("Integration report validated: no test was skipped.")
+          PY
+
+      - name: Upload integration report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-report-app-integration
+          path: var/test-results/app-integration.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  component-tests:
+    name: ${{ matrix.component }} tests (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [app, docstruct, sdk, core]
+        include:
+          - component: app
+            directory: .
+          - component: docstruct
+            directory: libs/docstruct
+          - component: sdk
+            directory: libs/sdk
+          - component: core
+            directory: libs/core
+    env:
+      UV_PYTHON: "3.12"
+      COMPONENT: ${{ matrix.component }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up root environment
+        uses: ./.github/actions/setup-root
+        with:
+          python-version: "3.12"
+          lock-hash: ${{ hashFiles('uv.lock') }}
+
+      - name: Run ${{ matrix.component }} test suite
+        working-directory: ${{ matrix.directory }}
+        env:
+          COVERAGE_FILE: ${{ github.workspace }}/var/coverage-data/${{ matrix.component }}/.coverage
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/var/coverage/$COMPONENT" "$GITHUB_WORKSPACE/var/coverage-data/$COMPONENT" "$GITHUB_WORKSPACE/var/test-results"
+          args=()
+          coverage=()
+          case "$COMPONENT" in
+            app) args=(-m "not e2e and not integration and not fast_downward and not external_adapter" -n 4 --dist worksteal); coverage=(backend frontend) ;;
+            docstruct) coverage=(docstruct) ;;
+            sdk) coverage=(acessilia_sdk) ;;
+            core) coverage=(acessilia_core) ;;
+            *) echo "::error::unknown component $COMPONENT"; exit 1 ;;
+          esac
+          cov_args=()
+          for target in "${coverage[@]}"; do cov_args+=("--cov=$target"); done
+          uv run --locked --extra dev --project "$GITHUB_WORKSPACE" python -m pytest "${args[@]}" --durations=25 \
+            --junitxml="$GITHUB_WORKSPACE/var/test-results/$COMPONENT.xml" \
+            "${cov_args[@]}" --cov-branch --cov-config="$GITHUB_WORKSPACE/pyproject.toml" \
+            --cov-report=term-missing:skip-covered \
+            --cov-report=xml:"$GITHUB_WORKSPACE/var/coverage/$COMPONENT/coverage.xml" \
+            --cov-report=json:"$GITHUB_WORKSPACE/var/coverage/$COMPONENT/coverage.json"
+
+      - name: Check ${{ matrix.component }} coverage threshold
+        run: uv run --locked --extra dev python scripts/check_coverage_thresholds.py --coverage-dir var/coverage --components "$COMPONENT"
+
+      - name: Reject unexpected skipped tests
+        run: |
+          uv run --locked --extra dev python - "$COMPONENT" <<'PY'
+          import sys
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          report = Path("var/test-results") / f"{sys.argv[1]}.xml"
+          root = ElementTree.parse(report).getroot()
+          skipped = sum(
+              int(suite.attrib.get("skipped", "0"))
+              for suite in root.iter("testsuite")
+          )
           if skipped:
               raise SystemExit(
-                  f"CI incompleto: {skipped} teste(s) foram pulado(s). "
+                  f"CI incompleto: {skipped} teste(s) foram pulado(s) em {report}. "
                   "Consulte os motivos exibidos pelo pytest."
               )
-          print("Relatorio JUnit validado: nenhum teste foi pulado.")
+          print(f"Relatorio JUnit validado: {report} sem testes pulados.")
           PY
+
+      - name: Upload component test report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-report-${{ matrix.component }}
+          path: var/test-results/${{ matrix.component }}.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload component coverage report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage-${{ matrix.component }}
+          path: var/coverage
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Both planning backends on the current PDDL domain (#790, ADR-0029): the
+  # internal planner and Fast Downward must solve the same fixture problems
+  # with equivalent plans. Fast Downward runs from a pinned image, so a domain
+  # change that only one backend accepts fails here, not in production.
+  planning-backends:
+    name: planning backends (Fast Downward)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      UV_PYTHON: "3.12"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.17"
+
+      - name: Restore uv cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-core-py3.12-${{ hashFiles('libs/core/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-core-py3.12-
+
+      - name: Install the core
+        run: uv sync --locked --extra dev --project libs/core
+
+      # One source for the image: the same file the script reads. Exported
+      # here, it also overrides any FAST_DOWNWARD_IMAGE the runner may carry,
+      # so the steps below pull, check and run the same pinned image.
+      - name: Read the pinned Fast Downward image
+        run: grep -E '^FAST_DOWNWARD_(IMAGE|VERSION)=' scripts/planning/fast_downward.env >> "$GITHUB_ENV"
+
+      # The image is cached under a key derived from the pinned file, so a
+      # Docker Hub outage or rate limit does not fail the gate once it is
+      # cached. A miss pulls by digest and tags the image locally: a saved
+      # image keeps its tag, not its digest reference.
+      - name: Restore the Fast Downward image
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/fast-downward-image.tar
+          key: fast-downward-${{ hashFiles('scripts/planning/fast_downward.env') }}
+
+      - name: Load or pull the Fast Downward image
+        run: |
+          local_tag="acessilia-ci/fast-downward:${FAST_DOWNWARD_VERSION}"
+          if [ -f ~/fast-downward-image.tar ]; then
+            docker load --input ~/fast-downward-image.tar
+          else
+            for attempt in 1 2 3; do
+              docker pull --quiet "$FAST_DOWNWARD_IMAGE" && break
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              sleep $((attempt * 15))
+            done
+            docker tag "$FAST_DOWNWARD_IMAGE" "$local_tag"
+            docker save --output ~/fast-downward-image.tar "$local_tag"
+          fi
+          echo "FAST_DOWNWARD_IMAGE=$local_tag" >> "$GITHUB_ENV"
+
+      - name: Check the Fast Downward version
+        run: |
+          version=$(docker run --rm "$FAST_DOWNWARD_IMAGE" --version | head -n 1)
+          echo "$version"
+          test "$version" = "Fast Downward ${FAST_DOWNWARD_VERSION}"
+
+      - name: Compare the backends on the current domain
+        working-directory: libs/core
+        env:
+          ACESSILIA_FAST_DOWNWARD: ${{ github.workspace }}/scripts/planning/fast_downward_docker.sh
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/var/test-results"
+          uv run --locked --extra dev python -m pytest -rs -m fast_downward \
+            --junitxml="$GITHUB_WORKSPACE/var/test-results/planning-backends.xml" \
+            tests/test_fast_downward_domain.py
+
+      # #934 PR 4a (#1010): both planning profiles on the differential cases, in
+      # the catalogue, unavailable and failing scenarios. The causal profile
+      # needs this job's pinned Fast Downward; the comparison needs the
+      # backend, so the root environment is installed here.
+      - name: Compare the 2.4 and causal profiles on the differential cases
+        env:
+          ACESSILIA_FAST_DOWNWARD: ${{ github.workspace }}/scripts/planning/fast_downward_docker.sh
+          PROFILE_COMPARISON_REPORT: ${{ github.workspace }}/var/test-results/profile-comparison
+        run: |
+          uv sync --locked --extra dev
+          uv run --locked --extra dev python -m pytest -rs -m fast_downward \
+            --junitxml="$GITHUB_WORKSPACE/var/test-results/profile-comparison.xml" \
+            tests/test_profile_comparison.py
+
+      # #1027: a planning timeout through the real wrapper must leave no
+      # container behind, not merely report resource-limit.
+      - name: Verify a planning timeout removes the container
+        working-directory: libs/core
+        env:
+          ACESSILIA_FAST_DOWNWARD: ${{ github.workspace }}/scripts/planning/fast_downward_docker.sh
+        run: |
+          uv run --locked --extra dev python "$GITHUB_WORKSPACE/scripts/ci/check_fast_downward_timeout.py"
+
+      # Every situation the projection page lists must have run and passed:
+      # a deleted case fails here, not only a skipped one.
+      - name: Reject skipped or missing backend tests
+        run: |
+          uv run --locked --extra dev --project libs/core python - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          EXPECTED = {
+              "test_fast_downward_plans_like_the_internal_planner[every-requirement-offered]",
+              "test_fast_downward_plans_like_the_internal_planner[cheaper-method-not-offered]",
+              "test_fast_downward_parses_symbols_shared_across_types",
+              "test_fast_downward_plans_without_a_catalogue",
+              "test_fast_downward_orders_a_document_level_obligation_first",
+              "test_fast_downward_describes_the_pictures_before_it_validates_them",
+              "test_fast_downward_recognizes_the_formulas_before_it_verbalizes_them",
+              "test_fast_downward_classifies_the_formula_regions_before_reading_them",
+              "test_fast_downward_marks_the_inline_math_before_the_formula_conversions",
+              "test_fast_downward_composes_and_recognizes_a_formula_without_latex",
+              "test_fast_downward_reuses_latex_already_present",
+              "test_fast_downward_calls_no_capability_when_every_representation_holds",
+              "test_fast_downward_pilot_recognizes_converts_and_verbalizes_a_formula_without_latex",
+              "test_fast_downward_pilot_prefers_math_recognize_to_the_vision_reader",
+              "test_fast_downward_pilot_reads_by_vision_once_math_recognize_refused",
+              "test_fast_downward_pilot_does_not_recognize_a_formula_with_latex",
+              "test_fast_downward_pilot_only_delivers_when_every_result_is_current",
+              "test_fast_downward_pilot_reuses_the_current_result_and_redoes_the_stale_one",
+              "test_fast_downward_pilot_degrades_only_when_the_full_route_is_not_offered",
+              "test_fast_downward_pilot_finds_no_plan_without_latex_or_a_crop",
+              "test_fast_downward_pilot_does_not_reuse_results_recognition_replaces",
+              "test_fast_downward_pilot_recognizes_then_degrades_without_the_full_route",
+              "test_fast_downward_pilot_finds_no_plan_when_the_policy_forbids_degradation",
+              "test_fast_downward_pilot_routes_only_the_formula_without_a_route_to_review",
+              "test_fast_downward_pilot_solves_a_document_without_formulas",
+              "test_fast_downward_pilot_plans_under_explicit_limits_with_statistics",
+              "test_fast_downward_loop_completes_a_formula",
+              "test_fast_downward_loop_degrades_after_the_budget_is_spent",
+              "test_fast_downward_loop_proves_unsolvable_without_the_route_or_the_policy",
+              "test_fast_downward_loop_reads_by_vision_after_math_recognize_refuses",
+          }
+          EXPECTED |= {
+              f"test_the_profiles_are_compared_with_fast_downward[{case}-{scenario}]"
+              for case in ("formulas", "inline-math", "degraded")
+              for scenario in ("catalogue", "unavailable", "failing")
+          }
+          reports = ("var/test-results/planning-backends.xml", "var/test-results/profile-comparison.xml")
+          cases = [case for report in reports for case in ElementTree.parse(Path(report)).getroot().iter("testcase")]
+          passed = {
+              case.attrib["name"]
+              for case in cases
+              if not any(child.tag in {"skipped", "failure", "error"} for child in case)
+          }
+          if passed != EXPECTED:
+              raise SystemExit(
+                  "Fast Downward not verified: "
+                  f"missing or not passed {sorted(EXPECTED - passed)}, unexpected {sorted(passed - EXPECTED)}"
+              )
+          print(f"Fast Downward verified: {len(passed)} test(s), all passed.")
+
+          # The comparison's evidence: one JSON report per case and scenario,
+          # complete and about what it says it is (#934 PR 4a).
+          import json
+
+          for case in ("formulas", "inline-math", "degraded"):
+              for scenario in ("catalogue", "unavailable", "failing"):
+                  path = Path("var/test-results/profile-comparison") / f"{case}-{scenario}.json"
+                  if not path.is_file():
+                      raise SystemExit(f"profile comparison report missing: {path}")
+                  report = json.loads(path.read_text(encoding="utf-8"))
+                  if (report.get("schema"), report.get("case"), report.get("scenario")) != (
+                      "profile-comparison@1", case, scenario
+                  ):
+                      raise SystemExit(f"profile comparison report is not about {case}/{scenario}: {path}")
+                  if not report["experiment"]["valid"] or report["unhandled"]:
+                      raise SystemExit(f"profile comparison report is not a valid experiment: {path}")
+          print("Profile comparison reports verified: 9 case/scenario reports.")
+          PY
+
+      - name: Upload the backend test report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-report-planning-backends
+          path: |
+            var/test-results/planning-backends.xml
+            var/test-results/profile-comparison.xml
+            var/test-results/profile-comparison/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # This aggregator keeps the required check name while the suites run
+  # in parallel. It publishes the evidence even on failure and fails closed at
+  # the end if any provider failed or was skipped.
+  tests:
+    name: tests (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - quality
+      - benchmark-adapter
+      - component-tests
+      - planning-backends
+      - app-integration
+    if: always()
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      # The aggregation scripts are standard-library only; the provider jobs
+      # already installed and exercised the project environment.
+      - name: Download component coverage reports
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+          path: var/coverage
+
+      - name: Download component test reports
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: test-report-*
+          merge-multiple: true
+          path: var/test-results
+
+      - name: Check per-component coverage thresholds
+        if: always()
+        run: python scripts/check_coverage_thresholds.py --coverage-dir var/coverage
+
+      - name: Summarize test timings
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p var/timings
+          python scripts/tests/collect_timings.py collect \
+            --report app=var/test-results/app.xml \
+            --report docstruct=var/test-results/docstruct.xml \
+            --report sdk=var/test-results/sdk.xml \
+            --report core=var/test-results/core.xml \
+            --coverage-dir var/coverage \
+            --output var/timings/baseline.json \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize per-component coverage
+        if: always()
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          components = (
+              ("Application (backend + frontend)", Path("var/coverage/app/coverage.json")),
+              ("Core (acessilia_core)", Path("var/coverage/core/coverage.json")),
+              ("SDK (acessilia_sdk)", Path("var/coverage/sdk/coverage.json")),
+              ("Docstruct (docstruct)", Path("var/coverage/docstruct/coverage.json")),
+          )
+          lines = [
+              "## Test coverage (branch)",
+              "",
+              "| Component | Coverage | Statements | Branches |",
+              "|---|---:|---:|---:|",
+          ]
+          for label, report in components:
+              if not report.exists():
+                  lines.append(f"| {label} | — | — | — |")
+                  continue
+              totals = json.loads(report.read_text(encoding="utf-8")).get("totals", {})
+              pct = totals.get("percent_covered_display", "—")
+              stmts = f"{totals.get('covered_lines', 0)}/{totals.get('num_statements', 0)}"
+              branches = f"{totals.get('covered_branches', 0)}/{totals.get('num_branches', 0)}"
+              lines.append(f"| {label} | {pct}% | {stmts} | {branches} |")
+          summary = "\n".join(lines) + "\n"
+          print(summary)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(summary)
+          PY
+
+      - name: Upload combined reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-reports-py3.12
+          path: var/test-results/*.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload combined coverage reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage-reports-py3.12
+          path: |
+            var/coverage/app/coverage.xml
+            var/coverage/app/coverage.json
+            var/coverage/core/coverage.xml
+            var/coverage/core/coverage.json
+            var/coverage/sdk/coverage.xml
+            var/coverage/sdk/coverage.json
+            var/coverage/docstruct/coverage.xml
+            var/coverage/docstruct/coverage.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload timing baseline
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: timing-baseline-py3.12
+          path: var/timings/baseline.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Verify provider jobs
+        if: always()
+        env:
+          QUALITY: ${{ needs.quality.result }}
+          COMPONENTS: ${{ needs.component-tests.result }}
+          BACKENDS: ${{ needs.planning-backends.result }}
+          APP_INTEGRATION: ${{ needs.app-integration.result }}
+          BENCHMARK_ADAPTER: ${{ needs.benchmark-adapter.result }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          failed=0
+          for entry in "quality:$QUALITY" "benchmark-adapter:$BENCHMARK_ADAPTER" "component-tests:$COMPONENTS" "planning-backends:$BACKENDS"; do
+            name=${entry%%:*}
+            result=${entry#*:}
+            if [ "$result" != "success" ]; then
+              echo "::error::$name finished as $result"
+              failed=1
+            fi
+          done
+          # A PR without integration-path changes may skip the integration
+          # suite. On every other event it must run, so a future path or
+          # condition edit cannot let delivery publish without it.
+          if [ "$APP_INTEGRATION" != "success" ] && [ "$APP_INTEGRATION" != "skipped" ]; then
+            echo "::error::app-integration finished as $APP_INTEGRATION"
+            failed=1
+          fi
+          if [ "$EVENT_NAME" != "pull_request" ] && [ "$APP_INTEGRATION" != "success" ]; then
+            echo "::error::app-integration finished as $APP_INTEGRATION on a $EVENT_NAME run"
+            failed=1
+          fi
+          exit "$failed"
+
+  security:
+    name: security checks
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+      security-events: write
 
   delivery:
     name: publish verified images
+    # `changes` is PR-only, so it is skipped on a push. `app-integration`
+    # overrides that skip with `!cancelled()` and runs, and the `tests`
+    # aggregator overrides it with `always()`. GitHub still propagates the
+    # skipped ancestor transitively to a job that needs `tests` under the
+    # default success check. `!cancelled()` removes the implicit check; the
+    # explicit results keep the gate fail-closed.
     if: >
+      !cancelled() &&
       github.event_name == 'push' &&
       (
         github.ref_name == 'main' ||
         github.ref_name == 'develop' ||
         startsWith(github.ref_name, 'release/')
-      )
+      ) &&
+      needs.tests.result == 'success' &&
+      needs.sdk-isolated.result == 'success' &&
+      needs.core-isolated.result == 'success' &&
+      needs.docstruct-isolated.result == 'success' &&
+      needs.security.result == 'success'
     needs:
       - tests
+      - sdk-isolated
+      - core-isolated
+      - docstruct-isolated
+      - security
     uses: ./.github/workflows/delivery.yml
     with:
       ref: ${{ github.sha }}

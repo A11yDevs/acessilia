@@ -100,9 +100,11 @@ A árvore canônica de cada provider pode ser inspecionada lado a lado:
 ```python
 from scripts.bench.core import payload_to_canonical
 from acessilia_sdk.toolbox.clients import ToolboxStructureClient
-from backend.tools.toolbox_client import make_toolbox_client
+from backend.config.core_config import core_config_from_settings
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 
-client = make_toolbox_client(ToolboxStructureClient, provider="mineru")  # ou "docling"
+toolbox = core_config_from_settings().toolbox
+client = make_toolbox_client(ToolboxStructureClient, toolbox, provider="mineru")  # ou "docling"
 try:
     result = await client.extract_structure(file_path=page_image)
 finally:
@@ -110,8 +112,11 @@ finally:
 canonical = payload_to_canonical(result)
 ```
 
-Notebook completo com a experimentação:
-[notebooks/drdocbench/comparativo_docling_mineru.ipynb](notebooks/drdocbench/comparativo_docling_mineru.ipynb)
+A experimentação completa é reproduzida com o harness de benchmark:
+[Harness de benchmark](bench.pt-br.md) (`python -m scripts.bench download|run|score`).
+Os notebooks antigos de onboarding e comparação foram aposentados junto com o
+pipeline `scripts/drbench` e o `ToolboxClient` que eles importavam;
+`docs/bench.pt-br.md` é o ponto de entrada mantido.
 
 ## Integração do MinerU na Toolbox
 
@@ -161,8 +166,8 @@ preset de benchmark é default. Os dois resultados estão congelados em
 
 ## Relacionados
 
-- [Notebook de onboarding Dr.DocBench](notebooks/drdocbench/initial.ipynb)
+- [Harness de benchmark](bench.pt-br.md) — baixar, rodar e pontuar o Dr.DocBench
 - [Architecture](architecture.md) — pipeline canônico
-- [PMV Agno + PDDL](pmv_agno_pddl.md) — orquestração
+- [O pipeline PDDL](pddl_pipeline.pt-br.md) — orquestração
 - [Runbook de reprodução](drbench/experiments/RUNBOOK.pt-br.md) — retomar os testes de performance
 - [Algoritmos do docstruct](docstruct_algorithms.pt-br.md) — as políticas determinísticas

@@ -4,7 +4,7 @@ Telegram bot's general command handlers and the document/photo processing lifecy
 table mirroring each msgid for locale catalog generation,
 and a per-locale mapping builder that scripts/gen_locale_catalogs consumes so adding another supported language later only
 requires one additional entry in BOT_PT_TRANSLATIONS-style tables plus re-running catalog generation. Module-level constants
-doube as the single source of truth that frontend/telegram/handlers/start.py formats at runtime through backend.i18n.t().
+doube as the single source of truth that frontend/telegram/handlers/start.py formats at runtime through acessilia_core.i18n.t().
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ MSG_EMAIL_CONFIGURED: str = (
 MSG_START_TEXT: str = (
     "Hello! Send a PDF, image or scanned document."
     "\n\nYou'll get back an accessible version for screen readers."
-    "\n\nAccepted formats: PDF, PNG, JPG, TIFF, BMP, WEBP"
+    "\n\nAccepted formats:\n{input_formats}"
 )
 #: Full catalog of bot commands emitted on /ajuda and /help; command tokens stay localized-independent per Telegram's locale-agnostic slash-command behavior.
 MSG_HELP_TEXT: str = (
@@ -28,6 +28,7 @@ MSG_HELP_TEXT: str = (
     "\n/start - Start the bot"
     "\n/help - Show this message"
     "\n/formats - List supported input and output formats"
+    "\n/email &lt;address&gt; - Also send the next file's result to that address"
     "\n\n🎨 Description modes:"
     "\n/detailed - Maximum detail: typography, colors, layout, element positions"
     "\n/medium - Full text + clear image descriptions (default)"
@@ -46,19 +47,15 @@ MSG_HELP_TEXT: str = (
 #: /formatos answer listing accepted input containers plus every generated output format.
 MSG_FORMATS_TEXT: str = (
     "Accepted input formats:"
-    "\n• PDF (scanned or digital)"
-    "\n• PNG, JPG, JPEG"
-    "\n• TIFF, TIF"
-    "\n• BMP"
-    "\n• WEBP"
+    "\n{input_formats}"
     "\n\n"
     "Output formats available:"
     "\n• Structured TXT"
     "\n• Accessible DOCX"
+    "\n• PDF/UA"
     "\n• Semantic HTML"
-    "\n• Markdown"
-    "\n• Searchable PDF"
- )
+    "\n• Audio description (MP3)"
+)
 
 # --- File/photo processing lifecycle messages (frontend/telegram/handlers/document.py) ---
 #: Confirmation shown right after the user sends a document file.
@@ -67,6 +64,10 @@ MSG_FILE_RECEIVED: str = "📄 File received!"
 MSG_PHOTO_RECEIVED: str = "📷 Photo received!"
 #: Progress line emitted while the bot downloads the attachment from Telegram servers into local storage.
 MSG_DOWNLOADING_FILE: str = "Downloading file..."
+#: Error reply when a file exceeds Telegram's own download limit; {limit}/{web_url} substituted at call time.
+MSG_TELEGRAM_FILE_TOO_LARGE: str = (
+    "❌ Telegram accepts files up to {limit} MB. For larger files, use the web panel: {web_url}"
+)
 #: Error reply returned when the processing API rejects the submitted job; {status_code}/{detail} substituted at call time.
 MSG_SUBMIT_FAILED: str = (
     "❌ Error submitting the file for processing ({status_code}): {detail}"
@@ -85,6 +86,13 @@ MSG_DOWNLOAD_LINK_EMAILED: str = "✅ Download link sent to {email}!"
 MSG_ACCESSIBLE_PACKAGE_READY: str = (
     "✅ Accessible package generated!\n\n📥 Download link (valid for 7 days):\n{url}"
 )
+#: Warning appended to the completion reply when the package has no PDF because PDF/UA failed.
+MSG_PACKAGE_PDF_UA_MISSING: str = (
+    "⚠️ The PDF/UA could not be generated, the package's only PDF: "
+    "the package continues without a PDF."
+)
+#: Line appended to the completion reply naming the address the package was e-mailed to; {email} substituted at call time.
+MSG_PACKAGE_EMAIL_CONFIGURED: str = "E-mail configured: {email}"
 #: Generic error reply returned when an unexpected exception interrupts file processing mid-flight.
 MSG_PROCESSING_ERROR_GENERIC: str = "❌ Error processing the file. Try again."
 #: Base text used for API-reported job failures; localized failure detail lines are appended by the caller after lookup so each language keeps its own wording around them.
@@ -132,6 +140,16 @@ MSG_OLLAMA_UNEXPECTED: str = "⚠️ Ollama: unexpected answer ({code})"
 MSG_OLLAMA_OFFLINE: str = "❌ Ollama: offline ({error})"
 #: Health check line stating which llm model is active; {model} substituted at call time.
 MSG_HEALTH_ACTIVE_MODEL: str = "🤖 Model: {model}"
+#: Health check line for the API status; {icon} is the state emoji and {status} the reported status.
+MSG_HEALTH_API: str = "{icon} API: {status}"
+#: Health check line naming the configured provider; {icon} is the state emoji and {provider} the client name.
+MSG_HEALTH_PROVIDER: str = "{icon} Provider: {provider}"
+#: Health check line when the API answers with an HTTP error; {status_code}/{detail} substituted at call time.
+MSG_HEALTH_API_ERROR: str = "❌ API: error {status_code} ({detail})"
+#: Health check line when the API is unreachable; {error} is the probe exception text.
+MSG_HEALTH_API_OFFLINE: str = "❌ API: offline ({error})"
+#: Fallback shown in /health when the API omits a status or model field.
+MSG_HEALTH_UNKNOWN: str = "unknown"
 #: Temp directory health probe result when the settings.temp_dir path exists.
 MSG_HEALTH_TEMP_OK: str = "✅ Temp dir: ok"
 #: Temp directory health probe notice when the settings.temp_dir path does not exist.
@@ -143,9 +161,14 @@ MSG_STATUS_CONVERSION_DONE: str = "✅ Conversion complete!"
 MSG_STATUS_PROCESSING_FAILED: str = ("❌ Error during processing.")
 
 
-
+#: Reply to an operator-only command from a user who is not in TELEGRAM_ADMIN_IDS.
+MSG_ADMIN_ONLY: str = "⛔ This command is restricted to operators."
 #: Cache cleared reply; {count} is the number of files deleted from cache storage.
 MSG_CACHE_CLEARED: str = ("🧹 Cache cleared! {count} file(s) removed.")
+#: Failure reply when the operations API refuses the cache clear; {status_code}/{detail} are the API fields.
+MSG_CACHE_CLEAR_FAILED: str = (
+    "❌ Could not clear the server cache ({status_code}): {detail}"
+)
 #: Disk free space probe line; {free_gb} is formatted at call time with one decimal.
 MSG_HEALTH_DISK_FREE: str = "💾 Free disk: {free_gb:.1f} GB"
 #: /status reply when the chat has no recorded processing task yet.
@@ -170,51 +193,3 @@ MSG_FEEDBACK_PROMPT: str = (
 )
 #: Confirmation emitted once the user's feedback message has been recorded and logged; thanks them for contributing.
 MSG_FEEDBACK_THANKS: str = ("✅ Feedback received! Thanks for your contribution.")
-
-# Batch A planning/validation failure templates, registered alongside the part-5 entries above so catalog
-# completeness checks keep requiring non-empty pt_BR translations plus matching en_US identity pairs until the i18n effort for this branch is complete.
-#: PlanStep.validate_parameters failing on an execute-obligation action missing any of obligation_id / obligation_kind / method.
-MSG_EXECUTE_OBLIGATION_MISSING_FIELDS: str = ("The execute-obligation action requires obligation_id, obligation_kind and method")
-#: PlanStep.validate_parameters failing when a non-execution plan step still carries execution parameter values for {action}.
-MSG_ACTION_REJECTS_EXECUTION_PARAMETERS: str = ("{action} does not accept obligation or method parameters")
-#: NominalPlan.validate_plan failure when step indices are not zero-based and contiguous whole numbers in order.
-MSG_PLAN_INDICES_CONSECUTIVE_FROM_ZERO: str = ("Plan step indices must be contiguous whole numbers starting at zero")
-#: NominalPlan.validate_plan failure when the final plan step is missing the mandatory complete-job termination action for a nominal plan.
-MSG_NOMINAL_PLAN_MUST_END_COMPLETE_JOB: str = ("A nominal plan must end with the complete-job action")
-#: NominalPlan.validate_plan failure comparing declared expected_total_cost field {declared} to summed per-step expected cost total of {calculated} in an unequal check for the two values.
-MSG_EXPECTED_TOTAL_COST_MISMATCH: str = ("Declared expected_total_cost={declared}; plan steps sum to expected cost {calculated}")
-#: NominalPlan.validate_plan failure when a planned execute-obligation step has no corresponding entry in selected_obligations.
-MSG_PLAN_CONTAINS_UNSELECTED_OBLIGATION: str = ("A nominal plan contains an obligation that was not selected")
-#: PlannerOutcome validate_outcome requiring all plan content fields to be present for status==solved results per {message} below at the raise site in planning/models.py in the code change accompanying this constant. Used for a solved result lacking at least one of plan file, identifier or statistics content.
-MSG_PLANNER_OUTCOME_SOLVED_REQUIRES_FIELDS: str = (
-    "A solver outcome marked as ended before execution began cannot carry plan details"
-)
-#: Outcome validation requiring the recorded run to have been validated and accepted after solving for a result that claims solved status without successful validator pass recorded alongside it.
-MSG_PLANNER_OUTCOME_MUST_PASS_VALIDATION: str = ("Marking a planner outcome as solved requires its computed solution to have passed validation")
-#: Prohibiting any error record field from being present on an otherwise-validated successful solver run result in PlannerOutcome validate_outcome for status==solved branches.
-MSG_PLANNER_OUTCOME_SOLVED_MUST_NOT_CARRY_ERROR: str = ("Solving a planner outcome cannot also hold recorded error information")
-#: Require both fields present when recording a run that reported no solution found at PlannerOutlet's validation site in Planning/Model.Py for a result claiming failed status without any diagnostic content attached at all.
-MSG_PLANNER_OUTCOME_FAILED_REQUIRES_ERROR: str = ("A planner outcome marked as failed requires an error type and message")
-#: Forbid marking computed results both validated-and-passed while simultaneously flagged as having failed validation when the run finished solving successfully in a failed-status branch check on the same PlannerOutcome record during validate_outcome.
-MSG_PLANNER_OUTCOME_FAILED_MUST_NOT_PASS_VALIDATION: str = ("A planner outcome marked as failed cannot simultaneously record successful validation")
-#: Requires both planned execution backends listed in outcomes mapping for PlanningComparison.validate_report domain-level consistency check comparing planner identities against recorded backend keys; raise message text shown to users / developers reading the generated JSON comparison result report body.
-MSG_COMPARISON_REQUIRES_BOTH_BACKENDS: str = ("Planning comparisons must contain results from both the internal planner and Fast Downward")
-#: Outcome key mismatch guard on each backend, result pair in that mapping for {key} expecting {backend_name}; raise message text shown to users / developers reading validation context after a comparison report builds successfully with divergent identifiers attached elsewhere in its metadata fields as well.
-MSG_COMPARISON_OUTCOME_KEY_MISMATCH: str = ("Outcome key {key} does not match recorded planner backend {backend}")
-#: A normalized description for the planning-comparison JSON schema document, localized alongside every other user-visible string in this branch's i18n effort so tooling inspecting or rendering schema metadata can rely on catalog-driven localization rather than hardcoded strings; variable substituted at call time via t() like all other part-6 entries.
-MSG_PLANNING_COMPARISON_SCHEMA_DESCRIPTION: str = ("Normalized comparison between the internal planner and Fast Downward executions of one planning problem")
-#: A normalized description for the nominal-plan JSON schema document, localized so tooling inspecting or rendering its metadata reads catalog-driven text; variable substituted at call time via t() like all other part-6 entries.
-MSG_NOMINAL_PLAN_SCHEMA_DESCRIPTION: str = ("Nominal plan derived from the processing manifest and PDDL domain of Acessilia; effects are confirmed only after executed by an executor")
-
-
-
-
-
-
-
-#: Requires MethodResult to have been marked validated before claiming success; raise message text for that guard in backend.core.execution.models.MethodResult.success_requires_validation domain validation.
-MSG_METHOD_RESULT_SUCCESS_REQUIRES_VALIDATION: str = ("A method result claimed as successful must also have passed its validation gate")
-#: Duplicate artifact identifier guard across the artifacts mapping on MethodResult, one per unique id expected; raise message text shown to users / developers reading that model's own pydantic validation context.
-MSG_METHOD_RESULT_DUPLICATE_ARTIFACT_IDS: str = ("The method result contains duplicate artifact identifiers")
-#: A normalized description for the execution-report JSON schema document, localized alongside every other user-visible string in this branch's i18n effort so tooling inspecting or rendering schema metadata can rely on catalog-driven localization rather than hardcoded strings; variable substituted at call time via t() like all other part-6 entries.
-MSG_EXECUTION_REPORT_SCHEMA_DESCRIPTION: str = ("Report of the execution of a nominal plan over one manifest, with per-step method results and collected artifacts")

@@ -2,27 +2,33 @@ import asyncio
 import hashlib
 import json
 import time
-from uuid import uuid4
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import aiofiles
 import aiofiles.os
 
-from backend.i18n import t
-from backend.log_messages import (
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
     LOG_CACHE_CLEARED,
     LOG_CACHE_DEBUG_HIT,
     LOG_CACHE_DEBUG_SET,
     LOG_CACHE_SAVE_FAILED,
 )
-from backend.tools.logger import logger
+from acessilia_core.logger import logger
+from backend.config.processing_identity import (
+    MANIFEST_INVARIANT_REVISION,
+    SERVICE_PROCESSING_SETTINGS,
+    processing_cache_configuration,
+)
 from backend.services.cache_lock import cache_directory_lock
 
 CACHE_DIR = Path("var/temp/cache")
 # Match the periodic sweep's retention; fresh temporaries may belong to
 # another process. Track this process's writers regardless of file age.
 CACHE_TEMP_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+
 _active_cache_writes: set[Path] = set()
 
 
@@ -51,47 +57,6 @@ def _content_key(content: bytes, extra: str = "") -> str:
 
 def _cache_path(key: str) -> Path:
     return CACHE_DIR / f"{key}.json"
-
-
-def processing_cache_configuration() -> dict[str, Any]:
-    """Configuration shared by whole-document and page-level result caches."""
-    from backend.config.settings import settings
-
-    fields = (
-        "ai_client", "ollama_model", "ollama_base_url", "openrouter_model",
-        "openrouter_base_url", "openrouter_max_tokens", "pipeline_engine",
-        "fusion_mode", "fusion_secondary_provider", "fusion_hybrid_provider",
-        "fusion_apply_page_routes", "fusion_judge_max_pages", "processing_model_revision",
-        "legacy_unicode_repair", "inline_math_detection", "formula_text_agreement_min",
-        "toolbox_base_url", "toolbox_base_urls", "toolbox_vlm_provider",
-        "toolbox_provider", "toolbox_layout_provider",
-        "toolbox_pdf_provider", "toolbox_math_recognize_provider", "toolbox_math_provider",
-        "toolbox_ocr_provider", "toolbox_page_ocr_provider", "toolbox_adjudicate_provider",
-        "toolbox_orientation_provider", "toolbox_media_inspect_provider",
-        "toolbox_media_inspect_enabled", "slide_visual_coverage",
-        "slide_fold_figure_labels", "table_visual_review", "pdf_split_dpi",
-        "pddl_execute_dry_run", "pddl_max_replans", "pddl_planner_backend",
-        "pddl_preferred_plan", "pddl_fast_downward", "pddl_fast_downward_alias",
-        "pddl_fast_downward_search",
-    )
-    configuration = {name: getattr(settings, name) for name in fields}
-    from backend.core.planning.domain_bundle import DomainBundle
-
-    domain = DomainBundle.load()
-    configuration["pddl_domain"] = (domain.domain_sha256, domain.description_sha256)
-    return configuration
-
-
-def options_cache_key(prefix: str, **options: Any) -> str:
-    """Build a filesystem-safe cache variant from output-affecting options."""
-    serialized = json.dumps(
-        options,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:16]
-    return f"{prefix}_{digest}"
 
 
 async def get_cached(path: Path, extra: str = "", ttl: int = 3600) -> Any:
@@ -153,6 +118,17 @@ async def drop_cache(path: Path, extra: str = "") -> None:
 async def set_cache_bytes(content: bytes, payload: Any, extra: str = "") -> None:
     """Store a payload for binary content held in memory; see :func:`get_cached_bytes`."""
     await _write_cached(_content_key(content, extra), payload)
+
+
+class ContentCache:
+    """The core's ``RegionCache`` port over this cache (ADR-0016, step 4):
+    a region image's answers, keyed on its bytes and the core's variant."""
+
+    async def get(self, content: bytes, variant: str, *, ttl_seconds: int) -> Any | None:
+        return await get_cached_bytes(content, extra=variant, ttl=ttl_seconds)
+
+    async def put(self, content: bytes, variant: str, payload: Any) -> None:
+        await set_cache_bytes(content, payload, extra=variant)
 
 
 async def _write_cached(key: str, payload: Any) -> None:
@@ -226,3 +202,10 @@ async def clear_cache() -> int:
             continue
     logger.info(t(LOG_CACHE_CLEARED).format(count=count))
     return count
+
+
+__all__ = [
+    "MANIFEST_INVARIANT_REVISION",
+    "SERVICE_PROCESSING_SETTINGS",
+    "processing_cache_configuration",
+]

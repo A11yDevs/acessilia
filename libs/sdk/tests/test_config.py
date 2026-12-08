@@ -21,6 +21,7 @@ from acessilia_sdk.toolbox.clients import (
     ToolboxOcrClient,
     ToolboxPdfUaClient,
     ToolboxStructureClient,
+    client_timeout_keys,
 )
 
 PRIMARY = "http://toolbox-a.test"
@@ -48,6 +49,38 @@ def test_a_config_without_endpoints_fails_loudly(endpoints):
 def test_a_malformed_url_fails_loudly():
     with pytest.raises(ValueError, match="absolute http"):
         ToolboxClientConfig(endpoints="localhost:8002")
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://toolbox.test:bad",
+        "http://toolbox.test:bad/",
+        "http://toolbox.test:99999",
+        "http://toolbox.test:99999/",
+    ],
+)
+def test_a_port_httpx_cannot_use_fails_loudly(base_url):
+    with pytest.raises(ValueError, match="port between 0 and 65535"):
+        ToolboxEndpoint(base_url)
+
+
+@pytest.mark.parametrize(
+    ("base_url", "normalized"),
+    [
+        ("http://toolbox.test:0", "http://toolbox.test:0"),
+        ("http://toolbox.test:0/", "http://toolbox.test:0"),
+        ("http://toolbox.test:65535", "http://toolbox.test:65535"),
+        ("http://toolbox.test:65535/", "http://toolbox.test:65535"),
+    ],
+)
+def test_the_port_range_boundaries_are_accepted(base_url, normalized):
+    assert ToolboxEndpoint(base_url).base_url == normalized
+
+
+def test_a_config_rejects_an_invalid_port_before_any_client():
+    with pytest.raises(ValueError, match="port between 0 and 65535"):
+        ToolboxClientConfig(endpoints="http://toolbox.test:99999")
 
 
 def test_the_config_is_read_only():
@@ -98,6 +131,15 @@ def test_the_math_client_takes_its_transform_provider():
 
     assert (client.provider, client.transform_provider) == ("rapid", "custom")
     _close(client)
+
+
+def test_client_timeout_keys_are_the_exports_with_their_own_timeout():
+    assert client_timeout_keys() == {
+        "toolbox_docx_timeout_seconds",
+        "toolbox_pdf_ua_timeout_seconds",
+        "toolbox_pdf_validate_timeout_seconds",
+        "toolbox_structure_timeout_seconds",
+    }
 
 
 def test_exports_use_their_own_timeout_or_fall_back_to_the_shared_one():

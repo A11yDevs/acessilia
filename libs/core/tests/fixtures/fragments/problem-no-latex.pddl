@@ -1,0 +1,7 @@
+(define (problem no-latex)
+  (:domain acessilia-composed)
+  (:objects f1 - formula)
+  (:init (has-region f1) (= (total-cost) 0))
+  (:goal (formula-accessible f1))
+  (:metric minimize (total-cost))
+)

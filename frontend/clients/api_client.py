@@ -29,10 +29,12 @@ class ApiClient:
         timeout: float = 60.0,
         api_key: str | None = None,
         observability_token: str | None = None,
+        operations_token: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self._observability_token = observability_token
+        self._operations_token = operations_token
         self._job_tokens: OrderedDict[str, str] = OrderedDict()
         self._headers: dict[str, str] = {}
         if api_key:
@@ -105,11 +107,15 @@ class ApiClient:
         ):
             raise ApiError(502, "Invalid job receipt from API")
         if result.get("job_token"):
-            self._job_tokens[result["task_id"]] = result["job_token"]
-            self._job_tokens.move_to_end(result["task_id"])
-            while len(self._job_tokens) > 256:
-                self._job_tokens.popitem(last=False)
+            self.remember_job_token(result["task_id"], result["job_token"])
         return result
+
+    def remember_job_token(self, task_id: str, job_token: str) -> None:
+        """Register a job token received earlier, including after a bot restart."""
+        self._job_tokens[task_id] = job_token
+        self._job_tokens.move_to_end(task_id)
+        while len(self._job_tokens) > 256:
+            self._job_tokens.popitem(last=False)
 
     async def get_job_status(self, task_id: str, job_token: str | None = None) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=self.timeout) as client:
@@ -183,17 +189,35 @@ class ApiClient:
         self._raise_for_status(response)
         return self._json_object(response)
 
-    def _admin_headers(self) -> dict[str, str]:
+    async def clear_cache(self) -> int:
+        """Clear the server's published processing cache; returns entries removed."""
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            response = await client.post(
+                self._url("/cache/clear"), headers=self._operations_headers()
+            )
+        self._raise_for_status(response)
+        return int(self._json_object(response).get("removed", 0))
+
+    def _auth_headers(self, token: str | None) -> dict[str, str]:
         headers = dict(self._headers)
-        if self._observability_token:
-            headers["Authorization"] = f"Bearer {self._observability_token}"
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         return headers
+
+    def _admin_headers(self) -> dict[str, str]:
+        return self._auth_headers(self._observability_token)
+
+    def _operations_headers(self) -> dict[str, str]:
+        return self._auth_headers(self._operations_token)
 
 
 def get_default_client() -> ApiClient:
     from backend.config.settings import settings
 
-    return ApiClient(base_url=settings.api_base_url)
+    return ApiClient(
+        base_url=settings.api_base_url,
+        operations_token=settings.operations_api_token,
+    )
 
 
 default_client = get_default_client()

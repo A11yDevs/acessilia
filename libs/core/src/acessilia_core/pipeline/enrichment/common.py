@@ -1,0 +1,263 @@
+"""What the picture and table enrichment stages share.
+
+``_extract_picture_bytes`` gives the image the vision model reads for an
+element: its crop, rendered through the core's binding
+(``acessilia_core.pipeline.toolbox``), or the image a DOCX or HTML picture
+embeds. ``_retry_failed`` gives one more pass to the elements whose failure a
+second try may fix. Moved verbatim from the PDDL orchestrator (#402, phase 3,
+step 6).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Coroutine
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from acessilia_core.agents.provider_breaker import ProviderBreaker
+from acessilia_core.config import ToolboxConfig, VisionConfig
+from acessilia_core.i18n import n, t
+from acessilia_core.i18n.log_messages import (
+    LOG_PDDL_ELEMENT_CROP_FAILED,
+    LOG_PDDL_VISION_RETRY_PASS_PICTURES,
+    LOG_PDDL_VISION_RETRY_PASS_TABLES,
+)
+from acessilia_core.logger import logger
+from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.toolbox import _toolbox_render
+from acessilia_core.ports import RunPorts
+from docstruct.data_uri import decode_data_uri
+from docstruct.geometry.boxes import best_effort_clip
+
+if TYPE_CHECKING:
+    from acessilia_core.agents.provider_breaker import ProviderBreaker
+    from acessilia_sdk.toolbox.clients.pdf import ClipOrigin, RenderedPage
+
+
+#: Vision-stage failures a second try may fix (pictures and tables): the
+#: provider gave no answer, or a local admission rejection (capacity may have
+#: freed by the second pass). A crop that could not be rendered will not
+#: render the second time either, and an empty answer never becomes a
+#: recorded failure: the output contract rejects it before any fold (#681).
+_RETRIED_VISION_FAILURES = frozenset({"model_failed", "admission_rejected"})
+
+
+def should_retry_vision_failure(reason: str | None) -> bool:
+    """Whether a picture/table failure reason gets the collective second pass.
+
+    The policy is shared by both stages; keeping the set private and exposing
+    the predicate gives the rule one name and one owner (#590 review).
+    """
+    return reason in _RETRIED_VISION_FAILURES
+
+
+async def _retry_failed(
+    failed: list[tuple[int, ManifestElement]],
+    attempt: Callable[[int, ManifestElement], Coroutine[Any, Any, bool]],
+    *,
+    kind: str,
+    breaker: ProviderBreaker,
+    delay_seconds: int,
+) -> int:
+    """Try once more, one at a time, what a vision stage left without a
+    usable answer: the calls the model failed.
+
+    A provider that failed for a while (006.pdf v5 lost every picture after
+    slide 10) may be back after a wait. The breaker lets the first try through
+    even when open, and a failure of it opens the breaker again, so a provider
+    that is still down costs one call, not one per object. The pass waits
+    ``delay_seconds`` first (``VisionConfig.retry_pass_delay_seconds``).
+    Returns how many objects the pass enriched.
+    """
+    if not failed:
+        return 0
+    delay = max(0, delay_seconds)
+    kind_msgids = (
+        LOG_PDDL_VISION_RETRY_PASS_PICTURES
+        if kind == "pictures"
+        else LOG_PDDL_VISION_RETRY_PASS_TABLES
+    )
+    logger.warning(
+        n(*kind_msgids, len(failed)).format(count=len(failed), delay=delay)
+    )
+    await asyncio.sleep(delay)
+    breaker.probe()
+    enriched = 0
+    for position, element in failed:
+        enriched += await attempt(position, element)
+    return enriched
+
+
+#: Longest side of a picture crop sent to the vision model. The render runs at
+#: 160 dpi and the Toolbox refuses more than 20 MP, so an unbounded crop of a
+#: large standalone image (its page is sized in pixels) is rejected before the
+#: model sees it. Bounding the side keeps every source renderable, and the
+#: vision model's 8192-token slot would downscale it further anyway.
+_PICTURE_MAX_SIDE = 2000
+
+
+#: Largest image decoded from a picture's embedded ``src``. A DOCX or HTML
+#: image is the author's file, not a bounded render, so an oversized one is
+#: left undescribed instead of being held in memory and sent to the model.
+_EMBEDDED_PICTURE_MAX_BYTES = 20 * 1024 * 1024
+
+
+#: Embedded image types sent to the vision model as they are: the raster
+#: formats the providers read (and that ``pdf.render`` also accepts as input).
+#: A vector image (SVG) is not something the model can be shown.
+_EMBEDDED_PICTURE_TYPES = frozenset({"image/png", "image/jpeg", "image/jpg"})
+
+
+def fallback_page_number(
+    manifest: ProcessingManifest, element: ManifestElement
+) -> int | None:
+    """The page a picture or table step uses when the element has no box."""
+    if element.page_number is None and len(manifest.pages) == 1:
+        return manifest.pages[0].page_number
+    return element.page_number
+
+
+def element_crop_page(
+    element: ManifestElement, fallback_page_number: int | None = None
+) -> int:
+    """The page a crop renders for ``element``, or ``0`` when it has none.
+
+    The first provenance box's page, else ``fallback_page_number``. A formula
+    passes its own page and no document fallback: a whole page is not a
+    formula crop."""
+    provenance = element.provenance[0] if element.provenance else None
+    page = provenance.page_number if provenance is not None else fallback_page_number
+    return page or 0
+
+
+#: Where a formula records the readers that refused it in the causal pilot
+#: (reader -> a record of the refused readings and what they were about:
+#: ``formula_evidence``), so none is asked twice about the same evidence (#934).
+FORMULA_READING_REFUSED = "formula_reading_refused"
+
+
+def saved_crop_path(element: ManifestElement) -> Path | None:
+    """The saved ``region_crop`` path in ``element.metadata``, if any."""
+    saved = element.metadata.get("region_crop")
+    return Path(saved) if isinstance(saved, str) and saved else None
+
+
+def formula_region_evidence(element: ManifestElement, *, renderable: bool) -> bool:
+    """Whether the manifest shows ``pdf.render`` can crop ``element``.
+
+    Read from the manifest only, with no render and no file read (the causal
+    pilot's ``has-region``, #934): in a renderable source, a crop page and a
+    usable first provenance box, the checks ``_formula_recognition_crop`` and
+    ``_toolbox_formula_crop`` make before rendering. It is evidence that a crop
+    is possible, not that rendering will succeed: the executor observes that.
+    A current crop (``formula_evidence.FormulaEvidence.crop``) is ``has-crop``, not this.
+    """
+    provenance = element.provenance[0] if element.provenance else None
+    return (
+        renderable
+        and provenance is not None
+        and element_crop_page(element, element.page_number) >= 1
+        and best_effort_clip(provenance.bbox)[0] is not None
+    )
+
+
+def saved_crop_is_readable(element: ManifestElement) -> bool:
+    """Whether the element's saved ``region_crop`` can be read, as the step reads it."""
+    path = saved_crop_path(element)
+    if path is None:
+        return False
+    try:
+        path.read_bytes()
+    except OSError:
+        return False
+    return True
+
+
+def _extract_picture_bytes(
+    source_file: Path,
+    element: ManifestElement,
+    fallback_page_number: int | None,
+    artifact_id: str | None = None,
+    media_type: str | None = None,
+    *,
+    toolbox: ToolboxConfig,
+) -> tuple[bytes | None, int]:
+    """The picture's box rendered by the Toolbox, or its whole page.
+
+    A box the Toolbox refuses (outside the page) or a sliver of one is not a
+    picture, so the page is described instead. Any other failure, the Toolbox
+    being unavailable included, is not retried with the page: it is logged
+    with its cause and the element is left without an image.
+
+    A picture with no page (a DOCX or HTML source) has nothing to render; its
+    image is the one the extraction embedded in it, if any, returned with
+    page ``0``.
+    """
+    from acessilia_sdk.toolbox import (
+        ToolboxCapabilityError,
+        ToolboxCapabilityNotFound,
+        ToolboxIncompatibleEndpoint,
+        ToolboxOperationCancelled,
+        ToolboxProviderNotFound,
+        ToolboxProviderOutputInvalid,
+    )
+
+    provenance = element.provenance[0] if element.provenance else None
+    page_number = element_crop_page(element, fallback_page_number)
+    if page_number < 1:
+        image = decode_data_uri(
+            element.metadata.get("src"),
+            media_types=_EMBEDDED_PICTURE_TYPES,
+            max_bytes=_EMBEDDED_PICTURE_MAX_BYTES,
+        )
+        return image, 0
+
+    def render(clip=None, origin: ClipOrigin = "TOPLEFT") -> RenderedPage:
+        return _toolbox_render(
+            source_file, page_number, media_type=media_type, dpi=160,
+            max_side=_PICTURE_MAX_SIDE, clip=clip,
+            clip_origin=origin, artifact_id=artifact_id, toolbox=toolbox,
+        )
+
+    clip, origin = best_effort_clip(provenance.bbox if provenance is not None else None)
+    try:
+        if clip is None:
+            return render().image, page_number
+        try:
+            page = render(clip, origin)
+        except (ToolboxIncompatibleEndpoint, ToolboxCapabilityNotFound, ToolboxProviderNotFound):
+            # A missing capability/provider is configuration, not a refused
+            # box: a second render cannot help (#949).
+            raise
+        except ToolboxCapabilityError:
+            # The Toolbox refuses (HTTP 400) a box that does not intersect the page.
+            return render().image, page_number
+        left, top, right, bottom = page.clip
+        if right - left < 4 or bottom - top < 4:
+            return render().image, page_number
+        return page.image, page_number
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # A cancellation (#1080) or a contract violation on the render is
+        # terminal/a defect, not a refused or unavailable box: returning
+        # None here would silently degrade the picture instead of
+        # surfacing either (ADR-0040).
+        raise
+    except Exception:
+        logger.exception(
+            t(LOG_PDDL_ELEMENT_CROP_FAILED).format(element_id=element.id)
+        )
+        return None, page_number
+
+
+def run_breaker(ports: RunPorts, vision: VisionConfig) -> ProviderBreaker:
+    """The vision provider breaker of the run (``ports``).
+
+    One per run, shared by the enrichment before planning and the methods that
+    enrich inside the plan, so an outage counts for the whole document. The
+    first call builds it with its ``vision.breaker_threshold``; later calls
+    get that breaker (``RunServices.shared``).
+    """
+    return ports.services.shared(
+        "provider-breaker", lambda: ProviderBreaker(vision.breaker_threshold)
+    )

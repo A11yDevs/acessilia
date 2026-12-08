@@ -12,14 +12,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.agents.pddl_orchestrator import _manifest_pages_to_payload
-from backend.core.manifest.builder import build_processing_manifest
-from backend.core.manifest.schema import validate_manifest
-from backend.export.exporters.docx_exporter import export_docx
-from backend.export.exporters.txt_exporter import export_txt
-from backend.pipeline.canonical_builder import build_canonical_document
-from backend.pipeline.table_ast import rows_from_table_ast
-from backend.pipeline.validators import validate_canonical_document
+from acessilia_core.export.exporters.docx_exporter import export_docx
+from acessilia_core.export.exporters.txt_exporter import export_txt
+from acessilia_core.manifest.builder import build_processing_manifest
+from acessilia_core.manifest.schema import validate_manifest
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.payload import _manifest_pages_to_payload
+from acessilia_core.pipeline.validators import validate_canonical_document
+from docstruct.tables.ast import rows_from_table_ast
+from tests.core_config_support import export_config, toolbox_config
 
 
 def test_toolbox_contract_retains_order_tables_and_math_through_exports(tmp_path, monkeypatch):
@@ -47,7 +48,8 @@ def test_toolbox_contract_retains_order_tables_and_math_through_exports(tmp_path
     ]
     pages = _manifest_pages_to_payload(manifest)
     canonical = build_canonical_document(
-        {"pages": pages, "text": "synthetic"}, language="en-US"
+        {"pages": pages, "text": "synthetic"}, language="en-US",
+        toolbox=toolbox_config(),
     )
     assert validate_canonical_document(canonical) == []
     blocks = [block for section in canonical["sections"] for block in section["blocks"]]
@@ -66,14 +68,13 @@ def test_toolbox_contract_retains_order_tables_and_math_through_exports(tmp_path
     # DOCX renders on the Toolbox: check the table reaches the AST it receives.
     sent = []
 
-    def fake_toolbox(ast, output_path, *, lang):
+    def fake_toolbox(ast, output_path, *, lang, toolbox):
         sent.append(ast)
         output_path.write_bytes(b"PK\x03\x04")
         return {}
 
-    monkeypatch.setattr("backend.export.pandoc_exporter.settings.toolbox_docx_enabled", True)
-    monkeypatch.setattr("backend.export.pandoc_exporter.toolbox_export_docx", fake_toolbox)
-    export_docx(canonical, tmp_path / "sample.docx")
+    monkeypatch.setattr("acessilia_core.export.pandoc_exporter.toolbox_export_docx", fake_toolbox)
+    export_docx(canonical, tmp_path / "sample.docx", export=export_config(), toolbox=toolbox_config())
     [ast] = sent
     [table] = [block for block in ast["blocks"] if block["t"] == "Table"]
     rendered = json.dumps(table, ensure_ascii=False)

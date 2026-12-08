@@ -1,10 +1,10 @@
 from aiogram import Router
-from aiogram.types import ErrorEvent
 from aiogram.filters import ExceptionTypeFilter
+from aiogram.types import ErrorEvent
 
-from backend.i18n import t
-from backend.log_messages import LOG_TELEGRAM_UNHANDLED_ERROR
-from backend.tools.logger import logger
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import LOG_TELEGRAM_UNHANDLED_ERROR
+from acessilia_core.logger import logger
 
 router = Router()
 

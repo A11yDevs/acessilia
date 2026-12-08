@@ -5,15 +5,19 @@ from pathlib import Path
 
 import pytest
 
-from backend.agents import pddl_orchestrator as pddl
-from backend.core.manifest.builder import _derive_processing_needs
-from backend.export.pandoc_exporter import export_accessible_document
-from backend.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.export.pandoc_exporter import export_accessible_document
+from acessilia_core.manifest.builder import _derive_processing_needs
+from acessilia_core.pipeline import payload as pipeline_payload
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from docstruct.export.html import document_to_html
 from docstruct.validation import (
-    audit_canonical_document, validate_canonical_document,
-    MSG_MISSING_FIRST_H1, MSG_MULTIPLE_H1, MSG_IMAGE_MISSING_ALT,
+    MSG_IMAGE_MISSING_ALT,
+    MSG_MISSING_FIRST_H1,
+    MSG_MULTIPLE_H1,
+    audit_canonical_document,
+    validate_canonical_document,
 )
+from tests.core_config_support import toolbox_config
 from tests.pddl_support import (
     build_element as _element,
     build_manifest as _manifest,
@@ -35,13 +39,13 @@ def test_complete_plan_repairs_invalid_heading_sequence(tmp_path, levels, findin
     plan, _ = orchestrator._build_plan(manifest)
     updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
     assert report.status == "completed"
-    payload = pddl.build_pddl_structured_payload(
+    payload = pipeline_payload.build_pddl_structured_payload(
         file_path=tmp_path / "headings.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )
-    canonical = build_canonical_document(payload)
+    canonical = build_canonical_document(payload, toolbox=toolbox_config())
     assert not validate_canonical_document(canonical)
-    export_accessible_document(canonical, tmp_path / "result.txt", format_name="txt")
+    export_accessible_document(canonical, tmp_path / "result.txt", format_name="txt", toolbox=toolbox_config())
     assert (tmp_path / "result.txt").is_file()
 
 
@@ -52,11 +56,11 @@ def test_region_png_is_embedded_in_exported_html(inspection, tmp_path):
     updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
     assert report.status == "completed"
     assert Path(updated.elements[0].metadata["region_crop"]).is_file()
-    payload = pddl.build_pddl_structured_payload(
+    payload = pipeline_payload.build_pddl_structured_payload(
         file_path=Path(manifest.source.path), manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )
-    canonical = build_canonical_document(payload)
+    canonical = build_canonical_document(payload, toolbox=toolbox_config())
     html = document_to_html(canonical, profile="html")
     encoded = re.search(r'src="data:image/png;base64,([^" ]+)"', html).group(1)
     assert base64.b64decode(encoded, validate=True) == Path(updated.elements[0].metadata["region_crop"]).read_bytes()
@@ -67,7 +71,7 @@ def test_accessibility_audit_accepts_existing_alternative_text():
     canonical = build_canonical_document({"pages": [{"blocks": [
         {"id": "picture", "type": "image", "alt_text": "A black square", "metadata": {}},
         {"id": "body", "type": "paragraph", "text": "Body content"},
-    ]}]})
+    ]}]}, toolbox=toolbox_config())
     assert 'alt="A black square"' in document_to_html(canonical, profile="html")
     warnings = audit_canonical_document(canonical)["WARNING"]
     assert not any(message == MSG_IMAGE_MISSING_ALT for message, _ in warnings)
@@ -88,11 +92,11 @@ def test_duplicate_top_level_titles_are_repaired(types, tmp_path):
     updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
     assert report.status == "completed"
     assert not _derive_processing_needs(updated.elements)[1]
-    payload = pddl.build_pddl_structured_payload(
+    payload = pipeline_payload.build_pddl_structured_payload(
         file_path=tmp_path / "headings.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )
-    assert not validate_canonical_document(build_canonical_document(payload))
+    assert not validate_canonical_document(build_canonical_document(payload, toolbox=toolbox_config()))
 
 
 @pytest.mark.parametrize("alt", ["", "   "])
@@ -101,6 +105,6 @@ def test_audit_still_warns_when_rendered_alternative_is_empty(alt):
         {"id": "picture", "type": "image", "alt_text": alt,
          "metadata": {"alt": "Unused legacy text"}},
         {"id": "body", "type": "paragraph", "text": "Body content"},
-    ]}]})
+    ]}]}, toolbox=toolbox_config())
     assert any(message == MSG_IMAGE_MISSING_ALT
                for message, _ in audit_canonical_document(canonical)["WARNING"])

@@ -9,28 +9,45 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.api.limiter import limiter
-from backend.api.routes import download, health, history, jobs, logs
-from backend.i18n import t
-from backend.log_messages import (
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
     API_INTERNAL_ERROR_DETAIL,
     API_RATE_LIMIT_DETAIL,
     LOG_API_ERROR,
     LOG_API_STARTED,
 )
+from acessilia_core.logger import logger
+from backend.api.limiter import limiter
+from backend.api.routes import (
+    audit,
+    download,
+    health,
+    history,
+    jobs,
+    logs,
+    metrics,
+    operations,
+)
+from backend.config.process_setup import setup_process
+from backend.services.access_log_filter import AccessLogFilter
 from backend.services.cleanup_service import periodic_cleanup
 from backend.services.download_token_service import limpar_tokens_expirados
 from backend.services.queue_service import unified_queue
-from backend.tools.access_log_filter import AccessLogFilter
-from backend.tools.logger import logger, setup_logger
 
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     from backend.services.runtime_lease import runtime_lease
+    from backend.services.shutdown import reset as reset_shutdown
+
+    # A fresh startup forgets a previous shutdown (tests run several lifespans
+    # in one process); only the shutdown path sets the signal again.
+    reset_shutdown()
     with runtime_lease():
-        setup_logger()
-        from backend.services.blocking import run_blocking
+        setup_process(jobs_at_once=unified_queue.max_concurrent)
+        from backend.services.model_calls import get_model_calls, shutdown_model_calls
+        get_model_calls()
+        from acessilia_core.blocking import run_blocking
         from backend.services.history_service import limpar_orfas
         await run_blocking(limpar_orfas)
         from backend.api.worker import recover_pending_jobs
@@ -45,6 +62,12 @@ async def _lifespan(app: FastAPI):
         try:
             yield
         finally:
+            # A shutdown is not a job cancellation: mark it before the queue
+            # worker stops its callbacks, so they keep their durable state and
+            # the next startup can resume them (#407).
+            from backend.services.shutdown import begin_shutdown, reset
+
+            begin_shutdown()
             access_logger.removeFilter(access_filter)
             if unified_queue._worker_task is not None:
                 unified_queue._worker_task.cancel()
@@ -57,6 +80,10 @@ async def _lifespan(app: FastAPI):
                 await cleanup_task
             except asyncio.CancelledError:
                 pass
+            # Every callback observed the signal; do not leak it into another
+            # lifespan started in the same process (the test suite).
+            shutdown_model_calls()
+            reset()
 
 
 def create_app() -> FastAPI:
@@ -89,6 +116,9 @@ def create_app() -> FastAPI:
     app.include_router(history.router, prefix="/api/v1")
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(logs.router, prefix="/api/v1")
+    app.include_router(metrics.router, prefix="/api/v1")
+    app.include_router(operations.router, prefix="/api/v1")
+    app.include_router(audit.router, prefix="/api/v1")
     return app
 
 

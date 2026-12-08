@@ -6,6 +6,7 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 - **Date:** 2026-10-18
 - **Components:** core, SDK, Toolbox
 - **Issues:** [#150](https://github.com/A11yDevs/acessilia/issues/150), [#152](https://github.com/A11yDevs/acessilia/issues/152)
+- **Clarified by:** [ADR-0017](0017-operational-sdk-and-agentic-core.md) (an SDK operation may compose remote capabilities; that does not change the `remote_only` policy, and the SDK still runs no heavy capability locally)
 
 ## Context
 
@@ -60,7 +61,7 @@ language.
   became a development dependency that tests use to build PDFs.
 - **Known deviation, tracked in [acessilia-toolbox#73](https://github.com/A11yDevs/acessilia-toolbox/issues/73):** one local executor
   remains, so `remote_only` is not complete yet:
-  `backend/export/exporters/audio_exporter.py` synthesizes MP3 with
+  `libs/core/src/acessilia_core/export/exporters/audio_exporter.py` synthesizes MP3 with
   `edge-tts`. It is replaced by a Toolbox capability reached through the SDK;
   then `edge_tts` joins the list below and leaves the core's runtime
   dependencies.

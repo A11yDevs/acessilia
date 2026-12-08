@@ -1,0 +1,1751 @@
+{
+  "fixture_version": 1,
+  "kind": "synthetic-private-pl02-witnesses",
+  "source_revision": "0b6351dd5fbf81384816a1209c44f64b36771d70",
+  "protocol": "UNDECIDED",
+  "key_format": "UNDECIDED",
+  "store": "UNDECIDED",
+  "counter_scope": "Semantic changes relative to the pre-consumption baseline, independently observed; not SQL writes, network attempts or provider budget policy. Values are fixture parameters.",
+  "authorization_scope": "Aliases denote independently authorized logical work in this synthetic scenario. A real #640 adapter must prove authorization separately; an envelope alone grants no second target/effect.",
+  "cases": [
+    {
+      "id": "committed-replay",
+      "purpose": "Replay retains the committed decision and semantic counts after current revision advances.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "committed",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "redelivered",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "diagnostics": {
+            "current_manifest_revision": 4,
+            "checkpoint_id": "checkpoint-2",
+            "plan_id": "fixture-plan-2"
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "committed",
+          "consumptions": {
+            "consumption-a": "witness-01"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "redelivered",
+          "consumptions": {
+            "consumption-a": "witness-02"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "diagnostics": {
+            "current_manifest_revision": 4,
+            "checkpoint_id": "checkpoint-2",
+            "plan_id": "fixture-plan-2"
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "conflicting-result",
+      "purpose": "Conflicting result does not replace the prior decision/effect/progress.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "committed",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "conflict-refused",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "conflict"
+            ]
+          },
+          "delivery_comparisons": [
+            "conflict"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "committed",
+          "consumptions": {
+            "consumption-a": "witness-01"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "conflict-refused",
+          "consumptions": {
+            "consumption-a": "witness-03"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "conflict"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "competing-deliveries",
+      "purpose": "Both deliveries overlap; one semantic application and equivalent committed decisions, without choosing a winner/lock.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "both-entered",
+          "resolutions": {
+            "consumption-a": [
+              "uncertain"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "suspended"
+            ]
+          },
+          "overlap_required": true,
+          "delivery_comparisons": [
+            "redelivery",
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "resolved",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision",
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery",
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "both-entered",
+          "consumptions": {
+            "consumption-a": "witness-04"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "overlap": {
+            "entered": [
+              "delivery-a",
+              "delivery-b"
+            ],
+            "before_resolution": true
+          },
+          "deliveries": [
+            "original",
+            "replay"
+          ]
+        },
+        {
+          "boundary": "resolved",
+          "consumptions": {
+            "consumption-a": "witness-05"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original",
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "two-authorized-consumptions",
+      "purpose": "The same original operation can serve two independently authorized logical effects; aliases do not define their keys.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        },
+        "consumption-b": {
+          "observation": "original",
+          "decision": "fixture-decision-b",
+          "effect": {
+            "target_id": "formula-b",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-b",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "first-only",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ],
+            "consumption-b": [
+              "not_committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ],
+            "consumption-b": []
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "both-committed",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ],
+            "consumption-b": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ],
+            "consumption-b": [
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "first-only",
+          "consumptions": {
+            "consumption-a": "witness-06",
+            "consumption-b": "witness-07"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "both-committed",
+          "consumptions": {
+            "consumption-a": "witness-08",
+            "consumption-b": "witness-09"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crash-before-commit",
+      "purpose": "Independent absence proof before commitment permits later completion of the same logical work.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "before-failure",
+          "resolutions": {
+            "consumption-a": [
+              "not_committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": []
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "before-failure",
+          "consumptions": {
+            "consumption-a": "witness-07"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "consumptions": {
+            "consumption-a": "witness-06"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crash-during-decision",
+      "purpose": "A recoverable partial observation cannot acknowledge acceptance or release dependents; completion retains the same effect.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "interrupted-decision",
+          "resolutions": {
+            "consumption-a": [
+              "uncertain"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "suspended"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "interrupted-decision",
+          "consumptions": {
+            "consumption-a": "witness-10"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "consumptions": {
+            "consumption-a": "witness-06"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crash-during-effect",
+      "purpose": "A recoverable partial observation cannot acknowledge acceptance or release dependents; completion retains the same effect.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "interrupted-effect",
+          "resolutions": {
+            "consumption-a": [
+              "uncertain"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "suspended"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "interrupted-effect",
+          "consumptions": {
+            "consumption-a": "witness-11"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "consumptions": {
+            "consumption-a": "witness-06"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crash-during-progress",
+      "purpose": "A recoverable partial observation cannot acknowledge acceptance or release dependents; completion retains the same effect.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "interrupted-progress",
+          "resolutions": {
+            "consumption-a": [
+              "uncertain"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "suspended"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "interrupted-progress",
+          "consumptions": {
+            "consumption-a": "witness-12"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "consumptions": {
+            "consumption-a": "witness-06"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "atomic-interruption",
+      "purpose": "An atomic protocol may expose no partial facets; the oracle does not require an intermediate write order.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "interrupted",
+          "resolutions": {
+            "consumption-a": [
+              "uncertain"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "suspended"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "interrupted",
+          "consumptions": {
+            "consumption-a": "witness-04"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "recovered",
+          "consumptions": {
+            "consumption-a": "witness-06"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "commit-ack-lost",
+      "purpose": "Decision/effect/progress committed, acknowledgement lost, then identical replay without repeating work.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "committed-before-ack",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": []
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "recovered-ack",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "committed-before-ack",
+          "consumptions": {
+            "consumption-a": "witness-13"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "recovered-ack",
+          "consumptions": {
+            "consumption-a": "witness-02"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "checkpoint-replacement",
+      "purpose": "Replacing checkpoint cannot erase independently recoverable committed work.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "before-replacement",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "diagnostics": {
+            "checkpoint_id": "checkpoint-1"
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "after-replacement",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "diagnostics": {
+            "checkpoint_id": "checkpoint-2"
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "before-replacement",
+          "consumptions": {
+            "consumption-a": "witness-06"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "diagnostics": {
+            "checkpoint_id": "checkpoint-1"
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "after-replacement",
+          "consumptions": {
+            "consumption-a": "witness-08"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "diagnostics": {
+            "checkpoint_id": "checkpoint-2"
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plan-replacement",
+      "purpose": "A new plan identifier is not a new consumption and cannot duplicate a prior effect.",
+      "completion": "committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "old-plan",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "diagnostics": {
+            "plan_id": "fixture-plan-1"
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "new-plan",
+          "resolutions": {
+            "consumption-a": [
+              "committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "decision"
+            ]
+          },
+          "diagnostics": {
+            "plan_id": "fixture-plan-2"
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "old-plan",
+          "consumptions": {
+            "consumption-a": "witness-06"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "diagnostics": {
+            "plan_id": "fixture-plan-1"
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "new-plan",
+          "consumptions": {
+            "consumption-a": "witness-08"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "diagnostics": {
+            "plan_id": "fixture-plan-2"
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "independent-noncommit-proof",
+      "purpose": "A supported protocol may establish noncommit; it must prove absence of effect/progress rather than claim success.",
+      "completion": "not_committed",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "uncertain",
+          "resolutions": {
+            "consumption-a": [
+              "uncertain"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "suspended"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "absence-established",
+          "resolutions": {
+            "consumption-a": [
+              "not_committed"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "not_committed"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "uncertain",
+          "consumptions": {
+            "consumption-a": "witness-04"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "absence-established",
+          "consumptions": {
+            "consumption-a": "witness-14"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suspend-uncertain",
+      "purpose": "An inconclusive commitment remains suspended without acknowledgement or dependent work; this is safety evidence, not completed recovery.",
+      "completion": "suspended",
+      "task_id": "fixture-task",
+      "oracles": {
+        "consumption-a": {
+          "observation": "original",
+          "decision": "fixture-decision-a",
+          "effect": {
+            "target_id": "formula-a",
+            "latex": "x + y"
+          },
+          "progress": "fixture-progress-a",
+          "counts": {
+            "effect_applications": 1,
+            "progress_advances": 1,
+            "budget_charges": 1,
+            "artifact_publications": 0,
+            "goal_updates": 1
+          },
+          "result_payload": {
+            "latex": "x + y",
+            "confidence": 0.9
+          }
+        }
+      },
+      "remote_oracle": {
+        "operation_id": "fixture-operation-a",
+        "authority_id": "fixture-store-a",
+        "provider_executions": 1
+      },
+      "checkpoints": [
+        {
+          "boundary": "uncertain",
+          "resolutions": {
+            "consumption-a": [
+              "uncertain"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "suspended"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        },
+        {
+          "boundary": "still-uncertain",
+          "resolutions": {
+            "consumption-a": [
+              "uncertain"
+            ]
+          },
+          "responses": {
+            "consumption-a": [
+              "suspended"
+            ]
+          },
+          "delivery_comparisons": [
+            "redelivery"
+          ]
+        }
+      ],
+      "witness_examples": [
+        {
+          "boundary": "uncertain",
+          "consumptions": {
+            "consumption-a": "witness-10"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "original"
+          ]
+        },
+        {
+          "boundary": "still-uncertain",
+          "consumptions": {
+            "consumption-a": "witness-10"
+          },
+          "remote": {
+            "operation_id": "fixture-operation-a",
+            "authority_id": "fixture-store-a",
+            "provider_executions": 1
+          },
+          "deliveries": [
+            "replay"
+          ]
+        }
+      ]
+    }
+  ],
+  "witness_examples_by_id": {
+    "witness-01": {
+      "resolution": "committed",
+      "decision": "fixture-decision-a",
+      "effect": {
+        "target_id": "formula-a",
+        "latex": "x + y"
+      },
+      "progress": "fixture-progress-a",
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 1,
+        "budget_charges": 1,
+        "artifact_publications": 0,
+        "goal_updates": 1
+      },
+      "dependent_releases": 1,
+      "responses": [
+        {
+          "kind": "accepted",
+          "decision": "fixture-decision-a"
+        }
+      ]
+    },
+    "witness-02": {
+      "resolution": "committed",
+      "decision": "fixture-decision-a",
+      "effect": {
+        "target_id": "formula-a",
+        "latex": "x + y"
+      },
+      "progress": "fixture-progress-a",
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 1,
+        "budget_charges": 1,
+        "artifact_publications": 0,
+        "goal_updates": 1
+      },
+      "dependent_releases": 1,
+      "responses": [
+        {
+          "kind": "replay",
+          "decision": "fixture-decision-a"
+        }
+      ]
+    },
+    "witness-03": {
+      "resolution": "committed",
+      "decision": "fixture-decision-a",
+      "effect": {
+        "target_id": "formula-a",
+        "latex": "x + y"
+      },
+      "progress": "fixture-progress-a",
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 1,
+        "budget_charges": 1,
+        "artifact_publications": 0,
+        "goal_updates": 1
+      },
+      "dependent_releases": 1,
+      "responses": [
+        {
+          "kind": "conflict",
+          "decision": "fixture-decision-a"
+        }
+      ]
+    },
+    "witness-04": {
+      "resolution": "uncertain",
+      "decision": null,
+      "effect": null,
+      "progress": null,
+      "counts": {
+        "effect_applications": 0,
+        "progress_advances": 0,
+        "budget_charges": 0,
+        "artifact_publications": 0,
+        "goal_updates": 0
+      },
+      "dependent_releases": 0,
+      "responses": [
+        {
+          "kind": "suspended",
+          "decision": null
+        }
+      ]
+    },
+    "witness-05": {
+      "resolution": "committed",
+      "decision": "fixture-decision-a",
+      "effect": {
+        "target_id": "formula-a",
+        "latex": "x + y"
+      },
+      "progress": "fixture-progress-a",
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 1,
+        "budget_charges": 1,
+        "artifact_publications": 0,
+        "goal_updates": 1
+      },
+      "dependent_releases": 0,
+      "responses": [
+        {
+          "kind": "accepted",
+          "decision": "fixture-decision-a"
+        },
+        {
+          "kind": "replay",
+          "decision": "fixture-decision-a"
+        }
+      ]
+    },
+    "witness-06": {
+      "resolution": "committed",
+      "decision": "fixture-decision-a",
+      "effect": {
+        "target_id": "formula-a",
+        "latex": "x + y"
+      },
+      "progress": "fixture-progress-a",
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 1,
+        "budget_charges": 1,
+        "artifact_publications": 0,
+        "goal_updates": 1
+      },
+      "dependent_releases": 0,
+      "responses": [
+        {
+          "kind": "accepted",
+          "decision": "fixture-decision-a"
+        }
+      ]
+    },
+    "witness-07": {
+      "resolution": "not_committed",
+      "decision": null,
+      "effect": null,
+      "progress": null,
+      "counts": {
+        "effect_applications": 0,
+        "progress_advances": 0,
+        "budget_charges": 0,
+        "artifact_publications": 0,
+        "goal_updates": 0
+      },
+      "dependent_releases": 0,
+      "responses": []
+    },
+    "witness-08": {
+      "resolution": "committed",
+      "decision": "fixture-decision-a",
+      "effect": {
+        "target_id": "formula-a",
+        "latex": "x + y"
+      },
+      "progress": "fixture-progress-a",
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 1,
+        "budget_charges": 1,
+        "artifact_publications": 0,
+        "goal_updates": 1
+      },
+      "dependent_releases": 0,
+      "responses": [
+        {
+          "kind": "replay",
+          "decision": "fixture-decision-a"
+        }
+      ]
+    },
+    "witness-09": {
+      "resolution": "committed",
+      "decision": "fixture-decision-b",
+      "effect": {
+        "target_id": "formula-b",
+        "latex": "x + y"
+      },
+      "progress": "fixture-progress-b",
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 1,
+        "budget_charges": 1,
+        "artifact_publications": 0,
+        "goal_updates": 1
+      },
+      "dependent_releases": 0,
+      "responses": [
+        {
+          "kind": "accepted",
+          "decision": "fixture-decision-b"
+        }
+      ]
+    },
+    "witness-10": {
+      "resolution": "uncertain",
+      "decision": "fixture-decision-a",
+      "effect": null,
+      "progress": null,
+      "counts": {
+        "effect_applications": 0,
+        "progress_advances": 0,
+        "budget_charges": 0,
+        "artifact_publications": 0,
+        "goal_updates": 0
+      },
+      "dependent_releases": 0,
+      "responses": [
+        {
+          "kind": "suspended",
+          "decision": null
+        }
+      ]
+    },
+    "witness-11": {
+      "resolution": "uncertain",
+      "decision": "fixture-decision-a",
+      "effect": {
+        "target_id": "formula-a",
+        "latex": "x + y"
+      },
+      "progress": null,
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 0,
+        "budget_charges": 0,
+        "artifact_publications": 0,
+        "goal_updates": 0
+      },
+      "dependent_releases": 0,
+      "responses": [
+        {
+          "kind": "suspended",
+          "decision": null
+        }
+      ]
+    },
+    "witness-12": {
+      "resolution": "uncertain",
+      "decision": "fixture-decision-a",
+      "effect": {
+        "target_id": "formula-a",
+        "latex": "x + y"
+      },
+      "progress": "fixture-progress-a",
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 1,
+        "budget_charges": 1,
+        "artifact_publications": 0,
+        "goal_updates": 1
+      },
+      "dependent_releases": 0,
+      "responses": [
+        {
+          "kind": "suspended",
+          "decision": null
+        }
+      ]
+    },
+    "witness-13": {
+      "resolution": "committed",
+      "decision": "fixture-decision-a",
+      "effect": {
+        "target_id": "formula-a",
+        "latex": "x + y"
+      },
+      "progress": "fixture-progress-a",
+      "counts": {
+        "effect_applications": 1,
+        "progress_advances": 1,
+        "budget_charges": 1,
+        "artifact_publications": 0,
+        "goal_updates": 1
+      },
+      "dependent_releases": 0,
+      "responses": []
+    },
+    "witness-14": {
+      "resolution": "not_committed",
+      "decision": null,
+      "effect": null,
+      "progress": null,
+      "counts": {
+        "effect_applications": 0,
+        "progress_advances": 0,
+        "budget_charges": 0,
+        "artifact_publications": 0,
+        "goal_updates": 0
+      },
+      "dependent_releases": 0,
+      "responses": [
+        {
+          "kind": "not_committed",
+          "decision": null
+        }
+      ]
+    }
+  }
+}

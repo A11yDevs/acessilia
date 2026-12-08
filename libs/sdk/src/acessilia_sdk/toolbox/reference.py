@@ -20,27 +20,27 @@ SCHEMA_ID = 'urn:a11y-devs:schema:reference:1.0.0'
 REQUIRED: tuple[str, ...] = ('artifact_id', 'digest', 'media_type', 'size', 'store')
 
 
-def _check_artifact_id(value: Any) -> str:
+def _check_shared_0(value: Any, name: str) -> str:
     if not (isinstance(value, str)):
-        raise ValueError(f"artifact_id: expected string, got {value!r}")
+        raise ValueError(f"{name}: expected string, got {value!r}")
     if isinstance(value, str) and re.fullmatch('^sha256:[0-9a-f]{64}$', value) is None:
-        raise ValueError(f"artifact_id: {value!r} does not match ^sha256:[0-9a-f]{{64}}$")
+        raise ValueError(f"{name}: {value!r} does not match ^sha256:[0-9a-f]{{64}}$")
     return value
+
+
+def _check_artifact_id(value: Any) -> str:
+    return _check_shared_0(value, 'artifact_id')
 
 
 def _check_digest(value: Any) -> str:
-    if not (isinstance(value, str)):
-        raise ValueError(f"digest: expected string, got {value!r}")
-    if isinstance(value, str) and re.fullmatch('^sha256:[0-9a-f]{64}$', value) is None:
-        raise ValueError(f"digest: {value!r} does not match ^sha256:[0-9a-f]{{64}}$")
-    return value
+    return _check_shared_0(value, 'digest')
 
 
 def _check_media_type(value: Any) -> str:
     if not (isinstance(value, str)):
         raise ValueError(f"media_type: expected string, got {value!r}")
     if isinstance(value, str) and len(value) < 1:
-        raise ValueError(f"media_type: shorter than 1")
+        raise ValueError("media_type: shorter than 1")
     return value
 
 
@@ -50,7 +50,7 @@ def _check_size(value: Any) -> int:
     if not (isinstance(value, int) and not isinstance(value, bool)):
         raise ValueError(f"size: expected integer, got {value!r}")
     if isinstance(value, (int, float)) and not isinstance(value, bool) and value < 0:
-        raise ValueError(f"size: below 0")
+        raise ValueError("size: below 0")
     return value
 
 
@@ -58,7 +58,7 @@ def _check_store(value: Any) -> str | None:
     if not ((isinstance(value, str)) or (value is None)):
         raise ValueError(f"store: expected string or null, got {value!r}")
     if isinstance(value, str) and len(value) < 1:
-        raise ValueError(f"store: shorter than 1")
+        raise ValueError("store: shorter than 1")
     return value
 
 

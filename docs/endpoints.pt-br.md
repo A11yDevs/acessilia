@@ -21,8 +21,8 @@ Definida em [backend/api/app.py](../backend/api/app.py), com as rotas em [backen
 | Método | Rota | O que faz | Retorno | Limite |
 |--------|------|-----------|---------|--------|
 | POST | `/api/v1/jobs` | Envia um documento para processar. Campos do form: `document_file`, `mode` (`detalhado`, `medio`, `normal`, `baixo` ou `ocr`; padrão `normal`), `custom_prompt` (deve ser vazio), `thinking_mode` (deve ser falso), `email`, `source`, `object_markers` (booleano opcional: envolve cada imagem descrita, tabela e fórmula dos formatos entregues em parágrafos `[rótulo]` … `[/rótulo]`; omitido, vale `OBJECT_MARKERS_ENABLED`). Valida extensão/tamanho e enfileira. | `202` com `task_id`, `job_token`, `position` e mensagem. `400` para entrada inválida; `422` para opções não suportadas. | 5/min |
-| GET | `/api/v1/jobs/{task_id}` | Consulta o estado de um job. Requer `X-Job-Token`. | JSON `JobStatus`: `task_id`, `arquivo`, `status`, `progresso` (0–1), `etapa_atual`, `erros[]`, `download_url` (quando pronto), `email_delivery`, `criado_em`, `fim`. | 60/min |
-| POST | `/api/v1/jobs/{task_id}/cancel` | Solicita o cancelamento de um job. Requer `X-Job-Token`. | JSON `{task_id, status}`. | 10/min |
+| GET | `/api/v1/jobs/{task_id}` | Consulta o estado de um job. Requer `X-Job-Token`. | JSON `JobStatus`: `task_id`, `arquivo`, `status`, `progresso` (0–1), `etapa_atual`, `erros[]`, `download_url` (quando pronto), `email_delivery`, `criado_em`, `fim`, `cancellation_requested_at`, `cancellation_elapsed_seconds`, `remote_cancellation` (quando cancelado). | 60/min |
+| POST | `/api/v1/jobs/{task_id}/cancel` | Solicita o cancelamento do job e um cancelamento de melhor esforço, com prazo curto, das operações ativas na Toolbox. Requer `X-Job-Token`. | JSON `{task_id, status, remote_cancellation}`; `remote_cancellation` é `none`, `requested`, `finished`, `not_found` ou `failed`. | 10/min |
 
 ### Download (resultado pronto)
 
@@ -37,17 +37,55 @@ Definida em [backend/api/app.py](../backend/api/app.py), com as rotas em [backen
 |--------|------|-----------|---------|--------|
 | GET | `/api/v1/history?limit=20` | Lista as últimas conversões (limit 1–100). Requer o token Bearer de observabilidade. | JSON `HistoryItem[]`: `task_id`, `arquivo`, `extensao`, `status`, `modo`, `pipeline`, `erro`, `resultado_resumo`, `tempo_segundos`, datas. | 30/min |
 | GET | `/api/v1/stats` | Estatísticas agregadas. Requer o token Bearer de observabilidade. | JSON `{total, sucesso, erros, tempo_medio_segundos}`. | 30/min |
+| GET | `/api/v1/metrics` | Métricas de admissão, retry, degradação e fila de chamadas de modelo; veja a [ADR-0034](adr/0034-model-call-admission-metrics.pt-br.md). Requer o token Bearer de observabilidade. | JSON `{model_calls, admission, queue, capacity}`. Contadores são por processo e zeram no restart. | 60/min |
 | GET | `/api/v1/health` | Checagem de saúde e conectividade do modelo. | JSON `{status, model_client, model_name, model_reachable, queue_size}`. | 30/min |
 | GET | `/api/v1/logs` | Lista os arquivos de log retidos pela aplicação. Requer `Authorization: Bearer <OBSERVABILITY_API_TOKEN>`. | JSON `{files: [{name, size_bytes}]}`. | 30/min |
 | GET | `/api/v1/logs/{filename}` | Baixa um arquivo de log completo, inclusive arquivos `.zip` de dias anteriores. Requer o mesmo token. | Arquivo para download; `404` se não existir. | 30/min |
+| POST | `/api/v1/cache/clear` | Remove as entradas publicadas do cache de processamento. Requer `Authorization: Bearer <OPERATIONS_API_TOKEN>`. | JSON `{removed}`. | 10/min |
+| GET | `/api/v1/audit/jobs/{task_id}/configuration` | A última tentativa do job, agrupada em `processing`, `operational` e `environment`, com `secrets_omitted` nomeando as credenciais deixadas de fora e `provenance` com a origem do resultado e as fases reaproveitadas. `current` indica se é a tentativa atual do job. Requer `Authorization: Bearer <AUDIT_API_TOKEN>`. | Registro JSON; `404` se o job ou seu registro não existir. | 60/min |
+| GET | `/api/v1/audit/jobs/{task_id}/configuration/attempts` | Todas as tentativas do job, da mais antiga para a mais recente, com a configuração imutável, estado, origem e fases reaproveitadas. Requer o mesmo token de auditoria. | JSON `{current_attempt_id, attempts}`. | 30/min |
 
-`OBSERVABILITY_API_TOKEN` é uma senha de leitura definida no `.env` para histórico, estatísticas e logs; vazio, elas ficam desabilitadas. Envie-a no cabeçalho, por exemplo: `curl -H "Authorization: Bearer SEU_TOKEN" http://localhost:8000/api/v1/logs`. Use HTTPS ou uma rede privada para não expor a senha e o conteúdo. As rotas de logs servem apenas arquivos `bot_*` em `LOGS_DIR`, dentro da retenção configurada pelo logger (30 dias). Ferramentas de análise podem baixar os arquivos e processá-los sem depender de uma stack específica. Os logs de acesso do Uvicorn continuam disponíveis em `docker compose logs`.
+`/metrics` é um snapshot somente leitura e nunca inicia ou substitui o executor de chamadas de modelo: antes do startup informa zeros com `closed=true`. Os contadores são por processo e zeram no restart; `model_calls.uptime_seconds` identifica a substituição do owner. O grupo `queue` conta desfechos de callback (`completed`, `failed`, `cancelled`, `interrupted`) e itens cancelados antes de começar (`cancelled_queued`); `interrupted` é um shutdown gracioso preservado para retomada, não um cancelamento do usuário. Os grupos são coletados separadamente, então não precisam descrever o mesmo instante.
+
+`OBSERVABILITY_API_TOKEN` é uma senha de leitura definida no `.env` para histórico, estatísticas, métricas e logs; vazio, elas ficam desabilitadas. Envie-a no cabeçalho, por exemplo: `curl -H "Authorization: Bearer SEU_TOKEN" http://localhost:8000/api/v1/logs`. Use HTTPS ou uma rede privada para não expor a senha e o conteúdo. As rotas de logs servem apenas arquivos `bot_*` em `LOGS_DIR`, dentro da retenção configurada pelo logger (30 dias). Ferramentas de análise podem baixar os arquivos e processá-los sem depender de uma stack específica. Os logs de acesso do Uvicorn continuam disponíveis em `docker compose logs`.
+
+`OPERATIONS_API_TOKEN` é uma senha com permissão de escrita definida no `.env` para operações privilegiadas; vazio, as rotas ficam desabilitadas. Credenciais inválidas ou ausentes retornam 401. O bot do Telegram chama a rota de cache apenas para os operadores listados em `TELEGRAM_ADMIN_IDS` (veja [telegram.pt-br.md](telegram.pt-br.md#23-comandos)).
+
+`AUDIT_API_TOKEN` é uma senha somente leitura para as rotas de auditoria; vazio, elas ficam desabilitadas (503), e credenciais inválidas retornam 401. O token de operações não é aceito de propósito: um auditor lê a configuração sem o privilégio de limpar o cache (#946). Ele precisa ser diferente de `OPERATIONS_API_TOKEN` e `OBSERVABILITY_API_TOKEN` quando configurado; valores iguais são recusados na inicialização.
+
+**Migração a partir da #942:** a rota antiga `/api/v1/operations/jobs/{task_id}/configuration` foi removida. Configure `AUDIT_API_TOKEN` e use `/api/v1/audit/jobs/{task_id}/configuration`; o token de operações não lê mais essa rota. O snapshot persistido mantém o schema `acessilia/effective-configuration@2`; a resposta de auditoria acrescenta `attempt.state`, `attempt.finished_at`, `provenance.result_origin`, `provenance.reused_phases` e `current`.
+
+A rota de configuração devolve a última tentativa persistida; a rota de tentativas devolve o histórico append-only. `attempt` identifica cada tentativa (`id`, `captured_at`, `resumed`, `state`). `provenance.result_origin` é `produced`, `cache`, `resumed` ou `unknown`, e `provenance.reused_phases` nomeia os checkpoints reaproveitados numa retomada. A origem descreve como o documento canônico foi obtido; é `unknown` quando nenhum documento canônico foi obtido, enquanto `attempt.state` registra o desfecho terminal (uma falha de entrega após o resultado canônico pode deixar origem conhecida e estado failed). O snapshot de configuração não afirma a origem sozinho. `current` é verdadeiro quando a última tentativa persistida é a atual do job, falso quando uma tentativa posterior começou mas seu snapshot não pôde ser gravado, e nulo para um registro legado anterior aos snapshots por tentativa. O registro é minimizado para auditoria: userinfo, query e fragmento das URLs são removidos, enquanto esquema, host, porta e caminho são mantidos para distinguir deployments. Uma credencial colocada em um segmento do caminho não é detectada, então os deployments não devem embutir credenciais ou identificadores sensíveis nos caminhos dos endpoints; verifique `TOOLBOX_BASE_URL(S)`, `OLLAMA_BASE_URL`, `OPENROUTER_BASE_URL`, `API_BASE_URL` e `WEB_BASE_URL` antes de implantar. No snapshot de auditoria, um prompt personalizado é gravado como fingerprint SHA-256 e contagem de caracteres, nunca literalmente; a solicitação durável do job pode manter o prompt original para uma retomada. Um fingerprint é minimização, não anonimização: um prompt curto e conhecido pode ser confirmado pela comparação de hashes. `secrets_omitted` e `not_recorded` listam, respectivamente, as credenciais deixadas de fora e as configurações fora do run com seus motivos. As tentativas acompanham o ciclo de vida do registro do job: apagar o registro (o caminho `delete_request`, também usado quando uma submissão é desfeita) remove as tentativas. Não há expiração automática separada do registro do job, então um deployment que mantém as linhas de job indefinidamente também mantém suas tentativas; backups herdam a mesma política. Em repouso, o registro fica no mesmo arquivo SQLite do histórico de jobs e herda suas permissões de arquivo, proteção de disco e política de backup. As respostas vão com `Cache-Control: no-store`.
 
 Observações:
 
 - **Erros sempre em JSON** (`{"detail": "..."}`): `400` validação, `404` não encontrado, `429` rate limit, `500` erro interno. Há um limite global por IP além dos por rota.
 - O campo `pipeline` no histórico registra o cliente de IA e o motor que rodou o job, no formato `<ai_client>-<engine>` (por exemplo `ollama-pddl`). O motor é `pddl` em todo job atual, mas os jobs enviados pela API gravam o valor bruto de `PIPELINE_ENGINE`, então o alias `pmv` aparece como `ollama-pmv`; `legacy` só aparece em registros de antes de esse motor ser desativado (veja `PIPELINE_ENGINE` em [architecture.pt-br.md](architecture.pt-br.md)).
 - Documentação interativa padrão do FastAPI em `GET /docs` e `GET /openapi.json`.
+
+**Fronteiras de armazenamento e recuperação:** A migração aditiva do SQLite,
+incluindo a preservação do JSON original da configuração do #942, é consolidada
+sob a trava de migração antes de entregar a conexão ao leitor/escritor. A marca
+de sucesso em memória só é definida depois do commit; falhas permitem nova
+tentativa. A leitura de auditoria abre sua própria transação consistente. A
+proveniência do checkpoint só é marcada depois do aceite efetivo do conteúdo:
+a execução exige validar `ProcessingManifest`/`ExecutionStepResult` e construir
+`ExecutionResume` e passar pelas verificações existentes de ordem/quantidade
+de resultados do executor, além de conferir o id do plano. A conversão da configuração
+de mídia também precisa concluir.
+
+Após a publicação do download, a tentativa concluída e o status `done` do job,
+incluindo o link, compartilham uma transação SQLite. Shutdown cooperativo após
+essa fronteira preserva arquivos e status terminal, sem torná-los trabalho
+retomável. Falha da auditoria ou ausência do snapshot aciona a persistência best
+effort do status terminal; nenhuma delas pode apagar um resultado publicado.
+Um crash abrupto antes de consolidar esse status permanece indeterminado:
+a recuperação segue a política existente de checkpoint/reenvio. Uma linha de
+auditoria concluída, sozinha, não prova arquivo/token de entrega válido; registros
+antigos inconsistentes não fazem a recuperação inventar um download nem
+sobrescrever uma tentativa terminal. Não há transação entre SQLite, filesystem,
+serviço de downloads e e-mail, nem garantia de entrega exatamente uma vez.
+Identidade do produtor e retenção operacional permanecem separadas nas #957/#958.
 
 ### Acesso aos jobs, opções de processamento e recuperação
 
@@ -58,7 +96,7 @@ Observações:
 - A persistência SQLite executa fora do loop assíncrono. Falha ao enfileirar remove a solicitação persistida e o upload; gravações atrasadas não substituem estados terminais. No reinício, `cancelling` é finalizado como `cancelled`.
 - O painel redireciona o envio para `/jobs/{task_id}` e mantém o token em cookie HttpOnly, SameSite=Lax, limitado àquela página, com Secure em HTTPS. A página não coloca o token em URLs ou HTML, não usa cache e permite acompanhar/baixar o resultado mesmo se o e-mail falhar. O cookie dura sete dias; o link salvo exige o mesmo navegador e cookie. `email_delivery` informa `pending`, `sent`, `failed` ou `unknown` (entrega não confirmada após reinício) tanto para o e-mail de resultado quanto para o e-mail de falha enviado quando um job termina em `error`.
 - `custom_prompt` não vazio e `thinking_mode=true` retornam 422 no pipeline ativo. Valores vazios/falsos ainda são aceitos apenas para clientes externos da API; nenhum cliente deste repositório envia esses campos, e a remoção está prevista para a 0.3.0.
-- Pedidos pendentes são persistidos antes do 202 em `DATA_DIR/history.db`. No reinício, jobs enfileirados com upload disponível voltam à fila; jobs que estavam processando são marcados como interrompidos, exigindo reenvio. Jobs concluídos mantêm seu status/link persistido; os downloads continuam sujeitos à expiração normal. Upload ausente produz erro explícito.
+- Pedidos pendentes são persistidos antes do 202 em `DATA_DIR/history.db`. No reinício, jobs enfileirados com upload disponível voltam à fila e um job em processamento continua do seu último checkpoint do pipeline (`JOB_RESUME_ON_RESTART`, ligado por padrão); um job em processamento sem checkpoint utilizável é marcado como interrompido, exigindo reenvio. Jobs concluídos mantêm seu status/link persistido; os downloads continuam sujeitos à expiração normal. Upload ausente produz erro explícito.
 - Use um único worker de API por `DATA_DIR`, em armazenamento local persistente. A trava `api-worker.lock` impede inicialização concorrente no mesmo diretório; não há suporte a réplicas com filas independentes nem a uma fila distribuída. O Compose usa o volume persistente existente em `var/`.
 - Plano/dry-run PDDL não é certificado de acessibilidade: metadados incluem `pddl_validation_only=true` e `accessibility_verified=false`. Métodos sem implementação não declaram sucesso real. Os enriquecimentos e exportadores executam fora dessa simulação.
 

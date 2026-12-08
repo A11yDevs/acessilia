@@ -21,8 +21,8 @@ Defined in [backend/api/app.py](../backend/api/app.py), with routes in [backend/
 | Method | Route | What it does | Response | Limit |
 |--------|-------|--------------|----------|-------|
 | POST | `/api/v1/jobs` | Submits a document for processing. Form fields: `document_file`, `mode` (`detalhado`, `medio`, `normal`, `baixo` or `ocr`; default `normal`), `custom_prompt` (must be empty), `thinking_mode` (must be false), `email`, `source`, `object_markers` (optional boolean: enclose each described picture, table and formula of the delivered formats in `[label]` … `[/label]` paragraphs; omitted, `OBJECT_MARKERS_ENABLED` decides). Validates extension/size and enqueues. | `202` with `task_id`, `job_token`, `position` and message. `400` for invalid input; `422` for unsupported processing options. | 5/min |
-| GET | `/api/v1/jobs/{task_id}` | Checks the state of a job. Requires `X-Job-Token`. | JSON `JobStatus`: `task_id`, `arquivo`, `status`, `progresso` (0–1), `etapa_atual`, `erros[]`, `download_url` (when ready), `email_delivery`, `criado_em`, `fim`. | 60/min |
-| POST | `/api/v1/jobs/{task_id}/cancel` | Requests job cancellation. Requires `X-Job-Token`. | JSON `{task_id, status}`. | 10/min |
+| GET | `/api/v1/jobs/{task_id}` | Checks the state of a job. Requires `X-Job-Token`. | JSON `JobStatus`: `task_id`, `arquivo`, `status`, `progresso` (0–1), `etapa_atual`, `erros[]`, `download_url` (when ready), `email_delivery`, `criado_em`, `fim`, `cancellation_requested_at`, `cancellation_elapsed_seconds`, `remote_cancellation` (when cancelled). | 60/min |
+| POST | `/api/v1/jobs/{task_id}/cancel` | Requests job cancellation and a bounded best-effort cancellation of the job's active Toolbox operations. Requires `X-Job-Token`. | JSON `{task_id, status, remote_cancellation}`; `remote_cancellation` is `none`, `requested`, `finished`, `not_found` or `failed`. | 10/min |
 
 ### Download (finished result)
 
@@ -37,11 +37,25 @@ Defined in [backend/api/app.py](../backend/api/app.py), with routes in [backend/
 |--------|-------|--------------|----------|-------|
 | GET | `/api/v1/history?limit=20` | Lists the most recent conversions (limit 1–100). Requires the observability Bearer token. | JSON `HistoryItem[]`: `task_id`, `arquivo`, `extensao`, `status`, `modo`, `pipeline`, `erro`, `resultado_resumo`, `tempo_segundos`, dates. | 30/min |
 | GET | `/api/v1/stats` | Aggregated stats. Requires the observability Bearer token. | JSON `{total, sucesso, erros, tempo_medio_segundos}`. | 30/min |
+| GET | `/api/v1/metrics` | Model-call admission, retry, degradation and queue metrics; see [ADR-0034](adr/0034-model-call-admission-metrics.md). Requires the observability Bearer token. | JSON `{model_calls, admission, queue, capacity}`. Counters are per process and reset on restart. | 60/min |
 | GET | `/api/v1/health` | Health and model-connectivity check. | JSON `{status, model_client, model_name, model_reachable, queue_size}`. | 30/min |
 | GET | `/api/v1/logs` | Lists the application log files still retained. Requires `Authorization: Bearer <OBSERVABILITY_API_TOKEN>`. | JSON `{files: [{name, size_bytes}]}`. | 30/min |
 | GET | `/api/v1/logs/{filename}` | Downloads a complete log file, including older `.zip` archives. Requires the same token. | File download; `404` if absent. | 30/min |
+| POST | `/api/v1/cache/clear` | Removes the published processing-cache entries. Requires `Authorization: Bearer <OPERATIONS_API_TOKEN>`. | JSON `{removed}`. | 10/min |
+| GET | `/api/v1/audit/jobs/{task_id}/configuration` | The job's latest attempt, grouped into `processing`, `operational` and `environment`, with `secrets_omitted` naming the credentials left out and `provenance` carrying the result origin and reused phases. `current` says whether it is the job's current attempt. Requires `Authorization: Bearer <AUDIT_API_TOKEN>`. | JSON record; `404` if the job or its record is missing. | 60/min |
+| GET | `/api/v1/audit/jobs/{task_id}/configuration/attempts` | Every attempt of the job, oldest first, with its immutable configuration, state, origin and reused phases. Requires the same audit token. | JSON `{current_attempt_id, attempts}`. | 30/min |
 
-`OBSERVABILITY_API_TOKEN` is a read-only password set in `.env` for history, statistics and logs; leaving it empty disables them. Send it in the header, for example: `curl -H "Authorization: Bearer YOUR_TOKEN" http://localhost:8000/api/v1/logs`. Use HTTPS or a private network to protect the token and log contents. The log routes serve only `bot_*` files in `LOGS_DIR`, within the logger's configured retention period (30 days). Analysis tools can download the files without depending on a particular observability stack. Uvicorn access logs remain available through `docker compose logs`.
+`/metrics` is a read-only snapshot and never starts or replaces the model-call executor: before startup it reports zeros with `closed=true`. Its counters are per process and reset on restart; `model_calls.uptime_seconds` identifies a replacement owner. The `queue` group counts callback outcomes (`completed`, `failed`, `cancelled`, `interrupted`) and items cancelled before they started (`cancelled_queued`); `interrupted` is a graceful shutdown kept for resume, not a user cancellation. The groups are collected separately, so they need not describe the same instant.
+
+`OBSERVABILITY_API_TOKEN` is a read-only password set in `.env` for history, statistics, metrics and logs; leaving it empty disables them. Send it in the header, for example: `curl -H "Authorization: Bearer YOUR_TOKEN" http://localhost:8000/api/v1/logs`. Use HTTPS or a private network to protect the token and log contents. The log routes serve only `bot_*` files in `LOGS_DIR`, within the logger's configured retention period (30 days). Analysis tools can download the files without depending on a particular observability stack. Uvicorn access logs remain available through `docker compose logs`.
+
+`OPERATIONS_API_TOKEN` is a write-capable password set in `.env` for privileged operations; leaving it empty disables the routes. Invalid or missing credentials return 401. The Telegram bot calls the cache route only for the operators listed in `TELEGRAM_ADMIN_IDS` (see [telegram.md](telegram.md#23-commands)).
+
+`AUDIT_API_TOKEN` is a read-only password for the audit routes; leaving it empty disables them (503), and invalid credentials return 401. The operations token is deliberately not accepted: an auditor can read the configuration without the cache-clearing privilege (#946). It must differ from `OPERATIONS_API_TOKEN` and `OBSERVABILITY_API_TOKEN` when set; equal values are rejected at startup.
+
+**Migration from #942:** the old `/api/v1/operations/jobs/{task_id}/configuration` route was removed. Configure `AUDIT_API_TOKEN` and use `/api/v1/audit/jobs/{task_id}/configuration`; the operations token no longer reads it. The persisted snapshot keeps the `acessilia/effective-configuration@2` schema; the audit response adds `attempt.state`, `attempt.finished_at`, `provenance.result_origin`, `provenance.reused_phases` and `current`.
+
+The configuration route returns the latest persisted attempt; the attempts route returns the append-only history. `attempt` identifies each attempt (`id`, `captured_at`, `resumed`, `state`). `provenance.result_origin` is `produced`, `cache`, `resumed` or `unknown`, and `provenance.reused_phases` names the checkpoints a resumed run reused. The origin describes how the canonical document was obtained; it is `unknown` when no canonical document was obtained, while `attempt.state` records the terminal outcome (a delivery failure after the canonical result may leave a known origin and a failed state). The configuration snapshot never claims the origin itself. `current` is true when the latest persisted attempt is the job's current one, false when a later attempt started but its snapshot could not be written, and null for a legacy record from before per-attempt snapshots. The record is minimised for audit: URL userinfo, query strings and fragments are removed, while the scheme, host, port and path are kept so deployments can be told apart. A credential placed in a path segment is not detected, so deployments must not embed credentials or sensitive identifiers in endpoint paths; check `TOOLBOX_BASE_URL(S)`, `OLLAMA_BASE_URL`, `OPENROUTER_BASE_URL`, `API_BASE_URL` and `WEB_BASE_URL` before deploying. In the audit snapshot, a custom prompt is stored as a SHA-256 fingerprint and character count, never verbatim; the durable job request may still keep the original prompt so a resumed job can use it. A fingerprint is minimisation, not anonymisation: a short, known prompt can be confirmed by comparing hashes. `secrets_omitted` and `not_recorded` list, respectively, the credentials left out and the settings outside the run with their reasons. Attempts follow the job record's lifecycle: deleting the job record (the `delete_request` path, also used when a submission rolls back) removes them. There is no automatic expiry separate from the job record, so a deployment that retains job rows indefinitely also retains their attempts; backups inherit the same policy. At rest, the record lives in the same SQLite file as the job history and inherits its file permissions, disk protection and backup policy. The responses are sent with `Cache-Control: no-store`.
 
 Observations:
 
@@ -49,16 +63,40 @@ Observations:
 - The `pipeline` field in history records the AI client and the engine that ran the job, as `<ai_client>-<engine>` (for example `ollama-pddl`). The engine is `pddl` for every current job, although jobs submitted through the API record the raw `PIPELINE_ENGINE` value, so the `pmv` alias shows up as `ollama-pmv`; `legacy` appears only in records from before that engine was disabled (see `PIPELINE_ENGINE` in [architecture.md](architecture.md)).
 - Standard interactive FastAPI docs at `GET /docs` and `GET /openapi.json`.
 
+**Storage and recovery boundaries:** The additive SQLite migration, including
+preservation of the original #942 configuration JSON, commits under the migration
+lock before a connection is handed to a reader/writer. Its process-local success
+marker is set only after commit; failure remains retryable. An audit read starts
+its own independent consistent read transaction. Checkpoint provenance is marked
+only after the actual payload is adopted: execution requires successful
+`ProcessingManifest`/`ExecutionStepResult` validation and `ExecutionResume`
+construction and the executor’s existing result-order/count checks, not merely
+a matching plan id. Media configuration conversion must
+succeed too.
+
+After download publication, the completed attempt and `done` job status (including
+the download link) share one SQLite transaction. Graceful shutdown after that
+boundary keeps the published output and terminal status, rather than turning it
+into resumable work. Audit failure or a missing attempt snapshot falls back to
+best-effort terminal-status persistence; neither may delete a published result.
+An abrupt crash before terminal status is durably committed remains indeterminate:
+recovery follows the existing checkpoint/resubmission policy. A completed audit
+row alone never proves a valid delivered file/token; old inconsistent rows do not
+cause recovery to invent a download or overwrite a terminal attempt. This is not
+a transaction across SQLite, filesystem, download service and email, nor an
+exactly-once delivery guarantee. Producer identity and operational retention
+remain separate work in #957 and #958.
+
 ### Job access, processing options and recovery
 
 - `POST /api/v1/jobs` accepts submissions without login and returns `job_token` alongside `task_id`/`position`. Keep this token: `GET /api/v1/jobs/{task_id}` and `POST /api/v1/jobs/{task_id}/cancel` require `X-Job-Token: <job_token>`. Missing/incorrect credentials return 404 without disclosing job existence. Jobs without a saved authorization credential cannot be accessed; resubmit the document if its job token is unavailable.
 - Global history and statistics require `Authorization: Bearer <OBSERVABILITY_API_TOKEN>`, like logs. An unconfigured service returns 503; invalid/missing credentials return 401. This read-only credential cannot replace a job token.
 - `ApiClient` automatically retains tokens returned by submissions through that instance. A new client can pass `job_token` explicitly to `get_job_status`/`cancel_job`. For history/statistics, construct it with `observability_token`. Retain the returned job token if reconnecting after a client restart.
-- Active cancellation reports `cancelling` while cleanup finishes, then `cancelled`. Async operations are interrupted. Already running threads are joined before their files are removed; cancellation does not kill a thread or stop a remote provider. Synchronous provider work remains bounded by its configured timeouts.
+- Active cancellation reports `cancelling` while cleanup finishes, then `cancelled`. Async operations are interrupted. Already running threads are joined before their files are removed. The API also sends a bounded, best-effort cancellation to the job's active Toolbox operations and reports `remote_cancellation` (`requested`, `finished`, `not_found`, `failed` or `none`); `requested` is not proof that a provider stopped. Synchronous provider work remains bounded by its configured timeouts (ADR-0019).
 - SQLite persistence runs outside the async event loop. Failed enqueue removes both the durable request and upload; delayed writes cannot overwrite terminal states. Restart recovery finishes `cancelling` jobs as `cancelled`.
 - Web submissions redirect to `/jobs/{task_id}`, retaining the token in an HttpOnly, SameSite=Lax cookie scoped to that page, with Secure on HTTPS. The page puts no token in URLs or HTML, disables caching, and lets users follow/download results even if email fails. The cookie lasts seven days; a bookmarked link requires the same browser and cookie. `email_delivery` reports `pending`, `sent`, `failed` or `unknown` (delivery unconfirmed after restart) for both the result e-mail and the failure e-mail sent when a job ends in `error`.
 - Nonempty `custom_prompt` and `thinking_mode=true` return 422 in the active pipeline. Empty/false values are still accepted only for external API clients; no client in this repository sends these fields, and they are slated for removal in 0.3.0.
-- Pending requests persist before the 202 response in `DATA_DIR/history.db`. Restart recovery requeues queued jobs whose upload still exists, marks previously processing work interrupted for resubmission, and preserves completed status/download links. Downloads retain their normal expiry. Missing uploads produce an explicit error.
+- Pending requests persist before the 202 response in `DATA_DIR/history.db`. Restart recovery requeues queued jobs whose upload still exists and resumes a processing job from its last pipeline checkpoint (`JOB_RESUME_ON_RESTART`, on by default); a processing job without a usable checkpoint is marked interrupted for resubmission. Completed status/download links are preserved. Downloads retain their normal expiry. Missing uploads produce an explicit error.
 - Run one API worker per `DATA_DIR` on persistent local storage. The `api-worker.lock` lease prevents concurrent startup against the same directory; independent replicas and distributed queues are unsupported. Compose uses the existing persistent `var/` volume.
 - A PDDL plan/dry-run is not an accessibility certificate: metadata includes `pddl_validation_only=true` and `accessibility_verified=false`. Unimplemented methods do not declare real success. Enrichment and export work executes outside that simulation.
 

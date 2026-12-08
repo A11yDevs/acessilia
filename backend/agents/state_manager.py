@@ -3,11 +3,11 @@ import time
 import uuid
 from pathlib import Path
 
-from backend.i18n import t
-from backend.log_messages import LOG_TASK_CANCELLED_BY_USER
-from backend.stage_messages import (
-    STAGE_CANCELLED_BY_USER,
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import LOG_TASK_CANCELLED_BY_USER
+from acessilia_core.i18n.stage_messages import (
     STAGE_CANCELLATION_REQUESTED,
+    STAGE_CANCELLED_BY_USER,
     STAGE_FAILED_DURING,
 )
 
@@ -46,6 +46,28 @@ class StateManager:
         }
         self._cancel_events[task_id] = asyncio.Event()
         return task_id
+
+    def restaurar(self, task_id: str, status: dict) -> None:
+        """Re-apply the durable progress of a job resumed after a restart.
+
+        Only the fields the user sees are restored; the state itself stays
+        ``processing`` and the terminal fields (``fim``, ``download_url``) are
+        left to the current run.
+        """
+        task = self._tasks.get(task_id)
+        if task is None or task.get("status") != "processing":
+            return
+        for key in (
+            "progresso",
+            "etapa_atual",
+            "inicio",
+            "erros",
+            "email_delivery",
+            "remote_cancellation",
+        ):
+            value = status.get(key)
+            if value is not None:
+                task[key] = list(value) if key == "erros" else value
 
     def atualizar(
         self,
@@ -120,6 +142,12 @@ class StateManager:
             return True
         return False
 
+    def set_remote_cancellation(self, task_id: str, state: str) -> None:
+        """Record the best-effort Toolbox cancellation result, without changing local status."""
+        task = self._tasks.get(task_id)
+        if task is not None:
+            task["remote_cancellation"] = state
+
     def foi_cancelada(self, task_id: str) -> bool:
         event = self._cancel_events.get(task_id)
         return event is not None and event.is_set()
@@ -143,6 +171,19 @@ class StateManager:
         task = self._tasks.get(task_id)
         if task:
             task["download_url"] = url
+
+    def definir_tentativa(
+        self, task_id: str, attempt_id: str, captured_at: str
+    ) -> None:
+        """Record the attempt the job is running now (#944).
+
+        ``captured_at`` lets the audit tell a later attempt whose snapshot
+        write failed from an older status left by a failed status write.
+        """
+        task = self._tasks.get(task_id)
+        if task is not None and attempt_id:
+            task["current_attempt_id"] = attempt_id
+            task["current_attempt_captured_at"] = captured_at
 
     def expirar_tarefas_terminais(
         self, max_age_seconds: int, now: float | None = None

@@ -6,15 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from backend.agents.output_schemas import DataOutput, VisionOutput
-from backend.agents.pddl_orchestrator import _enrich_table_structures
-from backend.agents.pddl_orchestrator import _enrich_picture_descriptions
-from backend.agents.pddl_orchestrator import build_pddl_structured_payload
-from backend.agents.pddl_orchestrator import _rows_from_visual_table_text
-from backend.agents.pddl_orchestrator import _table_ast_from_metadata
-from backend.agents.pddl_orchestrator import _table_element_has_structured_content
-from backend.pipeline.canonical_builder import build_canonical_document
-from backend.core.manifest.models import (
+from acessilia_core.agents.output_schemas import DataOutput, VisionOutput
+from acessilia_core.manifest.models import (
     ExtractorRun,
     ManifestElement,
     ManifestSummary,
@@ -24,7 +17,23 @@ from backend.core.manifest.models import (
     ProcessingManifest,
     SourceDocument,
 )
-from backend.core.planning.models import DomainIdentity, NominalPlan, PlanStep
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.elements import (
+    _table_ast_from_metadata,
+    _table_element_has_structured_content,
+)
+from acessilia_core.pipeline.enrichment import (
+    pictures as picture_stage,
+    tables as table_stage,
+)
+from acessilia_core.pipeline.enrichment.pictures import _enrich_picture_descriptions
+from acessilia_core.pipeline.enrichment.tables import _enrich_table_structures
+from acessilia_core.pipeline.payload import build_pddl_structured_payload
+from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
+from docstruct.tables.text_rows import (
+    rows_from_visual_table_text as _rows_from_visual_table_text,
+)
+from tests.core_config_support import model_config, toolbox_config, vision_config
 
 
 def _sample_manifest() -> ProcessingManifest:
@@ -164,9 +173,8 @@ def _sample_manifest_without_page_element_ids() -> ProcessingManifest:
 
 
 def test_degraded_extraction_warns_in_delivered_document_and_is_not_cached():
-    from backend.i18n import reset_request_locale, set_request_locale
-    from backend.log_messages import MSG_STRUCTURAL_EXTRACTION_DEGRADED
-    from backend.i18n import t
+    from acessilia_core.i18n import reset_request_locale, set_request_locale, t
+    from acessilia_core.i18n.log_messages import MSG_STRUCTURAL_EXTRACTION_DEGRADED
 
     manifest = _sample_manifest()
     manifest.extractor.configuration.update(
@@ -204,6 +212,7 @@ def test_degraded_extraction_warns_in_delivered_document_and_is_not_cached():
     canonical = build_canonical_document(
         payload, title="Test", source_name="sample.pdf", source_path="/tmp/sample.pdf",
         metadata=payload["canonical_metadata"], technical_warnings=payload["technical_warnings"],
+        toolbox=toolbox_config(),
     )
     assert expected in str(canonical)
 
@@ -231,6 +240,7 @@ def test_build_pddl_structured_payload_is_compatible_with_canonical_builder():
         source_path="/tmp/amostra.pdf",
         metadata=payload["canonical_metadata"],
         technical_warnings=payload["technical_warnings"],
+        toolbox=toolbox_config(),
     )
 
     assert canonical["sections"]
@@ -240,13 +250,13 @@ def test_build_pddl_structured_payload_is_compatible_with_canonical_builder():
 
 
 def test_build_pddl_structured_payload_reports_the_toolbox_gate_decision():
-    """The observe mode is only useful if its verdict reaches the output."""
+    """The gate's report reaches the output, including what it ruled out."""
     decision = {
-        "mode": "observe",
+        "mode": "enforce",
         "catalog_revision": "abc123",
         "catalog_error": None,
         "blocked_methods": {"dual-provider-fusion": ["reason"]},
-        "applied": False,
+        "applied": True,
     }
     payload = build_pddl_structured_payload(
         file_path=Path("/tmp/amostra.pdf"),
@@ -265,6 +275,7 @@ def test_build_pddl_structured_payload_reports_the_toolbox_gate_decision():
         source_path="/tmp/amostra.pdf",
         metadata=payload["canonical_metadata"],
         technical_warnings=payload["technical_warnings"],
+        toolbox=toolbox_config(),
     )
     assert canonical["metadata"]["pddl_toolbox_availability"] == decision
 
@@ -655,7 +666,7 @@ def test_table_ast_from_metadata_preserves_empty_structural_cells() -> None:
 def test_table_enrichment_metadata_uses_ast_spans_and_scope_headers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from backend.agents import pddl_orchestrator as pddl_module
+    from acessilia_core.pipeline import orchestrator as pddl_module
 
     manifest = _sample_manifest()
     element = manifest.elements[1]
@@ -665,6 +676,9 @@ def test_table_enrichment_metadata_uses_ast_spans_and_scope_headers(
     element.metadata = {}
 
     class FakeDataAgent:
+        def __init__(self, **_kwargs):
+            pass
+
         async def process_region(self, **_kwargs):
             return DataOutput(
                 kind="table",
@@ -684,15 +698,15 @@ def test_table_enrichment_metadata_uses_ast_spans_and_scope_headers(
                 confidence=0.95,
             )
 
-    monkeypatch.setattr(pddl_module, "DataAgent", FakeDataAgent)
+    monkeypatch.setattr(table_stage, "DataAgent", FakeDataAgent)
     monkeypatch.setattr(
-        pddl_module,
+        table_stage,
         "_extract_picture_bytes",
-        lambda *_args: (b"image", 1),
+        lambda *_args, **_kwargs: (b"image", 1),
     )
 
-    async def run_inline(function, *args):
-        return function(*args)
+    async def run_inline(function, *args, **kwargs):
+        return function(*args, **kwargs)
 
     monkeypatch.setattr(pddl_module.asyncio, "to_thread", run_inline)
 
@@ -700,6 +714,9 @@ def test_table_enrichment_metadata_uses_ast_spans_and_scope_headers(
         _enrich_table_structures(
             manifest,
             Path("/tmp/amostra.pdf"),
+            vision=vision_config(),
+            toolbox=toolbox_config(),
+            models=model_config(),
         )
     )
 
@@ -710,7 +727,7 @@ def test_table_enrichment_metadata_uses_ast_spans_and_scope_headers(
 def test_picture_reclassified_as_formula_reconciles_processing_needs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from backend.agents import pddl_orchestrator as pddl_module
+    from acessilia_core.pipeline import orchestrator as pddl_module
 
     manifest = _sample_manifest()
     element = manifest.elements[1]
@@ -750,15 +767,15 @@ def test_picture_reclassified_as_formula_reconciles_processing_needs(
                 mentioned_elements=["equação"],
             )
 
-    monkeypatch.setattr(pddl_module, "VisionAgent", FakeVisionAgent)
+    monkeypatch.setattr(picture_stage, "VisionAgent", FakeVisionAgent)
     monkeypatch.setattr(
-        pddl_module,
+        picture_stage,
         "_extract_picture_bytes",
-        lambda *_args: (b"image", 1),
+        lambda *_args, **_kwargs: (b"image", 1),
     )
 
-    async def run_inline(function, *args):
-        return function(*args)
+    async def run_inline(function, *args, **kwargs):
+        return function(*args, **kwargs)
 
     monkeypatch.setattr(pddl_module.asyncio, "to_thread", run_inline)
 
@@ -767,6 +784,9 @@ def test_picture_reclassified_as_formula_reconciles_processing_needs(
             manifest,
             Path("/tmp/amostra.pdf"),
             mode="medio",
+            vision=vision_config(),
+            toolbox=toolbox_config(),
+            models=model_config(), region_cache=None
         )
     )
 
@@ -798,17 +818,17 @@ def test_picture_reclassified_as_formula_reconciles_processing_needs(
 
     # MathML comes from the Toolbox's math.convert (ADR-0007); simulate it so
     # the test needs no running Toolbox.
-    from backend.pipeline import canonical_builder
+    from acessilia_core.pipeline import canonical_builder
 
     converted: list[str] = []
     monkeypatch.setattr(
         canonical_builder,
         "toolbox_convert_latex",
-        lambda latex: converted.append(latex) or "<math><mi>E</mi></math>",
+        lambda latex, **_kw: converted.append(latex) or "<math><mi>E</mi></math>",
     )
-    monkeypatch.setattr(canonical_builder, "toolbox_verbalize_latex", lambda latex: "E")
+    monkeypatch.setattr(canonical_builder, "toolbox_verbalize_latex", lambda latex, **_kw: "E")
 
-    document = build_canonical_document(payload)
+    document = build_canonical_document(payload, toolbox=toolbox_config())
     canonical_formula = document["sections"][0]["blocks"][0]
     assert canonical_formula["type"] == "math"
     assert canonical_formula["text"] == r"E=mc^2"
@@ -826,7 +846,7 @@ def test_standalone_image_injects_full_page_picture_for_vision(
     media.inspect (is_image + requires_visual_inspection), o orquestrador deve
     injetar um elemento `picture` de página inteira e acionar o VisionAgent.
     """
-    from backend.agents import pddl_orchestrator as pddl_module
+    from acessilia_core.pipeline import orchestrator as pddl_module
 
     manifest = _sample_manifest()
     # Simula o Docling: só texto curto de OCR, sem elementos visuais.
@@ -883,15 +903,15 @@ def test_standalone_image_injects_full_page_picture_for_vision(
                 mentioned_elements=["mapa", "oceanos", "Europa"],
             )
 
-    monkeypatch.setattr(pddl_module, "VisionAgent", FakeVisionAgent)
+    monkeypatch.setattr(picture_stage, "VisionAgent", FakeVisionAgent)
     monkeypatch.setattr(
-        pddl_module,
+        picture_stage,
         "_extract_picture_bytes",
-        lambda *_args: (b"image", 1),
+        lambda *_args, **_kwargs: (b"image", 1),
     )
 
-    async def run_inline(function, *args):
-        return function(*args)
+    async def run_inline(function, *args, **kwargs):
+        return function(*args, **kwargs)
 
     monkeypatch.setattr(pddl_module.asyncio, "to_thread", run_inline)
 
@@ -901,6 +921,9 @@ def test_standalone_image_injects_full_page_picture_for_vision(
             Path("/tmp/planisferio_politico.jpg"),
             mode="medio",
             media_inspection=media_inspection,
+            vision=vision_config(),
+            toolbox=toolbox_config(),
+            models=model_config(), region_cache=None
         )
     )
 

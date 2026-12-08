@@ -20,17 +20,30 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from backend.agents import pddl_orchestrator as pddl
-from backend.agents.output_schemas import VisionOutput
-from backend.agents.pddl_orchestrator import (
+from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.agents.output_schemas import VisionOutput
+from acessilia_core.i18n import t
+from acessilia_core.manifest.models import Obligation
+from acessilia_core.pipeline import preflight as pipeline_preflight
+from acessilia_core.pipeline.elements import (
     MSG_UNDESCRIBED_PICTURE_ALT,
     _element_to_block,
-    _enrich_picture_descriptions,
-    _extract_picture_bytes,
-    _handle_vision_description_method,
 )
-from backend.core.manifest.models import Obligation
-from backend.i18n import t
+from acessilia_core.pipeline.enrichment import common as enrichment_common
+from acessilia_core.pipeline.enrichment.common import _extract_picture_bytes
+from acessilia_core.pipeline.enrichment.pictures import _enrich_picture_descriptions
+from acessilia_core.pipeline.handlers import (
+    pictures as picture_method,
+    tables as _table_method,
+)
+from acessilia_core.pipeline.handlers.content import _handle_vision_description_method
+from acessilia_core.ports import RunPorts
+from tests.core_config_support import (
+    core_config,
+    model_config,
+    toolbox_config,
+    vision_config,
+)
 from tests.pddl_support import build_element, build_manifest, build_orchestrator
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -76,14 +89,14 @@ def _fake_vision(monkeypatch, answer=_DESCRIPTION):
     calls = []
 
     class FakeVision:
-        def __init__(self, mode: str) -> None:
+        def __init__(self, mode: str, *, region_cache, toolbox, models) -> None:
             self.mode = mode
 
         async def describe_region(self, *, errors=None, **kwargs):
             calls.append(kwargs)
             return answer
 
-    monkeypatch.setattr("backend.agents.pddl_orchestrator.VisionAgent", FakeVision)
+    monkeypatch.setattr("acessilia_core.pipeline.enrichment.pictures.VisionAgent", FakeVision)
     return calls
 
 
@@ -98,6 +111,7 @@ def test_a_pageless_picture_is_read_from_its_embedded_image(
     image, page = _extract_picture_bytes(
         tmp_path / "qa_word.docx", _pageless_picture(src=_data_uri(png)), None,
         media_type=DOCX,
+        toolbox=toolbox_config(),
     )
 
     assert image == png
@@ -110,7 +124,8 @@ def test_a_pageless_picture_without_an_embedded_image_has_no_bytes(
     fake_toolbox_render, tmp_path
 ):
     image, page = _extract_picture_bytes(
-        tmp_path / "qa_word.docx", _pageless_picture(), None, media_type=DOCX
+        tmp_path / "qa_word.docx", _pageless_picture(), None, media_type=DOCX,
+        toolbox=toolbox_config(),
     )
 
     assert (image, page) == (None, 0)
@@ -135,6 +150,7 @@ def test_only_an_embedded_raster_image_is_decoded(fake_toolbox_render, tmp_path,
     image, page = _extract_picture_bytes(
         tmp_path / "qa_pagina.html", _pageless_picture(src=src), None,
         media_type="text/html",
+        toolbox=toolbox_config(),
     )
 
     assert (image, page) == (None, 0)
@@ -144,11 +160,12 @@ def test_only_an_embedded_raster_image_is_decoded(fake_toolbox_render, tmp_path,
 def test_an_embedded_image_above_the_size_bound_is_not_decoded(
     monkeypatch, fake_toolbox_render, tmp_path
 ):
-    monkeypatch.setattr(pddl, "_EMBEDDED_PICTURE_MAX_BYTES", 16)
+    monkeypatch.setattr(enrichment_common, "_EMBEDDED_PICTURE_MAX_BYTES", 16)
 
     image, _ = _extract_picture_bytes(
         tmp_path / "qa_word.docx", _pageless_picture(src=_data_uri(b"x" * 64)), None,
         media_type=DOCX,
+        toolbox=toolbox_config(),
     )
 
     assert image is None
@@ -159,11 +176,12 @@ def test_the_size_bound_applies_to_the_decoded_bytes(
     monkeypatch, fake_toolbox_render, tmp_path, size, accepted
 ):
     """17 and 18 bytes share the base64 length of 16, so the encoded length alone is not enough."""
-    monkeypatch.setattr(pddl, "_EMBEDDED_PICTURE_MAX_BYTES", 16)
+    monkeypatch.setattr(enrichment_common, "_EMBEDDED_PICTURE_MAX_BYTES", 16)
 
     image, _ = _extract_picture_bytes(
         tmp_path / "qa_word.docx", _pageless_picture(src=_data_uri(b"x" * size)), None,
         media_type=DOCX,
+        toolbox=toolbox_config(),
     )
 
     assert (image is not None) is accepted
@@ -174,6 +192,7 @@ def test_the_data_uri_prefix_is_case_insensitive(fake_toolbox_render, tmp_path):
 
     image, _ = _extract_picture_bytes(
         tmp_path / "qa_word.docx", _pageless_picture(src=src), None, media_type=DOCX,
+        toolbox=toolbox_config(),
     )
 
     assert image == _png()
@@ -191,7 +210,10 @@ async def test_a_docx_picture_with_an_embedded_image_is_described(
     manifest = _pageless_manifest([_pageless_picture(src=_data_uri(png))])
 
     await _enrich_picture_descriptions(
-        manifest, tmp_path / "qa_word.docx", mode="medio"
+        manifest, tmp_path / "qa_word.docx", mode="medio",
+        vision=vision_config(),
+        toolbox=toolbox_config(),
+        models=model_config(), region_cache=None
     )
 
     picture = manifest.elements[0]
@@ -223,7 +245,10 @@ async def test_a_pageless_picture_without_an_image_is_not_sent_to_the_model(
     )
 
     await _enrich_picture_descriptions(
-        manifest, tmp_path / "qa_word.docx", mode="medio"
+        manifest, tmp_path / "qa_word.docx", mode="medio",
+        vision=vision_config(),
+        toolbox=toolbox_config(),
+        models=model_config(), region_cache=None
     )
 
     picture = manifest.elements[0]
@@ -243,12 +268,12 @@ async def test_a_paged_picture_whose_crop_failed_is_still_a_crop_failure(
     """A PDF page the Toolbox could not render keeps its retryable reason."""
     _fake_vision(monkeypatch)
     monkeypatch.setattr(
-        "backend.agents.pddl_orchestrator._extract_picture_bytes",
+        "acessilia_core.pipeline.enrichment.pictures._extract_picture_bytes",
         lambda *_args, **_kwargs: (None, 3),
     )
     manifest = build_manifest([build_element("pic-1", "picture")], [])
 
-    await _enrich_picture_descriptions(manifest, tmp_path / "doc.pdf", mode="medio")
+    await _enrich_picture_descriptions(manifest, tmp_path / "doc.pdf", mode="medio", vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
 
     assert manifest.elements[0].metadata["vision_failure_reason"] == "crop_unavailable"
 
@@ -286,11 +311,12 @@ async def _run(manifest, monkeypatch, tmp_path):
     async def noop(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(pddl, "inspect_source_media", noop)
-    monkeypatch.setattr(pddl, "_enrich_picture_descriptions", noop)
-    monkeypatch.setattr(pddl, "_enrich_table_structures", noop)
-    return await orchestrator.executar(
-        tmp_path / "qa_word.docx", tmp_path, structured_output=True
+    monkeypatch.setattr(pipeline_preflight, "inspect_source_media", noop)
+    monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
+    monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
+    return await orchestrator.execute(
+        tmp_path / "qa_word.docx", tmp_path, structured_output=True,
+        config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none()
     )
 
 

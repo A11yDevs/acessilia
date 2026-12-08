@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from typing import Callable, Optional
+from collections.abc import Iterable, Mapping
+from typing import Any, Callable, Optional, Protocol, cast
 
 from docstruct.fusion.similarity import (
     CJK_RE,
@@ -20,10 +21,42 @@ from docstruct.fusion.similarity import (
     sim,
     union_box,
 )
+from docstruct.fusion.tailjoin import is_page_number
 from docstruct.fusion.types import DiffBlock
 from docstruct.text.math_spans import inline_math_sources
 
+#: Share of the page height at the top and at the bottom where a lone number
+#: is read as a page number.
+PAGE_NUMBER_MARGIN = 0.12
+#: Longest text read as a decorated page number (``- 5 -``, ``Page 5``).
+PAGE_NUMBER_MAX_LEN = 16
+
 DECOR_TYPES = {"page_header": "header", "page_footer": "footer"}
+
+
+class RoledElement(Protocol):
+    """What :func:`element_role` reads of a document element (read-only)."""
+
+    @property
+    def type(self) -> str: ...
+
+    @property
+    def metadata(self) -> Mapping[str, Any]: ...
+
+
+def element_role(element: RoledElement) -> Optional[str]:
+    """Fusion block role of a document element.
+
+    A ``metadata["role"]`` that is set wins; otherwise the role comes from the
+    type (``DECOR_TYPES``): a manifest records page furniture in its element
+    type (``page_header``/``page_footer``), not in the metadata.
+    """
+    role = (element.metadata or {}).get("role")
+    if role:
+        # Metadata is untyped; the role is returned as stored, as before.
+        return cast(Optional[str], role)
+    return DECOR_TYPES.get(element.type)
+
 DECOR_ORDER = {"header": 0, "footer": 1, "page_number": 2}
 TRAIL_NUM_RE = re.compile(
     r"^(?:(.*?[A-Za-z].*?)\s+(\d{1,4})|(\d{1,4})\s+(.*?[A-Za-z].*?))$"
@@ -92,6 +125,32 @@ def is_junk(text: str) -> bool:
     return quality(text) < 0.34 and len(text.split()) >= 3
 
 
+#: Default minimum share of word-like tokens for :func:`is_legitimate_text`.
+MIN_LEGITIMATE_QUALITY = 0.35
+
+
+def is_legitimate_text(
+    text: str | None,
+    *,
+    min_quality: float = MIN_LEGITIMATE_QUALITY,
+) -> bool:
+    """Whether ``text`` reads as real prose rather than OCR residue.
+
+    Rejects empty strings, junk (:func:`is_junk`), page numbers, strings with
+    fewer than three letters, strings below 40% alphanumeric characters, and
+    strings whose token quality (:func:`quality`) is below ``min_quality``.
+    """
+    stripped = (text or "").strip()
+    if not stripped or is_junk(stripped) or PAGENUM_RE.match(stripped):
+        return False
+    if sum(char.isalpha() for char in stripped) < 3:
+        return False
+    core = re.sub(r"\s+", "", stripped)
+    if sum(char.isalnum() for char in core) / len(core) < 0.4:
+        return False
+    return quality(stripped) >= min_quality
+
+
 def latex_to_text(md: str) -> str:
     t = LATEX_CMD_RE.sub(" ", md)
     return re.sub(r"\s+", " ", t).strip()
@@ -136,8 +195,10 @@ def decor_role(b: DiffBlock, running: frozenset[str] = frozenset()) -> Optional[
     if b.kind in ("table", "formula", "heading"):
         return None
     cy = center(b.box)[1] if b.box else 0.5
-    if PAGENUM_RE.match(b.md) and len(b.md) <= 16:
-        if b.type in DECOR_TYPES or not (0.12 <= cy <= 0.88):
+    if PAGENUM_RE.match(b.md) and len(b.md) <= PAGE_NUMBER_MAX_LEN:
+        if b.type in DECOR_TYPES or not (
+            PAGE_NUMBER_MARGIN <= cy <= 1 - PAGE_NUMBER_MARGIN
+        ):
             return "page_number"
     if FORM_LABEL_RE.match(b.md) and not (0.08 <= cy <= 0.92):
         return "header" if cy < 0.5 else "footer"
@@ -145,6 +206,65 @@ def decor_role(b: DiffBlock, running: frozenset[str] = frozenset()) -> Optional[
     if role is None and running and b.text in running and b.box is not None:
         role = "header" if cy < 0.5 else "footer"
     return role
+
+
+def is_decorated_page_number(text: str) -> bool:
+    """A page number with the decoration or repetition extractors leave on it.
+
+    Accepts ``- 5 -``, ``5.`` and ``Page 5`` (``PAGENUM_RE``, the matcher of
+    :func:`decor_role`) and the same number repeated (``281 281``), but only digits
+    and the Roman letters `is_page_number` knows, so ``mid`` is not a number.
+    """
+    text = text.strip()
+    match = PAGENUM_RE.match(text) if len(text) <= PAGE_NUMBER_MAX_LEN else None
+    if match and is_page_number(match.group(1)):
+        return True
+    tokens = set(text.split())
+    return len(tokens) == 1 and is_page_number(tokens.pop())
+
+
+def is_bare_page_number(text: str | None) -> bool:
+    """Text that may be a page number on its own: digits or Roman letters.
+
+    A single uppercase Roman letter (``I``, ``V``, ``X``...) is read as text.
+    It needs no position, so a caller can check it before looking up a box.
+    """
+    text = (text or "").strip()
+    return is_page_number(text) and not (len(text) == 1 and text.isupper())
+
+
+def is_page_number_in_margin(
+    text: str | None, box: tuple[float, float, float, float] | None
+) -> bool:
+    """A bare number in the top or bottom margin, which may be a page number.
+
+    ``box`` is ``(left, top, right, bottom)`` on the unit page, measured from
+    the top; without one there is no position to judge. The text must be a
+    :func:`is_bare_page_number`.
+    """
+    if not is_bare_page_number(text) or box is None:
+        return False
+    center = (box[1] + box[3]) / 2
+    return not PAGE_NUMBER_MARGIN <= center <= 1 - PAGE_NUMBER_MARGIN
+
+
+def select_page_numbers(candidates: Iterable[tuple[str, int, bool]]) -> set[str]:
+    """The page numbers among ``(id, page, marked)`` candidates.
+
+    A candidate the extractor marked as furniture is one. A page has one page
+    number, so an unmarked candidate (found by its position) is one only when
+    it is its page's single candidate, marked ones included.
+    """
+    marked: set[str] = set()
+    by_page: dict[int, list[str]] = {}
+    for candidate_id, page, is_marked in candidates:
+        if is_marked:
+            marked.add(candidate_id)
+        by_page.setdefault(page, []).append(candidate_id)
+    for ids in by_page.values():
+        if len(ids) == 1:
+            marked.update(ids)
+    return marked
 
 
 def split_decor(
@@ -168,7 +288,7 @@ def split_decor(
             for i in nums:
                 bx = blocks[i].box
                 cy = center(bx)[1] if bx else 0.5
-                if 0.12 <= cy <= 0.88:
+                if PAGE_NUMBER_MARGIN <= cy <= 1 - PAGE_NUMBER_MARGIN:
                     demote.add(i)
             stats[f"pagenum-{tag}-demoted"] += len(demote)
     for i, b in enumerate(blocks):
@@ -296,10 +416,10 @@ def suppress_in_regions(
         )
         full_page = area(pb) >= pic_full_page
         if pic_rule == "quality":
-            hit = len(inside) >= pic_min_blocks and q < pic_max_quality
+            picture_hit = len(inside) >= pic_min_blocks and q < pic_max_quality
         else:
-            hit = len(inside) >= pic_min_blocks or q < pic_max_quality
-        if not full_page and hit:
+            picture_hit = len(inside) >= pic_min_blocks or q < pic_max_quality
+        if not full_page and picture_hit:
             drop.update(inside)
             stats["suppress-in-picture"] += len(inside)
         elif full_page and q < 0.34:
@@ -408,7 +528,8 @@ def fuse_line_runs(
         )
 
     def adjacent(p: DiffBlock, n: DiffBlock) -> bool:
-        pb, nb = p.box, n.box
+        pb = cast(tuple[float, float, float, float], p.box)
+        nb = cast(tuple[float, float, float, float], n.box)
         hp, hn = max(pb[3] - pb[1], 1e-3), max(nb[3] - nb[1], 1e-3)
         h = max(hp, hn)
         gap = nb[1] - pb[3]
@@ -418,17 +539,22 @@ def fuse_line_runs(
             and min(hp, hn) / h >= h_ratio
         )
 
-    cand = [i for i, b in enumerate(blocks) if short_text(b)]
-    cand.sort(key=lambda i: (blocks[i].box[0], blocks[i].box[1]))
+    boxes = {
+        i: cast(tuple[float, float, float, float], b.box)
+        for i, b in enumerate(blocks)
+        if short_text(b)
+    }
+    cand = list(boxes)
+    cand.sort(key=lambda i: (boxes[i][0], boxes[i][1]))
     columns: list[list[int]] = []
     for i in cand:
-        if columns and abs(blocks[columns[-1][0]].box[0] - blocks[i].box[0]) <= x_tol:
+        if columns and abs(boxes[columns[-1][0]][0] - boxes[i][0]) <= x_tol:
             columns[-1].append(i)
         else:
             columns.append([i])
     runs: list[list[int]] = []
     for col in columns:
-        col.sort(key=lambda i: blocks[i].box[1])
+        col.sort(key=lambda i: boxes[i][1])
         run = [col[0]]
         for i in col[1:]:
             if adjacent(blocks[run[-1]], blocks[i]):

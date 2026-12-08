@@ -262,10 +262,25 @@
       }
     },
     {
+      "id": "observation-normalize-text-000001-000004",
+      "kind": "normalize-text-detected",
+      "severity": "warning",
+      "message": "Prose text requires remote normalization assessment.",
+      "target_ids": [
+        "element-000001",
+        "element-000004"
+      ],
+      "evidence": {
+        "scope": "page",
+        "page_number": 1,
+        "elements": 2
+      }
+    },
+    {
       "id": "observation-normalize-formula-000005",
       "kind": "normalize-formula-detected",
       "severity": "warning",
-      "message": "Fórmula exige normalização de delimitadores e símbolos.",
+      "message": "Fórmula traz delimitadores e espaços que a conversão remove.",
       "target_ids": [
         "element-000005"
       ],
@@ -339,33 +354,32 @@
       "rationale": "The formula must carry an accessible mathematical representation plus verbalization."
     },
     {
-      "id": "obligation-normalize-formula-000005",
-      "kind": "normalize-formula",
+      "id": "obligation-normalize-text-000001-000004",
+      "kind": "normalize-text",
       "status": "candidate",
       "selected": false,
       "target_ids": [
-        "element-000005"
+        "element-000001",
+        "element-000004"
       ],
       "dependencies": [],
       "admissible_methods": [
-        "latex-normalizer",
-        "mathml",
+        "norm-fix",
         "human-review"
       ],
       "method_costs": {
-        "latex-normalizer": 10,
-        "mathml": 10,
+        "norm-fix": 5,
         "human-review": 100
       },
       "attempts": [],
-      "rationale": "Fórmula exige normalização de delimitadores e símbolos."
+      "rationale": "Prose text requires remote normalization assessment."
     }
   ],
   "artifacts": [],
   "summary": {
     "page_count": 1,
     "element_count": 5,
-    "observation_count": 4,
+    "observation_count": 5,
     "obligation_count": 4,
     "element_types": {
       "formula": 1,

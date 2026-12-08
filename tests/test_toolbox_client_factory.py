@@ -1,9 +1,11 @@
-"""make_toolbox_client: SDK capability clients configured from the core settings."""
+"""make_toolbox_client: SDK capability clients configured from the run's ToolboxConfig."""
 
 from __future__ import annotations
 
 import pytest
 
+from acessilia_core.toolbox import toolbox_client
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client, toolbox_endpoints
 from acessilia_sdk.toolbox import ToolboxEndpoint, ToolboxTimeout
 from acessilia_sdk.toolbox.clients import (
     ToolboxMathClient,
@@ -11,8 +13,7 @@ from acessilia_sdk.toolbox.clients import (
     ToolboxPdfUaClient,
 )
 from backend.config.settings import settings
-from backend.tools import toolbox_client
-from backend.tools.toolbox_client import make_toolbox_client, toolbox_endpoints
+from tests.core_config_support import toolbox_config
 
 PRIMARY = "http://toolbox-a.test"
 SECONDARY = "http://toolbox-b.test"
@@ -26,10 +27,25 @@ def toolbox_settings(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_timeout_seconds", 120)
 
 
+def test_the_adapter_exposes_only_its_config_and_factory():
+    assert set(toolbox_client.__all__) == {
+        "TIMEOUT_KEYS",
+        "endpoints_from",
+        "make_toolbox_client",
+        "toolbox_client_config",
+        "toolbox_endpoints",
+        "toolbox_vlm_endpoint",
+    }
+    assert not hasattr(toolbox_client, "ToolboxError")
+    assert not hasattr(toolbox_client, "ToolboxCapabilityClient")
+    assert not hasattr(toolbox_client, "PROVIDER_DEFAULTS")
+    assert not hasattr(toolbox_client, "execute_capability")
+
+
 def test_takes_endpoint_provider_key_and_timeout_from_settings(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_ocr_provider", "mineru-ocr")
 
-    client = make_toolbox_client(ToolboxOcrClient)
+    client = make_toolbox_client(ToolboxOcrClient, toolbox_config())
 
     assert client.endpoints == (ToolboxEndpoint(PRIMARY),)
     assert client.provider == "mineru-ocr"
@@ -40,34 +56,44 @@ def test_takes_endpoint_provider_key_and_timeout_from_settings(monkeypatch):
 def test_base_urls_list_independent_deployments(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_base_urls", f"{PRIMARY}, {SECONDARY}")
 
-    assert [e.base_url for e in toolbox_endpoints()] == [PRIMARY, SECONDARY]
-    assert len(make_toolbox_client(ToolboxOcrClient).endpoints) == 2
+    assert [e.base_url for e in toolbox_endpoints(toolbox_config())] == [PRIMARY, SECONDARY]
+    assert len(make_toolbox_client(ToolboxOcrClient, toolbox_config()).endpoints) == 2
 
 
 def test_base_urls_take_precedence_over_base_url(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_base_url", "http://balancer.test")
     monkeypatch.setattr(settings, "toolbox_base_urls", f"{PRIMARY},{SECONDARY}")
 
-    assert [e.base_url for e in toolbox_endpoints()] == [PRIMARY, SECONDARY]
+    assert [e.base_url for e in toolbox_endpoints(toolbox_config())] == [PRIMARY, SECONDARY]
 
 
 @pytest.mark.parametrize("blank", ["", "   ", "\t"])
 def test_a_blank_list_falls_back_to_base_url(monkeypatch, blank):
     monkeypatch.setattr(settings, "toolbox_base_urls", blank)
 
-    assert toolbox_endpoints() == (ToolboxEndpoint(PRIMARY),)
+    assert toolbox_endpoints(toolbox_config()) == (ToolboxEndpoint(PRIMARY),)
+
+
+@pytest.mark.parametrize(
+    "base_url", ["http://toolbox.test:bad", "http://toolbox.test:99999"]
+)
+def test_a_port_httpx_cannot_use_is_a_value_error(monkeypatch, base_url):
+    monkeypatch.setattr(settings, "toolbox_base_url", base_url)
+
+    with pytest.raises(ValueError, match="port between 0 and 65535"):
+        toolbox_endpoints(toolbox_config())
 
 
 def test_a_malformed_entry_in_the_list_fails_loudly(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_base_urls", f"{PRIMARY},localhost:8002")
 
     with pytest.raises(ValueError, match="absolute http"):
-        toolbox_endpoints()
+        toolbox_endpoints(toolbox_config())
 
 
 def test_overrides_win_and_none_is_ignored():
     client = make_toolbox_client(
-        ToolboxOcrClient, base_url=SECONDARY, provider=None, timeout_seconds=5
+        ToolboxOcrClient, toolbox_config(), base_url=SECONDARY, provider=None, timeout_seconds=5
     )
 
     assert client.endpoints == (ToolboxEndpoint(SECONDARY, "core-key"),)
@@ -78,13 +104,13 @@ def test_overrides_win_and_none_is_ignored():
 def test_math_transform_provider_comes_from_settings(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_math_provider", "custom-math")
 
-    assert make_toolbox_client(ToolboxMathClient).transform_provider == "custom-math"
+    assert make_toolbox_client(ToolboxMathClient, toolbox_config()).transform_provider == "custom-math"
 
 
 def test_pdf_ua_uses_its_own_timeout(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_pdf_ua_timeout_seconds", 300)
 
-    assert make_toolbox_client(ToolboxPdfUaClient).timeout_seconds == 300
+    assert make_toolbox_client(ToolboxPdfUaClient, toolbox_config()).timeout_seconds == 300
 
 
 def test_failovers_are_logged(monkeypatch):
@@ -92,7 +118,7 @@ def test_failovers_are_logged(monkeypatch):
     monkeypatch.setattr(
         toolbox_client.logger, "warning", lambda *args: warnings.append(args)
     )
-    client = make_toolbox_client(ToolboxOcrClient)
+    client = make_toolbox_client(ToolboxOcrClient, toolbox_config())
 
     client.on_failover(ToolboxEndpoint(PRIMARY), ToolboxTimeout("slow"))
 
@@ -105,17 +131,17 @@ def test_a_malformed_base_url_fails_loudly(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_base_url", "localhost:8002")
 
     with pytest.raises(ValueError, match="absolute http"):
-        make_toolbox_client(ToolboxOcrClient)
+        make_toolbox_client(ToolboxOcrClient, toolbox_config())
 
 
 def test_retries_come_from_settings(monkeypatch):
     monkeypatch.setattr(settings, "toolbox_retries", 3)
     monkeypatch.setattr(settings, "toolbox_retry_backoff_seconds", 0.25)
 
-    client = make_toolbox_client(ToolboxOcrClient)
+    client = make_toolbox_client(ToolboxOcrClient, toolbox_config())
 
     assert (client.retries, client.retry_backoff_seconds) == (3, 0.25)
-    assert make_toolbox_client(ToolboxOcrClient, retries=0).retries == 0
+    assert make_toolbox_client(ToolboxOcrClient, toolbox_config(), retries=0).retries == 0
 
 
 # ── Parity with the factory before the move to the SDK (#402, step 1) ──────
@@ -127,8 +153,11 @@ def test_retries_come_from_settings(monkeypatch):
 
 import inspect  # noqa: E402
 
-from acessilia_sdk.toolbox import PROVIDER_DEFAULTS, ToolboxCapabilityClient  # noqa: E402
-from acessilia_sdk.toolbox import clients as sdk_clients  # noqa: E402
+from acessilia_sdk.toolbox import (  # noqa: E402
+    PROVIDER_DEFAULTS,
+    ToolboxCapabilityClient,
+    clients as sdk_clients,
+)
 
 CLIENT_CLASSES = sorted(
     (
@@ -142,7 +171,7 @@ CLIENT_CLASSES = sorted(
 
 def _legacy_kwargs(client_cls, **overrides):
     kwargs = {
-        "endpoints": toolbox_endpoints(),
+        "endpoints": toolbox_endpoints(toolbox_config()),
         "provider": (
             getattr(settings, client_cls.provider_key) if client_cls.provider_key else None
         ),
@@ -188,6 +217,7 @@ SETTINGS_CASES = {
         "toolbox_docx_timeout_seconds": 11,
         "toolbox_pdf_ua_timeout_seconds": 22,
         "toolbox_pdf_validate_timeout_seconds": 33,
+        "toolbox_structure_timeout_seconds": 44,
     },
     "retries": {"toolbox_retries": 3, "toolbox_retry_backoff_seconds": 0.25},
     "no_api_key": {"toolbox_api_key": ""},
@@ -210,7 +240,7 @@ def test_the_sdk_factory_builds_the_client_the_core_used_to_build(
     for key, value in values.items():
         monkeypatch.setattr(settings, key, value)
 
-    built = make_toolbox_client(client_cls, **overrides)
+    built = make_toolbox_client(client_cls, toolbox_config(), **overrides)
     reference = client_cls(**_legacy_kwargs(client_cls, **overrides))
 
     assert _observable(built) == _observable(reference)
@@ -224,18 +254,18 @@ def test_every_provider_key_and_timeout_key_is_a_setting():
         "toolbox_docx_timeout_seconds",
         "toolbox_pdf_ua_timeout_seconds",
         "toolbox_pdf_validate_timeout_seconds",
+        "toolbox_structure_timeout_seconds",
     }
     for key in toolbox_client.TIMEOUT_KEYS:
         assert hasattr(settings, key), key
 
 
-def test_the_config_is_read_from_settings_on_every_call(monkeypatch):
-    monkeypatch.setattr(settings, "toolbox_retries", 2)
-    before = toolbox_client.toolbox_client_config()
-    monkeypatch.setattr(settings, "toolbox_retries", 4)
+def test_each_client_config_follows_the_toolbox_config_it_is_given():
+    """No state between calls: two runs with different configs get their own."""
+    first = toolbox_client.toolbox_client_config(toolbox_config(retries=2))
+    second = toolbox_client.toolbox_client_config(toolbox_config(retries=4))
 
-    assert before.retries == 2
-    assert toolbox_client.toolbox_client_config().retries == 4
+    assert (first.retries, second.retries) == (2, 4)
 
 
 def test_run_sync_is_imported_from_the_sdk_not_re_exported_here():

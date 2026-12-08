@@ -4,9 +4,78 @@ from urllib.parse import urlsplit
 
 import pytest
 
+# The deployed-core E2E suites share one health-checked client (CORE_BASE_URL).
+from tests.core_api_support import core_client  # noqa: F401
+
 # Pages and regions are rendered by the Toolbox (pdf.render@2); this fixture
 # answers those requests with real pixels behind mocked HTTP.
 from tests.toolbox_render_fake import fake_toolbox_render  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def model_calls():
+    """Each test explicitly owns execution, independently of its event loops."""
+    from acessilia_core.agents.model_calls import model_call_scope
+    from backend.services.model_calls import ModelCallExecutor, ModelCallLimits
+
+    runner = ModelCallExecutor(ModelCallLimits(workers=4, max_pending=4))
+    try:
+        with model_call_scope(runner):
+            yield runner
+    finally:
+        runner.close(wait=True)
+
+
+@pytest.fixture(autouse=True)
+def _locales_start_unconfigured(monkeypatch):
+    """Each test starts from a process whose locales nobody configured.
+
+    The process setup (``backend/config/process_setup.py``) sets the server
+    locale and the offered locales once; the API's startup runs it from the
+    developer's environment. Restoring both after each test keeps one test's
+    setup, or a shell's ``LANG``, out of the others (ADR-0016, step 5).
+    """
+    from acessilia_core import i18n
+
+    monkeypatch.setattr(i18n, "_SERVER_LOCALE", None)
+    monkeypatch.setattr(i18n, "_ACTIVE_LOCALES", None)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _journal_assumes_a_qualified_sqlite_build():
+    """Operation-journal logic tests are not coupled to this host's SQLite binary.
+
+    #1084 AR-01 makes ``operation_journal`` refuse every write below the
+    ratified SQLite floor (``>= 3.51.3``, the upstream WAL-reset corruption
+    fix). Qualifying and shipping that container build is separate
+    infrastructure work (see the candidate ADR's W1 finding);
+    a dev/CI host can legitimately run an older system SQLite in the
+    meantime. Assume a qualified build here so tests exercise the journal's
+    own logic instead of incidentally depending on this host's SQLite
+    version; a test of the guard itself overrides this explicitly with its
+    own ``monkeypatch``. Module scope also covers module-scoped API clients
+    whose startup runs before function-scoped fixtures.
+    """
+    import sqlite3
+
+    from backend.services import operation_journal as journal
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        if sqlite3.sqlite_version_info < journal.MIN_SQLITE_VERSION:
+            from dataclasses import replace
+
+            from backend.services.sqlite_runtime import inspect_sqlite_runtime
+
+            qualified = journal.MIN_SQLITE_VERSION
+            monkeypatch.setattr(sqlite3, "sqlite_version_info", qualified)
+            monkeypatch.setattr(sqlite3, "sqlite_version", ".".join(str(p) for p in qualified))
+            # Only unit logic assumes a qualified engine. Real image qualification
+            # runs fresh subprocesses and never loads this fixture.
+            monkeypatch.setattr(
+                journal, "inspect_sqlite_runtime",
+                lambda: replace(inspect_sqlite_runtime(), engine_version=qualified),
+            )
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -15,8 +84,11 @@ def _vision_cache_stays_out_of_tests(monkeypatch):
 
     The cache is keyed on the image bytes, and several tests script identical
     inputs with different answers; a shared cache directory would leak one
-    test's answer into another. Tests that exercise the cache re-enable it and
-    point ``backend.services.cache.CACHE_DIR`` at their own ``tmp_path``.
+    test's answer into another. A config built from the settings
+    (``tests/core_config_support.py``) inherits the switch; tests that
+    exercise the cache build their agent with the service's port
+    (``region_cache=ContentCache()``) and point
+    ``backend.services.cache.CACHE_DIR`` at their own ``tmp_path``.
     """
     from backend.config.settings import settings
 
@@ -95,3 +167,29 @@ def fake_pdf_ua_audit(monkeypatch):
 
     monkeypatch.setattr("backend.api.worker.audit_pdf_ua", audit)
     return audited
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _differential_http_authority():
+    """Supply protocol identity around the frozen canonical-output harness.
+
+    Keep the recorded fake and its content answers byte-for-byte unchanged;
+    this HTTP adapter adds the authority surface now required by Core callers.
+    """
+    import httpx
+
+    from tests.differential.fake_toolbox import FakeToolbox
+
+    original = FakeToolbox.handle
+
+    def handle(fake, request):
+        if request.method == "GET" and request.url.path == "/v1/operations/authority":
+            response = httpx.Response(200, json={"authority_id": "differential-store"})
+        else:
+            response = original(fake, request)
+        response.headers["X-Acessilia-Authority-Id"] = "differential-store"
+        return response
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(FakeToolbox, "handle", handle)
+        yield

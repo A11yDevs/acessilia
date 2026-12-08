@@ -22,22 +22,31 @@ from agno.db.sqlite import SqliteDb
 from agno.media import Image  # noqa: F401  (available for multimodal tests in the panel)
 from agno.os import AgentOS
 
-from backend.ai.models.ai_client import get_agno_model
-from backend.agents.output_schemas import (
+from acessilia_core.agents.ai_client import get_agno_model
+from acessilia_core.agents.output_schemas import (
     DATA_SCHEMA_INSTRUCTION,
     VISION_SCHEMA_INSTRUCTION,
     DataOutput,
     VisionOutput,
 )
+from acessilia_core.agents.prompt_tools import load_region_prompt, load_system_prompt
+from acessilia_core.i18n import t
+from backend.config.core_config import core_config_from_settings
+from backend.config.process_setup import setup_process
 from backend.config.settings import settings
-from backend.i18n import t
-from backend.tools.prompt_tools import load_region_prompt, load_system_prompt
 from frontend.web.messages import (
     WEB_AGENT_DATA_DESCRIPTION,
     WEB_AGENT_DATA_INSTRUCTIONS_FALLBACK,
     WEB_AGENT_OS_DESCRIPTION,
     WEB_AGENT_VISION_DESCRIPTION,
 )
+
+# The service's configuration (ADR-0016, step 3): the model client takes the
+# model and Toolbox groups explicitly, as the pipeline's agents do.
+# At import, before the agents' descriptions are translated: uvicorn imports
+# this module for ``app`` (ADR-0016, step 5; review of #568).
+setup_process()
+_config = core_config_from_settings()
 
 # Session/memory database of the AgentOS (kept in the project data directory).
 _db_file = settings.data_dir / "agentos.db"
@@ -72,7 +81,9 @@ vision_agent = Agent(
     name="VisionAgent",
     # Chat answers may legitimately run long on a local Ollama; keep the
     # historical REQUEST_TIMEOUT ceiling instead of the tighter model default.
-    model=get_agno_model(timeout_seconds=settings.request_timeout),
+    model=get_agno_model(
+        _config.models, _config.toolbox, timeout_seconds=settings.request_timeout
+    ),
     instructions=f"{load_system_prompt('medio')}\n\n{VISION_SCHEMA_INSTRUCTION}",
     output_schema=VisionOutput,
     db=_db,
@@ -83,7 +94,9 @@ vision_agent = Agent(
 
 data_agent = Agent(
     name="DataAgent",
-    model=get_agno_model(timeout_seconds=settings.request_timeout),
+    model=get_agno_model(
+        _config.models, _config.toolbox, timeout_seconds=settings.request_timeout
+    ),
     instructions=f"{_build_data_instructions()}\n\n{DATA_SCHEMA_INSTRUCTION}",
     output_schema=DataOutput,
     db=_db,

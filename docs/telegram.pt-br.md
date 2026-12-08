@@ -45,24 +45,9 @@ Se o token vazar, gere outro com `/revoke` no BotFather; o antigo deixa de funci
 
 Estes ajustes não são obrigatórios para conversa privada, mas evitam surpresas depois:
 
-- **Lista de comandos** (`/setcommands`): faz o Telegram sugerir os comandos quando o usuário digita `/`. Cole a lista abaixo:
-
-  ```text
-  start - Iniciar o bot
-  help - Listar os comandos
-  formats - Formatos aceitos e gerados
-  detailed - Próximo arquivo com descrição detalhada
-  medium - Próximo arquivo com descrição média (padrão)
-  low - Próximo arquivo com descrição concisa
-  ocr - Próximo arquivo só com extração de texto
-  email - Enviar o resultado do próximo arquivo por e-mail
-  status - Andamento da sua tarefa
-  cancel - Cancelar a sua tarefa
-  deactivate - Pausar o bot neste chat
-  activate - Reativar o bot neste chat
-  health - Verificar API, modelo e disco
-  feedback - Enviar uma opinião sobre o resultado
-  ```
+- **Lista de comandos:** o bot publica os comandos com `setMyCommands` na
+  inicialização, a partir do mesmo texto do `/help`, para cada idioma de
+  `I18N_LOCALES_ACTIVE`. Não há passo de `/setcommands` para manter à mão.
 
 - **Entrada em grupos** (`/setjoingroups`): deixe *Enable* se o bot vai ser usado em grupos.
 - **Privacidade em grupos** (`/setprivacy`): veja a [seção 3.1](#31-entenda-o-modo-de-privacidade). Se o bot vai processar arquivos em grupos, escolha *Disable*.
@@ -77,9 +62,11 @@ No `.env` do ambiente (copiado de [.env.example](../.env.example)), as variávei
 | `ENABLED_INTERFACES` | Interfaces iniciadas por `frontend.run`. Precisa conter `telegram`. | `api,telegram,web` |
 | `API_BASE_URL` | Endereço da API que o bot chama. | `http://localhost:8000` |
 | `WEB_BASE_URL` | Endereço público do painel web, usado no link de download enviado no chat. Em servidor, use o endereço que o usuário consegue abrir, não `localhost`. | `https://www.acessilia3.inf.ufg.br` |
-| `MAX_FILE_SIZE_MB` | Tamanho máximo de arquivo aceito. Veja o limite de 20 MB do Telegram na [seção 5](#5-limitações-conhecidas). | `50` |
+| `MAX_FILE_SIZE_MB` | Tamanho máximo aceito pela API/web. O bot também aplica o limite de 20 MB de download do Telegram: um arquivo válido por este limite mas acima de 20 MB é recusado com um link para o painel web; acima deste limite, vale o erro comum de tamanho. | `50` |
 | `REQUEST_TIMEOUT` | Tempo máximo, em segundos, que o bot acompanha uma tarefa antes de avisar que ela demorou demais. | `3600` |
 | `I18N_LOCALES_ACTIVE` | Idiomas em que o bot pode responder. Ele responde no idioma do aplicativo de cada usuário, se estiver nesta lista. | `en_US,pt_BR` |
+| `TELEGRAM_ADMIN_IDS` | Ids do Telegram autorizados a rodar os comandos de operador `/health` e `/limpar`. Vazio nega a todos. | `123456789,987654321` |
+| `OPERATIONS_API_TOKEN` | Token Bearer que o bot envia para `POST /api/v1/cache/clear`. Precisa ser igual ao valor da API. Vazio desabilita a rota. | uma string longa aleatória |
 
 ### 1.4 Iniciar e confirmar que o bot subiu
 
@@ -89,7 +76,7 @@ No `.env` do ambiente (copiado de [.env.example](../.env.example)), as variávei
 uv run python -m frontend.run
 ```
 
-No log, procure a linha `Telegram interface enabled`. Se aparecer `Telegram interface enabled but BOT_TOKEN not configured`, o `BOT_TOKEN` está vazio ou não foi lido.
+No log, procure a linha `Telegram interface enabled`. Se aparecer `Telegram interface enabled but BOT_TOKEN not configured`, o `BOT_TOKEN` está vazio ou não foi lido. A inicialização também registra o username do bot e avisa quando `can_read_all_group_messages` é `false` (modo de privacidade ligado).
 
 **Na homologação:** o container lê o `.env` só quando é criado, então reiniciá-lo não basta. Depois de editar `/opt/acessilia/src/.env`:
 
@@ -147,7 +134,7 @@ O Telegram oferece dois jeitos de enviar uma imagem, e o bot aceita os dois:
 - **Como foto** (o padrão do aplicativo): o Telegram **comprime** a imagem antes de entregá-la. Para fotos comuns isso é suficiente, mas em páginas digitalizadas com texto pequeno ou fórmulas a compressão piora o reconhecimento.
 - **Como arquivo**: a imagem chega intacta. Prefira esse modo para documentos.
 
-Formatos aceitos como arquivo: PDF, PNG, JPG/JPEG, TIFF/TIF, DOCX e HTML. As mensagens `/start` e `/formats` do bot ainda citam BMP e WEBP, mas esses formatos são recusados (veja a [seção 5](#5-limitações-conhecidas)).
+Formatos aceitos como arquivo: PDF, PNG, JPG/JPEG, TIFF/TIF, DOCX e HTML. As mensagens `/start` e `/formatos` montam essa lista a partir da mesma configuração do validador, então não divergem do que o bot aceita.
 
 ### 2.3 Comandos
 
@@ -167,9 +154,11 @@ Cada comando tem um nome em português e um alias em inglês. Os dois funcionam 
 | `/cancelar` | `/cancel` | Cancela a sua última tarefa neste chat. |
 | `/desativar` | `/deactivate` | Pausa o bot **no chat inteiro**: ele passa a responder só que está pausado. |
 | `/ativar` | `/activate` | Tira a pausa. |
-| `/health` | — | Verifica API, modelo e disco. |
+| `/health` | — | Somente operador: verifica API, modelo e disco (o remetente precisa estar em `TELEGRAM_ADMIN_IDS`). |
 | `/feedback` | — | Pede um texto livre de opinião e o registra no servidor. |
-| `/limpar` | `/clear` | Apaga o cache de processamento do **servidor**, para todos os usuários. Uso de operador; hoje qualquer usuário consegue executá-lo ([#395](https://github.com/A11yDevs/acessilia/issues/395)). |
+| `/limpar` | `/clear` | Somente operador: apaga o cache de processamento do **servidor** via `POST /api/v1/cache/clear`. Exige o remetente em `TELEGRAM_ADMIN_IDS` e `OPERATIONS_API_TOKEN` configurado na API e no bot. |
+
+`/health` e `/limpar` são comandos de operador: o bot responde `⛔ Este comando é restrito a operadores.` a qualquer outra pessoa. Configure os ids permitidos em `TELEGRAM_ADMIN_IDS` (separados por vírgula).
 
 Observações:
 
@@ -250,7 +239,7 @@ Se o bot não responde no grupo, confira nesta ordem:
 | Funciona em privado, mas ignora arquivos no grupo | Modo de privacidade ligado, ou mudança feita com o bot já no grupo | [Seção 3.1](#31-entenda-o-modo-de-privacidade): desligar a privacidade e readicionar o bot. |
 | Responde a comandos no grupo, mas não a arquivos | Mesmo caso acima: comandos chegam com privacidade ligada, arquivos não | Mesma solução. |
 | Confirma o recebimento e depois avisa que não conseguiu contatar o servidor | A API está fora do ar ou `API_BASE_URL` está errado | `/health`; confira `API_BASE_URL` e se a API está rodando. |
-| Recusa um arquivo grande ou falha ao baixá-lo | Arquivo acima de `MAX_FILE_SIZE_MB` ou acima de 20 MB | Veja a [seção 5](#5-limitações-conhecidas). |
+| Recusa um arquivo grande | Acima de `MAX_FILE_SIZE_MB` (o painel web também recusaria) ou acima do limite de 20 MB do Telegram | Acima de 20 MB mas dentro de `MAX_FILE_SIZE_MB`, use o painel indicado na resposta; acima de `MAX_FILE_SIZE_MB`, reduza o arquivo. |
 | O link de download aponta para `localhost` | `WEB_BASE_URL` não configurado no servidor | Ajuste `WEB_BASE_URL` para o endereço público. |
 | Processa, mas a resposta não aparece no tópico | Tópico fechado ou bot sem permissão de enviar mensagens | [Seção 3.3](#33-grupos-com-tópicos-fóruns); confira o log. |
 
@@ -266,9 +255,8 @@ Se o arquivo enviado no grupo **não aparece no log de jeito nenhum**, ele não 
 
 ## 5. Limitações conhecidas
 
-- **Arquivos acima de 20 MB:** a Bot API pública do Telegram só permite que bots baixem arquivos de até 20 MB. Mesmo com `MAX_FILE_SIZE_MB=50`, um arquivo entre 20 e 50 MB passa na validação e falha no download. Para arquivos maiores, use o painel web ([#392](https://github.com/A11yDevs/acessilia/issues/392)).
-- **Estado em memória:** modos, e-mails, tarefas acompanhadas e chats pausados ficam na memória do processo. Ao reiniciar ou recriar o container, tudo volta ao padrão: chats pausados voltam a responder e `/status` deixa de encontrar tarefas enviadas antes do reinício. As tarefas em si continuam na API ([#396](https://github.com/A11yDevs/acessilia/issues/396)).
-- **Formatos anunciados x aceitos:** `/start` e `/formats` citam BMP e WEBP, que o validador recusa. Também anunciam Markdown e "PDF pesquisável" como saída, mas o pacote atual tem TXT, DOCX, PDF/UA, HTML e MP3. A ajuda (`/help`) não lista `/email` ([#393](https://github.com/A11yDevs/acessilia/issues/393)).
+- **Estado persistido vs em memória:** chats pausados e tarefas acompanhadas (incluindo o token por job) ficam em `DATA_DIR/telegram_state.db`, então `/status`, `/cancel` e a entrega final sobrevivem a um reinício. Modos, e-mails e o texto do `/feedback` continuam por interação e são perdidos no reinício ([#396](https://github.com/A11yDevs/acessilia/issues/396)).
+- **Banco de estado:** o bot precisa de `DATA_DIR` em um volume persistente; inclua `telegram_state.db` nos backups e mantenha o arquivo privado, porque ele guarda tokens de jobs. O modo WAL pode não funcionar em alguns sistemas de arquivos de rede ([#396](https://github.com/A11yDevs/acessilia/issues/396)).
 - **Mensagem final em português:** o texto com o link de download sai em português, seja qual for o idioma do usuário ([#394](https://github.com/A11yDevs/acessilia/issues/394)).
 
 ## Referências

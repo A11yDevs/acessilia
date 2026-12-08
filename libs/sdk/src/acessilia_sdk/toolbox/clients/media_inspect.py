@@ -12,6 +12,7 @@ from typing import Any
 
 from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
 from acessilia_sdk.toolbox.errors import ToolboxContractViolation
+from acessilia_sdk.toolbox.results import MediaInspection, read_result
 
 CAPABILITY = "media.inspect"
 
@@ -47,6 +48,23 @@ class ToolboxMediaInspectClient(ToolboxCapabilityClient):
                 f"{CAPABILITY} response has no 'document' field"
             )
         return document
+
+    async def inspect_result(
+        self,
+        file_path: Path | None = None,
+        artifact_id: str | None = None,
+        *,
+        use_remote_cache: bool | None = None,
+    ) -> MediaInspection:
+        """Typed published result of :meth:`inspect`; raw compatibility is unchanged."""
+        return read_result(
+            await self.inspect(
+                file_path=file_path,
+                artifact_id=artifact_id,
+                use_remote_cache=use_remote_cache,
+            ),
+            MediaInspection,
+        )
 
 
 __all__ = ["CAPABILITY", "ToolboxMediaInspectClient"]

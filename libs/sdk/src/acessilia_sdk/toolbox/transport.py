@@ -10,25 +10,40 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn, cast
 
 import httpx
 
-from acessilia_sdk.toolbox.capabilities import (
-    TOOLBOX_CAPABILITIES,
-    ToolboxCapability,
+from acessilia_sdk.toolbox.authority import (
+    check_operation_response_authority,
+    require_operation_authority,
 )
+from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, ToolboxCapability
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
     ToolboxAuthenticationError,
+    ToolboxAuthorityMismatch,
     ToolboxCapabilityError,
+    ToolboxCapabilityNotFound,
     ToolboxContractViolation,
+    ToolboxDatasetNotFound,
     ToolboxError,
     ToolboxInvalidInput,
+    ToolboxItemNotFound,
+    ToolboxOperationCancelled,
+    ToolboxOperationNotFound,
+    ToolboxOperationWaitTimeout,
+    ToolboxProviderNotBound,
+    ToolboxProviderNotFound,
+    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
+    ToolboxSplitNotFound,
     ToolboxTimeout,
     ToolboxUnsupportedMediaType,
+    ToolboxUploadTooLarge,
 )
+from acessilia_sdk.toolbox.operation import current_operation, operation_headers
+from acessilia_sdk.toolbox.recovery import require_new_execution
 
 _MEDIA_TYPES = {
     ".pdf": "application/pdf",
@@ -58,6 +73,90 @@ def media_type_for(path: Path) -> str:
     return _MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
 
 
+#: Published Toolbox (status, code) pairs that need the code to pick the type.
+#: Generic status classifications (401, 415, 503, other 504, invalid input)
+#: live in the helpers below; the SDK contract fixture pins both decisions.
+_CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
+    (409, "authority_mismatch"): (ToolboxAuthorityMismatch, "Authority mismatch"),
+    (400, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
+    (400, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
+    (404, "artifact_not_found"): (ToolboxArtifactNotFound, "Artifact not found"),
+    (404, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
+    (404, "provider_not_found"): (ToolboxProviderNotFound, "Provider not found"),
+    (404, "dataset_not_found"): (ToolboxDatasetNotFound, "Dataset not found"),
+    (404, "split_not_found"): (ToolboxSplitNotFound, "Split not found"),
+    (404, "item_not_found"): (ToolboxItemNotFound, "Item not found"),
+    (404, "operation_not_found"): (ToolboxOperationNotFound, "Operation not found"),
+    (409, "provider_not_bound"): (ToolboxProviderNotBound, "Provider not bound"),
+    (409, "operation_cancelled"): (ToolboxOperationCancelled, "Operation cancelled"),
+    (413, "upload_too_large"): (ToolboxUploadTooLarge, "Upload too large"),
+    (504, "operation_wait_timeout"): (ToolboxOperationWaitTimeout, "Operation wait timed out"),
+}
+
+
+def _raise_coded_answer(status: int, code: str, detail: str, context: str) -> NoReturn:
+    """Map a published error code from a 404/400/409/413 answer."""
+    coded = _CODED_ERRORS.get((status, code))
+    if coded is not None:
+        error, label = coded
+        raise error(f"{label} ({context}): {detail}")
+    if status == 404:
+        # A 404 without a typed code keeps the historical artifact
+        # classification, including ``artifact_not_found`` and a bare detail.
+        raise ToolboxArtifactNotFound(
+            f"Artefato não encontrado ({context}): {detail}"
+        )
+    raise ToolboxCapabilityError(
+        f"Capacidade inválida ({context}): {detail}"
+    )
+
+
+def _raise_availability_error(status: int, code: str, detail: str, context: str) -> None:
+    """Raise for the transport/provider statuses; return for any other status."""
+    # 502 is the gateway failing to reach the provider; a 500 may be the
+    # provider failing on this input, so it stays a plain ToolboxError. The
+    # Toolbox also answers 502 with ``provider_execution_failed`` when the
+    # provider was reached and failed on the document: that is the 500 case,
+    # not an unavailable one, so it is neither retried nor failed over (#608).
+    if status == 503 or (
+        status == 502 and code != "provider_execution_failed"
+    ):
+        raise ToolboxProviderUnavailable(
+            f"Provedor indisponível ({context}): {detail}"
+        )
+    if status == 504:
+        raise ToolboxTimeout(
+            f"Timeout do provedor ({context}): {detail}",
+            code="provider_timeout" if code == "provider_timeout" else None,
+        )
+    if status == 415:
+        raise ToolboxUnsupportedMediaType(
+            f"Tipo de mídia não suportado ({context}): {detail}"
+        )
+
+
+def _raise_client_error(status: int, code: str, detail: str, context: str) -> None:
+    """Raise for a status/code that has a typed client-side answer."""
+    if status == 413 and code == "upload_too_large":
+        _raise_coded_answer(status, code, detail, context)
+    if status == 409 and code == "provider_not_bound":
+        _raise_coded_answer(status, code, detail, context)
+    if status == 404:
+        _raise_coded_answer(status, code, detail, context)
+    if status == 422:
+        raise ToolboxContractViolation(
+            f"Requisição inválida ({context}): {detail}"
+        )
+    if status == 400 and code == "invalid_input":
+        raise ToolboxInvalidInput(f"Entrada inválida ({context}): {detail}")
+    if status == 400:
+        _raise_coded_answer(status, code, detail, context)
+    if status == 401:
+        raise ToolboxAuthenticationError(
+            f"Autenticação falhou ({context}): {detail}"
+        )
+
+
 def raise_for_error(response: httpx.Response, context: str) -> None:
     """Converte códigos HTTP em exceções Toolbox específicas."""
     if response.is_success:
@@ -72,37 +171,23 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
     except Exception:
         detail = response.text[:500]
 
-    # 502 is the gateway failing to reach the provider; a 500 may be the
-    # provider failing on this input, so it stays a plain ToolboxError.
-    if status in (502, 503):
-        raise ToolboxProviderUnavailable(
-            f"Provedor indisponível ({context}): {detail}"
-        )
-    if status == 504:
-        raise ToolboxTimeout(f"Timeout do provedor ({context}): {detail}")
-    if status == 415:
-        raise ToolboxUnsupportedMediaType(
-            f"Tipo de mídia não suportado ({context}): {detail}"
-        )
-    if status == 404:
-        raise ToolboxArtifactNotFound(
-            f"Artefato não encontrado ({context}): {detail}"
-        )
-    if status == 422:
-        raise ToolboxContractViolation(
-            f"Requisição inválida ({context}): {detail}"
-        )
-    if status == 400 and code == "invalid_input":
-        raise ToolboxInvalidInput(f"Entrada inválida ({context}): {detail}")
-    if status == 400:
-        raise ToolboxCapabilityError(
-            f"Capacidade inválida ({context}): {detail}"
-        )
-    if status == 401:
-        raise ToolboxAuthenticationError(
-            f"Autenticação falhou ({context}): {detail}"
+    # Output contract failures are classified by code alone, ahead of every
+    # status-keyed rule below (including ``_raise_availability_error``'s 502
+    # outage check): the same bad output need not improve on a retry or
+    # another deployment, so it never inherits availability recovery no
+    # matter which status the gateway happened to answer with (ADR-0040).
+    # The message stays sanitized: no response ``detail`` is included.
+    if code == "provider_output_invalid":
+        raise ToolboxProviderOutputInvalid(
+            f"Provider output violated its contract ({context})"
         )
 
+    coded = _CODED_ERRORS.get((status, code))
+    if coded is not None:
+        error, label = coded
+        raise error(f"{label} ({context}): {detail}")
+    _raise_availability_error(status, code, detail, context)
+    _raise_client_error(status, code, detail, context)
     raise ToolboxError(f"Erro HTTP {status} na Toolbox ({context}): {detail}")
 
 
@@ -143,6 +228,8 @@ async def execute_capability(
     ``artifact_id`` is given it wins. ``http`` must carry the Toolbox base URL
     and auth headers. Returns the full response envelope.
     """
+    require_new_execution()
+    require_operation_authority(current_operation(), base_url=str(http.base_url))
     spec = require_capability(capability_id)
     if file_path is None and artifact_id is None and upload is None:
         raise ValueError("Forneça file_path ou artifact_id")
@@ -162,15 +249,17 @@ async def execute_capability(
         form["no_cache"] = True
 
     path = f"/v1/capabilities/{capability_id}:execute"
+    headers = operation_headers() or None
     try:
         if artifact_id:
-            response = await http.post(path, data=form)
+            response = await http.post(path, data=form, headers=headers)
         elif upload is not None:
-            response = await http.post(path, files={"file": upload}, data=form)
+            response = await http.post(path, files={"file": upload}, data=form, headers=headers)
         else:
+            file_path = cast(Path, file_path)
             with open(file_path, "rb") as f:
                 files = {"file": (file_path.name, f, media_type_for(file_path))}
-                response = await http.post(path, files=files, data=form)
+                response = await http.post(path, files=files, data=form, headers=headers)
     except httpx.TimeoutException as e:
         raise ToolboxTimeout(
             f"Timeout ao executar {capability_id} via Toolbox: {e}"
@@ -180,6 +269,9 @@ async def execute_capability(
             f"Toolbox indisponível em {http.base_url}: {e}"
         ) from e
 
+    check_operation_response_authority(
+        response, current_operation(), base_url=str(http.base_url)
+    )
     raise_for_error(response, capability_id)
     try:
         result = response.json()

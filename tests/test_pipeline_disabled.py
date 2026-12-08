@@ -9,9 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from backend.agents.pddl_orchestrator import PddlAccessibilityOrchestrator
-from backend.service import _normalized_engine, _build_orchestrator
-
+from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
+from backend.service import _build_orchestrator, _normalized_engine
 
 # ---------------------------------------------------------------------------
 # Legacy pipeline must be disabled
@@ -63,7 +62,7 @@ class TestLegacyPipelineDisabled:
 class TestLocalExtractorsDisabled:
     def test_pymupdf_extractor_raises(self):
         """PyMuPDF extractor must raise ValueError."""
-        with pytest.raises(ValueError, match="desativado"):
+        with pytest.raises(ValueError, match="disabled"):
             PddlAccessibilityOrchestrator(
                 extractor_backend="pymupdf",
                 execute_dry_run=True,
@@ -71,7 +70,7 @@ class TestLocalExtractorsDisabled:
 
     def test_docling_extractor_raises(self):
         """Docling extractor must raise ValueError."""
-        with pytest.raises(ValueError, match="desativado"):
+        with pytest.raises(ValueError, match="disabled"):
             PddlAccessibilityOrchestrator(
                 extractor_backend="docling",
                 execute_dry_run=True,
@@ -79,7 +78,7 @@ class TestLocalExtractorsDisabled:
 
     def test_docling_serve_extractor_raises(self):
         """Docling-serve extractor must raise ValueError."""
-        with pytest.raises(ValueError, match="desativado"):
+        with pytest.raises(ValueError, match="disabled"):
             PddlAccessibilityOrchestrator(
                 extractor_backend="docling-serve",
                 execute_dry_run=True,

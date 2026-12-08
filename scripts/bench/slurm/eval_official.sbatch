@@ -12,15 +12,16 @@
 #SBATCH --mem=32G
 #SBATCH --time=01:30:00
 #SBATCH --output=logs/slurm/%x_%j.log
-set -uo pipefail
+set -euo pipefail
 source "$WS/repos/acessilia/scripts/bench/slurm/env.sh"
 : "${ROOT:?}"; : "${RUNS:?}"; : "${CONFIG:?evaluator config yaml}"
 SPLIT=${SPLIT:-dev}
 EVAL=$WS/repos/DrDocBench
+CONFIG=$(realpath -- "$CONFIG")
 
 VENV=$EVAL/.venv
 if [[ ! -x $VENV/bin/python ]]; then
-  uv venv --python 3.11 "$VENV"
+  uv venv --python 3.12 "$VENV"
   uv pip install --python "$VENV/bin/python" \
     "apted==1.0.3" "beautifulsoup4==4.11.1" "evaluate==0.4.3" "func-timeout==4.3.5" \
     "Levenshtein==0.25.1" "loguru==0.7.2" "lxml" "matplotlib" "nltk==3.9.1" \
@@ -28,24 +29,17 @@ if [[ ! -x $VENV/bin/python ]]; then
     "tabulate==0.9.0" "tqdm" "rapidfuzz" "mmeval" "scikit-image" || { echo "PIP FAILED"; exit 1; }
 fi
 
-for r in $RUNS; do
+read -r -a RUN_NAMES <<< "$RUNS"
+for r in "${RUN_NAMES[@]}"; do
+  if [[ $r == */* || $r == "." || $r == ".." ]]; then
+    echo "invalid run name: $r" >&2
+    exit 2
+  fi
   RUN_DIR=$BENCH_VAR/drdocbench/$SPLIT/$r
   echo "[$(date +%T)] === $r"
-  (cd "$WS/repos/acessilia" && uv run --frozen python - "$ROOT" "$RUN_DIR" <<'PY'
-import sys
-from pathlib import Path
-from scripts.bench.datasets.drdocbench import DrDocBench
-root, run = map(Path, sys.argv[1:3])
-ds = DrDocBench()
-n = ds.build_official_tree(ds.pages(root), run / "predictions", run / "official_pred")
-print(f"{n} prediction files -> {run / 'official_pred'}")
-PY
-  )
-  mkdir -p "$RUN_DIR/official"
-  (cd "$RUN_DIR/official" && "$VENV/bin/python" "$EVAL/tools/multipage_pdf_validation.py" \
-      --config "$CONFIG" --gt_root "$ROOT" --pred_path "$RUN_DIR/official_pred" --save_name "$r" \
-      2>&1 | grep -v "^\s*$" | tail -60)
-  cp -f "$RUN_DIR/official/result/${r}_metric_result.json" "$RUN_DIR/official_metric_result.json" 2>/dev/null \
-    && echo "saved $RUN_DIR/official_metric_result.json"
+  (cd "$WS/repos/acessilia" && uv run --frozen python -m scripts.bench.slurm.official_evaluation \
+      "$ROOT" "$RUN_DIR" "$SPLIT" "$VENV/bin/python" \
+      "$EVAL/tools/multipage_pdf_validation.py" "$CONFIG" \
+      2>&1 | tail -60)
 done
 echo "[$(date +%T)] done"

@@ -15,11 +15,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+import httpx
+
 from acessilia_sdk.toolbox.errors import (
     ToolboxError,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
 )
+from acessilia_sdk.toolbox.operation import normalize_authority_id
 
 #: Failures after which the next endpoint is tried.
 FAILOVER_ERRORS: tuple[type[ToolboxError], ...] = (
@@ -33,10 +36,20 @@ class ToolboxEndpoint:
     """One Toolbox instance: its base URL and, optionally, its own API key.
 
     Without an ``api_key`` the endpoint uses the client's key.
+
+    ``authority_id`` is the instance's opaque operational-authority identity
+    (ADR candidate for recoverable identified operations, #639/#1084 AR-02):
+    the thing a pinned operation must still be talking to, which is not
+    necessarily the configured reachability address. For legacy callers it
+    defaults to ``base_url`` as a routing placeholder. Verified operations
+    ignore this configured value: they obtain and confirm the real identity
+    through :mod:`acessilia_sdk.toolbox.authority` on each SDK call and bind
+    that value through the Core's existing journal before dispatch.
     """
 
     base_url: str
     api_key: str | None = None
+    authority_id: str | None = None
 
     def __post_init__(self) -> None:
         normalized = self.base_url.strip().rstrip("/")
@@ -49,7 +62,23 @@ class ToolboxEndpoint:
             raise ValueError(
                 f"Toolbox base_url must be an absolute http(s) URL, got {self.base_url!r}"
             )
+        try:
+            parts.port
+        except ValueError as exc:
+            raise ValueError(
+                "Toolbox base_url must have a port between 0 and 65535, "
+                f"got {self.base_url!r}"
+            ) from exc
+        try:
+            httpx.URL(normalized)
+        except httpx.InvalidURL as exc:
+            raise ValueError(
+                f"Toolbox base_url must be a URL httpx accepts, got {self.base_url!r}"
+            ) from exc
         object.__setattr__(self, "base_url", normalized)
+        object.__setattr__(
+            self, "authority_id", normalize_authority_id(self.authority_id) or normalized
+        )
 
 
 def parse_endpoints(
