@@ -20,6 +20,7 @@ from acessilia_core.manifest.builder import (
 )
 from acessilia_core.manifest.detectors.types import NeedCandidate, materialize_needs
 from acessilia_core.manifest.models import (
+    ObligationAttempt,
     Observation,
     ProcessingManifest,
     validate_obligation_graph,
@@ -30,6 +31,8 @@ from acessilia_core.manifest.reconciliation import (
 )
 from acessilia_core.manifest.retired import (
     RETIRED_OBLIGATION_KINDS,
+    RETIREMENT_POLICY_VERSION,
+    RetiredObligationsAudit,
     retire_obligations,
     retired_kinds,
 )
@@ -42,6 +45,7 @@ from acessilia_core.pipeline.retired_checkpoints import (
 )
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
 from acessilia_core.planning.toolbox_gate import LOCAL_METHODS
+from acessilia_core.ports import PHASE_ENRICHED, PHASE_EXECUTION, PHASE_PLAN, RunOutcome
 
 #: Retired kind -> (target type, legacy text, legacy methods, metadata it wrote).
 RETIRED = {
@@ -346,3 +350,215 @@ def test_observation_only_kinds_are_exactly_the_retired_ones() -> None:
     v23_kinds = {kind for kind, (_, methods) in V23_OBLIGATION_BY_KIND.items() if not methods}
 
     assert element_kinds | v23_kinds == set(RETIRED_OBLIGATION_KINDS)
+
+
+def _attempt(method: str, status: str, message: str) -> ObligationAttempt:
+    return ObligationAttempt(
+        method=method,
+        status=status,  # type: ignore[arg-type]
+        started_at=NOW,
+        completed_at=NOW,
+        message=message,
+    )
+
+
+def test_retire_records_policy_version_ids_and_attempt_history_without_messages() -> None:
+    """#979: removing satisfied/failed obligations records policy version, ids
+    and attempt outcomes at the audit boundary without leaking free-text messages."""
+    manifest = _legacy_manifest("satisfied", kind="normalize-formula")
+    manifest.obligations[0].attempts = [
+        _attempt("latex-normalizer", "succeeded", "private user formula $x+y$")
+    ]
+    failed_guard = build_obligation(
+        "guard-repetition", ["p1"], RETIRED["guard-repetition"][2]
+    )
+    failed_guard.id = "legacy-p1"
+    failed_guard.status = "failed"
+    failed_guard.attempts = [
+        _attempt("rep-guard", "failed", "sensitive paragraph text"),
+    ]
+    manifest.obligations.append(failed_guard)
+    manifest.summary.obligation_count = len(manifest.obligations)
+
+    baseline = manifest.model_copy(deep=True)
+    retire_obligations(baseline)
+
+    recorded: list[RetiredObligationsAudit] = []
+    removed = retire_obligations(manifest, on_retired=recorded.append, phase=PHASE_PLAN)
+
+    assert removed == ["legacy-t1", "legacy-p1"]
+    assert manifest.model_dump() == baseline.model_dump()
+    assert len(recorded) == 1
+    payload = recorded[0].to_dict()
+    assert payload == {
+        "policy_version": RETIREMENT_POLICY_VERSION,
+        "removed_ids": ["legacy-t1", "legacy-p1"],
+        "obligations": [
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "satisfied",
+                "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                "phase": PHASE_PLAN,
+            },
+            {
+                "id": "legacy-p1",
+                "kind": "guard-repetition",
+                "status": "failed",
+                "attempts": [{"method": "rep-guard", "status": "failed"}],
+                "phase": PHASE_PLAN,
+            },
+        ],
+    }
+    assert "private user formula" not in str(payload)
+    assert "sensitive paragraph text" not in str(payload)
+
+
+def test_retire_does_not_emit_audit_record_when_nothing_is_retired() -> None:
+    manifest = _legacy_manifest(kind="normalize-formula")
+    retire_obligations(manifest)
+    recorded: list[RetiredObligationsAudit] = []
+
+    assert retire_obligations(manifest, on_retired=recorded.append, phase=PHASE_ENRICHED) == []
+    assert recorded == []
+
+
+def test_run_outcome_accumulates_retired_obligations_across_phases() -> None:
+    outcome = RunOutcome()
+    assert outcome.retired_obligations is None
+
+    outcome.record_retired_obligations(
+        policy_version=RETIREMENT_POLICY_VERSION,
+        removed_ids=["legacy-t1"],
+        obligations=[
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "candidate",
+                "attempts": [],
+                "phase": PHASE_ENRICHED,
+            }
+        ],
+    )
+    # Later phase sees the same obligation closed with a recorded attempt.
+    outcome.record_retired_obligations(
+        policy_version=RETIREMENT_POLICY_VERSION,
+        removed_ids=["legacy-t1", "legacy-p1"],
+        obligations=[
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "satisfied",
+                "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                "phase": PHASE_PLAN,
+            },
+            {
+                "id": "legacy-p1",
+                "kind": "guard-repetition",
+                "status": "failed",
+                "attempts": [{"method": "rep-guard", "status": "failed"}],
+                "phase": PHASE_PLAN,
+            },
+        ],
+    )
+    # Replaying the exact same entry is idempotent.
+    outcome.record_retired_obligations(
+        policy_version=RETIREMENT_POLICY_VERSION,
+        removed_ids=["legacy-t1"],
+        obligations=[
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "candidate",
+                "attempts": [],
+                "phase": PHASE_ENRICHED,
+            }
+        ],
+    )
+
+    assert outcome.retired_obligations == {
+        "policy_version": RETIREMENT_POLICY_VERSION,
+        "removed_ids": ["legacy-t1", "legacy-p1"],
+        "obligations": [
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "candidate",
+                "attempts": [],
+                "phase": PHASE_ENRICHED,
+            },
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "satisfied",
+                "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                "phase": PHASE_PLAN,
+            },
+            {
+                "id": "legacy-p1",
+                "kind": "guard-repetition",
+                "status": "failed",
+                "attempts": [{"method": "rep-guard", "status": "failed"}],
+                "phase": PHASE_PLAN,
+            },
+        ],
+    }
+
+    with pytest.raises(ValueError, match="conflicting retirement policy versions"):
+        outcome.record_retired_obligations(
+            policy_version="retired-obligations@999",
+            removed_ids=["legacy-x"],
+        )
+
+    outcome.mark_cached()
+    assert outcome.result_origin == "cache"
+    assert outcome.reused_phases == []
+    assert outcome.retired_obligations is None
+
+
+def test_checkpoint_retirement_helpers_forward_audit_records() -> None:
+    manifest = _legacy_manifest("satisfied", kind="normalize-formula")
+    manifest.obligations[0].attempts = [
+        _attempt("latex-normalizer", "succeeded", "normalized")
+    ]
+    state = _plan_state(manifest, ["legacy-t1", "tail-p1"])
+    plan_records: list[RetiredObligationsAudit] = []
+
+    seed = migrate_plan_checkpoint(
+        state,
+        ProcessingManifest.model_validate(state["manifest"]),
+        default_core_config().toolbox,
+        on_retired=plan_records.append,
+    )
+
+    assert seed is not None
+    assert len(plan_records) == 1
+    assert plan_records[0].policy_version == RETIREMENT_POLICY_VERSION
+    assert plan_records[0].removed_ids == ("legacy-t1",)
+    assert plan_records[0].obligations[0].phase == PHASE_PLAN
+    assert plan_records[0].obligations[0].status == "satisfied"
+    assert [a.to_dict() for a in plan_records[0].obligations[0].attempts] == [
+        {"method": "latex-normalizer", "status": "succeeded"}
+    ]
+
+    exec_records: list[RetiredObligationsAudit] = []
+    resumed_without_retired(
+        ProcessingManifest.model_validate(state["manifest"]),
+        on_retired=exec_records.append,
+    )
+    assert len(exec_records) == 1
+    assert exec_records[0].policy_version == RETIREMENT_POLICY_VERSION
+    assert exec_records[0].removed_ids == ("legacy-t1",)
+    assert exec_records[0].obligations[0].phase == PHASE_EXECUTION
+
+    replan_records: list[RetiredObligationsAudit] = []
+    reconcile_document_steps(
+        ProcessingManifest.model_validate(state["manifest"]),
+        replan=True,
+        on_retired=replan_records.append,
+        phase="replan",
+    )
+    assert len(replan_records) == 1
+    assert replan_records[0].policy_version == RETIREMENT_POLICY_VERSION
+    assert replan_records[0].removed_ids == ("legacy-t1",)
+    assert replan_records[0].obligations[0].phase == "replan"

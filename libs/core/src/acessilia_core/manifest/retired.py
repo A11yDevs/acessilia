@@ -39,8 +39,16 @@ structure.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ProcessingManifest
+
+#: Version identifier of the active obligation-retirement policy (#979).
+#: Bumped when the retirement semantics or audit record shape change.
+RETIREMENT_POLICY_VERSION: str = "retired-obligations@1"
 
 #: Retired obligation kind -> the issue that retired it.
 RETIRED_OBLIGATION_KINDS: dict[str, str] = {
@@ -50,20 +58,112 @@ RETIRED_OBLIGATION_KINDS: dict[str, str] = {
 }
 
 
+@dataclass(frozen=True)
+class RetiredAttemptRecord:
+    """Minimised summary of one attempt removed with a retired obligation (#979).
+
+    Free-text ``message`` values are deliberately omitted so no user or
+    provider text leaks into the audit boundary.
+    """
+
+    method: str
+    status: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"method": self.method, "status": self.status}
+
+
+@dataclass(frozen=True)
+class RetiredObligationRecord:
+    """Summary of one obligation removed by :func:`retire_obligations` (#979)."""
+
+    obligation_id: str
+    kind: str
+    status: str
+    attempts: tuple[RetiredAttemptRecord, ...] = ()
+    phase: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.obligation_id,
+            "kind": self.kind,
+            "status": self.status,
+            "attempts": [attempt.to_dict() for attempt in self.attempts],
+            "phase": self.phase,
+        }
+
+
+@dataclass(frozen=True)
+class RetiredObligationsAudit:
+    """Policy version and removed obligations emitted at the audit boundary (#979)."""
+
+    policy_version: str
+    removed_ids: tuple[str, ...]
+    obligations: tuple[RetiredObligationRecord, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "policy_version": self.policy_version,
+            "removed_ids": list(self.removed_ids),
+            "obligations": [entry.to_dict() for entry in self.obligations],
+        }
+
+
+RetiredAuditCallback = Callable[[RetiredObligationsAudit], None]
+
+
 def retired_kinds(manifest: ProcessingManifest) -> list[str]:
     """The retired kinds ``manifest`` still holds, sorted."""
     return sorted({item.kind for item in manifest.obligations} & RETIRED_OBLIGATION_KINDS.keys())
 
 
-def retire_obligations(manifest: ProcessingManifest) -> list[str]:
-    """Remove the obligations of retired kinds; return the removed ids, in order."""
-    removed = [item.id for item in manifest.obligations if item.kind in RETIRED_OBLIGATION_KINDS]
-    if not removed:
+def retire_obligations(
+    manifest: ProcessingManifest,
+    *,
+    on_retired: RetiredAuditCallback | None = None,
+    phase: str | None = None,
+) -> list[str]:
+    """Remove the obligations of retired kinds; return the removed ids, in order.
+
+    When ``on_retired`` is provided and at least one obligation is removed,
+    it receives a :class:`RetiredObligationsAudit` carrying
+    :data:`RETIREMENT_POLICY_VERSION`, the removed ids, and each removed
+    obligation's status and recorded attempt summaries (#979).
+    """
+    retired_items = [item for item in manifest.obligations if item.kind in RETIRED_OBLIGATION_KINDS]
+    if not retired_items:
         return []
+    removed = [item.id for item in retired_items]
+    records = tuple(
+        RetiredObligationRecord(
+            obligation_id=item.id,
+            kind=item.kind,
+            status=item.status,
+            attempts=tuple(
+                RetiredAttemptRecord(method=attempt.method, status=attempt.status)
+                for attempt in item.attempts
+            ),
+            phase=phase,
+        )
+        for item in retired_items
+    )
     gone = set(removed)
     manifest.obligations = [item for item in manifest.obligations if item.id not in gone]
     for item in manifest.obligations:
         item.dependencies = [dependency for dependency in item.dependencies if dependency not in gone]
     manifest.summary.obligation_count = len(manifest.obligations)
-    logger.info("Removed {} obligation(s) of retired kinds: {}", len(removed), ", ".join(removed))
+    if on_retired is not None:
+        on_retired(
+            RetiredObligationsAudit(
+                policy_version=RETIREMENT_POLICY_VERSION,
+                removed_ids=tuple(removed),
+                obligations=records,
+            )
+        )
+    logger.info(
+        "Removed {} obligation(s) of retired kinds under {}: {}",
+        len(removed),
+        RETIREMENT_POLICY_VERSION,
+        ", ".join(removed),
+    )
     return removed

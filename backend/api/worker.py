@@ -515,6 +515,7 @@ class JobExecutor:
                 state=state,
                 origin=outcome.result_origin,
                 reused_phases=outcome.reused_phases,
+                retired_obligations=outcome.retired_obligations,
                 error_type=error_type,
                 published_status=get_job_status(task_id) if state == "completed" else None,
             )

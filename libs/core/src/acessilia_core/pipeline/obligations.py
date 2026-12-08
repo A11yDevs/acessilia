@@ -16,6 +16,7 @@ from acessilia_core.execution.models import ExecutionStepResult
 from acessilia_core.i18n import t
 from acessilia_core.i18n.stage_messages import STAGE_PAGE_UNKNOWN
 from acessilia_core.manifest.models import Obligation, ProcessingManifest
+from acessilia_core.manifest.retired import RetiredAuditCallback
 from acessilia_core.pipeline.document_obligations import (
     CLOSED_STATUSES,
     DOCUMENT_STEPS,
@@ -375,7 +376,12 @@ def _unsatisfied_obligations(manifest: ProcessingManifest) -> list[dict[str, Any
     return unsatisfied
 
 
-def _document_work_found(manifest: ProcessingManifest) -> bool:
+def _document_work_found(
+    manifest: ProcessingManifest,
+    *,
+    on_retired: RetiredAuditCallback | None = None,
+    phase: str | None = None,
+) -> bool:
     """Whether a run left work for the document steps that no plan has (#640, M4b).
 
     A step can add elements without adding obligations: ``rescue-omitted``
@@ -389,7 +395,7 @@ def _document_work_found(manifest: ProcessingManifest) -> bool:
     replan is allowed; with the budget spent, the job keeps its status and
     ``_check_unsatisfied`` judges what was found.
     """
-    reconcile_document_steps(manifest, replan=True)
+    reconcile_document_steps(manifest, replan=True, on_retired=on_retired, phase=phase)
     kinds = {step.kind for step in DOCUMENT_STEPS}
     return any(
         item.kind in kinds and item.selected and item.status not in CLOSED_STATUSES and not item.attempts

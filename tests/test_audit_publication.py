@@ -233,3 +233,53 @@ async def test_recovery_never_uses_completed_audit_alone_as_proof_of_publication
     assert not record["status"].get("download_url")
     assert queue.get_position(job.task_id) == 0
     assert job_store.load_latest_attempt(job.task_id)["state"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_worker_persists_retired_obligations_from_run_outcome(
+    publication_job, monkeypatch
+):
+    from acessilia_core.manifest.retired import RETIREMENT_POLICY_VERSION
+
+    executor, job, _, _ = publication_job
+
+    async def process_with_retirement(*_args, **kwargs):
+        outcome = kwargs["outcome"]
+        outcome.result_origin = "resumed"
+        outcome.mark_reused("enriched")
+        outcome.record_retired_obligations(
+            policy_version=RETIREMENT_POLICY_VERSION,
+            removed_ids=["legacy-t1"],
+            obligations=[
+                {
+                    "id": "legacy-t1",
+                    "kind": "normalize-formula",
+                    "status": "satisfied",
+                    "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                    "phase": "plan",
+                }
+            ],
+        )
+        return {"title": "Published document", "sections": []}
+
+    monkeypatch.setattr("backend.service.process", process_with_retirement)
+    assert await executor.run(job) == "done"
+
+    latest = job_store.load_latest_attempt(job.task_id)
+    assert latest is not None
+    assert latest["state"] == "completed"
+    assert latest["origin"] == "resumed"
+    assert latest["reused_phases"] == ["enriched"]
+    assert latest["retired_obligations"] == {
+        "policy_version": RETIREMENT_POLICY_VERSION,
+        "removed_ids": ["legacy-t1"],
+        "obligations": [
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "satisfied",
+                "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                "phase": "plan",
+            }
+        ],
+    }
