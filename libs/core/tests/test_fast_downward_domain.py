@@ -264,7 +264,7 @@ def _composed_plan(problem: str, tmp_path: Path) -> list[str]:
         for name in ("recognize", "convert", "verbalize")
     ]
     # The catalogue snapshot is explicit, as on any production path.
-    snapshot = {"math.recognize@1", "math.convert@2", "math.verbalize@2"}
+    snapshot = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
     domain_text = compose(base, fragments, offered=snapshot).text
     actions = _solve(domain_text, (_FRAGMENTS / f"problem-{problem}.pddl").read_text(encoding="utf-8"), tmp_path)
     assert actions is not None, f"no plan for {problem}"

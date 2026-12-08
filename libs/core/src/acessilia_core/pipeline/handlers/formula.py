@@ -71,8 +71,8 @@ def verbalize_formula(element: ManifestElement, variables: frozenset[str], *, to
     Same contract as :func:`convert_formula`, for ``metadata.verbalization``:
     shared by the ``latex-verbalizer`` method and the ``math.verbalize@2``
     action (#934, #1112). ``label_spoken_formula`` keeps the core's display
-    formula prefix (``"Fórmula: "``) while ``math.verbalize@2`` handles
-    delimiter stripping and pt-BR named-operator speech on the Toolbox side.
+    formula prefix while ``math.verbalize@2`` handles delimiter stripping and
+    pt-BR named-operator speech on the Toolbox side.
     """
     latex = marked_latex(element, variables)
     spoken = (

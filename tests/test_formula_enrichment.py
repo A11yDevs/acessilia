@@ -600,7 +600,7 @@ def test_pddl_formula_handlers_consume_toolbox_v2_preparation_and_provenance():
     # MathML and pt-BR speech reflect Toolbox @2 preparation; Core keeps its label.
     assert DOMAIN_CANONICAL in manifest.elements[0].metadata["mathml"]
     speech = manifest.elements[0].metadata["verbalization"]
-    assert speech == f"Fórmula: spoken {DOMAIN_SPOKEN}"
+    assert speech == label_spoken_formula(f"spoken {DOMAIN_SPOKEN}")
     assert manifest.elements[0].text == DOMAIN
     assert reverse == "<math><mi>x</mi></math>"
     # Provenance & cache identity: @2 latex-to-mathml and verbalize carry docstruct;
@@ -645,7 +645,10 @@ def test_toolbox_v2_strips_delimiters_once_and_rejects_empty_delimited_formulas(
         ("math.convert", 2, "$a$"),
         ("math.verbalize", 2, "$a$"),
     ]
-    assert nested_manifest.elements[0].metadata["verbalization"] == "Fórmula: spoken $a$"
+    assert (
+        nested_manifest.elements[0].metadata["verbalization"]
+        == label_spoken_formula("spoken $a$")
+    )
     assert not empty_convert.success
     assert not empty_verbalize.success
     assert "mathml" not in empty_manifest.elements[0].metadata
