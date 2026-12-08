@@ -19,6 +19,7 @@ import shutil
 import sys
 import zipfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from scripts.bench import toolbox
@@ -26,6 +27,7 @@ from scripts.bench.datasets.base import BenchPage
 
 DATASET_ID = "dr-docbench"
 HF_REPO = "2077AIDataFoundation/DrDocBench"
+SUBMISSION_FILE = "submission.zip"
 
 
 class DrDocBench:
@@ -98,9 +100,12 @@ class DrDocBench:
             for p in pages
         ]
         out.mkdir(parents=True, exist_ok=True)
-        zip_path = out / "submission.zip"
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr("predictions.jsonl", "\n".join(lines) + "\n")
+        zip_path = out / SUBMISSION_FILE
+        with TemporaryDirectory(prefix=".archive-", dir=out) as staging:
+            staged_zip = Path(staging) / SUBMISSION_FILE
+            with zipfile.ZipFile(staged_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("predictions.jsonl", "\n".join(lines) + "\n")
+            os.replace(staged_zip, zip_path)
         return zip_path
 
 

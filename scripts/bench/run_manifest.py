@@ -765,28 +765,23 @@ def completed_artifacts_are_valid(
     expected_names = {
         "markdown": f"{item_id}.md",
         "blocks": f"{item_id}.blocks.json",
+        "raw_payload": f"{item_id}.provider.json",
     }
-    if require_raw_payload:
-        expected_names["raw_payload"] = f"{item_id}.provider.json"
-    required = set(expected_names)
+    required = set(expected_names) if require_raw_payload else {"markdown", "blocks"}
     if not required.issubset(artifacts):
         return False
-    if set(artifacts) - {"markdown", "blocks", "raw_payload"}:
+    if set(artifacts) - expected_names.keys():
         return False
     for key, artifact in artifacts.items():
         name = artifact.get("path") if isinstance(artifact, dict) else None
         expected = artifact.get("sha256") if isinstance(artifact, dict) else None
         if (
-            not isinstance(name, str)
-            or Path(name).name != name
-            or "/" in name
-            or "\\" in name
-            or (key in expected_names and name != expected_names[key])
+            name != expected_names[key]
             or not isinstance(expected, str)
             or len(expected) != 64
         ):
             return False
-        path = predictions / name
+        path = predictions / expected_names[key]
         try:
             if (
                 not path.is_file()

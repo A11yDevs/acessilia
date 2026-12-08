@@ -29,6 +29,7 @@ from pathlib import Path
 from docstruct.export.markdown import document_to_markdown
 from scripts.bench import core, toolbox
 from scripts.bench.datasets import DATASETS
+from scripts.bench.datasets.drdocbench import SUBMISSION_FILE
 from scripts.bench.report import (
     SELECTION_IDS_FILE,
     compare_run_report,
@@ -318,6 +319,7 @@ def _run(
                 )
                 return 1
             observed_toolbox = completed_identity.identity or {}
+            invalid_items = []
             for page in selected:
                 item = manifest["items"][page.item_id]
                 if item.get("status") == "completed" and not completed_artifacts_are_valid(
@@ -326,10 +328,14 @@ def _run(
                     page.item_id,
                     require_raw_payload=bool(expected["configuration"]["raw_payload_saved"]),
                 ):
-                    _remove_item_artifacts(predictions, item, page.item_id)
-                    item.update(status="not_executed", artifacts={})
+                    invalid_items.append((page.item_id, item))
                 elif item.get("status") == "legacy_unverified":
                     legacy_ids.add(page.item_id)
+            if invalid_items:
+                _invalidate_run_artifacts(run_dir)
+                for item_id, item in invalid_items:
+                    _remove_item_artifacts(predictions, item_id)
+                    item.update(status="not_executed", artifacts={})
         else:
             previous_ids = _manifest_ids(run_dir)
             selected_ids = {page.item_id for page in selected}
@@ -343,8 +349,8 @@ def _run(
                     legacy_ids.add(page.item_id)
     else:
         # A fresh run replaces predictions and invalidates score/comparison files.
+        _invalidate_run_artifacts(run_dir)
         shutil.rmtree(predictions, ignore_errors=True)
-        invalidate_score_artifacts(run_dir)
         manifest = expected
 
     predictions.mkdir(parents=True, exist_ok=True)
@@ -362,7 +368,7 @@ def _run(
         pages
         or any(item.get("status") != "completed" for item in manifest["items"].values())
     ):
-        invalidate_score_artifacts(run_dir)
+        _invalidate_run_artifacts(run_dir)
     if not pages:
         manifest["status"] = "completed" if all(
             item.get("status") == "completed" for item in manifest["items"].values()
@@ -384,7 +390,7 @@ def _run(
     pages_since_manifest_checkpoint = 0
     for page in pages:
         item = manifest["items"][page.item_id]
-        _remove_item_artifacts(predictions, item, page.item_id)
+        _remove_item_artifacts(predictions, page.item_id)
         call_number = item.get("observed_call_count", 0) + 1
         call = {"call_number": call_number, "status": "running", "started_at": utc_now()}
         item.setdefault("observed_calls", []).append(call)
@@ -524,17 +530,17 @@ def _run(
     return 130 if interrupted else (0 if manifest["status"] == "completed" else 1)
 
 
-def _remove_item_artifacts(predictions: Path, item: dict, item_id: str) -> None:
-    names = {
+def _invalidate_run_artifacts(run_dir: Path) -> None:
+    (run_dir / "submission" / SUBMISSION_FILE).unlink(missing_ok=True)
+    invalidate_score_artifacts(run_dir)
+
+
+def _remove_item_artifacts(predictions: Path, item_id: str) -> None:
+    for name in (
         f"{item_id}.md",
         f"{item_id}.blocks.json",
         f"{item_id}.provider.json",
-    }
-    for artifact in item.get("artifacts", {}).values():
-        name = artifact.get("path") if isinstance(artifact, dict) else None
-        if isinstance(name, str) and Path(name).name == name and "/" not in name and "\\" not in name:
-            names.add(name)
-    for name in names:
+    ):
         (predictions / name).unlink(missing_ok=True)
 
 

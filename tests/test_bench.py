@@ -169,6 +169,7 @@ def test_submit_blocks_run_until_zip_is_written(tmp_path, monkeypatch, capsys):
     def write_prediction_entry(archive, *write_args, **write_kwargs):
         assert cli.main(["run", *args]) == 1
         assert "Run is already in use" in capsys.readouterr().err
+        assert not zip_path.exists()
         return write_entry(archive, *write_args, **write_kwargs)
 
     with monkeypatch.context() as patch:
@@ -184,6 +185,28 @@ def test_submit_blocks_run_until_zip_is_written(tmp_path, monkeypatch, capsys):
         for page in (1, 2)
     ]
     assert cli.main(["run", *args]) == 0
+    assert not zip_path.exists()
+
+
+def test_failed_submission_write_preserves_previous_archive(tmp_path, monkeypatch):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["--dataset", "drdocbench", "--root", str(root)]
+    assert cli.main(["run", *args]) == 0
+    assert cli.main(["submit", *args]) == 0
+    archive = run / "submission" / "submission.zip"
+    original = archive.read_bytes()
+    write_entry = zipfile.ZipFile.writestr
+
+    def fail_after_writing(zf, *args, **kwargs):
+        write_entry(zf, *args, **kwargs)
+        raise OSError("simulated failure")
+
+    monkeypatch.setattr(zipfile.ZipFile, "writestr", fail_after_writing)
+    assert cli.main(["submit", *args]) == 1
+    assert archive.read_bytes() == original
+    assert list(archive.parent.iterdir()) == [archive]
 
 
 def test_submit_rejects_prediction_changed_after_validation(tmp_path, monkeypatch, capsys):
@@ -477,6 +500,39 @@ def test_run_rejects_a_dataset_inside_the_output_it_would_replace(
     assert error.value.code == 2
     assert "dataset root overlaps the run directory or its predictions" in capsys.readouterr().err
     assert (data / "MATH" / DOC / "images" / "page_1.jpg").read_bytes() == b"jpg"
+
+
+@pytest.mark.parametrize("artifact_damage", ["malformed", "sibling_path"])
+def test_resume_repairs_only_the_damaged_page(tmp_path, monkeypatch, artifact_damage):
+    root = tmp_path / "data"
+    _tree(root)
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["--dataset", "drdocbench", "--root", str(root)]
+    assert cli.main(["run", *args]) == 0
+    assert cli.main(["submit", *args]) == 0
+    manifest = load_run_manifest(run)
+    item_id, sibling_id = f"{DOC}_p1", f"{DOC}_p2"
+    markdown = manifest["items"][item_id]["artifacts"]["markdown"]
+    if artifact_damage == "malformed":
+        manifest["items"][item_id]["artifacts"] = []
+    else:
+        markdown["path"] = manifest["items"][sibling_id]["artifacts"]["markdown"]["path"]
+    (run / "run-manifest.json").write_text(json.dumps(manifest))
+    sibling = run / "predictions" / f"{sibling_id}.md"
+    original_sibling = sibling.read_bytes()
+    calls = []
+    extract = cli.toolbox.extract_structure
+
+    def track_extraction(image, provider):
+        calls.append(image.name)
+        return extract(image, provider)
+
+    monkeypatch.setattr(cli.toolbox, "extract_structure", track_extraction)
+    assert cli.main(["run", *args, "--resume"]) == 0
+    assert calls == ["page_1.jpg"]
+    assert sibling.read_bytes() == original_sibling
+    assert not (run / "submission" / "submission.zip").exists()
+    assert cli.main(["submit", *args]) == 0
 
 
 @pytest.mark.parametrize("change", ["route", "provider", "provider_version", "model_versions"])
