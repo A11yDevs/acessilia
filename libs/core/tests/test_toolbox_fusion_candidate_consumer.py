@@ -489,7 +489,7 @@ def test_candidate_disabled_by_default_keeps_local_fallback_unchanged(tmp_path):
     """The new toggle defaults to False: production wiring stays inert until a
     maintainer opts in, so a run with no explicit override behaves exactly as
     it did before #1117 (the "absent"/"disabled" fallback, unchanged)."""
-    config = _config_with_candidate_enabled(tmp_path, enabled=False)
+    config = _config(tmp_path)
     assert config.fusion.candidate_enabled is False
     _, result = _run_production_extractor(tmp_path, config)
 
@@ -634,4 +634,136 @@ def test_candidate_enabled_construction_failure_propagates_without_local_fallbac
         paths={"data_dir": tmp_path},
     )
     with pytest.raises(ValueError, match="retries must be zero or positive"):
+        _run_production_extractor(tmp_path, config)
+
+
+def test_production_provider_candidate_is_adopted_end_to_end_without_local_fusion(
+    tmp_path, monkeypatch
+):
+    """End-to-end production C-01 flow: bootstrap with ``candidate_enabled=True``
+    records the Toolbox candidate without adopting it (MG-02), and the fusion
+    handler adopts it via ``_obtain_fusion_payload``/``_reusable_fusion_payload_source``
+    with ``producer == "toolbox-fusion-candidate"`` without recomputing fusion."""
+
+    async def fake_candidate(self, request, *, use_remote_cache=True):
+        return _toolbox_envelope_for()
+
+    monkeypatch.setattr(ToolboxFusionCandidateClient, "candidate", fake_candidate)
+
+    def forbidden_local(*_args, **_kwargs):
+        pytest.fail("local fusion ran even though the production Toolbox provider succeeded")
+
+    monkeypatch.setattr(fusion_module, "fuse_extraction_payloads", forbidden_local)
+    monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden_local)
+
+    config = _config_with_candidate_enabled(tmp_path, enabled=True)
+    source, result = _run_production_extractor(tmp_path, config)
+
+    # MG-02: bootstrap keeps primary elements authoritative.
+    assert [element["text"] for element in result["document"]["elements"]] == PRIMARY_TEXTS
+    assert result["fusion_candidate"]["status"] == "fused"
+
+    manifest = _manifest(source, result, config)
+    obtained = fusion_handlers._obtain_fusion_payload(
+        manifest, config, source_path=source, artifact_id=None
+    )
+    assert obtained.producer == "toolbox-fusion-candidate"
+    assert obtained.candidate is not None
+
+    outcome = fusion_handlers._handle_dual_provider_fusion_method(
+        manifest, "o-fuse", config=config
+    )
+    assert outcome.success and outcome.validated
+    assert [element.text for element in manifest.elements] == FUSED_TEXTS
+    adoption = json.loads(Path(outcome.artifacts[1].path).read_bytes())
+    assert adoption["producer"] == "toolbox-fusion-candidate"
+    assert adoption["adopted"] is True
+
+
+def test_disabled_without_retained_candidate_uses_local_extract_fused(
+    tmp_path, monkeypatch
+):
+    """With ``candidate_enabled=False`` (default) and no retained candidate,
+    ``_obtain_fusion_payload`` falls back to local ``extract_fused``."""
+    config = _config(tmp_path)
+    assert config.fusion.candidate_enabled is False
+    source, result = _run_production_extractor(tmp_path, config)
+    manifest = _manifest(
+        source,
+        {"fusion_reuse": {}, "fusion_candidate": None},
+        config,
+    )
+    manifest.extractor.configuration.pop("fusion_candidate", None)
+    manifest.extractor.configuration.pop("fusion_reuse", None)
+
+    calls: list[Path] = []
+    expected_payload = {
+        "status": "succeeded",
+        "provider": "docling+mineru",
+        "document": ITEM["expected_candidate"]["document"],
+        "fusion_stats": ITEM["expected_candidate"]["fusion_stats"],
+        "fusion_evidence": ITEM["expected_candidate"]["fusion_evidence"],
+    }
+
+    def fake_extract_fused(source_path, **_kwargs):
+        calls.append(source_path)
+        return expected_payload
+
+    monkeypatch.setattr(fusion_handlers, "_run_extract_fused", fake_extract_fused)
+    obtained = fusion_handlers._obtain_fusion_payload(
+        manifest, config, source_path=source, artifact_id=None
+    )
+
+    assert calls == [source]
+    assert obtained.producer == "core-local"
+    assert obtained.payload == expected_payload
+
+
+def test_retained_candidate_from_enabled_bootstrap_propagates_when_flag_turned_off(
+    tmp_path, monkeypatch
+):
+    """A candidate retained during a ``candidate_enabled=True`` bootstrap is
+    not silently bypassed when the handler runs with ``candidate_enabled=False``:
+    the identity mismatch propagates ``FusionCandidateBindingError``."""
+
+    async def fake_candidate(self, request, *, use_remote_cache=True):
+        return _toolbox_envelope_for()
+
+    monkeypatch.setattr(ToolboxFusionCandidateClient, "candidate", fake_candidate)
+
+    enabled_config = _config_with_candidate_enabled(tmp_path, enabled=True)
+    source, result = _run_production_extractor(tmp_path, enabled_config)
+    manifest = _manifest(source, result, enabled_config)
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("turning the flag off fell back to local fusion for a retained candidate")
+
+    monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
+    disabled_config = _config_with_candidate_enabled(tmp_path, enabled=False)
+    with pytest.raises(fc.FusionCandidateBindingError):
+        fusion_handlers._handle_dual_provider_fusion_method(
+            manifest, "o-fuse", config=disabled_config
+        )
+
+    assert manifest.elements[0].text == PRIMARY_TEXTS[0]
+
+
+def test_candidate_enabled_malformed_envelope_propagates_without_local_fallback(
+    tmp_path, monkeypatch
+):
+    """A malformed Toolbox envelope (missing ``document`` object) raises
+    ``FusionCandidateError`` and never falls back locally (#804 MG-07)."""
+
+    async def broken_envelope(self, request, *, use_remote_cache=True):
+        return {"status": "succeeded"}
+
+    monkeypatch.setattr(ToolboxFusionCandidateClient, "candidate", broken_envelope)
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("local fusion ran after a malformed Toolbox candidate envelope")
+
+    monkeypatch.setattr(fusion_module, "fuse_extraction_payloads", forbidden)
+
+    config = _config_with_candidate_enabled(tmp_path, enabled=True)
+    with pytest.raises(fc.FusionCandidateError, match="without a document object"):
         _run_production_extractor(tmp_path, config)

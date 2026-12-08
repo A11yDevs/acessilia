@@ -7,6 +7,12 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Added** `ToolboxFusionCandidateClient` (`acessilia_sdk.toolbox.clients`)
+  for the published `document.fusion.candidate@1` capability, along with the
+  `toolbox_fusion_candidate_provider` provider default (`docstruct-fusion`) and
+  result binding (`fusion-candidate-result@1`). The client only transports the
+  request/response JSON envelope; parsing, verification, and any adoption
+  decision stay in the Core (#1117, #804 F1b).
 - **Changed** `CatalogSnapshot.capabilities` (`acessilia_sdk.toolbox.catalog`)
   now tracks every version a Toolbox publishes per capability as a
   `frozenset[int]` instead of collapsing them to the highest one. The new

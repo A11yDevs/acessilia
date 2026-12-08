@@ -16,21 +16,20 @@ request's own sources rather than from a manifest or run id. Their values do
 not affect verification, which rebinds strictly to the retained request object
 (``consume_fusion_candidate``); they only need to be stable, non-empty strings.
 
-A Toolbox transport failure (timeout, unavailable instance, contract
-violation, cancellation) propagates with its original SDK type, unconverted:
+A Toolbox transport or client construction/configuration failure (timeout,
+unavailable instance, invalid client config, contract violation, cancellation)
+propagates with its original exception type, unconverted:
 :func:`~acessilia_core.manifest.toolbox_fusion_candidate_records.produce_dual_fusion`
-catches nothing from this seam, and a provider error must stay terminal, never
-a silent local fallback (#804 MG-07; confirmed by
+catches nothing from this seam, and any provider failure while enabled stays
+terminal, never a silent local fallback (#804 MG-07; confirmed by
 ``test_provider_error_does_not_fall_back_to_local_fusion`` and
 ``test_cancellation_propagates_without_local_fusion``, #1108). A malformed
 envelope -- the one failure genuinely internal to this module, not the
 transport -- is reported as
 :class:`~acessilia_core.manifest.toolbox_fusion_candidate.FusionCandidateError`,
 which is just as terminal here: nothing in this seam ever returns ``None``
-after a failed attempt, since ``None`` is reserved for "no such binding is
-configured" (absent/disabled), the only conditions #1117 adds as new fallback
-triggers; a typed failure, once the capability was actually invoked, is not
-one of them.
+after a failed attempt, since ``None`` is reserved for "no provider injected
+with ``FusionConfig.candidate_enabled=False``" (absent/disabled).
 """
 
 from __future__ import annotations
