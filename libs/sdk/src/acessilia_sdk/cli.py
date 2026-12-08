@@ -415,7 +415,10 @@ def catalog_document(endpoint: ToolboxEndpoint, snapshot: CatalogSnapshot) -> di
     return {
         "endpoint": endpoint.base_url,
         "revision": snapshot.revision,
-        "capabilities": dict(sorted(snapshot.capabilities.items())),
+        "capabilities": {
+            capability_id: sorted(versions)
+            for capability_id, versions in sorted(snapshot.capabilities.items())
+        },
         "providers": {
             provider: sorted(capabilities)
             for provider, capabilities in sorted(snapshot.bindings.items())

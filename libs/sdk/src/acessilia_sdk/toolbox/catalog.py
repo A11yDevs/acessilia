@@ -41,8 +41,8 @@ class CatalogSnapshot:
     #: Content hash of ``capabilities`` and ``bindings``; equal revisions mean
     #: the same catalogue, whichever replica answered.
     revision: str
-    #: Capability id -> manifest version.
-    capabilities: Mapping[str, int]
+    #: Capability id -> published manifest versions.
+    capabilities: Mapping[str, frozenset[int]]
     #: Registered provider id -> capability ids it implements. Read from
     #: ``/v1/providers``, which lists registered providers, rather than from the
     #: provider names a capability manifest declares.
@@ -67,13 +67,17 @@ def snapshot_from_payloads(
         raise ToolboxContractViolation(
             "Catálogo da Toolbox deve ser uma lista de capacidades e de providers"
         )
-    versions: dict[str, int] = {}
+    raw_versions: dict[str, set[int]] = {}
     for entry in capabilities:
         if not isinstance(entry, dict) or not entry.get("id"):
             raise ToolboxContractViolation("Capacidade sem id no catálogo da Toolbox")
         capability_id = str(entry["id"])
         version = _manifest_version(capability_id, entry.get("version"))
-        versions[capability_id] = max(version, versions.get(capability_id, 0))
+        raw_versions.setdefault(capability_id, set()).add(version)
+    versions: dict[str, frozenset[int]] = {
+        capability_id: frozenset(published)
+        for capability_id, published in raw_versions.items()
+    }
     bindings: dict[str, frozenset[str]] = {}
     for entry in providers:
         if not isinstance(entry, dict) or not entry.get("id"):
@@ -83,7 +87,7 @@ def snapshot_from_payloads(
         )
     canonical = json.dumps(
         {
-            "capabilities": sorted(versions.items()),
+            "capabilities": sorted((k, sorted(v)) for k, v in versions.items()),
             "bindings": sorted((k, sorted(v)) for k, v in bindings.items()),
         },
         separators=(",", ":"),
@@ -152,6 +156,30 @@ async def read_catalog(
         return await fetch_catalog(http, clock=clock)
 
 
+def _format_versions(versions: Iterable[int]) -> str:
+    return ", ".join(f"v{version}" for version in sorted(versions))
+
+
+def capability_unavailable_reason(
+    snapshot: CatalogSnapshot | None, capability_id: str
+) -> str | None:
+    """Why ``capability_id`` cannot be called on ``snapshot``, ignoring providers."""
+    spec = TOOLBOX_CAPABILITIES.get(capability_id)
+    if spec is None:
+        return f"{capability_id}: fora da allowlist do SDK"
+    if snapshot is None:
+        return f"{capability_id}: catálogo da Toolbox indisponível"
+    published = snapshot.capabilities.get(capability_id)
+    if not published:
+        return f"{capability_id}: não publicada pela Toolbox"
+    if spec.contract_version not in published:
+        return (
+            f"{capability_id}: Toolbox publica {_format_versions(published)}, "
+            f"cliente espera v{spec.contract_version}"
+        )
+    return None
+
+
 def missing_requirements(
     snapshot: CatalogSnapshot | None, requirements: Iterable[Requirement]
 ) -> list[str]:
@@ -163,23 +191,11 @@ def missing_requirements(
     reasons: list[str] = []
     for requirement in requirements:
         capability_id, provider = requirement.capability_id, requirement.provider
-        spec = TOOLBOX_CAPABILITIES.get(capability_id)
-        if spec is None:
-            reasons.append(f"{capability_id}: fora da allowlist do SDK")
+        reason = capability_unavailable_reason(snapshot, capability_id)
+        if reason is not None:
+            reasons.append(reason)
             continue
-        if snapshot is None:
-            reasons.append(f"{capability_id}: catálogo da Toolbox indisponível")
-            continue
-        published = snapshot.capabilities.get(capability_id)
-        if published is None:
-            reasons.append(f"{capability_id}: não publicada pela Toolbox")
-            continue
-        if published != spec.contract_version:
-            reasons.append(
-                f"{capability_id}: Toolbox publica v{published}, "
-                f"cliente espera v{spec.contract_version}"
-            )
-            continue
+        assert snapshot is not None
         implemented = snapshot.bindings.get(provider)
         if implemented is None:
             reasons.append(f"{capability_id}: provider {provider} não registrado")
@@ -270,6 +286,7 @@ __all__ = [
     "CatalogCache",
     "CatalogSnapshot",
     "Requirement",
+    "capability_unavailable_reason",
     "fetch_catalog",
     "missing_requirements",
     "read_catalog",

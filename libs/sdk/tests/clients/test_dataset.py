@@ -148,6 +148,55 @@ async def test_rest_calls_skip_a_secondary_that_does_not_publish_the_route():
 
 
 @pytest.mark.asyncio
+async def test_rest_calls_fail_over_to_a_secondary_coexisting_at_an_older_version():
+    """``dataset.list`` needs v1; the secondary here also publishes v2 alongside it."""
+    client = ToolboxDatasetClient(endpoints=[BASE_URL, SECONDARY])
+    try:
+        with respx.mock() as router:
+            router.get(f"{BASE_URL}/v1/datasets").mock(side_effect=httpx.ConnectError("a"))
+            _publish(
+                router,
+                SECONDARY,
+                [
+                    {"id": "dataset.list", "version": 1},
+                    {"id": "dataset.list", "version": 2},
+                ],
+            )
+            router.get(f"{SECONDARY}/v1/datasets").mock(
+                return_value=httpx.Response(200, json=[{"id": "d"}])
+            )
+            assert await client.list_datasets() == [{"id": "d"}]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_rest_calls_skip_a_secondary_missing_the_required_version_despite_coexistence():
+    """``dataset.list`` needs v1; the secondary here only publishes v2 and v3."""
+    client = ToolboxDatasetClient(endpoints=[BASE_URL, SECONDARY])
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.get(f"{BASE_URL}/v1/datasets").mock(side_effect=httpx.ConnectError("a"))
+            _publish(
+                router,
+                SECONDARY,
+                [
+                    {"id": "dataset.list", "version": 2},
+                    {"id": "dataset.list", "version": 3},
+                ],
+            )
+            secondary = router.get(f"{SECONDARY}/v1/datasets")
+            with pytest.raises(ToolboxUnavailable) as info:
+                await client.list_datasets()
+        assert not secondary.called
+        error = info.value.causes[1][1]
+        assert isinstance(error, ToolboxIncompatibleEndpoint)
+        assert "publica v2, v3, cliente espera v1" in str(error)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["input/plain.pdf", "input/lesson#1.pdf", "input/lesson?1.pdf", "input/literal%2F.pdf", "input/a b.pdf", "input/álgebra.pdf"])
 async def test_dataset_artifact_path_is_encoded_without_changing_filename(respx_mock, client, path):
     from urllib.parse import quote
