@@ -391,8 +391,8 @@ async def process(
                 service_settings=service_settings,
                 inicio=inicio,
             )
-            run_outcome.result_origin = "cache"
-            run_outcome.reused_phases.clear()
+            # A cache hit neither reuses checkpoints nor retires obligations.
+            run_outcome.mark_cached()
             return canonical_document
 
         if not resumed:

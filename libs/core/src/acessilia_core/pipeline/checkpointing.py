@@ -21,6 +21,7 @@ from acessilia_core.blocking import run_blocking
 from acessilia_core.config import CoreConfig
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.retired import RetiredObligationsAudit
 from acessilia_core.planning import toolbox_gate
 from acessilia_core.planning.models import NominalPlan, PlanningComparison
 from acessilia_core.ports import (
@@ -151,6 +152,16 @@ class RunCheckpoints:
         if self._outcome is None:
             return
         self._outcome.mark_reused(phase)
+
+    def record_retired(self, audit: RetiredObligationsAudit) -> None:
+        """Record retired obligations removed during this run (#979)."""
+        if self._outcome is None:
+            return
+        self._outcome.record_retired_obligations(
+            policy_version=audit.policy_version,
+            removed_ids=audit.removed_ids,
+            obligations=[entry.to_dict() for entry in audit.obligations],
+        )
 
     def _stamp(self, payload: dict[str, Any], stages: Iterable[str]) -> dict[str, Any]:
         payload[IDENTITY_KEY] = {stage: self._identity[stage] for stage in stages}

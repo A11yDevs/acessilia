@@ -110,10 +110,14 @@ def _methods(payload: dict[str, Any]) -> set[str]:
 
 
 def test_a_0_3_36_job_migrates_its_plan_and_keeps_its_budgets(tmp_path, job_checkpoints) -> None:  # noqa: F811
+    from acessilia_core.manifest.retired import RETIREMENT_POLICY_VERSION
     from acessilia_core.ports import RunOutcome
 
     case = _case(tmp_path, "upgrade", UPGRADE)
-    whole = run_case(case)
+    fresh = RunOutcome()
+    with _recorded(fresh):
+        whole = run_case(case)
+    assert fresh.retired_obligations is None
     store: dict[str, Any] = {}
     with _core_0_3_36():
         legacy_run = _dies(case, checkpoints=job_checkpoints(), interrupt=("vlm", 2), toolbox_store=store)
@@ -148,6 +152,13 @@ def test_a_0_3_36_job_migrates_its_plan_and_keeps_its_budgets(tmp_path, job_chec
     # Replaced, not reused: neither the old plan nor its execution is provenance.
     assert "plan" not in migrating.reused_phases and "execution" not in migrating.reused_phases
     assert "enriched" in migrating.reused_phases
+    assert migrating.retired_obligations is not None
+    assert migrating.retired_obligations["policy_version"] == RETIREMENT_POLICY_VERSION
+    assert migrating.retired_obligations["removed_ids"] == [retired_id]
+    assert {entry["phase"] for entry in migrating.retired_obligations["obligations"]} == {
+        "enriched",
+        "plan",
+    }
     # The old plan's progress follows its own steps, so it is not resumed:
     # the description the 0.3.36 run had is asked for again.
     assert legacy_run.served == [("vlm", "pic1")] and migrated_run.served == []
@@ -157,6 +168,14 @@ def test_a_0_3_36_job_migrates_its_plan_and_keeps_its_budgets(tmp_path, job_chec
         resumed = run_case(case, checkpoints=job_checkpoints(), toolbox_store=store)
 
     assert "plan" in resuming.reused_phases
+    # The untouched 0.3.36 enriched checkpoint still retires on load, while the
+    # migrated plan checkpoint no longer holds any retired obligation.
+    assert resuming.retired_obligations is not None
+    assert resuming.retired_obligations["policy_version"] == RETIREMENT_POLICY_VERSION
+    assert resuming.retired_obligations["removed_ids"] == [retired_id]
+    assert {entry["phase"] for entry in resuming.retired_obligations["obligations"]} == {
+        "enriched",
+    }
     assert whole["unhandled"] == resumed["unhandled"] == []
     assert resumed["canonical"] == whole["canonical"]
     assert resumed["canonical"]["metadata"]["pddl_unsatisfied_obligations"] == []
@@ -208,3 +227,97 @@ def test_delimited_formulas_deliver_what_0_3_36_did(tmp_path, failures) -> None:
     assert current["unhandled"] == legacy["unhandled"] == []
     # The conversions strip the delimiters themselves.
     assert all("$" not in latex for latex in current["converted"])
+
+
+def test_retired_closed_obligations_and_attempts_reach_audit_boundary(tmp_path, job_checkpoints) -> None:  # noqa: F811
+    """#979: when a legacy checkpoint carries satisfied and failed retired
+    obligations with recorded attempts, migration records policy version, ids,
+    statuses and attempt outcomes on RunOutcome without altering canonical output."""
+    from acessilia_core.manifest.retired import RETIREMENT_POLICY_VERSION
+    from acessilia_core.ports import RunOutcome
+
+    case = _case(tmp_path, "closed-retired", UPGRADE)
+    whole = run_case(case)
+    store: dict[str, Any] = {}
+    with _core_0_3_36():
+        _dies(case, checkpoints=job_checkpoints(), interrupt=("vlm", 2), toolbox_store=store)
+
+    legacy_plan = job_checkpoints().load("plan")
+    assert legacy_plan is not None
+    retired_item = next(
+        item for item in legacy_plan["manifest"]["obligations"] if item["kind"] == "normalize-formula"
+    )
+    retired_id = retired_item["id"]
+    # Simulate a replanned 0.3.36 checkpoint holding a satisfied retired
+    # obligation and a failed retired obligation with recorded attempts.
+    retired_item["status"] = "satisfied"
+    retired_item["attempts"] = [
+        {
+            "method": RETIRED_METHOD,
+            "status": "succeeded",
+            "started_at": "2026-11-27T10:00:00+00:00",
+            "completed_at": "2026-11-27T10:00:01+00:00",
+            "message": "internal normalizer output",
+            "artifact_ids": [],
+        }
+    ]
+    failed_retired_id = "legacy-guard-p1"
+    legacy_plan["manifest"]["obligations"].append(
+        {
+            "id": failed_retired_id,
+            "kind": "guard-repetition",
+            "status": "failed",
+            "selected": False,
+            "target_ids": ["p1"],
+            "dependencies": [],
+            "admissible_methods": ["rep-guard", "human-review"],
+            "method_costs": {"rep-guard": 10, "human-review": 100},
+            "attempts": [
+                {
+                    "method": "rep-guard",
+                    "status": "failed",
+                    "started_at": "2026-11-27T10:00:02+00:00",
+                    "completed_at": "2026-11-27T10:00:03+00:00",
+                    "message": "sensitive failure detail",
+                    "artifact_ids": [],
+                }
+            ],
+            "rationale": "legacy repetition guard",
+        }
+    )
+    legacy_plan["manifest"]["summary"]["obligation_count"] = len(
+        legacy_plan["manifest"]["obligations"]
+    )
+    job_checkpoints().save("plan", legacy_plan)
+
+    outcome = RunOutcome()
+    with _recorded(outcome):
+        resumed = run_case(case, checkpoints=job_checkpoints(), toolbox_store=store)
+
+    assert resumed["canonical"] == whole["canonical"]
+    assert outcome.retired_obligations is not None
+    assert outcome.retired_obligations["policy_version"] == RETIREMENT_POLICY_VERSION
+    assert outcome.retired_obligations["removed_ids"] == [retired_id, failed_retired_id]
+    plan_entries = [
+        entry
+        for entry in outcome.retired_obligations["obligations"]
+        if entry["phase"] == "plan"
+    ]
+    assert plan_entries == [
+        {
+            "id": retired_id,
+            "kind": "normalize-formula",
+            "status": "satisfied",
+            "attempts": [{"method": RETIRED_METHOD, "status": "succeeded"}],
+            "phase": "plan",
+        },
+        {
+            "id": failed_retired_id,
+            "kind": "guard-repetition",
+            "status": "failed",
+            "attempts": [{"method": "rep-guard", "status": "failed"}],
+            "phase": "plan",
+        },
+    ]
+    assert "internal normalizer output" not in str(outcome.retired_obligations)
+    assert "sensitive failure detail" not in str(outcome.retired_obligations)

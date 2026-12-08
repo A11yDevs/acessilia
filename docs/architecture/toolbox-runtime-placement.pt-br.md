@@ -159,9 +159,25 @@ Manifestos e checkpoints salvos perdem as obrigações aposentadas antes do
 planejamento, e um plano salvo com elas é migrado com seus orçamentos de
 recuperação preservados
 ([`retired_checkpoints.py`](../../libs/core/src/acessilia_core/pipeline/retired_checkpoints.py)).
+Quando `retire_obligations()` remove obrigações de kinds aposentados (inclusive
+obrigações satisfeitas e falhas com suas tentativas registradas), o Core
+registra em `RunOutcome` a versão da política de aposentadoria
+(`retired-obligations@1`), os identificadores removidos e um resumo minimizado
+por obrigação (kind, status, métodos e status das tentativas registradas sem
+mensagens em texto livre, e fase)
+([`retired.py`](../../libs/core/src/acessilia_core/manifest/retired.py)). O
+serviço persiste esse registro na linha da tentativa em `job_attempts` e o
+expõe em `provenance.retired_obligations` nas rotas somente leitura de
+auditoria, distinguindo a limpeza do estado ativo da perda de histórico de
+execução sem manter métodos aposentados no catálogo ativo nem alterar as
+identidades de manifesto, checkpoint, plano ou do snapshot
+`acessilia/effective-configuration@2`.
 
-A política de compatibilidade das obrigações aposentadas (progresso,
-orçamentos, histórico, versionamento da política) é acompanhada na #979, com a #955.
+O reaproveitamento de progresso de execução em andamento após mudança da
+sequência de passos e a consolidação mais ampla da política de compatibilidade
+das obrigações aposentadas (progresso, orçamentos, histórico, versionamento da
+política) continuam como trabalho futuro pendente na #979, com a #955, a #908 e
+a #640.
 
 | Trabalho no Core/SDK | Família de execução e biblioteca adequadas | Estado do contrato e responsabilidade do Core |
 |---|---|---|

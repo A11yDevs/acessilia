@@ -155,9 +155,22 @@ A retired kind's detector may keep the observation as evidence. Saved
 manifests and checkpoints lose the retired obligations before planning, and a
 saved plan with them is migrated with its recovery budgets kept
 ([`retired_checkpoints.py`](../../libs/core/src/acessilia_core/pipeline/retired_checkpoints.py)).
+When `retire_obligations()` removes obligations of retired kinds (including
+satisfied and failed obligations and their recorded attempts), the Core records
+the retirement policy version (`retired-obligations@1`), the removed obligation
+ids, and a minimised per-obligation summary (kind, status, recorded attempt
+methods and statuses without free-text messages, and phase) on `RunOutcome`
+([`retired.py`](../../libs/core/src/acessilia_core/manifest/retired.py)). The
+service persists that record on the attempt row in `job_attempts` and exposes it
+under `provenance.retired_obligations` on the read-only audit routes, so
+cleaning active state is distinguishable from losing execution history without
+keeping retired methods in the active catalogue or altering manifest,
+checkpoint, plan or `acessilia/effective-configuration@2` snapshot identities.
 
-The compatibility policy for retired obligations (progress, budgets, history,
-policy versioning) is tracked in #979, with #955.
+In-flight execution-progress reuse after a changed step sequence and the
+broader compatibility policy consolidation for retired obligations (progress,
+budgets, history, policy versioning) remain pending later work in #979, with
+#955, #908 and #640.
 
 | Core/SDK work | Suitable execution family and library | Contract status and Core responsibility |
 |---|---|---|

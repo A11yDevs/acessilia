@@ -33,6 +33,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -62,6 +63,24 @@ def connection():
         conn.close()
 
 
+def _add_missing_columns(
+    conn: sqlite3.Connection,
+    table: str,
+    columns: tuple[tuple[str, str], ...],
+) -> None:
+    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, definition in columns:
+        if name in existing:
+            continue
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+        except sqlite3.OperationalError as exc:
+            # Another process may have added it between the PRAGMA and
+            # the ALTER; that is the same end state, not a failure.
+            if "duplicate column" not in str(exc).lower():
+                raise
+
+
 def _ensure_schema(conn: sqlite3.Connection) -> None:
     """Create ``api_jobs`` with the current shape and migrate an old one.
 
@@ -83,6 +102,7 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         "resumed INTEGER NOT NULL, state TEXT NOT NULL, origin TEXT NOT NULL, "
         "configuration TEXT NOT NULL, reused_phases TEXT NOT NULL, "
         "error_type TEXT, created_at REAL NOT NULL, finished_at REAL, "
+        "retired_obligations TEXT, "
         "PRIMARY KEY (task_id, attempt_id))"
     )
     conn.execute(
@@ -95,20 +115,16 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     with _migration_lock:
         if key in _migrated:
             return
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(api_jobs)")}
-        for name, definition in (
-            ("configuration", "TEXT"),
-            ("current_attempt_id", "TEXT"),
-        ):
-            if name in columns:
-                continue
-            try:
-                conn.execute(f"ALTER TABLE api_jobs ADD COLUMN {name} {definition}")
-            except sqlite3.OperationalError as exc:
-                # Another process may have added it between the PRAGMA and
-                # the ALTER; that is the same end state, not a failure.
-                if "duplicate column" not in str(exc).lower():
-                    raise
+        _add_missing_columns(
+            conn,
+            "api_jobs",
+            (("configuration", "TEXT"), ("current_attempt_id", "TEXT")),
+        )
+        _add_missing_columns(
+            conn,
+            "job_attempts",
+            (("retired_obligations", "TEXT"),),
+        )
         _migrate_legacy_configurations(conn)
         # Migration writes must finish before a consumer starts its own read
         # transaction or raises. A failed commit must leave this path retryable.
@@ -272,6 +288,37 @@ def reconcile_started_attempts(
         ).rowcount
 
 
+def _validate_retired_obligations(
+    record: Mapping[str, Any] | None,
+) -> str | None:
+    """Validate and encode a retired-obligations audit payload (#979)."""
+    if record is None:
+        return None
+    if not isinstance(record, Mapping):
+        raise ValueError("retired_obligations must be a mapping")
+    policy_version = record.get("policy_version")
+    removed_ids = record.get("removed_ids")
+    if not isinstance(policy_version, str) or not policy_version:
+        raise ValueError("retired_obligations requires a non-empty policy_version")
+    if (
+        not isinstance(removed_ids, list)
+        or not removed_ids
+        or any(not isinstance(item, str) or not item for item in removed_ids)
+    ):
+        raise ValueError("retired_obligations requires a non-empty list of removed_ids")
+    obligations = record.get("obligations", [])
+    if not isinstance(obligations, list) or any(
+        not isinstance(entry, Mapping) for entry in obligations
+    ):
+        raise ValueError("retired_obligations.obligations must be a list of mappings")
+    normalized = {
+        "policy_version": policy_version,
+        "removed_ids": list(dict.fromkeys(removed_ids)),
+        "obligations": [dict(entry) for entry in obligations],
+    }
+    return json.dumps(normalized, ensure_ascii=False, sort_keys=True)
+
+
 def save_attempt_result(
     task_id: str,
     attempt_id: str,
@@ -279,10 +326,11 @@ def save_attempt_result(
     state: str,
     origin: str,
     reused_phases: list[str] | None = None,
+    retired_obligations: Mapping[str, Any] | None = None,
     error_type: str | None = None,
     published_status: dict[str, Any] | None = None,
 ) -> None:
-    """Fill an attempt's result once, without touching its configuration (#944).
+    """Fill an attempt's result once, without touching its configuration (#944, #979).
 
     ``state`` and ``origin`` are validated; ``error_type`` is the exception
     class name, never its message, so no user content reaches the audit.
@@ -297,10 +345,11 @@ def save_attempt_result(
         state != "completed" or published_status.get("status") != "done"
     ):
         raise ValueError("publication requires a completed attempt and done job")
+    encoded_retired = _validate_retired_obligations(retired_obligations)
     with connection() as conn:
         updated = conn.execute(
             "UPDATE job_attempts SET state=?, origin=?, reused_phases=?, "
-            "error_type=?, finished_at=? "
+            "retired_obligations=?, error_type=?, finished_at=? "
             "WHERE task_id=? AND attempt_id=? AND state='started'",
             (
                 state,
@@ -308,6 +357,7 @@ def save_attempt_result(
                 json.dumps(
                     list(dict.fromkeys(reused_phases or [])), ensure_ascii=False
                 ),
+                encoded_retired,
                 error_type,
                 time.time(),
                 task_id,
@@ -337,6 +387,7 @@ def load_latest_attempt(task_id: str) -> dict[str, Any] | None:
 
 
 def _attempt_record(row: sqlite3.Row) -> dict[str, Any]:
+    raw_retired = row["retired_obligations"]
     return {
         "task_id": row["task_id"],
         "attempt_id": row["attempt_id"],
@@ -346,6 +397,7 @@ def _attempt_record(row: sqlite3.Row) -> dict[str, Any]:
         "origin": row["origin"],
         "configuration": json.loads(row["configuration"]),
         "reused_phases": json.loads(row["reused_phases"]),
+        "retired_obligations": json.loads(raw_retired) if raw_retired else None,
         "error_type": row["error_type"],
         "created_at": row["created_at"],
         "finished_at": row["finished_at"],
