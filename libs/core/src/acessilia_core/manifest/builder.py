@@ -430,7 +430,14 @@ def _apply_layout_passes(
     if presentation:
         split_across_slides(manifest)
     if refine_reading_order:
-        if facts.reading_order is not None:
+        # Reading-order facts describe the document the Toolbox extracted,
+        # before split_across_slides can rename a cross-slide element into
+        # several parts (#804 F1a, RV-01). A presentation always runs that
+        # split first, so the facts can no longer be the final
+        # representation's order; apply them only outside presentation, and
+        # refine locally otherwise (ADR-0032: correlate with the processed
+        # input, reject what can no longer be correlated).
+        if facts.reading_order is not None and not presentation:
             _apply_reading_order_facts(manifest, facts.reading_order)
         else:
             manifest.elements = _refine_reading_order(manifest.elements)
@@ -660,19 +667,49 @@ def _local_heading_gaps(elements: list[ManifestElement]) -> list[tuple[str, int,
     ]
 
 
+def _heading_gap_facts_correlate(
+    elements: list[ManifestElement], heading_gap_facts: tuple[HeadingGapFact, ...]
+) -> bool:
+    """Whether every fact still names an actual heading at its reported level.
+
+    The reading-order path rejects an id-set mismatch (``_apply_reading_order_facts``);
+    heading-gap facts need the same correlation, and more than an id lookup,
+    because a dangling target here silently seeds an ``Observation``/``Obligation``
+    pair instead of raising -- ``_append_processing_needs`` appends to an
+    already-validated manifest, past the model's own reference checks (#804
+    F1a, RV-02). A fact naming an element this document does not have, or one
+    that is not a title/heading, or whose level no longer matches, no longer
+    describes this document (ADR-0032: correlate beyond the target id).
+    """
+    by_id = {element.id: element for element in elements}
+    for fact in heading_gap_facts:
+        element = by_id.get(fact.element_id)
+        if element is None or element.type not in {"title", "heading"}:
+            return False
+        effective_level = 1 if element.type == "title" else element.hierarchy_level
+        if effective_level != fact.current_level:
+            return False
+    return True
+
+
 def _derive_heading_gap_needs(
     elements: list[ManifestElement],
     heading_gap_facts: tuple[HeadingGapFact, ...] | None,
 ) -> tuple[list[Observation], list[Obligation]]:
     """Projects heading-gap evidence into observations and obligations.
 
-    ``heading_gap_facts``, when the Toolbox supplied it, replaces the local
-    ``find_heading_gaps`` computation (#804 F1a); projection into logical
-    observations/obligations stays here either way.
+    ``heading_gap_facts``, when the Toolbox supplied it and still correlates
+    with ``elements`` (:func:`_heading_gap_facts_correlate`), replaces the
+    local ``find_heading_gaps`` computation (#804 F1a); projection into
+    logical observations/obligations stays here either way. Facts that no
+    longer correlate -- for example after a presentation split or slide
+    restructuring renamed or dropped their target -- fall back to the local
+    computation instead of projecting a dangling target (RV-02).
     """
     gaps = (
         [(fact.element_id, fact.previous_level, fact.current_level) for fact in heading_gap_facts]
         if heading_gap_facts is not None
+        and _heading_gap_facts_correlate(elements, heading_gap_facts)
         else _local_heading_gaps(elements)
     )
     observations: list[Observation] = []

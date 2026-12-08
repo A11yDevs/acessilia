@@ -213,6 +213,50 @@ def test_reading_order_facts_not_matching_the_document_are_rejected(tmp_path) ->
         )
 
 
+def test_reading_order_facts_are_not_applied_in_a_presentation_layout(
+    tmp_path, monkeypatch
+) -> None:
+    """RV-01: a presentation always runs ``split_across_slides`` before any
+    reading-order pass, so Toolbox reading-order facts -- computed on the
+    document the Toolbox extracted, before that split -- can no longer be
+    the final representation's order (#804 F1a). Even facts whose ids still
+    happen to match this document's elements must not be applied in this
+    layout: Core refines locally instead, exactly as it does with facts
+    absent, until presentation facts have their own contract.
+    """
+    called = []
+    original = builder_module.order_reading_items
+
+    def _spy(items):
+        called.append(list(items))
+        return original(items)
+
+    monkeypatch.setattr(builder_module, "order_reading_items", _spy)
+    document = _document(
+        [
+            _element("element-000001", "paragraph", reading_order=2),
+            _element("element-000002", "paragraph", reading_order=1),
+        ]
+    )
+    facts = {
+        "version": 1,
+        "reading_order": {
+            "element_ids": ["element-000002", "element-000001"],
+            "algorithm_version": "docstruct-1",
+        },
+    }
+    manifest = build_processing_manifest(
+        _source(tmp_path),
+        _extraction(document, bootstrap_facts=facts),
+        refine_reading_order=True,
+        presentation=True,
+    )
+    assert called, "a presentation must refine reading order locally, not from facts"
+    assert {"element-000001", "element-000002"} <= {
+        element.id for element in manifest.elements
+    }
+
+
 # --- Heading-hierarchy gaps (find_heading_gaps) ---
 
 
@@ -276,6 +320,178 @@ def test_heading_gap_facts_present_but_empty_means_no_gap_found(tmp_path, monkey
         _source(tmp_path), _extraction(document, bootstrap_facts=facts)
     )
     assert not any(ob.kind == "repair-heading-hierarchy" for ob in manifest.obligations)
+
+
+def test_heading_gap_facts_naming_an_unknown_element_fall_back_to_local_detection(
+    tmp_path, monkeypatch
+) -> None:
+    """RV-02: a gap naming an element this document does not have must not
+    seed a dangling ``Observation``/``Obligation`` (#804 F1a). Unlike
+    ``_apply_reading_order_facts``, the reading-order path's model
+    construction never sees these projections -- they are appended after the
+    manifest is already built and validated -- so nothing else catches it;
+    the whole ``heading_gaps`` field is treated as not correlating with this
+    document, and Core falls back to the local computation instead.
+    """
+    called = []
+    original = builder_module.find_heading_gaps
+
+    def _spy(levels):
+        called.append(list(levels))
+        return original(levels)
+
+    monkeypatch.setattr(builder_module, "find_heading_gaps", _spy)
+    document = _document(
+        [
+            _element("element-000001", "title", reading_order=1, hierarchy_level=1),
+            _element("element-000002", "heading", reading_order=2, hierarchy_level=3),
+        ]
+    )
+    facts = {
+        "version": 1,
+        "heading_gaps": [
+            {"element_id": "element-nope", "previous_level": 1, "current_level": 3}
+        ],
+    }
+    manifest = build_processing_manifest(
+        _source(tmp_path), _extraction(document, bootstrap_facts=facts)
+    )
+    assert called, "an unknown target must fall back to the local computation"
+    assert not any(
+        "element-nope" in ob.target_ids for ob in manifest.obligations
+    ), "the unknown target must never reach an obligation"
+    assert not any(
+        "element-nope" in obs.target_ids for obs in manifest.observations
+    ), "the unknown target must never reach an observation"
+    gap_obligations = [ob for ob in manifest.obligations if ob.kind == "repair-heading-hierarchy"]
+    assert [ob.target_ids for ob in gap_obligations] == [["element-000002"]]
+
+
+def test_heading_gap_facts_with_a_level_mismatch_fall_back_to_local_detection(
+    tmp_path, monkeypatch
+) -> None:
+    """RV-02: a fact's target id can keep existing while slide restructuring
+    or a split changes its level, so id membership alone is not enough
+    correlation (#804 F1a; ADR-0032: correlate beyond the target id). A
+    level that no longer matches the named element falls back the same way
+    an unknown id does.
+    """
+    called = []
+    original = builder_module.find_heading_gaps
+
+    def _spy(levels):
+        called.append(list(levels))
+        return original(levels)
+
+    monkeypatch.setattr(builder_module, "find_heading_gaps", _spy)
+    document = _document(
+        [
+            _element("element-000001", "title", reading_order=1, hierarchy_level=1),
+            _element("element-000002", "heading", reading_order=2, hierarchy_level=3),
+        ]
+    )
+    facts = {
+        "version": 1,
+        # The document's element-000002 is at hierarchy_level=3, not 2.
+        "heading_gaps": [
+            {"element_id": "element-000002", "previous_level": 1, "current_level": 2}
+        ],
+    }
+    manifest = build_processing_manifest(
+        _source(tmp_path), _extraction(document, bootstrap_facts=facts)
+    )
+    assert called, "a level mismatch must fall back to the local computation"
+    gap_observations = [
+        obs for obs in manifest.observations if obs.kind == "heading-hierarchy-gap"
+    ]
+    assert gap_observations[0].evidence == {"previous_level": 1, "current_level": 3}
+
+
+# --- RV-03: full-manifest parity between facts-absent and facts-present ---
+
+
+def _equivalent_facts(document: dict) -> dict:
+    """Facts built from ``document`` that mirror what the local computation
+    would produce, standing in for the still-unpublished Toolbox capability.
+    """
+    elements = document["elements"]
+    # No element here carries a box, so order_reading_items' fallback keeps
+    # each element's existing ``reading_order`` rank (builder.py:546-557);
+    # the equivalent fact must reflect that same final order, not insertion
+    # order, to actually stand in for the local computation.
+    element_ids = [el["id"] for el in sorted(elements, key=lambda item: item["reading_order"])]
+    headings = [
+        el
+        for el in sorted(elements, key=lambda item: item["reading_order"])
+        if el["type"] in {"title", "heading"}
+    ]
+    levels = [1 if el["type"] == "title" else el["hierarchy_level"] for el in headings]
+    gaps = []
+    previous = None
+    for element, level in zip(headings, levels, strict=True):
+        if previous is not None and level > previous + 1:
+            gaps.append(
+                {
+                    "element_id": element["id"],
+                    "previous_level": previous,
+                    "current_level": level,
+                }
+            )
+        previous = level
+    return {
+        "version": 1,
+        "structural_identity": {"ids_normalized": True, "algorithm_version": "docstruct-1"},
+        "reading_order": {"element_ids": element_ids, "algorithm_version": "docstruct-1"},
+        "heading_gaps": gaps,
+    }
+
+
+def _manifest_shape(manifest) -> dict:
+    return {
+        "element_ids": [element.id for element in manifest.elements],
+        "page_element_ids": {page.page_number: page.element_ids for page in manifest.pages},
+        "observation_ids": sorted(obs.id for obs in manifest.observations),
+        "obligation_ids": sorted(ob.id for ob in manifest.obligations),
+        "summary": manifest.summary.model_dump(),
+    }
+
+
+@pytest.mark.parametrize("refine_reading_order", [False, True])
+def test_facts_present_manifest_matches_the_locally_computed_manifest(
+    tmp_path, refine_reading_order
+) -> None:
+    """RV-03: the nine per-fact guards above each prove one output slice, not
+    full parity (#804 F1a MG-01: "verify reported facts, stable identities
+    and page scope"). A facts-supplied manifest, built from facts equivalent
+    to what the local computation would have returned, must equal the
+    locally computed one across ids, order, page membership, observations,
+    obligations and the summary -- for both the default layout and the
+    optional ``refine_reading_order`` one.
+    """
+    document = _document(
+        [
+            _element("element-000001", "title", reading_order=1, hierarchy_level=1),
+            _element("element-000002", "paragraph", reading_order=3, hierarchy_level=0),
+            # Out of reading order on purpose: exercises order_reading_items
+            # and order_reading_items-equivalent facts identically.
+            _element("element-000003", "heading", reading_order=2, hierarchy_level=3),
+        ]
+    )
+    local_source = tmp_path / "local.pdf"
+    local_source.write_bytes(b"%PDF-1.4")
+    facts_source = tmp_path / "facts.pdf"
+    facts_source.write_bytes(b"%PDF-1.4")
+    local_manifest = build_processing_manifest(
+        local_source,
+        _extraction(document),
+        refine_reading_order=refine_reading_order,
+    )
+    facts_manifest = build_processing_manifest(
+        facts_source,
+        _extraction(document, bootstrap_facts=_equivalent_facts(document)),
+        refine_reading_order=refine_reading_order,
+    )
+    assert _manifest_shape(facts_manifest) == _manifest_shape(local_manifest)
 
 
 # --- Cache/resume: a reloaded checkpoint must not reach any of these ---
