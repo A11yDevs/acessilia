@@ -365,9 +365,13 @@ O domínio v2.3 adiciona as obrigações correspondentes (`adjudicate-page`,
 `rescue-omitted-block`, `guard-repetition`, `join-tail-blocks`,
 `select-table-source`, `chunk-verse`, `extract-line-numbers`,
 `normalize-text`, `repair-legacy-unicode`). Desde o Core 0.3.37 (#804),
-`normalize-formula` é só observação: as conversões de fórmula removem os
-delimitadores, então nenhuma obrigação desse tipo é planejada e manifestos
-antigos descartam as suas antes do planejamento. Desde o Core 0.3.39 (#986),
+nenhuma obrigação do tipo `normalize-formula` é planejada: as conversões de
+fórmula removem os delimitadores logo em seguida. Depois da #1111 (seguindo
+a #804), o detector deixou de emitir a observação
+`normalize-formula-detected` também em manifestos novos, então o tipo só
+aparece hoje em manifestos históricos ou legados — que o
+`ProcessingManifest.model_validate` ainda aceita e que descartam as suas
+antes do planejamento. Desde o Core 0.3.39 (#986),
 `guard-repetition` também é só observação: sua contagem descreve a mesclagem
 intermediária da fusão, guardada contra os próprios textos dos providers, e
 guardar de novo o texto entregue sem referências derrubava o job ou cortava

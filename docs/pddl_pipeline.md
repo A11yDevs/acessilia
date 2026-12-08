@@ -350,10 +350,13 @@ The domain v2.3 adds the matching obligation kinds (`adjudicate-page`,
 `fuse-providers`, `refine-reading-order`, `normalize-formula`,
 `rescue-omitted-block`, `guard-repetition`, `join-tail-blocks`,
 `select-table-source`, `chunk-verse`, `extract-line-numbers`,
-`normalize-text`, `repair-legacy-unicode`). Since Core 0.3.37 (#804),
-`normalize-formula` is observation-only: the formula conversions strip the
-delimiters, so no obligation of that kind is planned and older manifests drop
-theirs before planning. Since Core 0.3.39 (#986), `guard-repetition` is
+`normalize-text`, `repair-legacy-unicode`). Since Core 0.3.37 (#804), no
+obligation of kind `normalize-formula` is planned: the formula conversions
+strip the delimiters immediately. After #1111 (following #804), the
+detector stopped emitting the `normalize-formula-detected` observation on
+new manifests too, so the kind now appears only in historical or legacy
+manifests — which `ProcessingManifest.model_validate` still accepts and
+which drop theirs before planning. Since Core 0.3.39 (#986), `guard-repetition` is
 observation-only too: its count describes the fusion's intermediate merge,
 guarded against the providers' own texts, and re-guarding the delivered text
 without references failed the job or cut legitimate repetition. The PDDL structure is unchanged: each is an ordinary
