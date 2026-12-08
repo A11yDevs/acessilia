@@ -177,15 +177,6 @@ accepted as completed results.
 Use an isolated environment for runs. A shared gateway requires an admission
 policy, an execution window and a stop condition.
 
-The 036 and 006 scorecards resolve the annotated task scope from the versioned
-Dataset reference manifest. CI uses the revision and digest recorded in
-[the Dataset lock](../scripts/bench/dataset.lock.json). A compatible local
-checkout or export can be selected with `--dataset` or
-`ACESSILIA_TEST_DATASET_DIR`. An invalid transition manifest is an evaluation
-error. Historical canonicals under `tests/fixtures/pipeline-comparison/`
-document the old comparison protocol and remain independent of the audited
-case references. See [evaluation contracts](benchmark-evaluations.md).
-
 ## Compatibility adapter and migration
 
 The pinned Benchmark adapter (`810c748`) uses a compatibility factory in
@@ -260,15 +251,27 @@ Write `scripts/bench/datasets/<name>.py` with a class that implements
 Predictions and scoring are shared: when the dataset's ground truth is not
 markdown, convert it to markdown in `download` so that `score` applies as is.
 
+## Dataset references
+
+Cases 036 and 006 use `references/manifest.csv` v1.2.0. CI verifies the
+revision and digest in the [Dataset lock](../scripts/bench/dataset.lock.json).
+Use `--dataset` or `ACESSILIA_TEST_DATASET_DIR` to select another checkout
+or export. When a revision declares the versioned layout, its manifest and
+required references must be valid.
+
+Scorecards record the task, page and object scope, the criteria and the
+reference identity. An export verified against the lock records the SHA in
+`expected_revision`. Reports distinguish missing artifacts, execution
+failures and criteria without evaluation. See [ADR-0043](adr/0043-dataset-reference-contract.md)
+for the contract.
+
 ## Math reference case
 
-`python -m scripts.bench.math_case` scores one whole document instead of a
-page dataset: `velocidade-instantanea.pdf` (id `036` in
-[acessilia-dataset](https://github.com/A11yDevs/acessilia-dataset), under
-`input/math-reference/`), a five-page pdfTeX calculus handout with inline and
-display math, a numbered equation and math in table headers. Its ground truth
-lists the expected LaTeX of every formula (`ground_truth.csv`) and the text,
-structure and speech checks formulas do not cover (`expectations.json`).
+`python -m scripts.bench.math_case` scores outputs for
+`velocidade-instantanea.pdf` (Dataset case 036). References in
+`references/math/036/` cover display formulas, inline math, table headers
+and cells, and selected text, structure and speech rules. The speech rules
+check lexical markers and leave full verbalization quality unevaluated.
 
 ```bash
 # Process the PDF through the core, then score it (Toolbox and model provider needed)
@@ -352,16 +355,9 @@ uv run python -m scripts.bench.math_case run --pdf /tmp/036-base.pdf --out var/b
 
 ## Presentation reference case
 
-`python -m scripts.bench.slide_case` scores the accessible outputs of
-`006.pdf`, a 42-slide chemistry deck (id `006` in
-[acessilia-dataset](https://github.com/A11yDevs/acessilia-dataset), under
-`input/presentation-reference/`). The ground truth lists the text, pictures,
-tables and formulas expected on each slide; `expectations.json` holds the
-slide count, the deck and slide titles, and the patterns that must never reach
-a reader (an undescribed picture, folded labels, raw LaTeX, a collapsed table
-row, text read across two slides). The input copy in
-`tests/fixtures/presentations/grandezas-e-medidas-42pgs.pdf` is byte-identical
-to the dataset's.
+`python -m scripts.bench.slide_case` uses `references/presentation/006/`
+to score TXT or PDF/UA output for the 42 slides of case 006. It covers text,
+images, tables, formulas and selected structure and output-safety checks.
 
 ```bash
 # Score the TXT or PDF/UA a job delivered (PDF/UA needs pdftotext)
@@ -379,15 +375,21 @@ and the forbidden patterns. A table row the layout interleaves may still be
 found in the PDF/UA's content-stream order, and the report counts those
 separately. Like the other cases, the numbers track deltas between runs.
 
-The reference is the audited dataset revision `8e51a1f` (acessilia-dataset#12):
-304 annotations, 292 evaluable by the legacy scorer. The scorer does not yet
-consume `audit.chart_data`, `audit.table_semantics`, `audit.object_associations`
-or the twelve `table` objects; its results are lexical/structural proxies, not
-semantic approval. `tests/test_slide_case_e2e.py` is a manual/slow case
-(`CORE_SLIDE_CASE=1`) against the deployed core, pinned by dataset and PDF
-hashes; it applies per-format regression floors and tracks the known product
-gaps in #868, #869 and #870. See
-[tests/README.md](../tests/README.md#end-to-end-tests).
+The text reader checks slide content, forbidden patterns and titles. Table
+dimensions, object semantics and cache behavior are outside this scorecard's
+scope. For partial selections, deck title and total slide count remain
+unevaluated. Comparison requires compatible references, criteria, protocol
+and scope. To compare TXT with PDF/UA, pass
+`--cross-format-method pdftotext-layout-raw-v1`.
+
+## Historical comparator
+
+`scripts/compare_pipelines.py` uses `historical-heuristic-v1` and the
+[versioned fixtures](../tests/fixtures/pipeline-comparison/manifest.json).
+Its verdict compares token sets and block counts. Use the matching Dataset
+inputs. The report credits the historical source when the fixture hash
+matches the manifest. A failure in single-file mode writes a diagnostic
+report and exits with status 1.
 
 ## Dr.DocBench experiment snapshot
 

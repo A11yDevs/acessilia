@@ -180,15 +180,6 @@ confirmação no manifesto não são aceitos como resultados concluídos.
 Use um ambiente isolado para a execução. Um gateway compartilhado exige
 política de admissão, janela de execução e condição de parada.
 
-Os scorecards de 036 e 006 resolvem o recorte anotado por tarefa no manifesto
-versionado do Dataset. O CI usa a revisão e o digest do
-[lock do Dataset](../scripts/bench/dataset.lock.json). Use `--dataset` ou
-`ACESSILIA_TEST_DATASET_DIR` para selecionar um checkout ou exportação
-compatível. Um manifesto de transição inválido gera erro de avaliação.
-Os canônicos históricos em `tests/fixtures/pipeline-comparison/` registram
-o protocolo anterior de comparação e têm identidade própria. Consulte os
-[contratos de avaliação](benchmark-evaluations.pt-br.md).
-
 ## Adaptador de compatibilidade e migração
 
 O adaptador do Benchmark fixado em `810c748` usa a factory de compatibilidade
@@ -266,16 +257,28 @@ Predições e pontuação são compartilhadas: quando o ground truth do dataset 
 for markdown, converta-o para markdown no `download`, para que o `score` se
 aplique sem mudanças.
 
+## Referências do Dataset
+
+Os casos 036 e 006 usam `references/manifest.csv` v1.2.0. O CI verifica a
+revisão e o digest no [lock do Dataset](../scripts/bench/dataset.lock.json).
+Use `--dataset` ou `ACESSILIA_TEST_DATASET_DIR` para escolher outro checkout
+ou exportação. Se a revisão declara o layout versionado, o manifesto e as
+referências obrigatórias precisam ser válidos.
+
+O scorecard registra o recorte por tarefa, página e objeto, os critérios e a
+identidade das referências. Uma exportação verificada pelo lock registra o
+SHA em `expected_revision`. Os relatórios distinguem falta de artefato,
+falha de execução e critério sem avaliação. Consulte a [ADR-0043](adr/0043-dataset-reference-contract.pt-br.md)
+para o contrato.
+
 ## Caso de referência de matemática
 
-`python -m scripts.bench.math_case` pontua um documento inteiro em vez de um
-dataset de páginas: `velocidade-instantanea.pdf` (id `036` no
-[acessilia-dataset](https://github.com/A11yDevs/acessilia-dataset), em
-`input/math-reference/`), uma apostila de cálculo de cinco páginas em pdfTeX,
-com matemática inline e display, uma equação numerada e matemática nos
-cabeçalhos de tabela. O ground truth lista o LaTeX esperado de cada fórmula
-(`ground_truth.csv`) e as verificações de texto, estrutura e fala que as
-fórmulas não cobrem (`expectations.json`).
+`python -m scripts.bench.math_case` avalia as saídas de
+`velocidade-instantanea.pdf`, caso 036 do Dataset. As referências em
+`references/math/036/` cobrem fórmulas destacadas e inline, cabeçalhos e
+células de tabela e verificações selecionadas de texto, estrutura e fala.
+As regras de fala avaliam marcadores lexicais. A qualidade da verbalização
+integral fica fora dessa avaliação.
 
 ```bash
 # Processa o PDF no core e pontua (precisa do Toolbox e do provedor de modelo)
@@ -362,17 +365,10 @@ uv run python -m scripts.bench.math_case run --pdf /tmp/036-base.pdf --out var/b
 
 ## Caso de referência de apresentação
 
-`python -m scripts.bench.slide_case` pontua as saídas acessíveis de `006.pdf`,
-um deck de química de 42 slides (id `006` no
-[acessilia-dataset](https://github.com/A11yDevs/acessilia-dataset), em
-`input/presentation-reference/`). O ground truth lista o texto, as imagens, as
-tabelas e as fórmulas esperados em cada slide; `expectations.json` guarda a
-contagem de slides, o título do deck e os títulos dos slides, além dos padrões
-que nunca podem chegar ao leitor (uma imagem sem descrição, rótulos dobrados,
-LaTeX cru, uma linha de tabela colapsada, texto lido atravessando dois slides).
-A cópia da entrada em
-`tests/fixtures/presentations/grandezas-e-medidas-42pgs.pdf` é byte-idêntica à
-do dataset.
+`python -m scripts.bench.slide_case` usa `references/presentation/006/`
+para pontuar o TXT ou o PDF/UA dos 42 slides do caso 006. A referência
+descreve texto, imagens, tabelas, fórmulas e verificações de estrutura e
+segurança de saída.
 
 ```bash
 # Pontuar o TXT ou o PDF/UA entregue por um job (o PDF/UA precisa de pdftotext)
@@ -391,15 +387,21 @@ ainda pode ser encontrada na ordem do fluxo de conteúdo do PDF/UA, e o
 relatório conta esses casos à parte. Como nos outros casos, os números
 acompanham deltas entre execuções.
 
-A referência é a revisão auditada `8e51a1f` do dataset (acessilia-dataset#12):
-304 anotações, 292 avaliáveis pelo scorer legado. O scorer ainda não consome
-`audit.chart_data`, `audit.table_semantics`, `audit.object_associations` nem os
-doze objetos `table`; os resultados são proxies lexicais/estruturais, não
-aprovação semântica. `tests/test_slide_case_e2e.py` é um caso manual/slow
-(`CORE_SLIDE_CASE=1`) contra o core implantado, fixado por hashes do dataset e
-do PDF; ele aplica pisos de regressão por formato e acompanha os gaps conhecidos
-nas #868, #869 e #870. Veja
-[tests/README.pt-br.md](../tests/README.pt-br.md#testes-end-to-end).
+O leitor de texto verifica conteúdo por slide, padrões proibidos e títulos.
+Dimensões de tabela, semântica de objetos e comportamento de cache ficam fora
+do scorecard. Em recortes parciais, o total de slides e o título do deck ficam
+sem avaliação. A comparação exige referências, critérios, protocolo e recorte
+compatíveis. Para comparar TXT com PDF/UA, informe
+`--cross-format-method pdftotext-layout-raw-v1`.
+
+## Comparador histórico
+
+`scripts/compare_pipelines.py` usa o protocolo heurístico
+`historical-heuristic-v1` e as [fixtures versionadas](../tests/fixtures/pipeline-comparison/manifest.json).
+O veredito compara conjuntos de palavras e contagens de blocos. Use as
+entradas correspondentes do Dataset. O relatório registra a origem histórica
+quando o hash da fixture confere com o manifesto. Uma falha em modo de
+arquivo único retorna código 1 e grava o relatório de diagnóstico.
 
 ## Snapshot dos experimentos do Dr.DocBench
 

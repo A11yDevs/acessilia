@@ -43,7 +43,11 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(REPO))
 
 from scripts.bench.dataset_reference import git_revision  # noqa: E402
-from scripts.bench.run_manifest import atomic_write_json, lock_run_directory  # noqa: E402
+from scripts.bench.run_manifest import (  # noqa: E402
+    atomic_write_json,
+    lock_run_directory,
+    sha256_file,
+)
 
 REPORT_NAME = "comparison_report.json"
 METADATA_NAME = "run-metadata.json"
@@ -57,32 +61,40 @@ COMPARISON_LIMITATIONS = [
 ]
 
 
-def _file_sha256(path: Path) -> str | None:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
-
-
-def _fixture_source_revision(reference_path: Path) -> str | None:
-    """Return the source revision recorded for a Core-owned historical fixture."""
+def _fixture_source_revision(reference_path: Path, reference_sha256: str) -> str | None:
+    """Identify an unchanged reference listed in the historical fixture manifest."""
     manifest_path = reference_path.parent.parent / "manifest.json"
     if not manifest_path.is_file():
         return None
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         relative = reference_path.resolve().relative_to(manifest_path.parent.resolve()).as_posix()
-        if any(case.get("canonical") == relative for case in manifest.get("cases", [])):
-            return manifest.get("source_revision")
-    except (OSError, ValueError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return None
+
+    cases = manifest.get("cases") if isinstance(manifest, dict) else None
+    if not isinstance(cases, list):
+        return None
+    if any(
+        isinstance(case, dict)
+        and case.get("canonical") == relative
+        and case.get("canonical_sha256") == reference_sha256
+        for case in cases
+    ):
+        revision = manifest.get("source_revision")
+        return revision if isinstance(revision, str) else None
     return None
 
 
-def _evaluation_identity(file_path: Path, reference_path: Path, reference: dict[str, Any]) -> dict[str, Any]:
+def _evaluation_identity(
+    reference_path: Path, reference: dict[str, Any], reference_sha256: str,
+) -> dict[str, Any]:
     return {
         "protocol": COMPARISON_PROTOCOL,
         "scope": "whole canonical document",
-        "input_sha256": _file_sha256(file_path),
-        "reference_sha256": _file_sha256(reference_path),
-        "reference_source_revision": _fixture_source_revision(reference_path),
+        "input_sha256": None,
+        "reference_sha256": reference_sha256,
+        "reference_source_revision": _fixture_source_revision(reference_path, reference_sha256),
         "canonical_schema_version": reference.get("schema_version"),
         "output_mode": "canonical-json",
     }
@@ -440,6 +452,10 @@ def _compute_verdict(comparison: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
+class ComparisonExecutionError(RuntimeError):
+    """The pipeline failed and its comparison report has been written."""
+
+
 async def run_comparison(
     file_path: Path,
     reference_path: Path,
@@ -449,6 +465,7 @@ async def run_comparison(
     planner_backend: str = "internal",
     execute_plan: bool = False,
     enable_ocr: bool = False,
+    check: bool = False,
 ) -> Path:
     """Run PDDL+Toolbox and compare against a reference canonical document.
 
@@ -460,12 +477,16 @@ async def run_comparison(
         planner_backend: PDDL planner backend.
         execute_plan: Whether to execute the plan.
         enable_ocr: Whether to enable OCR.
+        check: Raise ComparisonExecutionError after writing a failed run report.
     """
     with lock_run_directory(output_dir):
-        return await _run_comparison(
+        report_path, toolbox_ok = await _run_comparison(
             file_path, reference_path, output_dir, mode,
             planner_backend=planner_backend, execute_plan=execute_plan, enable_ocr=enable_ocr,
         )
+        if check and not toolbox_ok:
+            raise ComparisonExecutionError(f"Toolbox failed; see {report_path}")
+        return report_path
 
 
 async def _run_comparison(
@@ -477,7 +498,7 @@ async def _run_comparison(
     planner_backend: str,
     execute_plan: bool,
     enable_ocr: bool,
-) -> Path:
+) -> tuple[Path, bool]:
     outputs = tuple(output_dir / name for name in (REPORT_NAME, METADATA_NAME, *TOOLBOX_ARTIFACTS))
     sources = {file_path.resolve(), reference_path.resolve()}
     if any(path.resolve() in sources for path in outputs):
@@ -485,8 +506,11 @@ async def _run_comparison(
     for path in outputs:
         path.unlink(missing_ok=True)
 
-    reference = json.loads(reference_path.read_text(encoding="utf-8"))
+    reference_bytes = reference_path.read_bytes()
+    reference = json.loads(reference_bytes.decode("utf-8"))
+    reference_sha256 = hashlib.sha256(reference_bytes).hexdigest()
 
+    identity = _evaluation_identity(reference_path, reference, reference_sha256)
     report: dict[str, Any] = {
         "source_file": str(file_path.resolve()),
         "reference_file": str(reference_path.resolve()),
@@ -494,7 +518,7 @@ async def _run_comparison(
         "mode": mode,
         "comparison_protocol": COMPARISON_PROTOCOL,
         "comparison_limitations": COMPARISON_LIMITATIONS,
-        "evaluation_identity": _evaluation_identity(file_path, reference_path, reference),
+        "evaluation_identity": identity,
         "engines": {},
         "comparison": {},
     }
@@ -503,6 +527,8 @@ async def _run_comparison(
     tmpdir = Path(tempfile.mkdtemp(prefix=".compare-", dir=output_dir))
     toolbox_start = time.perf_counter()
     try:
+        input_sha256 = sha256_file(file_path)
+        identity["input_sha256"] = input_sha256
         toolbox = await _run_toolbox(
             file_path, tmpdir, mode=mode,
             planner_backend=planner_backend,
@@ -510,6 +536,8 @@ async def _run_comparison(
             enable_ocr=enable_ocr,
         )
         toolbox_elapsed = time.perf_counter() - toolbox_start
+        if sha256_file(file_path) != input_sha256:
+            raise RuntimeError(f"input changed during comparison: {file_path}")
         summary = _summarize_document(toolbox["canonical"])
         for name, key in zip(TOOLBOX_ARTIFACTS, ("structured", "canonical"), strict=True):
             atomic_write_json(output_dir / name, toolbox[key])
@@ -556,13 +584,12 @@ async def _run_comparison(
         "enable_ocr": enable_ocr,
     }, artifacts)
 
-    # Console summary
-    print(_format_comparison_summary(
-        report.get("comparison", {}),
-        report["engines"].get("toolbox", {}).get("elapsed_s", 0),
-    ))
+    if toolbox_ok:
+        print(_format_comparison_summary(report["comparison"], report["engines"]["toolbox"]["elapsed_s"]))
+    else:
+        print(report["verdict"])
 
-    return report_path
+    return report_path, toolbox_ok
 
 
 # ---------------------------------------------------------------------------
@@ -776,17 +803,21 @@ def main() -> int:
             print("Erro: --reference e obrigatorio no modo single-file")
             return 1
         output_dir = args.output_dir.resolve() / args.input.stem
-        asyncio.run(
-            run_comparison(
-                file_path=args.input.resolve(),
-                reference_path=args.reference,
-                output_dir=output_dir,
-                mode=args.mode,
-                planner_backend=args.planner,
-                execute_plan=args.execute_plan,
-                enable_ocr=args.enable_ocr,
+        try:
+            asyncio.run(
+                run_comparison(
+                    file_path=args.input.resolve(),
+                    reference_path=args.reference,
+                    output_dir=output_dir,
+                    mode=args.mode,
+                    planner_backend=args.planner,
+                    execute_plan=args.execute_plan,
+                    enable_ocr=args.enable_ocr,
+                    check=True,
+                )
             )
-        )
+        except ComparisonExecutionError:
+            return 1
         return 0
 
 

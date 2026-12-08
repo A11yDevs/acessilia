@@ -5,74 +5,52 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 - **Status:** Proposed
 - **Date:** 2026-11-11
 - **Components:** Dataset, Core, Toolbox
-- **Issues:** [Dataset #9](https://github.com/A11yDevs/acessilia-dataset/issues/9), [Core #388](https://github.com/A11yDevs/acessilia/issues/388), [Toolbox #141](https://github.com/A11yDevs/acessilia-toolbox/issues/141)
+- **Issues:** [Dataset reference layout](https://github.com/A11yDevs/acessilia-dataset/issues/9),
+  [Core scorecards](https://github.com/A11yDevs/acessilia/issues/388),
+  [Toolbox provider](https://github.com/A11yDevs/acessilia-toolbox/issues/141)
 
 ## Context
 
-The Core's math and presentation benchmarks and the Toolbox Dataset provider
-used paths in the legacy Dataset layout. Some consumers followed a moving
-revision. Moving the references or removing the legacy splits in place could
-break them. The reference manifest also needs to distinguish the availability
-of a file from the annotations that apply to an input and task.
+Core scorecards and the Toolbox provider rely on Dataset paths and annotation
+semantics. During migration, both consumers need a versioned manifest and a
+revision that keeps the legacy paths available.
 
 ## Decision
 
-- The Dataset owns the input and reference manifest schemas and the schemas of
-  the referenced files. It publishes them alongside the data at the same
-  revision and validates them in CI. Contract changes declare a version and
-  the supported migration.
-- The Core owns benchmark criteria, scorecard protocols and historical
-  comparison fixtures. Its CI pins a Dataset commit and checks the references
-  without a Toolbox service. The public benchmark readers also support local
-  trees and record the Git revision when available and the reference digest.
-  For exports verified against the lock, the pinned commit is recorded as
-  `expected_revision`. Comparisons require
-  matching reference identity, criteria and protocol.
-- The Toolbox owns its published API schemas and resolves Dataset inputs and
-  references at the same immutable commit. The effective commit enters cache
-  keys and provenance. Coverage and selectors live in versioned item metadata.
-  Changes to a published response schema require compatibility review and
-  follow the Toolbox's contract versioning policy. The review for this
-  transition retains the Dataset response schemas at `@1`: `sha256` and
-  `artifact_id` were already nullable in `DatasetArtifactRef` and could be
-  serialized as null, so their schema change corrects the published
-  declaration. The public item, artifact reference, and split schemas continue
-  to allow additional properties. Producer models retain their existing
-  validation. The optional `deprecated` split field is additive. Required fields are
-  unchanged, and every response shape emitted by the existing provider remains
-  valid; the optional flag adds deprecation information. No capability version
-  bump is required for this transition. Removing a field,
-  making an optional field required, narrowing a value type, or changing the
-  meaning of an existing field requires a new major schema/capability version
-  and a consumer migration.
-- The new manifest takes precedence when the revision declares the new layout.
-  Consumers report a missing, malformed or unsupported required manifest or
-  reference as an error. A valid empty collection, a task without annotation
-  and an annotated negative have distinct meanings.
+| Component | Responsibility |
+|---|---|
+| Dataset | Publish and validate input, reference and content schemas at the same revision as the files. Declare the version and supported migration for contract changes. |
+| Core | Own evaluation criteria, scorecard protocols and historical fixtures. Verify the pinned references in CI without a Toolbox service. See [the benchmark guide](../bench.md#dataset-references) for local exports and comparison rules. |
+| Toolbox | Own public response schemas. Resolve inputs and references at one immutable SHA, and record it in cache keys and provenance. Publish coverage and selectors in the item metadata. |
+
+When a revision declares the new layout, consumers require a valid manifest
+and all required references. Empty collections, tasks without annotations
+and annotated negatives remain distinct states.
+
+The Toolbox response remains at `@1`. The schemas accept `null` for
+`sha256` and `artifact_id`, matching existing responses, and add the optional
+`deprecated` split field. Required fields, extension properties and producer
+validation stay as defined by the existing contract. Removing fields,
+requiring formerly optional fields, narrowing a type or changing field
+semantics requires a new major schema or capability version and a migration.
 
 ### Migration order
 
-1. Prepare and verify both consumers against the published legacy commit.
-   Preserve the fixtures they need with source revisions and hashes.
-2. Publish and tag a compatible Dataset revision with `references/` and the
-   legacy paths side by side. With one pull request per repository, the
-   compatibility revision can be published before the consumer pull requests
-   merge because it keeps the legacy layout intact.
-3. Update both consumers to the same exact Dataset commit and run their CI.
-   Verify that the pinned commit is fetchable from the upstream repository.
-   If the merge strategy changes its SHA, retain the exact pinned commit under
-   the transition tag or update both pins to the published commit.
-4. Retire the legacy paths in a separately tagged revision after both
-   consumers migrate and their regression checks pass. Ship the Toolbox
-   deprecation flag for at least one release before dropping the public
-   splits from the default layout. Keep explicit historical revisions
-   accessible under the documented provider policy.
+1. Verify both consumers against the legacy commit. Preserve regression
+   fixtures with their source revisions and hashes.
+2. Review Dataset permissions and tag an immutable transition commit with
+   the versioned references and legacy paths side by side.
+3. Point both consumers to the same fetchable upstream SHA and run their CI.
+   If the merge changes the SHA, keep the tested commit reachable via the
+   transition tag or update both pins to the published commit.
+4. Retire the legacy paths in a later tag after both consumers pass their
+   regressions. Ship the Toolbox deprecation flag for at least one release
+   before removing the splits from the default layout. Keep explicit
+   historical revisions accessible under the provider policy.
 
 ## Consequences
 
-The consumers can migrate independently while the layouts coexist. The
-Dataset validator checks the schema and migrated file hashes. The Core's
-offline smoke test and the Toolbox's pinned-fixture contract tests verify
-consumer compatibility. Publication still depends on the Dataset's
-permissions review, and the contract tests do not establish redistribution
-rights.
+Each consumer can migrate independently while the layouts coexist. The Dataset
+validator checks the schemas and migration hashes. Core's offline smoke test
+and Toolbox's pinned-fixture tests check consumer compatibility. Maintainers
+review redistribution permissions before publication.

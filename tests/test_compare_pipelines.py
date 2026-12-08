@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import hashlib
 import json
 import os
 import subprocess
@@ -298,12 +299,14 @@ class TestPipelineRunnerWiring:
         async def runner_using_missing_helper(*_args: object, **_kwargs: object) -> dict:
             raise NameError("name '_run_pddl_toolbox' is not defined")
 
+        source = tmp_path / "input.pdf"
+        source.write_bytes(b"fixture")
         monkeypatch.setattr(compare_pipelines, "_run_toolbox", runner_using_missing_helper)
 
         with pytest.raises(NameError, match="_run_pddl_toolbox"):
             asyncio.run(
                 run_comparison(
-                    file_path=tmp_path / "input.pdf",
+                    file_path=source,
                     reference_path=self._write_reference(tmp_path),
                     output_dir=tmp_path / "out",
                 )
@@ -315,11 +318,13 @@ class TestPipelineRunnerWiring:
         async def failing_runner(*_args: object, **_kwargs: object) -> dict:
             raise RuntimeError("toolbox offline")
 
+        source = tmp_path / "input.pdf"
+        source.write_bytes(b"fixture")
         monkeypatch.setattr(compare_pipelines, "_run_toolbox", failing_runner)
 
         report_path = asyncio.run(
             run_comparison(
-                file_path=tmp_path / "input.pdf",
+                file_path=source,
                 reference_path=self._write_reference(tmp_path),
                 output_dir=tmp_path / "out",
             )
@@ -329,6 +334,23 @@ class TestPipelineRunnerWiring:
         assert report["engines"]["toolbox"]["status"] == "error"
         assert report["engines"]["toolbox"]["error_type"] == "RuntimeError"
         assert "toolbox offline" in report["verdict"]
+
+    def test_missing_input_is_reported_without_starting_toolbox(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        async def unexpected_runner(*_args: object, **_kwargs: object) -> dict:
+            raise AssertionError("Toolbox was called for a missing input")
+
+        monkeypatch.setattr(compare_pipelines, "_run_toolbox", unexpected_runner)
+        source = tmp_path / "missing.pdf"
+        report_path = asyncio.run(
+            run_comparison(source, self._write_reference(tmp_path), tmp_path / "out")
+        )
+        report = json.loads(report_path.read_text())
+        assert report["engines"]["toolbox"]["status"] == "error"
+        assert report["engines"]["toolbox"]["error_type"] == "FileNotFoundError"
+        assert source.name in report["verdict"]
+        assert report["evaluation_identity"]["input_sha256"] is None
 
     def test_failed_retry_does_not_publish_old_toolbox_artifacts(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -358,6 +380,88 @@ class TestPipelineRunnerWiring:
         assert not (output / "toolbox.canonical.json").exists()
         assert not (output / "toolbox.structured.json").exists()
         assert (output / "operator-notes.txt").is_file()
+
+    @pytest.mark.parametrize("provider_failed", [False, True])
+    def test_single_file_cli_reports_toolbox_failures(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        provider_failed: bool,
+    ) -> None:
+        reference = self._write_reference(tmp_path)
+        source = tmp_path / "input.pdf"
+        source.write_bytes(b"test input")
+        output = tmp_path / "out"
+        monkeypatch.setattr(sys, "argv", [
+            "compare-pipelines", str(source), "--reference", str(reference), "--output-dir",
+            str(output),
+        ])
+
+        async def runner(*_args: object, **_kwargs: object) -> dict:
+            if provider_failed:
+                raise RuntimeError("toolbox offline")
+            return {"structured": {}, "canonical": {"sections": []}}
+
+        monkeypatch.setattr(compare_pipelines, "_run_toolbox", runner)
+        status = compare_pipelines.main()
+        console = capsys.readouterr().out
+        report = json.loads((output / source.stem / "comparison_report.json").read_text())
+        assert status == int(provider_failed)
+        assert report["verdict"] in console
+        if provider_failed:
+            assert "toolbox offline" in console
+            assert "DIVERGENTE" not in console
+
+    @pytest.mark.parametrize("modified", [False, True])
+    def test_only_verified_fixture_bytes_are_attributed_to_a_historical_revision(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, modified: bool
+    ) -> None:
+        root = tmp_path / "fixtures"
+        reference = root / "canonical/001.json"
+        reference.parent.mkdir(parents=True)
+        original = b'{"sections": []}'
+        revision = "1" * 40
+        (root / "manifest.json").write_text(json.dumps({
+            "source_revision": revision,
+            "cases": [
+                {"canonical": "canonical/001.json", "canonical_sha256": hashlib.sha256(original).hexdigest()},
+            ],
+        }))
+        contents = b'{"sections": [], "title": "changed"}' if modified else original
+        reference.write_bytes(contents)
+        source = tmp_path / "input.pdf"
+        source.write_bytes(b"test input")
+
+        async def runner(*_args: object, **_kwargs: object) -> dict:
+            return {"structured": {}, "canonical": {"sections": []}}
+
+        monkeypatch.setattr(compare_pipelines, "_run_toolbox", runner)
+        report_path = asyncio.run(run_comparison(source, reference, tmp_path / "out"))
+        identity = json.loads(report_path.read_text())["evaluation_identity"]
+        assert identity["reference_sha256"] == hashlib.sha256(contents).hexdigest()
+        assert identity["reference_source_revision"] == (None if modified else revision)
+
+    def test_changed_input_does_not_publish_a_comparison(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        source = tmp_path / "input.pdf"
+        source.write_bytes(b"original")
+        replacement = tmp_path / "replacement.pdf"
+        replacement.write_bytes(b"replacement")
+        output = tmp_path / "out"
+
+        async def runner(file_path: Path, *_args: object, **_kwargs: object) -> dict:
+            replacement.replace(file_path)
+            assert file_path.read_bytes() == b"replacement"
+            return {"structured": {}, "canonical": {"sections": []}}
+
+        monkeypatch.setattr(compare_pipelines, "_run_toolbox", runner)
+        report_path = asyncio.run(run_comparison(source, self._write_reference(tmp_path), output))
+        report = json.loads(report_path.read_text())
+        assert report["engines"]["toolbox"]["status"] == "error"
+        assert "input changed" in report["engines"]["toolbox"]["error"]
+        assert report["comparison"] == {}
+        metadata = json.loads((output / "run-metadata.json").read_text())
+        assert metadata["status"] == "execution_failure"
+        assert not (output / "toolbox.canonical.json").exists()
 
     def test_retired_reference_entry_point_stays_removed(self) -> None:
         """The duplicate reference runner deleted in #646 must not return."""

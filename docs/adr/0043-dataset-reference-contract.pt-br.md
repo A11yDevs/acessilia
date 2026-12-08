@@ -5,76 +5,53 @@ Também disponível em **inglês (EUA)**: [English version](0043-dataset-referen
 - **Status:** Proposta
 - **Data:** 2026-11-11
 - **Componentes:** Dataset, Core, Toolbox
-- **Issues:** [Dataset #9](https://github.com/A11yDevs/acessilia-dataset/issues/9), [Core #388](https://github.com/A11yDevs/acessilia/issues/388), [Toolbox #141](https://github.com/A11yDevs/acessilia-toolbox/issues/141)
+- **Issues:** [Referências do Dataset](https://github.com/A11yDevs/acessilia-dataset/issues/9),
+  [Scorecards do Core](https://github.com/A11yDevs/acessilia/issues/388),
+  [Provider da Toolbox](https://github.com/A11yDevs/acessilia-toolbox/issues/141)
 
 ## Contexto
 
-Os benchmarks de matemática e apresentação do Core e o provider do Dataset na
-Toolbox usavam caminhos do layout legado. Alguns consumidores seguiam uma
-revisão móvel. Mover as referências ou retirar os splits legados na mesma
-revisão poderia quebrar esses consumidores. O manifesto de referências também
-precisa distinguir a disponibilidade de um arquivo das anotações aplicáveis a
-uma entrada e tarefa.
+Os scorecards do Core e o provider da Toolbox dependem dos caminhos e das
+anotações do Dataset. Durante a migração, os dois consumidores precisam de um
+manifesto versionado e de uma revisão que preserve os caminhos legados.
 
 ## Decisão
 
-- O Dataset é responsável pelos esquemas dos manifestos de entradas e
-  referências e pelos esquemas dos arquivos referenciados. Publica esses
-  esquemas junto aos dados na mesma revisão e os valida no CI. Mudanças de
-  contrato declaram a versão e a migração suportada.
-- O Core é responsável pelos critérios dos benchmarks, pelos protocolos dos
-  scorecards e pelas fixtures de comparação histórica. Seu CI fixa um commit
-  do Dataset e verifica as referências sem o serviço da Toolbox. Os leitores
-  públicos também aceitam cópias locais e registram o digest das referências e
-  a revisão Git quando disponível. Para exportações verificadas pelo lock, o
-  commit fixado é registrado em `expected_revision`. Comparações exigem a mesma identidade de referência, os mesmos
-  critérios e o mesmo protocolo.
-- A Toolbox é responsável pelos esquemas da sua API pública e resolve entradas
-  e referências do Dataset no mesmo commit imutável. O commit efetivo integra
-  as chaves de cache e a proveniência. A cobertura e os seletores ficam em
-  metadados versionados do item. Mudanças em esquemas de resposta publicados
-  passam por revisão de compatibilidade e seguem a política de versionamento
-  de contratos da Toolbox. A revisão desta transição mantém os esquemas de
-  resposta do Dataset em `@1`: `sha256` e `artifact_id` já eram anuláveis em
-  `DatasetArtifactRef` e podiam ser serializados como null; portanto, a mudança
-  corrige a declaração publicada. Os esquemas públicos de item, referência de
-  artefato e split continuam aceitando propriedades adicionais. Os modelos
-  produtores mantêm a validação existente. O campo opcional `deprecated`
-  do split é aditivo. Os campos obrigatórios permanecem iguais, e todas as formas de
-  resposta que o provider já emitia continuam válidas; o campo opcional
-  acrescenta a informação de depreciação. Essas correções e essa adição não
-  exigem bump da versão da capability. Remover um campo, tornar obrigatório um campo opcional,
-  restringir um tipo de valor ou alterar o significado de um campo existente
-  exige uma nova versão major do schema/capability e migração dos consumidores.
-- O manifesto novo tem precedência quando a revisão declara o layout novo.
-  Os consumidores sinalizam como erro a ausência, a invalidez ou a versão
-  incompatível de um manifesto ou referência obrigatória. Uma coleção vazia
-  válida, uma tarefa sem anotação e um negativo anotado têm significados distintos.
+| Componente | Responsabilidade |
+|---|---|
+| Dataset | Publicar e validar os schemas de entradas, referências e conteúdo na mesma revisão dos arquivos. Declarar a versão e a migração compatível quando o contrato mudar. |
+| Core | Manter os critérios de avaliação, os protocolos dos scorecards e as fixtures históricas. Verificar no CI as referências fixadas sem acionar a Toolbox. Consulte os [o guia de benchmarks](../bench.pt-br.md#referências-do-dataset) para exportações locais e regras de comparação. |
+| Toolbox | Manter os schemas das respostas públicas. Resolver entradas e referências no mesmo SHA imutável e registrá-lo nas chaves de cache e na proveniência. Publicar cobertura e seletores nos metadados do item. |
+
+Quando uma revisão declara o layout novo, os consumidores exigem um manifesto
+válido e todas as referências obrigatórias. Coleção vazia, tarefa sem anotação
+e negativo anotado continuam sendo estados distintos.
+
+A Toolbox mantém a versão `@1` das respostas. Os schemas aceitam `null` em
+`sha256` e `artifact_id`, como nas respostas existentes, e acrescentam o campo
+opcional `deprecated` ao split. Valem os mesmos campos obrigatórios, campos
+adicionais e regras de validação do produtor. Remover campos, tornar um campo
+opcional obrigatório, restringir tipos ou mudar o significado de um campo
+exige uma nova versão principal do schema ou da capacidade e uma migração.
 
 ### Ordem da migração
 
-1. Preparar e verificar os dois consumidores contra o commit legado publicado.
-   Preservar as fixtures necessárias com revisões de origem e hashes.
-2. Publicar e marcar com tag uma revisão compatível do Dataset que mantenha
-   `references/` e os caminhos legados lado a lado. Com um pull request por
-   repositório, a revisão de compatibilidade pode ser publicada antes do merge
-   dos PRs dos consumidores porque preserva o layout legado.
-3. Atualizar os dois consumidores para o mesmo commit exato do Dataset e
-   executar o CI de ambos. Verificar que o commit fixado pode ser obtido do
-   repositório de origem. Se a estratégia de merge mudar o SHA, manter a tag
-   de transição no commit exato fixado ou atualizar os dois pins para o commit
-   publicado.
-4. Retirar os caminhos legados em outra revisão com tag, após a migração dos
-   consumidores e a aprovação dos testes de regressão. Publicar o indicador de
-   depreciação na Toolbox por pelo menos uma release antes de retirar os splits
-   públicos do layout padrão. Manter acessíveis as revisões históricas
-   explícitas conforme a política documentada do provider.
+1. Verificar os dois consumidores com o commit legado. Preservar as fixtures
+   de regressão com as revisões de origem e os hashes.
+2. Revisar as permissões do Dataset e marcar com uma tag um commit imutável
+   que mantenha as referências versionadas e os caminhos legados lado a lado.
+3. Fixar o mesmo SHA acessível no upstream nos dois consumidores e rodar o
+   CI de ambos. Se o merge mudar o SHA, manter o commit testado acessível
+   pela tag de transição ou apontar os dois pins para o commit publicado.
+4. Remover os caminhos legados em outra tag, após os testes de regressão dos
+   dois consumidores. Publicar o indicador de depreciação na Toolbox por
+   pelo menos uma release antes de retirar os splits do layout padrão.
+   Manter revisões históricas explícitas acessíveis pela política do provider.
 
 ## Consequências
 
-Os consumidores podem migrar de forma independente enquanto os dois layouts
-coexistirem. O validador do Dataset verifica o esquema e os hashes dos
-arquivos migrados. O smoke offline do Core e os testes de contrato da Toolbox
-com a fixture fixada verificam a compatibilidade dos consumidores. A
-publicação continua condicionada à revisão das permissões do Dataset. Os
-testes de contrato não verificam direitos de redistribuição.
+Cada consumidor pode migrar no seu ritmo enquanto os layouts coexistem. O
+validador do Dataset confere os schemas e os hashes da migração. O smoke test
+offline do Core e os testes de fixture fixada da Toolbox verificam a
+compatibilidade. Cabe aos mantenedores revisar as permissões de
+redistribuição antes de publicar.
