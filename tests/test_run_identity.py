@@ -139,7 +139,12 @@ def test_the_fusion_reuse_identity_leaves_out_what_does_not_change_the_payload()
 
 
 def _stored_fusion(tmp_path, config):
-    from acessilia_core.manifest.toolbox_extractor import _persist_fusion_reuse
+    from dataclasses import asdict
+
+    from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+        persist_fusion_reuse,
+    )
+    from docstruct.policy import FusionPolicy
     from tests.test_dual_provider_fusion import _dual_payload, _make_manifest
 
     manifest = _make_manifest(tmp_path)
@@ -147,8 +152,8 @@ def _stored_fusion(tmp_path, config):
     source.write_bytes(b"%PDF-run-identity")
     manifest.source.sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
     payload = _dual_payload()
-    manifest.extractor.configuration["fusion_reuse"] = _persist_fusion_reuse(
-        source, payload, None, data_dir=tmp_path / "data",
+    manifest.extractor.configuration["fusion_reuse"] = persist_fusion_reuse(
+        source, payload, asdict(FusionPolicy()), data_dir=tmp_path / "data",
         identity=fusion_reuse_identity(config.fusion, config.toolbox),
     )
     return manifest, payload

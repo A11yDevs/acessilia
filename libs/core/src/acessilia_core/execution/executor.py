@@ -56,6 +56,7 @@ from acessilia_core.manifest.models import (
     reset_structural_remaps,
     structural_remaps,
 )
+from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import NominalPlan, PlanStep
 from acessilia_sdk.toolbox import (
@@ -675,7 +676,7 @@ class ExecutorAgent:
             if isinstance(exc, (
                 ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
                 ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
-                ToolboxProviderOutputInvalid,
+                ToolboxProviderOutputInvalid, FusionCandidateBindingError,
             )):
                 # An authority refusal cannot authorize another method under
                 # an independent authority; preserve it without a replan.
@@ -688,7 +689,12 @@ class ExecutorAgent:
                 # same treatment: ADR-0040 forbids giving it an implicit
                 # alternative-method replan, even though it is a distinct,
                 # non-cancellation type. The original exception, not a
-                # generic RuntimeError, keeps it visible to the caller.
+                # generic RuntimeError, keeps it visible to the caller. A
+                # retained Toolbox fusion candidate failing its own contract's
+                # invariants (#804 F1b) gets the same treatment for the same
+                # reason: it is the candidate's own evidence failing
+                # validation, not a quality gap a single-provider replan
+                # should paper over.
                 obligation.status = "failed"
                 raise
             # A closed runner is lifecycle, not capacity: it stays an

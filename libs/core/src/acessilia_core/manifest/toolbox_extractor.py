@@ -21,12 +21,14 @@ from acessilia_core.i18n.log_messages import (
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
 )
 from acessilia_core.logger import logger
+from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+    produce_dual_fusion as _produce_dual_fusion_record,
+)
 from acessilia_core.ports import (
     RemoteOperations,
     operation_fingerprint,
     remote_operation,
 )
-from acessilia_core.run_identity import fusion_reuse_identity
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client, resume_config
 from acessilia_sdk.toolbox import (
     ToolboxAuthorityMismatch,
@@ -45,6 +47,7 @@ from acessilia_sdk.toolbox import (
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
 
 if TYPE_CHECKING:
+    from acessilia_core.pipeline.fusion import FusionCandidateProvider
     from docstruct.policy import FusionPolicy
 
 
@@ -162,6 +165,7 @@ class ToolboxManifestExtractor:
         artifact_client: ToolboxArtifactClient | None = None,
         enable_ocr: bool = True,
         fusion_policy: FusionPolicy | None = None,
+        fusion_candidate_provider: FusionCandidateProvider | None = None,
     ) -> None:
         # Clients passed in are reused and left open. Otherwise each extraction
         # builds its own and closes them: extract() runs every document on a
@@ -171,6 +175,11 @@ class ToolboxManifestExtractor:
         self.enable_ocr = enable_ocr
         # Policy for FUSION_MODE=dual; None keeps the fusion stack's default.
         self.fusion_policy = fusion_policy
+        # The preparatory ``fusion-candidate@1`` seam (#804 F1b). No production
+        # binding supplies one: Toolbox PR #266 publishes an internal
+        # composition, not a public capability. While it is None, the local
+        # fusion below is the explicit transitional producer.
+        self.fusion_candidate_provider = fusion_candidate_provider
 
     def extract(
         self,
@@ -673,24 +682,20 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         data_dir: Path,
     ) -> dict[str, Any]:
-        from acessilia_core.pipeline.fusion import (
-            apply_page_routes,
-            fuse_extraction_payloads,
-        )
+        from acessilia_core.pipeline.fusion import apply_page_routes
 
-        fusion = fuse_extraction_payloads(
+        fusion, reuse, candidate, candidate_ref = _produce_dual_fusion_record(
             primary_result,
             secondary_result,
+            source_path=source_path,
             primary_provider=primary_provider,
             secondary_provider=secondary_provider,
-            policy=self.fusion_policy,
-        )
-        reuse = _persist_fusion_reuse(
-            source_path,
-            fusion,
-            self.fusion_policy,
+            fusion_config=fusion_config,
+            toolbox_config=toolbox_config,
             data_dir=data_dir,
-            identity=fusion_reuse_identity(fusion_config, toolbox_config),
+            fusion_policy=self.fusion_policy,
+            fusion_policy_record=_fusion_policy_dict(self.fusion_policy),
+            fusion_candidate_provider=self.fusion_candidate_provider,
         )
         replaced: dict[int, list[dict[str, Any]]] = {}
         result = primary_result
@@ -701,7 +706,7 @@ class ToolboxManifestExtractor:
                 fusion["fusion_evidence"]["pages"],
                 secondary_provider=secondary_provider,
             )
-        return {
+        envelope = {
             **result,
             "fusion_reuse": reuse,
             "fusion": {
@@ -718,6 +723,16 @@ class ToolboxManifestExtractor:
                 data_dir=data_dir,
             ),
         }
+        if candidate is not None:
+            from acessilia_core.manifest.toolbox_fusion_candidate import (
+                fusion_candidate_evidence,
+            )
+
+            envelope["fusion_candidate"] = {
+                **fusion_candidate_evidence(candidate),
+                "record": candidate_ref,
+            }
+        return envelope
 
     def _build_extraction_configuration(
         self,
@@ -746,6 +761,10 @@ class ToolboxManifestExtractor:
             "artifact_id": artifact_id,
             "cache_key": cache_key,
         }
+        if result.get("fusion_candidate") is not None:
+            # Candidate identity/evidence, kept distinct from the adoption the
+            # planned fusion handler records later (#804 F1b).
+            config["fusion_candidate"] = result["fusion_candidate"]
         if extraction_failures:
             config["extraction_degraded"] = True
             config["extraction_failures"] = extraction_failures
@@ -754,39 +773,13 @@ class ToolboxManifestExtractor:
         return config
 
 
-def _persist_fusion_reuse(
-    source_path: Path, payload: dict,
-    policy: FusionPolicy | None,
-    *,
-    data_dir: Path,
-    identity: dict,
-) -> dict:
-    """Store a fused extraction for the dual-provider fusion handler to reuse.
-
-    ``identity`` is the run's :func:`~acessilia_core.run_identity.fusion_reuse_identity`:
-    the record keeps it as the provenance of the payload (the fusion options,
-    the deployment and providers, the strategy version), and the handler
-    reuses the payload only for a run with the same identity (#544).
-    """
+def _fusion_policy_dict(policy: Any) -> dict:
+    """The JSON-ready policy the reuse record stores (ADR-0016, #544)."""
     from dataclasses import asdict
 
     from docstruct.policy import FusionPolicy
 
-    content = json.dumps({
-        "source_sha256": file_sha256(source_path),
-        "identity": identity,
-        "policy": asdict(policy or FusionPolicy()),
-        "payload": payload,
-    }, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    digest = hashlib.sha256(content).hexdigest()
-    path = data_dir / "artifacts" / "fusion" / f"inputs-{digest}.json"
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    except OSError:
-        logger.warning("Could not persist fusion evidence; extraction will need to run again")
-        return {}
-    return {"path": str(path), "sha256": digest}
+    return asdict(policy or FusionPolicy())
 
 
 #: Time kept back from the extraction-wide deadline, when the secondary has a

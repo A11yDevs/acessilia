@@ -244,7 +244,9 @@ def _reuse_identity():
 def test_dual_fusion_reuses_verified_inputs(tmp_path, monkeypatch, corrupt):
     import json
 
-    from acessilia_core.manifest.toolbox_extractor import _persist_fusion_reuse
+    from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+        persist_fusion_reuse,
+    )
     from tests.test_dual_provider_fusion import _dual_payload, _make_manifest
 
     manifest = _make_manifest(tmp_path)
@@ -253,7 +255,14 @@ def test_dual_fusion_reuses_verified_inputs(tmp_path, monkeypatch, corrupt):
     manifest.source.sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     payload = _dual_payload()
-    ref = _persist_fusion_reuse(source, payload, None, data_dir=paths_config().data_dir, identity=_reuse_identity())
+    from dataclasses import asdict
+
+    from docstruct.policy import FusionPolicy
+
+    ref = persist_fusion_reuse(
+        source, payload, asdict(FusionPolicy()),
+        data_dir=paths_config().data_dir, identity=_reuse_identity(),
+    )
     manifest.extractor.configuration["fusion_reuse"] = ref
     path = Path(ref["path"])
     record = json.loads(path.read_bytes())
@@ -401,7 +410,9 @@ def test_route_uses_structure_when_text_agrees(kind):
 def test_reuse_accepts_effective_custom_policy(tmp_path, monkeypatch):
     from dataclasses import asdict
 
-    from acessilia_core.manifest.toolbox_extractor import _persist_fusion_reuse
+    from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+        persist_fusion_reuse,
+    )
     from docstruct.policy import FusionPolicy
     from tests.test_dual_provider_fusion import _dual_payload, _make_manifest
 
@@ -412,7 +423,10 @@ def test_reuse_accepts_effective_custom_policy(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, 'data_dir', tmp_path)
     policy = FusionPolicy(align_tau=0.4)
     payload = _dual_payload()
-    manifest.extractor.configuration['fusion_reuse'] = _persist_fusion_reuse(source, payload, policy, data_dir=paths_config().data_dir, identity=_reuse_identity())
+    manifest.extractor.configuration['fusion_reuse'] = persist_fusion_reuse(
+        source, payload, asdict(policy),
+        data_dir=paths_config().data_dir, identity=_reuse_identity(),
+    )
     manifest.extractor.configuration['fusion_policy'] = asdict(policy)
     assert fusion_handlers._reusable_fusion_payload(manifest, core_config()) == payload
     manifest.extractor.configuration['fusion_policy'] = asdict(FusionPolicy(align_tau=0.8))
@@ -441,7 +455,9 @@ def test_reextract_uses_effective_custom_policy(tmp_path, monkeypatch):
 def test_handler_reuses_matching_policy_and_reextracts_with_changed_policy(tmp_path, monkeypatch):
     from dataclasses import asdict
 
-    from acessilia_core.manifest.toolbox_extractor import _persist_fusion_reuse
+    from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+        persist_fusion_reuse,
+    )
     from docstruct.policy import FusionPolicy
     from tests.test_dual_provider_fusion import _dual_payload, _make_manifest
 
@@ -453,7 +469,10 @@ def test_handler_reuses_matching_policy_and_reextracts_with_changed_policy(tmp_p
     original = FusionPolicy(align_tau=0.4)
     changed = FusionPolicy(align_tau=0.8)
     payload = _dual_payload()
-    manifest.extractor.configuration['fusion_reuse'] = _persist_fusion_reuse(source, payload, original, data_dir=paths_config().data_dir, identity=_reuse_identity())
+    manifest.extractor.configuration['fusion_reuse'] = persist_fusion_reuse(
+        source, payload, asdict(original),
+        data_dir=paths_config().data_dir, identity=_reuse_identity(),
+    )
     manifest.extractor.configuration['fusion_policy'] = asdict(original)
     calls = []
     def extract(path, *, artifact_id=None, policy=None, secondary_provider=None, toolbox=None):

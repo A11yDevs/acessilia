@@ -267,10 +267,14 @@
       "libs/sdk/src/acessilia_sdk/toolbox/clients/math.py:ToolboxMathClient.convert_result",
       "libs/sdk/src/acessilia_sdk/toolbox/clients/math.py:ToolboxMathClient.verbalize_result",
       "libs/sdk/src/acessilia_sdk/toolbox/clients/media_inspect.py:ToolboxMediaInspectClient.inspect_result"
+    ],
+    [
+      "libs/core/src/acessilia_core/manifest/toolbox_extractor.py:ToolboxManifestExtractor.__init__",
+      "libs/sdk/src/acessilia_sdk/cli.py:_Context.__init__"
     ]
   ],
   "totals": {
-    "groups": 56,
-    "functions_in_groups": 155
+    "groups": 57,
+    "functions_in_groups": 157
   }
 }
