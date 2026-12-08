@@ -50,6 +50,14 @@ def _staging_snapshot_without(capability_id):
     return snapshot_from_payloads(capabilities, payload["providers"], fetched_at=0.0)
 
 
+def _staging_snapshot_with_added_version(capability_id, version):
+    """The staging snapshot with an extra, coexisting published version of a capability."""
+    payload = json.loads(CONTRACT_SNAPSHOT.read_text(encoding="utf-8"))
+    base = next(item for item in payload["capabilities"] if item["id"] == capability_id)
+    capabilities = [*payload["capabilities"], {**base, "version": version}]
+    return snapshot_from_payloads(capabilities, payload["providers"], fetched_at=0.0)
+
+
 def _fuse_manifest(methods=FUSE_METHODS):
     obligation = _obligation("fuse-providers", ["el-1"], methods)
     obligation.method_costs = {m: DEFAULT_METHOD_COSTS[m] for m in methods}
@@ -88,6 +96,15 @@ def test_default_providers_pass_against_the_staging_catalogue() -> None:
     decision = toolbox_gate.evaluate(
         FUSE_METHODS, _staging_snapshot(), mode="enforce", config=_config()
     )
+
+    assert decision.blocked == {}
+    assert decision.unavailable_methods == []
+
+
+def test_a_coexisting_newer_version_does_not_block_a_client_requiring_the_published_older_one() -> None:
+    """``document.structure.extract`` needs v1; staging here also publishes v2 alongside it."""
+    snapshot = _staging_snapshot_with_added_version("document.structure.extract", 2)
+    decision = toolbox_gate.evaluate(FUSE_METHODS, snapshot, mode="enforce", config=_config())
 
     assert decision.blocked == {}
     assert decision.unavailable_methods == []

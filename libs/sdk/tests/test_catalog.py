@@ -50,6 +50,17 @@ def test_revision_changes_with_bindings() -> None:
     assert _snapshot().revision != _snapshot(providers=fewer).revision
 
 
+def test_revision_changes_when_a_coexisting_version_is_added_or_removed() -> None:
+    coexisting = [*CAPABILITIES, {"id": "document.ocr", "version": 1, "providers": ["docling-ocr"]}]
+    assert _snapshot(capabilities=coexisting).revision != _snapshot().revision
+
+
+def test_revision_of_coexisting_versions_ignores_their_order() -> None:
+    coexisting = [*CAPABILITIES, {"id": "document.ocr", "version": 1, "providers": ["docling-ocr"]}]
+    reordered = list(reversed(coexisting))
+    assert _snapshot(capabilities=coexisting).revision == _snapshot(capabilities=reordered).revision
+
+
 def test_bindings_come_from_registered_providers() -> None:
     """``teleocr`` is declared by the manifest but not registered."""
     snapshot = _snapshot()
@@ -79,6 +90,36 @@ def test_each_missing_requirement_names_its_reason(requirement, reason) -> None:
     assert reason in message
 
 
+def test_coexisting_versions_accept_a_client_requiring_the_older_one() -> None:
+    """``document.ocr`` has ``contract_version=1``; the Toolbox also offers v2."""
+    coexisting = [*CAPABILITIES, {"id": "document.ocr", "version": 1, "providers": ["docling-ocr"]}]
+    snapshot = _snapshot(capabilities=coexisting)
+    assert snapshot.capabilities["document.ocr"] == frozenset({1, 2})
+    assert missing_requirements(snapshot, [Requirement("document.ocr", "docling-ocr")]) == []
+
+
+def test_coexisting_versions_still_reject_a_version_neither_publishes() -> None:
+    """``document.structure.extract`` needs v1; the Toolbox here only offers v2 and v3."""
+    published_2_and_3 = [
+        entry for entry in CAPABILITIES if entry["id"] != EXTRACT
+    ] + [
+        {"id": EXTRACT, "version": 2, "providers": ["docling"]},
+        {"id": EXTRACT, "version": 3, "providers": ["docling"]},
+    ]
+    snapshot = _snapshot(capabilities=published_2_and_3)
+    assert snapshot.capabilities[EXTRACT] == frozenset({2, 3})
+    [message] = missing_requirements(snapshot, [Requirement(EXTRACT, "docling")])
+    assert "publica v2, v3, cliente espera v1" in message
+
+
+def test_publishing_only_an_older_version_rejects_a_client_requiring_a_newer_one() -> None:
+    """``pdf.render`` needs v2; the Toolbox here only offers v1."""
+    only_v1 = [*CAPABILITIES, {"id": "pdf.render", "version": 1, "providers": ["any"]}]
+    snapshot = _snapshot(capabilities=only_v1)
+    [message] = missing_requirements(snapshot, [Requirement("pdf.render", "any")])
+    assert "publica v1, cliente espera v2" in message
+
+
 def test_without_a_snapshot_every_requirement_fails_closed() -> None:
     requirements = [Requirement(EXTRACT, "docling")]
     assert missing_requirements(None, requirements) == [
@@ -93,7 +134,7 @@ def test_allowlist_is_checked_even_without_a_snapshot() -> None:
 
 def test_absent_version_means_v1() -> None:
     unversioned = [{"id": EXTRACT}]
-    assert _snapshot(capabilities=unversioned).capabilities == {EXTRACT: 1}
+    assert _snapshot(capabilities=unversioned).capabilities == {EXTRACT: frozenset({1})}
 
 
 @pytest.mark.parametrize("version", ["abc", "2", 0, -1, True, 1.5])
