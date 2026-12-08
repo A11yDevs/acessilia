@@ -14,7 +14,6 @@ the document of a run that never had the retired kind.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import replace
 from typing import Any
 from unittest.mock import patch
 
@@ -65,18 +64,31 @@ def _core_0_3_36():
         DEFAULT_METHOD_COSTS,
         V23_OBLIGATION_BY_KIND,
     )
+    from acessilia_core.manifest.detectors.types import NeedCandidate
     from acessilia_core.manifest.retired import RETIRED_OBLIGATION_KINDS
     from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
     from acessilia_core.planning.toolbox_gate import LOCAL_METHODS
+    from docstruct.text.latex import normalize_latex
 
     rationale, _ = V23_OBLIGATION_BY_KIND["normalize-formula"]
     detect = detectors.detect_text_and_formula_normalizations
 
     def planned(elements):
-        return [
-            replace(item, emit_obligation=True) if item.kind == "normalize-formula" else item
-            for item in detect(elements)
-        ]
+        candidates = list(detect(elements))
+        for element in elements:
+            text = element.text or ""
+            if element.type == "formula" and text:
+                normalized = normalize_latex(text)
+                if normalized != text:
+                    candidates.append(
+                        NeedCandidate(
+                            "normalize-formula",
+                            [element],
+                            {"before": text, "after": normalized},
+                            emit_obligation=True,
+                        )
+                    )
+        return candidates
 
     with (
         patch.dict(RETIRED_OBLIGATION_KINDS, clear=True),

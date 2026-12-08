@@ -129,10 +129,10 @@ def test_v23_obligations_require_concrete_signals_and_cover_catalog():
         "normalize-text",
     }
     assert {item.kind for item in obligations} == expected
-    # ``normalize-formula`` (#804) and ``guard-repetition`` (#986) are
-    # observed without an obligation.
+    # ``guard-repetition`` (#986) is observed without an obligation;
+    # ``normalize-formula`` (#804, #1111) is no longer emitted on new manifests.
     assert {item.kind for item in observations} == {
-        f"{kind}-detected" for kind in expected | {"normalize-formula", "guard-repetition"}
+        f"{kind}-detected" for kind in expected | {"guard-repetition"}
     }
     assert all(item.target_ids for item in obligations)
 

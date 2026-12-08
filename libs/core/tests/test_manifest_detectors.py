@@ -77,7 +77,7 @@ def _element(
 # ---------------------------------------------------------------------------
 
 
-def test_detect_text_and_formula_normalizations_emits_both_in_order() -> None:
+def test_detect_text_and_formula_normalizations_emits_prose_only_and_skips_formulas() -> None:
     formula = _element("el-f", "formula", text=r"\( x + 1 \)")
     prose = _element("el-p", "paragraph", text="ef\ufb01cient\u00a0text")
     clean = _element("el-c", "paragraph", text="Already clean text.")
@@ -85,15 +85,12 @@ def test_detect_text_and_formula_normalizations_emits_both_in_order() -> None:
 
     candidates = detect_text_and_formula_normalizations([formula, prose, clean, code])
 
-    assert [c.kind for c in candidates] == ["normalize-formula", "normalize-text"]
-    assert candidates[0].targets == [formula]
-    assert candidates[0].evidence["before"] == r"\( x + 1 \)"
-    assert candidates[0].evidence["after"] != candidates[0].evidence["before"]
+    assert [c.kind for c in candidates] == ["normalize-text"]
     # Equal reading_order uses the id tie-breaker, independently of input order.
-    assert candidates[1].targets == [clean, prose]
+    assert candidates[0].targets == [clean, prose]
     reordered = detect_text_and_formula_normalizations([formula, clean, prose, code])
-    assert reordered[1].targets == candidates[1].targets
-    assert candidates[1].evidence == {
+    assert reordered[0].targets == candidates[0].targets
+    assert candidates[0].evidence == {
         "scope": "page",
         "page_number": 1,
         "elements": 2,
@@ -450,7 +447,9 @@ def test_materialize_needs_deduplicates_filters_skeleton_order_and_hashes_long_i
 
 def test_builder_inspect_document_needs_materializes_with_default_catalog() -> None:
     formula = _element("el-1", "formula", text=r"\( x^2 \)")
-    obs, obls = builder.inspect_document_needs([formula])
-    assert [o.kind for o in obs] == ["normalize-formula-detected"]
-    # Observation only since #804: the conversions strip the delimiters.
-    assert obls == []
+    prose = _element("el-2", "paragraph", text="Plain text.")
+    # Delimited formulas emit neither observation nor obligation (#804, #1111).
+    assert builder.inspect_document_needs([formula]) == ([], [])
+    obs, obls = builder.inspect_document_needs([formula, prose])
+    assert [o.kind for o in obs] == ["normalize-text-detected"]
+    assert [o.kind for o in obls] == ["normalize-text"]

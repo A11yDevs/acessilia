@@ -335,10 +335,10 @@ class TestV23Costs:
         from acessilia_core.planning.domain_bundle import V23_OBLIGATION_KINDS
 
         assert set(V23_OBLIGATION_KINDS) == set(V23_OBLIGATION_BY_KIND)
-        # No obligation, no method: #804 and #986.
-        observation_only = {"normalize-formula", "guard-repetition"}
+        # Retired v2.3 kinds have no admissible methods (#804/#1111 and #986).
+        retired_kinds = {"normalize-formula", "guard-repetition"}
         for kind, (_, methods) in V23_OBLIGATION_BY_KIND.items():
-            assert bool(methods) is (kind not in observation_only), kind
+            assert bool(methods) is (kind not in retired_kinds), kind
             for method in methods:
                 assert method in DEFAULT_METHOD_COSTS, f"{kind}: {method} sem custo"
 

@@ -185,13 +185,25 @@ async def test_a_classification_without_an_answer_keeps_the_formula_path(monkeyp
 @pytest.mark.asyncio
 async def test_a_reclassified_drawing_leaves_no_formula_obligation_behind(monkeypatch):
     from acessilia_core.manifest.builder import inspect_document_needs
+    from acessilia_core.manifest.models import Observation
 
     manifest = manifest_for("Na+ + Cl-")
     observations, obligations = inspect_document_needs(manifest.elements)
     manifest.observations.extend(observations)
     manifest.obligations.extend(obligations)
     assert {o.kind for o in manifest.obligations} == {"verbalize-formula"}
-    assert [o.kind for o in manifest.observations if o.kind.startswith("normalize-formula")]
+    assert not [o for o in manifest.observations if o.kind.startswith("normalize-formula")]
+    # Seed a legacy pre-#1111 observation to verify reclassification cleanup on historical manifests.
+    manifest.observations.append(
+        Observation(
+            id="observation-normalize-formula-1",
+            kind="normalize-formula-detected",
+            severity="info",
+            message="Legacy formula normalization observation.",
+            target_ids=[manifest.elements[0].id],
+        )
+    )
+    manifest.summary.observation_count = len(manifest.observations)
     install_vision(monkeypatch, VisionOutput(
         kind="description", description="A drawn sodium chloride lattice.",
         language="en", confidence=0.8,
