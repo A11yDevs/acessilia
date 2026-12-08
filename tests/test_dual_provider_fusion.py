@@ -19,6 +19,7 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
     SourceDocument,
 )
+from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
 from acessilia_core.pipeline.handlers.common import _missing_obligation
 from acessilia_core.pipeline.handlers.fusion import (
     _handle_dual_provider_fusion_method,
@@ -404,6 +405,7 @@ def test_pddl_does_not_replan_a_cancelled_dual_fusion_to_single_provider(tmp_pat
 @pytest.mark.parametrize("error", [
     ToolboxProviderOutputInvalid, ToolboxAuthorityMismatch,
     ToolboxAuthoritySubstituted, ToolboxAuthorityUnconfirmed,
+    FusionCandidateBindingError,
 ])
 def test_pddl_does_not_replan_a_refused_dual_fusion_to_single_provider(
     tmp_path, monkeypatch, error
@@ -412,6 +414,10 @@ def test_pddl_does_not_replan_a_refused_dual_fusion_to_single_provider(
 
     Even though single-provider is admissible, these errors must reach the
     executor as refusals without the ordinary alternative-method replan.
+    ``FusionCandidateBindingError`` joins this list for the same reason
+    (#804 F1b, RV-07): a retained Toolbox candidate failing its own
+    contract's invariants is not a quality gap single-provider should
+    recover from.
     """
     source = tmp_path / "source.pdf"
     source.write_bytes(b"%PDF-test")

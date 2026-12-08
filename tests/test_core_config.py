@@ -534,7 +534,10 @@ async def test_a_replan_runs_on_the_executor_of_its_run(monkeypatch) -> None:
             "acessilia_core.agents.informational_structural:InformationalStructuralAgent.process",
             "paths",
         ),
-        ("acessilia_core.manifest.toolbox_extractor:_persist_fusion_reuse", "data_dir"),
+        (
+            "acessilia_core.manifest.toolbox_fusion_candidate_records:persist_fusion_reuse",
+            "data_dir",
+        ),
         ("acessilia_core.manifest.toolbox_extractor:_persist_secondary_extraction", "data_dir"),
         ("acessilia_core.pipeline.handlers.fusion:_persist_fusion_payload", "data_dir"),
         ("acessilia_core.pipeline.handlers.inspection:_save_region_artifact", "data_dir"),

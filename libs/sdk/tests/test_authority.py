@@ -26,6 +26,7 @@ from acessilia_sdk.toolbox.errors import (
 )
 from acessilia_sdk.toolbox.operation import (
     AUTHORITY_ID_HEADER,
+    authority_ids_match,
     current_operation,
     operation_context,
 )
@@ -291,12 +292,13 @@ def test_gate_is_a_no_op_when_the_call_did_not_opt_into_verification() -> None:
         check_operation_response_authority(response, None, base_url=BASE_URL)
 
 
-def test_gate_is_a_no_op_without_a_bound_expectation() -> None:
+def test_verified_gate_refuses_without_a_bound_expectation() -> None:
     response = httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-b"})
     with operation_context("task", "op-1", verify_authority=True):
-        check_operation_response_authority(
-            response, current_operation(), base_url=BASE_URL
-        )
+        with pytest.raises(ToolboxAuthorityUnconfirmed):
+            check_operation_response_authority(
+                response, current_operation(), base_url=BASE_URL
+            )
 
 
 def test_gate_raises_when_verification_is_requested_and_the_response_disagrees() -> None:
@@ -311,7 +313,7 @@ def test_gate_raises_when_verification_is_requested_and_the_response_disagrees()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("identity", ["UNKNOWN", "unknown", " UNKNOWN ", ""])
+@pytest.mark.parametrize("identity", ["UNKNOWN", "unknown", " UNKNOWN ", "UNKNOWN/", ""])
 @pytest.mark.parametrize("field", ["header", "body"])
 async def test_unknown_and_blank_are_never_positive_identities(identity, field):
     probe = await _probe(
@@ -346,3 +348,78 @@ async def test_real_discovery_409_identity_is_classified_as_substitution():
             probe = await probe_authority(http, expected="store-original")
     with pytest.raises(ToolboxAuthoritySubstituted):
         confirm_authority(probe, expected="store-original", base_url=BASE_URL)
+
+
+@pytest.mark.asyncio
+async def test_discovery_preserves_disclosed_identity_and_accepts_historical_binding():
+    probe = await _probe(
+        lambda r: r.get(f"{BASE_URL}/v1/operations/authority").respond(
+            200, headers={AUTHORITY_ID_HEADER: "store-a/"}, json={"authority_id": "store-a/"},
+        )
+    )
+    assert confirm_authority(probe, expected="store-a/", base_url=BASE_URL).authority_id == "store-a/"
+    assert confirm_authority(probe, expected="store-a", base_url=BASE_URL).authority_id == "store-a/"
+
+
+@pytest.mark.asyncio
+async def test_historical_equivalence_cannot_override_a_conflicting_discovery_body():
+    with respx.mock() as router:
+        router.get(f"{BASE_URL}/v1/operations/authority").respond(
+            409, headers={AUTHORITY_ID_HEADER: "store-a/"},
+            json={"code": "authority_mismatch", "authority_id": "store-other"},
+        )
+        async with httpx.AsyncClient(base_url=BASE_URL) as http:
+            probe = await probe_authority(http, expected="store-a")
+    with pytest.raises(ToolboxAuthorityUnconfirmed):
+        confirm_authority(probe, expected="store-a", base_url=BASE_URL)
+
+
+@pytest.mark.parametrize("expected,observed,matches", [
+    ("store-a", "store-a/", True), ("store-a/", "store-a", True),
+    ("store-a", "store-a//", True), ("store-a", "store-b/", False),
+    ("store-a", "STORE-A", False), ("store-a/", "store-a%2F", False),
+    (None, None, False), ("", "", False), ("UNKNOWN", "UNKNOWN/", False),
+    ("store-a", None, False), ("store-a", 42, False),
+])
+def test_authority_comparison_preserves_historical_equivalence_and_unknown(expected, observed, matches):
+    assert authority_ids_match(expected, observed) is matches
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body_identity", [None, 123, "store-other/"])
+async def test_discovery_rejects_invalid_or_divergent_body_with_matching_header(body_identity):
+    probe = await _probe(
+        lambda r: r.get(f"{BASE_URL}/v1/operations/authority").respond(
+            200, headers={AUTHORITY_ID_HEADER: "store-a"}, json={"authority_id": body_identity},
+        )
+    )
+    with pytest.raises(ToolboxAuthorityUnconfirmed):
+        confirm_authority(probe, expected="store-a", base_url=BASE_URL)
+
+
+@pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
+@pytest.mark.parametrize("body_identity", [None, "", "UNKNOWN", 42, "store-b", "store-b/"])
+def test_response_header_cannot_override_an_invalid_or_divergent_body(body_identity, content_type):
+    response = httpx.Response(
+        200, headers={AUTHORITY_ID_HEADER: "store-a", "Content-Type": content_type},
+        json={"authority_id": body_identity},
+    )
+    error = ToolboxAuthoritySubstituted if body_identity in ("store-b", "store-b/") else ToolboxAuthorityUnconfirmed
+    with pytest.raises(error):
+        check_response_authority(response, expected="store-a", base_url=BASE_URL)
+
+
+@pytest.mark.parametrize("identity", [None, "UNKNOWN", ""])
+@pytest.mark.asyncio
+async def test_direct_verified_transport_without_expected_identity_never_dispatches(identity):
+    from acessilia_sdk.toolbox.transport import execute_capability
+
+    with respx.mock(assert_all_called=False) as router:
+        execution = router.post(f"{BASE_URL}/v1/capabilities/document.ocr:execute").respond(
+            200, headers={AUTHORITY_ID_HEADER: "store-a"}, json={"status": "succeeded"},
+        )
+        async with httpx.AsyncClient(base_url=BASE_URL) as http:
+            with operation_context("task", "operation", authority_id=identity, verify_authority=True):
+                with pytest.raises(ToolboxAuthorityUnconfirmed):
+                    await execute_capability(http, "document.ocr", provider="docling-ocr", artifact_id="input")
+        assert not execution.called

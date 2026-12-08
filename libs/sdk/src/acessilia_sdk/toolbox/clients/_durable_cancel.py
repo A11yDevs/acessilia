@@ -15,6 +15,7 @@ from acessilia_sdk.toolbox.operation import (
     EXPECTED_AUTHORITY_ID_HEADER,
     OPERATION_ID_HEADER,
     TASK_ID_HEADER,
+    authority_ids_match,
     new_attempt_id,
     normalize_authority_id,
 )
@@ -110,7 +111,7 @@ async def cancel_bound_operation(
     Client-side preflight cannot close that race; response checks can only
     reject evidence from the wrong store, never undo its mutation.
     """
-    authority = normalize_authority_id(expected)
+    authority = normalize_authority_id(expected, verified=True)
     if authority is None or authority.casefold() == "unknown":
         raise ValueError("durable cancellation requires its original authority")
 
@@ -121,19 +122,20 @@ async def cancel_bound_operation(
                 http, expected=authority,
                 request_headers=_headers(task_id, operation_id, authority),
             )
-            if probe.outcome != "confirmed" or probe.authority_id != authority:
+            if probe.outcome != "confirmed" or not authority_ids_match(authority, probe.authority_id):
                 details.append(f"{endpoint.base_url}: {probe.detail}")
                 continue
+            assert probe.authority_id is not None
             response = await http.post(
                 f"/v1/operations/{quote(operation_id, safe='')}:cancel",
-                headers=_headers(task_id, operation_id, authority),
+                headers=_headers(task_id, operation_id, probe.authority_id),
                 timeout=httpx.Timeout(timeout_seconds),
             )
             # A refusal, timeout, 404 or invalid result from this POST ends the
             # request. Another independent authority is never a fallback.
             return _validate(
                 response, task_id=task_id, operation_id=operation_id,
-                authority=authority, endpoint=endpoint.base_url,
+                authority=probe.authority_id, endpoint=endpoint.base_url,
             )
         raise ValueError("original cancellation authority not confirmed: " + "; ".join(details))
 

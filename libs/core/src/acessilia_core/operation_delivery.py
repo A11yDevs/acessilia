@@ -18,7 +18,10 @@ from acessilia_core.observations import (
     PlanBinding,
     read_correlated_observation,
 )
-from acessilia_core.ports import CallOperationSlot
+from acessilia_core.ports import (
+    CallOperationSlot,
+    RetainedOperationOutcome as RetainedOperationOutcome,
+)
 from acessilia_core.remote_call_correlation import (
     CorrelatedOperations,
     call_request_fingerprint,

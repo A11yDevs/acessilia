@@ -137,6 +137,27 @@ def test_restored_prose_forms_a_new_cohort_without_renormalizing_old_targets():
     assert [(item.target_ids, item.status) for item in goals] == [(["old"], "satisfied"), (["restored"], "candidate")]
 
 
+def test_restoring_a_heading_recomputes_heading_gaps_locally_not_from_bootstrap_facts():
+    """RV-06 (#804 F1a): a routed page's lost block was never seen by the
+    Toolbox at bootstrap time, so any heading-gap fact it published then is
+    already stale once rescue restores a heading here -- Core cannot ask a
+    bootstrap-time fact about an element the Toolbox never extracted.
+    ``_add_restored_needs`` calls ``_derive_processing_needs`` with no
+    ``heading_gap_facts`` by design, not by omission: this locks in that the
+    rescue path keeps finding a real gap the local computation introduces,
+    documented as residual F2 migration debt in
+    docs/architecture/bootstrap-facts-f1a.md rather than left unretired by
+    oversight.
+    """
+    title = _element("title", kind="title")
+    restored = _element("restored-heading", kind="heading")
+    restored.hierarchy_level = 3  # a level-3 heading right after a title is a gap
+    manifest = build_manifest([title, restored], [])
+    _add_restored_needs(manifest, [restored], legacy_unicode_repair="off")
+    gaps = [ob for ob in manifest.obligations if ob.kind == "repair-heading-hierarchy"]
+    assert [ob.target_ids for ob in gaps] == [["restored-heading"]]
+
+
 def test_upgrade_replan_keeps_legitimate_history_and_removes_an_obsolete_implicit_edge(monkeypatch):
     registry = tuple(
         steps.DocumentStep(

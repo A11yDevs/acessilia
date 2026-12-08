@@ -44,6 +44,7 @@ from acessilia_sdk.toolbox.operation import (
     AUTHORITY_ID_HEADER,
     EXPECTED_AUTHORITY_ID_HEADER,
     OperationContext,
+    authority_ids_match,
     normalize_authority_id,
 )
 
@@ -87,8 +88,8 @@ def diagnostic_fingerprint(payload: object) -> str | None:
 
 
 def _positive_identity(value: str | None) -> str | None:
-    identity = normalize_authority_id(value)
-    return None if identity is None or identity.casefold() == "unknown" else identity
+    identity = normalize_authority_id(value, verified=True)
+    return identity if authority_ids_match(identity, identity) else None
 
 
 async def probe_authority(
@@ -115,12 +116,13 @@ async def probe_authority(
     if response.status_code == 401:
         return AuthorityProbe("failed", None, None, "unauthorized")
     # The authenticated #259 discovery surface returns its actual authority
-    # on 409 mismatch. It proves substitution, never permission to dispatch.
+    # on 409 mismatch. Confirm it against the journal's historical form before
+    # deciding substitution; pre-upgrade bindings may have lost a trailing slash.
     header_field = response.headers.get(AUTHORITY_ID_HEADER)
     if response.status_code == 409 and expected and _positive_identity(header_field) != expected:
         disclosed = _positive_identity(header_field)
         if disclosed is not None:
-            return AuthorityProbe("confirmed", disclosed, None, "http 409 authority mismatch")
+            return _probe_payload(response, header_field)
     if not response.is_success:
         return AuthorityProbe("failed", None, None, f"http {response.status_code}")
     return _probe_payload(response, header_field)
@@ -138,9 +140,9 @@ def _probe_payload(response: httpx.Response, header_field: str | None) -> Author
     body_field = payload.get("authority_id")
     if header_field is not None and _positive_identity(header_field) is None:
         return AuthorityProbe("undisclosed", None, fingerprint, "no authority_id published")
-    if body_field is not None and (
+    if "authority_id" in payload and (
         not isinstance(body_field, str)
-        or (header_field is not None and _positive_identity(body_field) != _positive_identity(header_field))
+        or (header_field is not None and not authority_ids_match(body_field, header_field))
     ):
         return AuthorityProbe("failed", None, fingerprint, "inconsistent authority response")
     disclosed = _positive_identity(
@@ -170,7 +172,8 @@ def confirm_authority(
       substitution -- and never a match either, including when ``expected``
       is itself ``None`` (a first admission cannot bind an identity nobody
       confirmed).
-    - ``expected is not None`` and it differs from ``probe.authority_id``:
+    - ``expected is not None`` and it differs from ``probe.authority_id``
+      under the pre-upgrade journal normalization:
       raises :class:`ToolboxAuthoritySubstituted` -- a confirmed, positively
       disclosed different identity.
     - Otherwise: returns the confirmed identity (``first_admission=True``
@@ -186,7 +189,7 @@ def confirm_authority(
             f"{base_url}: could not confirm the operational authority "
             f"({probe.detail}); refusing to submit without a verified identity"
         )
-    if expected is not None and probe.authority_id != expected:
+    if expected is not None and not authority_ids_match(expected, probe.authority_id):
         raise ToolboxAuthoritySubstituted(
             f"{base_url} was admitted under authority {expected!r}; it now "
             f"answers as {probe.authority_id!r}, refusing to continue under it"
@@ -206,17 +209,60 @@ def check_response_authority(
     the race after discovery. Error responses without a positive identity
     remain refusals and retain their typed cancellation/provider-output errors.
     """
+    if _positive_identity(expected) is None:
+        raise ToolboxAuthorityUnconfirmed(
+            f"{base_url}: no confirmed operational authority is bound; refusing its result"
+        )
     disclosed = _positive_identity(response.headers.get(AUTHORITY_ID_HEADER))
     if disclosed is None and response.is_success:
         raise ToolboxAuthorityUnconfirmed(
             f"{base_url}: this attempt did not confirm its operational authority; "
             "refusing its result"
         )
-    if disclosed is not None and disclosed != expected:
+    if disclosed is not None and not authority_ids_match(expected, disclosed):
         raise ToolboxAuthoritySubstituted(
             f"{base_url} was admitted under authority {expected!r}; this "
             f"attempt's response answers as {disclosed!r}, refusing its result"
         )
+    if not response.is_success:
+        return  # preserve the route's original typed HTTP error, even with a bad body echo
+    # The admission/result envelope may echo the authority as well. A matching
+    # header cannot override contradictory or malformed evidence in that echo.
+    # Route decoders retain responsibility for malformed JSON/non-JSON payloads.
+    try:
+        payload = response.json()
+    except ValueError:
+        return  # the route's own decoder classifies malformed JSON
+    if isinstance(payload, dict) and "authority_id" in payload:
+        body_field = payload["authority_id"]
+        body_identity = _positive_identity(body_field) if isinstance(body_field, str) else None
+        if body_identity is None:
+            raise ToolboxAuthorityUnconfirmed(
+                f"{base_url}: response body did not confirm its operational authority"
+            )
+        if not authority_ids_match(expected, body_identity):
+            raise ToolboxAuthoritySubstituted(
+                f"{base_url} was admitted under authority {expected!r}; response "
+                f"body answers as {body_identity!r}, refusing its result"
+            )
+
+
+def require_operation_authority(
+    operation: OperationContext | None, *, base_url: str,
+) -> str | None:
+    """Require an expected identity for verified dispatch, including direct transport.
+
+    Normal clients bind the live-confirmed identity before dispatch. A direct
+    transport caller must supply its prior binding rather than bypass that step
+    with an unbound verified context. Legacy contexts are unaffected.
+    """
+    if operation is None or not operation.verify_authority:
+        return None
+    if _positive_identity(operation.authority_id) is None:
+        raise ToolboxAuthorityUnconfirmed(
+            f"{base_url}: no confirmed operational authority is bound; refusing to submit"
+        )
+    return operation.authority_id
 
 
 def check_operation_response_authority(
@@ -225,18 +271,14 @@ def check_operation_response_authority(
     """:func:`check_response_authority`, gated the same way on every call site.
 
     A no-op unless ``operation`` opted into verification
-    (``verify_authority``) and has a confirmed/expected authority bound --
+    (``verify_authority``); a missing expected identity fails closed --
     shared by every dispatch point (:mod:`acessilia_sdk.toolbox.client` and
     :mod:`acessilia_sdk.toolbox.transport`) so the gating condition lives
     once, not once per call site.
     """
-    if (
-        operation is None
-        or not operation.verify_authority
-        or operation.authority_id is None
-    ):
-        return
-    check_response_authority(response, expected=operation.authority_id, base_url=base_url)
+    expected = require_operation_authority(operation, base_url=base_url)
+    if expected is not None:
+        check_response_authority(response, expected=expected, base_url=base_url)
 
 
 __all__ = [
@@ -248,4 +290,5 @@ __all__ = [
     "confirm_authority",
     "diagnostic_fingerprint",
     "probe_authority",
+    "require_operation_authority",
 ]

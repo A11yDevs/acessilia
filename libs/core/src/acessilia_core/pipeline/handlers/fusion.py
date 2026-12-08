@@ -35,11 +35,19 @@ from acessilia_core.manifest.models import (
     PageDescriptor,
     ProcessingManifest,
 )
+from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
 from acessilia_core.pipeline.elements import _element_bbox
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
     _target_elements,
     write_atomic_artifact,
+)
+from acessilia_core.pipeline.handlers.fusion_candidates import (
+    FusionPayloadSource,
+    candidate_expected,
+    persist_fusion_adoption,
+    reusable_fusion_record,
+    verified_candidate_source,
 )
 from acessilia_core.pipeline.handlers.messages import (
     MSG_DUAL_FUSION_DONE,
@@ -366,37 +374,54 @@ def _run_extract_fused(
     )
 
 
-def _reusable_fusion_payload(manifest: ProcessingManifest, config: CoreConfig) -> dict | None:
+def _reusable_fusion_payload_source(
+    manifest: ProcessingManifest, config: CoreConfig
+) -> FusionPayloadSource | None:
     """The fused extraction stored for this source, if the run would build it again.
 
     Reused only when the record's identity is the run's
     (:func:`~acessilia_core.run_identity.fusion_reuse_identity`: fusion options,
-    deployment, providers, strategy version) and the policy matches (#544).
+    deployment, providers, strategy version) and, for a local producer, the
+    policy matches (#544). A Toolbox-candidate record is verified against its
+    retained digest and request instead; its contract strategy is opaque.
     """
+    record = reusable_fusion_record(manifest)
+    if record is None:
+        return None
+    expected = fusion_reuse_identity(config.fusion, config.toolbox)
+    if json.dumps(record.get("identity"), sort_keys=True) != json.dumps(
+        expected, sort_keys=True
+    ):
+        if candidate_expected(manifest):
+            raise FusionCandidateBindingError(
+                "The reusable fusion record does not belong to this run"
+            )
+        return None
+    if record.get("producer") == "toolbox-fusion-candidate" or record.get("candidate"):
+        return verified_candidate_source(manifest, record)
     from dataclasses import asdict
 
     from docstruct.policy import FusionPolicy
 
-    ref = manifest.extractor.configuration.get("fusion_reuse") or {}
-    try:
-        content = Path(ref["path"]).read_bytes()
-        if hashlib.sha256(content).hexdigest() != ref["sha256"]:
-            return None
-        record = json.loads(content)
-        if record["source_sha256"] != manifest.source.sha256:
-            return None
-        expected_policy = manifest.extractor.configuration.get("fusion_policy")
-        if expected_policy is None:
-            expected_policy = asdict(FusionPolicy())
-        if record.get("policy") != expected_policy:
-            return None
-        expected = fusion_reuse_identity(config.fusion, config.toolbox)
-        if json.dumps(record["identity"], sort_keys=True) != json.dumps(expected, sort_keys=True):
-            return None
-        payload = record["payload"]
-        return payload if isinstance(payload, dict) else None
-    except (OSError, KeyError, TypeError, ValueError):
+    expected_policy = manifest.extractor.configuration.get("fusion_policy")
+    if expected_policy is None:
+        expected_policy = asdict(FusionPolicy())
+    if record.get("policy") != expected_policy:
         return None
+    payload = record["payload"]
+    return (
+        FusionPayloadSource(payload=payload, producer="core-local")
+        if isinstance(payload, dict)
+        else None
+    )
+
+
+def _reusable_fusion_payload(
+    manifest: ProcessingManifest, config: CoreConfig
+) -> dict | None:
+    """Backward-compatible view of the candidate-aware reuse consumer."""
+    source = _reusable_fusion_payload_source(manifest, config)
+    return None if source is None else source.payload
 
 
 def _obtain_fusion_payload(
@@ -405,29 +430,31 @@ def _obtain_fusion_payload(
     *,
     source_path: Path,
     artifact_id: str | None,
-) -> dict[str, Any]:
-    payload = _reusable_fusion_payload(manifest, config)
-    if payload is not None:
-        return payload
+) -> FusionPayloadSource:
+    source = _reusable_fusion_payload_source(manifest, config)
+    if source is not None:
+        return source
     from docstruct.policy import FusionPolicy
 
     policy_config = manifest.extractor.configuration.get("fusion_policy")
     policy = FusionPolicy.from_dict(policy_config) if policy_config else None
     secondary = config.fusion.secondary_provider
     if policy is None:
-        return _run_extract_fused(
+        payload = _run_extract_fused(
             source_path,
             artifact_id=artifact_id,
             secondary_provider=secondary,
             toolbox=config.toolbox,
         )
-    return _run_extract_fused(
-        source_path,
-        artifact_id=artifact_id,
-        policy=policy,
-        secondary_provider=secondary,
-        toolbox=config.toolbox,
-    )
+    else:
+        payload = _run_extract_fused(
+            source_path,
+            artifact_id=artifact_id,
+            policy=policy,
+            secondary_provider=secondary,
+            toolbox=config.toolbox,
+        )
+    return FusionPayloadSource(payload=payload, producer="core-local")
 
 
 def _replace_manifest_with_fused_elements(
@@ -456,6 +483,31 @@ def _replace_manifest_with_fused_elements(
     )
 
 
+def _fusion_payload_problem(payload: dict[str, Any]) -> MethodResult | None:
+    """The method failure for a payload outside the dual-provider semantics.
+
+    The planned action is dual-provider: if only one provider took part, the
+    planned semantics did not run, so the method fails to allow replanning to a
+    single-provider method.
+    """
+    if payload.get("status") != "succeeded":
+        return MethodResult(
+            success=False,
+            validated=False,
+            message=t(MSG_DUAL_FUSION_UNSUCCESSFUL),
+        )
+    provider = str(payload.get("provider") or "")
+    if "+" not in provider:
+        return MethodResult(
+            success=False,
+            validated=False,
+            message=t(MSG_DUAL_FUSION_SINGLE_PROVIDER).format(
+                provider=provider or "unknown"
+            ),
+        )
+    return None
+
+
 def _handle_dual_provider_fusion_method(
     manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
 ) -> MethodResult:
@@ -464,31 +516,25 @@ def _handle_dual_provider_fusion_method(
     Reuses ``acessilia_core.pipeline.fusion.extract_fused`` (phase 4) to produce the
     fused payload, writes the JSON to ``data_dir/artifacts/fusion/`` and returns
     it in ``MethodResult.artifacts``, leaving the ``ExecutorAgent`` to fold it
-    into the manifest and record the provenance on the attempt.
+    into the manifest and record the provenance on the attempt. Not admissible
+    in single mode (FUSION_MODE=single).
 
-    In single mode (FUSION_MODE=single) the method is not admissible and the
-    compiler must not select it.
+    Reuses the initial fusion when the hash, document and configuration match.
+    With no retained Toolbox candidate, missing, corrupt or incompatible
+    evidence triggers a new dual extraction. Once a Toolbox
+    ``fusion-candidate@1`` record exists for this run instead, a missing,
+    corrupt, stale or mismatched candidate raises the contract's typed
+    ``FusionCandidateBindingError`` rather than quietly becoming a fresh local
+    extraction (#804 F1b, MG-07).
 
-    Reuses the initial fusion when the hash, the document and the configuration
-    match. Missing, corrupt or incompatible evidence triggers a new dual
-    extraction, whose secondary provider is the run's
-    ``FusionConfig.secondary_provider``.
-
-    A ``ToolboxOperationCancelled`` from either provider is not caught here:
-    it is a terminal outcome, not a quality gap to report as a failed,
-    degraded or single-provider ``MethodResult``. The executor
-    (``ExecutorAgent._run_obligation_handler``) does not offer this
-    obligation a replan into ``single-provider`` either: a cancellation
-    fails the obligation outright instead of going through the ordinary
-    failed-method/alternative-method bookkeeping (#1003).
-
-    A ``ToolboxProviderOutputInvalid`` is likewise not caught by the generic
-    ``except Exception`` below: letting it become an ordinary failed
-    ``MethodResult`` would make it eligible for the executor's
-    alternative-method replan (``single-provider``), an implicit recovery
-    ADR-0040 forbids for a provider's output failing its own published
-    schema. It propagates for the executor to fail the obligation outright,
-    kept a type distinct from ``ToolboxOperationCancelled``.
+    ``ToolboxOperationCancelled``, ``ToolboxProviderOutputInvalid`` and
+    ``FusionCandidateBindingError`` all propagate uncaught below: each is the
+    input's own evidence failing on its own terms (cancellation, a provider's
+    output failing its own published schema, a retained candidate failing its
+    own contract's invariants), not a quality gap the executor's
+    alternative-method replan (``single-provider``) should recover from
+    (ADR-0040, #1003). The executor's own no-replan handling for these types
+    lives in ``ExecutorAgent._run_obligation_handler``.
     """
     obligation = next(
         (o for o in manifest.obligations if o.id == obligation_id), None
@@ -499,14 +545,14 @@ def _handle_dual_provider_fusion_method(
     # Reuse the document the structure extractor already stored in the Toolbox.
     artifact_id = _source_artifact_id(manifest)
     try:
-        payload = _obtain_fusion_payload(
+        source = _obtain_fusion_payload(
             manifest, config, source_path=source_path, artifact_id=artifact_id
         )
     # Authority refusals must reach the executor without alternative-method recovery.
     except (
         ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
         ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
-        ToolboxProviderOutputInvalid,
+        ToolboxProviderOutputInvalid, FusionCandidateBindingError,
     ):
         raise
     except Exception as exc:  # noqa: BLE001
@@ -517,25 +563,10 @@ def _handle_dual_provider_fusion_method(
                 error_type=type(exc).__name__, error=exc
             ),
         )
-    if payload.get("status") != "succeeded":
-        return MethodResult(
-            success=False,
-            validated=False,
-            message=t(MSG_DUAL_FUSION_UNSUCCESSFUL),
-        )
-
-    # The planned action is dual-provider: if only one provider took part, the
-    # planned semantics did not run, so the method fails to allow replanning
-    # to a single-provider method.
-    provider = str(payload.get("provider") or "")
-    if "+" not in provider:
-        return MethodResult(
-            success=False,
-            validated=False,
-            message=t(MSG_DUAL_FUSION_SINGLE_PROVIDER).format(
-                provider=provider or "unknown"
-            ),
-        )
+    payload = source.payload
+    problem = _fusion_payload_problem(payload)
+    if problem is not None:
+        return problem
 
     try:
         elements = _fused_text_elements(manifest, obligation.target_ids, payload)
@@ -550,11 +581,24 @@ def _handle_dual_provider_fusion_method(
         data_dir=config.paths.data_dir,
     )
     _replace_manifest_with_fused_elements(manifest, elements)
+    artifacts = [artifact]
+    if source.producer == "toolbox-fusion-candidate":
+        # Distinct adoption evidence: the candidate identity is above, the
+        # adoption records which obligation consumed which verified candidate.
+        artifacts.append(
+            persist_fusion_adoption(
+                manifest,
+                source,
+                obligation_id,
+                payload_artifact=artifact,
+                data_dir=config.paths.data_dir,
+            )
+        )
     return MethodResult(
         success=True,
         validated=True,
         message=t(MSG_DUAL_FUSION_DONE),
-        artifacts=[artifact],
+        artifacts=artifacts,
     )
 
 
