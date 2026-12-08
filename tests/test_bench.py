@@ -270,6 +270,9 @@ def test_score_counts_missing_prediction_as_miss_and_compare_runs(tmp_path):
     rows = [json.loads(line) for line in (tmp_path / "base" / "pages.jsonl").read_text().splitlines()]
     assert rows[0]["text"] == pytest.approx(100.0)
     assert rows[1]["text"] == pytest.approx(0.0)
+    assert all("teds" not in row and row["table_specificity"] == 100.0 for row in rows)
+    assert report["table_specificity"] == 100.0
+    assert report["coverage"]["scorable_by_metric"]["teds"]["scorable"] == 0
     assert (tmp_path / "base" / "drilldown.csv").read_text().splitlines()[1].startswith(f"{DOC}_p2,")
 
     (preds / f"{DOC}_p2.md").write_text("# Page 2\n\nBody 2\n", encoding="utf-8")
@@ -695,6 +698,7 @@ def test_comparison_rejects_mutable_dataset_revision_names():
 def test_diagnostic_cdm_coverage_does_not_block_the_gate():
     gate_metrics = ("text", "reading_order", "teds")
     base_ids = {metric: ["page-1"] for metric in (*gate_metrics, "cdm")}
+    base_ids["table_specificity"] = []
     candidate_ids = {**base_ids, "cdm": []}
 
     def report(metric_ids):
@@ -871,6 +875,33 @@ def test_compare_rows_reject_boolean_page_numbers(tmp_path):
 
     assert rows == []
     assert "pages.jsonl has an invalid row at line 1" in issues[0]
+
+
+@pytest.mark.parametrize("metric", [-1, 101, 10**400, float("nan")])
+def test_compare_rows_reject_metrics_outside_the_protocol_scale(tmp_path, metric):
+    (tmp_path / "pages.jsonl").write_text(
+        json.dumps({"item_id": "item", "document_id": "doc", "page": 1, "teds": metric}) + "\n"
+    )
+    windows, rows, issues = _read_windows(tmp_path)
+    assert not windows and not rows
+    assert "pages.jsonl has an invalid row at line 1" in issues[0]
+
+
+def test_compare_rejects_unreadable_scores_and_invalid_manifest_status(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    _tree(data, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    assert cli.main(["run", "--dataset", "drdocbench", "--root", str(data)]) == 0
+    path = run / "run-manifest.json"
+    manifest = load_run_manifest(run)
+    manifest["items"][f"{DOC}_p1"]["status"] = []
+    path.write_text(json.dumps(manifest))
+    (run / "pages.jsonl").write_bytes(b"\xff")
+    report = compare_run_report(run, run)
+    assert not report["measurement"]["gate_applied"]
+    assert any("pages.jsonl is not UTF-8" in issue for issue in report["compatibility"]["issues"])
+    assert any("run manifest missing or invalid (ValueError)" in issue
+               for issue in report["compatibility"]["issues"])
 
 
 def _stub_toolbox(tmp_path, monkeypatch):
@@ -1070,6 +1101,43 @@ def test_comparison_applies_gate_only_to_matching_verified_scores(tmp_path, monk
     report = compare_run_report(base, candidate)
     assert not report["measurement"]["gate_applied"]
     assert "candidate Toolbox endpoint paths are unverified" in report["compatibility"]["issues"]
+
+
+def test_compare_rejects_old_scores_after_repairing_the_same_run(tmp_path, monkeypatch):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    base = _stub_toolbox(tmp_path, monkeypatch)
+    candidate = base.with_name("candidate")
+    args = ["--dataset", "drdocbench", "--root", str(root), "--dataset-revision", "a" * 40]
+    candidate_run = ["run", *args, "--run", "candidate"]
+    candidate_score = ["score", *args[:-2], "--run", "candidate"]
+    assert cli.main(["run", *args]) == 0
+    assert cli.main(["score", *args[:-2]]) == 0
+    assert cli.main(candidate_run) == 0
+    assert cli.main(candidate_score) == 0
+    assert compare_run_report(base, candidate)["compatibility"]["compatible"]
+    before = load_run_manifest(candidate)
+    old_scores = {
+        name: (candidate / name).read_bytes() for name in ("report.json", "pages.jsonl")
+    }
+    (candidate / "predictions" / f"{DOC}_p1.md").write_text("corrupt")
+    monkeypatch.setattr(cli.toolbox, "extract_structure", lambda *_: {
+        "document": {"elements": []}, "provenance": _provenance(),
+    })
+    assert cli.main([*candidate_run, "--resume"]) == 0
+    after = load_run_manifest(candidate)
+    assert before["run_id"] == after["run_id"]
+    assert before["items"][f"{DOC}_p1"]["artifacts"] != after["items"][f"{DOC}_p1"]["artifacts"]
+    for name, payload in old_scores.items():
+        (candidate / name).write_bytes(payload)
+
+    report = compare_run_report(base, candidate)
+    assert not report["measurement"]["gate_applied"]
+    assert "candidate scored predictions or references do not match the run manifest" in (
+        report["compatibility"]["issues"]
+    )
+    assert cli.main(candidate_score) == 0
+    assert compare_run_report(base, candidate)["compatibility"]["compatible"]
 
 
 def test_payload_to_canonical_enriches_math_via_sdk_operations(monkeypatch):

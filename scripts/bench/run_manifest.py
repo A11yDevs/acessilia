@@ -38,8 +38,9 @@ RUN_MANIFEST_VERSION = 1
 GATE_PROTOCOL = {
     "id": "docstruct.evaluation.holdout.improvement",
     "kind": "improvement",
-    "version": 1,
+    "version": 2,
     "metrics": list(LOOP_METRICS),
+    "regression_only_metrics": ["table_specificity"],
     "minimum_tune_gain": MIN_TUNE_GAIN,
     "minimum_holdout_gain": MIN_HOLDOUT_GAIN,
     "maximum_metric_loss": MAX_METRIC_LOSS,
@@ -740,12 +741,14 @@ def load_run_manifest(run_dir: Path) -> dict | None:
         state = item_states[item_id]
         if (
             not isinstance(state, dict)
+            or not isinstance(state.get("status"), str)
             or state.get("status") not in valid_item_statuses
             or state.get("input_sha256") != input_hash
             or state.get("reference_sha256") != reference_hash
         ):
             raise ValueError(f"{path} item state identity does not match the selection")
-    if value.get("status") not in {
+    status = value.get("status")
+    if not isinstance(status, str) or status not in {
         "not_started", "running", "completed", "partial", "failed", "cancelled"
     }:
         raise ValueError(f"{path} has an unknown run status")

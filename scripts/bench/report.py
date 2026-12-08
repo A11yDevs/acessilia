@@ -9,6 +9,7 @@ import math
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from statistics import mean
 
 from docstruct.evaluation import (
     holdout as holdout_module,
@@ -20,8 +21,8 @@ from docstruct.evaluation.holdout import (
     evaluate_candidate,
     score as holdout_score,
 )
-from docstruct.evaluation.markdown import score_markdown_page
-from docstruct.evaluation.metrics import PageScores, overall_score
+from docstruct.evaluation.markdown import MarkdownPageScores, score_markdown_page
+from docstruct.evaluation.metrics import overall_score
 from scripts.bench.datasets import BenchPage
 from scripts.bench.run_manifest import (
     GATE_PROTOCOL,
@@ -39,25 +40,30 @@ from scripts.bench.run_manifest import (
 
 PAGES_FILE = "pages.jsonl"
 SELECTION_IDS_FILE = "pages.txt"  # compatibility list; run-manifest.json is authoritative
+SPECIFICITY_METRICS = ("table_specificity", "formula_specificity")
+ALL_METRICS = ("text", "reading_order", "teds", "cdm", *SPECIFICITY_METRICS)
+REGRESSION_METRICS = tuple(GATE_PROTOCOL["regression_only_metrics"])
+GATE_METRICS = (*GATE_PROTOCOL["metrics"], *REGRESSION_METRICS)
 SCORING_PROTOCOL = {
     "id": "acessilia-docstruct-local-page-metrics",
-    "version": 3,
+    "version": 4,
     "implementation": "docstruct.evaluation.markdown.score_markdown_page",
-    "metrics": ["text", "reading_order", "teds", "cdm"],
+    "metrics": list(ALL_METRICS),
     "scale": "0-100, higher is better",
     "unit": "document-page",
     "table_and_formula_pairing": "order of appearance",
-    "unmatched_table_or_formula": "zero for each unmatched element on either side",
+    "unmatched_table_or_formula": "zero for each unmatched element on reference-positive pages",
     "table_and_formula_page_denominator": "valid pairs plus unmatched elements",
-    "empty_table_or_formula_true_negative": "100 when neither side contains the element",
+    "table_and_formula_extraction_scope": "pages with the corresponding element in the reference",
+    "specificity": "100 without a prediction and zero with a prediction on reference-negative pages",
     "gate_metrics": list(GATE_PROTOCOL["metrics"]),
-    "diagnostic_only_metrics": ["cdm"],
+    "regression_only_metrics": list(REGRESSION_METRICS),
+    "diagnostic_only_metrics": ["cdm", "formula_specificity"],
+    "score_input_binding": "SHA-256 of markdown and reference hashes by item ID",
     "report_aggregation": "mean of scorable page overalls; each page averages present metrics",
     "gate_aggregation": "per-split mean over scorable pages per metric, then over present gate metrics",
     "official_evaluator": False,
 }
-ALL_METRICS = ("text", "reading_order", "teds", "cdm")
-GATE_METRICS = tuple(GATE_PROTOCOL["metrics"])
 SCORE_ARTIFACTS = ("report.json", PAGES_FILE, "drilldown.csv", "comparison.json")
 
 
@@ -77,24 +83,22 @@ def score_run(pages: list[BenchPage], predictions: Path, out: Path) -> dict:
     invalidate_score_artifacts(out)
     manifest, manifest_error = _load_manifest(predictions.parent)
     manifest_items = manifest["items"] if manifest else {}
-    score_inputs_match = bool(manifest)
-    rows: list[tuple[BenchPage, PageScores]] = []
+    scored_content = {}
+    rows: list[tuple[BenchPage, MarkdownPageScores]] = []
     for page in pages:
         if page.gt_path is None:
             continue
         pred_path = predictions / f"{page.item_id}.md"
-        pred_bytes = pred_path.read_bytes() if pred_path.exists() else b""
+        try:
+            pred_bytes = pred_path.read_bytes()
+        except FileNotFoundError:
+            pred_bytes = None
         gt_bytes = page.gt_path.read_bytes()
-        if score_inputs_match:
-            item = manifest_items.get(page.item_id, {})
-            artifacts = item.get("artifacts")
-            markdown = artifacts.get("markdown") if isinstance(artifacts, dict) else None
-            score_inputs_match = (
-                isinstance(markdown, dict)
-                and hashlib.sha256(pred_bytes).hexdigest() == markdown.get("sha256")
-                and hashlib.sha256(gt_bytes).hexdigest() == item.get("reference_sha256")
-            )
-        pred = pred_bytes.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        scored_content[page.item_id] = {
+            "markdown": hashlib.sha256(pred_bytes).hexdigest() if pred_bytes is not None else None,
+            "reference": hashlib.sha256(gt_bytes).hexdigest(),
+        }
+        pred = (pred_bytes or b"").decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         gt = gt_bytes.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         rows.append((page, score_markdown_page(page.item_id, pred, gt, penalize_unmatched=True)))
 
@@ -140,6 +144,7 @@ def score_run(pages: list[BenchPage], predictions: Path, out: Path) -> dict:
         name = status.get("status", "unknown") if isinstance(status, dict) else "unknown"
         status_counts[name] = status_counts.get(name, 0) + 1
     component_ids = {metric: [] for metric in ALL_METRICS}
+    specificity_values: dict[str, list[float]] = {metric: [] for metric in SPECIFICITY_METRICS}
     failed_ids = [
         item_id for item_id, state in manifest_items.items()
         if isinstance(state, dict) and state.get("status") in {"failed", "cancelled"}
@@ -152,6 +157,9 @@ def score_run(pages: list[BenchPage], predictions: Path, out: Path) -> dict:
             for metric in ALL_METRICS:
                 if _is_scorable(components.get(metric)):
                     component_ids[metric].append(page.item_id)
+            for metric in SPECIFICITY_METRICS:
+                if (value := components[metric]) is not None:
+                    specificity_values[metric].append(value)
             fh.write(json.dumps(json_safe({
                 "item_id": page.item_id,
                 "document_id": page.document_id,
@@ -159,6 +167,7 @@ def score_run(pages: list[BenchPage], predictions: Path, out: Path) -> dict:
                 "overall": page_score.overall(),
                 **components,
             }), ensure_ascii=False, allow_nan=False) + "\n")
+    score.update({metric: mean(values) for metric, values in specificity_values.items() if values})
 
     fields = ["item_id", "overall", *ALL_METRICS]
     with (out / "drilldown.csv").open("w", newline="", encoding="utf-8") as fh:
@@ -183,6 +192,7 @@ def score_run(pages: list[BenchPage], predictions: Path, out: Path) -> dict:
         "gate": GATE_PROTOCOL,
         "gate_applied": False,
     }
+    scored_content_sha256 = digest(scored_content)
     score["run_identity"] = {
         "manifest_file": RUN_MANIFEST_FILE,
         "run_id": manifest.get("run_id") if manifest else None,
@@ -193,7 +203,10 @@ def score_run(pages: list[BenchPage], predictions: Path, out: Path) -> dict:
         ),
         "current_selection_sha256": current_selection_hash,
         "selection_matches_manifest": selection_matches,
-        "scored_content_matches_manifest": score_inputs_match if manifest else None,
+        "scored_content_sha256": scored_content_sha256,
+        "scored_content_matches_manifest": (
+            scored_content_sha256 == _manifest_score_content_sha256(manifest) if manifest else None
+        ),
         "manifest_status": manifest.get("status") if manifest else "missing",
         "manifest_error": manifest_error,
     }
@@ -226,11 +239,15 @@ def score_run(pages: list[BenchPage], predictions: Path, out: Path) -> dict:
     return score
 
 
-def _components(page_score: PageScores) -> dict[str, float | None]:
+def _components(page_score: MarkdownPageScores) -> dict[str, float | None]:
     """Components on 0–100, higher better (``text`` is 100 × (1 − text_ed))."""
     return {
-        ("text" if key == "text_ed" else key): value
-        for key, value in page_score.components_0_100().items()
+        **{
+            ("text" if key == "text_ed" else key): value
+            for key, value in page_score.components_0_100().items()
+        },
+        "table_specificity": page_score.table_specificity,
+        "formula_specificity": page_score.formula_specificity,
     }
 
 
@@ -313,7 +330,7 @@ def compare_run_report(base: Path, candidate: Path) -> dict:
             metric_deltas={},
         )
     else:
-        verdict = evaluate_candidate(base_windows, candidate_windows)
+        verdict = evaluate_candidate(base_windows, candidate_windows, regression_metrics=REGRESSION_METRICS)
 
     diagnostic_deltas = _diagnostic_deltas(base_windows, candidate_windows)
     base_toolbox = (
@@ -479,7 +496,10 @@ def _report_issues(label: str, run: Path, report: dict | None, manifest: dict | 
         issues.append(f"{label} score rows do not match the score report")
     if identity.get("selection_matches_manifest") is not True:
         issues.append(f"{label} score inputs do not match the run manifest")
-    if identity.get("scored_content_matches_manifest") is not True:
+    if (
+        identity.get("scored_content_matches_manifest") is not True
+        or identity.get("scored_content_sha256") != _manifest_score_content_sha256(manifest)
+    ):
         issues.append(f"{label} scored predictions or references do not match the run manifest")
     selection = manifest.get("selection")
     descriptors = selection.get("items") if isinstance(selection, dict) else None
@@ -501,6 +521,24 @@ def _report_issues(label: str, run: Path, report: dict | None, manifest: dict | 
                 if coverage.get(key):
                     issues.append(f"{label} score coverage has {key.replace('_', ' ')}")
     return issues
+
+
+def _manifest_score_content_sha256(manifest: dict) -> str | None:
+    content = {}
+    for item_id, state in manifest["items"].items():
+        reference = state.get("reference_sha256")
+        if reference is None:
+            continue
+        artifacts = state.get("artifacts")
+        markdown = artifacts.get("markdown") if isinstance(artifacts, dict) else None
+        markdown_hash = markdown.get("sha256") if isinstance(markdown, dict) else None
+        if state.get("status") != "completed" or not isinstance(markdown_hash, str):
+            return None
+        content[item_id] = {
+            "markdown": markdown_hash,
+            "reference": reference,
+        }
+    return digest(content)
 
 
 def _identity_pair_issues(base: dict | None, candidate: dict | None) -> list[str]:
@@ -631,6 +669,8 @@ def _read_windows(run: Path) -> tuple[dict[str, dict], list[dict], list[str]]:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return {}, [], [f"{run.name} {PAGES_FILE} missing"]
+    except UnicodeDecodeError:
+        return {}, [], [f"{run.name} {PAGES_FILE} is not UTF-8"]
     windows: dict[str, dict] = {}
     rows: list[dict] = []
     issues = []
@@ -657,7 +697,7 @@ def _read_windows(run: Path) -> tuple[dict[str, dict], list[dict], list[str]]:
                 if value is not None and (
                     not isinstance(value, (int, float))
                     or isinstance(value, bool)
-                    or not math.isfinite(value)
+                    or not 0 <= value <= 100
                 ):
                     raise ValueError("invalid metric value")
         except (json.JSONDecodeError, KeyError, TypeError, ValueError):
@@ -721,6 +761,7 @@ def _diagnostic_deltas(base: dict[str, dict], candidate: dict[str, dict]) -> dic
 
 def _run_summary(run: Path, manifest: dict | None, report: dict | None) -> dict:
     coverage = report.get("coverage") if report else None
+    score_identity = report.get("run_identity") if report else None
     producer = (
         completed_toolbox_identity(manifest.get("items", {}))
         if manifest is not None
@@ -734,6 +775,9 @@ def _run_summary(run: Path, manifest: dict | None, report: dict | None) -> dict:
         "status": manifest.get("status") if manifest else "missing",
         "selection_sha256": _selection_hash(manifest, "sha256") if manifest else None,
         "references_sha256": _selection_hash(manifest, "references_sha256") if manifest else None,
+        "scored_content_sha256": (
+            score_identity.get("scored_content_sha256") if isinstance(score_identity, dict) else None
+        ),
         "protocol": manifest.get("protocol") if manifest else None,
         "configuration": manifest.get("configuration") if manifest else None,
         "software": manifest.get("software") if manifest else None,
