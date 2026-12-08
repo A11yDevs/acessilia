@@ -1,0 +1,415 @@
+{
+  "cases": [
+    {
+      "name": "mono-single-source",
+      "mode": "mono",
+      "strategy": "default",
+      "primary": {
+        "provider": "docling",
+        "structure": {
+          "pages": [{"page_number": 1, "element_ids": ["p1"]}],
+          "elements": [
+            {
+              "id": "p1",
+              "type": "paragraph",
+              "raw_label": "text",
+              "hierarchy_level": 0,
+              "reading_order": 1,
+              "page_number": 1,
+              "text": "Hello world"
+            }
+          ]
+        }
+      },
+      "secondary": null,
+      "expected_candidate": {
+        "status": "single-source",
+        "document": {
+          "pages": [{"page_number": 1, "width": null, "height": null, "element_ids": ["p1"]}],
+          "elements": [
+            {
+              "id": "p1",
+              "type": "paragraph",
+              "raw_label": "text",
+              "reading_order": 1,
+              "hierarchy_level": 0,
+              "text": "Hello world",
+              "source_ref": null,
+              "parent_ref": null,
+              "parent_id": null,
+              "page_number": 1,
+              "confidence": null,
+              "provenance": [],
+              "metadata": {}
+            }
+          ]
+        },
+        "fusion_stats": {},
+        "fusion_evidence": {"pages": []}
+      }
+    },
+    {
+      "name": "dual-two-page-auto-pick",
+      "mode": "dual",
+      "strategy": "default",
+      "primary": {
+        "provider": "docling",
+        "structure": {
+          "pages": [
+            {"page_number": 1, "element_ids": ["p1"]},
+            {"page_number": 2, "element_ids": ["p2"]}
+          ],
+          "elements": [
+            {
+              "id": "p1", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 1, "text": "Hello world from docling"
+            },
+            {
+              "id": "p2", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 2, "page_number": 2, "text": "Second page docling text"
+            }
+          ]
+        }
+      },
+      "secondary": {
+        "provider": "mineru",
+        "structure": {
+          "pages": [
+            {"page_number": 1, "element_ids": ["s1"]},
+            {"page_number": 2, "element_ids": ["s2"]}
+          ],
+          "elements": [
+            {
+              "id": "s1", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 1, "text": "Hello world from mineru"
+            },
+            {
+              "id": "s2", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 2, "page_number": 2, "text": "Second page mineru text"
+            }
+          ]
+        }
+      },
+      "expected_candidate": {
+        "status": "fused",
+        "document": {
+          "elements": [
+            {"type": "paragraph", "text": "Hello world from mineru", "reading_order": 1, "page": 0, "page_number": 1},
+            {"type": "paragraph", "text": "Second page mineru text", "reading_order": 2, "page": 1, "page_number": 2}
+          ]
+        },
+        "fusion_stats": {"pair-text-auto->mineru": 2, "pic-suppress-skipped(mineru-no-text)": 2},
+        "fusion_evidence": {
+          "pages": [
+            {
+              "page_number": 1,
+              "stats": {
+                "pair-text-auto->mineru": 1, "pic-suppress-skipped(mineru-no-text)": 1,
+                "provider_count": 2, "provider_divergence": true, "route": "docling",
+                "route_reason": "default_docling", "similarity": 0.8085,
+                "structure_counts": {"docling": {}, "mineru": {}},
+                "structure_divergence": false, "table_divergence": false,
+                "text_divergence": true, "text_similarity": 0.8085
+              }
+            },
+            {
+              "page_number": 2,
+              "stats": {
+                "pair-text-auto->mineru": 1, "pic-suppress-skipped(mineru-no-text)": 1,
+                "provider_count": 2, "provider_divergence": true, "route": "docling",
+                "route_reason": "default_docling", "similarity": 0.8085,
+                "structure_counts": {"docling": {}, "mineru": {}},
+                "structure_divergence": false, "table_divergence": false,
+                "text_divergence": true, "text_similarity": 0.8085
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "dual-partial-overlap-degrades-per-page",
+      "mode": "dual",
+      "strategy": "default",
+      "primary": {
+        "provider": "docling",
+        "structure": {
+          "pages": [
+            {"page_number": 1, "element_ids": ["p1"]},
+            {"page_number": 2, "element_ids": ["p2"]}
+          ],
+          "elements": [
+            {
+              "id": "p1", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 1, "text": "Only primary has page one"
+            },
+            {
+              "id": "p2", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 2, "page_number": 2, "text": "Shared page docling text"
+            }
+          ]
+        }
+      },
+      "secondary": {
+        "provider": "mineru",
+        "structure": {
+          "pages": [
+            {"page_number": 2, "element_ids": ["s2"]},
+            {"page_number": 3, "element_ids": ["s3"]}
+          ],
+          "elements": [
+            {
+              "id": "s2", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 2, "text": "Shared page mineru text"
+            },
+            {
+              "id": "s3", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 2, "page_number": 3, "text": "Only secondary has page three"
+            }
+          ]
+        }
+      },
+      "expected_candidate": {
+        "status": "fused",
+        "document": {
+          "elements": [
+            {"type": "paragraph", "text": "Only primary has page one", "reading_order": 1, "page": 0, "page_number": 1},
+            {"type": "paragraph", "text": "Shared page mineru text", "reading_order": 2, "page": 1, "page_number": 2},
+            {"type": "paragraph", "text": "Only secondary has page three", "reading_order": 3, "page": 2, "page_number": 3}
+          ]
+        },
+        "fusion_stats": {
+          "docling_empty->mineru": 1, "junk-docling": 1, "junk-mineru": 1,
+          "mineru_empty->docling": 1, "pair-text-auto->mineru": 1,
+          "pic-suppress-skipped(mineru-no-text)": 3
+        },
+        "fusion_evidence": {
+          "pages": [
+            {
+              "page_number": 1,
+              "stats": {
+                "junk-mineru": 1, "mineru_empty->docling": 1, "pic-suppress-skipped(mineru-no-text)": 1,
+                "provider_count": 2, "provider_divergence": true, "route": "docling",
+                "route_reason": "default_docling", "similarity": 0.0,
+                "structure_counts": {"docling": {}, "mineru": {}},
+                "structure_divergence": false, "table_divergence": false,
+                "text_divergence": true, "text_similarity": 0.0
+              }
+            },
+            {
+              "page_number": 2,
+              "stats": {
+                "pair-text-auto->mineru": 1, "pic-suppress-skipped(mineru-no-text)": 1,
+                "provider_count": 2, "provider_divergence": true, "route": "docling",
+                "route_reason": "default_docling", "similarity": 0.8085,
+                "structure_counts": {"docling": {}, "mineru": {}},
+                "structure_divergence": false, "table_divergence": false,
+                "text_divergence": true, "text_similarity": 0.8085
+              }
+            },
+            {
+              "page_number": 3,
+              "stats": {
+                "docling_empty->mineru": 1, "junk-docling": 1, "pic-suppress-skipped(mineru-no-text)": 1,
+                "provider_count": 2, "provider_divergence": true, "route": "docling",
+                "route_reason": "default_docling", "similarity": 0.0,
+                "structure_counts": {"docling": {}, "mineru": {}},
+                "structure_divergence": false, "table_divergence": false,
+                "text_divergence": true, "text_similarity": 0.0
+              }
+            }
+          ]
+        }
+      },
+      "note": "Page 1 exists only in the primary and page 3 only in the secondary; the composition still succeeds (status=fused), and the one-sided pages show up as mineru_empty->docling / docling_empty->mineru in fusion_stats rather than as a hard incompatibility. Incompatibility is reserved for zero page overlap."
+    },
+    {
+      "name": "dual-repetition-primary-only",
+      "mode": "dual",
+      "strategy": "default",
+      "characterizes": "https://github.com/A11yDevs/acessilia/issues/992 -- a degenerate repetition loop present only in the primary provider's own text. This fixture records today's actual behavior at this composition boundary; it does not assert the result is correct, and #992 tracks the open defect.",
+      "primary": {
+        "provider": "docling",
+        "structure": {
+          "pages": [{"page_number": 1, "element_ids": ["p1"]}],
+          "elements": [
+            {
+              "id": "p1", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 1,
+              "text": "5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 Normal content follows here for the page body text that is long enough."
+            }
+          ]
+        }
+      },
+      "secondary": {
+        "provider": "mineru",
+        "structure": {
+          "pages": [{"page_number": 1, "element_ids": ["s1"]}],
+          "elements": [
+            {
+              "id": "s1", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 1,
+              "text": "Normal content follows here for the page body text that is long enough."
+            }
+          ]
+        }
+      },
+      "expected_candidate": {
+        "status": "fused",
+        "document": {
+          "elements": [
+            {
+              "type": "paragraph",
+              "text": "Normal content follows here for the page body text that is long enough.",
+              "reading_order": 1, "page": 0, "page_number": 1
+            },
+            {
+              "type": "paragraph",
+              "text": "5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 Normal content follows here for the page body text that is long enough.",
+              "reading_order": 2, "page": 0, "page_number": 1
+            }
+          ]
+        },
+        "fusion_stats": {"pic-suppress-skipped(mineru-no-text)": 1, "unilateral-docling": 1, "unilateral-mineru": 1},
+        "fusion_evidence": {
+          "pages": [
+            {
+              "page_number": 1,
+              "stats": {
+                "pic-suppress-skipped(mineru-no-text)": 1, "unilateral-docling": 1, "unilateral-mineru": 1,
+                "provider_count": 2, "provider_divergence": true, "route": "docling",
+                "route_reason": "default_docling", "similarity": 0.7368,
+                "structure_counts": {"docling": {}, "mineru": {}},
+                "structure_divergence": false, "table_divergence": false,
+                "text_divergence": true, "text_similarity": 0.7368
+              }
+            }
+          ]
+        }
+      },
+      "note": "At this loop length, alignment no longer pairs the two sides at all: each survives as its own unilateral block (unilateral-docling/unilateral-mineru), so the primary's loop reaches the candidate completely unguarded, verbatim and uncut, alongside the secondary's clean text as a separate element. guard_page justifies the run against the block's own source (the primary's own text), which is exactly #992's self-reference defect. A shorter loop (replicated in the RV-03 correction) instead got paired and lost to the secondary's clean text by auto text-pick, which characterized a different (and, for this fixture's name, misleading) outcome."
+    },
+    {
+      "name": "dual-repetition-secondary-only",
+      "mode": "dual",
+      "strategy": "default",
+      "characterizes": "https://github.com/A11yDevs/acessilia/issues/992 -- a degenerate repetition loop present only in the secondary provider's own text. This fixture records today's actual behavior; it does not assert the result is correct.",
+      "primary": {
+        "provider": "docling",
+        "structure": {
+          "pages": [{"page_number": 1, "element_ids": ["p1"]}],
+          "elements": [
+            {
+              "id": "p1", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 1,
+              "text": "Normal content follows here for the page body text that is long enough."
+            }
+          ]
+        }
+      },
+      "secondary": {
+        "provider": "mineru",
+        "structure": {
+          "pages": [{"page_number": 1, "element_ids": ["s1"]}],
+          "elements": [
+            {
+              "id": "s1", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 1,
+              "text": "5 5 5 5 5 5 5 5 5 5 Normal content follows here for the page body text that is long enough."
+            }
+          ]
+        }
+      },
+      "expected_candidate": {
+        "status": "fused",
+        "document": {
+          "elements": [
+            {
+              "type": "paragraph",
+              "text": "5 5 5 5 5 5 5 5 5 5 Normal content follows here for the page body text that is long enough.",
+              "reading_order": 1, "page": 0, "page_number": 1
+            }
+          ]
+        },
+        "fusion_stats": {"pair-text-auto->mineru": 1, "pic-suppress-skipped(mineru-no-text)": 1},
+        "fusion_evidence": {
+          "pages": [
+            {
+              "page_number": 1,
+              "stats": {
+                "pair-text-auto->mineru": 1, "pic-suppress-skipped(mineru-no-text)": 1,
+                "provider_count": 2, "provider_divergence": true, "route": "docling",
+                "route_reason": "default_docling", "similarity": 0.875,
+                "structure_counts": {"docling": {}, "mineru": {}},
+                "structure_divergence": false, "table_divergence": false,
+                "text_divergence": true, "text_similarity": 0.875
+              }
+            }
+          ]
+        }
+      },
+      "note": "The auto pick favors the secondary's text here, so its self-referential loop is 'justified' by itself and reaches the candidate uncut (repetition_tokens_cut is 0). This is the defect #992 describes, characterized rather than fixed in this slice."
+    },
+    {
+      "name": "dual-repetition-both",
+      "mode": "dual",
+      "strategy": "default",
+      "characterizes": "https://github.com/A11yDevs/acessilia/issues/992 -- the same degenerate loop present in both providers' own text. This fixture records today's actual behavior; it does not assert the result is correct.",
+      "primary": {
+        "provider": "docling",
+        "structure": {
+          "pages": [{"page_number": 1, "element_ids": ["p1"]}],
+          "elements": [
+            {
+              "id": "p1", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 1,
+              "text": "5 5 5 5 5 5 5 5 5 5 Normal content follows here for the page body text that is long enough."
+            }
+          ]
+        }
+      },
+      "secondary": {
+        "provider": "mineru",
+        "structure": {
+          "pages": [{"page_number": 1, "element_ids": ["s1"]}],
+          "elements": [
+            {
+              "id": "s1", "type": "paragraph", "raw_label": "text", "hierarchy_level": 0,
+              "reading_order": 1, "page_number": 1,
+              "text": "5 5 5 5 5 5 5 5 5 5 Normal content follows here for the page body text that is long enough."
+            }
+          ]
+        }
+      },
+      "expected_candidate": {
+        "status": "fused",
+        "document": {
+          "elements": [
+            {
+              "type": "paragraph",
+              "text": "5 5 5 5 5 5 5 5 5 5 Normal content follows here for the page body text that is long enough.",
+              "reading_order": 1, "page": 0, "page_number": 1
+            }
+          ]
+        },
+        "fusion_stats": {"pair-text-auto->mineru": 1, "pic-suppress-skipped(mineru-no-text)": 1},
+        "fusion_evidence": {
+          "pages": [
+            {
+              "page_number": 1,
+              "stats": {
+                "pair-text-auto->mineru": 1, "pic-suppress-skipped(mineru-no-text)": 1,
+                "provider_count": 2, "provider_divergence": false, "route": "docling",
+                "route_reason": "default_docling", "similarity": 1.0,
+                "structure_counts": {"docling": {}, "mineru": {}},
+                "structure_divergence": false, "table_divergence": false,
+                "text_divergence": false, "text_similarity": 1.0
+              }
+            }
+          ]
+        }
+      },
+      "note": "Both providers agree on the loop, so both reference texts justify it and it reaches the candidate uncut, matching #992's 'both' row."
+    }
+  ]
+}

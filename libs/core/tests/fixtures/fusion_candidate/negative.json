@@ -1,0 +1,10 @@
+{
+  "cases": [
+    {"name": "tampered-candidate-text", "path": ["candidate", "document", "elements", 0, "text"], "value": "Tampered"},
+    {"name": "tampered-status", "path": ["candidate", "status"], "value": "single-source"},
+    {"name": "tampered-mode", "path": ["mode"], "value": "mono"},
+    {"name": "tampered-primary-provider", "path": ["sources", "primary", "provider"], "value": "other-provider"},
+    {"name": "tampered-secondary-digest", "path": ["sources", "secondary", "digest"], "value": "sha256:0000000000000000000000000000000000000000000000000000000000000"},
+    {"name": "tampered-fusion-stats", "path": ["candidate", "fusion_stats"], "value": {"forged": 1}}
+  ]
+}
