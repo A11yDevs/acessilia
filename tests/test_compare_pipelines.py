@@ -8,6 +8,8 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -42,12 +44,28 @@ def _make_canonical(title: str, blocks: list[dict], sections: list | None = None
     }
 
 
+def test_comparator_starts_as_a_script_without_repository_on_pythonpath():
+    script = Path(compare_pipelines.__file__).resolve()
+    root = script.parents[1]
+    pythonpath = os.pathsep.join(
+        str(root / "libs" / package / "src") for package in ("core", "docstruct", "sdk")
+    )
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        cwd=root, env={**os.environ, "PYTHONPATH": pythonpath},
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--reference" in result.stdout
+
+
 def test_pipeline_run_metadata_records_retention_and_reproduction_context(tmp_path: Path):
     (tmp_path / "comparison_report.json").write_text("{}", encoding="utf-8")
     _write_run_metadata(
         tmp_path,
         {"engines": {"pddl_toolbox": {"status": "ok"}}},
         {"mode": "normal", "planner_backend": "internal", "execute_plan": False},
+        ["comparison_report.json"],
     )
 
     metadata = json.loads((tmp_path / "run-metadata.json").read_text(encoding="utf-8"))
@@ -311,6 +329,35 @@ class TestPipelineRunnerWiring:
         assert report["engines"]["toolbox"]["status"] == "error"
         assert report["engines"]["toolbox"]["error_type"] == "RuntimeError"
         assert "toolbox offline" in report["verdict"]
+
+    def test_failed_retry_does_not_publish_old_toolbox_artifacts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reference = self._write_reference(tmp_path)
+        input_path = tmp_path / "input.pdf"
+        input_path.write_bytes(b"fixture")
+        output = tmp_path / "out"
+
+        async def successful_runner(*_args: object, **_kwargs: object) -> dict:
+            return {"structured": {}, "canonical": {"sections": []}}
+
+        monkeypatch.setattr(compare_pipelines, "_run_toolbox", successful_runner)
+        asyncio.run(run_comparison(input_path, reference, output))
+        assert (output / "toolbox.canonical.json").is_file()
+        (output / "operator-notes.txt").write_text("keep", encoding="utf-8")
+
+        async def failing_runner(*_args: object, **_kwargs: object) -> dict:
+            raise RuntimeError("toolbox offline")
+
+        monkeypatch.setattr(compare_pipelines, "_run_toolbox", failing_runner)
+        asyncio.run(run_comparison(input_path, reference, output))
+
+        metadata = json.loads((output / "run-metadata.json").read_text(encoding="utf-8"))
+        assert metadata["status"] == "execution_failure"
+        assert metadata["artifacts"] == ["comparison_report.json", "run-metadata.json"]
+        assert not (output / "toolbox.canonical.json").exists()
+        assert not (output / "toolbox.structured.json").exists()
+        assert (output / "operator-notes.txt").is_file()
 
     def test_retired_reference_entry_point_stays_removed(self) -> None:
         """The duplicate reference runner deleted in #646 must not return."""

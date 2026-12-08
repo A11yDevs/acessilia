@@ -23,6 +23,9 @@ import hashlib
 import json
 import os
 import platform
+import shutil
+import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,7 +37,17 @@ from backend.config.core_config import core_config_from_settings
 from backend.services.model_calls import get_model_calls
 from backend.services.run_ports import service_run_ports
 from docstruct.profiles import verbosity_for_mode
-from scripts.bench.dataset_reference import git_revision
+
+REPO = Path(__file__).resolve().parents[1]
+if __package__ in (None, ""):
+    sys.path.insert(0, str(REPO))
+
+from scripts.bench.dataset_reference import git_revision  # noqa: E402
+from scripts.bench.run_manifest import atomic_write_json, lock_run_directory  # noqa: E402
+
+REPORT_NAME = "comparison_report.json"
+METADATA_NAME = "run-metadata.json"
+TOOLBOX_ARTIFACTS = ("toolbox.structured.json", "toolbox.canonical.json")
 
 COMPARISON_PROTOCOL = "historical-heuristic-v1"
 COMPARISON_LIMITATIONS = [
@@ -75,27 +88,29 @@ def _evaluation_identity(file_path: Path, reference_path: Path, reference: dict[
     }
 
 
-def _write_run_metadata(output_dir: Path, report: dict[str, Any], configuration: dict[str, Any]) -> None:
-    artifacts = sorted(
-        path.name for path in output_dir.iterdir()
-        if path.is_file() and path.name != "run-metadata.json"
-    )
+def _write_run_metadata(
+    output_dir: Path,
+    report: dict[str, Any],
+    configuration: dict[str, Any],
+    artifacts: list[str],
+) -> None:
     engine_failed = any(
         item.get("status") != "ok" for item in report.get("engines", {}).values()
     )
-    (output_dir / "run-metadata.json").write_text(json.dumps({
+    atomic_write_json(output_dir / METADATA_NAME, {
         "status": "execution_failure" if engine_failed else "completed",
         "evaluation_identity": report.get("evaluation_identity"),
         "configuration": configuration,
         "runtime": {"python": platform.python_version()},
-        "core_revision": git_revision(Path(__file__).resolve().parents[1]),
-        "artifacts": sorted([*artifacts, "run-metadata.json"]),
+        "core_revision": git_revision(REPO),
+        "artifacts": sorted([*artifacts, METADATA_NAME]),
         "artifact_storage": {
             "directory": str(output_dir.resolve()),
             "retention": "operator-managed; artifacts remain until explicitly removed",
             "observability_export": False,
         },
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    })
+
 
 # ---------------------------------------------------------------------------
 # Canonical document inspection helpers
@@ -446,11 +461,30 @@ async def run_comparison(
         execute_plan: Whether to execute the plan.
         enable_ocr: Whether to enable OCR.
     """
-    output_dir.mkdir(parents=True, exist_ok=True)
-    tmpdir = output_dir / "tmp"
-    tmpdir.mkdir(parents=True, exist_ok=True)
+    with lock_run_directory(output_dir):
+        return await _run_comparison(
+            file_path, reference_path, output_dir, mode,
+            planner_backend=planner_backend, execute_plan=execute_plan, enable_ocr=enable_ocr,
+        )
 
-    # Load reference
+
+async def _run_comparison(
+    file_path: Path,
+    reference_path: Path,
+    output_dir: Path,
+    mode: str,
+    *,
+    planner_backend: str,
+    execute_plan: bool,
+    enable_ocr: bool,
+) -> Path:
+    outputs = tuple(output_dir / name for name in (REPORT_NAME, METADATA_NAME, *TOOLBOX_ARTIFACTS))
+    sources = {file_path.resolve(), reference_path.resolve()}
+    if any(path.resolve() in sources for path in outputs):
+        raise ValueError("The comparison input and reference must differ from its output files")
+    for path in outputs:
+        path.unlink(missing_ok=True)
+
     reference = json.loads(reference_path.read_text(encoding="utf-8"))
 
     report: dict[str, Any] = {
@@ -466,6 +500,7 @@ async def run_comparison(
     }
 
     # --- PDDL + Toolbox pipeline ---
+    tmpdir = Path(tempfile.mkdtemp(prefix=".compare-", dir=output_dir))
     toolbox_start = time.perf_counter()
     try:
         toolbox = await _run_toolbox(
@@ -475,18 +510,20 @@ async def run_comparison(
             enable_ocr=enable_ocr,
         )
         toolbox_elapsed = time.perf_counter() - toolbox_start
-        _write_artifacts(toolbox, output_dir, "toolbox")
+        summary = _summarize_document(toolbox["canonical"])
+        for name, key in zip(TOOLBOX_ARTIFACTS, ("structured", "canonical"), strict=True):
+            atomic_write_json(output_dir / name, toolbox[key])
         report["engines"]["toolbox"] = {
             "status": "ok",
             "elapsed_s": round(toolbox_elapsed, 2),
-            "summary": _summarize_document(toolbox["canonical"]),
+            "summary": summary,
         }
-    except NameError:
-        # A missing helper or constant is a bug in this script, not a pipeline
-        # failure: let it fail loudly instead of recording it as an engine
-        # error in the report (#646).
-        raise
     except Exception as exc:
+        for name in TOOLBOX_ARTIFACTS:
+            (output_dir / name).unlink(missing_ok=True)
+        if isinstance(exc, NameError):
+            # Programming errors must surface rather than become engine failures (#646).
+            raise
         toolbox_elapsed = time.perf_counter() - toolbox_start
         report["engines"]["toolbox"] = {
             "status": "error",
@@ -494,6 +531,8 @@ async def run_comparison(
             "error_type": type(exc).__name__,
             "error": str(exc),
         }
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
     # --- Comparison ---
     toolbox_ok = report["engines"].get("toolbox", {}).get("status") == "ok"
@@ -507,21 +546,15 @@ async def run_comparison(
         tb_error = report["engines"]["toolbox"].get("error", "unknown error")
         report["verdict"] = f"\u26a0\ufe0f  Toolbox falhou: {tb_error}"
 
-    # --- Cleanup and save ---
-    import shutil
-    shutil.rmtree(tmpdir, ignore_errors=True)
-
-    report_path = output_dir / "comparison_report.json"
-    report_path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    report_path = output_dir / REPORT_NAME
+    atomic_write_json(report_path, report)
+    artifacts = [REPORT_NAME, *TOOLBOX_ARTIFACTS] if toolbox_ok else [REPORT_NAME]
     _write_run_metadata(output_dir, report, {
         "mode": mode,
         "planner_backend": planner_backend,
         "execute_plan": execute_plan,
         "enable_ocr": enable_ocr,
-    })
+    }, artifacts)
 
     # Console summary
     print(_format_comparison_summary(
@@ -530,24 +563,6 @@ async def run_comparison(
     ))
 
     return report_path
-
-
-def _write_artifacts(
-    result: dict[str, Any],
-    output_dir: Path,
-    engine_name: str,
-) -> None:
-    """Write structured and canonical JSON files to disk."""
-    structured_path = output_dir / f"{engine_name}.structured.json"
-    structured_path.write_text(
-        json.dumps(result["structured"], ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    canonical_path = output_dir / f"{engine_name}.canonical.json"
-    canonical_path.write_text(
-        json.dumps(result["canonical"], ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
 
 
 # ---------------------------------------------------------------------------
