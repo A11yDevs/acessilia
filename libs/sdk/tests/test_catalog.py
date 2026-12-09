@@ -587,6 +587,34 @@ def test_snapshot_from_payloads_pins_the_malformed_catalog_wording(locale, expec
 @pytest.mark.parametrize(
     ("locale", "expected"),
     [
+        ("en_US", "Capability without id in the Toolbox catalog"),
+        ("pt_BR", "Capacidade sem id no catálogo da Toolbox"),
+    ],
+)
+def test_snapshot_from_payloads_pins_the_capability_without_id_wording(locale, expected) -> None:
+    with _locale(locale):
+        with pytest.raises(ToolboxContractViolation) as info:
+            snapshot_from_payloads([{"version": 1}], PROVIDERS, fetched_at=0.0)
+    assert str(info.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "Provider without id in the Toolbox catalog"),
+        ("pt_BR", "Provider sem id no catálogo da Toolbox"),
+    ],
+)
+def test_snapshot_from_payloads_pins_the_provider_without_id_wording(locale, expected) -> None:
+    with _locale(locale):
+        with pytest.raises(ToolboxContractViolation) as info:
+            snapshot_from_payloads(CAPABILITIES, [{"capabilities": []}], fetched_at=0.0)
+    assert str(info.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
         ("en_US", "Invalid version for " + EXTRACT + " in the Toolbox catalog: 'abc'"),
         ("pt_BR", "Versão inválida para " + EXTRACT + " no catálogo da Toolbox: 'abc'"),
     ],
@@ -663,3 +691,36 @@ async def test_get_json_pins_the_connection_error_wording(locale, expected) -> N
     assert str(info.value) == expected.format(
         base_url=http.base_url, e=info.value.__cause__
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "Response from /v1/capabilities does not contain valid JSON"),
+        ("pt_BR", "Resposta de /v1/capabilities não contém JSON válido"),
+    ],
+)
+async def test_get_json_pins_the_invalid_json_wording(locale, expected) -> None:
+    from acessilia_sdk.toolbox.catalog import _get_json
+
+    with respx.mock() as router:
+        router.get(f"{BASE_URL}/v1/capabilities").mock(
+            return_value=httpx.Response(200, text="not json")
+        )
+        async with httpx.AsyncClient(base_url=BASE_URL) as http:
+            with _locale(locale):
+                with pytest.raises(ToolboxContractViolation) as info:
+                    await _get_json(http, "/v1/capabilities")
+    assert str(info.value) == expected
+
+
+def test_an_unsupported_request_locale_falls_back_to_english_not_pt_br() -> None:
+    """RV-05: _FALLBACK_LOCALE is en_US, so an unsupported locale (e.g.
+    ``es_ES``) resolves ``catalog``'s own messages in English, not in its
+    ``pt_BR`` default."""
+    with _locale("es_ES"):
+        assert (
+            capability_unavailable_reason(None, "music.omr")
+            == "music.omr: outside the SDK's allowlist"
+        )

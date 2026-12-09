@@ -17,9 +17,13 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   helper compartilhado `capability_unavailable_reason` introduzido pela
   #1114), continuam padrão `pt_BR` — sem mudança, pois
   `test_toolbox_availability_gate.py` do Core depende exatamente desse
-  texto; as mensagens de `client` e `cli`, já em inglês, continuam padrão
-  `en_US`. Os dois idiomas agora estão disponíveis para cada mensagem
-  convertida, selecionáveis por tarefa com
+  texto; as mensagens de `client` e `cli` continuam padrão `en_US`, o que
+  vale para todas as suas mensagens menos duas: as mensagens de timeout e de
+  falha de conexão do `health()` de `client` eram elas próprias fixas em
+  português antes desta mudança (nenhum chamador dependia desse texto) e
+  agora são em inglês por padrão, com o texto em português anterior movido
+  para a tradução `pt_BR`. Os dois idiomas agora estão disponíveis para cada
+  mensagem convertida, selecionáveis por tarefa com
   `acessilia_sdk.i18n.context.set_request_locale(...)`. Nenhum tipo de
   exceção, condição de levantamento ou formato de retorno mudou; apenas o
   texto das mensagens passa a vir dos catálogos.

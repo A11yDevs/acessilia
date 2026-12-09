@@ -20,6 +20,7 @@ from acessilia_sdk.toolbox import (
     ToolboxAuthoritySubstituted,
     ToolboxAuthorityUnconfirmed,
     ToolboxCapabilityClient,
+    ToolboxCapabilityError,
     ToolboxCapabilityNotFound,
     ToolboxContractViolation,
     ToolboxEndpoint,
@@ -1329,3 +1330,132 @@ async def test_health_pins_the_timeout_wording(locale, expected) -> None:
         assert str(info.value) == expected.format(e=info.value.__cause__)
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "document.ocr needs a provider"),
+        ("pt_BR", "document.ocr precisa de um provider"),
+    ],
+)
+async def test_execute_on_pins_the_needs_a_provider_wording(locale, expected) -> None:
+    client = ToolboxCapabilityClient(endpoints=[PRIMARY])
+    try:
+        with _locale(locale), pytest.raises(ValueError) as info:
+            await client._execute_on("document.ocr", artifact_id="a1")
+        assert str(info.value) == expected
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "Timed out on GET /v1/artifacts/x: {e}"),
+        ("pt_BR", "Tempo esgotado em GET /v1/artifacts/x: {e}"),
+    ],
+)
+async def test_request_on_pins_the_timeout_wording(locale, expected) -> None:
+    from acessilia_sdk.toolbox.clients import ToolboxArtifactClient
+
+    client = ToolboxArtifactClient(base_url=PRIMARY)
+    try:
+        with respx.mock() as router:
+            router.get(f"{PRIMARY}/v1/artifacts/x").mock(side_effect=httpx.ReadTimeout("slow"))
+            with _locale(locale), pytest.raises(ToolboxTimeout) as info:
+                await client._request_on(
+                    "GET", "/v1/artifacts/x", capability_id="artifact.retrieve"
+                )
+        assert str(info.value) == expected.format(e=info.value.__cause__)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "document.ocr is not a registered REST capability"),
+        ("pt_BR", "document.ocr não é uma capacidade REST registrada"),
+    ],
+)
+async def test_rest_with_failover_pins_the_unregistered_capability_wording(
+    locale, expected
+) -> None:
+    async def unreachable(http: httpx.AsyncClient) -> None:
+        raise AssertionError("unreachable")
+
+    client = _client()
+    try:
+        with _locale(locale), pytest.raises(ToolboxCapabilityError) as info:
+            await client._rest_with_failover("document.ocr", unreachable)
+        assert str(info.value) == expected
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "Operation 'op-1' is bound to authority 'http://elsewhere.test', which "
+         "is not among configured authorities ['http://toolbox-a.test', "
+         "'http://toolbox-b.test']"),
+        ("pt_BR", "A operação 'op-1' está vinculada à autoridade 'http://elsewhere.test', "
+         "que não está entre as autoridades configuradas ['http://toolbox-a.test', "
+         "'http://toolbox-b.test']"),
+    ],
+)
+async def test_select_targets_pins_the_authority_mismatch_wording(locale, expected) -> None:
+    client = _client()
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            primary = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            with operation_context("task", "op-1", authority_id="http://elsewhere.test"):
+                with _locale(locale), pytest.raises(ToolboxAuthorityMismatch) as info:
+                    await client._execute_on("document.ocr", artifact_id="a1")
+            assert not primary.called
+        assert str(info.value) == expected
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "prefix"),
+    [
+        ("en_US", "Artifact not found on any configured endpoint ("),
+        ("pt_BR", "Artefato não encontrado em nenhum endpoint configurado ("),
+    ],
+)
+async def test_missing_artifact_error_pins_its_wrapper_wording(locale, prefix, tmp_path) -> None:
+    """The ``{details}`` interior is untranslated transport.py text, out of #1120's
+    scope; this pins only the wrapper :func:`_missing_artifact_error` adds."""
+    from acessilia_sdk.toolbox.clients import ToolboxArtifactClient
+
+    client = ToolboxArtifactClient(endpoints=[PRIMARY, SECONDARY], retries=0)
+    try:
+        with respx.mock() as router:
+            router.get(SECONDARY + "/v1/capabilities").respond(
+                200, json=[{"id": "artifact.retrieve", "version": 1}]
+            )
+            router.get(SECONDARY + "/v1/providers").respond(200, json=[])
+            router.get(f"{PRIMARY}/v1/artifacts/{PDF_ID}").respond(
+                404, json={"detail": "missing on a"}
+            )
+            router.get(f"{SECONDARY}/v1/artifacts/{PDF_ID}").respond(
+                404, json={"detail": "missing on b"}
+            )
+            with _locale(locale), pytest.raises(ToolboxArtifactNotFound) as caught:
+                await client.download(PDF_ID, tmp_path / "out.pdf", magic=b"%PDF-")
+    finally:
+        await client.close()
+    message = str(caught.value)
+    assert message.startswith(prefix)
+    assert message.endswith(")")
+    assert PRIMARY in message and SECONDARY in message

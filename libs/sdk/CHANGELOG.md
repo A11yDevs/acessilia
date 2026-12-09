@@ -16,11 +16,15 @@ can see are recorded here, newest first.
   (including the shared `capability_unavailable_reason` helper introduced by
   #1114), still default to `pt_BR` — unchanged, since Core's
   `test_toolbox_availability_gate.py` depends on that exact wording; `client`'s
-  and `cli`'s messages, already English, still default to `en_US`. Both
-  languages are now available for every converted message, selected per task
-  with `acessilia_sdk.i18n.context.set_request_locale(...)`. No exception
-  type, raising condition or return shape changed; only the message text
-  moves into the catalogs.
+  and `cli`'s messages default to `en_US`, matching every one of their
+  messages but two: `client`'s `health()` timeout and connection-failure
+  messages were themselves hardcoded Portuguese before this change (no caller
+  matched on that text) and are now English by default, with the previous
+  Portuguese wording moved to the `pt_BR` translation. Both languages are now
+  available for every converted message, selected per task with
+  `acessilia_sdk.i18n.context.set_request_locale(...)`. No exception type,
+  raising condition or return shape changed; only the message text moves
+  into the catalogs.
 - **Changed** `TOOLBOX_CAPABILITIES` now binds `math.convert` and
   `math.verbalize` to `contract_version=2` (reusing `mathml@1` and
   `verbalized@1`), consuming the Toolbox's in-process `bare_latex` and

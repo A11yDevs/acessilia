@@ -48,8 +48,13 @@ from acessilia_sdk.toolbox.transport import auth_headers, raise_for_error
 #: since the policy restricts this change to these three modules.
 _LOCALE_CATALOGS_DIR = Path(__file__).resolve().parent / "locales"
 
-#: Fallback if ``locale`` has no catalog; both catalogs always exist here, so
-#: this is never actually reached.
+#: Fallback when a request locale (:func:`acessilia_sdk.i18n.context.set_request_locale`)
+#: names neither ``en_US`` nor ``pt_BR``: both catalogs always exist here, but
+#: an unsupported locale (``es_ES``, for example) has no catalog of its own,
+#: so :func:`acessilia_sdk.i18n.translation.catalog_for` falls through to
+#: this one -- English, regardless of which translator (:data:`t` or
+#: :data:`t_client`) is resolving, so ``catalog``'s own messages fall back to
+#: English rather than to their ``pt_BR`` default in that case.
 _FALLBACK_LOCALE = "en_US"
 
 

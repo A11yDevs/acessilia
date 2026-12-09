@@ -58,10 +58,21 @@ EXEMPT_FILES: set[str] = {
     # The #410 tests assert the pt-BR step messages verbatim; the text is the
     # expected user-facing output, not source prose.
     "libs/core/tests/test_pddl_messages_i18n.py",
-    # #1120: these pin catalog.py's/client.py's/cli.py's pt-BR catalog
-    # wording verbatim, the same reason as test_pddl_messages_i18n.py above.
+    # #1120, same reason as test_pddl_messages_i18n.py above: each file pins
+    # one of catalog.py's/client.py's/cli.py's pt-BR catalog messages
+    # verbatim, as the expected user-facing output of the site under test,
+    # not source prose.
+    # - test_catalog.py: capability_unavailable_reason, missing_requirements,
+    #   snapshot_from_payloads, _manifest_version, fetch_catalog, _get_json.
     "libs/sdk/tests/test_catalog.py",
+    # - test_cli.py: main()'s argument validation, the unregistered/REST
+    #   capability and malformed --parameters errors, and the failover
+    #   warning line, exercised end to end.
     "libs/sdk/tests/test_cli.py",
+    # - test_failover.py: ToolboxCapabilityClient.__init__/_normalize_endpoints,
+    #   the ToolboxIncompatibleEndpoint failover path, health(), _execute_on,
+    #   _request_on, _rest_with_failover, _select_targets and
+    #   _missing_artifact_error.
     "libs/sdk/tests/test_failover.py",
 }
 

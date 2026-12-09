@@ -1325,3 +1325,122 @@ def test_failover_warning_pins_its_pt_br_wording(tmp_path: Path) -> None:
     lines = err.splitlines()
     assert len(lines) == 1
     assert lines[0].startswith(f"aviso: endpoint {A} falhou: ToolboxArtifactNotFound: ")
+
+
+# RV-01 (PR #1129 review): the cases above pin the en-US default end to end
+# through main(), but seven of them have no equivalent (locale, expected)
+# pin for en_US itself -- only for pt_BR. These add that missing en_US pin,
+# matching the pt-BR cases above one for one.
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (("--timeout", "-1", "catalog"), "--timeout must be positive"),
+    ],
+)
+def test_top_level_argument_checks_pin_their_en_us_wording(arguments, message) -> None:
+    with _locale("en_US"), respx.mock() as router:
+        status, _, err = _run("--endpoint", A, *arguments)
+        assert not router.calls
+
+    assert status == 2
+    assert err.startswith(f"error: {message}")
+
+
+def test_offset_without_all_pins_its_en_us_wording() -> None:
+    with _locale("en_US"), respx.mock() as router:
+        status, _, err = _run(
+            "--endpoint", A, "dataset", "items", "d", "dev", "--all", "--offset", "5",
+        )
+        assert not router.calls
+
+    assert status == 2
+    assert err == "error: --offset does not apply with --all\n"
+
+
+def test_malformed_artifact_id_pins_its_en_us_wording() -> None:
+    with _locale("en_US"):
+        status, out, err = _run("--endpoint", A, "download", "not-an-id", "out")
+
+    assert (status, out) == (2, "")
+    assert err == "error: not an artifact id: 'not-an-id'\n"
+
+
+def test_unregistered_capability_pins_its_en_us_wording() -> None:
+    with _locale("en_US"):
+        status, out, err = _run("--endpoint", A, "run", "no.such.capability", "--artifact", ARTIFACT_ID)
+
+    assert (status, out) == (2, "")
+    assert err == (
+        "error: 'no.such.capability' is not in the SDK's capability registry; "
+        "the SDK calls only the contracts it was written against\n"
+    )
+
+
+def test_rest_capability_run_pins_its_en_us_wording() -> None:
+    with _locale("en_US"):
+        status, out, err = _run(
+            "--endpoint", A, "run", "artifact.retrieve", "--artifact", ARTIFACT_ID
+        )
+
+    assert (status, out) == (2, "")
+    assert err == (
+        "error: artifact.retrieve is a REST capability, not an :execute one; "
+        "use the 'download' command\n"
+    )
+
+
+def test_malformed_parameters_json_pins_its_en_us_wording() -> None:
+    with _locale("en_US"), respx.mock() as router:
+        status, out, err = _run(
+            "--endpoint", A, "run", "media.inspect", "--artifact", ARTIFACT_ID,
+            "--parameters", "{",
+        )
+        assert not router.calls
+
+    assert (status, out) == (2, "")
+    assert err.startswith("error: --parameters is not valid JSON: ")
+
+
+def test_non_object_parameters_pins_its_en_us_wording() -> None:
+    with _locale("en_US"), respx.mock() as router:
+        status, out, err = _run(
+            "--endpoint", A, "run", "media.inspect", "--artifact", ARTIFACT_ID,
+            "--parameters", "[1]",
+        )
+        assert not router.calls
+
+    assert (status, out) == (2, "")
+    assert err == "error: --parameters must be a JSON object\n"
+
+
+# RV-01: cli.py's "no default provider" message (_run) has no registered
+# capability that can reach it through main() -- every :execute capability
+# in TOOLBOX_CAPABILITIES has a provider_key -- so this calls the module's
+# _run directly with a synthetic spec, the same way the registry would if a
+# future capability omitted provider_key.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "demo.capability has no default provider; pass --provider"),
+        ("pt_BR", "demo.capability não tem provider padrão; informe --provider"),
+    ],
+)
+async def test_run_pins_the_no_default_provider_wording(locale, expected) -> None:
+    spec = cli.ToolboxCapability("demo.capability", 1, "Demo", idempotent=True)
+    with _locale(locale), pytest.raises(ValueError) as info:
+        await cli._run(
+            None,
+            spec,
+            provider=None,
+            file_path=None,
+            artifact_id=None,
+            language=None,
+            parameters=None,
+            no_cache=False,
+        )
+    assert str(info.value) == expected
