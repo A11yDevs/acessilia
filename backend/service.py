@@ -59,11 +59,14 @@ def _normalized_engine() -> str:
     )
 
 
-def _resolve_process_config(
-    config: CoreConfig | None, settings_snapshot: Settings | None = None
-) -> CoreConfig:
-    """Keep the legacy benchmark call working while Core callers pass config."""
-    return config if config is not None else core_config_from_settings(settings_snapshot)
+def _resolve_processing_configuration(
+    config: CoreConfig | None, settings_snapshot: Settings | None,
+) -> tuple[CoreConfig, Settings]:
+    """Resolve the configuration and settings used by the same job."""
+    service_settings = settings_snapshot if settings_snapshot is not None else settings
+    if config is None:
+        config = core_config_from_settings(service_settings)
+    return config, service_settings
 
 
 def _prepare_processed_result(
@@ -387,8 +390,7 @@ async def process(
     the phases, and a fresh run sets produced. A caller that omits it gets
     an object nobody reads.
     """
-    service_settings = settings_snapshot if settings_snapshot is not None else settings
-    config = _resolve_process_config(config, service_settings)
+    config, service_settings = _resolve_processing_configuration(config, settings_snapshot)
     run_outcome = outcome if outcome is not None else RunOutcome()
     external_task_id = task_id is not None
     # Only the name, never a path the client sent.
