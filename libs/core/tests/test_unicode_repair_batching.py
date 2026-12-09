@@ -15,10 +15,7 @@ from jsonschema import Draft202012Validator
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.manifest import toolbox_unicode_repair as tur
-from acessilia_core.manifest.builder import (
-    UNICODE_REPAIR_BATCH_OVERFLOW_OBSERVATION_KIND,
-    build_processing_manifest,
-)
+from acessilia_core.manifest.builder import build_processing_manifest
 from acessilia_core.manifest.detectors.text import detect_legacy_unicode_needs
 from acessilia_core.manifest.models import (
     Artifact,
@@ -29,6 +26,9 @@ from acessilia_core.manifest.models import (
     Provenance,
 )
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
+from acessilia_core.manifest.toolbox_unicode_repair import (
+    UNICODE_REPAIR_BATCH_OVERFLOW_OBSERVATION_KIND,
+)
 from acessilia_core.pipeline.handlers import text as text_handlers
 from acessilia_core.pipeline.handlers.rescue import _handle_rescue_omitted_method
 from acessilia_core.pipeline.handlers.unicode_repair import (

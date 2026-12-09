@@ -139,6 +139,35 @@ _OBSERVATION_EVIDENCE_KEYS = (
 )
 
 
+def _evidence_pages_excluded(evidence: dict[str, Any]) -> list[int | None]:
+    raw = evidence.get("pages_excluded")
+    return list(raw) if isinstance(raw, list) and raw else []
+
+
+def _exclude_pages(
+    elements: list[ManifestElement], pages_excluded: list[int | None]
+) -> list[ManifestElement]:
+    if not pages_excluded:
+        return elements
+    excluded = set(pages_excluded)
+    return [
+        element
+        for element in elements
+        if (
+            element.provenance[0].page_number
+            if element.provenance
+            else element.page_number
+        )
+        not in excluded
+    ]
+
+
+def _has_unicode_signal(evidence: dict[str, Any], *, mode: str) -> bool:
+    if mode == "detect":
+        return int(evidence.get("elements_with_signal", 0) or 0) > 0
+    return any(int(evidence.get(key, 0) or 0) > 0 for key in _REPAIRABLE_EVIDENCE_KEYS)
+
+
 def detect_legacy_unicode_needs(
     elements: list[ManifestElement],
     *,
@@ -156,41 +185,20 @@ def detect_legacy_unicode_needs(
     like "no signal": no need is emitted, never a local docstruct fallback.
     """
     mode = normalize_unicode_mode(legacy_unicode_repair)
-    if mode == "off":
+    if mode == "off" or not unicode_repair_evidence:
         return []
 
-    targets = legacy_unicode_eligible_targets(elements)
-    if not targets or not unicode_repair_evidence:
-        return []
-
-    evidence = unicode_repair_evidence
-    raw_excluded = evidence.get("pages_excluded")
-    pages_excluded = list(raw_excluded) if isinstance(raw_excluded, list) and raw_excluded else []
-    if pages_excluded:
-        excluded_set = set(pages_excluded)
-        targets = [
-            element
-            for element in targets
-            if (
-                element.provenance[0].page_number
-                if element.provenance
-                else element.page_number
-            )
-            not in excluded_set
-        ]
-        if not targets:
-            return []
-
-    if mode == "detect":
-        gate = int(evidence.get("elements_with_signal", 0) or 0) > 0
-    else:
-        gate = any(int(evidence.get(key, 0) or 0) > 0 for key in _REPAIRABLE_EVIDENCE_KEYS)
-    if not gate:
+    pages_excluded = _evidence_pages_excluded(unicode_repair_evidence)
+    targets = _exclude_pages(legacy_unicode_eligible_targets(elements), pages_excluded)
+    if not targets or not _has_unicode_signal(unicode_repair_evidence, mode=mode):
         return []
 
     observation_evidence: dict[str, Any] = {
-        "elements": int(evidence.get("elements_with_signal", 0) or 0),
-        **{key: int(evidence.get(key, 0) or 0) for key in _OBSERVATION_EVIDENCE_KEYS},
+        "elements": int(unicode_repair_evidence.get("elements_with_signal", 0) or 0),
+        **{
+            key: int(unicode_repair_evidence.get(key, 0) or 0)
+            for key in _OBSERVATION_EVIDENCE_KEYS
+        },
     }
     if pages_excluded:
         observation_evidence["pages_excluded"] = pages_excluded

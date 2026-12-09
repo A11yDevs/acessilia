@@ -328,6 +328,67 @@ def _check_group_overflow(
     )
 
 
+def _pack_numbered_groups(
+    groups: dict[int | None, list[ManifestElement]],
+    *,
+    base_bytes: int,
+    element_limit: int,
+    byte_limit: int,
+) -> tuple[list[UnicodeRepairBatch], list[ExcludedUnicodeRepairPage]]:
+    batches: list[UnicodeRepairBatch] = []
+    excluded: list[ExcludedUnicodeRepairPage] = []
+    pending_pages: list[int | None] = []
+    pending_elements: list[ManifestElement] = []
+    pending_bytes = base_bytes
+
+    for page_key in sorted(key for key in groups if key is not None):
+        group_elements = groups[page_key]
+        group_inner_bytes = _group_serialized_inner_bytes(group_elements)
+        standalone_bytes = base_bytes + group_inner_bytes
+        overflow = _check_group_overflow(
+            page_key,
+            group_elements,
+            standalone_bytes=standalone_bytes,
+            element_limit=element_limit,
+            byte_limit=byte_limit,
+        )
+        if overflow is not None:
+            excluded.append(overflow)
+            continue
+
+        if pending_elements and (
+            len(pending_elements) + len(group_elements) > element_limit
+            or pending_bytes + _JSON_ITEM_SEPARATOR_BYTES + group_inner_bytes
+            > byte_limit
+        ):
+            batches.append(
+                UnicodeRepairBatch(
+                    pages=tuple(pending_pages),
+                    elements=tuple(pending_elements),
+                    payload_bytes=pending_bytes,
+                )
+            )
+            pending_pages, pending_elements, pending_bytes = [], [], base_bytes
+
+        pending_bytes = (
+            pending_bytes + _JSON_ITEM_SEPARATOR_BYTES + group_inner_bytes
+            if pending_elements
+            else standalone_bytes
+        )
+        pending_pages.append(page_key)
+        pending_elements.extend(group_elements)
+
+    if pending_elements:
+        batches.append(
+            UnicodeRepairBatch(
+                pages=tuple(pending_pages),
+                elements=tuple(pending_elements),
+                payload_bytes=pending_bytes,
+            )
+        )
+    return batches, excluded
+
+
 def partition_unicode_repair_batches(
     elements: Sequence[ManifestElement],
     *,
@@ -357,60 +418,12 @@ def partition_unicode_repair_batches(
     for element in elements:
         groups.setdefault(_element_page_key(element), []).append(element)
 
-    numbered_keys = sorted(key for key in groups if key is not None)
-
-    batches: list[UnicodeRepairBatch] = []
-    excluded: list[ExcludedUnicodeRepairPage] = []
-    pending_pages: list[int | None] = []
-    pending_elements: list[ManifestElement] = []
-    pending_bytes = base_bytes
-
-    for page_key in numbered_keys:
-        group_elements = groups[page_key]
-        group_inner_bytes = _group_serialized_inner_bytes(group_elements)
-        standalone_bytes = base_bytes + group_inner_bytes
-        overflow = _check_group_overflow(
-            page_key,
-            group_elements,
-            standalone_bytes=standalone_bytes,
-            element_limit=element_limit,
-            byte_limit=byte_limit,
-        )
-        if overflow is not None:
-            excluded.append(overflow)
-            continue
-
-        if pending_elements and (
-            len(pending_elements) + len(group_elements) > element_limit
-            or pending_bytes + _JSON_ITEM_SEPARATOR_BYTES + group_inner_bytes
-            > byte_limit
-        ):
-            batches.append(
-                UnicodeRepairBatch(
-                    pages=tuple(pending_pages),
-                    elements=tuple(pending_elements),
-                    payload_bytes=pending_bytes,
-                )
-            )
-            pending_pages = []
-            pending_elements = []
-            pending_bytes = base_bytes
-
-        if pending_elements:
-            pending_bytes += _JSON_ITEM_SEPARATOR_BYTES + group_inner_bytes
-        else:
-            pending_bytes = standalone_bytes
-        pending_pages.append(page_key)
-        pending_elements.extend(group_elements)
-
-    if pending_elements:
-        batches.append(
-            UnicodeRepairBatch(
-                pages=tuple(pending_pages),
-                elements=tuple(pending_elements),
-                payload_bytes=pending_bytes,
-            )
-        )
+    batches, excluded = _pack_numbered_groups(
+        groups,
+        base_bytes=base_bytes,
+        element_limit=element_limit,
+        byte_limit=byte_limit,
+    )
 
     if None in groups:
         unnumbered = groups[None]
