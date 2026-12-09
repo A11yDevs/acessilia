@@ -19,9 +19,10 @@ TB=$WS/repos/acessilia-toolbox; ACC=$WS/repos/acessilia
 # The service port is job-specific. Identify the local deployment by its
 # source and provider configuration so a new job can reuse verified pages.
 toolbox_identity=$(
+  cd "$TB" || exit 1
   {
-    git -C "$TB" rev-parse HEAD &&
-      git -C "$TB" diff --no-ext-diff --binary HEAD &&
+    git rev-parse HEAD &&
+      git diff --no-ext-diff --no-textconv --binary HEAD &&
       sha256sum < "$TOOLBOX_PROVIDERS_CONFIG"
   } | sha256sum
 ) || exit 1
@@ -44,8 +45,10 @@ else
 fi
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-8} DOCLING_NUM_THREADS=${SLURM_CPUS_PER_TASK:-8}
 export DOCLING_SERVE_ENABLE_UI=0 DOCLING_SERVE_ENG_LOC_NUM_WORKERS=1 MINERU_MODEL_SOURCE=local
-BENCH_SLURM_DEPLOYMENT_JSON=$("$TB/.venv/bin/python" \
-  "$ACC/scripts/bench/slurm/deployment_identity.py" "$TB" "$PROVIDER") || exit 1
+# Resolve relative provider paths from the directory where services will run.
+BENCH_SLURM_DEPLOYMENT_JSON=$(
+  cd "$TB" && .venv/bin/python "$ACC/scripts/bench/slurm/deployment_identity.py" "$TB" "$PROVIDER"
+) || exit 1
 export BENCH_SLURM_DEPLOYMENT_JSON
 
 case "$PROVIDER" in
@@ -71,7 +74,7 @@ done
 echo "JOB=$SLURM_JOB_ID DATASET=$DATASET SPLIT=$SPLIT RUN=$RUN PROVIDER=$PROVIDER ROOT=$ROOT"
 echo "acessilia=$(git -C "$ACC" rev-parse --short HEAD) toolbox=$(git -C "$TB" rev-parse --short HEAD)"
 
-PIDS=(); CHILD=; STOP=0; FORWARDED=0
+PIDS=(); CHILD=; STOP=0; FORWARDED=0; WAIT_INTERRUPTED=0
 cleanup() {
   for p in "${PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done
   sleep 3; for p in "${PIDS[@]:-}"; do [[ -n "$p" ]] && kill -9 "$p" 2>/dev/null; done
@@ -83,10 +86,26 @@ stop_child() {
   fi
 }
 on_signal() {
+  WAIT_INTERRUPTED=1
   (( STOP )) && return
   STOP=1
   echo "[$(date -u +%T)] signal received, stopping (resubmit to resume)"
   stop_child
+}
+run_child() {
+  local rc
+  FORWARDED=0
+  "$@" {PORT_LEASE}>&- &
+  CHILD=$!
+  if (( STOP )); then stop_child; fi
+  while :; do
+    WAIT_INTERRUPTED=0
+    wait "$CHILD"; rc=$?
+    # A trapped signal can interrupt wait while the child is saving its checkpoint.
+    if (( ! WAIT_INTERRUPTED || rc <= 128 )); then break; fi
+  done
+  CHILD=
+  return "$rc"
 }
 trap on_signal SIGUSR1 SIGTERM SIGINT
 trap cleanup EXIT
@@ -135,18 +154,10 @@ RUN_ARGS=(run --dataset "$DATASET" --split "$SPLIT" --root "$ROOT" --run "$RUN"
           --provider "$PROVIDER" --resume)
 if [[ -n "${SAMPLE:-}" ]]; then RUN_ARGS+=(--sample "$SAMPLE"); fi
 if [[ -n "${DATASET_REVISION:-}" ]]; then RUN_ARGS+=(--dataset-revision "$DATASET_REVISION"); fi
-"${BENCH[@]}" "${RUN_ARGS[@]}" {PORT_LEASE}>&- &
-CHILD=$!
-if (( STOP )); then stop_child; fi
-wait "$CHILD"; rc=$?
-if (( STOP )); then
-  # The trap interrupts wait before the child finishes saving its checkpoint.
-  wait "$CHILD"; rc=$?
-fi
-CHILD=
+run_child "${BENCH[@]}" "${RUN_ARGS[@]}"; rc=$?
 echo "[$(date -u +%T)] run exit=$rc"
 if (( ! STOP && rc == 0 )) && [[ "$SCORE" == 1 ]]; then
-  "${BENCH[@]}" score --dataset "$DATASET" --split "$SPLIT" --root "$ROOT" --run "$RUN" {PORT_LEASE}>&-
+  run_child "${BENCH[@]}" score --dataset "$DATASET" --split "$SPLIT" --root "$ROOT" --run "$RUN"
   rc=$?
 fi
 exit $rc

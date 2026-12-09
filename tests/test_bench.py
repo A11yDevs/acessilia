@@ -1111,7 +1111,9 @@ def test_slurm_collects_identity_after_configuring_the_service_environment(tmp_p
         "keys = ('DOCLING_DEVICE', 'MINERU_DEVICE_MODE', 'MINERU_MODEL_SOURCE', "
         "'OMP_NUM_THREADS', 'DOCLING_NUM_THREADS', 'DOCLING_SERVE_ENG_LOC_NUM_WORKERS', "
         "'DOCLING_SERVE_ENABLE_UI', 'TOOLBOX_PROVIDER', 'TOOLBOX_TIMEOUT_SECONDS')\n"
-        "print(json.dumps({key: os.environ.get(key) for key in keys}), file=sys.stderr)\n"
+        "observed = {key: os.environ.get(key) for key in keys}\n"
+        "observed['cwd'] = os.getcwd()\n"
+        "print(json.dumps(observed), file=sys.stderr)\n"
         "sys.exit(23)\n"
     )
     collector.chmod(0o755)
@@ -1126,12 +1128,13 @@ def test_slurm_collects_identity_after_configuring_the_service_environment(tmp_p
     monkeypatch.setenv("SLURM_CPUS_PER_TASK", "12")
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
     monkeypatch.setenv("MINERU_MODEL_SOURCE", "huggingface")
-    monkeypatch.setenv("TOOLBOX_PROVIDERS_CONFIG", str(toolbox / "providers-config.yaml"))
+    monkeypatch.setenv("TOOLBOX_PROVIDERS_CONFIG", "providers-config.yaml")
     for name in ("HF_HOME", "UV_CACHE_DIR", "PIP_CACHE_DIR", "TORCH_HOME", "XDG_CACHE_HOME"):
         monkeypatch.delenv(name, raising=False)
 
     result = subprocess.run(
         ["bash", str(source / "scripts/bench/slurm/bench.sbatch")],
+        cwd=tmp_path,
         capture_output=True, text=True, check=False,
     )
 
@@ -1139,6 +1142,7 @@ def test_slurm_collects_identity_after_configuring_the_service_environment(tmp_p
     assert result.returncode == 1, result.stderr
     observed = json.loads(result.stderr.strip())
     assert observed == {
+        "cwd": str(toolbox),
         "DOCLING_DEVICE": "cpu",
         "MINERU_DEVICE_MODE": "cpu",
         "MINERU_MODEL_SOURCE": "local",
@@ -1153,7 +1157,8 @@ def test_slurm_collects_identity_after_configuring_the_service_environment(tmp_p
 
 @pytest.mark.skipif(os.name == "nt", reason="Slurm batch jobs require Bash")
 @pytest.mark.parametrize(("mode", "expected_exit"), [
-    ("failed_run", 1), ("failed_score", 3), ("cancelled", 130), ("port_busy", 1),
+    ("failed_run", 1), ("failed_score", 3), ("cancelled", 130),
+    ("cancelled_twice", 130), ("cancelled_score", 130), ("port_busy", 1),
 ])
 def test_slurm_job_propagates_failures_and_waits_for_the_cancel_checkpoint(
     tmp_path, mode, expected_exit
@@ -1170,6 +1175,7 @@ def test_slurm_job_propagates_failures_and_waits_for_the_cancel_checkpoint(
         core_checkout / ".venv/bin/python": f"""#!{sys.executable}
 import os
 import runpy
+import signal
 import sys
 import time
 from pathlib import Path
@@ -1178,11 +1184,20 @@ mode = os.environ["BENCH_TEST_MODE"]
 sys.argv = sys.argv[2:]
 trace = Path(os.environ["BENCH_TEST_TRACE"])
 if sys.argv[1] == "score":
+    if mode == "cancelled_score":
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
+        trace.write_text("scoring")
+        try:
+            time.sleep(1.2)
+        except KeyboardInterrupt:
+            trace.write_text("score cancelled")
+            sys.exit(130)
+        sys.exit(0)
     trace.write_text("scored")
     sys.exit(3)
 if mode == "failed_run":
     sys.exit(1)
-if mode == "failed_score":
+if mode in {"failed_score", "cancelled_score"}:
     sys.exit(0)
 
 sys.path.insert(0, str(Path.cwd()))
@@ -1190,7 +1205,13 @@ from scripts.bench import toolbox
 
 def slow_extract(*args):
     trace.write_text("extracting")
-    time.sleep(30)
+    try:
+        time.sleep(30)
+    except KeyboardInterrupt:
+        if mode == "cancelled_twice":
+            trace.write_text("checkpointing")
+            time.sleep(0.6)
+        raise
     raise AssertionError("expected a signal before extraction completed")
 
 toolbox.extract_structure = slow_extract
@@ -1246,12 +1267,18 @@ runpy.run_module("scripts.bench", run_name="__main__")
         env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     ) as job:
         try:
-            if mode == "cancelled":
+            if mode in {"cancelled", "cancelled_twice", "cancelled_score"}:
                 deadline = time.monotonic() + 10
                 while not trace.exists() and job.poll() is None and time.monotonic() < deadline:
                     time.sleep(0.02)
                 assert trace.exists()
                 job.send_signal(signal.SIGUSR1)
+            if mode == "cancelled_twice":
+                deadline = time.monotonic() + 10
+                while trace.read_text() != "checkpointing" and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                assert trace.read_text() == "checkpointing"
+                job.send_signal(signal.SIGTERM)
             stdout, stderr = job.communicate(timeout=15)
         finally:
             if job.poll() is None:
@@ -1263,11 +1290,13 @@ runpy.run_module("scripts.bench", run_name="__main__")
         assert not trace.exists()
     elif mode == "failed_score":
         assert trace.read_text() == "scored"
+    elif mode == "cancelled_score":
+        assert trace.read_text() == "score cancelled"
     elif mode == "port_busy":
         assert not trace.exists()
         assert "Port slot 8232 is reserved by another benchmark" in stderr
     else:
-        assert trace.read_text() == "extracting"
+        assert trace.read_text() == ("checkpointing" if mode == "cancelled_twice" else "extracting")
         manifest = load_run_manifest(tmp_path / "bench/drdocbench/dev/test")
         assert manifest["status"] == "cancelled"
         assert manifest["items"][f"{DOC}_p1"]["status"] == "cancelled"
