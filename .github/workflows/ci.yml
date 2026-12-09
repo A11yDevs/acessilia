@@ -575,29 +575,10 @@ jobs:
           python-version: "3.12"
           lock-hash: ${{ hashFiles('uv.lock') }}
 
-      - name: Read the Dataset lock
-        id: dataset-lock
-        run: |
-          python - <<'PY' >> "$GITHUB_OUTPUT"
-          import json
-          from pathlib import Path
-
-          lock = json.loads(Path("scripts/bench/dataset.lock.json").read_text())
-          print(f"repository={lock['repository']}")
-          print(f"revision={lock['revision']}")
-          PY
-
       - name: Check out the pinned Dataset
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: ${{ steps.dataset-lock.outputs.repository }}
-          ref: ${{ steps.dataset-lock.outputs.revision }}
-          path: tests/dataset
-          persist-credentials: false
+        uses: ./.github/actions/checkout-benchmark-dataset
 
       - name: Smoke test the Dataset reference readers offline
-        env:
-          ACESSILIA_TEST_DATASET_DIR: tests/dataset
         run: |
           test -f "$ACESSILIA_TEST_DATASET_DIR/references/manifest.csv"
           uv run --locked --extra dev python -m pytest -q \
@@ -707,6 +688,10 @@ jobs:
         with:
           python-version: "3.12"
           lock-hash: ${{ hashFiles('uv.lock') }}
+
+      - name: Check out the pinned Dataset
+        if: matrix.component == 'app'
+        uses: ./.github/actions/checkout-benchmark-dataset
 
       - name: Run ${{ matrix.component }} test suite
         working-directory: ${{ matrix.directory }}

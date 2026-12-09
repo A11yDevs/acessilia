@@ -196,6 +196,33 @@ def test_the_tests_check_aggregates_all_component_jobs() -> None:
     ]["run"]
 
 
+def test_benchmark_and_app_jobs_share_the_pinned_dataset_checkout() -> None:
+    jobs = _workflow()["jobs"]
+    checkout = "./.github/actions/checkout-benchmark-dataset"
+    app_steps = jobs["component-tests"]["steps"]
+    app_index = next(i for i, step in enumerate(app_steps) if step.get("uses") == checkout)
+    suite_index = next(i for i, step in enumerate(app_steps) if "test suite" in step["name"])
+    assert app_steps[app_index]["if"] == "matrix.component == 'app'"
+    assert app_index < suite_index
+
+    bench_steps = jobs["benchmark-adapter"]["steps"]
+    bench_index = next(i for i, step in enumerate(bench_steps) if step.get("uses") == checkout)
+    smoke_index = next(i for i, step in enumerate(bench_steps) if "Dataset reference readers" in step["name"])
+    assert bench_index < smoke_index
+
+    action = yaml.safe_load((ROOT / checkout / "action.yml").read_text(encoding="utf-8"))
+    read_lock, clone = action["runs"]["steps"]
+    assert "scripts/bench/dataset.lock.json" in read_lock["run"]
+    assert 'Path("external/acessilia-dataset")' in read_lock["run"]
+    assert "ACESSILIA_TEST_DATASET_DIR=" in read_lock["run"]
+    assert clone["with"] == {
+        "repository": "${{ steps.dataset-lock.outputs.repository }}",
+        "ref": "${{ steps.dataset-lock.outputs.revision }}",
+        "path": "${{ steps.dataset-lock.outputs.path }}",
+        "persist-credentials": False,
+    }
+
+
 def test_every_tests_dependency_is_verified_by_the_aggregator() -> None:
     """A new provider cannot join tests.needs without Verify reading its result."""
     job = _workflow()["jobs"]["tests"]
