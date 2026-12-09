@@ -23,7 +23,11 @@ from acessilia_sdk.toolbox import (
     read_catalog,
     snapshot_from_payloads,
 )
-from acessilia_sdk.toolbox.catalog import DEFAULT_LOCALE, capability_unavailable_reason
+from acessilia_sdk.toolbox.catalog import (
+    CLIENT_CLI_DEFAULT_LOCALE,
+    DEFAULT_LOCALE,
+    capability_unavailable_reason,
+)
 
 BASE_URL = "http://toolbox.test"
 CAPABILITIES = [
@@ -70,7 +74,7 @@ def test_bindings_come_from_registered_providers() -> None:
     snapshot = _snapshot()
     assert "teleocr" not in snapshot.bindings
     assert missing_requirements(snapshot, [Requirement(EXTRACT, "teleocr")]) == [
-        f"{EXTRACT}: provider teleocr not registered"
+        f"{EXTRACT}: provider teleocr não registrado"
     ]
 
 
@@ -82,11 +86,11 @@ def test_satisfied_requirements_report_nothing() -> None:
 @pytest.mark.parametrize(
     ("requirement", "reason"),
     [
-        (Requirement("music.omr", "audiveris"), "outside the SDK's allowlist"),
-        (Requirement("document.ocr.page", "qwen3-vl-page"), "not published"),
-        (Requirement("document.ocr", "docling-ocr"), "publishes v2, client expects v1"),
-        (Requirement(EXTRACT, "nougat"), "provider nougat not registered"),
-        (Requirement(EXTRACT, "docling-ocr"), "does not implement the capability"),
+        (Requirement("music.omr", "audiveris"), "fora da allowlist do SDK"),
+        (Requirement("document.ocr.page", "qwen3-vl-page"), "não publicada"),
+        (Requirement("document.ocr", "docling-ocr"), "publica v2, cliente espera v1"),
+        (Requirement(EXTRACT, "nougat"), "provider nougat não registrado"),
+        (Requirement(EXTRACT, "docling-ocr"), "não implementa a capacidade"),
     ],
 )
 def test_each_missing_requirement_names_its_reason(requirement, reason) -> None:
@@ -113,7 +117,7 @@ def test_coexisting_versions_still_reject_a_version_neither_publishes() -> None:
     snapshot = _snapshot(capabilities=published_2_and_3)
     assert snapshot.capabilities[EXTRACT] == frozenset({2, 3})
     [message] = missing_requirements(snapshot, [Requirement(EXTRACT, "docling")])
-    assert "publishes v2, v3, client expects v1" in message
+    assert "publica v2, v3, cliente espera v1" in message
 
 
 def test_publishing_only_an_older_version_rejects_a_client_requiring_a_newer_one() -> None:
@@ -121,7 +125,7 @@ def test_publishing_only_an_older_version_rejects_a_client_requiring_a_newer_one
     only_v1 = [*CAPABILITIES, {"id": "pdf.render", "version": 1, "providers": ["any"]}]
     snapshot = _snapshot(capabilities=only_v1)
     [message] = missing_requirements(snapshot, [Requirement("pdf.render", "any")])
-    assert "publishes v1, client expects v2" in message
+    assert "publica v1, cliente espera v2" in message
 
 
 @pytest.mark.parametrize("capability_id", ["math.convert", "math.verbalize"])
@@ -143,20 +147,20 @@ def test_math_v2_rejects_v1_only_toolbox_and_accepts_coexisting_v1_and_v2(
     )
 
     [message] = missing_requirements(v1_only, [Requirement(capability_id, "math-speech")])
-    assert "publishes v1, client expects v2" in message
+    assert "publica v1, cliente espera v2" in message
     assert missing_requirements(coexisting, [Requirement(capability_id, "math-speech")]) == []
 
 
 def test_without_a_snapshot_every_requirement_fails_closed() -> None:
     requirements = [Requirement(EXTRACT, "docling")]
     assert missing_requirements(None, requirements) == [
-        f"{EXTRACT}: Toolbox catalog unavailable"
+        f"{EXTRACT}: catálogo da Toolbox indisponível"
     ]
 
 
 def test_allowlist_is_checked_even_without_a_snapshot() -> None:
     [message] = missing_requirements(None, [Requirement("music.omr", "audiveris")])
-    assert "outside the SDK's allowlist" in message
+    assert "fora da allowlist do SDK" in message
 
 
 def test_absent_version_means_v1() -> None:
@@ -167,7 +171,7 @@ def test_absent_version_means_v1() -> None:
 @pytest.mark.parametrize("version", ["abc", "2", 0, -1, True, 1.5])
 def test_invalid_version_is_a_contract_violation(version) -> None:
     """Not a ``ValueError``: the cache only absorbs ``ToolboxError``."""
-    with pytest.raises(ToolboxContractViolation, match="Invalid version"):
+    with pytest.raises(ToolboxContractViolation, match="Versão inválida"):
         _snapshot(capabilities=[{"id": EXTRACT, "version": version}])
 
 
@@ -218,7 +222,7 @@ async def test_fetch_gives_up_when_the_catalogue_keeps_changing() -> None:
             side_effect=[httpx.Response(200, json=p) for p in (a, b, a)]
         )
         async with httpx.AsyncClient(base_url=BASE_URL) as http:
-            with pytest.raises(ToolboxContractViolation, match="changed"):
+            with pytest.raises(ToolboxContractViolation, match="mudou"):
                 await fetch_catalog(http)
 
 
@@ -468,7 +472,10 @@ async def test_read_catalog_prefers_the_endpoint_key() -> None:
 
 
 # i18n (#1120): catalog.py/client.py/cli.py route caller-facing text through
-# acessilia_sdk.i18n, with pt-BR and en catalogs; en is the default.
+# acessilia_sdk.i18n, with pt-BR and en catalogs. Each module keeps its own
+# historical default: catalog.py's messages were pt-BR before this change
+# (Core's test_toolbox_availability_gate.py depends on that exact wording),
+# while client.py's and cli.py's were already en_US.
 
 
 @contextlib.contextmanager
@@ -480,8 +487,13 @@ def _locale(name: str) -> Iterator[None]:
         reset_request_locale(token)
 
 
-def test_default_locale_is_english() -> None:
-    assert DEFAULT_LOCALE == "en_US"
+def test_default_locale_keeps_catalogs_historical_portuguese() -> None:
+    """Core's test_toolbox_availability_gate.py depends on this exact default."""
+    assert DEFAULT_LOCALE == "pt_BR"
+
+
+def test_client_and_cli_default_locale_keeps_their_historical_english() -> None:
+    assert CLIENT_CLI_DEFAULT_LOCALE == "en_US"
 
 
 @pytest.mark.parametrize(

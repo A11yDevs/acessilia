@@ -475,9 +475,9 @@ async def test_endpoint_key_overrides_the_client_key() -> None:
 @pytest.mark.parametrize(
     ("catalog", "reason"),
     [
-        ({"version": 2}, "client expects v1"),
-        ({"provider": "mineru-ocr"}, "not registered"),
-        (None, "Toolbox catalog unavailable"),
+        ({"version": 2}, "cliente espera v1"),
+        ({"provider": "mineru-ocr"}, "não registrado"),
+        (None, "catálogo da Toolbox indisponível"),
     ],
 )
 async def test_incompatible_secondary_is_skipped(catalog, reason) -> None:

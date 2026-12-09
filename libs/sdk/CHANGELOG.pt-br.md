@@ -12,15 +12,17 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   `acessilia_sdk.cli` agora é resolvido via `acessilia_sdk.i18n` (catálogos
   pt-BR e en em `acessilia_sdk/toolbox/locales/`) em vez de strings
   escritas à mão, conforme a decisão do mantenedor sobre a política de
-  idioma para a #1120. O idioma padrão é `en_US`: as mensagens de `client` e
-  `cli`, já em inglês, não mudam por padrão; as mensagens de `catalog`,
-  antes fixas em português (incluindo o helper compartilhado
-  `capability_unavailable_reason` introduzido pela #1114), agora são em
-  inglês por padrão, e o português passa a ser a tradução `pt_BR`
-  (idêntica, byte a byte, ao texto anterior), selecionável com
-  `acessilia_sdk.i18n.context.set_request_locale("pt_BR")`. Nenhum tipo de
+  idioma para a #1120. Cada módulo mantém seu próprio idioma padrão
+  anterior: as mensagens de `catalog`, antes fixas em português (incluindo o
+  helper compartilhado `capability_unavailable_reason` introduzido pela
+  #1114), continuam padrão `pt_BR` — sem mudança, pois
+  `test_toolbox_availability_gate.py` do Core depende exatamente desse
+  texto; as mensagens de `client` e `cli`, já em inglês, continuam padrão
+  `en_US`. Os dois idiomas agora estão disponíveis para cada mensagem
+  convertida, selecionáveis por tarefa com
+  `acessilia_sdk.i18n.context.set_request_locale(...)`. Nenhum tipo de
   exceção, condição de levantamento ou formato de retorno mudou; apenas o
-  texto das mensagens e, no caso de `catalog`, seu idioma padrão.
+  texto das mensagens passa a vir dos catálogos.
 - **Alterado** `TOOLBOX_CAPABILITIES` agora vincula `math.convert` e
   `math.verbalize` a `contract_version=2` (reutilizando `mathml@1` e
   `verbalized@1`), consumindo o preparo in-process de `bare_latex` e

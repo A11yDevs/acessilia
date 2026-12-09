@@ -44,34 +44,51 @@ from acessilia_sdk.toolbox.transport import auth_headers, raise_for_error
 #: Caller-facing message catalogs for this module, ``client`` and ``cli``
 #: (issue #1120): a ``.po`` source per locale, compiled in memory by the
 #: SDK's generic i18n infrastructure (``acessilia_sdk.i18n``). ``client`` and
-#: ``cli`` import :func:`t` from here rather than duplicating this wiring,
+#: ``cli`` import a translator from here rather than duplicating this wiring,
 #: since the policy restricts this change to these three modules.
 _LOCALE_CATALOGS_DIR = Path(__file__).resolve().parent / "locales"
-
-#: No consumer of this package negotiated a locale before #1120; English is
-#: the language every message above was already written in (``client``,
-#: ``cli``) or is adopted for here (``catalog``, which raised Portuguese
-#: text, now the ``pt_BR`` translation instead). A caller that wants the
-#: Portuguese wording sets ``acessilia_sdk.i18n.context.set_request_locale``.
-DEFAULT_LOCALE = "en_US"
 
 
 @lru_cache(maxsize=None)
 def _catalog_for(locale: str) -> Translations | NullTranslations:
-    return _sdk_catalog_for(_LOCALE_CATALOGS_DIR, locale, DEFAULT_LOCALE)
+    # The fallback locale only matters if ``locale`` has no catalog; both
+    # catalogs always exist here, so this value is never actually reached.
+    return _sdk_catalog_for(_LOCALE_CATALOGS_DIR, locale, "en_US")
 
 
-def t(message_id: str) -> str:
-    """Translate one caller-facing message id of ``catalog``, ``client`` or ``cli``.
-
-    Resolves against the per-task locale override
+def _translator(default_locale: str) -> Callable[[str], str]:
+    """Build a translator resolving against the per-task locale override
     (:func:`acessilia_sdk.i18n.context.set_request_locale`) when the caller
-    set one, else :data:`DEFAULT_LOCALE`. Placeholders use ``str.format``
+    set one, else ``default_locale``. Placeholders use ``str.format``
     ``{name}`` syntax; the caller substitutes them after this lookup, as
     :func:`acessilia_sdk.i18n.translation.resolve_findings` does.
     """
-    locale = _request_locale() or DEFAULT_LOCALE
-    return _sdk_gettext(_catalog_for(locale), message_id)
+
+    def translate(message_id: str) -> str:
+        locale = _request_locale() or default_locale
+        return _sdk_gettext(_catalog_for(locale), message_id)
+
+    return translate
+
+
+#: ``catalog``'s own default locale (#1120). Its messages were hardcoded
+#: Portuguese before this change, including ``capability_unavailable_reason``
+#: (shared with ``client``'s ``_require_published`` by #1115); Core's
+#: ``test_toolbox_availability_gate.py`` asserts on that exact text passed
+#: through unchanged from ``missing_requirements``. ``pt_BR`` keeps that
+#: observed default; the (now also available) English wording is the
+#: ``en_US`` translation.
+DEFAULT_LOCALE = "pt_BR"
+t = _translator(DEFAULT_LOCALE)
+
+#: ``client``'s and ``cli``'s own default locale (#1120): their messages
+#: were already English before this change (``client``'s two Portuguese
+#: stragglers, ``_health`` and the ``_request_on``/``_health`` connection
+#: error, had no caller depending on that inconsistency). ``en_US`` keeps
+#: their default; the module-level :data:`DEFAULT_LOCALE` above is
+#: ``catalog``'s own and does not apply to them.
+CLIENT_CLI_DEFAULT_LOCALE = "en_US"
+t_client = _translator(CLIENT_CLI_DEFAULT_LOCALE)
 
 
 @dataclass(frozen=True)

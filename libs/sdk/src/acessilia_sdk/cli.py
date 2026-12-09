@@ -81,7 +81,7 @@ from acessilia_sdk.toolbox.capabilities import (
     TOOLBOX_CAPABILITIES,
     ToolboxCapability,
 )
-from acessilia_sdk.toolbox.catalog import CatalogSnapshot, read_catalog, t
+from acessilia_sdk.toolbox.catalog import CatalogSnapshot, read_catalog, t_client as t
 from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
 from acessilia_sdk.toolbox.clients.adjudicate import ToolboxAdjudicateClient
 from acessilia_sdk.toolbox.clients.artifact import ToolboxArtifactClient

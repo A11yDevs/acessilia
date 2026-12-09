@@ -24,7 +24,7 @@ from acessilia_sdk.toolbox.catalog import (
     capability_unavailable_reason,
     fetch_catalog,
     missing_requirements,
-    t,
+    t_client as t,
 )
 from acessilia_sdk.toolbox.endpoints import (
     FAILOVER_ERRORS,
