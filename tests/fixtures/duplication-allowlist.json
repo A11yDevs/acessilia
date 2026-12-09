@@ -83,7 +83,8 @@
     [
       "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.process_should_judge",
       "libs/core/src/acessilia_core/i18n/__init__.py:_catalog_for",
-      "libs/docstruct/src/docstruct/tables/ast.py:TableComplexityMetrics.get"
+      "libs/docstruct/src/docstruct/tables/ast.py:TableComplexityMetrics.get",
+      "libs/sdk/src/acessilia_sdk/toolbox/catalog.py:_catalog_for"
     ],
     [
       "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.process_swap_low_agreement",
@@ -283,6 +284,6 @@
   ],
   "totals": {
     "groups": 59,
-    "functions_in_groups": 161
+    "functions_in_groups": 162
   }
 }

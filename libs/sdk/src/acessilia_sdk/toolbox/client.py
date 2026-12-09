@@ -24,6 +24,7 @@ from acessilia_sdk.toolbox.catalog import (
     capability_unavailable_reason,
     fetch_catalog,
     missing_requirements,
+    t_client as t,
 )
 from acessilia_sdk.toolbox.endpoints import (
     FAILOVER_ERRORS,
@@ -148,11 +149,11 @@ class ToolboxCapabilityClient:
         catalog_stale_seconds: float = 900.0,
     ) -> None:
         if (base_url is None) == (endpoints is None):
-            raise ValueError("Pass exactly one of base_url or endpoints")
+            raise ValueError(t("Pass exactly one of base_url or endpoints"))
         if retries < 0:
-            raise ValueError("retries must be zero or positive")
+            raise ValueError(t("retries must be zero or positive"))
         if retry_backoff_seconds < 0:
-            raise ValueError("retry_backoff_seconds must be zero or positive")
+            raise ValueError(t("retry_backoff_seconds must be zero or positive"))
         self.endpoints = (
             (ToolboxEndpoint(base_url or "", api_key),)
             if endpoints is None
@@ -220,7 +221,9 @@ class ToolboxCapabilityClient:
             http = self._clients[0]
             return http, await recover_result(http, capability_id, provider=provider)
         if provider is None:
-            raise ValueError(f"{capability_id} needs a provider")
+            raise ValueError(
+                t("{capability_id} needs a provider").format(capability_id=capability_id)
+            )
 
         async def check(catalog: CatalogCache) -> None:
             await _require_compatible(catalog, capability_id, provider)
@@ -271,10 +274,14 @@ class ToolboxCapabilityClient:
                             method, path, files=files, headers=headers, **kwargs
                         )
             except httpx.TimeoutException as e:
-                raise ToolboxTimeout(f"Timed out on {method} {path}: {e}") from e
+                raise ToolboxTimeout(
+                    t("Timed out on {method} {path}: {e}").format(method=method, path=path, e=e)
+                ) from e
             except httpx.RequestError as e:
                 raise ToolboxProviderUnavailable(
-                    f"Toolbox unavailable at {http.base_url}: {e}"
+                    t("Toolbox unavailable at {base_url}: {e}").format(
+                        base_url=http.base_url, e=e
+                    )
                 ) from e
             _check_dispatched_authority(response, http.base_url)
             raise_for_error(response, capability_id)
@@ -300,7 +307,9 @@ class ToolboxCapabilityClient:
         spec = TOOLBOX_CAPABILITIES.get(capability_id)
         if spec is None or spec.transport != "rest":
             raise ToolboxCapabilityError(
-                f"{capability_id} is not a registered REST capability"
+                t("{capability_id} is not a registered REST capability").format(
+                    capability_id=capability_id
+                )
             )
 
         async def check(catalog: CatalogCache) -> None:
@@ -346,9 +355,14 @@ class ToolboxCapabilityClient:
         if not matched:
             configured = [endpoint.authority_id for endpoint in self.endpoints]
             raise ToolboxAuthorityMismatch(
-                f"Operation {operation.operation_id!r} is bound to authority "
-                f"{operation.authority_id!r}, which is not among configured authorities "
-                f"{configured}"
+                t(
+                    "Operation {operation_id!r} is bound to authority {authority_id!r}, "
+                    "which is not among configured authorities {configured}"
+                ).format(
+                    operation_id=operation.operation_id,
+                    authority_id=operation.authority_id,
+                    configured=configured,
+                )
             )
         return matched
 
@@ -575,10 +589,12 @@ def _normalize_endpoints(
             normalized.append(ToolboxEndpoint(item))
         else:
             raise TypeError(
-                f"Toolbox endpoints must be URLs or ToolboxEndpoint, got {item!r}"
+                t("Toolbox endpoints must be URLs or ToolboxEndpoint, got {item!r}").format(
+                    item=item
+                )
             )
     if not normalized:
-        raise ValueError("At least one Toolbox endpoint is required")
+        raise ValueError(t("At least one Toolbox endpoint is required"))
     return tuple(normalized)
 
 
@@ -637,7 +653,7 @@ def _missing_artifact_error(
         return answered[0][1]
     details = "; ".join(f"{url}: {error}" for url, error in answered)
     return ToolboxArtifactNotFound(
-        f"Artifact not found on any configured endpoint ({details})"
+        t("Artifact not found on any configured endpoint ({details})").format(details=details)
     )
 
 
@@ -683,10 +699,10 @@ async def _health(http: httpx.AsyncClient, base_url: str) -> dict[str, Any]:
     try:
         response = await http.get("/v1/health")
     except httpx.TimeoutException as e:
-        raise ToolboxTimeout(f"Timeout ao verificar health da Toolbox: {e}") from e
+        raise ToolboxTimeout(t("Timeout checking the Toolbox's health: {e}").format(e=e)) from e
     except httpx.RequestError as e:
         raise ToolboxProviderUnavailable(
-            f"Toolbox indisponível em {base_url}: {e}"
+            t("Toolbox unavailable at {base_url}: {e}").format(base_url=base_url, e=e)
         ) from e
     raise_for_error(response, "health")
     return response.json()
