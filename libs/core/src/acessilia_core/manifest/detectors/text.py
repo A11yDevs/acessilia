@@ -164,6 +164,23 @@ def detect_legacy_unicode_needs(
         return []
 
     evidence = unicode_repair_evidence
+    raw_excluded = evidence.get("pages_excluded")
+    pages_excluded = list(raw_excluded) if isinstance(raw_excluded, list) and raw_excluded else []
+    if pages_excluded:
+        excluded_set = set(pages_excluded)
+        targets = [
+            element
+            for element in targets
+            if (
+                element.provenance[0].page_number
+                if element.provenance
+                else element.page_number
+            )
+            not in excluded_set
+        ]
+        if not targets:
+            return []
+
     if mode == "detect":
         gate = int(evidence.get("elements_with_signal", 0) or 0) > 0
     else:
@@ -171,10 +188,12 @@ def detect_legacy_unicode_needs(
     if not gate:
         return []
 
-    observation_evidence = {
+    observation_evidence: dict[str, Any] = {
         "elements": int(evidence.get("elements_with_signal", 0) or 0),
         **{key: int(evidence.get(key, 0) or 0) for key in _OBSERVATION_EVIDENCE_KEYS},
     }
+    if pages_excluded:
+        observation_evidence["pages_excluded"] = pages_excluded
     return [
         NeedCandidate(
             "repair-legacy-unicode",

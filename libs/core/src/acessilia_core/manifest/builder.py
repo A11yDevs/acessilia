@@ -51,7 +51,10 @@ from acessilia_core.manifest.toolbox_bootstrap_facts import (
     ReadingOrderFacts,
     read_bootstrap_facts,
 )
-from acessilia_core.manifest.toolbox_unicode_repair import detect_evidence_if_enabled
+from acessilia_core.manifest.toolbox_unicode_repair import (
+    UNICODE_REPAIR_BATCH_OVERFLOW_OBSERVATION_KIND as UNICODE_REPAIR_BATCH_OVERFLOW_OBSERVATION_KIND,
+    detect_evidence_if_enabled_result,
+)
 from docstruct.fusion.payload import normalize_element_ids
 from docstruct.geometry import ReadingItem, order_reading_items, reading_role
 from docstruct.placeholders import (
@@ -502,9 +505,13 @@ def _build_from_toolbox_json(
     observations, obligations = _derive_processing_needs(
         manifest.elements, heading_gap_facts=facts.heading_gaps
     )
-    unicode_repair_evidence = detect_evidence_if_enabled(
-        manifest.elements, legacy_unicode_repair=legacy_unicode_repair, language=language, toolbox=toolbox,
+    unicode_repair_detection = detect_evidence_if_enabled_result(
+        manifest.elements,
+        legacy_unicode_repair=legacy_unicode_repair,
+        language=language,
+        toolbox=toolbox,
     )
+    observations.extend(unicode_repair_detection.observations)
     document_observations, document_obligations = inspect_document_needs(
         manifest.elements,
         page_sizes={
@@ -513,7 +520,7 @@ def _build_from_toolbox_json(
         fusion_evidence=extraction.document.get("fusion_evidence"),
         fusion_stats=extraction.document.get("fusion_stats"),
         legacy_unicode_repair=legacy_unicode_repair,
-        unicode_repair_evidence=unicode_repair_evidence,
+        unicode_repair_evidence=unicode_repair_detection.evidence,
         fusion_judge_max_pages=fusion_judge_max_pages,
         secondary_extraction_available=secondary.readable,
     )

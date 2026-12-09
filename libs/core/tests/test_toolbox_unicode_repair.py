@@ -216,3 +216,72 @@ def test_envelope_without_document_raises_provider_output_invalid(
             text_handlers._handle_unicode_repair_method(
                 manifest, "o-unicode", config=config
             )
+
+
+def test_real_client_multibatch_detect_and_repair_validate_wire_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real HTTP transport: multi-batch detect and two-step repair stay within bounds."""
+    from acessilia_core.manifest import toolbox_unicode_repair as tur
+
+    config = core_config()
+    monkeypatch.setattr(tur, "MAX_ELEMENTS", 2)
+
+    p1 = build_element("p1-1", "paragraph", text="C\u00b4 alculo C\u00b4 alculo C\u00b4 alculo", reading_order=1)
+    p1.page_number = 1
+    p2 = build_element("p2-1", "paragraph", text="C\u00b4 alculo C\u00b4 alculo", reading_order=2)
+    p2.page_number = 2
+    p3 = build_element("p3-1", "paragraph", text="ratio ` a rate h fi ca", reading_order=3)
+    p3.page_number = 3
+    elements = [p1, p2, p3]
+
+    seen: list[tuple[str, bool | None, int]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        payload = _uploaded_request_json(request)
+        REQUEST_VALIDATOR.validate(payload)
+        assert len(payload["elements"]) <= 2
+        seen.append(
+            (
+                payload["mode"],
+                payload["policy"]["allow_standalone_override"],
+                len(payload["elements"]),
+            )
+        )
+        envelope = unicode_repair_support.fake_repair_envelope(payload)
+        RESULT_VALIDATOR.validate(envelope["document"])
+        return httpx.Response(200, json=envelope)
+
+    with respx.mock() as router:
+        router.post(ENDPOINT).mock(side_effect=answer)
+
+        evidence = detect_document_evidence(
+            elements, language="pt-BR", toolbox=config.toolbox
+        )
+        assert evidence is not None
+        assert evidence["spacing_word_internal"] == 5
+        assert evidence["allow_standalone_applied"] is True
+
+        obligation = Obligation(
+            id="o-unicode",
+            kind="repair-legacy-unicode",
+            target_ids=[e.id for e in elements],
+            admissible_methods=["unicode-repair", "human-review"],
+            method_costs={"unicode-repair": 5, "human-review": 100},
+            rationale="Legacy text needs Unicode repair",
+        )
+        manifest = build_manifest(elements, [obligation])
+        result = text_handlers._handle_unicode_repair_method(
+            manifest, "o-unicode", config=config
+        )
+
+    assert result.success is True
+    assert p3.text == "ratio \u00e0 rate h fica"
+    assert seen == [
+        ("detect", None, 2),
+        ("detect", None, 1),
+        ("detect", None, 2),
+        ("detect", None, 1),
+        ("repair", True, 2),
+        ("repair", True, 1),
+    ]

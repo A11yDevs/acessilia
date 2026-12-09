@@ -188,15 +188,16 @@ def fake_repair(request: dict[str, Any]) -> dict[str, Any]:
 
     overlays_out: list[dict[str, Any]] = []
     composed_counts: dict[str, int] = {}
-    for payload in elements:
-        if not is_detached_overlay(payload.get("text")):
-            continue
-        if payload.get("overlay_already_resolved"):
-            continue
-        outcome, host_id = _resolve_overlay(payload, elements, tolerance=tolerance)
-        overlays_out.append({"overlay_id": payload["id"], "outcome": outcome, "host_id": host_id})
-        if outcome == "composed" and host_id is not None:
-            composed_counts[host_id] = composed_counts.get(host_id, 0) + 1
+    if mode == "repair":
+        for payload in elements:
+            if not is_detached_overlay(payload.get("text")):
+                continue
+            if payload.get("overlay_already_resolved"):
+                continue
+            outcome, host_id = _resolve_overlay(payload, elements, tolerance=tolerance)
+            overlays_out.append({"overlay_id": payload["id"], "outcome": outcome, "host_id": host_id})
+            if outcome == "composed" and host_id is not None:
+                composed_counts[host_id] = composed_counts.get(host_id, 0) + 1
 
     evidence = {
         "elements_with_signal": 0,

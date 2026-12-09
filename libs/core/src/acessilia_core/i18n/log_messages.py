@@ -397,6 +397,11 @@ MSG_SLIDE_HEADING: str = "Slide {number} of {total}"
 MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE: str = (
     "Page {page_number} has no extracted structure; it may be blank or purely visual."
 )
+#: Observation message when a single page alone exceeds the legacy-Unicode repair request bounds; {page} identifies the page (or unnumbered group), {limit} is "elements" or "bytes", {elements} is the element count and {payload_bytes} is the serialized UTF-8 byte length.
+MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW: str = (
+    "Page {page} exceeds the legacy-Unicode repair request limit ({limit}: "
+    "{elements} elements, {payload_bytes} bytes) and was excluded from batching."
+)
 #: Manifest processing-needs rationale for a page without extracted structure.
 MSG_OBLIGATION_UNSTRUCTURED_PAGE: str = (
     "The page must be inspected visually: described when it has content, or accepted as blank."
