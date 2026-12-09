@@ -108,9 +108,11 @@ def _apply_result(
       :func:`_apply_overlays` or an earlier run) are never rewritten and never
       receive ``unicode_repair`` metadata.
     - Non-target elements keep their original ``text``, ``table_ast`` and
-      ``unicode_repair`` metadata untouched; if a non-target element hosted a
-      composed negation overlay, only its ``negation_overlays`` counter is
-      updated.
+      ``unicode_repair`` metadata untouched unless they hosted a composed
+      negation overlay (``negation_overlays_composed > 0``); in that case the
+      overlay-composed ``text``/``table_ast`` and ``negation_overlays`` counter
+      are applied (and derived results invalidated) without writing
+      ``unicode_repair`` metadata or counting the element as inspected.
     - Eligible obligation targets receive repaired ``text``/``table_ast``,
       ``negation_overlays`` (when composed) and ``unicode_repair`` metadata.
     - Non-eligible obligation targets (``formula``/``other``) never receive
@@ -122,23 +124,23 @@ def _apply_result(
         return False, False
 
     composed = int(result.get("negation_overlays_composed") or 0)
-    if not is_target:
+    eligible_target = (
+        is_target and _block_type(element) in _REPAIR_ELIGIBLE_BLOCK_TYPES
+    )
+    edited = bool(result.get("edited"))
+    apply_content = (eligible_target and edited) or composed > 0
+
+    if apply_content:
+        before = content_revision(element)
+        _apply_content_edits(element, result)
         _record_negation_overlays(element, composed)
+        invalidate_derived_results(element, before=before)
+
+    if not eligible_target:
         return False, False
 
-    eligible = _block_type(element) in _REPAIR_ELIGIBLE_BLOCK_TYPES
-    before = content_revision(element)
-    edited = bool(result.get("edited"))
-    apply_content = edited and (eligible or composed > 0)
-    if apply_content:
-        _apply_content_edits(element, result)
-
-    _record_negation_overlays(element, composed)
-    if eligible:
-        _record_repair_metadata(element, result, edited=edited)
-    if apply_content or composed:
-        invalidate_derived_results(element, before=before)
-    return eligible, edited if eligible else False
+    _record_repair_metadata(element, result, edited=edited)
+    return True, edited
 
 
 def _call_repair(
@@ -191,7 +193,7 @@ def _apply_overlays(
 def _apply_results(
     response: dict[str, Any], by_id: dict[str, ManifestElement], target_ids: set[str]
 ) -> tuple[int, int, int]:
-    """Apply target observations and non-target overlay counts; returns (inspected, repaired, review)."""
+    """Apply target observations and composed overlay host updates; returns (inspected, repaired, review)."""
     inspected = repaired = review = 0
     for result in response.get("results") or []:
         element = by_id.get(result.get("id"))

@@ -373,7 +373,7 @@ class TestHandler:
             assert item.text == "C\u00b4 alculo"
             assert "unicode_repair" not in item.metadata
 
-    def test_subset_obligation_leaves_non_target_text_and_metadata_unchanged(self):
+    def test_subset_obligation_scopes_repairs_but_applies_composed_overlays(self):
         target = _element(BRASILIA)
         non_target_prose = build_element(
             "element-other-prose",
@@ -406,6 +406,7 @@ class TestHandler:
         )
 
         assert result.success is True
+        assert "1/1" in (result.message or "")
         assert target.text == "Bras\u00edlia"
         assert target.metadata["unicode_repair"]["edited"] is True
         assert non_target_prose.text == SPACING_CALCULO
@@ -415,7 +416,7 @@ class TestHandler:
             "body": [{"cells": [{"text": "n\u00b4 umero"}]}],
         }
         assert "unicode_repair" not in non_target_table.metadata
-        assert non_target_host.text == "h = 0"
+        assert non_target_host.text == "h \u2260 0"
         assert non_target_host.metadata["negation_overlays"] == 1
         assert "unicode_repair" not in non_target_host.metadata
         assert slash.metadata["negation_overlay"] == {
@@ -423,6 +424,13 @@ class TestHandler:
             "host": "element-other-host",
         }
         assert "unicode_repair" not in slash.metadata
+        assert pipeline_payload._is_left_out_of_payload(slash)
+
+        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        blocks_by_id = {block["id"]: block for block in page["blocks"]}
+        assert "slash-non-target" not in blocks_by_id
+        assert blocks_by_id["element-other-prose"]["text"] == SPACING_CALCULO
+        assert blocks_by_id["element-other-host"]["text"] == "h \u2260 0"
 
     def test_idempotent(self):
         element = _element(f"{BRASILIA} e {CALCULO}")
@@ -756,3 +764,102 @@ class TestNegationOverlayChain:
 
         assert [block["id"] for block in page["blocks"]] == ["element-1"]
         assert page["blocks"][0]["text"].startswith("para cada valor h ≠ 0,")
+
+    def test_non_target_formula_host_delivers_composed_relation_to_payload(self):
+        """A detached slash over a non-target plain formula must apply its
+        composed relation to the formula host and reach the payload without
+        writing ``unicode_repair`` metadata or counting the formula as inspected
+        (#1118 RV-07)."""
+        target = _element(BRASILIA)
+        formula = _placed(
+            "formula-1",
+            "formula",
+            (100, 112, 200, 100),
+            text="h = 0",
+            metadata={"mathml": "<math><mi>h</mi><mo>=</mo><mn>0</mn></math>"},
+        )
+        formula.reading_order = 2
+        slash = _slash(130, 106, slash_id="slash-formula")
+        slash.reading_order = 3
+        manifest = build_manifest(
+            [target, formula, slash], [_obligation("element-1")]
+        )
+
+        first = text_handlers._handle_unicode_repair_method(
+            manifest, "o-unicode", config=CONFIG
+        )
+
+        assert first.success is True
+        assert "1/1" in (first.message or "")
+        assert target.text == "Bras\u00edlia"
+        assert formula.text == "h \u2260 0"
+        assert formula.metadata["negation_overlays"] == 1
+        assert "unicode_repair" not in formula.metadata
+        assert "mathml" not in formula.metadata
+        assert slash.metadata["negation_overlay"] == {
+            "outcome": "composed",
+            "host": "formula-1",
+        }
+        assert pipeline_payload._is_left_out_of_payload(slash)
+
+        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        assert [block["id"] for block in page["blocks"]] == ["element-1", "formula-1"]
+        assert page["blocks"][1]["text"] == "h \u2260 0"
+
+        second = text_handlers._handle_unicode_repair_method(
+            manifest, "o-unicode", config=CONFIG
+        )
+        assert second.success is True
+        assert formula.text == "h \u2260 0"
+        assert formula.metadata["negation_overlays"] == 1
+        assert "unicode_repair" not in formula.metadata
+        assert slash.metadata["negation_overlay"] == {
+            "outcome": "composed",
+            "host": "formula-1",
+        }
+
+    def test_non_target_table_host_delivers_composed_cell_to_payload(self):
+        """A detached slash over a non-target table host must apply the composed
+        ``table_ast`` and drop stale derived metadata without recording
+        ``unicode_repair`` metadata (#1118 RV-07)."""
+        target = _element(BRASILIA)
+        table = _placed(
+            "table-1",
+            "table",
+            (188, 430, 409, 286),
+            metadata={
+                "inline_math_detection": {"spans": []},
+                "table_ast": {
+                    "body": [
+                        {"cells": [{"text": "h = 0"}, {"text": "t = 2"}, {"text": "media"}]},
+                        {"cells": [{"text": "2"}, {"text": "4"}, {"text": "28"}]},
+                    ]
+                },
+            },
+        )
+        table.reading_order = 2
+        slash = _slash(205, 419, slash_id="slash-table")
+        slash.reading_order = 3
+        manifest = build_manifest([target, table, slash], [_obligation("element-1")])
+
+        result = text_handlers._handle_unicode_repair_method(
+            manifest, "o-unicode", config=CONFIG
+        )
+
+        assert result.success is True
+        assert "1/1" in (result.message or "")
+        cells = table.metadata["table_ast"]["body"][0]["cells"]
+        assert [cell["text"] for cell in cells] == ["h \u2260 0", "t = 2", "media"]
+        assert table.metadata["negation_overlays"] == 1
+        assert "unicode_repair" not in table.metadata
+        assert "inline_math_detection" not in table.metadata
+        assert slash.metadata["negation_overlay"] == {
+            "outcome": "composed",
+            "host": "table-1",
+        }
+        assert pipeline_payload._is_left_out_of_payload(slash)
+
+        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        assert [block["id"] for block in page["blocks"]] == ["element-1", "table-1"]
+        assert page["blocks"][1]["table_ast"]["body"][0]["cells"][0]["text"] == "h \u2260 0"
+        assert page["blocks"][1]["rows"][0][0] == "h \u2260 0"
