@@ -1,0 +1,193 @@
+# Portuguese (Brazil) translations for the Acessilia SDK.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the PROJECT project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PROJECT VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-08 00:00-0300\n"
+"PO-Revision-Date: 2026-12-08 00:00-0300\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: pt_BR\n"
+"Language-Team: pt_BR <LL@li.org>\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+msgid "Toolbox catalog must be a list of capabilities and of providers"
+msgstr "Catálogo da Toolbox deve ser uma lista de capacidades e de providers"
+
+msgid "Capability without id in the Toolbox catalog"
+msgstr "Capacidade sem id no catálogo da Toolbox"
+
+msgid "Provider without id in the Toolbox catalog"
+msgstr "Provider sem id no catálogo da Toolbox"
+
+msgid "Toolbox catalog changed during the read; try again"
+msgstr "Catálogo da Toolbox mudou durante a leitura; tente novamente"
+
+#, python-brace-format
+msgid "{capability_id}: outside the SDK's allowlist"
+msgstr "{capability_id}: fora da allowlist do SDK"
+
+#, python-brace-format
+msgid "{capability_id}: Toolbox catalog unavailable"
+msgstr "{capability_id}: catálogo da Toolbox indisponível"
+
+#, python-brace-format
+msgid "{capability_id}: not published by the Toolbox"
+msgstr "{capability_id}: não publicada pela Toolbox"
+
+#, python-brace-format
+msgid ""
+"{capability_id}: Toolbox publishes {published_versions}, client expects "
+"v{contract_version}"
+msgstr ""
+"{capability_id}: Toolbox publica {published_versions}, cliente espera "
+"v{contract_version}"
+
+#, python-brace-format
+msgid "{capability_id}: provider {provider} not registered"
+msgstr "{capability_id}: provider {provider} não registrado"
+
+#, python-brace-format
+msgid "{capability_id}: provider {provider} does not implement the capability"
+msgstr "{capability_id}: provider {provider} não implementa a capacidade"
+
+#, python-brace-format
+msgid "Invalid version for {capability_id} in the Toolbox catalog: {raw!r}"
+msgstr "Versão inválida para {capability_id} no catálogo da Toolbox: {raw!r}"
+
+#, python-brace-format
+msgid "Timeout on GET {path}: {e}"
+msgstr "Timeout em GET {path}: {e}"
+
+#, python-brace-format
+msgid "Toolbox unavailable at {base_url}: {e}"
+msgstr "Toolbox indisponível em {base_url}: {e}"
+
+#, python-brace-format
+msgid "Response from {path} does not contain valid JSON"
+msgstr "Resposta de {path} não contém JSON válido"
+
+msgid "Pass exactly one of base_url or endpoints"
+msgstr "Informe exatamente um entre base_url ou endpoints"
+
+msgid "retries must be zero or positive"
+msgstr "retries deve ser zero ou positivo"
+
+msgid "retry_backoff_seconds must be zero or positive"
+msgstr "retry_backoff_seconds deve ser zero ou positivo"
+
+#, python-brace-format
+msgid "{capability_id} needs a provider"
+msgstr "{capability_id} precisa de um provider"
+
+#, python-brace-format
+msgid "Timed out on {method} {path}: {e}"
+msgstr "Tempo esgotado em {method} {path}: {e}"
+
+#, python-brace-format
+msgid "{capability_id} is not a registered REST capability"
+msgstr "{capability_id} não é uma capacidade REST registrada"
+
+#, python-brace-format
+msgid ""
+"Operation {operation_id!r} is bound to authority {authority_id!r}, which "
+"is not among configured authorities {configured}"
+msgstr ""
+"A operação {operation_id!r} está vinculada à autoridade {authority_id!r}, "
+"que não está entre as autoridades configuradas {configured}"
+
+#, python-brace-format
+msgid "Toolbox endpoints must be URLs or ToolboxEndpoint, got {item!r}"
+msgstr ""
+"Os endpoints da Toolbox devem ser URLs ou ToolboxEndpoint; recebido "
+"{item!r}"
+
+msgid "At least one Toolbox endpoint is required"
+msgstr "É necessário ao menos um endpoint da Toolbox"
+
+#, python-brace-format
+msgid "Artifact not found on any configured endpoint ({details})"
+msgstr "Artefato não encontrado em nenhum endpoint configurado ({details})"
+
+#, python-brace-format
+msgid "Timeout checking the Toolbox's health: {e}"
+msgstr "Timeout ao verificar health da Toolbox: {e}"
+
+#, python-brace-format
+msgid "not an artifact id: {value!r}"
+msgstr "não é um id de artefato: {value!r}"
+
+#, python-brace-format
+msgid "not a file: {path!r}"
+msgstr "não é um arquivo: {path!r}"
+
+#, python-brace-format
+msgid ""
+"{capability_id!r} is not in the SDK's capability registry; the SDK calls "
+"only the contracts it was written against"
+msgstr ""
+"{capability_id!r} não está no registro de capacidades do SDK; o SDK chama "
+"apenas os contratos para os quais foi escrito"
+
+#, python-brace-format
+msgid ""
+"{capability_id} is a REST capability, not an :execute one; use the "
+"'{command}' command"
+msgstr ""
+"{capability_id} é uma capacidade REST, não uma de :execute; use o comando "
+"'{command}'"
+
+#, python-brace-format
+msgid "--box takes four numbers, LEFT,TOP,RIGHT,BOTTOM: {text!r}"
+msgstr "--box recebe quatro números, LEFT,TOP,RIGHT,BOTTOM: {text!r}"
+
+#, python-brace-format
+msgid "--parameters is not valid JSON: {exc}"
+msgstr "--parameters não é um JSON válido: {exc}"
+
+msgid "--parameters must be a JSON object"
+msgstr "--parameters deve ser um objeto JSON"
+
+#, python-brace-format
+msgid "{capability_id} has no default provider; pass --provider"
+msgstr "{capability_id} não tem provider padrão; informe --provider"
+
+#, python-brace-format
+msgid "warning: endpoint {base_url} failed: {error_type}: {error}"
+msgstr "aviso: endpoint {base_url} falhou: {error_type}: {error}"
+
+msgid "--timeout must be positive"
+msgstr "--timeout deve ser positivo"
+
+msgid "--offset does not apply with --all"
+msgstr "--offset não se aplica com --all"
+
+msgid "--page is 1-based"
+msgstr "--page é baseado em 1"
+
+msgid "--candidate is 1-based"
+msgstr "--candidate é baseado em 1"
+
+msgid "--dpi must be positive"
+msgstr "--dpi deve ser positivo"
+
+msgid "--max-side must be positive"
+msgstr "--max-side deve ser positivo"
+
+msgid "--prompt must not be empty"
+msgstr "--prompt não deve estar vazio"
+
+#, python-brace-format
+msgid "error: {error_type}: {error}"
+msgstr "erro: {error_type}: {error}"
+
+#, python-brace-format
+msgid "error: {error}"
+msgstr "erro: {error}"
