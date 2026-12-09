@@ -26,7 +26,10 @@ from acessilia_core.i18n import n, t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.manifest.toolbox_unicode_repair import call_unicode_repair
+from acessilia_core.manifest.toolbox_unicode_repair import (
+    _block_type,
+    call_unicode_repair,
+)
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
     _target_elements,
@@ -54,24 +57,6 @@ from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 #: ``unicode_repair`` metadata, exactly as the retired local handler never
 #: wrote one for a pure host.
 _REPAIR_ELIGIBLE_BLOCK_TYPES = {"prose", "heading", "table"}
-
-_BLOCK_TYPES: dict[str, str] = {
-    "paragraph": "prose",
-    "list_item": "prose",
-    "caption": "prose",
-    "footnote": "prose",
-    "page_header": "prose",
-    "page_footer": "prose",
-    "heading": "heading",
-    "title": "heading",
-    "table": "table",
-}
-
-
-def _block_type(element: ManifestElement) -> str:
-    if element.type in _BLOCK_TYPES:
-        return _BLOCK_TYPES[element.type]
-    return "formula" if element.type == "formula" else "other"
 
 
 def _apply_overlay(element: ManifestElement, resolution: dict[str, Any]) -> None:
