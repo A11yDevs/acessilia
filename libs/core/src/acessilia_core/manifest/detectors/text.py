@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from typing import Any
 
 from acessilia_core.manifest.detectors.types import NeedCandidate
 from acessilia_core.manifest.models import ManifestElement
 from docstruct.tables.ast import raw_rows_from_table_ast as _rows_from_table_ast
-from docstruct.text.unicode_repair import detect_legacy_unicode
 
 TEXT_NORMALIZATION_ELEMENT_TYPES = frozenset(
     {"paragraph", "heading", "title", "list_item", "caption"}
@@ -96,69 +95,89 @@ def detect_text_and_formula_normalizations(
     return candidates
 
 
-def detect_legacy_unicode_needs(
-    elements: list[ManifestElement],
-    *,
-    legacy_unicode_repair: str = "off",
-) -> list[NeedCandidate]:
-    """Emit a document-level legacy-Unicode need when configured and signalled."""
-    mode = _normalize_unicode_mode(legacy_unicode_repair)
-    if mode == "off":
-        return []
-
-    legacy_targets: list[ManifestElement] = []
-    legacy_evidence: Counter[str] = Counter()
-    for element in elements:
-        detection = _detect_element_unicode(element, mode=mode)
-        if detection is None:
-            continue
-        legacy_targets.append(element)
-        _accumulate_unicode_evidence(legacy_evidence, detection)
-
-    if not legacy_targets:
-        return []
-    return [
-        NeedCandidate(
-            "repair-legacy-unicode",
-            legacy_targets,
-            dict(legacy_evidence),
-            emit_obligation=mode == "repair",
-        )
-    ]
-
-
-def _normalize_unicode_mode(mode: str) -> str:
+def normalize_unicode_mode(mode: str) -> str:
     normalized = str(mode or "off").strip().lower()
     return normalized if normalized in {"off", "detect", "repair"} else "off"
 
 
-def _detect_element_unicode(element: ManifestElement, *, mode: str):
-    if element.type not in UNICODE_REPAIR_ELEMENT_TYPES:
-        return None
-    text = unicode_repair_text(element)
-    if not text:
-        return None
-    detection = detect_legacy_unicode(text)
-    if not detection.has_signal:
-        return None
-    repairable = bool(
-        detection.combining_runs
-        or detection.dotless
-        or detection.spacing_diacritics
-    )
-    # Phase B rewrites NFC, dotless-i and spacing diacritics; the handler
-    # limits standalone accents to documents with enough word-internal
-    # evidence. Replacement characters stay report-only.
-    if mode == "repair" and not repairable:
-        return None
-    return detection
+def legacy_unicode_eligible_targets(elements: list[ManifestElement]) -> list[ManifestElement]:
+    """Every element the ``repair-legacy-unicode`` need may target.
+
+    Element-type eligibility (``UNICODE_REPAIR_ELEMENT_TYPES``) and a
+    non-empty ``unicode_repair_text``, with no per-element signal check: the
+    published ``document.text.repair_unicode@1`` capability's ``mode="detect"``
+    aggregates only batch-level ``document_evidence`` (no per-element flags),
+    so the batch itself is the eligible, non-empty set (#1118, Coordinator
+    decision). A caller (``manifest/toolbox_unicode_repair.py``) sends this
+    same set, or a superset of it, to the capability.
+    """
+    return [
+        element
+        for element in elements
+        if element.type in UNICODE_REPAIR_ELEMENT_TYPES and unicode_repair_text(element)
+    ]
 
 
-def _accumulate_unicode_evidence(evidence: Counter[str], detection) -> None:
-    evidence["elements"] += 1
-    evidence["combining_runs"] += detection.combining_runs
-    evidence["combining_marks"] += detection.combining_marks
-    evidence["dotless"] += detection.dotless
-    evidence["spacing_diacritics"] += detection.spacing_diacritics
-    evidence["spacing_word_internal"] += detection.spacing_word_internal
-    evidence["replacement_characters"] += detection.replacement_characters
+#: ``document_evidence`` keys that gate emitting the obligation (``mode="repair"``):
+#: the capability's own repairable-rule counters. Replacement characters stay
+#: report-only, same as before the migration.
+_REPAIRABLE_EVIDENCE_KEYS = ("combining_runs", "dotless", "spacing_diacritics")
+
+#: ``document_evidence`` keys copied onto the ``repair-legacy-unicode-detected``
+#: observation, in this fixed order (``allow_standalone_applied`` stays
+#: internal to the capability call; the observation keeps its previous,
+#: int-only evidence shape).
+_OBSERVATION_EVIDENCE_KEYS = (
+    "elements_with_signal",
+    "combining_runs",
+    "combining_marks",
+    "dotless",
+    "spacing_diacritics",
+    "spacing_word_internal",
+    "replacement_characters",
+)
+
+
+def detect_legacy_unicode_needs(
+    elements: list[ManifestElement],
+    *,
+    legacy_unicode_repair: str = "off",
+    unicode_repair_evidence: dict[str, Any] | None = None,
+) -> list[NeedCandidate]:
+    """Emit a document-level legacy-Unicode need when configured and signalled.
+
+    ``unicode_repair_evidence`` is the ``document_evidence`` object of one
+    ``document.text.repair_unicode@1`` ``mode="detect"`` call the caller
+    already made over (at least) ``elements``
+    (:func:`acessilia_core.manifest.toolbox_unicode_repair.detect_document_evidence`);
+    this detector stays pure and synchronous, with no Toolbox access of its
+    own. ``None`` (capability unavailable, disabled, or a refusal) is treated
+    like "no signal": no need is emitted, never a local docstruct fallback.
+    """
+    mode = normalize_unicode_mode(legacy_unicode_repair)
+    if mode == "off":
+        return []
+
+    targets = legacy_unicode_eligible_targets(elements)
+    if not targets or not unicode_repair_evidence:
+        return []
+
+    evidence = unicode_repair_evidence
+    if mode == "detect":
+        gate = int(evidence.get("elements_with_signal", 0) or 0) > 0
+    else:
+        gate = any(int(evidence.get(key, 0) or 0) > 0 for key in _REPAIRABLE_EVIDENCE_KEYS)
+    if not gate:
+        return []
+
+    observation_evidence = {
+        key: int(evidence.get(key, 0) or 0) for key in _OBSERVATION_EVIDENCE_KEYS
+    }
+    return [
+        NeedCandidate(
+            "repair-legacy-unicode",
+            targets,
+            observation_evidence,
+            emit_obligation=mode == "repair",
+        )
+    ]

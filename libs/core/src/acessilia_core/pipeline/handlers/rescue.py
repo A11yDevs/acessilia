@@ -50,12 +50,14 @@ from acessilia_core.manifest.builder import (
     _derive_processing_needs,
     inspect_document_needs,
 )
+from acessilia_core.manifest.detectors import normalize_unicode_mode
 from acessilia_core.manifest.models import (
     ManifestElement,
     Obligation,
     Observation,
     ProcessingManifest,
 )
+from acessilia_core.manifest.toolbox_unicode_repair import detect_document_evidence
 from acessilia_core.pipeline.elements import _element_bbox
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
@@ -208,10 +210,21 @@ def _handle_rescue_omitted_method(
             complete.append(page)
     if restored:
         _renumber(manifest, set(restored))
+        restored_elements = [
+            element for element in manifest.elements if element.id not in present
+        ]
+        unicode_repair_evidence = None
+        if normalize_unicode_mode(config.document.legacy_unicode_repair) != "off":
+            unicode_repair_evidence = detect_document_evidence(
+                restored_elements,
+                language=manifest.language or "pt-BR",
+                toolbox=config.toolbox,
+            )
         _add_restored_needs(
             manifest,
-            [element for element in manifest.elements if element.id not in present],
+            restored_elements,
             legacy_unicode_repair=config.document.legacy_unicode_repair,
+            unicode_repair_evidence=unicode_repair_evidence,
         )
 
     return MethodResult(
@@ -228,6 +241,7 @@ def _add_restored_needs(
     restored: list[ManifestElement],
     *,
     legacy_unicode_repair: str,
+    unicode_repair_evidence: dict[str, Any] | None = None,
 ) -> None:
     """Add the processing needs of the restored blocks to the manifest.
 
@@ -261,6 +275,7 @@ def _add_restored_needs(
             page.page_number: (page.width, page.height) for page in manifest.pages
         },
         legacy_unicode_repair=legacy_unicode_repair,
+        unicode_repair_evidence=unicode_repair_evidence,
     )
     observations += [
         item for item in v23_observations

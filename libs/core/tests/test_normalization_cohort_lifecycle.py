@@ -4,6 +4,7 @@ import json
 from functools import partial
 
 import pytest
+import unicode_repair_support
 from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_obligation
 from test_remote_text_normalization import ENDPOINT, Probe
@@ -28,7 +29,14 @@ from acessilia_core.pipeline.handlers.text import (
 from acessilia_core.pipeline.handlers.text_normalization import _handle_norm_fix_method
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
 from docstruct.text.norm_fix import norm_fix
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolbox_unicode_repair(monkeypatch):
+    """#1118 C-03: the handler now calls ``document.text.repair_unicode@1``."""
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
 
 
 def _manifest(*texts):
@@ -215,10 +223,12 @@ def test_legacy_closed_coverage_without_revision_evidence_survives_serialization
 def test_text_operation_orders_preserve_content_in_qualified_examples(provider, operation):
     results = []
     for normalization_first in (True, False):
+        handler_kwargs = {}
         if operation == "unicode":
             manifest = _manifest("Bras\u0131\u0301lia ﬁ")
             other = build_obligation("repair-legacy-unicode", ["a"], ["unicode-repair"])
             handler = _handle_unicode_repair_method
+            handler_kwargs = {"config": core_config()}
             expected = ["Bras\u00edlia fi"]
         else:
             manifest = _manifest("Long body. " * 30, "Chapter ﬁ", "42")
@@ -238,7 +248,7 @@ def test_text_operation_orders_preserve_content_in_qualified_examples(provider, 
 
         if normalization_first:
             normalize_current()
-        assert handler(manifest, other.id).success
+        assert handler(manifest, other.id, **handler_kwargs).success
         if not normalization_first:
             normalize_current()
         results.append([item.text for item in manifest.elements])

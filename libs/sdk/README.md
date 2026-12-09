@@ -323,3 +323,15 @@ batches across retries; apply results only after checking the current caller
 context. A target exceeding the 1 MiB request boundary is rejected, never split.
 See the [consumer report](../../docs/architecture/norm-fix-consumer.md) for recovery
 and compatibility limits.
+
+## Unicode repair
+
+`ToolboxUnicodeRepairClient.repair(request, *, use_remote_cache=True)` runs
+`document.text.repair_unicode@1` (provider key `toolbox_unicode_repair_provider`,
+default `docstruct-text`, not shared with `toolbox_text_normalize_provider`).
+Request and response stay raw dicts, like `document.fusion.candidate`: both
+schemas are too structurally complex (nested elements/overlays/results) for
+the generated typed-model generator (`MODELS`/`SDK_MODEL_SCHEMAS` cover flat
+scalar schemas only). The core builds the request from `ManifestElement` and
+applies the response in `acessilia_core.manifest.toolbox_unicode_repair` and
+`acessilia_core.pipeline.handlers.unicode_repair` (#1118).

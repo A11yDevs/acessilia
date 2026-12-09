@@ -70,6 +70,7 @@ MSG_NORMALIZE_APPLIED = (
 )
 
 MSG_UNICODE_REPAIR_NO_TEXT = "No text eligible for Unicode repair"
+MSG_UNICODE_REPAIR_FAILED = "Unicode repair failed ({reason}); no targets were updated"
 MSG_UNICODE_REPAIR_APPLIED = (
     "Unicode repair applied to {done}/{total} element; {review} for review",
     "Unicode repair applied to {done}/{total} elements; {review} for review",
@@ -232,6 +233,7 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_NORMALIZE_FAILED,
     MSG_NORMALIZE_STALE,
     MSG_UNICODE_REPAIR_NO_TEXT,
+    MSG_UNICODE_REPAIR_FAILED,
     MSG_LINE_NUMBERS_NONE,
     MSG_VERSE_NONE,
     MSG_TAILJOIN_NONE,

@@ -2330,6 +2330,10 @@ msgstr "Text normalization response is stale; no targets were updated"
 msgid "No text eligible for Unicode repair"
 msgstr "No text eligible for Unicode repair"
 
+#, python-brace-format
+msgid "Unicode repair failed ({reason}); no targets were updated"
+msgstr "Unicode repair failed ({reason}); no targets were updated"
+
 msgid "No marginal line number found"
 msgstr "No marginal line number found"
 

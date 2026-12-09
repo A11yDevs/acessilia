@@ -103,6 +103,7 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
     "toolbox_orientation_provider",
     "toolbox_media_inspect_provider",
     "toolbox_text_normalize_provider",
+    "toolbox_unicode_repair_provider",
     "toolbox_fusion_candidate_provider",
 })
 

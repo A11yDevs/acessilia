@@ -6,13 +6,21 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from core_config_support import document_config, toolbox_config
-from pddl_support import build_element, build_manifest
+import unicode_repair_support
+from core_config_support import core_config, document_config, toolbox_config
+from pddl_support import build_element, build_manifest, build_obligation
 
 from acessilia_core.manifest.models import BoundingBox, PageDescriptor, Provenance
 from acessilia_core.pipeline.enrichment import inline_math as inline_math_stage
 from acessilia_core.pipeline.handlers import text as text_handlers
 from acessilia_core.pipeline.handlers.fusion import _adopt_secondary_table
+from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolbox_unicode_repair(monkeypatch):
+    """#1118 C-03: the handler now calls ``document.text.repair_unicode@1``."""
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
 
 HEIGHT = 792.0
 FRACTION = r"\frac{s(3+h)-s(3)}{(3+h)-3}"
@@ -249,7 +257,7 @@ def test_the_unicode_repair_leaves_the_marked_cells_alone(spans):
     table = manifest.elements[1]
     before = _texts(table)
 
-    text_handlers._repair_table_cells(table, UnicodeRepairContext(
+    unicode_repair_support._repair_table(table.metadata.get("table_ast"), UnicodeRepairContext(
         language="pt-BR", block_type="prose", allow_spacing_diacritics=True,
         allow_standalone_spacing_diacritics=True, allow_legacy_tex_artifacts=True,
     ))
@@ -266,10 +274,12 @@ def test_an_unclaimed_slash_is_not_composed_inside_a_marked_cell(spans):
     slash.metadata.pop("negation_overlay")
     before = _texts(manifest.elements[1])
 
-    outcomes = text_handlers._reattach_negation_overlays(manifest)
+    ob = build_obligation("repair-legacy-unicode", ["t1"], ["unicode-repair"])
+    manifest.obligations = [ob]
+    text_handlers._handle_unicode_repair_method(manifest, ob.id, config=core_config())
 
     assert _texts(manifest.elements[1]) == before
-    assert outcomes == {"no-candidate": 1}
+    assert slash.metadata["negation_overlay"]["outcome"] == "no-candidate"
 
 
 def test_a_slash_on_a_tables_second_page_is_claimed_there(monkeypatch, spans):

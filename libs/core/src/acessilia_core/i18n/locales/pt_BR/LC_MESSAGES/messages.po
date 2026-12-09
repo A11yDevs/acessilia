@@ -2369,6 +2369,10 @@ msgstr ""
 msgid "No text eligible for Unicode repair"
 msgstr "Nenhum texto elegível para reparo Unicode"
 
+#, python-brace-format
+msgid "Unicode repair failed ({reason}); no targets were updated"
+msgstr "Falha no reparo Unicode ({reason}); nenhum alvo foi atualizado"
+
 msgid "No marginal line number found"
 msgstr "Nenhum número de linha marginal encontrado"
 

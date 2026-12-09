@@ -329,3 +329,16 @@ originais entre tentativas; aplique os resultados somente após conferir o conte
 atual do chamador. Um alvo que ultrapasse o limite de requisição de 1 MiB é
 rejeitado, nunca dividido. Consulte os limites de retomada e compatibilidade no
 [relatório do consumidor](../../docs/architecture/norm-fix-consumer.pt-br.md).
+
+## Reparo de Unicode
+
+`ToolboxUnicodeRepairClient.repair(request, *, use_remote_cache=True)` executa
+`document.text.repair_unicode@1` (chave de provider `toolbox_unicode_repair_provider`,
+padrão `docstruct-text`, não compartilhada com `toolbox_text_normalize_provider`).
+Requisição e resposta permanecem dicionários brutos, como em
+`document.fusion.candidate`: ambos os esquemas são estruturalmente complexos
+demais (elementos/sobreposições/resultados aninhados) para o gerador de
+modelos tipados (`MODELS`/`SDK_MODEL_SCHEMAS` cobrem apenas esquemas escalares
+simples). O core monta a requisição a partir de `ManifestElement` e aplica a
+resposta em `acessilia_core.manifest.toolbox_unicode_repair` e
+`acessilia_core.pipeline.handlers.unicode_repair` (#1118).

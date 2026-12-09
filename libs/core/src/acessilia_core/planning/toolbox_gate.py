@@ -101,6 +101,11 @@ METHOD_TOOLBOX_REQUIREMENTS: dict[str, Callable[[CoreConfig], list[Requirement]]
     "norm-fix": lambda config: [
         Requirement("document.text.normalize", _provider(config, "toolbox_text_normalize_provider"))
     ],
+    "unicode-repair": lambda config: [
+        Requirement(
+            "document.text.repair_unicode", _provider(config, "toolbox_unicode_repair_provider")
+        )
+    ],
     "dual-provider-fusion": lambda config: [
         Requirement(_EXTRACT, _provider(config, "toolbox_provider")),
         Requirement(_EXTRACT, config.fusion.secondary_provider),
@@ -309,7 +314,6 @@ LOCAL_METHODS: dict[str, tuple[str, str]] = {
     "line-number-extractor": ("transitional", "deterministic text rule"),
     "tailjoin": ("transitional", "docstruct tailjoin"),
     "tailjoin-positioned": ("transitional", "docstruct tailjoin"),
-    "unicode-repair": ("transitional", "deterministic text rule"),
     "verse-chunker": ("transitional", "deterministic text rule"),
     "xycut-order": ("transitional", "deterministic layout rule"),
     "agreement-rule": ("transitional", "compares the recorded secondary extraction"),

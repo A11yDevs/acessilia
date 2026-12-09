@@ -715,6 +715,33 @@
       }
     },
     {
+      "id": "document.text.repair_unicode",
+      "version": 1,
+      "providers": [
+        "docstruct-text"
+      ],
+      "input": {
+        "schema": "artifact/unicode-repair-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/unicode-repair-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 5
+      }
+    },
+    {
       "id": "document.text.spans",
       "version": 1,
       "providers": [
@@ -1222,7 +1249,8 @@
     {
       "id": "docstruct-text",
       "capabilities": [
-        "document.text.normalize"
+        "document.text.normalize",
+        "document.text.repair_unicode"
       ]
     },
     {
@@ -1700,6 +1728,18 @@
       "ref": "artifact/text-spans@1",
       "status": "published",
       "file": "schemas/text-spans@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/unicode-repair-request@1",
+      "status": "published",
+      "file": "schemas/unicode-repair-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/unicode-repair-result@1",
+      "status": "published",
+      "file": "schemas/unicode-repair-result@1.json",
       "note": null
     },
     {

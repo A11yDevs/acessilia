@@ -48,8 +48,6 @@ from acessilia_core.pipeline.handlers.structure import (
 from acessilia_core.pipeline.handlers.text_normalization import _handle_norm_fix_method
 from acessilia_core.pipeline.handlers.unicode_repair import (
     _handle_unicode_repair_method,
-    _reattach_negation_overlays,
-    _repair_table_cells,
 )
 from docstruct.fusion.noise import element_role
 from docstruct.fusion.tailjoin import page_number_position
@@ -62,8 +60,6 @@ __all__ = [
     "_handle_norm_fix_method",
     "_handle_tailjoin_method",
     "_handle_unicode_repair_method",
-    "_reattach_negation_overlays",
-    "_repair_table_cells",
 ]
 
 
