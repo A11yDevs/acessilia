@@ -14,6 +14,7 @@ import json
 import mimetypes
 import os
 import platform
+import stat
 import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -187,16 +188,27 @@ def _git(root: Path, *args: str) -> bytes | None:
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return result.stdout.strip() if result.returncode == 0 else None
+    return result.stdout if result.returncode == 0 else None
+
+
+def _source_git(root: Path, *args: str) -> bytes:
+    result = _git(root, *args)
+    if result is None:
+        raise ValueError(f"cannot verify Core source identity: git {' '.join(args)} failed")
+    return result
 
 
 def source_identity() -> dict:
     """Core revision and a digest of relevant tracked and untracked source changes."""
     root = Path(__file__).resolve().parents[2]
-    revision = _git(root, "rev-parse", "HEAD")
-    status = _git(root, "status", "--porcelain", "--untracked-files=all") or b""
-    diff = _git(root, "diff", "--binary", "HEAD") or b""
-    untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z") or b""
+    if _source_git(root, "rev-parse", "--show-prefix").strip():
+        raise ValueError("cannot verify Core source identity: expected the repository root")
+    revision = _source_git(root, "rev-parse", "HEAD").strip().decode("ascii", errors="replace")
+    if not is_pinned_revision(revision):
+        raise ValueError("cannot verify Core source identity: git rev-parse returned an invalid HEAD")
+    status = _source_git(root, "status", "--porcelain", "--untracked-files=all")
+    diff = _source_git(root, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD")
+    untracked = _source_git(root, "ls-files", "--others", "--exclude-standard", "-z")
     source_suffixes = {".py", ".toml", ".cfg", ".ini", ".md", ".sh", ".yml", ".yaml"}
     untracked_hashes = {}
     for raw_path in untracked.split(b"\0"):
@@ -206,12 +218,14 @@ def source_identity() -> dict:
         if path.suffix.lower() not in source_suffixes or "var" in path.relative_to(root).parts:
             continue
         try:
-            if path.is_file():
+            if stat.S_ISREG(path.stat().st_mode):
                 untracked_hashes[path.relative_to(root).as_posix()] = sha256_file(path)
-        except OSError:
-            untracked_hashes[path.relative_to(root).as_posix()] = "unreadable"
+        except OSError as exc:
+            raise ValueError(
+                f"cannot verify Core source identity: could not inspect {path.relative_to(root)}"
+            ) from exc
     return {
-        "revision": revision.decode("ascii", errors="replace") if revision else None,
+        "revision": revision,
         "dirty": bool(status),
         "working_tree_sha256": digest({
             "status": status.decode("utf-8", errors="replace"),
@@ -380,13 +394,13 @@ def _dataset_revision(root: Path | None) -> str | None:
     if not top or not revision:
         return None
     try:
-        repository = Path(top.decode("utf-8")).resolve()
+        repository = Path(top.removesuffix(b"\n").decode("utf-8")).resolve()
         dataset_root = root.resolve()
     except (OSError, ValueError):
         return None
     if dataset_root != repository:
         return None
-    return revision.decode("ascii", errors="replace")
+    return revision.strip().decode("ascii", errors="replace")
 
 
 def selection_snapshot(pages: list[BenchPage]) -> dict:
@@ -435,6 +449,7 @@ def selection_snapshot(pages: list[BenchPage]) -> dict:
                 "item_id": page.item_id,
                 "document_id": page.document_id,
                 "page": page.page,
+                "subject": page.meta.get("subject"),
                 "input_sha256": sha256_file(page.image_path),
                 "input_representation": {
                     "media_type": input_type or "application/octet-stream",
@@ -748,6 +763,15 @@ def load_run_manifest(run_dir: Path) -> dict | None:
             or state.get("reference_sha256") != reference_hash
         ):
             raise ValueError(f"{path} item state identity does not match the selection")
+        calls = state.get("observed_calls", [])
+        call_count = state.get("observed_call_count", 0)
+        if (
+            not isinstance(calls, list)
+            or not all(isinstance(call, dict) for call in calls)
+            or type(call_count) is not int
+            or call_count != len(calls)
+        ):
+            raise ValueError(f"{path} has invalid call history for {item_id}")
     status = value.get("status")
     if not isinstance(status, str) or status not in {
         "not_started", "running", "completed", "partial", "failed", "cancelled"

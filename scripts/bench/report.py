@@ -426,6 +426,10 @@ def _manifest_issues(
     items = manifest.get("items")
     if not isinstance(selected, list) or not isinstance(items, dict):
         return [*issues, f"{label} run manifest has invalid item coverage"]
+    if manifest["dataset"].get("name") == "drdocbench" and any(
+        not isinstance(item.get("subject"), str) or not item["subject"] for item in selected
+    ):
+        issues.append(f"{label} Dr.DocBench subjects are unverified")
     selected_ids = [item.get("item_id") for item in selected if isinstance(item, dict)]
     valid_ids = [item_id for item_id in selected_ids if isinstance(item_id, str)]
     if (

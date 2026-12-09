@@ -79,8 +79,9 @@ uv run python -m scripts.bench submit --dataset drdocbench --split test --run su
 `run` também aceita `--sample N`, `--item <id>`, `--provider` e `--save-raw`.
 Mantenha a raiz do dataset separada do diretório da execução e de suas predições.
 Cada execução grava `run-manifest.json` com hashes das imagens selecionadas e
-referências, identidade do Core e dos pacotes, configuração efetiva da Toolbox,
-hashes das saídas, estado por página e tempos observados. O manifesto não grava
+referências, categorias de submissão do Dr.DocBench, identidade do Core e dos
+pacotes, configuração efetiva da Toolbox, hashes das saídas, estado por página
+e tempos observados. O manifesto não grava
 a chave de API nem o conteúdo dos documentos. O payload opcional `.provider.json`
 é conteúdo e fica nos artefatos da execução em `BENCH_VAR`.
 
@@ -108,9 +109,9 @@ hashes das saídas antes de reutilizar uma página concluída. O manifesto mant�
 um hash do caminho de cada endpoint. Se a nova resposta trouxer capability,
 provider ou versões de provider/modelo conflitantes com as páginas concluídas,
 a página falha antes de gravar a predição. Manifestos antigos sem os hashes
-dos caminhos ainda podem ser pontuados para diagnóstico. O gate exige esses
-hashes e consistência da proveniência reportada. Arquivos Markdown sem
-manifesto continuam como `legacy_unverified`. Cada chamada concluída deve
+dos caminhos ou as categorias do Dr.DocBench ainda podem ser pontuados para
+diagnóstico. O gate exige ambos e consistência da proveniência reportada.
+Arquivos Markdown sem manifesto continuam como `legacy_unverified`. Cada chamada concluída deve
 informar capability e versão, provider e versão, um hash `sha256:` dos
 parâmetros e um mapa `model_versions`. Esse mapa pode estar vazio para
 provedores como MinerU, cuja versão é informada como versão do provider.
@@ -224,12 +225,14 @@ regenerar as previsões invalida o resultado compartilhado.
 
 A porta local da Toolbox pode mudar entre jobs. Retomar o mesmo `RUN` ainda
 exige o mesmo commit da Toolbox, as mesmas alterações rastreadas, a mesma
-configuração do provider e os demais campos de identidade da rodada. O
-manifesto também registra as versões dos pacotes instalados nos ambientes da
-Toolbox e do provider, hashes das configurações efetivas após os exports do
-job e antes de iniciar os serviços, revisões de modelos do HuggingFace,
-metadados do inventário local de modelos Docling e MinerU e
-modelos de CPU/GPU e versões do driver quando disponíveis. Os pesos grandes
+configuração do provider e os demais campos de identidade da rodada. Se o Git
+falhar ao verificar a identidade do código-fonte do Core, o harness interrompe
+a execução antes de reutilizar artefatos. O manifesto também registra as
+versões dos pacotes instalados nos ambientes da Toolbox e do provider,
+hashes das configurações efetivas após os exports do
+job e antes de iniciar os serviços, metadados do inventário local de modelos
+do provider selecionado (`DOCLING_ARTIFACTS_PATH` no Docling ou `models-dir` no
+MinerU) e modelos de CPU/GPU e versões do driver quando disponíveis. Os pesos grandes
 dos modelos não são hashados pelo conteúdo. Para um dataset materializado, defina
 `DATASET_REVISION` com o SHA completo do commit de origem para que o job
 registre a revisão usada na comparação. Se a raiz do dataset for um checkout

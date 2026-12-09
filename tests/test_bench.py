@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from docstruct.evaluation.holdout import partition
-from scripts.bench import __main__ as cli, core
+from scripts.bench import __main__ as cli, core, run_manifest
 from scripts.bench.datasets import BenchPage
 from scripts.bench.datasets.drdocbench import DrDocBench
 from scripts.bench.report import (
@@ -146,6 +146,24 @@ def test_submit_rejects_changed_predictions_and_dataset(tmp_path, monkeypatch, c
     assert cli.main(["submit", *args]) == 1
     assert "selection or references differ" in capsys.readouterr().err
     assert not (run / "submission" / "submission.zip").exists()
+
+
+def test_run_and_submission_reject_a_changed_drdocbench_subject(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["--dataset", "drdocbench", "--root", str(root)]
+    assert cli.main(["run", *args]) == 0
+    assert cli.main(["submit", *args]) == 0
+    submission = run / "submission" / "submission.zip"
+    original_archive = submission.read_bytes()
+    (root / "MATH").rename(root / "SCIENCE")
+
+    assert cli.main(["run", *args, "--resume"]) == 1
+    assert "differs from the saved run" in capsys.readouterr().err
+    assert cli.main(["submit", *args]) == 1
+    assert "selection or references differ" in capsys.readouterr().err
+    assert submission.read_bytes() == original_archive
 
 
 def test_submit_blocks_run_until_zip_is_written(tmp_path, monkeypatch, capsys):
@@ -558,6 +576,102 @@ def test_cli_resume_completed_verified_run_returns_success(tmp_path, monkeypatch
     assert saved["dataset"]["revision_source"] == "explicit"
 
 
+@pytest.mark.parametrize("git_command", ["rev-parse", "status", "diff", "ls-files"])
+@pytest.mark.parametrize("failure", ["exit", "timeout"])
+def test_resume_rejects_unverified_source(tmp_path, monkeypatch, capsys, git_command, failure):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["run", "--dataset", "drdocbench", "--root", str(root)]
+    source_root = Path(run_manifest.__file__).resolve().parents[2]
+    real_run = subprocess.run
+    fail_git = False
+
+    def run_git(command, **kwargs):
+        if command[0] != "git" or kwargs.get("cwd") != source_root:
+            return real_run(command, **kwargs)
+        if command[1:] == ["rev-parse", "--show-prefix"]:
+            return subprocess.CompletedProcess(command, 0, stdout=b"\n", stderr=b"")
+        if fail_git and command[1] == git_command:
+            if failure == "timeout":
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+            return subprocess.CompletedProcess(command, 128, stdout=b"", stderr=b"git failed")
+        stdout = b"a" * 40 + b"\n" if command[1] == "rev-parse" else b""
+        return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr=b"")
+
+    monkeypatch.setattr(run_manifest.subprocess, "run", run_git)
+    assert cli.main(args) == 0
+    assert cli.main([*args, "--resume"]) == 0
+    manifest = run / "run-manifest.json"
+    saved = manifest.read_bytes()
+    capsys.readouterr()
+
+    fail_git = True
+    assert cli.main([*args, "--resume"]) == 1
+    assert f"cannot verify Core source identity: git {git_command}" in capsys.readouterr().err
+    assert manifest.read_bytes() == saved
+
+
+@pytest.fixture
+def source_checkout(tmp_path):
+    checkout = tmp_path / "core"
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+         "commit", "--no-verify", "--allow-empty", "-qm", "fixture"],
+        cwd=checkout, check=True,
+    )
+    return checkout
+
+
+def test_core_source_identity_tracks_an_untracked_file_beginning_with_whitespace(
+    source_checkout, monkeypatch
+):
+    checkout = source_checkout
+    monkeypatch.setattr(run_manifest, "__file__", str(checkout / "scripts/bench/run_manifest.py"))
+    untracked = checkout / " local.py"
+    untracked.write_text("value = 1\n")
+    before = run_manifest.source_identity()
+    untracked.write_text("value = 2\n")
+
+    assert run_manifest.source_identity() != before
+
+
+@pytest.mark.parametrize("component", ["core", "toolbox"])
+def test_source_identity_rejects_an_unreadable_untracked_file(source_checkout, monkeypatch, component):
+    checkout = source_checkout
+    untracked = checkout / "local.py"
+    untracked.write_text("value = 1\n")
+    open_file = Path.open
+
+    def open_unless_untracked(path, *args, **kwargs):
+        if path == untracked:
+            raise PermissionError(path)
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_unless_untracked)
+    if component == "core":
+        monkeypatch.setattr(run_manifest, "__file__", str(checkout / "scripts/bench/run_manifest.py"))
+        with pytest.raises(ValueError, match="could not inspect local.py"):
+            run_manifest.source_identity()
+    else:
+        with pytest.raises(RuntimeError, match="could not inspect local.py"):
+            deployment_identity._source_fingerprint(checkout)
+
+
+@pytest.mark.parametrize("component", ["core", "toolbox"])
+def test_source_fingerprints_reject_an_ancestor_checkout(source_checkout, monkeypatch, component):
+    nested = source_checkout / "unpacked-source"
+    nested.mkdir()
+    if component == "core":
+        monkeypatch.setattr(run_manifest, "__file__", str(nested / "scripts/bench/run_manifest.py"))
+        with pytest.raises(ValueError, match="expected the repository root"):
+            run_manifest.source_identity()
+    else:
+        with pytest.raises(RuntimeError, match="expected the repository root"):
+            deployment_identity._source_fingerprint(nested)
+
+
 def test_run_rejects_an_explicit_pin_that_disagrees_with_the_checkout(tmp_path, monkeypatch, capsys):
     root = tmp_path / "data"
     _tree(root, pages=(1,))
@@ -620,6 +734,38 @@ def test_resume_repairs_only_the_damaged_page(tmp_path, monkeypatch, artifact_da
     assert sibling.read_bytes() == original_sibling
     assert not (run / "submission" / "submission.zip").exists()
     assert cli.main(["submit", *args]) == 0
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("observed_call_count", "1"),
+    ("observed_calls", None),
+])
+def test_resume_rejects_corrupted_call_history_before_repair(
+    tmp_path, monkeypatch, capsys, field, value
+):
+    root = tmp_path / "data"
+    _tree(root, pages=(1,))
+    run = _stub_toolbox(tmp_path, monkeypatch)
+    args = ["--dataset", "drdocbench", "--root", str(root)]
+    assert cli.main(["run", *args]) == 0
+    assert cli.main(["submit", *args]) == 0
+    manifest_path = run / "run-manifest.json"
+    manifest = load_run_manifest(run)
+    item_id = f"{DOC}_p1"
+    manifest["items"][item_id][field] = value
+    if field == "observed_calls":
+        manifest["items"][item_id]["status"] = "failed"
+    manifest_path.write_text(json.dumps(manifest))
+    prediction = run / "predictions" / f"{item_id}.md"
+    prediction.write_text("damaged output")
+    submission = run / "submission" / "submission.zip"
+    saved = manifest_path.read_bytes()
+
+    assert cli.main(["run", *args, "--resume"]) == 1
+    assert "invalid call history" in capsys.readouterr().err
+    assert manifest_path.read_bytes() == saved
+    assert prediction.read_text() == "damaged output"
+    assert submission.is_file()
 
 
 @pytest.mark.parametrize("change", ["route", "provider", "provider_version", "model_versions"])
@@ -879,33 +1025,51 @@ def test_cpu_model_reads_proc_cpuinfo_when_platform_processor_is_empty(tmp_path,
     assert deployment_identity._cpu_model(cpuinfo) == "Example CPU 9000"
 
 
-def test_mineru_deployment_collect_tracks_local_model_file_metadata(tmp_path, monkeypatch):
-    model_dir = tmp_path / "models" / "pipeline"
+@pytest.mark.parametrize("provider", ["docling", "mineru"])
+def test_deployment_fingerprint_tracks_only_configured_models(tmp_path, monkeypatch, provider):
+    cache = tmp_path / "hf"
+    model_dir = (
+        cache / "models--used--mineru" / "snapshots" / "pinned"
+        if provider == "mineru"
+        else tmp_path / "docling-models"
+    )
     model_dir.mkdir(parents=True)
     weights = model_dir / "weights.safetensors"
     weights.write_bytes(b"weights-v1")
+    unrelated_ref = cache / "models--unrelated--ocr" / "refs" / "main"
+    unrelated_ref.parent.mkdir(parents=True)
+    unrelated_ref.write_text("unrelated-v1", encoding="utf-8")
     config = tmp_path / "mineru.json"
     config.write_text(
         json.dumps({"models-dir": {"pipeline": str(model_dir)}}), encoding="utf-8"
     )
     providers_config = tmp_path / "providers.yaml"
     providers_config.write_text("providers: {}")
-    for venv in (".venv", ".venv-mineru"):
+    for venv in (".venv", f".venv-{provider}"):
         python = tmp_path / venv / "bin" / "python"
         python.parent.mkdir(parents=True)
         python.symlink_to(sys.executable)
     monkeypatch.setenv("TOOLBOX_PROVIDERS_CONFIG", str(providers_config))
     monkeypatch.setenv("MINERU_TOOLS_CONFIG_JSON", str(config))
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf"))
+    monkeypatch.setenv("DOCLING_ARTIFACTS_PATH", str(model_dir))
+    monkeypatch.setenv("HF_HUB_CACHE", str(cache))
+    monkeypatch.setattr(deployment_identity, "_source_fingerprint", lambda root: "toolbox-snapshot")
     monkeypatch.setattr(deployment_identity, "_gpu_identity", lambda: [])
-    before = deployment_identity.collect(tmp_path, "mineru")
+    before = deployment_identity.collect(tmp_path, provider)
+
+    unrelated_ref.write_text("unrelated-v2", encoding="utf-8")
+    assert deployment_identity.collect(tmp_path, provider) == before
 
     weights.write_bytes(b"weights-v2")
     os.utime(weights, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
-    after = deployment_identity.collect(tmp_path, "mineru")
+    after = deployment_identity.collect(tmp_path, provider)
 
-    assert before["provider_configurations"]["mineru_tools"]["sha256"] == sha256_file(config)
-    assert before["model_inventory"]["mineru_model_dirs"]["pipeline"]["file_count"] == 1
+    inventory = before["model_inventory"]
+    if provider == "mineru":
+        assert before["provider_configurations"]["mineru_tools"]["sha256"] == sha256_file(config)
+        assert inventory["mineru_model_dirs"]["pipeline"]["file_count"] == 1
+    else:
+        assert inventory["docling_artifacts"]["file_count"] == 1
     assert before["model_inventory_sha256"] != after["model_inventory_sha256"]
 
 
@@ -1137,6 +1301,19 @@ def test_toolbox_source_fingerprint_does_not_hash_model_weight_contents(tmp_path
     assert deployment_identity._source_fingerprint(toolbox_root) != source_added
 
 
+def test_toolbox_source_fingerprint_rejects_a_failed_git_command(source_checkout, monkeypatch):
+    real_run = subprocess.run
+
+    def fail_status(command, **kwargs):
+        if command[:2] == ["git", "status"]:
+            command = ["git", "invalid-command"]
+        return real_run(command, **kwargs)
+
+    monkeypatch.setattr(deployment_identity.subprocess, "run", fail_status)
+    with pytest.raises(RuntimeError, match="could not verify Toolbox source identity: git status"):
+        deployment_identity._source_fingerprint(source_checkout)
+
+
 def test_dataset_revision_does_not_use_an_ancestor_repository_commit():
     nested_data = Path(__file__).resolve().parents[1] / "tests"
 
@@ -1330,7 +1507,7 @@ def test_comparison_applies_gate_only_to_matching_verified_scores(tmp_path, monk
         image.write_bytes(b"input")
         reference = tmp_path / f"{doc_id}.md"
         reference.write_text("correct text\n\n$$x$$\n\n$$y$$\n")
-        pages.append(BenchPage(doc_id, doc_id, 1, image, reference))
+        pages.append(BenchPage(doc_id, doc_id, 1, image, reference, {"subject": "MATH"}))
 
     base = tmp_path / "base"
     candidate = tmp_path / "candidate"

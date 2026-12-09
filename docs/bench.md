@@ -78,8 +78,9 @@ uv run python -m scripts.bench submit --dataset drdocbench --split test --run su
 `run` also takes `--sample N`, `--item <id>`, `--provider` and `--save-raw`.
 Keep the dataset root separate from the run directory and its predictions.
 Each run writes `run-manifest.json` with selected input and reference hashes,
-Core and package identity, effective Toolbox configuration, output hashes,
-per-page status and observed durations. It never records the API key or raw
+Dr.DocBench submission subjects, Core and package identity, effective Toolbox
+configuration, output hashes, per-page status and observed durations. It never
+records the API key or raw
 document contents in that manifest. The optional `.provider.json` payload is
 content and stays with the run artifacts under `BENCH_VAR`.
 
@@ -108,8 +109,8 @@ and effective configuration as the saved run. It verifies output hashes before
 reusing a completed page. Endpoint paths are fingerprinted without storing the
 path text. If a new response contradicts the reported capability, provider or
 model versions of completed pages, the page fails before writing predictions.
-Old manifests without endpoint path fingerprints can be scored for diagnosis.
-The gate requires those fingerprints and consistent reported provenance. A
+Old manifests without endpoint path fingerprints or Dr.DocBench subjects can be
+scored for diagnosis. The gate requires both and consistent reported provenance. A
 Markdown file without a manifest remains `legacy_unverified`. A completed call
 must report its capability and version, provider and version, a `sha256:` hash
 of its parameters, and a `model_versions` mapping. That mapping may be empty
@@ -219,12 +220,13 @@ or regenerating its predictions invalidates the shared result.
 
 The local Toolbox port can change between jobs. Resuming the same `RUN` still
 requires the same Toolbox commit, tracked changes, provider configuration and
-other run identity fields. The manifest also captures installed package
-versions in the Toolbox and provider environments, hashes of effective
-provider configuration after the job sets its environment and before services
-start, HuggingFace model revisions, local model file
-inventory metadata for Docling and MinerU, and CPU/GPU models and GPU driver
-versions when available.
+other run identity fields. If Git cannot verify the Core source identity, the
+harness stops before reusing any run artifacts. The manifest also captures
+installed package versions in the Toolbox and provider environments, hashes of
+effective provider configuration after the job sets its environment and before
+services start, local model file inventory metadata for the selected provider
+(`DOCLING_ARTIFACTS_PATH` for Docling or `models-dir` for MinerU), and CPU/GPU
+models and GPU driver versions when available.
 Large model weights are not content-hashed. For a materialized dataset, set
 `DATASET_REVISION` to the full source commit SHA so the job can record it for
 comparison. When the dataset root is a Git checkout, any explicit revision
