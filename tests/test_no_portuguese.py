@@ -58,6 +58,11 @@ EXEMPT_FILES: set[str] = {
     # The #410 tests assert the pt-BR step messages verbatim; the text is the
     # expected user-facing output, not source prose.
     "libs/core/tests/test_pddl_messages_i18n.py",
+    # #1120: these pin catalog.py's/client.py's/cli.py's pt-BR catalog
+    # wording verbatim, the same reason as test_pddl_messages_i18n.py above.
+    "libs/sdk/tests/test_catalog.py",
+    "libs/sdk/tests/test_cli.py",
+    "libs/sdk/tests/test_failover.py",
 }
 
 # Local clone of the separate acessilia-dataset repository (git-ignored):

@@ -48,12 +48,14 @@ from acessilia_sdk.toolbox.transport import auth_headers, raise_for_error
 #: since the policy restricts this change to these three modules.
 _LOCALE_CATALOGS_DIR = Path(__file__).resolve().parent / "locales"
 
+#: Fallback if ``locale`` has no catalog; both catalogs always exist here, so
+#: this is never actually reached.
+_FALLBACK_LOCALE = "en_US"
+
 
 @lru_cache(maxsize=None)
 def _catalog_for(locale: str) -> Translations | NullTranslations:
-    # The fallback locale only matters if ``locale`` has no catalog; both
-    # catalogs always exist here, so this value is never actually reached.
-    return _sdk_catalog_for(_LOCALE_CATALOGS_DIR, locale, "en_US")
+    return _sdk_catalog_for(_LOCALE_CATALOGS_DIR, locale, _FALLBACK_LOCALE)
 
 
 def _translator(default_locale: str) -> Callable[[str], str]:
