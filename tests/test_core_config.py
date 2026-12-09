@@ -641,6 +641,49 @@ def test_service_process_keeps_optional_config_for_external_benchmark_adapter() 
     assert config.default is None
 
 
+@pytest.mark.asyncio
+async def test_optional_process_config_uses_the_snapshot_for_processing_and_cache(
+    tmp_path, monkeypatch
+) -> None:
+    from backend import service
+
+    source = tmp_path / "fixture.pdf"
+    source.write_bytes(b"%PDF")
+    snapshot = copy.copy(service.settings)
+    snapshot.fusion_secondary_provider = "snapshot-provider"
+    expected = core_config_from_settings(snapshot)
+    cache_reads = []
+    cached_processing = []
+    monkeypatch.setattr(service, "state_manager", SimpleNamespace(
+        obter=lambda _: object(), verificar_cancelamento=lambda _: None,
+    ))
+
+    async def record_conversion(**kwargs):
+        return None
+
+    async def get_cached(path, variant):
+        cache_reads.append((path, variant))
+        return {"text": "cached"}
+
+    async def serve_cached(cached, *, config, service_settings, **kwargs):
+        cached_processing.append((config, service_settings))
+        return cached
+
+    monkeypatch.setattr(service, "registrar_conversao", record_conversion)
+    monkeypatch.setattr(service, "get_cached", get_cached)
+    monkeypatch.setattr(service, "_usable_cache", lambda cached, _: cached)
+    monkeypatch.setattr(service, "_serve_cached", serve_cached)
+
+    assert await service.process(
+        source, task_id="legacy-adapter", settings_snapshot=snapshot,
+    ) == {"text": "cached"}
+    expected_variant = service._cache_version(
+        expected, "normal", None, False, settings_snapshot=snapshot
+    )
+    assert cache_reads == [(source, expected_variant)]
+    assert cached_processing == [(expected, snapshot)]
+
+
 @pytest.mark.parametrize(
     ("function", "parameter"),
     [

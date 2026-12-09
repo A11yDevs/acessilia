@@ -59,9 +59,11 @@ def _normalized_engine() -> str:
     )
 
 
-def _resolve_process_config(config: CoreConfig | None) -> CoreConfig:
+def _resolve_process_config(
+    config: CoreConfig | None, settings_snapshot: Settings | None = None
+) -> CoreConfig:
     """Keep the legacy benchmark call working while Core callers pass config."""
-    return config if config is not None else core_config_from_settings()
+    return config if config is not None else core_config_from_settings(settings_snapshot)
 
 
 def _prepare_processed_result(
@@ -385,7 +387,8 @@ async def process(
     the phases, and a fresh run sets produced. A caller that omits it gets
     an object nobody reads.
     """
-    config = _resolve_process_config(config)
+    service_settings = settings_snapshot if settings_snapshot is not None else settings
+    config = _resolve_process_config(config, service_settings)
     run_outcome = outcome if outcome is not None else RunOutcome()
     external_task_id = task_id is not None
     # Only the name, never a path the client sent.
@@ -407,7 +410,6 @@ async def process(
     )
 
     try:
-        service_settings = settings_snapshot if settings_snapshot is not None else settings
         cache_variant = _cache_version(
             config, mode, custom_prompt, thinking_mode, settings_snapshot=service_settings
         )
