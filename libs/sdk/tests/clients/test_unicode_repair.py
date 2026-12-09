@@ -15,20 +15,26 @@ from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
 BASE = "http://toolbox.test"
 ROUTE = f"{BASE}/v1/capabilities/document.text.repair_unicode:execute"
 REQUEST_PAYLOAD = {
-    "contract": "unicode-repair-request@1",
+    "contract": "unicode-repair@1",
     "mode": "repair",
     "language": "pt-BR",
     "policy": {
-        "standalone_spacing_min": 2,
-        "allow_standalone_override": False,
-        "overlay_host_tolerance": 4.0,
+        "standalone_spacing_min": 5,
+        "allow_standalone_override": None,
+        "overlay_host_tolerance": 1.5,
     },
     "elements": [
         {
             "id": "p-1",
             "block_type": "prose",
             "page_number": 1,
-            "bbox": [0.0, 0.0, 1.0, 1.0],
+            "bbox": {
+                "left": 0.0,
+                "top": 0.0,
+                "right": 1.0,
+                "bottom": 1.0,
+                "coord_origin": "TOPLEFT",
+            },
             "text": "texto",
             "table_ast": None,
             "overlay_already_resolved": False,
@@ -39,7 +45,39 @@ RESPONSE_ENVELOPE = {
     "status": "succeeded",
     "capability": "document.text.repair_unicode@1",
     "provider": "docstruct-text",
-    "document": {"contract": "unicode-repair-result@1", "mode": "repair"},
+    "document": {
+        "contract": "unicode-repair@1",
+        "mode": "repair",
+        "binding": {
+            "request_fingerprint": "sha256:" + "0" * 64,
+            "versions": {"composition": "unicode-repair/1.0.0", "docstruct": "0.6.1"},
+        },
+        "document_evidence": {
+            "elements_with_signal": 0,
+            "combining_runs": 0,
+            "combining_marks": 0,
+            "dotless": 0,
+            "spacing_diacritics": 0,
+            "spacing_word_internal": 0,
+            "replacement_characters": 0,
+            "allow_standalone_applied": False,
+        },
+        "overlays": [],
+        "results": [
+            {
+                "id": "p-1",
+                "input_fingerprint": "sha256:" + "0" * 64,
+                "edited": False,
+                "text": "texto",
+                "table_ast": None,
+                "rules": [],
+                "edits": 0,
+                "needs_review": False,
+                "confidence": None,
+                "negation_overlays_composed": 0,
+            }
+        ],
+    },
 }
 
 

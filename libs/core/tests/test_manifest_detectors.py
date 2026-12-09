@@ -159,10 +159,12 @@ def test_detect_legacy_unicode_respects_modes_and_table_ast() -> None:
     assert detected[0].kind == "repair-legacy-unicode"
     assert detected[0].emit_obligation is False
     assert [e.id for e in detected[0].targets] == ["el-1", "el-2", "el-3"]
+    assert detected[0].evidence["elements"] == 3
     assert detected[0].evidence["elements_with_signal"] == 3
     assert detected[0].evidence["replacement_characters"] == 1
     assert detected[0].evidence["dotless"] == 2
     assert set(detected[0].evidence) == {
+        "elements",
         "elements_with_signal",
         "combining_runs",
         "combining_marks",

@@ -125,8 +125,9 @@ _REPAIRABLE_EVIDENCE_KEYS = ("combining_runs", "dotless", "spacing_diacritics")
 
 #: ``document_evidence`` keys copied onto the ``repair-legacy-unicode-detected``
 #: observation, in this fixed order (``allow_standalone_applied`` stays
-#: internal to the capability call; the observation keeps its previous,
-#: int-only evidence shape).
+#: internal to the capability call; ``elements`` is preserved as an alias of
+#: ``elements_with_signal`` so the public observation evidence shape stays
+#: backward-compatible for #1118).
 _OBSERVATION_EVIDENCE_KEYS = (
     "elements_with_signal",
     "combining_runs",
@@ -171,7 +172,8 @@ def detect_legacy_unicode_needs(
         return []
 
     observation_evidence = {
-        key: int(evidence.get(key, 0) or 0) for key in _OBSERVATION_EVIDENCE_KEYS
+        "elements": int(evidence.get("elements_with_signal", 0) or 0),
+        **{key: int(evidence.get(key, 0) or 0) for key in _OBSERVATION_EVIDENCE_KEYS},
     }
     return [
         NeedCandidate(

@@ -17,11 +17,12 @@ Two shapes of caller:
   fallback -- for a capability/provider refusal, but propagates cancellation
   and authority-class errors unconverted, the same split
   ``pipeline/handlers/text_normalization.py`` already applies to ``norm-fix``.
-- :func:`call_unicode_repair` -- the raw, unwrapped call (``mode="detect"`` or
-  ``"repair"``), used directly by ``pipeline/handlers/unicode_repair.py``'s
-  handler, which applies its own established exception policy (mirroring
-  ``_handle_norm_fix_method``) since a repair-mode failure must not be
-  silently treated as "no edits".
+- :func:`call_unicode_repair` -- one live call (``mode="detect"`` or
+  ``"repair"``) returning the unwrapped ``unicode-repair@1`` document object
+  from the Toolbox response envelope, used directly by
+  ``pipeline/handlers/unicode_repair.py``'s handler, which applies its own
+  established exception policy (mirroring ``_handle_norm_fix_method``) since a
+  repair-mode failure must not be silently treated as "no edits".
 """
 
 from __future__ import annotations
@@ -104,10 +105,13 @@ def _page_and_bbox(element: ManifestElement) -> tuple[int, dict[str, Any] | None
 
     The first provenance entry, matching the convention already used
     elsewhere in the core to expose a single page/box externally
-    (``detectors/types.py``, ``manifest/slides.py``). A multi-page element
-    (a table spanning a page break) is not split per page here: no test or
-    reachable scenario exercises an overlay across two boxes of the same
-    element, and the capability's request shape takes one box per id.
+    (``detectors/types.py``, ``manifest/slides.py``). The published
+    ``unicode-repair-request@1`` schema accepts a single ``(page_number, bbox)``
+    per element id, so a multi-page element (such as a table spanning a page
+    break) is represented only by ``provenance[0]``: a detached slash on a
+    later page of that table intentionally resolves to ``"no-host"`` rather
+    than matching across pages (covered by
+    ``TestNegationOverlays.test_detached_slash_on_later_page_of_multipage_table_is_no_host``).
     """
     page_number = element.page_number or 1
     if not element.provenance:
@@ -169,6 +173,16 @@ async def _call(toolbox: ToolboxConfig, request: dict[str, Any]) -> dict[str, An
         await client.close()
 
 
+def _unwrap_document(envelope: Any) -> dict[str, Any]:
+    """Extract the ``unicode-repair@1`` payload from the Toolbox response envelope."""
+    document = envelope.get("document") if isinstance(envelope, dict) else None
+    if not isinstance(document, dict):
+        raise ToolboxProviderOutputInvalid(
+            "The Toolbox unicode repair capability answered without a document object"
+        )
+    return document
+
+
 def call_unicode_repair(
     elements: list[ManifestElement],
     *,
@@ -179,10 +193,14 @@ def call_unicode_repair(
 ) -> dict[str, Any]:
     """Run ``document.text.repair_unicode@1`` once, synchronously.
 
-    Raises the SDK's typed errors unconverted: this seam never falls back to
-    a local computation (module docstring). The caller decides which kinds
-    degrade gracefully and which must propagate; :func:`detect_document_evidence`
-    and ``pipeline/handlers/unicode_repair.py`` each apply their own policy.
+    Unwraps ``envelope["document"]`` once so both detection and repair read
+    the ``unicode-repair@1`` result payload rather than the Toolbox transport
+    envelope. Raises the SDK's typed errors unconverted (including
+    :class:`ToolboxProviderOutputInvalid` if the envelope has no ``document``
+    object): this seam never falls back to a local computation (module
+    docstring). The caller decides which kinds degrade gracefully and which
+    must propagate; :func:`detect_document_evidence` and
+    ``pipeline/handlers/unicode_repair.py`` each apply their own policy.
     """
     request = build_request(
         elements,
@@ -190,7 +208,8 @@ def call_unicode_repair(
         language=language,
         allow_standalone_override=allow_standalone_override,
     )
-    return run_sync(_call(toolbox, request))
+    envelope = run_sync(_call(toolbox, request))
+    return _unwrap_document(envelope)
 
 
 def detect_document_evidence(

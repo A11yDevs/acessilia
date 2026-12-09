@@ -369,6 +369,60 @@ class TestHandler:
         text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert second.text == "o sinal \u00e9 usado"
+        for item in extra:
+            assert item.text == "C\u00b4 alculo"
+            assert "unicode_repair" not in item.metadata
+
+    def test_subset_obligation_leaves_non_target_text_and_metadata_unchanged(self):
+        target = _element(BRASILIA)
+        non_target_prose = build_element(
+            "element-other-prose",
+            "paragraph",
+            text=SPACING_CALCULO,
+            reading_order=2,
+        )
+        non_target_table = build_element(
+            "element-other-table",
+            "table",
+            metadata={
+                "table_ast": {
+                    "caption": "Tabela C\u00b4 alculo",
+                    "body": [{"cells": [{"text": "n\u00b4 umero"}]}],
+                }
+            },
+            reading_order=3,
+        )
+        non_target_host = _placed(
+            "element-other-host", "paragraph", (100, 112, 200, 100), text="h = 0"
+        )
+        slash = _slash(130, 106, slash_id="slash-non-target")
+        manifest = build_manifest(
+            [target, non_target_prose, non_target_table, non_target_host, slash],
+            [_obligation("element-1")],
+        )
+
+        result = text_handlers._handle_unicode_repair_method(
+            manifest, "o-unicode", config=CONFIG
+        )
+
+        assert result.success is True
+        assert target.text == "Bras\u00edlia"
+        assert target.metadata["unicode_repair"]["edited"] is True
+        assert non_target_prose.text == SPACING_CALCULO
+        assert "unicode_repair" not in non_target_prose.metadata
+        assert non_target_table.metadata["table_ast"] == {
+            "caption": "Tabela C\u00b4 alculo",
+            "body": [{"cells": [{"text": "n\u00b4 umero"}]}],
+        }
+        assert "unicode_repair" not in non_target_table.metadata
+        assert non_target_host.text == "h = 0"
+        assert non_target_host.metadata["negation_overlays"] == 1
+        assert "unicode_repair" not in non_target_host.metadata
+        assert slash.metadata["negation_overlay"] == {
+            "outcome": "composed",
+            "host": "element-other-host",
+        }
+        assert "unicode_repair" not in slash.metadata
 
     def test_idempotent(self):
         element = _element(f"{BRASILIA} e {CALCULO}")
@@ -558,6 +612,55 @@ class TestNegationOverlays:
 
         assert host.text == "h = 0"
         assert slash.metadata["negation_overlay"] == {"outcome": "no-host", "host": None}
+
+    def test_detached_slash_on_later_page_of_multipage_table_is_no_host(self):
+        """``unicode-repair-request@1`` carries a single ``(page_number, bbox)``
+        per element id (``provenance[0]``), so a detached slash lying inside a
+        multi-page table's second-page box resolves to ``no-host`` (#1118 RV-04)."""
+        from acessilia_core.manifest.toolbox_unicode_repair import build_request
+
+        table = build_element(
+            "element-table",
+            "table",
+            metadata={
+                "table_ast": {
+                    "body": [
+                        {"cells": [{"text": "h = 0"}, {"text": "x = 1"}]},
+                    ]
+                }
+            },
+        )
+        table.provenance = [
+            Provenance(
+                page_number=1,
+                bbox=BoundingBox(
+                    left=100, top=400, right=300, bottom=200, coord_origin="BOTTOMLEFT"
+                ),
+            ),
+            Provenance(
+                page_number=2,
+                bbox=BoundingBox(
+                    left=100, top=400, right=300, bottom=200, coord_origin="BOTTOMLEFT"
+                ),
+            ),
+        ]
+        slash_page_2 = _slash(130, 300, slash_id="slash-p2", page=2)
+
+        wire_request = build_request(
+            [table, slash_page_2], mode="repair", language="pt-BR"
+        )
+        assert wire_request["elements"][0]["page_number"] == 1
+
+        _repair(table, slash_page_2)
+
+        cells = table.metadata["table_ast"]["body"][0]["cells"]
+        assert [cell["text"] for cell in cells] == ["h = 0", "x = 1"]
+        assert "negation_overlays" not in table.metadata
+        assert slash_page_2.metadata["negation_overlay"] == {
+            "outcome": "no-host",
+            "host": None,
+        }
+        assert "unicode_repair" not in slash_page_2.metadata
 
     def test_a_host_without_a_relation_is_no_candidate(self):
         host = _placed("element-1", "paragraph", (100, 112, 200, 100), text="sem relacao aqui")

@@ -243,26 +243,23 @@ def fake_repair(request: dict[str, Any]) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     if mode == "repair":
         for payload in elements:
-            if is_detached_overlay(payload.get("text")):
-                continue
             composed = composed_counts.get(payload["id"], 0)
             block_type = payload["block_type"]
-            if block_type not in _REPAIR_ELIGIBLE:
-                if composed:
-                    results.append(
-                        {
-                            "id": payload["id"],
-                            "input_fingerprint": _FINGERPRINT,
-                            "edited": True,
-                            "text": payload.get("text"),
-                            "table_ast": payload.get("table_ast"),
-                            "rules": [],
-                            "edits": 0,
-                            "needs_review": False,
-                            "confidence": None,
-                            "negation_overlays_composed": composed,
-                        }
-                    )
+            if is_detached_overlay(payload.get("text")) or block_type not in _REPAIR_ELIGIBLE:
+                results.append(
+                    {
+                        "id": payload["id"],
+                        "input_fingerprint": _FINGERPRINT,
+                        "edited": bool(composed),
+                        "text": payload.get("text"),
+                        "table_ast": payload.get("table_ast"),
+                        "rules": [],
+                        "edits": 0,
+                        "needs_review": False,
+                        "confidence": None,
+                        "negation_overlays_composed": composed,
+                    }
+                )
                 continue
 
             detection = detections.get(payload["id"])
@@ -342,9 +339,26 @@ def _table_plain_text(table_ast: dict[str, Any] | None) -> str:
     return " ".join(chunks)
 
 
+def fake_repair_envelope(request: dict[str, Any]) -> dict[str, Any]:
+    """Full Toolbox response envelope wrapping :func:`fake_repair` under ``document``."""
+    return {
+        "status": "succeeded",
+        "capability": "document.text.repair_unicode@1",
+        "provider": "docstruct-text",
+        "document": fake_repair(request),
+        "provenance": {
+            "capability": "document.text.repair_unicode",
+            "capability_version": 1,
+            "provider": "docstruct-text",
+            "provider_version": "1.0.0",
+        },
+        "artifacts": [],
+    }
+
+
 async def fake_repair_client(self: Any, request: dict[str, Any], *, use_remote_cache: bool = True) -> dict[str, Any]:
     """Drop-in for ``ToolboxUnicodeRepairClient.repair`` via ``monkeypatch.setattr``."""
-    return fake_repair(request)
+    return fake_repair_envelope(request)
 
 
 def evidence_for(elements: list[ManifestElement], *, language: str = "pt-BR") -> dict[str, Any]:

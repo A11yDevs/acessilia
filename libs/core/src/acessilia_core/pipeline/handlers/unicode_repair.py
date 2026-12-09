@@ -68,40 +68,77 @@ def _apply_overlay(element: ManifestElement, resolution: dict[str, Any]) -> None
     }
 
 
-def _apply_result(element: ManifestElement, result: dict[str, Any]) -> bool:
-    """Write one ``UnicodeRepairObservation`` back onto ``element``.
-
-    Returns whether the element was edited (text, table AST, or an
-    overlay composed into it).
-    """
-    before = content_revision(element)
-    edited = bool(result.get("edited"))
-    if edited:
-        text = result.get("text")
-        table_ast = result.get("table_ast")
-        if text is not None:
-            element.text = text
-        if table_ast is not None:
-            element.metadata["table_ast"] = table_ast
-
-    composed = result.get("negation_overlays_composed") or 0
+def _record_negation_overlays(element: ManifestElement, composed: int) -> None:
     if composed:
         element.metadata["negation_overlays"] = (
             element.metadata.get("negation_overlays", 0) + composed
         )
 
-    if _block_type(element) in _REPAIR_ELIGIBLE_BLOCK_TYPES:
-        element.metadata["unicode_repair"] = {
-            "edited": edited,
-            "rules": sorted(result.get("rules") or []),
-            "edits": int(result.get("edits") or 0),
-            "needs_review": bool(result.get("needs_review")),
-            "confidence": result.get("confidence"),
-        }
 
-    if edited or composed:
+def _apply_content_edits(element: ManifestElement, result: dict[str, Any]) -> None:
+    text = result.get("text")
+    table_ast = result.get("table_ast")
+    if text is not None:
+        element.text = text
+    if table_ast is not None:
+        element.metadata["table_ast"] = table_ast
+
+
+def _record_repair_metadata(
+    element: ManifestElement, result: dict[str, Any], *, edited: bool
+) -> None:
+    element.metadata["unicode_repair"] = {
+        "edited": edited,
+        "rules": sorted(result.get("rules") or []),
+        "edits": int(result.get("edits") or 0),
+        "needs_review": bool(result.get("needs_review")),
+        "confidence": result.get("confidence"),
+    }
+
+
+def _apply_result(
+    element: ManifestElement, result: dict[str, Any], *, is_target: bool
+) -> tuple[bool, bool]:
+    """Write one ``UnicodeRepairObservation`` back onto ``element``.
+
+    Returns ``(counted, edited)`` where ``counted`` is ``True`` only for
+    eligible obligation targets.
+
+    - Detached overlay elements (already recorded with ``negation_overlay`` by
+      :func:`_apply_overlays` or an earlier run) are never rewritten and never
+      receive ``unicode_repair`` metadata.
+    - Non-target elements keep their original ``text``, ``table_ast`` and
+      ``unicode_repair`` metadata untouched; if a non-target element hosted a
+      composed negation overlay, only its ``negation_overlays`` counter is
+      updated.
+    - Eligible obligation targets receive repaired ``text``/``table_ast``,
+      ``negation_overlays`` (when composed) and ``unicode_repair`` metadata.
+    - Non-eligible obligation targets (``formula``/``other``) never receive
+      ``unicode_repair`` metadata and are not counted as inspected; if they
+      hosted a composed overlay, their overlay-composed content and
+      ``negation_overlays`` counter are applied.
+    """
+    if "negation_overlay" in element.metadata:
+        return False, False
+
+    composed = int(result.get("negation_overlays_composed") or 0)
+    if not is_target:
+        _record_negation_overlays(element, composed)
+        return False, False
+
+    eligible = _block_type(element) in _REPAIR_ELIGIBLE_BLOCK_TYPES
+    before = content_revision(element)
+    edited = bool(result.get("edited"))
+    apply_content = edited and (eligible or composed > 0)
+    if apply_content:
+        _apply_content_edits(element, result)
+
+    _record_negation_overlays(element, composed)
+    if eligible:
+        _record_repair_metadata(element, result, edited=edited)
+    if apply_content or composed:
         invalidate_derived_results(element, before=before)
-    return edited
+    return eligible, edited if eligible else False
 
 
 def _call_repair(
@@ -154,14 +191,16 @@ def _apply_overlays(
 def _apply_results(
     response: dict[str, Any], by_id: dict[str, ManifestElement], target_ids: set[str]
 ) -> tuple[int, int, int]:
-    """Writes every returned observation back; returns (inspected, repaired, review)."""
+    """Apply target observations and non-target overlay counts; returns (inspected, repaired, review)."""
     inspected = repaired = review = 0
     for result in response.get("results") or []:
         element = by_id.get(result.get("id"))
         if element is None:
             continue
-        edited = _apply_result(element, result)
-        if element.id not in target_ids:
+        counted, edited = _apply_result(
+            element, result, is_target=element.id in target_ids
+        )
+        if not counted:
             continue
         inspected += 1
         if edited:
