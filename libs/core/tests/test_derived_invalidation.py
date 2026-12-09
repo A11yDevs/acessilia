@@ -9,6 +9,8 @@ no extra Toolbox or model call is made for an unchanged element.
 from __future__ import annotations
 
 import pytest
+import unicode_repair_support
+from core_config_support import core_config
 from pddl_support import NOW, build_element, build_manifest, build_obligation
 
 from acessilia_core.execution.executor import ExecutorAgent, MethodRegistry
@@ -27,6 +29,13 @@ from acessilia_core.pipeline.handlers import text as text_handlers
 from acessilia_core.pipeline.handlers.fusion import _adopt_secondary_table
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
+from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolbox_unicode_repair(monkeypatch):
+    """#1118 C-03: the handler now calls ``document.text.repair_unicode@1``."""
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
 
 SPACING_CALCULO = "C\u00b4 alculo"
 CALCULO = "C\u00e1lculo"
@@ -278,7 +287,7 @@ def test_unicode_repair_drops_the_mark_of_a_table_it_rewrote() -> None:
     obligation = _unicode_obligation()
     manifest = build_manifest([table], [obligation])
 
-    result = text_handlers._handle_unicode_repair_method(manifest, obligation.id)
+    result = text_handlers._handle_unicode_repair_method(manifest, obligation.id, config=core_config())
 
     assert result.success is True
     assert table.metadata["table_ast"]["body"][0]["cells"][0]["text"] == CALCULO

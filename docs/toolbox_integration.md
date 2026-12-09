@@ -599,6 +599,7 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 | `TOOLBOX_USE_REMOTE_CACHE` | `true` | Use the remote cache (`no_cache=false`) |
 | `TOOLBOX_MEDIA_INSPECT_PROVIDER` | `pure-media-inspect` | Provider for the `media.inspect` capability |
 | `TOOLBOX_TEXT_NORMALIZE_PROVIDER` | `docstruct-text` | Provider for `document.text.normalize@1` / `norm-fix`, without local fallback; bump `PROCESSING_MODEL_REVISION` when changing configuration at the same id/version ([policy](architecture/norm-fix-consumer.md)) |
+| `TOOLBOX_UNICODE_REPAIR_PROVIDER` | `docstruct-text` | Provider for `document.text.repair_unicode@1` / `unicode-repair`, without local fallback (#1118); a dedicated key, not shared with `TOOLBOX_TEXT_NORMALIZE_PROVIDER` |
 | `TOOLBOX_MEDIA_INSPECT_ENABLED` | `true` | Run `media.inspect` on the Toolbox or skip it. There is no local fallback: when `false`, the step is skipped; a Toolbox failure is logged and recorded in the manifest, the run continues without the standalone-image signal, and the degraded result is not cached |
 | `SLIDE_VISUAL_COVERAGE` | `0.5` | Share of a slide its pictures must cover for a presentation slide (`document_genre=presentation`) to be described as one image instead of read as text |
 | `SLIDE_FOLD_FIGURE_LABELS` | `true` | On a presentation slide read as text, fold the short text lying on or just around a picture into it (merging pictures a caption row spans), whose description transcribes it in place |

@@ -374,9 +374,6 @@
       "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py": [
         "holds_point"
       ],
-      "libs/core/src/acessilia_core/pipeline/handlers/unicode_repair.py": [
-        "downward_edges"
-      ],
       "libs/core/src/acessilia_core/pipeline/toolbox.py": [
         "PageBox",
         "best_effort_clip"
@@ -494,9 +491,6 @@
       "libs/core/src/acessilia_core/pipeline/handlers/fusion.py": [
         "analyze_table_complexity"
       ],
-      "libs/core/src/acessilia_core/pipeline/handlers/unicode_repair.py": [
-        "TABLE_SECTIONS"
-      ],
       "libs/core/src/acessilia_core/pipeline/table_ast.py": [
         "*",
         "MSG_TABLE_TEXT_CAPTION",
@@ -598,9 +592,6 @@
       "libs/core/src/acessilia_core/pipeline/handlers/inspection.py": [
         "bare_latex"
       ],
-      "libs/core/src/acessilia_core/pipeline/handlers/unicode_repair.py": [
-        "has_latex_markup"
-      ],
       "libs/core/src/acessilia_core/pipeline/obligations.py": [
         "bare_latex"
       ]
@@ -620,11 +611,6 @@
     "files": {
       "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py": [
         "is_detached_overlay"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/unicode_repair.py": [
-        "compose_in_grid",
-        "compose_in_text",
-        "is_detached_overlay"
       ]
     }
   },
@@ -641,20 +627,6 @@
     "files": {
       "backend/service.py": [
         "merge_broken_paragraphs"
-      ]
-    }
-  },
-  "docstruct.text.unicode_repair": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/manifest/detectors/text.py": [
-        "detect_legacy_unicode"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/unicode_repair.py": [
-        "Detection",
-        "UnicodeRepairContext",
-        "detect_legacy_unicode",
-        "repair_legacy_unicode"
       ]
     }
   },

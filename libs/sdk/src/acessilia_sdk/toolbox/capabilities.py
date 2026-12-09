@@ -64,6 +64,7 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_orientation_provider": "rapidocr-orient",
     "toolbox_media_inspect_provider": "pure-media-inspect",
     "toolbox_text_normalize_provider": "docstruct-text",
+    "toolbox_unicode_repair_provider": "docstruct-text",
     "toolbox_pdf_ua_provider": "pandoc-pdf-ua",
     "toolbox_pdf_validate_provider": "verapdf",
     "toolbox_docx_provider": "pandoc-docx",
@@ -105,6 +106,7 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('document.ocr.page', 1): ('page-transcription@1', True),
     ('document.structure.extract', 1): ('structured-document@1', True),
     ('document.text.normalize', 1): ('text-normalization-result@1', True),
+    ('document.text.repair_unicode', 1): ('unicode-repair-result@1', True),
     ('document.text.spans', 1): ('text-spans@1', True),
     ('image.page.orient', 1): ('page-orientation@1', True),
     ('math.convert', 2): ('mathml@1', True),
@@ -161,6 +163,14 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected(
         "document.text.normalize", 1, "Text normalization",
         provider_key="toolbox_text_normalize_provider",
+    ),
+    # Legacy-Unicode detection/repair and detached negation-overlay
+    # composition (#804 F2/F3, C-03, issue #1118); never adopted by the SDK
+    # itself, only verified and consumed by an authorized Core caller, same
+    # as document.fusion.candidate.
+    _selected(
+        "document.text.repair_unicode", 1, "Unicode repair",
+        provider_key="toolbox_unicode_repair_provider",
     ),
     _selected(
         "math.recognize", 1, "Reconhecimento de fórmula",

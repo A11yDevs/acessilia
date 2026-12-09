@@ -29,6 +29,8 @@ from acessilia_core.manifest.detectors.text import (
     UNICODE_REPAIR_ELEMENT_TYPES,
     detect_legacy_unicode_needs,
     detect_text_and_formula_normalizations,
+    legacy_unicode_eligible_targets,
+    normalize_unicode_mode,
     unicode_repair_text,
 )
 from acessilia_core.manifest.detectors.types import (
@@ -52,6 +54,7 @@ def collect_document_needs(
     fusion_stats: Any = None,
     fusion_judge_max_pages: int = 0,
     legacy_unicode_repair: str = "off",
+    unicode_repair_evidence: Any = None,
 ) -> list[NeedCandidate]:
     """Run every document detector and return raw need candidates in canonical order."""
     by_page: dict[int | None, list[ManifestElement]] = {}
@@ -62,7 +65,9 @@ def collect_document_needs(
     candidates.extend(detect_text_and_formula_normalizations(elements))
     candidates.extend(
         detect_legacy_unicode_needs(
-            elements, legacy_unicode_repair=legacy_unicode_repair
+            elements,
+            legacy_unicode_repair=legacy_unicode_repair,
+            unicode_repair_evidence=unicode_repair_evidence,
         )
     )
     candidates.extend(detect_page_layout_needs(by_page, page_sizes=page_sizes))
@@ -88,6 +93,7 @@ def inspect_document_needs(
     fusion_stats: Any = None,
     fusion_judge_max_pages: int = 0,
     legacy_unicode_repair: str = "off",
+    unicode_repair_evidence: Any = None,
     secondary_extraction_available: bool = False,
 ) -> tuple[list[Observation], list[Obligation]]:
     """Inspect document elements and fusion evidence to emit observations and obligations."""
@@ -98,6 +104,7 @@ def inspect_document_needs(
         fusion_stats=fusion_stats,
         fusion_judge_max_pages=fusion_judge_max_pages,
         legacy_unicode_repair=legacy_unicode_repair,
+        unicode_repair_evidence=unicode_repair_evidence,
     )
     return materialize_needs(
         candidates,
@@ -125,8 +132,10 @@ __all__ = [
     "detect_text_and_formula_normalizations",
     "detect_verse_chunk_need",
     "inspect_document_needs",
+    "legacy_unicode_eligible_targets",
     "materialize_needs",
     "needs_vlm_judge",
+    "normalize_unicode_mode",
     "normalized_element_bbox",
     "obligation_suffix",
     "oriented_bbox",

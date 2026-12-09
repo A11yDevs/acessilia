@@ -748,6 +748,16 @@ msgstr ""
 
 #, python-brace-format
 msgid ""
+"Page {page} exceeds the legacy-Unicode repair request limit ({limit}: "
+"{elements} elements, {payload_bytes} bytes) and was excluded from "
+"batching."
+msgstr ""
+"Page {page} exceeds the legacy-Unicode repair request limit ({limit}: "
+"{elements} elements, {payload_bytes} bytes) and was excluded from "
+"batching."
+
+#, python-brace-format
+msgid ""
 "Page {page_number} has no extracted structure; it may be blank or purely "
 "visual."
 msgstr ""
@@ -2330,6 +2340,18 @@ msgstr "Text normalization response is stale; no targets were updated"
 msgid "No text eligible for Unicode repair"
 msgstr "No text eligible for Unicode repair"
 
+#, python-brace-format
+msgid "Unicode repair failed ({reason}); no targets were updated"
+msgstr "Unicode repair failed ({reason}); no targets were updated"
+
+#, python-brace-format
+msgid ""
+"Unicode repair skipped: page(s) {pages} exceed the request limit "
+"({limits}); no targets were updated"
+msgstr ""
+"Unicode repair skipped: page(s) {pages} exceed the request limit "
+"({limits}); no targets were updated"
+
 msgid "No marginal line number found"
 msgstr "No marginal line number found"
 
@@ -2681,6 +2703,20 @@ msgid "Unicode repair applied to {done}/{total} element; {review} for review"
 msgid_plural "Unicode repair applied to {done}/{total} elements; {review} for review"
 msgstr[0] "Unicode repair applied to {done}/{total} element; {review} for review"
 msgstr[1] "Unicode repair applied to {done}/{total} elements; {review} for review"
+
+#, python-brace-format
+msgid ""
+"Unicode repair applied to {done}/{total} element; {review} for review "
+"(excluded oversized page(s): {pages})"
+msgid_plural ""
+"Unicode repair applied to {done}/{total} elements; {review} for review "
+"(excluded oversized page(s): {pages})"
+msgstr[0] ""
+"Unicode repair applied to {done}/{total} element; {review} for review "
+"(excluded oversized page(s): {pages})"
+msgstr[1] ""
+"Unicode repair applied to {done}/{total} elements; {review} for review "
+"(excluded oversized page(s): {pages})"
 
 #, python-brace-format
 msgid "{count} marginal line number extracted from {blocks}"

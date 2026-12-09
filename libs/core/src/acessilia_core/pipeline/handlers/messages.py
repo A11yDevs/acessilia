@@ -70,9 +70,20 @@ MSG_NORMALIZE_APPLIED = (
 )
 
 MSG_UNICODE_REPAIR_NO_TEXT = "No text eligible for Unicode repair"
+MSG_UNICODE_REPAIR_FAILED = "Unicode repair failed ({reason}); no targets were updated"
+MSG_UNICODE_REPAIR_OVERSIZED = (
+    "Unicode repair skipped: page(s) {pages} exceed the request limit ({limits}); "
+    "no targets were updated"
+)
 MSG_UNICODE_REPAIR_APPLIED = (
     "Unicode repair applied to {done}/{total} element; {review} for review",
     "Unicode repair applied to {done}/{total} elements; {review} for review",
+)
+MSG_UNICODE_REPAIR_APPLIED_PARTIAL = (
+    "Unicode repair applied to {done}/{total} element; {review} for review "
+    "(excluded oversized page(s): {pages})",
+    "Unicode repair applied to {done}/{total} elements; {review} for review "
+    "(excluded oversized page(s): {pages})",
 )
 
 MSG_LINE_NUMBERS_NONE = "No marginal line number found"
@@ -210,6 +221,7 @@ MSG_TABLES: tuple[tuple[str, str], ...] = (
     MSG_TABLE_VALIDATED,
     MSG_NORMALIZE_APPLIED,
     MSG_UNICODE_REPAIR_APPLIED,
+    MSG_UNICODE_REPAIR_APPLIED_PARTIAL,
     MSG_LINE_NUMBERS_EXTRACTED,
     MSG_VERSE_SPLIT,
     MSG_BLOCK_COUNT,
@@ -232,6 +244,8 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_NORMALIZE_FAILED,
     MSG_NORMALIZE_STALE,
     MSG_UNICODE_REPAIR_NO_TEXT,
+    MSG_UNICODE_REPAIR_FAILED,
+    MSG_UNICODE_REPAIR_OVERSIZED,
     MSG_LINE_NUMBERS_NONE,
     MSG_VERSE_NONE,
     MSG_TAILJOIN_NONE,

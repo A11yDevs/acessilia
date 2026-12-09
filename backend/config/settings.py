@@ -390,6 +390,12 @@ class Settings:
             provider_default("toolbox_text_normalize_provider"),
         )
     )
+    toolbox_unicode_repair_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_UNICODE_REPAIR_PROVIDER",
+            provider_default("toolbox_unicode_repair_provider"),
+        )
+    )
     toolbox_pdf_ua_provider: str = field(
         default_factory=lambda: os.getenv(
             "TOOLBOX_PDF_UA_PROVIDER", provider_default("toolbox_pdf_ua_provider")

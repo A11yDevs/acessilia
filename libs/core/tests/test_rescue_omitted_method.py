@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import unicode_repair_support
 from core_config_support import core_config, document_config, toolbox_config
 
 from acessilia_core.i18n import reset_request_locale, set_request_locale
@@ -43,6 +44,15 @@ from acessilia_core.pipeline.handlers.rescue import (
 )
 from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
 from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolbox_unicode_repair(monkeypatch):
+    """#1118 C-03: the rescued-blocks re-derivation now needs one live
+    detect-mode ``document.text.repair_unicode@1`` call."""
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
+
 
 NOW = datetime(2026, 11, 18, tzinfo=UTC)
 W, H = 600.0, 800.0

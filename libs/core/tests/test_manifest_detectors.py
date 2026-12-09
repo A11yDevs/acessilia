@@ -102,7 +102,27 @@ def test_detect_text_and_formula_normalizations_emits_prose_only_and_skips_formu
 # ---------------------------------------------------------------------------
 
 
+def _repair_evidence(**overrides: int) -> dict[str, int]:
+    evidence = {
+        "elements_with_signal": 0,
+        "combining_runs": 0,
+        "combining_marks": 0,
+        "dotless": 0,
+        "spacing_diacritics": 0,
+        "spacing_word_internal": 0,
+        "replacement_characters": 0,
+    }
+    evidence.update(overrides)
+    return evidence
+
+
 def test_detect_legacy_unicode_respects_modes_and_table_ast() -> None:
+    """#1118 C-03: the ``document.text.repair_unicode@1`` capability's
+    ``mode="detect"`` reports only batch-level ``document_evidence`` (no
+    per-element signal flags), so the detector targets every eligible,
+    non-empty element in the batch and gates emission on that evidence alone
+    (Coordinator decision). This is a coarser, batch-level parity limitation
+    versus the retired per-element local detector."""
     decomposed = _element("el-1", "paragraph", text="Bras\u0131\u0301lia")
     replacement_only = _element("el-2", "paragraph", text="broken\ufffdword")
     table = _element(
@@ -117,22 +137,35 @@ def test_detect_legacy_unicode_respects_modes_and_table_ast() -> None:
             }
         },
     )
+    batch = [decomposed, replacement_only, table]
+    signalled = _repair_evidence(elements_with_signal=3, dotless=2, replacement_characters=1)
 
-    assert detect_legacy_unicode_needs([decomposed], legacy_unicode_repair="off") == []
-    assert detect_legacy_unicode_needs([decomposed], legacy_unicode_repair="bogus") == []
+    assert detect_legacy_unicode_needs(batch, legacy_unicode_repair="off") == []
+    assert (
+        detect_legacy_unicode_needs(
+            batch, legacy_unicode_repair="bogus", unicode_repair_evidence=signalled
+        )
+        == []
+    )
+    # Fail-closed: no evidence (capability unavailable, disabled or refused)
+    # never falls back to a local docstruct computation.
+    assert detect_legacy_unicode_needs(batch, legacy_unicode_repair="detect") == []
+    assert detect_legacy_unicode_needs(batch, legacy_unicode_repair="repair") == []
 
     detected = detect_legacy_unicode_needs(
-        [decomposed, replacement_only, table], legacy_unicode_repair="detect"
+        batch, legacy_unicode_repair="detect", unicode_repair_evidence=signalled
     )
     assert len(detected) == 1
     assert detected[0].kind == "repair-legacy-unicode"
     assert detected[0].emit_obligation is False
     assert [e.id for e in detected[0].targets] == ["el-1", "el-2", "el-3"]
     assert detected[0].evidence["elements"] == 3
+    assert detected[0].evidence["elements_with_signal"] == 3
     assert detected[0].evidence["replacement_characters"] == 1
-    assert detected[0].evidence["dotless"] >= 1
+    assert detected[0].evidence["dotless"] == 2
     assert set(detected[0].evidence) == {
         "elements",
+        "elements_with_signal",
         "combining_runs",
         "combining_marks",
         "dotless",
@@ -142,11 +175,55 @@ def test_detect_legacy_unicode_respects_modes_and_table_ast() -> None:
     }
 
     repaired = detect_legacy_unicode_needs(
-        [decomposed, replacement_only, table], legacy_unicode_repair="repair"
+        batch, legacy_unicode_repair="repair", unicode_repair_evidence=signalled
     )
     assert len(repaired) == 1
     assert repaired[0].emit_obligation is True
-    assert [e.id for e in repaired[0].targets] == ["el-1", "el-3"]
+    assert [e.id for e in repaired[0].targets] == ["el-1", "el-2", "el-3"]
+
+
+def test_detect_legacy_unicode_replacement_only_batch_emits_no_repair_obligation() -> None:
+    """A batch with only ``replacement_characters`` signal (no combining run,
+    dotless or spacing-diacritic rule) is report-only: ``detect`` still
+    surfaces it, but ``repair`` creates no obligation and so no edits."""
+    replacement_only = _element("el-1", "paragraph", text="broken\ufffdword")
+    batch = [replacement_only]
+    evidence = _repair_evidence(elements_with_signal=1, replacement_characters=1)
+
+    detected = detect_legacy_unicode_needs(
+        batch, legacy_unicode_repair="detect", unicode_repair_evidence=evidence
+    )
+    assert len(detected) == 1
+    assert detected[0].emit_obligation is False
+
+    repaired = detect_legacy_unicode_needs(
+        batch, legacy_unicode_repair="repair", unicode_repair_evidence=evidence
+    )
+    assert repaired == []
+
+
+def test_detect_legacy_unicode_mixed_batch_with_only_replacement_signal_skips_repair() -> None:
+    """A mixed batch (clean + replacement-only elements) behaves the same as
+    the single-element case: ``elements_with_signal`` alone is not enough for
+    ``repair`` to emit an obligation, only the three repairable rule counters
+    are (#1118, Coordinator decision (a))."""
+    clean = _element("el-1", "paragraph", text="Texto limpo, sem defeitos.")
+    replacement_only = _element("el-2", "paragraph", text="broken\ufffdword")
+    batch = [clean, replacement_only]
+    evidence = _repair_evidence(elements_with_signal=1, replacement_characters=1)
+
+    detected = detect_legacy_unicode_needs(
+        batch, legacy_unicode_repair="detect", unicode_repair_evidence=evidence
+    )
+    assert len(detected) == 1
+    assert [e.id for e in detected[0].targets] == ["el-1", "el-2"]
+
+    assert (
+        detect_legacy_unicode_needs(
+            batch, legacy_unicode_repair="repair", unicode_repair_evidence=evidence
+        )
+        == []
+    )
 
 
 # ---------------------------------------------------------------------------

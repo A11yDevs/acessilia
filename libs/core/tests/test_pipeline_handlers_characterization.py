@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 import pytest
+import unicode_repair_support
 from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_obligation
 
@@ -37,9 +38,15 @@ from acessilia_core.pipeline.handlers.rescue import _handle_rescue_omitted_metho
 from acessilia_core.pipeline.handlers.text import (
     _handle_tailjoin_method,
     _handle_unicode_repair_method,
-    _reattach_negation_overlays,
 )
 from acessilia_core.pipeline.secondary import _load_secondary_extraction
+from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolbox_unicode_repair(monkeypatch):
+    """#1118 C-03: the handler now calls ``document.text.repair_unicode@1``."""
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
 
 
 def _attach_secondary(
@@ -400,20 +407,25 @@ class TestTextAndRescueHandlersCharacterization:
         slash_no_host = build_element("s-none", "paragraph", text="\u0338", reading_order=5).model_copy(
             update={"page_number": 1}
         )
+        ob = build_obligation(
+            "repair-legacy-unicode", ["h-ok"], ["unicode-repair"]
+        ).model_copy(update={"id": "ob-overlay"})
         manifest = build_manifest(
-            [host_ok, slash_ok, host_latex, slash_tex, slash_no_host], []
+            [host_ok, slash_ok, host_latex, slash_tex, slash_no_host], [ob]
         )
 
-        outcomes = _reattach_negation_overlays(manifest)
-        assert outcomes == {"composed": 1, "host-is-latex": 1, "no-host": 1}
+        result = _handle_unicode_repair_method(manifest, "ob-overlay", config=core_config())
+        assert result.success is True
         assert host_ok.text == "h ≠ 0"
         assert host_ok.metadata["negation_overlays"] == 1
         assert slash_tex.metadata["negation_overlay"] == {
             "outcome": "host-is-latex",
             "host": "h-tex",
         }
-        # Retry skips already-recorded overlays.
-        assert _reattach_negation_overlays(manifest) == {}
+        assert slash_no_host.metadata["negation_overlay"] == {"outcome": "no-host", "host": None}
+        # Retry skips already-recorded overlays (keeps the first outcome).
+        _handle_unicode_repair_method(manifest, "ob-overlay", config=core_config())
+        assert host_ok.metadata["negation_overlays"] == 1
 
     def test_unicode_repair_handler_repairs_prose_and_table_and_handles_no_eligible(
         self,
@@ -449,7 +461,7 @@ class TestTextAndRescueHandlersCharacterization:
         ]
         manifest.summary.observation_count = 1
 
-        res = _handle_unicode_repair_method(manifest, "ob-uni")
+        res = _handle_unicode_repair_method(manifest, "ob-uni", config=core_config())
         assert res.success is True
         assert prose.text == "Bras\u00edlia"
         assert prose.metadata["unicode_repair"]["edited"] is True
@@ -462,7 +474,7 @@ class TestTextAndRescueHandlersCharacterization:
             "repair-legacy-unicode", ["pic-1"], ["unicode-repair"]
         ).model_copy(update={"id": "ob-uni-none"})
         manifest_none = build_manifest([pic], [ob_none])
-        res_none = _handle_unicode_repair_method(manifest_none, "ob-uni-none")
+        res_none = _handle_unicode_repair_method(manifest_none, "ob-uni-none", config=core_config())
         assert res_none.success is False
 
     def test_tailjoin_validates_all_pages_before_mutating_earlier_page(

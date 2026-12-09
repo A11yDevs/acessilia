@@ -1,5 +1,5 @@
 {
-  "reason": "Accepted remainder after #749: one-statement forwarding bodies and incidental shapes that reach the whole-function node floor, plus the two independent constructors that already had no shared behaviour. Collapsing a two-statement forwarding body into one statement no longer removes the statement-count exemption; the group stays visible while the whole function still meets MIN_DUPLICATE_NODES. Physical line counts are diagnostic only: comments, blank lines and docstrings must not turn a formatting edit into duplication growth.",
+  "reason": "Accepted remainder after #749: one-statement forwarding bodies and incidental shapes that reach the whole-function node floor, plus the two independent constructors that already had no shared behaviour. Collapsing a two-statement forwarding body into one statement no longer removes the statement-count exemption; the group stays visible while the whole function still meets MIN_DUPLICATE_NODES. Physical line counts are diagnostic only: comments, blank lines and docstrings must not turn a formatting edit into duplication growth. #1118 C-03 adds two more pairs of this same accepted shape: a per-call Toolbox client lifecycle helper (build client, call, close in finally) and a thin SDK client method that uploads one JSON request -- both deliberately mirror toolbox_fusion_candidate_provider.py/fusion_candidate.py's existing precedent byte-for-byte, the same pattern already accepted for the layout/math/structure analyze-shaped client methods below; collapsing them into a shared helper would mean touching that already-merged, unrelated file for this PR.",
   "groups": [
     [
       "backend/agents/state_manager.py:StateManager.evento_cancelamento",
@@ -272,10 +272,18 @@
     [
       "libs/core/src/acessilia_core/manifest/toolbox_extractor.py:ToolboxManifestExtractor.__init__",
       "libs/sdk/src/acessilia_sdk/cli.py:_Context.__init__"
+    ],
+    [
+      "libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate_provider.py:_fetch_candidate",
+      "libs/core/src/acessilia_core/manifest/toolbox_unicode_repair.py:_call"
+    ],
+    [
+      "libs/sdk/src/acessilia_sdk/toolbox/clients/fusion_candidate.py:ToolboxFusionCandidateClient.candidate",
+      "libs/sdk/src/acessilia_sdk/toolbox/clients/unicode_repair.py:ToolboxUnicodeRepairClient.repair"
     ]
   ],
   "totals": {
-    "groups": 57,
-    "functions_in_groups": 158
+    "groups": 59,
+    "functions_in_groups": 162
   }
 }

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from acessilia_core.config import ToolboxConfig
 from acessilia_core.hashing import file_sha256
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
@@ -49,6 +50,9 @@ from acessilia_core.manifest.toolbox_bootstrap_facts import (
     HeadingGapFact,
     ReadingOrderFacts,
     read_bootstrap_facts,
+)
+from acessilia_core.manifest.toolbox_unicode_repair import (
+    detect_evidence_if_enabled_result,
 )
 from docstruct.fusion.payload import normalize_element_ids
 from docstruct.geometry import ReadingItem, order_reading_items, reading_role
@@ -241,6 +245,7 @@ def build_processing_manifest(
     slide_visual_coverage: float = DEFAULT_VISUAL_COVERAGE,
     slide_fold_figure_labels: bool = DEFAULT_FOLD_FIGURE_LABELS,
     legacy_unicode_repair: str = "off",
+    toolbox: ToolboxConfig | None = None,
     fusion_judge_max_pages: int = 0,
 ) -> ProcessingManifest:
     """Builds the processing manifest from the Toolbox structural extraction.
@@ -250,6 +255,8 @@ def build_processing_manifest(
     table structure. This core adds its own planning policy on top. A
     ``presentation`` is structured slide by slide (``slides.structure_as_slides``)
     before its processing needs are derived.
+
+    ``toolbox``, given and ``legacy_unicode_repair`` not ``"off"``, makes the live detect-mode call #1118 needs; see ``_build_from_toolbox_json``.
 
     Raises:
         TypeError: When the extraction is not a Toolbox JSON response.
@@ -271,6 +278,7 @@ def build_processing_manifest(
         slide_visual_coverage=slide_visual_coverage,
         slide_fold_figure_labels=slide_fold_figure_labels,
         legacy_unicode_repair=legacy_unicode_repair,
+        toolbox=toolbox,
         fusion_judge_max_pages=fusion_judge_max_pages,
     )
 
@@ -467,12 +475,15 @@ def _build_from_toolbox_json(
     slide_visual_coverage: float = DEFAULT_VISUAL_COVERAGE,
     slide_fold_figure_labels: bool = DEFAULT_FOLD_FIGURE_LABELS,
     legacy_unicode_repair: str = "off",
+    toolbox: ToolboxConfig | None = None,
     fusion_judge_max_pages: int = 0,
 ) -> ProcessingManifest:
     """Build a ProcessingManifest from a pre-built Toolbox JSON response.
 
     The Toolbox already returns a complete ProcessingManifest-compatible JSON
     payload inside ``extraction.document["document"]``, so we parse it directly.
+
+    ``toolbox``, given and ``legacy_unicode_repair`` not ``"off"``, makes one live ``document.text.repair_unicode@1`` detect-mode call over this manifest's own final elements, feeding ``inspect_document_needs`` plain evidence (#1118); a refused or unavailable call emits no need, never a local docstruct fallback.
     """
     facts = read_bootstrap_facts(extraction.document)
     data = _prepare_manifest_data(
@@ -493,6 +504,10 @@ def _build_from_toolbox_json(
     observations, obligations = _derive_processing_needs(
         manifest.elements, heading_gap_facts=facts.heading_gaps
     )
+    unicode_repair_detection = detect_evidence_if_enabled_result(
+        manifest.elements, legacy_unicode_repair=legacy_unicode_repair, language=language, toolbox=toolbox,
+    )
+    observations.extend(unicode_repair_detection.observations)
     document_observations, document_obligations = inspect_document_needs(
         manifest.elements,
         page_sizes={
@@ -501,6 +516,7 @@ def _build_from_toolbox_json(
         fusion_evidence=extraction.document.get("fusion_evidence"),
         fusion_stats=extraction.document.get("fusion_stats"),
         legacy_unicode_repair=legacy_unicode_repair,
+        unicode_repair_evidence=unicode_repair_detection.evidence,
         fusion_judge_max_pages=fusion_judge_max_pages,
         secondary_extraction_available=secondary.readable,
     )
@@ -809,6 +825,7 @@ def inspect_document_needs(
     fusion_stats: Any = None,
     fusion_judge_max_pages: int = 0,
     legacy_unicode_repair: str = "off",
+    unicode_repair_evidence: Any = None,
     secondary_extraction_available: bool = False,
 ) -> tuple[list[Observation], list[Obligation]]:
     """Emit document-level needs when deterministic checks or fusion evidence support them.
@@ -817,8 +834,7 @@ def inspect_document_needs(
     (the run's ``FusionConfig``; 0, no judge). ``legacy_unicode_repair`` is
     ``off``/``detect``/``repair``, the run's ``DocumentConfig`` value; only
     ``repair`` emits the obligation, while ``detect`` keeps the observation.
-    ``skeleton-order`` is admissible only when the secondary extraction file
-    the extractor recorded for this document can be read.
+    ``unicode_repair_evidence`` is the caller's pre-computed detect-mode evidence (plain data, like ``fusion_evidence``/``fusion_stats``; #1118); this stays pure, with no Toolbox call of its own. ``skeleton-order`` is admissible only when the secondary extraction file the extractor recorded for this document can be read.
     """
     return _inspect_document_needs(
         elements,
@@ -829,6 +845,7 @@ def inspect_document_needs(
         fusion_stats=fusion_stats,
         fusion_judge_max_pages=fusion_judge_max_pages,
         legacy_unicode_repair=legacy_unicode_repair,
+        unicode_repair_evidence=unicode_repair_evidence,
         secondary_extraction_available=secondary_extraction_available,
     )
 
