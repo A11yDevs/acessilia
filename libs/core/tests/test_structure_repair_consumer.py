@@ -322,7 +322,24 @@ class TestThePublishedBounds:
         assert "extract_line_numbers" in observation.message
         # The observation is value-bounded: no block text reaches the manifest.
         assert huge[:64] not in json.dumps(observation.model_dump(mode="json"))
-        # The other blocks are still detected, and nothing oversized was sent.
+        # Both halves in one case: the oversized block is the only one excluded,
+        # and the remaining blocks still reach the wire in each block-scoped
+        # detection -- a regression that drops them once an exclusion exists
+        # fails here instead of passing on an empty comprehension.
+        sent = {
+            operation: {
+                block["id"]
+                for request in structure_repair.operations(operation)
+                for block in request.get("blocks", [])
+            }
+            for operation in ("chunk_verse", "extract_line_numbers")
+        }
+        assert sent == {
+            "chunk_verse": {"p2-b0", "p2-b1"},
+            "extract_line_numbers": {"p2-b0", "p2-b1"},
+        }
+        assert "p1-b0" not in sent["chunk_verse"] | sent["extract_line_numbers"]
+        # And nothing oversized was sent: every block on the wire fits the cap.
         assert all(
             len(block["text"].encode("utf-8")) <= MAX_PAYLOAD_BYTES
             for request in structure_repair.requests
