@@ -154,8 +154,10 @@ that consumes a model only enters when the Toolbox exposes the capability.**
 The capabilities are also first-class obligations in the PDDL v2.3 domain
 (`adjudicate-page`, `fuse-providers`, `chunk-verse`, `join-tail-blocks`, ...).
 They were also exposed as Agno agent tools (`FusionAgent`, `AdjudicationAgent`,
-`PageLevelAgent`, `OrderAdjudicationAgent`, `TableSpecialistAgent`); of these,
-only `FusionAgent` remains, and the other four were retired (#1138).
+`PageLevelAgent`, `OrderAdjudicationAgent`, `TableSpecialistAgent`); all five
+were retired, the other four first (#1138) and `FusionAgent` last, once the
+Core migrations of #1119 and #1130 moved its remaining call sites onto the
+deterministic capabilities directly (#1137).
 
 **Method caveat:** the best submission, `hyb-v29-judge2-televm-adf-tj3`
 (EvalAI 71.01, beyond the paper's method), scored 87.33 on dev: a 16.3-point

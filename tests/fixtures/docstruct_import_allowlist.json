@@ -112,27 +112,11 @@
       ]
     }
   },
-  "docstruct.fusion.hf_end": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "move_hf_to_end"
-      ]
-    }
-  },
   "docstruct.fusion.judge": {
     "class": "algorithm",
     "files": {
       "libs/core/src/acessilia_core/pipeline/judge.py": [
         "DEFAULT_NEW_THR"
-      ]
-    }
-  },
-  "docstruct.fusion.line_numbers": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "extract_line_numbers"
       ]
     }
   },
@@ -164,10 +148,6 @@
   "docstruct.fusion.repetition": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "collapse",
-        "guard_page"
-      ],
       "libs/core/src/acessilia_core/agents/vision_agent.py": [
         "collapse"
       ]
@@ -181,39 +161,11 @@
       ]
     }
   },
-  "docstruct.fusion.tailjoin": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "join_tail",
-        "tailjoin3"
-      ]
-    }
-  },
-  "docstruct.fusion.types": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "DiffBlock"
-      ]
-    }
-  },
   "docstruct.fusion.verse": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "verse_blocks"
-      ],
       "libs/core/src/acessilia_core/pipeline/handlers/structure.py": [
         "split_box_rows"
-      ]
-    }
-  },
-  "docstruct.fusion.xycut": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "xycut_order"
       ]
     }
   },
@@ -312,10 +264,6 @@
   "docstruct.regions.classify": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "classify_region",
-        "region_needs_vision"
-      ],
       "libs/core/src/acessilia_core/agents/vision_agent.py": [
         "region_prompt_key"
       ]
@@ -441,9 +389,6 @@
   "docstruct.text.latex": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "normalize_latex"
-      ],
       "libs/core/src/acessilia_core/formula_tools.py": [
         "bare_latex",
         "ensure_math_delimiters"
@@ -483,14 +428,6 @@
       ]
     }
   },
-  "docstruct.text.norm_fix": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "norm_fix"
-      ]
-    }
-  },
   "docstruct.text.paragraphs": {
     "class": "algorithm",
     "files": {
@@ -499,21 +436,9 @@
       ]
     }
   },
-  "docstruct.types": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "Region"
-      ]
-    }
-  },
   "docstruct.validation": {
     "class": "validation",
     "files": {
-      "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "FindingTuple",
-        "audit_canonical_document"
-      ],
       "libs/core/src/acessilia_core/export/pandoc_exporter.py": [
         "validate_against_schema"
       ],
