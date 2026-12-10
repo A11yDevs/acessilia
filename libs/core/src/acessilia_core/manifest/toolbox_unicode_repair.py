@@ -801,18 +801,8 @@ def detect_evidence_if_enabled_result(
     language: str,
     toolbox: ToolboxConfig | None,
 ) -> UnicodeRepairDetection:
-    """:func:`detect_document_evidence_result`, skipped when there is nothing to call.
-
-    A resumed run recovering a retained extraction never reaches this call
-    either: it is a new submission, and automatic recovery admits none
-    (#1142), so it degrades like an absent ``toolbox`` instead of raising
-    ``ToolboxRecoveryRequired`` out of manifest reconstruction.
-    """
-    if (
-        toolbox is None
-        or normalize_unicode_mode(legacy_unicode_repair) == "off"
-        or is_automatic_recovery()
-    ):
+    """:func:`detect_document_evidence_result`, skipped when nothing calls it, including recovery (#1142)."""
+    if toolbox is None or normalize_unicode_mode(legacy_unicode_repair) == "off" or is_automatic_recovery():
         return UnicodeRepairDetection(evidence=None)
     return detect_document_evidence_result(
         elements, language=language, toolbox=toolbox
