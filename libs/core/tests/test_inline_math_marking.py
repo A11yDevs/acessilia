@@ -147,6 +147,22 @@ def test_a_provider_output_invalid_answer_escapes_instead_of_unavailable(monkeyp
     assert manifest.extractor.configuration.get("inline_math_detection") != "unavailable"
 
 
+def test_a_cancelled_answer_escapes_instead_of_unavailable(monkeypatch, spans):
+    # ADR-0035/#1082: cancellation is a terminal outcome, not a real outage;
+    # recording it as "unavailable" would mask it as a mundane detection skip.
+    from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
+
+    async def failing(*args, **kwargs):
+        raise ToolboxOperationCancelled("operation_cancelled")
+
+    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", failing)
+    manifest = _manifest()
+
+    with pytest.raises(ToolboxOperationCancelled):
+        _run(manifest)
+    assert manifest.extractor.configuration.get("inline_math_detection") != "unavailable"
+
+
 def test_off_does_not_call_the_toolbox(monkeypatch, spans):
     manifest = _manifest()
 

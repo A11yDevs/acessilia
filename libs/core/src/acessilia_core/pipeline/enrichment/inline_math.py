@@ -78,6 +78,7 @@ class _TextSpanReader:
         from acessilia_core.toolbox.text_spans import fetch_text_spans
         from acessilia_sdk.toolbox.errors import (
             ToolboxError,
+            ToolboxOperationCancelled,
             ToolboxProviderOutputInvalid,
         )
 
@@ -94,11 +95,12 @@ class _TextSpanReader:
                         artifact_id=self._artifact_id,
                     )
                 )
-            except ToolboxProviderOutputInvalid:
-                # A contract violation on the spans' own answer, not a real
-                # outage: recording it as "unavailable" here would silently
-                # mask the violation as a mundane detection skip (ADR-0040).
-                # It propagates for the obligation to fail outright.
+            except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+                # Cancellation is a terminal outcome (ADR-0035), and a
+                # contract violation on the spans' own answer is not a real
+                # outage (ADR-0040): recording either as "unavailable" here
+                # would silently mask it as a mundane detection skip. It
+                # propagates for the obligation to fail outright.
                 raise
             except ToolboxError as exc:
                 logger.info("Inline math detection skipped: document.text.spans failed ({})", exc)
