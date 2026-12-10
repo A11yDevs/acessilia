@@ -141,9 +141,6 @@ class LayoutRepairEvidence:
 
     pages: Mapping[int | None, PageLayoutEvidence] = field(default_factory=dict)
 
-    def for_page(self, page_number: int | None) -> PageLayoutEvidence | None:
-        return self.pages.get(page_number)
-
 
 def pages_by_number(
     elements: list[ManifestElement],
@@ -353,7 +350,7 @@ def detect_page_layout_needs(
         return []
     candidates: list[NeedCandidate] = []
     for page_number, page_elements in by_page.items():
-        page_evidence = evidence.for_page(page_number)
+        page_evidence = evidence.pages.get(page_number)
         if page_evidence is None:
             continue
         reading_order = detect_reading_order_need(

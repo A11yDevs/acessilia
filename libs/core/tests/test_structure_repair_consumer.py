@@ -153,7 +153,7 @@ class TestDetectionIsADryRun:
             "chunk_verse",
             "extract_line_numbers",
         }
-        page = evidence.for_page(1)
+        page = evidence.pages.get(1)
         assert page is not None
         assert page.reading_order is not None
         assert page.reading_order.ordered_ids == ("el-left", "el-right")
@@ -401,7 +401,7 @@ class TestTheRequestBounds:
         evidence = layout_evidence(inputs, toolbox=structure_toolbox())
 
         assert evidence is not None
-        assert evidence.for_page(1) is not None
+        assert evidence.pages.get(1) is not None
         pages_sent = [
             page["page_number"]
             for request in structure_repair.requests

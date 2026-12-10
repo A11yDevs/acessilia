@@ -19,6 +19,18 @@ from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
 
 CAPABILITY = "document.structure.repair"
 
+#: The request file name and its bytes, as ``:execute`` receives them.
+UPLOAD_NAME = "structure-repair-request.json"
+
+
+def _json_upload(request: dict[str, Any]) -> tuple[str, bytes, str]:
+    """The multipart upload triple for one request."""
+    return (
+        UPLOAD_NAME,
+        json.dumps(request, ensure_ascii=False).encode("utf-8"),
+        "application/json",
+    )
+
 
 class ToolboxStructureRepairClient(ToolboxCapabilityClient):
     provider_key = "toolbox_structure_repair_provider"
@@ -34,13 +46,9 @@ class ToolboxStructureRepairClient(ToolboxCapabilityClient):
         """
         return await self._execute(
             CAPABILITY,
-            upload=(
-                "structure-repair-request.json",
-                json.dumps(request, ensure_ascii=False).encode("utf-8"),
-                "application/json",
-            ),
+            upload=_json_upload(request),
             no_cache=not use_remote_cache,
         )
 
 
-__all__ = ["CAPABILITY", "ToolboxStructureRepairClient"]
+__all__ = ["CAPABILITY", "UPLOAD_NAME", "ToolboxStructureRepairClient"]

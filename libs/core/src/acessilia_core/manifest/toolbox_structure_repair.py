@@ -41,7 +41,8 @@ correlation guard, unchanged.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar
 
@@ -369,29 +370,39 @@ def _list_field(document: dict[str, Any], field_name: str) -> list[Any]:
     return value
 
 
-def _text(item: Any, key: str, name: str) -> str:
+def _value(item: Any, key: str, name: str) -> Any:
+    """``item[key]``, or a contract violation naming what was missing."""
     value = item.get(key) if isinstance(item, dict) else None
+    if value is None:
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox structure repair {name} answered without {key}"
+        )
+    return value
+
+
+def _text(item: Any, key: str, name: str) -> str:
+    value = _value(item, key, name)
     if not isinstance(value, str):
         raise ToolboxProviderOutputInvalid(
-            f"The Toolbox structure repair {name} answered without a string {key}"
+            f"The Toolbox structure repair {name} answered with a non-string {key}"
         )
     return value
 
 
 def _integer(item: Any, key: str, name: str) -> int:
-    value = item.get(key) if isinstance(item, dict) else None
+    value = _value(item, key, name)
     if not isinstance(value, int) or isinstance(value, bool):
         raise ToolboxProviderOutputInvalid(
-            f"The Toolbox structure repair {name} answered without an integer {key}"
+            f"The Toolbox structure repair {name} answered with a non-integer {key}"
         )
     return value
 
 
 def _flag(item: Any, key: str, name: str) -> bool:
-    value = item.get(key) if isinstance(item, dict) else None
+    value = _value(item, key, name)
     if not isinstance(value, bool):
         raise ToolboxProviderOutputInvalid(
-            f"The Toolbox structure repair {name} answered without a boolean {key}"
+            f"The Toolbox structure repair {name} answered with a non-boolean {key}"
         )
     return value
 
@@ -511,19 +522,32 @@ def parse_xycut_order(document: dict[str, Any]) -> tuple[PageOrder, ...]:
 # ── Requests to the wire ─────────────────────────────────────────────────────
 
 
-async def _call(toolbox: ToolboxConfig, request: dict[str, Any]) -> Any:
-    client = make_toolbox_client(ToolboxStructureRepairClient, toolbox)
-    try:
+async def _answer(toolbox: ToolboxConfig, request: dict[str, Any]) -> Any:
+    """One response envelope, from a client this call opens and closes."""
+    async with _client(toolbox) as client:
         return await client.repair_structure(
             request, use_remote_cache=toolbox.use_remote_cache
         )
+
+
+@asynccontextmanager
+async def _client(toolbox: ToolboxConfig) -> AsyncIterator[ToolboxStructureRepairClient]:
+    """One capability client for one logical operation, closed afterwards."""
+    client = make_toolbox_client(ToolboxStructureRepairClient, toolbox)
+    try:
+        yield client
     finally:
         await client.close()
 
 
-def serialized_bytes(request: dict[str, Any]) -> int:
-    """Exact UTF-8 byte size of the request ``ToolboxStructureRepairClient`` sends."""
-    return len(json.dumps(request, ensure_ascii=False).encode("utf-8"))
+def serialized_bytes(payload: dict[str, Any]) -> int:
+    """Exact size, in UTF-8 bytes, of the JSON the capability client uploads.
+
+    Byte size, never character count: the request's cap is published in bytes,
+    and an accented document serializes to more of them than of characters.
+    """
+    encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return len(encoded)
 
 
 def bounded_requests(
@@ -573,32 +597,36 @@ def bounded_requests(
     return requests
 
 
-def _binding_versions(document: dict[str, Any]) -> dict[str, str]:
-    binding = document.get("binding")
-    versions = binding.get("versions") if isinstance(binding, dict) else None
-    if not isinstance(versions, dict) or not all(
-        isinstance(key, str) and isinstance(value, str)
-        for key, value in versions.items()
-    ):
-        raise ToolboxProviderOutputInvalid(
-            "The Toolbox structure repair capability answered without valid "
-            "binding.versions"
-        )
-    return versions
+def _verified_binding(documents: Sequence[dict[str, Any]]) -> dict[str, str]:
+    """The ``binding.versions`` one logical operation ran under.
 
-
-def _check_binding_versions(documents: Sequence[dict[str, Any]]) -> None:
-    """One logical operation's batches must report the same binding."""
-    if not documents:
-        return
-    expected = _binding_versions(documents[0])
-    for document in documents[1:]:
-        actual = _binding_versions(document)
-        if actual != expected:
+    Every batch of one call family must report the same binding, or the parsed
+    answers do not describe one execution (ADR-0032 item 6: the cache key and
+    the provenance carry them). Raises
+    :class:`~acessilia_sdk.toolbox.errors.ToolboxProviderOutputInvalid` when a
+    document omits them or two disagree.
+    """
+    seen: dict[str, str] = {}
+    for index, document in enumerate(documents):
+        binding = document.get("binding")
+        versions = binding.get("versions") if isinstance(binding, dict) else None
+        if (
+            not isinstance(versions, dict)
+            or not versions
+            or not all(isinstance(key, str) and isinstance(value, str) for key, value in versions.items())
+        ):
+            raise ToolboxProviderOutputInvalid(
+                "The Toolbox structure repair capability answered without valid "
+                f"binding.versions (response {index + 1} of {len(documents)})"
+            )
+        if index == 0:
+            seen = versions
+        elif versions != seen:
             raise ToolboxProviderOutputInvalid(
                 "The Toolbox structure repair batches returned inconsistent "
-                f"binding.versions: {expected!r} != {actual!r}"
+                f"binding.versions: {seen!r} != {versions!r}"
             )
+    return seen
 
 
 def execute_requests(
@@ -627,10 +655,10 @@ def execute_requests(
             dry_run,
             serialized_bytes(request),
         )
-        document = _document(run_sync(_call(toolbox, request)), operation)
+        document = _document(run_sync(_answer(toolbox, request)), operation)
         _check_dry_run(document, dry_run=dry_run)
         documents.append(document)
-    _check_binding_versions(documents)
+    _verified_binding(documents)
     return [parse(document) for document in documents]
 
 
