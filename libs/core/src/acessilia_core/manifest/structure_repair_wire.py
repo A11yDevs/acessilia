@@ -191,13 +191,16 @@ class ExcludedUnit:
     """One unit the published bounds could not carry.
 
     ``element_ids`` are the manifest elements whose detection is lost with it,
-    so the caller can report the degradation on the elements it affects.
+    so the caller can report the degradation on the elements it affects;
+    ``payload_bytes`` is the serialized size that broke the bound, kept as a
+    number so a report never has to carry the content itself.
     """
 
     page_number: int | None
     element_ids: tuple[str, ...]
     items: int
     limit: LimitKind
+    payload_bytes: int
 
 
 @dataclass(frozen=True)
@@ -403,6 +406,7 @@ def bounded_requests(
                     element_ids=ids_of(unit),
                     items=unit_weight,
                     limit=limit,
+                    payload_bytes=empty + unit_bytes,
                 )
             )
             continue

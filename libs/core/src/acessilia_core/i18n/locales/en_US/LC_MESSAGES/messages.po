@@ -758,6 +758,14 @@ msgstr ""
 
 #, python-brace-format
 msgid ""
+"Block {element} was excluded from {operations} detection: it exceeds the "
+"published request limit ({payload_bytes} bytes, limit {limit})."
+msgstr ""
+"Block {element} was excluded from {operations} detection: it exceeds the "
+"published request limit ({payload_bytes} bytes, limit {limit})."
+
+#, python-brace-format
+msgid ""
 "Page {page} exceeds the legacy-Unicode repair request limit ({limit}: "
 "{elements} elements, {payload_bytes} bytes) and was excluded from "
 "batching."

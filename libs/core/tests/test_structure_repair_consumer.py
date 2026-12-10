@@ -12,6 +12,8 @@ policies -- no local ``docstruct`` computation ever replaces the capability.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_obligation
@@ -289,6 +291,55 @@ class TestThePublishedBounds:
             evidence=detection.evidence,
         )
         assert needs == []  # page 2's own blocks are the ones the detector sees
+
+    def test_a_block_above_the_cap_is_reported_by_both_block_detections(
+        self, structure_repair: StructureRepairRecorder
+    ) -> None:
+        """RV-07: a block the byte bound cannot carry loses its need visibly."""
+        huge = "x" * (MAX_PAYLOAD_BYTES + 1)
+        # The huge block is alone on its page, so only the block-scoped
+        # detections have to drop it: the page-scoped ones need two blocks.
+        inputs = LayoutRepairInputs(
+            pages=(
+                _page_input(1, texts=(huge,)),
+                _page_input(2, texts=("outro bloco", "42")),
+            )
+        )
+
+        detection = layout_evidence(inputs, toolbox=structure_toolbox())
+
+        assert detection.evidence is not None
+        [observation] = detection.observations
+        assert observation.kind == LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND
+        assert observation.target_ids == ["p1-b0"]
+        assert observation.evidence["operations"] == [
+            "chunk_verse",
+            "extract_line_numbers",
+        ]
+        assert observation.evidence["payload_bytes"] > MAX_PAYLOAD_BYTES
+        assert observation.evidence["limit"] == "bytes"
+        assert "chunk_verse" in observation.message
+        assert "extract_line_numbers" in observation.message
+        # The observation is value-bounded: no block text reaches the manifest.
+        assert huge[:64] not in json.dumps(observation.model_dump(mode="json"))
+        # The other blocks are still detected, and nothing oversized was sent.
+        assert all(
+            len(block["text"].encode("utf-8")) <= MAX_PAYLOAD_BYTES
+            for request in structure_repair.requests
+            for block in request.get("blocks", [])
+        )
+
+    def test_a_block_within_the_cap_is_not_reported(
+        self, structure_repair: StructureRepairRecorder
+    ) -> None:
+        inputs = LayoutRepairInputs(
+            pages=(_page_input(1, texts=("texto normal com versos", "42")),)
+        )
+
+        detection = layout_evidence(inputs, toolbox=structure_toolbox())
+
+        assert detection.evidence is not None
+        assert detection.observations == ()
 
     def test_a_handler_refuses_a_page_it_cannot_carry(
         self, structure_repair: StructureRepairRecorder

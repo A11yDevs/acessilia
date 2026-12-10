@@ -38,12 +38,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED,
+    MSG_OBSERVATION_LAYOUT_DETECTION_BLOCK_EXCLUDED,
 )
 from acessilia_core.logger import logger
 from acessilia_core.manifest.detectors.layout import (
@@ -59,6 +60,7 @@ from acessilia_core.manifest.detectors.layout import (
 from acessilia_core.manifest.models import Observation, ProcessingManifest
 from acessilia_core.manifest.toolbox_structure_repair import (
     PROPAGATING_ERRORS,
+    ExcludedUnit,
     PageBlocksInput,
     PageItemsInput,
     execute_requests,
@@ -96,14 +98,24 @@ class LayoutDetection:
 
 @dataclass(frozen=True)
 class _Exclusion:
-    """One page excluded from one detection, with the elements it affected."""
+    """One unit excluded from one detection, with the elements it affected.
 
+    A unit is a page for ``xycut_order``/``join_tail`` and a single block for
+    ``chunk_verse``/``extract_line_numbers``; both are reported through the
+    same observation kind, so no detection loses work without a record.
+    """
+
+    #: "page" or "block": which granularity was dropped, and how it is reported.
+    scope: Literal["page", "block"]
     operation: str
     page_number: int | None
+    #: The page number the request used, or 0 for a block.
     wire_page_number: int
     element_ids: tuple[str, ...]
     items: int
     limit: str
+    #: Serialized size of the unit that broke the bound, never its content.
+    payload_bytes: int
 
 
 @dataclass
@@ -165,12 +177,14 @@ def _collect_reading_order(
     bounded = xycut_requests(pages, dry_run=True)
     collected.exclusions.extend(
         _Exclusion(
+            scope="page",
             operation="xycut_order",
             page_number=keys.get(unit.page_number) if unit.page_number else None,
             wire_page_number=unit.page_number or 0,
             element_ids=unit.element_ids,
             items=unit.items,
             limit=unit.limit,
+            payload_bytes=unit.payload_bytes,
         )
         for unit in bounded.excluded
     )
@@ -200,12 +214,14 @@ def _collect_tail_join(
     bounded = join_tail_requests(pages, dry_run=True)
     collected.exclusions.extend(
         _Exclusion(
+            scope="page",
             operation="join_tail",
             page_number=keys.get(unit.page_number) if unit.page_number else None,
             wire_page_number=unit.page_number or 0,
             element_ids=unit.element_ids,
             items=unit.items,
             limit=unit.limit,
+            payload_bytes=unit.payload_bytes,
         )
         for unit in bounded.excluded
     )
@@ -231,12 +247,29 @@ def _collect_tail_join(
             )
 
 
+def _block_exclusion(operation: str, unit: ExcludedUnit) -> _Exclusion:
+    """One block-scoped detection's exclusion, as the same record a page uses."""
+    return _Exclusion(
+        scope="block",
+        operation=operation,
+        page_number=unit.page_number,
+        wire_page_number=unit.page_number or 0,
+        element_ids=unit.element_ids,
+        items=unit.items,
+        limit=unit.limit,
+        payload_bytes=unit.payload_bytes,
+    )
+
+
 def _collect_verse(
     blocks: Sequence[BlockInput], *, toolbox: ToolboxConfig, collected: _Collected
 ) -> None:
     if not blocks:
         return
     bounded = verse_requests(blocks, dry_run=True)
+    collected.exclusions.extend(
+        _block_exclusion("chunk_verse", unit) for unit in bounded.excluded
+    )
     parsed = execute_requests(
         toolbox,
         bounded.requests,
@@ -255,6 +288,9 @@ def _collect_line_numbers(
     if not blocks:
         return
     bounded = line_number_requests(blocks, dry_run=True)
+    collected.exclusions.extend(
+        _block_exclusion("extract_line_numbers", unit) for unit in bounded.excluded
+    )
     parsed = execute_requests(
         toolbox,
         bounded.requests,
@@ -291,45 +327,91 @@ def _softly(operation: str, collect: Any) -> bool:
     return True
 
 
+def _page_observation(exclusion: _Exclusion) -> Observation:
+    page = (
+        str(exclusion.page_number)
+        if exclusion.page_number is not None
+        else f"unnumbered ({exclusion.wire_page_number})"
+    )
+    return Observation(
+        id=(
+            f"observation-{LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND}"
+            f"-{exclusion.operation}-{exclusion.wire_page_number:04d}"
+        ),
+        kind=LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND,
+        severity="error",
+        message=t(MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED).format(
+            page=page,
+            operation=exclusion.operation,
+            items=exclusion.items,
+            limit=exclusion.limit,
+        ),
+        target_ids=list(exclusion.element_ids),
+        evidence={
+            "page_number": exclusion.page_number,
+            "operation": exclusion.operation,
+            "items": exclusion.items,
+            "limit": exclusion.limit,
+        },
+    )
+
+
+def _block_observation(element_id: str, entries: Sequence[_Exclusion]) -> Observation:
+    """One block the block-scoped detections could not carry, with its sizes.
+
+    Both operations may skip the same block; one record names them together, so
+    the block whose verse or line-number need is gone is reported once, with
+    the serialized size that broke the bound and never its text.
+    """
+    operations = sorted({entry.operation for entry in entries})
+    payload_bytes = max(entry.payload_bytes for entry in entries)
+    limit = sorted({entry.limit for entry in entries})[0]
+    return Observation(
+        id=(
+            f"observation-{LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND}"
+            f"-block-{element_id}"
+        ),
+        kind=LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND,
+        severity="error",
+        message=t(MSG_OBSERVATION_LAYOUT_DETECTION_BLOCK_EXCLUDED).format(
+            element=element_id,
+            operations=", ".join(operations),
+            payload_bytes=payload_bytes,
+            limit=limit,
+        ),
+        target_ids=[element_id],
+        evidence={
+            "element_id": element_id,
+            "operations": operations,
+            "items": max(entry.items for entry in entries),
+            "payload_bytes": payload_bytes,
+            "limit": limit,
+        },
+    )
+
+
 def exclusion_observations(
     exclusions: Sequence[_Exclusion],
 ) -> tuple[Observation, ...]:
-    """One ``layout-detection-batch-excluded`` observation per excluded page.
+    """One ``layout-detection-batch-excluded`` observation per excluded unit.
 
-    The page whose detection is lost is reported on the elements it would have
+    The unit whose detection is lost is reported on the elements it would have
     needed, so the plan and the payload show the degradation instead of a
-    document that looks as though the algorithm found nothing.
+    document that looks as though the algorithm found nothing. A page is
+    reported per operation; a block is reported once, naming every
+    block-scoped detection that skipped it.
     """
     observations: list[Observation] = []
+    blocks: dict[str, list[_Exclusion]] = {}
     for exclusion in exclusions:
-        page = (
-            str(exclusion.page_number)
-            if exclusion.page_number is not None
-            else f"unnumbered ({exclusion.wire_page_number})"
-        )
-        observations.append(
-            Observation(
-                id=(
-                    f"observation-{LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND}"
-                    f"-{exclusion.operation}-{exclusion.wire_page_number:04d}"
-                ),
-                kind=LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND,
-                severity="error",
-                message=t(MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED).format(
-                    page=page,
-                    operation=exclusion.operation,
-                    items=exclusion.items,
-                    limit=exclusion.limit,
-                ),
-                target_ids=list(exclusion.element_ids),
-                evidence={
-                    "page_number": exclusion.page_number,
-                    "operation": exclusion.operation,
-                    "items": exclusion.items,
-                    "limit": exclusion.limit,
-                },
-            )
-        )
+        if exclusion.scope == "block":
+            for element_id in exclusion.element_ids:
+                blocks.setdefault(element_id, []).append(exclusion)
+            continue
+        observations.append(_page_observation(exclusion))
+    observations.extend(
+        _block_observation(element_id, entries) for element_id, entries in blocks.items()
+    )
     return tuple(observations)
 
 
