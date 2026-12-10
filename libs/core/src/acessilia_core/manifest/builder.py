@@ -147,7 +147,6 @@ DEFAULT_METHOD_COSTS = {
     "inline-math-marker": 15,
     # Consomem modelo: custo alto, só admissíveis com a política ativa.
     "vlm-pairwise-judge": 40,
-    "table-specialist": 45,
     "dual-provider-fusion": 60,
 }
 
@@ -200,7 +199,7 @@ V23_OBLIGATION_BY_KIND = {
     ),
     "select-table-source": (
         "Tabela exige escolha da melhor fonte entre os providers.",
-        ["table-smart-fusion", "table-specialist", "human-review"],
+        ["table-smart-fusion", "human-review"],
     ),
     "chunk-verse": (
         "Bloco de verso/registro excede o limite de reagrupamento do avaliador.",

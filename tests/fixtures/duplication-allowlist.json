@@ -45,110 +45,40 @@
     ],
     [
       "libs/core/src/acessilia_core/agents/_tool_mixins.py:_JoinTail.__call__",
-      "libs/core/src/acessilia_core/agents/_tool_mixins.py:_SelectPageProcess.__call__",
-      "libs/core/src/acessilia_core/agents/_tool_mixins.py:_SwapLowAgreementProcess.__call__",
       "libs/core/src/acessilia_core/agents/_tool_mixins.py:_TailJoin3.__call__"
     ],
     [
-      "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.__init__",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.__init__"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.decide_from_transcription",
-      "libs/core/src/acessilia_core/agents/order_adjudication_agent.py:OrderAdjudicationAgent.complete_order",
-      "libs/core/src/acessilia_core/agents/order_adjudication_agent.py:OrderAdjudicationAgent.kendall_tau",
-      "libs/core/src/acessilia_core/agents/order_adjudication_agent.py:OrderAdjudicationAgent.parse_order",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.decide_orientation",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.page_agreement",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.upscale_factor"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.oracle_headroom",
-      "libs/core/src/acessilia_core/agents/order_adjudication_agent.py:OrderAdjudicationAgent.adjudicate_order"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.process_judge_pair",
-      "libs/core/src/acessilia_core/agents/table_specialist_agent.py:TableSpecialistAgent.process_build_candidates",
       "libs/core/src/acessilia_core/i18n/__init__.py:negotiate_server_locale",
       "libs/sdk/src/acessilia_sdk/toolbox/results/_dataset_generated.py:_read"
     ],
     [
-      "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.process_select_page",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.process_select_page"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.process_should_judge",
       "libs/core/src/acessilia_core/i18n/__init__.py:_catalog_for",
       "libs/docstruct/src/docstruct/tables/ast.py:TableComplexityMetrics.get",
       "libs/sdk/src/acessilia_sdk/toolbox/catalog.py:_catalog_for"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.process_swap_low_agreement",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.process_swap_low_agreement"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.select_page",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.select_page"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/adjudication_agent.py:AdjudicationAgent.swap_low_agreement",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.swap_low_agreement"
     ],
     [
       "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.audit_document",
       "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.extract_line_numbers"
     ],
     [
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.join_tail",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.join_tail"
-    ],
-    [
       "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.move_header_footer_to_end",
       "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.normalize_formula",
       "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.normalize_text",
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.refine_reading_order",
-      "libs/core/src/acessilia_core/agents/order_adjudication_agent.py:OrderAdjudicationAgent.refine_reading_order",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.move_header_footer_to_end",
-      "libs/core/src/acessilia_core/agents/table_specialist_agent.py:TableSpecialistAgent.extract_table",
-      "libs/core/src/acessilia_core/agents/table_specialist_agent.py:TableSpecialistAgent.is_valid_table",
-      "libs/core/src/acessilia_core/agents/table_specialist_agent.py:TableSpecialistAgent.normalize_table"
+      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.refine_reading_order"
     ],
     [
       "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.process_audit_document",
       "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.process_move_header_footer_to_end",
       "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.process_refine_reading_order",
-      "libs/core/src/acessilia_core/agents/order_adjudication_agent.py:OrderAdjudicationAgent.process_refine_reading_order",
       "libs/core/src/acessilia_core/agents/output_schemas.py:DataOutput.normalize_empty_optional_strings",
       "libs/core/src/acessilia_core/agents/output_schemas.py:VisionOutput.normalize_empty_formula_latex",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.process_move_header_footer_to_end",
       "libs/core/src/acessilia_core/pipeline/canonical_builder.py:sanitize_canonical_document",
       "libs/docstruct/src/docstruct/manifest.py:structured_document_to_payload"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.process_join_tail",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.process_join_tail"
     ],
     [
       "libs/core/src/acessilia_core/agents/informational_structural.py:_tool_config",
       "libs/core/src/acessilia_core/export/pandoc_exporter.py:_export_config",
       "libs/core/src/acessilia_core/export/pandoc_exporter.py:_toolbox_config"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/order_adjudication_agent.py:OrderAdjudicationAgent.process_complete_order",
-      "libs/core/src/acessilia_core/agents/order_adjudication_agent.py:OrderAdjudicationAgent.process_kendall_tau",
-      "libs/core/src/acessilia_core/agents/order_adjudication_agent.py:OrderAdjudicationAgent.process_parse_order",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.process_decide_orientation",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.process_page_agreement",
-      "libs/core/src/acessilia_core/agents/page_level_agent.py:PageLevelAgent.process_upscale_factor",
-      "libs/docstruct/src/docstruct/export/filters.py:apply_output_profile_filter"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/table_specialist_agent.py:TableSpecialistAgent.process_select_greedy",
-      "libs/core/src/acessilia_core/agents/table_specialist_agent.py:TableSpecialistAgent.process_select_table"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/table_specialist_agent.py:TableSpecialistAgent.select_greedy",
-      "libs/core/src/acessilia_core/agents/table_specialist_agent.py:TableSpecialistAgent.select_table"
     ],
     [
       "libs/core/src/acessilia_core/execution/schema.py:execution_report_schema",
@@ -275,7 +205,7 @@
     ]
   ],
   "totals": {
-    "groups": 57,
-    "functions_in_groups": 158
+    "groups": 45,
+    "functions_in_groups": 112
   }
 }

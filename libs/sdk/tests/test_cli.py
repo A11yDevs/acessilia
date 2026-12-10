@@ -8,6 +8,7 @@ import io
 import json
 import subprocess
 import sys
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -1028,6 +1029,21 @@ def test_judge_runs_the_chain_with_inline_candidates_and_saves_page(pdf, tmp_pat
         "prompt": "para",
     }
     assert JUDGE_PAGE in judge_req.content
+
+
+def test_judge_does_not_warn_about_the_deprecated_alias(pdf) -> None:
+    """``page_judgement`` is deprecated as a function (#1136); the command that
+    runs the same composition prints what it printed, and nothing else."""
+    with warnings.catch_warnings(), respx.mock() as router:
+        warnings.filterwarnings("error", r"acessilia_sdk\.", DeprecationWarning)
+        _serve_page_judge(router)
+        status, out, err = _run(
+            "--endpoint", A, "judge", "--file", str(pdf), "--page", "2",
+            "--candidate-a", "A", "--candidate-b", "B",
+        )
+
+    assert (status, err) == (0, "")
+    assert json.loads(out)["p_b"] == pytest.approx(0.83)
 
 
 def test_judge_reads_candidate_files_and_accepts_a_stored_artifact(tmp_path) -> None:

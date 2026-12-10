@@ -1,7 +1,20 @@
-"""The page judge: render a page, then ask which of two transcriptions it holds.
+"""Deprecated alias of the page judge over two published capabilities.
 
-ADR-0017's second operation, after the formula chain. Two steps, each a
-function of its own that reports a :class:`~acessilia_sdk.operations.formula.Step`:
+The three functions here (:func:`render_judge_page`, :func:`judge_page` and
+:func:`page_judgement`) are deprecated (#1136, decision D-F3-5 Option A) and
+emit :class:`DeprecationWarning` when awaited. Call the atomic clients instead:
+``ToolboxPdfClient.render`` (``pdf.render@2``) and
+``ToolboxAdjudicateClient.judge_page`` (``document.adjudicate.page``), reading
+``pB`` with ``page_judgement_probability``. No composite capability replaces
+them.
+
+Exit criterion: the alias is removed once nothing in this repository calls the
+three functions and ``python -m acessilia_sdk judge``, which still runs the
+composition, no longer needs this module; the removal is announced in the SDK
+changelog.
+
+The two steps, each a function of its own that reports a
+:class:`~acessilia_sdk.operations.formula.Step`:
 
 1. :func:`render_judge_page` renders a whole page for the judge
    (``pdf.render@2``), at :data:`JUDGE_PAGE_DPI` with its longest side bounded
@@ -19,13 +32,13 @@ The steps raise the SDK's typed errors unchanged, and an answer without a
 valid ``pB`` is a judgement whose ``p_b`` is ``None``: the operation does not
 decide what that means. Which pages to judge and with which candidates, the
 threshold that turns ``pB`` into a choice, and what a failure does to the run
-are the caller's decisions (the core's, for its ``vlm-pairwise-judge``
-method).
+are the caller's decisions.
 """
 
 from __future__ import annotations
 
 import tempfile
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,6 +56,15 @@ JUDGE_PAGE_DPI = 144
 #: Longest side, in pixels, of that image: two candidates plus the image must
 #: fit one 8192-token slot of the production vision model.
 JUDGE_PAGE_MAX_SIDE = 1600
+
+
+def _warn_deprecated(name: str, replacement: str) -> None:
+    """Warn the caller of a public function of this alias (``stacklevel=3``)."""
+    warnings.warn(
+        f"{__name__}.{name} is deprecated; call {replacement}",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 @dataclass(frozen=True)
@@ -99,10 +121,29 @@ async def render_judge_page(
 ) -> JudgePage:
     """Render the whole of ``page_number`` (1-based) for the judge.
 
+    Deprecated: call ``ToolboxPdfClient.render``.
+
     Errors of the render are raised as they are. With ``artifact_id``, whether
     a source the Toolbox no longer stores is sent again is the client's
     setting (``resend_file_on_missing_artifact``), not the operation's.
     """
+    _warn_deprecated("render_judge_page", "ToolboxPdfClient.render")
+    return await _render_judge_page(
+        pdf, source, page_number=page_number, artifact_id=artifact_id,
+        dpi=dpi, max_side=max_side, use_remote_cache=use_remote_cache,
+    )
+
+
+async def _render_judge_page(
+    pdf: ToolboxPdfClient,
+    source: Path | None,
+    *,
+    page_number: int,
+    artifact_id: str | None,
+    dpi: int,
+    max_side: int,
+    use_remote_cache: bool | None,
+) -> JudgePage:
     page = await pdf.render(
         source,
         artifact_id,
@@ -126,9 +167,27 @@ async def judge_page(
 ) -> PageJudgement:
     """``document.adjudicate.page`` on ``image`` with two candidates.
 
+    Deprecated: call ``ToolboxAdjudicateClient.judge_page``.
+
     Candidate A is the transcription the caller holds, B the other one. An
     answer whose document is not an object counts as one without ``pB``.
     """
+    _warn_deprecated("judge_page", "ToolboxAdjudicateClient.judge_page")
+    return await _judge_page(
+        adjudicate, image, candidate_a, candidate_b,
+        prompt=prompt, use_remote_cache=use_remote_cache,
+    )
+
+
+async def _judge_page(
+    adjudicate: ToolboxAdjudicateClient,
+    image: bytes,
+    candidate_a: str,
+    candidate_b: str,
+    *,
+    prompt: str,
+    use_remote_cache: bool | None,
+) -> PageJudgement:
     with tempfile.TemporaryDirectory(prefix="acessilia-judge-") as directory:
         path = Path(directory) / "page.png"
         path.write_bytes(image)
@@ -168,14 +227,43 @@ async def page_judgement(
 ) -> PageJudgementChain:
     """Render ``page_number`` and judge its two candidates.
 
+    Deprecated: call ``ToolboxPdfClient.render``, then
+    ``ToolboxAdjudicateClient.judge_page``.
+
     ``dpi`` and ``max_side`` go to the render, ``prompt`` to the judge, and
     ``use_remote_cache`` to both, as when the steps are called one by one.
     """
-    page = await render_judge_page(
+    _warn_deprecated(
+        "page_judgement",
+        "ToolboxPdfClient.render, then ToolboxAdjudicateClient.judge_page",
+    )
+    return await _page_judgement(
+        pdf, adjudicate, source, page_number=page_number,
+        candidate_a=candidate_a, candidate_b=candidate_b, artifact_id=artifact_id,
+        prompt=prompt, dpi=dpi, max_side=max_side, use_remote_cache=use_remote_cache,
+    )
+
+
+async def _page_judgement(
+    pdf: ToolboxPdfClient,
+    adjudicate: ToolboxAdjudicateClient,
+    source: Path | None,
+    *,
+    page_number: int,
+    candidate_a: str,
+    candidate_b: str,
+    artifact_id: str | None,
+    prompt: str,
+    dpi: int,
+    max_side: int,
+    use_remote_cache: bool | None,
+) -> PageJudgementChain:
+    """:func:`page_judgement` without the warning, for the ``judge`` command."""
+    page = await _render_judge_page(
         pdf, source, page_number=page_number, artifact_id=artifact_id,
         dpi=dpi, max_side=max_side, use_remote_cache=use_remote_cache,
     )
-    judgement = await judge_page(
+    judgement = await _judge_page(
         adjudicate, page.image, candidate_a, candidate_b,
         prompt=prompt, use_remote_cache=use_remote_cache,
     )

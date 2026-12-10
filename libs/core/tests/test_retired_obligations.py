@@ -1,14 +1,24 @@
 """Retired obligation kinds leave older manifests before planning (#804, #986, #993).
 
 The generic retirement and checkpoint migration are exercised for every
-retired kind; the kind-specific checks follow them.
+retired kind; the kind-specific checks follow them. A method that left the
+catalogue while its kind stayed (``table-specialist``, #1138) is covered at
+the end: the saved manifest stays valid and the method is never planned.
 """
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from core_config_support import default_core_config
-from pddl_support import NOW, build_element, build_manifest, build_obligation
+from pddl_support import (
+    NOW,
+    build_element,
+    build_manifest,
+    build_obligation,
+    build_orchestrator,
+)
 
 from acessilia_core.manifest.builder import (
     DEFAULT_METHOD_COSTS,
@@ -18,6 +28,7 @@ from acessilia_core.manifest.builder import (
     _derive_processing_needs,
     inspect_document_needs,
 )
+from acessilia_core.manifest.detectors import detect_page_fusion_needs
 from acessilia_core.manifest.detectors.types import NeedCandidate, materialize_needs
 from acessilia_core.manifest.models import (
     ObligationAttempt,
@@ -30,6 +41,7 @@ from acessilia_core.manifest.reconciliation import (
     reconcile_reclassified_element,
 )
 from acessilia_core.manifest.retired import (
+    LEGACY_V23_METHODS,
     RETIRED_OBLIGATION_KINDS,
     RETIREMENT_POLICY_VERSION,
     RetiredObligationsAudit,
@@ -44,6 +56,7 @@ from acessilia_core.pipeline.retired_checkpoints import (
     resumed_without_retired,
 )
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
+from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.planning.toolbox_gate import LOCAL_METHODS
 from acessilia_core.ports import PHASE_ENRICHED, PHASE_EXECUTION, PHASE_PLAN, RunOutcome
 
@@ -587,3 +600,66 @@ def test_checkpoint_retirement_helpers_forward_audit_records() -> None:
     assert replan_records[0].policy_version == RETIREMENT_POLICY_VERSION
     assert replan_records[0].removed_ids == ("legacy-t1",)
     assert replan_records[0].obligations[0].phase == "replan"
+
+
+def _saved_table_manifest(tmp_path, *, smart_fusion_failed: bool) -> ProcessingManifest:
+    """A manifest saved before #1138, written to disk and loaded again."""
+    manifest = build_manifest(
+        [build_element("t1", "table")],
+        [build_obligation("select-table-source", ["t1"], ["human-review"])],
+    )
+    payload = manifest.model_dump(mode="json", by_alias=True)
+    saved = payload["obligations"][0]
+    saved["admissible_methods"] = ["table-smart-fusion", "table-specialist", "human-review"]
+    saved["method_costs"] = {"table-smart-fusion": 20, "table-specialist": 45, "human-review": 100}
+    if smart_fusion_failed:
+        saved["attempts"] = [{
+            "method": "table-smart-fusion", "status": "failed",
+            "started_at": NOW.isoformat(), "completed_at": NOW.isoformat(),
+        }]
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return ProcessingManifest.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("unavailable", [[], ["table-specialist"]])
+@pytest.mark.parametrize(
+    ("smart_fusion_failed", "planned"),
+    # Once the cheaper method failed, the retired one (45) would beat
+    # human review (100) if it were available.
+    [(False, "table-smart-fusion"), (True, "human-review")],
+)
+def test_a_saved_manifest_with_a_retired_method_plans_without_it(
+    tmp_path, smart_fusion_failed, planned, unavailable
+) -> None:
+    manifest = _saved_table_manifest(tmp_path, smart_fusion_failed=smart_fusion_failed)
+
+    compiled, plan = PlannerAgent().plan(manifest, unavailable_methods=unavailable)
+
+    assert "table-specialist" in manifest.obligations[0].admissible_methods
+    assert "table-specialist" not in compiled.projection.available_methods
+    assert "table-specialist" not in compiled.projection.runnable_methods
+    assert [step.method for step in plan.steps if step.obligation_id] == [planned]
+
+
+def test_the_orchestrator_still_reports_the_retired_method_as_unavailable(tmp_path) -> None:
+    manifest = _saved_table_manifest(tmp_path, smart_fusion_failed=False)
+    assert build_orchestrator()._unavailable_methods(manifest) == ["table-specialist"]
+
+
+def test_a_new_manifest_never_proposes_a_retired_method() -> None:
+    for kind, methods in LEGACY_V23_METHODS.items():
+        assert not methods & set(V23_OBLIGATION_BY_KIND[kind][1])
+        assert not methods & set(DEFAULT_METHOD_COSTS)
+        assert not methods & set(METHOD_HANDLERS)
+
+    elements = [build_element("p1", "paragraph", text="Text."), build_element("t1", "table")]
+    candidates = detect_page_fusion_needs(elements, {"table_divergence": True}, 1, judge=False)
+    table = [item for item in candidates if item.kind == "select-table-source"]
+    _, obligations = materialize_needs(
+        table, obligation_specs=V23_OBLIGATION_BY_KIND, method_costs=DEFAULT_METHOD_COSTS
+    )
+
+    assert [item.admissible_methods for item in obligations] == [
+        ["table-smart-fusion", "human-review"]
+    ]

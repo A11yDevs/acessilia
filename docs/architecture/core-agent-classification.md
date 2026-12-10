@@ -41,10 +41,13 @@ page in step.
 
 ## Summary
 
-Measured on `develop` at `a1a68a7b`.
+Measured on `develop` at `a1a68a7b`; the counts are updated after
+[#1138](https://github.com/A11yDevs/acessilia/issues/1138).
 
-- **8 agents: 0 strategic, 0 managerial, 8 operational, all `legacy`.** This
-  closes #735's indicator "Agentes do Core classificados" (8/8). None of them
+- **4 agents: 0 strategic, 0 managerial, 4 operational, all `legacy`.**
+  #735's indicator "Agentes do Core classificados" was closed with the eight
+  agents of that measurement (8/8); #1138 then retired the four that had no
+  caller in the pipeline. None of the remaining four
   is an operational agent in the permanent sense: they run or wrap
   operations meant for the Toolbox, and take no adaptive decision of their
   own (see [Decomposition before migration](#decomposition-before-migration)).
@@ -63,14 +66,10 @@ Measured on `develop` at `a1a68a7b`.
   `AI_CLIENT=toolbox` (ADR-0012) the call itself already goes through the
   Toolbox; the prompts, the validation of the answer, the retries and the
   region cache still run in the core.
-- **The Agno envelopes do not run in production.** Six agents wrap
+- **The Agno envelopes do not run in production.** Two agents wrap
   deterministic methods (`process`, `process_*`) in an Agno agent
   (`build_agent`). No production code runs that agent (`.agent.run`); the
   pipeline calls the methods directly.
-- **Four agents have no caller in the pipeline.** `AdjudicationAgent`,
-  `OrderAdjudicationAgent`, `PageLevelAgent` and `TableSpecialistAgent` came
-  with the Dr.DocBench work (#125). Only their unit tests and
-  `tests/test_docs_pr125.py` use them.
 
 ## Agents
 
@@ -80,10 +79,6 @@ Measured on `develop` at `a1a68a7b`.
 | `agents/data_agent` | operational, legacy | Validated extraction of tables and formulas from a region | `pipeline/enrichment/tables` | yes | Its inference becomes a non-agentic capability for table and formula extraction. The table stage's reread and retry budgets stay in the core |
 | `agents/informational_structural` | operational, legacy | Extracts the document through the Toolbox, fuses the providers and builds the processing manifest | `pipeline/orchestrator` | no (Agno envelope only) | Extraction is already a Toolbox call. The local fusion and manifest assembly become a composite extraction capability. Deriving the obligations stays in the core (see below) |
 | `agents/fusion_agent` | operational, legacy | Deterministic fusion, audit, classification, verse, tail join, repetition guard, normalization and reading order (`process_*`) | `pipeline/handlers/common`, for the plan-method handlers | no (Agno envelope only) | Each `process_*` becomes a capability with the plan method that uses it, as part of the [docstruct inventory](docstruct-import-inventory.md)'s migration. Which one runs stays the plan's choice |
-| `agents/adjudication_agent` | operational, legacy | Page routing between providers, VLM transcription decisions, the pairwise judge, the oracle | none | no (Agno envelope only) | Not migrated until a plan method needs it (see [Still open](#still-open)) |
-| `agents/order_adjudication_agent` | operational, legacy | Parses and completes a VLM reading order; Kendall tau | none | no (Agno envelope only) | As above |
-| `agents/page_level_agent` | operational, legacy | Whole-page fusion and selection, page agreement, upscale and orientation | none | no (Agno envelope only) | As above |
-| `agents/table_specialist_agent` | operational, legacy | Generate, compare and adjudicate table candidates | none | no (Agno envelope only) | As above |
 
 ## Support modules
 
@@ -94,7 +89,7 @@ Measured on `develop` at `a1a68a7b`.
 | `agents/output_schemas` | operational, legacy | Validated output contracts of the vision and data agents | the two agents, enrichment and the inspection handler | Moves with those agents; the result contract the core reads stays as a capability contract |
 | `agents/run_helpers` | operational, legacy | Reads the result of an Agno run | `output_schemas` | Moves with `output_schemas` |
 | `agents/failures` | operational, legacy | Separates provider failures, which degrade, from defects in the agent's own code, which propagate; also formats the region-error tracebacks | `vision_agent`, `data_agent` | Moves with those agents |
-| `agents/_tool_mixins` | operational, legacy | Shared bodies of the page-selection and tail-join Agno tool envelopes | `adjudication_agent`, `page_level_agent`, `fusion_agent` | Moves with those agents |
+| `agents/_tool_mixins` | operational, legacy | Shared body of the tail-join Agno tool envelope | `fusion_agent` | Moves with that agent |
 | `agents/agno_support` | infrastructure, active | Builds Agno agents when the optional stack is installed | the agents above, `planning/planner_agent`, `execution/executor` | Stays: the planner and the executor use it |
 | `agents/ai_client` | infrastructure, active | The model client for each `AI_CLIENT` (Ollama, OpenRouter, the Toolbox gateway) | `vision_agent`, `data_agent`, `backend/api/routes/health` | Stays while the core makes model calls (ADR-0012); a strategic LLM (#619) needs it |
 | `agents/model_calls` | infrastructure, active | The application's execution port for synchronous model calls | `pipeline/orchestrator`, the two agents, `backend/services/model_calls` | Stays while the core makes model calls |
@@ -133,7 +128,7 @@ separated first:
 | Technical validation and result transformation | Toolbox |
 | Contracts and transport | core SDK and shared contracts |
 
-For the eight agents today, the split is already clean. The decisions live
+For the four agents today, the split is already clean. The decisions live
 in their callers in the core: which pictures get a description
 (`pipeline/enrichment/pictures`), the table stage's budgets
 (`pipeline/enrichment/tables`), the inspection as a plan method
@@ -198,9 +193,6 @@ differential test, and the obsolete pins removed.
   the comparison of one, two and three levels (HTN and PDDL) are research, in
   [#774](https://github.com/A11yDevs/acessilia/issues/774) and #619.
 
-- **The four agents without a pipeline caller.** Should they move to the
-  benchmark tooling (Dr.DocBench, #125) outside the core, be retired, or
-  become capabilities when a plan method needs them?
 - **Infrastructure after the migration.** Do `ai_client` and `model_calls`
   stay only for a strategic LLM (#619), or go once the core makes no model
   call of its own?

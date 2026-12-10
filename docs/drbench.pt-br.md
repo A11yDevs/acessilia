@@ -144,17 +144,19 @@ modelo só entra quando a Toolbox expõe a capacidade.**
 | Guarda de repetição | `docstruct.fusion.repetition` | ligado |
 | Cabeçalho/rodapé no fim | `docstruct.fusion.hf_end` | ligado |
 | Normalização de texto | `docstruct.text.norm_fix` | ligado |
-| Upscale antes do OCR | `docstruct.imaging.policy` | ligado |
-| Correção de orientação | `docstruct.imaging.policy` | ligado |
+| Upscale antes do OCR | `docstruct.imaging.policy` | desligado (sem chamador) |
+| Correção de orientação | `docstruct.imaging.policy` | desligado (sem chamador) |
 | Juiz pareado por VLM | `docstruct.fusion.judge` | desligado (consome modelo) |
 | Seleção/fusão de página | `docstruct.fusion.page_select` | desligado (consome modelo) |
 | Especialista de tabela | `docstruct.fusion.table_specialist` | desligado (consome modelo) |
 | Disciplina tune/holdout | `docstruct.evaluation.holdout` | sempre aplicada |
 
 As capacidades também são obrigações de primeira classe no domínio PDDL v2.3
-(`adjudicate-page`, `fuse-providers`, `chunk-verse`, `join-tail-blocks`, ...) e
-tools dos agentes Agno (`FusionAgent`, `AdjudicationAgent`, `PageLevelAgent`,
-`OrderAdjudicationAgent`, `TableSpecialistAgent`).
+(`adjudicate-page`, `fuse-providers`, `chunk-verse`, `join-tail-blocks`, ...).
+Elas também foram expostas como tools de agentes Agno (`FusionAgent`,
+`AdjudicationAgent`, `PageLevelAgent`, `OrderAdjudicationAgent`,
+`TableSpecialistAgent`); destes, só o `FusionAgent` permanece, e os outros
+quatro foram aposentados (#1138).
 
 **Ressalva de método:** a melhor submissão, `hyb-v29-judge2-televm-adf-tj3`
 (EvalAI 71.01, além do método do artigo), fez 87.33 no dev: um gap dev→test de

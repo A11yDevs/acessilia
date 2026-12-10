@@ -22,6 +22,7 @@ from acessilia_core.manifest.dependencies import (
     dependency_closure,
 )
 from acessilia_core.manifest.models import Obligation, ProcessingManifest
+from acessilia_core.manifest.retired import LEGACY_V23_METHODS
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.fast_downward import run_fast_downward
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
@@ -188,7 +189,9 @@ class PddlProblemCompiler:
             raise ValueError(
                 f"Métodos indisponíveis desconhecidos: {sorted(unknown_unavailable)}"
             )
-        return frozenset(set(methods) - unavailable)
+        # A legacy method of a saved manifest stays declared, never available.
+        legacy = frozenset().union(*LEGACY_V23_METHODS.values())
+        return frozenset(set(methods) - unavailable - legacy)
 
     @staticmethod
     def _initial_status(
@@ -284,6 +287,8 @@ class PddlProblemCompiler:
             _, catalog_methods = spec
             declared = set(item.admissible_methods)
             extra = declared - set(catalog_methods)
+            # Declared by saved manifests only; _available_methods drops them.
+            extra -= LEGACY_V23_METHODS.get(item.kind, frozenset())
             if extra:
                 raise ValueError(
                     f"Métodos fora do catálogo v2.3 para {item.kind}: "

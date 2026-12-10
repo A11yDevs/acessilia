@@ -183,9 +183,8 @@ budgets, history, policy versioning) remain pending later work in #979, with
 | `picture-description`, `formula-recognizer`, `formula-region-classifier`, `vision-description` validation; SDK formula/page-judge compositions | Existing render/math/VLM providers plus bounded runtime composition. | Reuse `pdf.render`, `math.*` and `document.adjudicate.page` where their contracts fit. Core keeps candidate selection, thresholds, fallback and reclassification decisions; agents do not move to the Toolbox. |
 | `inline-math-marker` | CPU font/span algorithms with the existing `document.text.spans` provider. | Preserve evidence, effective policy, invalidation and progress; Core owns target discovery and obligation transitions. |
 
-`human-review` remains symbolic in the Core. `table-specialist` has no handler
-and is not an available implementation. This decision does not change those
-classifications or remove a transitional allowance before a migration works.
+`human-review` remains symbolic in the Core. This decision does not change that
+classification or remove a transitional allowance before a migration works.
 
 ## First slice and acceptance gates
 

@@ -2,10 +2,10 @@
 
 For ``FUSION_MODE=dual``, ``_judge_texts`` picks the pages worth judging and
 their two candidates; ``_judge_one_page`` renders the page (``_render_page_png``)
-and asks ``document.adjudicate.page`` (``_judge_page``) through the SDK's page
-judge operation (``acessilia_sdk.operations.page_judge``, #470 phase 4), with
-the run's ``ToolboxConfig``. The operation renders and reads the answer; the
-core keeps its decisions: the source check, which pages, the truncation
+and asks ``document.adjudicate.page`` (``_judge_page``) through the SDK's
+atomic clients (#1136), with the run's ``ToolboxConfig``. The clients carry the
+calls and ``page_judgement_probability`` reads ``pB``; the core keeps its
+decisions: the source check, which pages, the render size, the truncation
 warning, the threshold that turns ``pB`` into a choice and what each failure
 means. ``_judgement_result`` records each page's judgement on its elements and
 reports the method's outcome.
@@ -13,8 +13,9 @@ reports the method's outcome.
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.execution.models import MethodResult
@@ -30,8 +31,11 @@ from acessilia_core.pipeline.secondary import (
 from acessilia_core.pipeline.toolbox import _render_client, _source_artifact_id
 from acessilia_sdk.toolbox.clients.pdf import check_renderable
 
-if TYPE_CHECKING:
-    from acessilia_sdk.operations.page_judge import PageJudgement
+#: Resolution of the page image sent to the judge.
+_JUDGE_PAGE_DPI = 144
+#: Longest side, in pixels, of that image: two candidates plus the image must
+#: fit one 8192-token slot of the production vision model.
+_JUDGE_PAGE_MAX_SIDE = 1600
 
 
 def _render_page_png(
@@ -44,12 +48,11 @@ def _render_page_png(
 ) -> bytes:
     """Page ``page_number`` (1-based) of a PDF, PNG or JPEG as PNG, rendered by the Toolbox.
 
-    The SDK's ``render_judge_page`` (``JUDGE_PAGE_DPI``, longest side bounded
-    by ``JUDGE_PAGE_MAX_SIDE``) with the run's ``toolbox``. The source is checked
+    The whole page, at ``_JUDGE_PAGE_DPI`` with its longest side bounded by
+    ``_JUDGE_PAGE_MAX_SIDE``, with the run's ``toolbox``. The source is checked
     first, as for every render (``ValueError``), and the client resends a
     source the Toolbox lost.
     """
-    from acessilia_sdk.operations.page_judge import render_judge_page
     from acessilia_sdk.runtime import run_sync
 
     check_renderable(source_path, media_type)
@@ -57,8 +60,12 @@ def _render_page_png(
     async def render() -> bytes:
         client = _render_client(artifact_id, toolbox)
         try:
-            page = await render_judge_page(
-                client, source_path, page_number=page_number, artifact_id=artifact_id
+            page = await client.render(
+                source_path,
+                artifact_id,
+                page_number=page_number,
+                dpi=_JUDGE_PAGE_DPI,
+                max_side=_JUDGE_PAGE_MAX_SIDE,
             )
         finally:
             await client.close()
@@ -67,26 +74,36 @@ def _render_page_png(
     return run_sync(render())
 
 
+def _answer_document(envelope: dict[str, Any]) -> dict[str, Any]:
+    """The answer's ``document`` when it is an object, else ``{}`` (no ``pB``)."""
+    document = envelope.get("document")
+    return document if isinstance(document, dict) else {}
+
+
 def _judge_page(
     image: bytes, candidate_a: str, candidate_b: str, *, toolbox: ToolboxConfig
-) -> PageJudgement:
-    """The SDK's ``judge_page`` with the run's ``toolbox`` (sync wrapper)."""
+) -> dict[str, Any]:
+    """``document.adjudicate.page`` on ``image``: the answer's document."""
     from acessilia_core.toolbox.toolbox_client import make_toolbox_client
-    from acessilia_sdk.operations.page_judge import judge_page
     from acessilia_sdk.runtime import run_sync
     from acessilia_sdk.toolbox.clients import ToolboxAdjudicateClient
 
-    async def call() -> PageJudgement:
+    async def call() -> dict[str, Any]:
         client = make_toolbox_client(ToolboxAdjudicateClient, toolbox)
         try:
-            judgement = await judge_page(client, image, candidate_a, candidate_b)
+            with tempfile.TemporaryDirectory(prefix="acessilia-judge-") as directory:
+                path = Path(directory) / "page.png"
+                path.write_bytes(image)
+                envelope = await client.judge_page(
+                    candidate_a, candidate_b, file_path=path
+                )
         finally:
             await client.close()
+        document = _answer_document(envelope)
         logger.info(
-            "Toolbox: page adjudication finished (pB={})",
-            judgement.document.get("pB", "?"),
+            "Toolbox: page adjudication finished (pB={})", document.get("pB", "?")
         )
-        return judgement
+        return document
 
     return run_sync(call())
 
@@ -171,6 +188,7 @@ def _judge_one_page(
         ToolboxOperationCancelled,
         ToolboxProviderOutputInvalid,
     )
+    from acessilia_sdk.toolbox.clients.adjudicate import page_judgement_probability
     from docstruct.fusion.judge import DEFAULT_NEW_THR
 
     source_path = Path(manifest.source.path)
@@ -206,7 +224,7 @@ def _judge_one_page(
         )
     logger.info("vlm-pairwise-judge: judging page {}", page_number)
     try:
-        judgement = _judge_page(image, primary_md, secondary_md, toolbox=toolbox)
+        answer = _judge_page(image, primary_md, secondary_md, toolbox=toolbox)
     except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
         # A cancellation (#1080) is a terminal outcome, not a quality gap to
         # report as a failed MethodResult; a contract violation on the
@@ -229,21 +247,21 @@ def _judge_one_page(
             message=t(step_messages.MSG_JUDGE_UNAVAILABLE).format(
                 error_type=type(exc).__name__, error=exc),
         )
-    p_b = judgement.p_b
+    p_b = page_judgement_probability(answer)
     if p_b is None:
         return None, MethodResult(
             success=False,
             validated=False,
             message=t(step_messages.MSG_JUDGE_INVALID_PB).format(
-                page_number=page_number, p_b=repr(judgement.document.get("pB"))),
+                page_number=page_number, p_b=repr(answer.get("pB"))),
         )
     return {
         "content": content,
         "choice": other if p_b > DEFAULT_NEW_THR else content,
         "pB": p_b,
-        "pB_ab": judgement.p_b_ab,
-        "pA_ba": judgement.p_a_ba,
-        "model": judgement.model,
+        "pB_ab": answer.get("pB_ab"),
+        "pA_ba": answer.get("pA_ba"),
+        "model": answer.get("model"),
         "truncated": truncated,
     }, None
 

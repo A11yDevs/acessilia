@@ -842,7 +842,7 @@ class TestVlmPairwiseJudge:
 
         result = _judge_page(b"\x89PNG-fake", "A", "B", toolbox=toolbox_config())
 
-        assert result.p_b == 0.3 and result.document == {"pB": 0.3}
+        assert result == {"pB": 0.3}
         assert calls["bytes"] == b"\x89PNG-fake" and calls["suffix"] == ".png"
         assert (calls["a"], calls["b"]) == ("A", "B")
         assert calls["closed"]

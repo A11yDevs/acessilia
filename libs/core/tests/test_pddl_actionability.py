@@ -65,11 +65,7 @@ class TestRegistryCoverage:
     #: `_unavailable_methods`, so the planner never emits a step for them. This
     #: set is a ratchet -- implementing one of these requires removing it here, and
     #: the test below fails if a *new* method appears without a handler.
-    KNOWN_UNAVAILABLE = frozenset(
-        {
-            "table-specialist",
-        }
-    )
+    KNOWN_UNAVAILABLE: frozenset[str] = frozenset()
 
     def test_every_admissible_method_is_registered_or_declared_unavailable(self) -> None:
         """No admissible method may be silently unexecutable.
