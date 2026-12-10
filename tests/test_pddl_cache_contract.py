@@ -398,14 +398,14 @@ def test_merged_cache_policy_requires_success_across_all_stages(
 
 
 @pytest.mark.parametrize(
-    "observation_kind",
+    "kind",
     [
-        "acessilia_core.manifest.toolbox_layout_detection.LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND",
-        "acessilia_core.manifest.toolbox_unicode_repair.UNICODE_REPAIR_RECOVERY_SKIPPED_OBSERVATION_KIND",
+        "layout-detection-recovery-skipped",
+        "legacy-unicode-recovery-skipped",
     ],
     ids=["layout-detection", "legacy-unicode"],
 )
-def test_a_manifest_with_a_recovery_skipped_detection_is_not_cacheable(observation_kind):
+def test_a_manifest_with_a_recovery_skipped_detection_is_not_cacheable(kind):
     """RV-01 (#1142 correction): a recovery-only skip must not look like a cacheable, complete run.
 
     ``document_layout_evidence`` and ``detect_evidence_if_enabled_result``
@@ -414,13 +414,8 @@ def test_a_manifest_with_a_recovery_skipped_detection_is_not_cacheable(observati
     rebuilt payload out of the cache; otherwise a later, non-recovery
     submission of the same file/configuration could replay it as complete.
     """
-    import importlib
-
     from acessilia_core.manifest.models import Observation
     from tests.pddl_support import build_manifest
-
-    module_name, _, const_name = observation_kind.rpartition(".")
-    kind = getattr(importlib.import_module(module_name), const_name)
 
     manifest = build_manifest([], [])
     manifest.observations.append(

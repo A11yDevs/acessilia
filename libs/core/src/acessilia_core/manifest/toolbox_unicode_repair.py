@@ -42,7 +42,11 @@ from acessilia_core.i18n.log_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.manifest.detectors.text import normalize_unicode_mode
-from acessilia_core.manifest.models import ManifestElement, Observation
+from acessilia_core.manifest.models import (
+    ManifestElement,
+    Observation,
+    recovery_skipped_observation,
+)
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
@@ -61,22 +65,10 @@ CONTRACT = "unicode-repair@1"
 RepairMode = Literal["detect", "repair"]
 LimitKind = Literal["elements", "bytes"]
 
-#: Observation kind emitted when a single page group alone exceeds the
-#: ``document.text.repair_unicode@1`` request bounds (follows the
-#: ``UNSTRUCTURED_PAGE_OBSERVATION_KIND`` module-constant precedent).
+#: Observation kind for a single page group alone exceeding ``document.text.repair_unicode@1`` request bounds (follows the ``UNSTRUCTURED_PAGE_OBSERVATION_KIND`` module-constant precedent).
 UNICODE_REPAIR_BATCH_OVERFLOW_OBSERVATION_KIND = "legacy-unicode-batch-overflow"
 
-#: Observation kind emitted when the legacy-Unicode detect probe is skipped
-#: because the manifest is being rebuilt from a retained extraction during
-#: automatic recovery (#1142): a new Toolbox submission is forbidden, so the
-#: skip must stay visible instead of looking identical to a disabled feature
-#: or an absent Toolbox (payload.py's ``_is_payload_cacheable`` reads this
-#: kind to keep the result out of the cache).
-UNICODE_REPAIR_RECOVERY_SKIPPED_OBSERVATION_KIND = "legacy-unicode-recovery-skipped"
-
-#: Published element-count limit from ``unicode-repair-request@1.json``
-#: (``properties.elements.maxItems``, Toolbox commit ``8d77f359``). Hardcoded
-#: in Core because no generated SDK DTO exists for this capability.
+#: Published element-count limit from ``unicode-repair-request@1.json`` (``properties.elements.maxItems``, Toolbox commit ``8d77f359``); hardcoded in Core, no generated SDK DTO exists for this capability.
 MAX_ELEMENTS = 2_000
 
 #: Published serialized UTF-8 byte cap for the complete request payload from
@@ -803,16 +795,6 @@ def detect_document_evidence(
     ).evidence
 
 
-def _recovery_skipped_unicode_observation() -> Observation:
-    return Observation(
-        id=f"observation-{UNICODE_REPAIR_RECOVERY_SKIPPED_OBSERVATION_KIND}",
-        kind=UNICODE_REPAIR_RECOVERY_SKIPPED_OBSERVATION_KIND,
-        severity="warning",
-        message=t(MSG_OBSERVATION_LEGACY_UNICODE_RECOVERY_SKIPPED),
-        evidence={"reason": "automatic-recovery"},
-    )
-
-
 def detect_evidence_if_enabled_result(
     elements: list[ManifestElement],
     *,
@@ -820,22 +802,15 @@ def detect_evidence_if_enabled_result(
     language: str,
     toolbox: ToolboxConfig | None,
 ) -> UnicodeRepairDetection:
-    """:func:`detect_document_evidence_result`, skipped when nothing calls it.
-
-    No ``toolbox`` or ``legacy_unicode_repair == "off"`` each mean the probe
-    was never going to run anyway: evidence is ``None``, unmarked. During
-    automatic recovery (#1142), the probe would otherwise call with a
-    configured Toolbox and an enabled mode, but no new submission is
-    admitted; that skip is not an ordinary negative result, so it is marked
-    with a ``legacy-unicode-recovery-skipped`` observation, which also keeps
-    the resulting payload out of the cache (#1142 correction, RV-01).
-    """
+    """:func:`detect_document_evidence_result`, skipped (marked, under recovery) when nothing calls it (#1142, RV-01)."""
     if toolbox is None or normalize_unicode_mode(legacy_unicode_repair) == "off":
         return UnicodeRepairDetection(evidence=None)
     if is_automatic_recovery():
-        return UnicodeRepairDetection(
-            evidence=None, observations=(_recovery_skipped_unicode_observation(),)
+        marker = recovery_skipped_observation(
+            "legacy-unicode-recovery-skipped",
+            t(MSG_OBSERVATION_LEGACY_UNICODE_RECOVERY_SKIPPED),
         )
+        return UnicodeRepairDetection(evidence=None, observations=(marker,))
     return detect_document_evidence_result(
         elements, language=language, toolbox=toolbox
     )
@@ -908,7 +883,6 @@ __all__ = [
     "OVERLAY_HOST_TOLERANCE",
     "STANDALONE_SPACING_MIN",
     "UNICODE_REPAIR_BATCH_OVERFLOW_OBSERVATION_KIND",
-    "UNICODE_REPAIR_RECOVERY_SKIPPED_OBSERVATION_KIND",
     "ExcludedUnicodeRepairPage",
     "UnicodeRepairBatch",
     "UnicodeRepairDetection",

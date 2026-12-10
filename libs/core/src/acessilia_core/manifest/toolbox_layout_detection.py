@@ -58,7 +58,11 @@ from acessilia_core.manifest.detectors.layout import (
     layout_repair_inputs,
     pages_by_number,
 )
-from acessilia_core.manifest.models import Observation, ProcessingManifest
+from acessilia_core.manifest.models import (
+    Observation,
+    ProcessingManifest,
+    recovery_skipped_observation,
+)
 from acessilia_core.manifest.toolbox_structure_repair import (
     PROPAGATING_ERRORS,
     ExcludedUnit,
@@ -485,16 +489,6 @@ def layout_evidence(inputs: LayoutRepairInputs, *, toolbox: ToolboxConfig) -> La
     )
 
 
-def _recovery_skipped_layout_observation() -> Observation:
-    return Observation(
-        id=f"observation-{LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND}",
-        kind=LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND,
-        severity="warning",
-        message=t(MSG_OBSERVATION_LAYOUT_DETECTION_RECOVERY_SKIPPED),
-        evidence={"reason": "automatic-recovery"},
-    )
-
-
 def document_layout_evidence(
     manifest: ProcessingManifest,
     *,
@@ -522,9 +516,11 @@ def document_layout_evidence(
     if toolbox is None:
         return LayoutDetection(evidence=None)
     if is_automatic_recovery():
-        return LayoutDetection(
-            evidence=None, observations=(_recovery_skipped_layout_observation(),)
+        observation = recovery_skipped_observation(
+            LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND,
+            t(MSG_OBSERVATION_LAYOUT_DETECTION_RECOVERY_SKIPPED),
         )
+        return LayoutDetection(evidence=None, observations=(observation,))
     return layout_evidence(
         layout_repair_inputs(pages_by_number(manifest.elements), page_sizes=page_sizes),
         toolbox=toolbox,

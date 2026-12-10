@@ -25,7 +25,6 @@ from pddl_support import build_element, build_manifest
 
 from acessilia_core.manifest.models import BoundingBox, Obligation, Provenance
 from acessilia_core.manifest.toolbox_unicode_repair import (
-    UNICODE_REPAIR_RECOVERY_SKIPPED_OBSERVATION_KIND,
     build_request,
     detect_document_evidence,
     detect_evidence_if_enabled_result,
@@ -248,7 +247,7 @@ def test_automatic_recovery_skips_the_detect_probe_and_marks_the_skip() -> None:
     assert route.call_count == 0
     assert detection.evidence is None
     assert [observation.kind for observation in detection.observations] == [
-        UNICODE_REPAIR_RECOVERY_SKIPPED_OBSERVATION_KIND
+        "legacy-unicode-recovery-skipped"
     ]
 
 
