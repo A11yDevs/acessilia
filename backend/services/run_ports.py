@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from acessilia_core.ports import RunOutcome, RunPorts
@@ -23,6 +24,7 @@ def checkpoint_options() -> dict[str, dict[str, str]]:
     return {"enrichment": revision, "execution": revision}
 
 
+@dataclass(frozen=True)
 class JobCapabilityRecords:
     """The core's ``CapabilityRecords`` port for one job, on ``history.db``.
 
@@ -32,9 +34,8 @@ class JobCapabilityRecords:
     attempt through ``api_jobs.current_attempt_id`` (#1130 AR-01).
     """
 
-    def __init__(self, job_id: str, attempt_id: str) -> None:
-        self.job_id = job_id
-        self.attempt_id = attempt_id
+    job_id: str
+    attempt_id: str
 
     def record(self, decision: Mapping[str, Any]) -> None:
         """Store one decision under this execution's attempt."""
