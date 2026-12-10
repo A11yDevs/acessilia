@@ -108,9 +108,10 @@ async def test_recovered_worker_never_readmits_an_operation(
     respx_mock.post(BASE + "/v1/artifacts").respond(201, json={"artifact_id": ARTIFACT})
     respx_mock.get(BASE + "/v1/operations/authority").respond(200, json={"authority_id": AUTHORITY})
     # Rebuilding the manifest asks for the layout detections (#1119), a new
-    # Toolbox submission: while recovering an admitted operation the SDK
-    # refuses it (``unverified_correlation``) before it reaches the wire, so
-    # this route must never be called either.
+    # Toolbox submission: automatic recovery admits none, so this route must
+    # never be called -- not even for "retained", where the manifest is now
+    # rebuilt from the retained result (#1142); the layout detection then
+    # degrades the same way an absent Toolbox would.
     repair = respx_mock.post(
         BASE + "/v1/capabilities/document.structure.repair:execute"
     ).respond(201, json={})
@@ -135,11 +136,20 @@ async def test_recovered_worker_never_readmits_an_operation(
     assert await item.callback(**item.callback_args) == "interrupted"
 
     assert execution.call_count == 0  # provider_delta = 0, including after marker expiry
-    # A recovering run admits no new submission (#1119 makes the layout
-    # detection the first one, before the manifest exists), so it stops at the
-    # retained result it read and never rebuilds the document.
+    # A recovering run admits no new submission, so the layout detection
+    # (#1119) never reaches the wire either way.
     assert repair.call_count == 0
-    assert reached_manifest == []
+    if scenario == "retained":
+        # A retained, validated, correlated result rebuilds the manifest
+        # without re-admitting the operation (#1142): the layout detection is
+        # simply skipped, like an absent Toolbox, rather than suspending the
+        # whole reconstruction.
+        assert len(reached_manifest) == 1
+        assert reached_manifest[0].elements
+    else:
+        # Without a retained validated result, resume still fails closed:
+        # the manifest is never reached, let alone rebuilt.
+        assert reached_manifest == []
     assert read.call_count == (0 if scenario in {"journal_expired", "legacy", "unattempted"} else 1)
     if read.called:
         assert read.calls.last.response.status_code == status

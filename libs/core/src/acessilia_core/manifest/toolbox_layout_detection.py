@@ -75,6 +75,7 @@ from acessilia_core.manifest.toolbox_structure_repair import (
     xycut_requests,
 )
 from acessilia_sdk.toolbox.errors import ToolboxError
+from acessilia_sdk.toolbox.recovery import is_automatic_recovery
 
 #: Observation kind emitted when a page alone exceeds the published request
 #: bounds of one layout detection (follows the
@@ -488,8 +489,14 @@ def document_layout_evidence(
     legacy-Unicode detection does (#1118), so the detectors stay pure and
     consume plain evidence. Without a ``toolbox`` to call there is no evidence
     and no layout need; what the bounds excluded is always reported.
+
+    A resumed run recovering a retained extraction never reaches this call:
+    the detection is a new, per-page submission, and automatic recovery
+    admits none (#1119, #1142), so it degrades the same way an absent
+    ``toolbox`` does instead of raising ``ToolboxRecoveryRequired`` out of
+    manifest reconstruction.
     """
-    if toolbox is None:
+    if toolbox is None or is_automatic_recovery():
         return LayoutDetection(evidence=None)
     return layout_evidence(
         layout_repair_inputs(pages_by_number(manifest.elements), page_sizes=page_sizes),
