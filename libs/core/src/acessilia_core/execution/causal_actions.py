@@ -79,6 +79,7 @@ from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox import ToolboxError
 from acessilia_sdk.toolbox.errors import (
     ToolboxInvalidInput,
+    ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
     ToolboxUnsupportedMediaType,
 )
@@ -236,11 +237,13 @@ def _render_crops(source: FormulaSource, config: CoreConfig) -> CausalActionHand
         except OSError as exc:
             logger.warning("Formula crop failed for {}: {}", element.id, exc)
             return "failed"
-        except ToolboxProviderOutputInvalid:
-            # A contract violation on the render's own output, not an outage:
-            # wrapping it as ReaderUnavailable would report "unavailable" and
-            # withdraw pdf.render from the causal catalogue for the rest of
-            # the job (ADR-0040). Propagates as the defect it is instead.
+        except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+            # Cancellation is a terminal outcome (ADR-0035), and a contract
+            # violation on the render's own output is not an outage
+            # (ADR-0040): wrapping either as ReaderUnavailable would report
+            # "unavailable" and withdraw pdf.render from the causal
+            # catalogue for the rest of the job. Propagates unconditionally
+            # instead.
             raise
         except ToolboxError as exc:
             raise ReaderUnavailable(f"{type(exc).__name__}: {exc}") from exc

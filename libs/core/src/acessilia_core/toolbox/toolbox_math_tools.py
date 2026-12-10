@@ -25,6 +25,7 @@ from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import (
     ToolboxError,
     ToolboxInvalidInput,
+    ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
 from acessilia_sdk.toolbox.clients import ToolboxMathClient
@@ -80,13 +81,14 @@ def toolbox_recognize_formula(
     except ToolboxInvalidInput as exc:
         logger.info("{} rejected the image ({})", RECOGNIZE_CAPABILITY, exc)
         return []
-    except ToolboxProviderOutputInvalid:
-        # A contract violation on the provider's own output, not an outage or
-        # "no formula found": returning [] would read as a decline and send
-        # the caller to the vision fallback, and wrapping it as
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # Cancellation is a terminal outcome (ADR-0035), and a contract
+        # violation on the provider's own output is not an outage or
+        # "no formula found" (ADR-0040): returning [] would read as a decline
+        # and send the caller to the vision fallback, and wrapping either as
         # MathCapabilityUnavailable would mark the capability unavailable --
-        # both implicit recoveries ADR-0040 forbids. Propagates unconditionally,
-        # whatever raise_on_unavailable asks for.
+        # both implicit recoveries both ADRs forbid. Propagates
+        # unconditionally, whatever raise_on_unavailable asks for.
         raise
     except ToolboxError as exc:
         if raise_on_unavailable:
@@ -161,10 +163,11 @@ def toolbox_convert_latex(
     except ToolboxInvalidInput as exc:
         logger.info("{} rejected the input ({}): {!r}", CONVERT_CAPABILITY, exc, latex)
         return ""
-    except ToolboxProviderOutputInvalid:
-        # A contract violation on the provider's own output, not an outage:
-        # wrapping it as MathCapabilityUnavailable would mark math.convert
-        # unavailable and withdraw it, an implicit recovery ADR-0040 forbids.
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # Cancellation is terminal (ADR-0035), and a contract violation on
+        # the provider's own output is not an outage (ADR-0040): wrapping
+        # either as MathCapabilityUnavailable would mark math.convert
+        # unavailable and withdraw it, an implicit recovery both ADRs forbid.
         raise
     except ToolboxError as exc:
         raise MathCapabilityUnavailable(CONVERT_CAPABILITY, exc) from exc
@@ -200,9 +203,10 @@ def toolbox_verbalize_latex(
     except ToolboxInvalidInput as exc:
         logger.info("{} rejected the input ({}): {!r}", VERBALIZE_CAPABILITY, exc, latex)
         return ""
-    except ToolboxProviderOutputInvalid:
-        # Same as toolbox_convert_latex: a contract violation on the answer
-        # is not an outage and must not withdraw math.verbalize (ADR-0040).
+    except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+        # Same as toolbox_convert_latex: cancellation is terminal (ADR-0035)
+        # and a contract violation on the answer is not an outage; neither
+        # must withdraw math.verbalize (ADR-0040).
         raise
     except ToolboxError as exc:
         raise MathCapabilityUnavailable(VERBALIZE_CAPABILITY, exc) from exc

@@ -19,7 +19,10 @@ from acessilia_core.toolbox.toolbox_math_tools import (
     toolbox_recognize_formula,
     toolbox_verbalize_latex,
 )
-from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
+from acessilia_sdk.toolbox.errors import (
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+)
 from backend.config.settings import settings
 from tests.core_config_support import toolbox_config
 
@@ -244,6 +247,43 @@ class TestProviderOutputInvalid:
             return_value=httpx.Response(502, json={"code": "provider_output_invalid"})
         )
         with pytest.raises(ToolboxProviderOutputInvalid):
+            toolbox_verbalize_latex("E = mc^2", toolbox=toolbox_config())
+
+
+class TestOperationCancelled:
+    """Cancellation is a terminal outcome (ADR-0035, #1003), not an outage: it
+    must never resolve as "no formula"/empty text (a decline) or as
+    ``MathCapabilityUnavailable`` (which withdraws the capability), whatever
+    ``raise_on_unavailable`` asks for (#1082).
+    """
+
+    @respx.mock
+    @pytest.mark.parametrize("raise_on_unavailable", [False, True])
+    def test_recognize_propagates_instead_of_a_decline_or_outage(
+        self, raise_on_unavailable
+    ):
+        respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
+            return_value=httpx.Response(409, json={"code": "operation_cancelled"})
+        )
+        with pytest.raises(ToolboxOperationCancelled):
+            toolbox_recognize_formula(
+                b"png", raise_on_unavailable=raise_on_unavailable, toolbox=toolbox_config()
+            )
+
+    @respx.mock
+    def test_convert_propagates_instead_of_unavailable(self):
+        respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.convert:execute").mock(
+            return_value=httpx.Response(409, json={"code": "operation_cancelled"})
+        )
+        with pytest.raises(ToolboxOperationCancelled):
+            toolbox_convert_latex("E = mc^2", toolbox=toolbox_config())
+
+    @respx.mock
+    def test_verbalize_propagates_instead_of_unavailable(self):
+        respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.verbalize:execute").mock(
+            return_value=httpx.Response(409, json={"code": "operation_cancelled"})
+        )
+        with pytest.raises(ToolboxOperationCancelled):
             toolbox_verbalize_latex("E = mc^2", toolbox=toolbox_config())
 
 
