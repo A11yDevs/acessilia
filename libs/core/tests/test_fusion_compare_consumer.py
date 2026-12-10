@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 import unicode_repair_support
@@ -40,6 +41,18 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
 )
+
+
+def _without_marker_before(dump: dict[str, Any]) -> dict[str, Any]:
+    """A manifest dump without its capability markers, for an atomicity check."""
+    dump = {**dump, "observations": []}
+    dump["summary"] = {**dump["summary"], "observation_count": 0}
+    return dump
+
+
+def _without_marker(manifest) -> dict[str, Any]:
+    return _without_marker_before(manifest.model_dump())
+
 
 NOW = datetime(2026, 12, 10, tzinfo=UTC)
 W, H = 600.0, 800.0
@@ -267,12 +280,30 @@ def test_skeleton_order_never_falls_back_to_a_local_order(fusion_compare, tmp_pa
     assert result.success is False
     assert "fusion compare" not in (result.message or "")
     assert "skeleton_order" in (result.message or "")
-    assert manifest.model_dump() == before
+    # Nothing of the answer was applied; the only change is the RC-1 marker.
+    assert _without_marker(manifest) == _without_marker_before(before)
+    assert manifest.model_dump()["observations"] == [
+        {
+            "id": manifest.observations[0].id,
+            "kind": "capability-failure",
+            "severity": "warning",
+            "message": manifest.observations[0].message,
+            "target_ids": ["p-1", "p-2"],
+            "evidence": {
+                "capability": "document.fusion.compare@1",
+                "operation": "skeleton_order",
+                "reason": "ToolboxProviderUnavailable",
+                "retryable": True,
+            },
+        }
+    ]
+    assert _without_marker(manifest) == _without_marker_before(before)
     # The refused call is evidence on the method, with the reason and no content.
     [artifact] = result.artifacts
     evidence = json.loads(Path(artifact.path).read_text(encoding="utf-8"))
-    assert evidence["state"] == "failed"
-    assert evidence["failure"]["state"] == "failed"
+    assert evidence["state"] == "degraded"
+    assert evidence["failure"]["state"] == "degraded"
+    assert evidence["failure"]["retryable"] is True
     assert "Beta body text" not in json.dumps(evidence)
 
 
@@ -656,7 +687,9 @@ def test_a_missing_capability_never_becomes_a_page_with_nothing_to_insert(
     )
 
     assert result.success is False
-    assert manifest.model_dump() == before
+    assert [item.kind for item in manifest.observations] == ["capability-failure"]
+    assert manifest.observations[0].evidence["retryable"] is True
+    assert _without_marker(manifest) == _without_marker_before(before)
     assert "rescue_omitted" in (result.message or "")
 
 
@@ -686,10 +719,12 @@ def test_a_rescue_too_large_for_one_request_is_refused_before_sending(
 
     assert result.success is False
     assert fusion_compare.requests == []
-    assert manifest.model_dump() == before
+    assert _without_marker(manifest) == _without_marker_before(before)
+    assert [item.kind for item in manifest.observations] == ["capability-failure"]
     [artifact] = result.artifacts
     evidence = json.loads(Path(artifact.path).read_text(encoding="utf-8"))
-    assert evidence["failure"]["state"] == "too_large"
+    assert evidence["failure"]["state"] == "degraded"
+    assert evidence["failure"]["retryable"] is False
 
 
 # ── vlm-pairwise-judge ───────────────────────────────────────────────────────
@@ -930,7 +965,7 @@ def test_the_journal_records_the_binding_the_evidence_names(fusion_compare, tmp_
     [batch] = evidence["batches"]
     assert batch["operation_id"] == "operation-1"
     assert batch["request_fingerprint"].startswith("sha256:")
-    assert evidence["state"] == "applied"
+    assert evidence["state"] == "adopted"
 
 
 def test_the_evidence_names_the_binding_and_no_document_text(fusion_compare, tmp_path):

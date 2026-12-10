@@ -48,6 +48,7 @@ instead of being split in the middle of a per-page decision.
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
@@ -164,13 +165,15 @@ def page_input(
 # ── Projection ───────────────────────────────────────────────────────────────
 
 def _decimal(value: Any) -> float | None:
-    """A finite number as it will be serialized, or ``None``."""
+    """A finite number as it will be serialized, or ``None``.
+
+    ``isfinite`` states the intent: the contract refuses NaN and the infinities,
+    and a value the Core cannot serialize as a finite number is not sent.
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return number
+    return number if math.isfinite(number) else None
 
 
 def page_size(width: Any, height: Any) -> dict[str, float] | None:

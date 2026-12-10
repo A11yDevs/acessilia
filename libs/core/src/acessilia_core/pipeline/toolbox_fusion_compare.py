@@ -31,33 +31,41 @@ applied, and the caller applies nothing unless the whole operation was
 validated (atomicity): a failed attempt must leave the manifest as it found it,
 and the executor does not roll back.
 
-Observability (maintainer decision of 2026-12-10, option A). The correlation of
-each call is recorded in the existing operational journal in ``history.db``
-(:func:`acessilia_core.ports.remote_operation`): the capability and the sealed
-``request_fingerprint`` of the request it ran, with the operation's terminal
-state. What the Core did with the answer is recorded next to the method's own
-evidence as a :func:`compare_evidence` artifact, which names the same
-fingerprint, digest, binding versions and journal operation id -- so a later
-reader can tell which binding produced each result and whether the Core adopted
-it, without either record becoming a second authority. No primary or secondary
-text is written to either record.
+Observability (maintainer decision of 2026-12-10, **option B**). The two halves
+are separate on purpose:
+
+- the call in flight is registered in the existing operational journal in
+  ``history.db`` (:func:`acessilia_core.ports.remote_operation`) with the
+  capability and the Core-side seal of the request it ran;
+- the applied state is the shared helper's durable record
+  (:mod:`acessilia_core.capability_records`, written through
+  :class:`acessilia_core.ports.CapabilityRecords`), one row per atomic unit,
+  keyed before the call (H1), with a nullable response fingerprint (H2), the ids
+  in the scope (H3) and opaque versions (H4), in the canonical six states. This
+  module builds those decisions; :mod:`acessilia_core.pipeline.
+  fusion_compare_evidence` persists them with the method's operational evidence.
+
+The record therefore outlives the job the journal row belongs to, and neither
+record holds primary or secondary text, markdown or OCR.
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
-from pathlib import Path
-from typing import Any, Literal
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
 
+from acessilia_core.capability_records import (
+    CapabilityDecision,
+    clear_capability_failure,
+    mark_capability_failure,
+    record_decisions,
+)
 from acessilia_core.config import ToolboxConfig
-from acessilia_core.execution.models import MethodResult
 from acessilia_core.hashing import canonical_json, json_size
-from acessilia_core.i18n import t
 from acessilia_core.logger import logger
-from acessilia_core.manifest.models import Artifact, ProcessingManifest
+from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.fusion_compare_answers import (
     PARSERS,
     CompareBinding,
@@ -73,10 +81,9 @@ from acessilia_core.pipeline.fusion_compare_wire import (
     Operation,
     PageInput,
     build_request,
+    pages_digest,
     unique_ids,
 )
-from acessilia_core.pipeline.handlers.common import write_atomic_artifact
-from acessilia_core.pipeline.handlers.messages import MSG_COMPARE_FAILED
 from acessilia_core.ports import RunPorts, remote_operation
 from acessilia_core.remote_call_correlation import (
     call_request_fingerprint,
@@ -89,9 +96,11 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxAuthorityMismatch,
     ToolboxAuthoritySubstituted,
     ToolboxAuthorityUnconfirmed,
+    ToolboxInvalidInput,
     ToolboxOperationCancelled,
     ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
+    ToolboxUnsupportedMediaType,
     ToolboxUploadTooLarge,
 )
 
@@ -169,31 +178,44 @@ class CompareBatch:
 class CompareFailure:
     """Why a logical operation produced no applicable answer.
 
-    ``pages`` names the batch whose answer is missing, so the record says which
-    obligation degraded and why; a failure never becomes an empty recommendation
+    ``pages`` names the batch whose answer is missing, ``input_digest`` is the
+    Core-side digest of the request that unit carried (H1: computed before the
+    call, so a failed record has a key too), and ``applied`` is the canonical
+    state the record carries. A failure never becomes an empty recommendation
     or a confirmation.
     """
 
-    state: Literal["failed", "too_large"]
     reason: str
     pages: tuple[int, ...] = ()
     error_type: str = ""
+    input_digest: str = ""
+    applied: str = "degraded"
+    #: Whether the same call, sent again, may succeed (spec 8.2.1 of #1135).
+    retryable: bool = True
 
     def to_evidence(self) -> dict[str, Any]:
         return {
-            "state": self.state,
+            "state": self.applied,
             "reason": self.reason,
             "pages": list(self.pages),
             "error_type": self.error_type,
+            "input_digest": self.input_digest,
+            "retryable": self.retryable,
         }
 
 
 @dataclass(frozen=True)
 class CompareOutcome:
-    """One logical operation: its batches, its typed pages and its failure."""
+    """One logical operation: its batches, its typed pages and its failure.
+
+    ``target_ids`` is what the consumer's decision covers, by page: the ids the
+    shared record needs (H3), so two pages or two tables with identical content
+    stay distinguishable.
+    """
 
     operation: Operation
     context: CompareContext
+    target_ids: Mapping[int, tuple[str, ...]] = field(default_factory=dict)
     batches: tuple[CompareBatch, ...] = ()
     pages: tuple[Any, ...] = ()
     failure: CompareFailure | None = None
@@ -203,7 +225,12 @@ class CompareOutcome:
         return self.failure is None
 
     def to_evidence(self, *, state: str, applied: dict[str, Any]) -> dict[str, Any]:
-        """The applied-state record of this operation (no document content)."""
+        """The operational evidence of this operation (no document content).
+
+        ``state`` is the canonical one; the durable decision itself is the
+        shared helper's record, and this artifact keeps the detail of the call:
+        the providers, the batches, the counts and the retry.
+        """
         evidence: dict[str, Any] = {
             "capability": CAPABILITY,
             "operation": self.operation,
@@ -218,6 +245,108 @@ class CompareOutcome:
         if self.failure is not None:
             evidence["failure"] = self.failure.to_evidence()
         return evidence
+
+    def decisions(self, *, applied: str, reason: str | None) -> tuple[CapabilityDecision, ...]:
+        """The durable record of each atomic unit of this operation.
+
+        On success every batch carries the operation's decision. On failure the
+        atomic unit is the whole operation (§8 ruling): the batches that had
+        answered are recorded ``not_applied`` because nothing of the operation
+        was applied, and the batch that failed is recorded with its own state.
+        """
+        if self.failure is None:
+            return tuple(
+                _decision(self, batch, applied=applied, reason=reason)
+                for batch in self.batches
+            )
+        return (*self._unapplied(), self._failed())
+
+    def _unapplied(self) -> tuple[CapabilityDecision, ...]:
+        return tuple(
+            _decision(
+                self, batch, applied="not_applied", reason="atomic_unit_not_applied"
+            )
+            for batch in self.batches
+        )
+
+    def mark_failure(self, manifest: ProcessingManifest) -> None:
+        """Keep the retryable-failure marker in step with this outcome (RC-1).
+
+        A successful operation clears what an earlier attempt of the same
+        targets left behind; a failed one records its class and whether a rerun
+        may succeed. The marker is content-free and lives on the manifest as an
+        Observation, never in ``extractor.configuration``.
+        """
+        targets = _targets(self, sorted(self.target_ids))
+        if not targets:
+            return
+        if self.failure is None:
+            clear_capability_failure(
+                manifest,
+                capability=CAPABILITY,
+                operation=self.operation,
+                target_ids=targets,
+            )
+            return
+        mark_capability_failure(
+            manifest,
+            capability=CAPABILITY,
+            operation=self.operation,
+            target_ids=targets,
+            reason=self.failure.error_type or "capability_failed",
+            retryable=self.failure.retryable,
+        )
+
+    def _failed(self) -> CapabilityDecision:
+        failure = self.failure
+        assert failure is not None
+        pages = failure.pages or tuple(sorted(self.target_ids))
+        return CapabilityDecision(
+            capability=CAPABILITY,
+            operation=self.operation,
+            input_digest=failure.input_digest or pages_digest([]),
+            target_ids=_targets(self, pages)
+            or (f"operation:{self.operation}",),
+            applied=failure.applied,
+            label=_label("", pages),
+            reason=failure.error_type or failure.reason,
+        )
+
+
+def _label(prefix: str, pages: Sequence[int]) -> str:
+    """The scope label of one unit: the consumer's prefix and its pages."""
+    listed = ",".join(str(page) for page in pages)
+    return f"{prefix}pages:{listed}" if not prefix else f"{prefix}|pages:{listed}"
+
+
+def _targets(outcome: CompareOutcome, pages: Sequence[int]) -> tuple[str, ...]:
+    """The ids the decision covers, in page order, without repetition."""
+    ordered: list[str] = []
+    for page in pages:
+        ordered.extend(outcome.target_ids.get(page, ()))
+    return tuple(dict.fromkeys(ordered))
+
+
+def _decision(
+    outcome: CompareOutcome,
+    batch: CompareBatch,
+    *,
+    applied: str,
+    reason: str | None,
+) -> CapabilityDecision:
+    """One batch's record: its own request, its ids and the operation's decision."""
+    return CapabilityDecision(
+        capability=CAPABILITY,
+        operation=outcome.operation,
+        input_digest=batch.input_digest,
+        target_ids=_targets(outcome, batch.page_numbers) or ("operation",),
+        applied=applied,
+        label=_label("", batch.page_numbers),
+        reason=reason,
+        response_fingerprint=batch.request_fingerprint or None,
+        versions=batch.versions or None,
+        operation_id=batch.operation_id,
+    )
 
 
 def compare_context(
@@ -237,16 +366,33 @@ def compare_context(
 
 
 class _BatchFailure(Exception):
-    """One batch's own failure, with the pages whose answer is missing.
+    """One unit's own failure, with the request whose answer is missing.
 
     A retry in halves reports the half that failed, not the whole batch, so the
-    record names what actually degraded.
+    record names what actually degraded. The digest is the unit's own, computed
+    before the call (H1), so the failed record has a key.
     """
 
-    def __init__(self, pages: tuple[int, ...], error: BaseException) -> None:
+    def __init__(
+        self,
+        pages: Sequence[int],
+        input_digest: str,
+        error: BaseException,
+        *,
+        executed: Sequence["CompareBatch"] = (),
+    ) -> None:
         super().__init__(str(error))
-        self.pages = pages
+        self.pages = tuple(pages)
+        self.input_digest = input_digest
         self.error = error
+        #: The units of a split request that did answer before this one failed.
+        self.executed = tuple(executed)
+
+    def with_executed(self, executed: Sequence["CompareBatch"]) -> "_BatchFailure":
+        """This failure, with the units that answered before it."""
+        return _BatchFailure(
+            self.pages, self.input_digest, self.error, executed=executed
+        )
 
 
 def _counts(pages: Sequence[PageInput]) -> tuple[int, int]:
@@ -277,6 +423,21 @@ def _request(
     return build_request(operation, context.payload(), [page.payload for page in pages])
 
 
+def _envelope_bytes(operation: Operation, context: CompareContext) -> int:
+    """The serialized request without pages: what every batch pays once."""
+    return json_size(build_request(operation, context.payload(), []))
+
+
+def _page_bytes(page: PageInput) -> int:
+    """One page's serialized size, plus the separator the array adds.
+
+    The accounting is incremental (#1130 RV-06): a batch's size is the empty
+    envelope plus each page's own serialization, so splitting a P-page
+    operation costs P small serializations instead of P full requests.
+    """
+    return json_size(page.payload) + len(", ")
+
+
 def batches_for(
     pages: Sequence[PageInput], *, operation: Operation, context: CompareContext
 ) -> tuple[tuple[PageInput, ...], ...]:
@@ -287,23 +448,32 @@ def batches_for(
     single page outside the bounds raises
     :class:`~acessilia_core.pipeline.fusion_compare_wire.CompareRequestTooLarge`:
     its obligation degrades explicitly instead of being split mid-decision.
+
+    The size is accumulated page by page, so the work is linear in the number
+    of pages; the exact request is serialized once per batch, when it is sent.
     """
+    envelope = _envelope_bytes(operation, context)
     batches: list[tuple[PageInput, ...]] = []
     current: list[PageInput] = []
+    primary = secondary = size = 0
     for page in pages:
         excess = _excess([page])
         if excess is not None:
             raise CompareRequestTooLarge(excess)
-        candidate = [*current, page]
+        page_primary, page_secondary = _counts([page])
+        page_bytes = _page_bytes(page)
         if current and (
-            _excess(candidate) is not None
-            or json_size(_request(candidate, operation=operation, context=context))
-            > MAX_REQUEST_BYTES
+            len(current) + 1 > MAX_PAGES
+            or primary + page_primary > MAX_ELEMENTS_PER_SIDE
+            or secondary + page_secondary > MAX_ELEMENTS_PER_SIDE
+            or envelope + size + page_bytes > MAX_REQUEST_BYTES
         ):
             batches.append(tuple(current))
-            current = [page]
-            continue
-        current = candidate
+            current, primary, secondary, size = [], 0, 0, 0
+        current.append(page)
+        primary += page_primary
+        secondary += page_secondary
+        size += page_bytes
     if current:
         batches.append(tuple(current))
     return tuple(batches)
@@ -363,7 +533,7 @@ def _answer(
             slot,
             capability=CAPABILITY,
             request_fingerprint=fingerprint,
-            fallback_task_id=str(request["context"]["document_id"]),
+            fallback_task_id=None,
         ) as operation_id:
             envelope = run_sync(
                 client.compare(request, use_remote_cache=toolbox.use_remote_cache)
@@ -395,7 +565,11 @@ def _run_batch(
         )
     except ToolboxUploadTooLarge as exc:
         if len(pages) == 1:
-            raise _BatchFailure(tuple(page.page_number for page in pages), exc) from exc
+            raise _BatchFailure(
+                _page_numbers(request),
+                str(request["context"]["input_digest"]),
+                exc,
+            ) from exc
         logger.warning(
             "fusion compare {}: the transport refused {} pages ({}); retrying in halves",
             operation,
@@ -413,7 +587,9 @@ def _run_batch(
     except PROPAGATING_ERRORS:
         raise
     except Exception as exc:  # noqa: BLE001 - classified by the caller
-        raise _BatchFailure(tuple(page.page_number for page in pages), exc) from exc
+        raise _BatchFailure(
+            _page_numbers(request), str(request["context"]["input_digest"]), exc
+        ) from exc
     return list(PARSERS[operation](document, pages)), _record(request, binding, operation_id)
 
 
@@ -421,11 +597,8 @@ def _record(
     request: dict[str, Any], binding: CompareBinding, operation_id: str | None, *, retried: bool = False
 ) -> CompareBatch:
     """The batch record of one validated answer."""
-    numbers = tuple(
-        int(page["page_number"]) for page in request["pages"]
-    )
     return CompareBatch(
-        page_numbers=numbers,
+        page_numbers=_page_numbers(request),
         primary_elements=sum(
             len(page["primary_elements"]) for page in request["pages"]
         ),
@@ -439,6 +612,10 @@ def _record(
         operation_id=operation_id,
         retried=retried,
     )
+
+
+def _page_numbers(request: Mapping[str, Any]) -> tuple[int, ...]:
+    return tuple(int(page["page_number"]) for page in request["pages"])
 
 
 def _retry_in_halves(
@@ -455,14 +632,17 @@ def _retry_in_halves(
     results: list[Any] = []
     halves: list[CompareBatch] = []
     for half in (pages[:middle], pages[middle:]):
-        parsed, record = _run_batch(
-            half,
-            operation=operation,
-            context=context,
-            toolbox=toolbox,
-            ports=ports,
-            target_id=target_id,
-        )
+        try:
+            parsed, record = _run_batch(
+                half,
+                operation=operation,
+                context=context,
+                toolbox=toolbox,
+                ports=ports,
+                target_id=target_id,
+            )
+        except _BatchFailure as failure:
+            raise failure.with_executed(halves) from failure
         results.extend(parsed)
         halves.append(record)
     merged = CompareBatch(
@@ -487,31 +667,45 @@ def compare_operation(
     toolbox: ToolboxConfig,
     ports: RunPorts | None = None,
     target_id: str,
+    target_ids: Mapping[int, Sequence[str]] | None = None,
 ) -> CompareOutcome:
     """Run one logical ``operation`` over ``pages``, or report why it could not.
 
     ``target_id`` names the obligation the operation runs for: it is part of the
-    call identity the journal holds, so it is required.
+    call identity the journal holds, so it is required. ``target_ids`` maps each
+    page to the ids the consumer's decision covers (H3); the records the outcome
+    builds use them.
 
     Nothing is applied here: the outcome carries the typed answer for the caller
     to verify against its own manifest state and apply at once. A failed batch
     leaves the whole operation without an answer, so the caller never applies
     part of it.
+
+    A cancellation and an answer that violates its own contract are recorded
+    before they propagate, so the durable record says how the call ended even
+    though the run does not continue; an unknown outcome (a wait timeout, a
+    pending recovery) writes no state, only the journal row stays unresolved.
     """
     if operation not in OPERATIONS:  # pragma: no cover - the callers are typed
         raise ValueError(f"unsupported fusion-compare operation: {operation!r}")
     pages = unique_ids(pages)
+    outcome_pages = {
+        page: tuple(ids) for page, ids in (target_ids or {}).items()
+    }
     try:
         batches = batches_for(pages, operation=operation, context=context)
     except CompareRequestTooLarge as exc:
         return CompareOutcome(
             operation=operation,
             context=context,
+            target_ids=outcome_pages,
             failure=CompareFailure(
-                state="too_large",
                 reason=str(exc),
                 pages=tuple(page.page_number for page in pages),
                 error_type=type(exc).__name__,
+                input_digest=pages_digest([page.payload for page in pages]),
+                # The ceiling is checked before sending: deterministic.
+                retryable=False,
             ),
         )
     results: list[Any] = []
@@ -527,103 +721,106 @@ def compare_operation(
                 target_id=target_id,
             )
         except _BatchFailure as failure:
-            logger.warning("fusion compare {} refused: {}", operation, failure.error)
-            return CompareOutcome(
-                operation=operation,
-                context=context,
-                batches=tuple(executed),
-                failure=CompareFailure(
-                    state="failed",
-                    reason=str(failure.error),
-                    pages=failure.pages,
-                    error_type=type(failure.error).__name__,
-                ),
+            return _failed_outcome(
+                operation,
+                context,
+                outcome_pages,
+                [*executed, *failure.executed],
+                failure,
             )
+        except PROPAGATING_ERRORS as exc:
+            _record_terminal(
+                operation, context, outcome_pages, executed, batch, exc, ports
+            )
+            raise
         results.extend(parsed)
-        executed.append(replace(record))
+        executed.append(record)
     return CompareOutcome(
         operation=operation,
         context=context,
+        target_ids=outcome_pages,
         batches=tuple(executed),
         pages=tuple(results),
     )
 
 
-def compare_evidence(
-    manifest: ProcessingManifest,
-    obligation_id: str,
-    outcome: CompareOutcome,
-    *,
-    state: str,
-    applied: dict[str, Any],
-    data_dir: Path,
-) -> Artifact:
-    """Write the applied-state record of one comparison as method evidence.
-
-    The record carries the binding that produced the answer, the journal
-    operation id (the correlation) and what the Core did with it; no primary or
-    secondary text, no markdown, no OCR.
-    """
-    payload = {
-        "obligation_id": obligation_id,
-        **outcome.to_evidence(state=state, applied=applied),
-    }
-    content = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    scope = hashlib.sha256(
-        json.dumps([manifest.manifest_id, obligation_id, outcome.operation]).encode()
-    ).hexdigest()
-    return write_atomic_artifact(
-        content,
-        category="fusion-compare",
-        scope=scope,
-        kind="fusion-compare-evidence",
-        suffix="json",
-        media_type="application/json",
-        data_dir=data_dir,
-        id_prefix="fusion-compare",
-    )
-
-
-def failure_result(
-    manifest: ProcessingManifest,
-    obligation_id: str,
-    outcome: CompareOutcome,
-    *,
-    data_dir: Path,
-) -> MethodResult:
-    """The method result of a comparison that produced no applicable answer.
-
-    It is a failure, never an empty recommendation or a confirmation: the
-    executor replans or escalates the obligation to review, and the evidence
-    artifact keeps the typed reason and the pages whose answer is missing. It
-    is shared by the four consumers so the policy cannot drift between them.
-    """
-    artifact = compare_evidence(
-        manifest, obligation_id, outcome, state="failed", applied={}, data_dir=data_dir
-    )
-    failure = outcome.failure
-    return MethodResult(
-        success=False,
-        validated=False,
-        message=t(MSG_COMPARE_FAILED).format(
-            operation=outcome.operation,
-            error_type="" if failure is None else failure.error_type,
-            error="" if failure is None else failure.reason,
+def _failed_outcome(
+    operation: Operation,
+    context: CompareContext,
+    target_ids: Mapping[int, tuple[str, ...]],
+    executed: Sequence[CompareBatch],
+    failure: _BatchFailure,
+) -> CompareOutcome:
+    """The outcome of an operation one batch refused, with its own digest."""
+    logger.warning("fusion compare {} refused: {}", operation, failure.error)
+    return CompareOutcome(
+        operation=operation,
+        context=context,
+        target_ids=target_ids,
+        batches=tuple(executed),
+        failure=CompareFailure(
+            reason=str(failure.error),
+            pages=failure.pages,
+            error_type=type(failure.error).__name__,
+            input_digest=failure.input_digest,
+            applied=_terminal_state(failure.error),
+            retryable=_retryable(failure.error),
         ),
-        artifacts=[artifact],
     )
 
 
-__all__ = [
-    "CAPABILITY",
-    "PROPAGATING_ERRORS",
-    "CompareBatch",
-    "CompareContext",
-    "CompareFailure",
-    "CompareOutcome",
-    "batches_for",
-    "compare_context",
-    "compare_evidence",
-    "compare_operation",
-    "failure_result",
-]
+#: Errors that re-send the same input would answer the same: the input was
+#: rejected, not the provider's availability (spec 8.2.1 of #1135). The order
+#: matters -- ``ToolboxInvalidInput`` is a ``ToolboxCapabilityError`` and
+#: ``ToolboxProviderOutputInvalid`` a ``ToolboxContractViolation`` -- so the
+#: contract violation is classified before this tuple is consulted.
+DETERMINISTIC_ERRORS: tuple[type[Exception], ...] = (
+    ToolboxInvalidInput,
+    ToolboxUploadTooLarge,
+    ToolboxUnsupportedMediaType,
+    ValueError,
+)
+
+
+def _terminal_state(error: BaseException) -> str:
+    """The canonical state of a failed answer: invalid is ``failed``, else ``degraded``."""
+    return "failed" if isinstance(error, ToolboxProviderOutputInvalid) else "degraded"
+
+
+def _retryable(error: BaseException) -> bool:
+    """Whether the same call, sent again, may succeed (spec 8.2.1 of #1135)."""
+    if isinstance(error, ToolboxProviderOutputInvalid):
+        return False
+    return not isinstance(error, DETERMINISTIC_ERRORS)
+
+
+def _record_terminal(
+    operation: Operation,
+    context: CompareContext,
+    target_ids: Mapping[int, tuple[str, ...]],
+    executed: Sequence[CompareBatch],
+    batch: Sequence[PageInput],
+    error: BaseException,
+    ports: RunPorts | None,
+) -> None:
+    """Record the atomic-unit decisions of a terminal outcome before it propagates."""
+    cancelled = isinstance(error, ToolboxOperationCancelled)
+    outcome = CompareOutcome(
+        operation=operation,
+        context=context,
+        target_ids=target_ids,
+        batches=tuple(executed),
+        failure=CompareFailure(
+            reason="",
+            pages=tuple(page.page_number for page in batch),
+            error_type=type(error).__name__,
+            input_digest=pages_digest([page.payload for page in batch]),
+            applied="cancelled" if cancelled else _terminal_state(error),
+        ),
+    )
+    record_decisions(
+        None if ports is None else ports.capability_records,
+        outcome.decisions(applied="cancelled" if cancelled else "failed", reason=None),
+    )
+
+

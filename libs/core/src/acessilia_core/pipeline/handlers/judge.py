@@ -21,6 +21,7 @@ from acessilia_core.config import CoreConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import Artifact, ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.fusion_compare_evidence import decide, failure_result
 from acessilia_core.pipeline.fusion_compare_wire import (
     PageInput,
     element_payload,
@@ -47,9 +48,7 @@ from acessilia_core.pipeline.secondary import (
 from acessilia_core.pipeline.toolbox_fusion_compare import (
     CompareOutcome,
     compare_context,
-    compare_evidence,
     compare_operation,
-    failure_result,
 )
 from acessilia_core.ports import RunPorts
 
@@ -107,41 +106,51 @@ def _handle_vlm_pairwise_judge_method(
         toolbox=config.toolbox,
         ports=ports,
         target_id=obligation_id,
+        target_ids=_judge_targets(manifest, scheduled),
     )
     if outcome.failure is not None:
         return failure_result(
-            manifest, obligation_id, outcome, data_dir=config.paths.data_dir
+            manifest,
+            obligation_id,
+            outcome,
+            ports=ports,
+            data_dir=config.paths.data_dir,
         )
 
     judgements, judged_failure = _judged_pages(manifest, outcome, scheduled, config)
-    if judged_failure is not None:
-        return judged_failure.model_copy(
-            update={
-                "artifacts": [
-                    _judge_evidence(
-                        manifest,
-                        obligation_id,
-                        outcome,
-                        judged=judgements,
-                        state="failed",
-                        config=config,
-                    )
-                ]
-            }
-        )
     artifact = _judge_evidence(
         manifest,
         obligation_id,
         outcome,
         judged=judgements,
-        state=(
-            "applied"
-            if any(entry["pB"] is not None for entry in judgements.values())
-            else "confirmed"
-        ),
+        state=_judge_state(outcome, judgements),
+        detail={"vlm_failure": judged_failure is not None},
         config=config,
+        ports=ports,
     )
+    if judged_failure is not None:
+        return judged_failure.model_copy(update={"artifacts": [artifact]})
     return _judgement_result(elements, judgements, artifacts=[artifact])
+
+
+def _judge_state(
+    outcome: CompareOutcome, judgements: dict[int, dict[str, Any]]
+) -> tuple[str, str]:
+    """The canonical state of the prefilter answer, and its reason code.
+
+    The record describes the capability's answer, not the VLM's: when the
+    prefilter named pages to judge the Core followed it (``adopted``), whether
+    or not a later VLM call succeeded. A page the prefilter answered
+    ``missing-transcription`` or ``no-comparable-text`` for has no decision to
+    apply, so the state is ``not_applied`` with that reason.
+    """
+    if any(entry["pB"] is not None for entry in judgements.values()):
+        return "adopted", "judged"
+    if judgements:
+        return "adopted", "confirmed"
+    reasons = {page.reason for page in outcome.pages}
+    reason = sorted(reasons)[0] if reasons else "missing-transcription"
+    return "not_applied", reason
 
 
 def _scheduled_pages(
@@ -162,6 +171,17 @@ def _scheduled_pages(
         if candidates is not None:
             scheduled[page_number] = candidates
     return scheduled
+
+
+def _judge_targets(
+    manifest: ProcessingManifest,
+    scheduled: dict[int, tuple[str, str, list[dict[str, Any]]]],
+) -> dict[int, tuple[str, ...]]:
+    """The ids each page's decision covers (H3): the page's own elements."""
+    return {
+        page: tuple(element.id for element in _page_elements(manifest, page))
+        for page in scheduled
+    }
 
 
 def _judge_page_inputs(
@@ -237,16 +257,21 @@ def _judge_evidence(
     outcome: CompareOutcome,
     *,
     judged: dict[int, dict[str, Any]],
-    state: str,
+    state: tuple[str, str],
+    detail: dict[str, Any],
     config: CoreConfig,
+    ports: RunPorts,
 ) -> Artifact:
-    """The applied-state record of the prefilter and of the VLM calls it caused."""
-    return compare_evidence(
+    """The decision of the prefilter and of the VLM calls it caused."""
+    applied, reason = state
+    return decide(
         manifest,
         obligation_id,
         outcome,
-        state=state,
-        applied={
+        applied=applied,
+        reason=reason,
+        applied_detail={
+            **detail,
             "judged_pages": sorted(judged),
             "agreed_pages": sorted(
                 page for page, entry in judged.items() if entry["pB"] is None
@@ -255,5 +280,6 @@ def _judge_evidence(
                 page for page, entry in judged.items() if entry["pB"] is not None
             ),
         },
+        ports=ports,
         data_dir=config.paths.data_dir,
     )

@@ -283,7 +283,7 @@ def test_the_judge_handler_gives_the_judge_the_run_config(monkeypatch) -> None:
     monkeypatch.setattr(
         judge_handlers, "compare_operation", lambda *_a, **_k: comparison
     )
-    monkeypatch.setattr(judge_handlers, "compare_evidence", lambda *_a, **_k: None)
+    monkeypatch.setattr(judge_handlers, "decide", lambda *_a, **_k: None)
 
     config = replace(core_config(), toolbox=RUN)
     assert judge_handlers._handle_vlm_pairwise_judge_method(

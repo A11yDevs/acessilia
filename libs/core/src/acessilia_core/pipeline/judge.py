@@ -208,8 +208,7 @@ def _judge_one_page(
         # A cancellation (#1080) or a contract violation on the render is
         # terminal/a defect, not a refusal of this page: a failed
         # MethodResult here would let the executor replan into
-        # agreement-rule or human-review as though the render merely
-        # declined (ADR-0040).
+        # human-review as though the render merely declined (ADR-0040).
         raise
     except Exception as exc:  # noqa: BLE001 - rendering a broken source
         return None, MethodResult(
@@ -234,8 +233,8 @@ def _judge_one_page(
         # report as a failed MethodResult; a contract violation on the
         # judge's own answer is not a refusal of this page or an outage
         # either. Neither must become a failed MethodResult, which would let
-        # the executor replan into agreement-rule or human-review as though
-        # the judge merely declined or was cancelled (ADR-0040, #1080).
+        # the executor replan into human-review as though the judge merely
+        # declined or was cancelled (ADR-0040, #1080).
         raise
     except (ToolboxAuthenticationError, ToolboxContractViolation) as exc:
         return None, MethodResult(

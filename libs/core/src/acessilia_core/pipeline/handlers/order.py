@@ -30,6 +30,7 @@ from acessilia_core.manifest.toolbox_structure_repair import (
 )
 from acessilia_core.pipeline.elements import _element_bbox
 from acessilia_core.pipeline.fusion_compare_answers import SkeletonPage
+from acessilia_core.pipeline.fusion_compare_evidence import decide, failure_result
 from acessilia_core.pipeline.fusion_compare_wire import (
     PageInput,
     element_payload,
@@ -55,9 +56,7 @@ from acessilia_core.pipeline.secondary import (
 )
 from acessilia_core.pipeline.toolbox_fusion_compare import (
     compare_context,
-    compare_evidence,
     compare_operation,
-    failure_result,
 )
 from acessilia_core.ports import RunPorts
 
@@ -106,22 +105,30 @@ def _handle_skeleton_order_method(
         toolbox=config.toolbox,
         ports=ports,
         target_id=obligation_id,
+        target_ids=_page_targets(current_pages),
     )
     if outcome.failure is not None:
         return failure_result(
-            manifest, obligation_id, outcome, data_dir=config.paths.data_dir
+            manifest,
+            obligation_id,
+            outcome,
+            ports=ports,
+            data_dir=config.paths.data_dir,
         )
 
     reordered, confirmed = _apply_skeleton_answers(current_pages, outcome.pages)
-    artifact = compare_evidence(
+    state, reason = _skeleton_state(reordered, confirmed)
+    artifact = decide(
         manifest,
         obligation_id,
         outcome,
-        state=_skeleton_state(reordered, confirmed),
-        applied={
+        applied=state,
+        reason=reason,
+        applied_detail={
             "reordered_pages": sorted(reordered),
             "confirmed_pages": sorted(confirmed),
         },
+        ports=ports,
         data_dir=config.paths.data_dir,
     )
     if not reordered and not confirmed:
@@ -192,11 +199,28 @@ def _skeleton_message(reordered: set[int], confirmed: set[int]) -> str:
     return "; ".join(parts)
 
 
-def _skeleton_state(reordered: set[int], confirmed: set[int]) -> str:
-    """The evidence state of one ``skeleton_order`` answer."""
+def _page_targets(
+    current_pages: dict[int, list[ManifestElement]],
+) -> dict[int, tuple[str, ...]]:
+    """The ids each page's decision covers (H3): the targets the request carried."""
+    return {
+        page: tuple(element.id for element in current)
+        for page, current in current_pages.items()
+    }
+
+
+def _skeleton_state(reordered: set[int], confirmed: set[int]) -> tuple[str, str | None]:
+    """The canonical state and reason code of one ``skeleton_order`` answer.
+
+    An order the Core followed is ``adopted``; an ``insufficient_match`` page is
+    a valid domain answer with nothing to apply, so it is ``not_applied``, never
+    ``degraded`` (spec §6 forbids it for a valid result).
+    """
     if reordered:
-        return "applied"
-    return "confirmed" if confirmed else "degraded"
+        return "adopted", "reordered"
+    if confirmed:
+        return "adopted", "confirmed"
+    return "not_applied", "insufficient_match"
 
 
 def _apply_skeleton_answers(

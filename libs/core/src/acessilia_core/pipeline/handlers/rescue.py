@@ -69,6 +69,7 @@ from acessilia_core.manifest.toolbox_unicode_repair import (
     detect_document_evidence_result,
 )
 from acessilia_core.pipeline.fusion_compare_answers import RescueInsertion, RescuePage
+from acessilia_core.pipeline.fusion_compare_evidence import decide, failure_result
 from acessilia_core.pipeline.fusion_compare_wire import (
     PageInput,
     element_payload,
@@ -94,9 +95,7 @@ from acessilia_core.pipeline.secondary import (
 )
 from acessilia_core.pipeline.toolbox_fusion_compare import (
     compare_context,
-    compare_evidence,
     compare_operation,
-    failure_result,
 )
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
@@ -264,13 +263,18 @@ def _handle_rescue_omitted_method(
             toolbox=config.toolbox,
             ports=ports,
             target_id=obligation_id,
+            target_ids=_rescue_targets(manifest, routed),
         )
         if routed
         else None
     )
     if outcome is not None and outcome.failure is not None:
         return failure_result(
-            manifest, obligation_id, outcome, data_dir=config.paths.data_dir
+            manifest,
+            obligation_id,
+            outcome,
+            ports=ports,
+            data_dir=config.paths.data_dir,
         )
 
     present = {element.id for element in manifest.elements}
@@ -284,16 +288,18 @@ def _handle_rescue_omitted_method(
     restored, complete = _splice_rescues(manifest, routed, planned)
     artifact = None
     if outcome is not None:
-        artifact = compare_evidence(
+        artifact = decide(
             manifest,
             obligation_id,
             outcome,
-            state="applied" if restored else "confirmed",
-            applied={
+            applied="adopted",
+            reason="restored" if restored else "confirmed",
+            applied_detail={
                 "insertions": dict(sorted(restored.items())),
                 "pages_without_content": sorted(complete),
                 "primary_kept_pages": sorted(kept),
             },
+            ports=ports,
             data_dir=config.paths.data_dir,
         )
     if restored:
@@ -307,6 +313,16 @@ def _handle_rescue_omitted_method(
         ),
         artifacts=[] if artifact is None else [artifact],
     )
+
+
+def _rescue_targets(
+    manifest: ProcessingManifest, routed: Sequence[int]
+) -> dict[int, tuple[str, ...]]:
+    """The ids each routed page's decision covers (H3): the page's own elements."""
+    return {
+        page: tuple(element.id for element in _page_elements(manifest, page))
+        for page in routed
+    }
 
 
 def _rescue_page_inputs(

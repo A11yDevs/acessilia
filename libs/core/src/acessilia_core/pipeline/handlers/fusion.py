@@ -44,6 +44,7 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
 from acessilia_core.pipeline.fusion_compare_answers import TableSelection
+from acessilia_core.pipeline.fusion_compare_evidence import decide, failure_result
 from acessilia_core.pipeline.fusion_compare_wire import (
     PageInput,
     element_payload,
@@ -81,9 +82,7 @@ from acessilia_core.pipeline.secondary import (
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.pipeline.toolbox_fusion_compare import (
     compare_context,
-    compare_evidence,
     compare_operation,
-    failure_result,
 )
 from acessilia_core.ports import RunPorts
 from acessilia_core.run_identity import fusion_reuse_identity
@@ -182,21 +181,31 @@ def _handle_table_smart_fusion_method(
             toolbox=config.toolbox,
             ports=ports,
             target_id=obligation_id,
+            target_ids=_table_targets(manifest, paged),
         )
         if outcome.failure is not None:
             return failure_result(
-                manifest, obligation_id, outcome, data_dir=config.paths.data_dir
+                manifest,
+                obligation_id,
+                outcome,
+                ports=ports,
+                data_dir=config.paths.data_dir,
             )
         # Preflight every decision before the first mutation: a reference the
         # answer does not resolve leaves the whole method without effect.
         decided = _planned_table_sources(manifest, paged, outcome.pages, secondary)
         adopted = _record_table_sources(decided, reasons)
-        artifact = compare_evidence(
+        artifact = decide(
             manifest,
             obligation_id,
             outcome,
-            state="applied" if adopted else "confirmed",
-            applied={"tables": len(decided), "reasons": dict(sorted(reasons.items()))},
+            applied="adopted",
+            reason="preference-secondary" if adopted else "confirmed",
+            applied_detail={
+                "tables": len(decided),
+                "reasons": dict(sorted(reasons.items())),
+            },
+            ports=ports,
             data_dir=config.paths.data_dir,
         )
     # A table with no page has no secondary side to compare: the capability
@@ -219,6 +228,17 @@ def _handle_table_smart_fusion_method(
         ),
         artifacts=[] if artifact is None else [artifact],
     )
+
+
+def _table_targets(
+    manifest: ProcessingManifest, tables: list[ManifestElement]
+) -> dict[int, tuple[str, ...]]:
+    """The ids each page's decision covers (H3): the tables the Core decided on."""
+    by_page: dict[int, list[str]] = {}
+    for element in tables:
+        if element.page_number is not None:
+            by_page.setdefault(element.page_number, []).append(element.id)
+    return {page: tuple(ids) for page, ids in by_page.items()}
 
 
 def _table_page_inputs(

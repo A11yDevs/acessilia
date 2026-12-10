@@ -28,6 +28,7 @@ from acessilia_core.pipeline.toolbox_fusion_compare import (
     compare_context,
     compare_operation,
 )
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.errors import (
     ToolboxInvalidInput,
     ToolboxOperationCancelled,
@@ -72,6 +73,9 @@ def _run(pages):
         context=_context(),
         toolbox=CONFIG.toolbox,
         target_id="ob-1",
+        target_ids={
+            page.page_number: tuple(page.primary_ids) for page in pages
+        },
     )
 
 
@@ -144,7 +148,7 @@ def test_every_refusal_is_a_typed_failure_and_never_a_success(
     assert outcome.ok is False
     assert outcome.pages == ()
     assert outcome.failure is not None
-    assert outcome.failure.state == "failed"
+    assert outcome.failure.applied == "degraded"
     assert outcome.failure.error_type == expected
 
 
@@ -182,7 +186,8 @@ def test_a_page_outside_the_published_bounds_never_reaches_the_wire(
 
     assert outcome.ok is False
     assert outcome.failure is not None
-    assert outcome.failure.state == "too_large"
+    assert outcome.failure.applied == "degraded"
+    assert outcome.failure.retryable is False
     assert outcome.failure.error_type == "CompareRequestTooLarge"
     assert fusion_compare.requests == []
 
@@ -190,7 +195,7 @@ def test_a_page_outside_the_published_bounds_never_reaches_the_wire(
 def test_the_evidence_of_a_failed_operation_names_the_pages_and_no_content(
     fusion_compare, tmp_path
 ):
-    from acessilia_core.pipeline.toolbox_fusion_compare import compare_evidence
+    from acessilia_core.pipeline.fusion_compare_evidence import compare_evidence
 
     fusion_compare.fail_over_pages = 1
     fusion_compare.fail_pages = {2}
@@ -200,13 +205,112 @@ def test_the_evidence_of_a_failed_operation_names_the_pages_and_no_content(
     manifest = build_manifest([element], [])
 
     artifact = compare_evidence(
-        manifest, "ob-1", outcome, state="failed", applied={}, data_dir=tmp_path
+        manifest, "ob-1", outcome, state="degraded", applied={}, data_dir=tmp_path
     )
 
     evidence = json.loads(Path(artifact.path).read_text(encoding="utf-8"))
-    assert evidence["state"] == "failed"
+    assert evidence["state"] == "degraded"
     assert evidence["failure"]["pages"] == [2]
+    assert evidence["failure"]["retryable"] is True
     assert evidence["obligation_id"] == "ob-1"
     serialized = json.dumps(evidence)
     assert "The text of page one." not in serialized
     assert "Text of page 2." not in serialized
+
+
+# ── The durable record of each atomic unit (option B, §8 ruling) ─────────────
+
+
+class _Store:
+    """The run's ``CapabilityRecords`` port, kept in memory."""
+
+    def __init__(self) -> None:
+        self.records: list[dict] = []
+
+    def record(self, decision: dict) -> None:
+        self.records.append(dict(decision))
+
+
+def _tracked_run(pages, store):
+    ports = RunPorts.none()
+    object.__setattr__(ports, "capability_records", store)
+    return compare_operation(
+        pages,
+        operation="skeleton_order",
+        context=_context(),
+        toolbox=CONFIG.toolbox,
+        ports=ports,
+        target_id="ob-1",
+        target_ids={page.page_number: tuple(page.primary_ids) for page in pages},
+    )
+
+
+def test_a_successful_operation_records_each_batch_as_the_operation_state(
+    fusion_compare,
+):
+    store = _Store()
+    outcome = _tracked_run(_pages(1), store)
+
+    assert outcome.ok is True
+    [record] = [decision.to_record() for decision in outcome.decisions(applied="adopted", reason="reordered")]
+    assert record["capability"] == "document.fusion.compare@1"
+    assert record["operation"] == "skeleton_order"
+    assert record["applied"] == "adopted"
+    assert record["reason"] == "reordered"
+    assert record["input_digest"] == outcome.batches[0].input_digest
+    assert record["scope"].startswith("pages:1|")
+    assert record["target_ids"] == ["p-1"]
+    assert record["response_fingerprint"].startswith("sha256:")
+    assert set(record["versions"]) == {"composition", "docstruct", "provider", "strategy"}
+    assert record["operation_id"] is None  # outside a job there is no journal row
+
+
+def test_a_failed_operation_records_the_atomic_unit_not_applied(
+    fusion_compare,
+):
+    """§8 ruling: the atomic unit is the whole operation.
+
+    The batch that had answered is ``not_applied`` because nothing of the
+    operation was applied, and the batch that failed is ``degraded`` with its
+    own digest and no response fingerprint (H2).
+    """
+    fusion_compare.fail_over_pages = 1
+    fusion_compare.fail_pages = {2}
+    outcome = _tracked_run(_pages(2), fusion_compare_store := _Store())
+
+    assert outcome.ok is False
+    decisions = [d.to_record() for d in outcome.decisions(applied="adopted", reason="reordered")]
+    assert [decision["applied"] for decision in decisions] == ["not_applied", "degraded"]
+    assert [decision["reason"] for decision in decisions] == [
+        "atomic_unit_not_applied",
+        "ToolboxProviderUnavailable",
+    ]
+    assert decisions[1]["response_fingerprint"] is None
+    assert decisions[1]["versions"] is None
+    assert decisions[1]["input_digest"].startswith("sha256:")
+    assert fusion_compare_store.records == []
+
+
+def test_a_cancelled_operation_is_recorded_before_it_propagates(fusion_compare):
+    fusion_compare.fail_with = ToolboxOperationCancelled("operation cancelled")
+    store = _Store()
+
+    with pytest.raises(ToolboxOperationCancelled):
+        _tracked_run(_pages(1), store)
+
+    [record] = store.records
+    assert record["applied"] == "cancelled"
+    assert record["operation"] == "skeleton_order"
+
+
+def test_an_invalid_answer_is_recorded_as_failed_before_it_propagates(
+    fusion_compare,
+):
+    fusion_compare.fail_with = ToolboxProviderOutputInvalid("provider output invalid")
+    store = _Store()
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        _tracked_run(_pages(1), store)
+
+    [record] = store.records
+    assert record["applied"] == "failed"

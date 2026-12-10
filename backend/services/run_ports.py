@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from acessilia_core.ports import RunOutcome, RunPorts
 from backend.config.settings import settings
+from backend.services import job_store
 from backend.services.cache import ContentCache
 from backend.services.job_checkpoint import FileJobCheckpoints
 from backend.services.model_call_metrics import model_call_metrics
@@ -17,6 +21,22 @@ def checkpoint_options() -> dict[str, dict[str, str]]:
     planner and dry-run options; the rest are in the run's ``CoreConfig``."""
     revision = {"processing_model_revision": settings.processing_model_revision}
     return {"enrichment": revision, "execution": revision}
+
+
+class JobCapabilityRecords:
+    """The core's ``CapabilityRecords`` port for one job, on ``history.db``.
+
+    Option B (#1130/#1135): the compact record of what the Core did with a
+    capability answer, a child of the job's attempt row. A job without an
+    attempt has nowhere to attach it, and the write is skipped.
+    """
+
+    def __init__(self, job_id: str) -> None:
+        self.job_id = job_id
+
+    def record(self, decision: Mapping[str, Any]) -> None:
+        """Store one decision; the store validates the canonical state."""
+        job_store.save_capability_record(self.job_id, decision)
 
 
 def service_run_ports(
@@ -36,7 +56,8 @@ def service_run_ports(
         operations=JobOperations(task_id) if task_id else None,
         outcome=outcome or RunOutcome(),
         admission=model_call_metrics,
+        capability_records=JobCapabilityRecords(task_id) if task_id else None,
     )
 
 
-__all__ = ["service_run_ports"]
+__all__ = ["JobCapabilityRecords", "checkpoint_options", "service_run_ports"]
