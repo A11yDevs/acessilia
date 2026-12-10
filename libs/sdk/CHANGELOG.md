@@ -11,8 +11,10 @@ can see are recorded here, newest first.
   `judge_page` and `page_judgement` emit a `DeprecationWarning` when awaited,
   and otherwise behave as before. Call `ToolboxPdfClient.render` and
   `ToolboxAdjudicateClient.judge_page` instead; no composite capability replaces
-  them. The `judge` command is unchanged and does not warn. The README states
-  the known consumers and the exit criterion (#1136, D-F3-5).
+  them. The `judge` command is unchanged and does not warn. The alias is
+  removed when no first-party caller remains and at least one SDK minor release
+  has shipped carrying the deprecation, or at the next SDK major, whichever comes
+  first. The README states the known consumers (#1136, D-F3-5).
 - **Changed** Caller-facing text raised or printed by `acessilia_sdk.toolbox.catalog`,
   `acessilia_sdk.toolbox.client` and `acessilia_sdk.cli` now resolves through
   `acessilia_sdk.i18n` (pt-BR and en catalogs under

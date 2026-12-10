@@ -85,9 +85,10 @@ capabilities (#1136, decision D-F3-5 Option A). `render_judge_page`,
   composition and does not warn, and this repository's tests of the alias. The
   core calls the two clients itself. Consumers outside the repository are not
   known.
-- **Exit criterion:** the alias is removed once nothing in this repository calls
-  the three functions and the `judge` command no longer needs the module. The
-  removal is announced in the [changelog](CHANGELOG.md).
+- **Exit criterion:** the alias is removed when no first-party caller remains
+  and at least one SDK minor release has shipped carrying the deprecation, or at
+  the next SDK major, whichever comes first. The removal is announced in the
+  [changelog](CHANGELOG.md).
 
 ## Configuring a client
 

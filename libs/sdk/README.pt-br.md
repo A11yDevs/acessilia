@@ -86,9 +86,10 @@ as substitui.
   composição e não avisa, e os testes do alias neste repositório. O core chama
   os dois clientes por conta própria. Não se conhecem consumidores fora do
   repositório.
-- **Critério de saída:** o alias é removido quando nada neste repositório chamar
-  as três funções e o comando `judge` não precisar mais do módulo. A remoção é
-  anunciada no [changelog](CHANGELOG.pt-br.md).
+- **Critério de saída:** o alias é removido quando não restar nenhum chamador do
+  próprio projeto e pelo menos uma versão minor do SDK tiver sido lançada com a
+  descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro. A
+  remoção é anunciada no [changelog](CHANGELOG.pt-br.md).
 
 ## Configurar um cliente
 
