@@ -385,29 +385,17 @@ def _checked(item: Any, key: str, name: str, expected: type) -> Any:
     return value
 
 
-def _text(item: Any, key: str, name: str) -> str:
-    return _checked(item, key, name, str)
-
-
-def _integer(item: Any, key: str, name: str) -> int:
-    return _checked(item, key, name, int)
-
-
-def _flag(item: Any, key: str, name: str) -> bool:
-    return _checked(item, key, name, bool)
-
-
 def parse_repair_headings(document: dict[str, Any]) -> tuple[HeadingUpdate, ...]:
     updates: list[HeadingUpdate] = []
     for item in _list_field(document, "updates"):
         updates.append(
             HeadingUpdate(
-                id=_text(item, "id", "heading update"),
-                new_level=_integer(item, "new_level", "heading update"),
-                demote_title_to_heading=_flag(
-                    item, "demote_title_to_heading", "heading update"
+                id=_checked(item, "id", "heading update", str),
+                new_level=_checked(item, "new_level", "heading update", int),
+                demote_title_to_heading=_checked(
+                    item, "demote_title_to_heading", "heading update", bool
                 ),
-                changed=_flag(item, "changed", "heading update"),
+                changed=_checked(item, "changed", "heading update", bool),
             )
         )
     return tuple(updates)
@@ -428,9 +416,9 @@ def parse_extract_line_numbers(
             )
         results.append(
             LineNumbersResult(
-                id=_text(item, "id", "line-number result"),
-                changed=_flag(item, "changed", "line-number result"),
-                text=_text(item, "text", "line-number result"),
+                id=_checked(item, "id", "line-number result", str),
+                changed=_checked(item, "changed", "line-number result", bool),
+                text=_checked(item, "text", "line-number result", str),
                 line_numbers=tuple(numbers),
             )
         )
@@ -447,8 +435,8 @@ def parse_chunk_verse(document: dict[str, Any]) -> tuple[VerseSplitResult, ...]:
             )
         splits.append(
             VerseSplitResult(
-                id=_text(item, "id", "verse split"),
-                chunks=tuple(_text(chunk, "text", "verse chunk") for chunk in chunks),
+                id=_checked(item, "id", "verse split", str),
+                chunks=tuple(_checked(chunk, "text", "verse chunk", str) for chunk in chunks),
             )
         )
     return tuple(splits)
@@ -475,14 +463,14 @@ def parse_join_tail(document: dict[str, Any]) -> tuple[TailJoinPagePlan, ...]:
         joined_text = item.get("joined_text") if isinstance(item, dict) else None
         plans.append(
             TailJoinPagePlan(
-                page_number=_integer(item, "page_number", "tail-join plan"),
+                page_number=_checked(item, "page_number", "tail-join plan", int),
                 position=position,
-                changed=_flag(item, "changed", "tail-join plan"),
+                changed=_checked(item, "changed", "tail-join plan", bool),
                 survivor_id=survivor if isinstance(survivor, str) else None,
                 removed_ids=tuple(removed),
                 joined_text=joined_text if isinstance(joined_text, str) else None,
-                before_count=_integer(item, "before_count", "tail-join plan"),
-                after_count=_integer(item, "after_count", "tail-join plan"),
+                before_count=_checked(item, "before_count", "tail-join plan", int),
+                after_count=_checked(item, "after_count", "tail-join plan", int),
             )
         )
     return tuple(plans)
@@ -501,8 +489,8 @@ def parse_xycut_order(document: dict[str, Any]) -> tuple[PageOrder, ...]:
             )
         orders.append(
             PageOrder(
-                page_number=_integer(item, "page_number", "reading-order result"),
-                changed=_flag(item, "changed", "reading-order result"),
+                page_number=_checked(item, "page_number", "reading-order result", int),
+                changed=_checked(item, "changed", "reading-order result", bool),
                 ordered_ids=tuple(ordered),
             )
         )
