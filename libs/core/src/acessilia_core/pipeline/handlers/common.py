@@ -17,7 +17,6 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from pathlib import Path
 from typing import Any
 
-from acessilia_core.agents.fusion_agent import FusionAgent
 from acessilia_core.blocking import run_blocking
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
@@ -94,17 +93,6 @@ class _StepCheckpoint:
                 self._pending = 0
                 payload = self._manifest.model_dump(mode="json", by_alias=True)
                 await run_blocking(self._save, self._obligation_id, payload)
-
-
-def _fusion_agent() -> FusionAgent:
-    """Fusion agent used to reach the deterministic fusion primitives.
-
-    The `docstruct` functions take classified blocks, counters and tuning
-    parameters; `FusionAgent.process_*` is the in-repo entry point that supplies
-    them, so handlers call that instead of a primitive whose signature they would
-    otherwise have to guess.
-    """
-    return FusionAgent()
 
 
 def _target_elements(

@@ -57,19 +57,6 @@
       "libs/sdk/src/acessilia_sdk/toolbox/catalog.py:_catalog_for"
     ],
     [
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.audit_document",
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.extract_line_numbers"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.move_header_footer_to_end",
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.normalize_formula",
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.normalize_text",
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.refine_reading_order"
-    ],
-    [
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.process_audit_document",
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.process_move_header_footer_to_end",
-      "libs/core/src/acessilia_core/agents/fusion_agent.py:FusionAgent.process_refine_reading_order",
       "libs/core/src/acessilia_core/agents/output_schemas.py:DataOutput.normalize_empty_optional_strings",
       "libs/core/src/acessilia_core/agents/output_schemas.py:VisionOutput.normalize_empty_formula_latex",
       "libs/core/src/acessilia_core/pipeline/canonical_builder.py:sanitize_canonical_document",
@@ -205,7 +192,7 @@
     ]
   ],
   "totals": {
-    "groups": 45,
-    "functions_in_groups": 112
+    "groups": 43,
+    "functions_in_groups": 103
   }
 }

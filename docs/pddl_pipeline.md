@@ -322,19 +322,24 @@ Compilation rules:
 - the PDDL domain itself is unchanged — `dual-provider-fusion` is just another
   `method` symbol with its own `supports`/`admissible`/`execution-cost`.
 
-The `FusionAgent` (`libs/core/src/acessilia_core/agents/fusion_agent.py`) exposes the
-deterministic tools `fuse_providers`, `audit_document`, `classify_block` and
-`needs_reinfer` over the pure `docstruct` library, following the same
-deterministic-core + optional-Agno-envelope pattern as the
-Informational-Structural agent. See [docstruct_algorithms.md](docstruct_algorithms.md)
-for how the underlying algorithms work.
+The `FusionAgent` wrapped the deterministic tools `fuse_providers`,
+`audit_document`, `classify_block` and `needs_reinfer` over the pure
+`docstruct` library as Agno tools, following the same deterministic-core +
+optional-Agno-envelope pattern as the Informational-Structural agent. Once
+the C-04 and C-05 migrations (#1119, #1130) moved their callers onto
+`docstruct` and the toolbox capabilities directly, the wrapper had no
+remaining call site and was retired (#1137); see
+[docstruct_algorithms.md](docstruct_algorithms.md) for how the underlying
+algorithms work.
 
 ### 5.3 Post-processing tools added for Dr.DocBench (PR #125)
 
 `FusionAgent` gained the deterministic post-processing tools
 (`chunk_verse`, `extract_line_numbers`, `join_tail`, `guard_repetition`,
 `normalize_text`, `normalize_formula`, `refine_reading_order`,
-`move_header_footer_to_end`).
+`move_header_footer_to_end`); C-04 and C-05 (#1119, #1130) later moved
+their callers onto `document.structure.repair@1` directly, and the
+now-unused `FusionAgent` wrapper was retired (#1137).
 
 The domain v2.3 adds the matching obligation kinds (`adjudicate-page`,
 `fuse-providers`, `refine-reading-order`, `normalize-formula`,

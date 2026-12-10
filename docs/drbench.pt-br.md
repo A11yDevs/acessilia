@@ -155,8 +155,10 @@ As capacidades também são obrigações de primeira classe no domínio PDDL v2.
 (`adjudicate-page`, `fuse-providers`, `chunk-verse`, `join-tail-blocks`, ...).
 Elas também foram expostas como tools de agentes Agno (`FusionAgent`,
 `AdjudicationAgent`, `PageLevelAgent`, `OrderAdjudicationAgent`,
-`TableSpecialistAgent`); destes, só o `FusionAgent` permanece, e os outros
-quatro foram aposentados (#1138).
+`TableSpecialistAgent`); todos os cinco foram aposentados, os outros quatro
+primeiro (#1138) e o `FusionAgent` por último, quando as migrações do Core
+nas issues #1119 e #1130 moveram seus últimos call sites diretamente para as
+capacidades determinísticas (#1137).
 
 **Ressalva de método:** a melhor submissão, `hyb-v29-judge2-televm-adf-tj3`
 (EvalAI 71.01, além do método do artigo), fez 87.33 no dev: um gap dev→test de

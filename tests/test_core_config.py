@@ -829,7 +829,6 @@ def test_the_caller_scan_sees_a_method_call_that_leaves_out_the_paths() -> None:
 
 def test_the_agno_tools_refuse_to_run_without_their_agent_config(tmp_path) -> None:
     """No bridge: an Agno tool without a run takes the config its agent was built with."""
-    from acessilia_core.agents.fusion_agent import FusionAgent
     from acessilia_core.agents.informational_structural import (
         InformationalStructuralAgent,
     )
@@ -838,12 +837,9 @@ def test_the_agno_tools_refuse_to_run_without_their_agent_config(tmp_path) -> No
         InformationalStructuralAgent(extractor=object()).extract_processing_manifest(
             str(tmp_path / "doc.pdf")
         )
-    with pytest.raises(RuntimeError, match="config="):
-        FusionAgent().fuse_providers(str(tmp_path / "doc.pdf"))
 
 
 def test_the_agno_tools_run_with_their_agent_config(monkeypatch, tmp_path) -> None:
-    from acessilia_core.agents.fusion_agent import FusionAgent
     from acessilia_core.agents.informational_structural import (
         InformationalStructuralAgent,
     )
@@ -855,22 +851,14 @@ def test_the_agno_tools_run_with_their_agent_config(monkeypatch, tmp_path) -> No
         seen["process"] = groups
         return SimpleNamespace(model_dump=lambda **_k: {})
 
-    def fuse(self, _path, **options):
-        seen["fuse"] = options
-        return {}
-
     monkeypatch.setattr(InformationalStructuralAgent, "process", process)
-    monkeypatch.setattr(FusionAgent, "process_fuse_providers", fuse)
 
     InformationalStructuralAgent(extractor=object(), config=config).extract_processing_manifest(
         str(tmp_path / "doc.pdf")
     )
-    FusionAgent(config=config).fuse_providers(str(tmp_path / "doc.pdf"))
 
     assert all(seen["process"][name] is getattr(config, name)
                for name in ("document", "fusion", "toolbox", "paths"))
-    assert seen["fuse"]["secondary_provider"] == "from-the-agent"
-    assert seen["fuse"]["toolbox"] is config.toolbox
 
 
 def test_the_caller_scan_matches_the_orchestrator_by_its_receiver() -> None:

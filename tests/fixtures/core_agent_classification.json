@@ -24,11 +24,6 @@
     "class": "operational",
     "lifecycle": "legacy"
   },
-  "fusion_agent": {
-    "kind": "agent",
-    "class": "operational",
-    "lifecycle": "legacy"
-  },
   "informational_structural": {
     "kind": "agent",
     "class": "operational",
