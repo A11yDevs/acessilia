@@ -285,7 +285,7 @@ def _cleanup_task_operations(task_id: str) -> None:
 async def _execute_pipeline(
     file_path: Path, status_callback: Callable[[str], Coroutine[Any, Any, None]] | None, mode: str,
     custom_prompt: str | None, thinking_mode: bool, config: CoreConfig,
-    task_id: str, run_outcome: RunOutcome,
+    task_id: str, run_outcome: RunOutcome, attempt_id: str | None = None,
 ) -> str | dict[str, Any]:
     try:
         return await agente.execute(
@@ -298,7 +298,9 @@ async def _execute_pipeline(
             thinking_mode=thinking_mode,
             config=config,
             model_calls=get_model_calls(),
-            ports=service_run_ports(task_id, outcome=run_outcome),
+            ports=service_run_ports(
+                task_id, attempt_id=attempt_id, outcome=run_outcome
+            ),
         )
     except Exception:
         # A cancellation that arrives while the extraction thread is
@@ -325,6 +327,7 @@ async def process(
     config: CoreConfig,
     settings_snapshot: Settings | None = None,
     outcome: RunOutcome | None = None,
+    attempt_id: str | None = None,
 ) -> dict[str, Any]:
     """Process one document and return its canonical document.
 
@@ -351,6 +354,10 @@ async def process(
     origin to ``cache``, a run that reused checkpoints sets ``resumed`` and
     the phases, and a fresh run sets ``produced``. A caller that omits it gets
     an object nobody reads.
+
+    ``attempt_id`` is the attempt this execution persisted, when there is one:
+    it reaches the ``CapabilityRecords`` port, so a record is never attached to
+    the job's pointer, which a failed attempt-start leaves stale (#1130 AR-01).
     """
     run_outcome = outcome if outcome is not None else RunOutcome()
     external_task_id = task_id is not None
@@ -397,10 +404,7 @@ async def process(
 
         if not resumed:
             state_manager.atualizar(
-                task_id,
-                etapa=t(STAGE_PREPARING_FILE),
-                progresso=0.1,
-            )
+                task_id, etapa=t(STAGE_PREPARING_FILE), progresso=0.1)
         state_manager.verificar_cancelamento(task_id)
 
         if status_callback and not resumed:
@@ -408,16 +412,12 @@ async def process(
 
         if not resumed:
             state_manager.atualizar(
-                task_id,
-                etapa=t(STAGE_PROCESSING_WITH_AI),
-                progresso=0.3,
-            )
+                task_id, etapa=t(STAGE_PROCESSING_WITH_AI), progresso=0.3)
         state_manager.verificar_cancelamento(task_id)
 
         resultado = await _execute_pipeline(
             file_path, status_callback, mode, custom_prompt, thinking_mode,
-            config, task_id, run_outcome,
-        )
+            config, task_id, run_outcome, attempt_id)
 
         canonical_metadata: dict[str, Any] | None = None
         technical_warnings: list[str] | None = None

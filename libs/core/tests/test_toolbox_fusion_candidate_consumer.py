@@ -348,9 +348,9 @@ def test_catalog_does_not_advertise_an_unpublished_fusion_capability():
 
     Toolbox PR #266 registers no public ``fusion-candidate@1`` capability, so
     ``dual-provider-fusion`` keeps its existing ``document.structure.extract``
-    requirements and the comparison methods stay transitional. When a
-    maintainer-authorized capability is published, this guard is the place to
-    change with the catalog activation.
+    requirements. The comparison methods left the transitional set when the
+    published ``document.fusion.compare@1`` (#1130) replaced their local
+    computation, so they declare that capability instead.
     """
     from acessilia_core.planning.toolbox_gate import (
         LOCAL_METHODS,
@@ -359,8 +359,12 @@ def test_catalog_does_not_advertise_an_unpublished_fusion_capability():
 
     requirements = METHOD_TOOLBOX_REQUIREMENTS["dual-provider-fusion"](_config(Path(".")))
     assert all(requirement.capability_id != "fusion-candidate@1" for requirement in requirements)
-    assert "table-smart-fusion" in LOCAL_METHODS
-    assert "agreement-rule" in LOCAL_METHODS
+    assert "table-smart-fusion" not in LOCAL_METHODS
+    assert "agreement-rule" not in LOCAL_METHODS
+    comparison = METHOD_TOOLBOX_REQUIREMENTS["table-smart-fusion"](_config(Path(".")))
+    assert [requirement.capability_id for requirement in comparison] == [
+        "document.fusion.compare"
+    ]
 
 
 def test_provider_error_does_not_fall_back_to_local_fusion(tmp_path, monkeypatch):

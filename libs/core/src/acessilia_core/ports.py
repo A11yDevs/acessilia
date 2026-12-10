@@ -164,6 +164,27 @@ class RemoteOperations(Protocol):
         """Mark the call finished."""
 
 
+class CapabilityRecords(Protocol):
+    """Where a capability decision becomes a durable record (option B).
+
+    The maintainer ratified option B for the C-05/C-10 observability
+    (2026-12-10): the operational journal in ``history.db`` carries the call in
+    flight, and this port carries the compact record of what the Core did with
+    the answer, through the helper of
+    :mod:`acessilia_core.capability_records`. The service owns the storage; the
+    core only describes the decision.
+
+    ``record`` takes the JSON-ready record the helper builds (capability,
+    operation, scope, input_digest, target_ids, applied and the nullable
+    response fingerprint, versions and journal operation id). It may raise: the
+    helper logs and continues, because a record that could not be stored must
+    not fail the document it describes.
+    """
+
+    def record(self, decision: Mapping[str, Any]) -> None:
+        """Store one decision durably, replacing an earlier one with its key."""
+
+
 class AdmissionObserver(Protocol):
     """Receives the admission signals the hosting service aggregates (#829).
 
@@ -320,6 +341,9 @@ class RunPorts:
     #: Default-off delivery adapter, separate from legacy formula enrichment.
     #: This does not enable durable submission or logical consumption (#640).
     formula_recognition_delivery: FormulaRecognitionDelivery | None = None
+    #: Where a capability decision becomes durable (option B, #1130/#1135);
+    #: ``None`` outside a job, where there is no record to attach it to.
+    capability_records: CapabilityRecords | None = None
 
     @classmethod
     def none(cls) -> RunPorts:

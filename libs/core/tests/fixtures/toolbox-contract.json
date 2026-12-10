@@ -536,6 +536,33 @@
       }
     },
     {
+      "id": "document.fusion.compare",
+      "version": 1,
+      "providers": [
+        "docstruct-fusion"
+      ],
+      "input": {
+        "schema": "artifact/fusion-compare-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/fusion-compare-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 60
+      }
+    },
+    {
       "id": "document.layout.analyze",
       "version": 1,
       "providers": [
@@ -1264,7 +1291,8 @@
     {
       "id": "docstruct-fusion",
       "capabilities": [
-        "document.fusion.candidate"
+        "document.fusion.candidate",
+        "document.fusion.compare"
       ]
     },
     {

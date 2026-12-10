@@ -25,9 +25,17 @@ secondary provider (``fusion.apply_page_routes``). So, per page:
   primary blocks anywhere, so the method fails and the obligation goes to
   human review.
 
-The method restores the primary provider's own content and applies no
-preference between the providers, so unlike ``skeleton-order`` it does not
-require the calibrated docling + mineru pair.
+The comparison that decides which primary blocks the page lost is the
+Toolbox's ``document.fusion.compare@1`` since #1130 (C-05, ``D-F2-3``):
+``operation="rescue_omitted"`` receives the page as the manifest carries it and
+the primary blocks the routed extraction replaced, and answers the insertions
+with their anchors. The Core keeps every mutation it owns -- the manifest
+record validation, the generated ids, ``rescued_by``, the parent reset, the
+splice, the renumbering and the derived needs -- and applies all the insertions
+of the operation at once, after the whole answer was verified. The method
+restores the primary provider's own content and applies no preference between
+the providers, so unlike ``skeleton-order`` it does not require the calibrated
+docling + mineru pair.
 
 The restored blocks arrive after the processing needs were derived, so the
 method derives theirs (#594) and adds them as ordinary obligations; the
@@ -36,8 +44,8 @@ executor selects what a handler adds and replans for it.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
@@ -60,9 +68,18 @@ from acessilia_core.manifest.models import (
 from acessilia_core.manifest.toolbox_unicode_repair import (
     detect_document_evidence_result,
 )
-from acessilia_core.pipeline.elements import _element_bbox
+from acessilia_core.pipeline.fusion_compare_answers import RescueInsertion, RescuePage
+from acessilia_core.pipeline.fusion_compare_evidence import decide, failure_result
+from acessilia_core.pipeline.fusion_compare_wire import (
+    PageInput,
+    element_payload,
+    manifest_page_size,
+    page_input,
+)
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
+    _page_elements,
+    _page_target_ids,
     _target_elements,
 )
 from acessilia_core.pipeline.handlers.messages import (
@@ -74,13 +91,15 @@ from acessilia_core.pipeline.handlers.messages import (
 )
 from acessilia_core.pipeline.handlers.structure import unique_element_id
 from acessilia_core.pipeline.secondary import (
-    _MIN_BLOCK_IOU,
-    _MIN_BLOCK_TEXT_RATIO,
     _load_secondary_extraction,
     _SecondaryExtraction,
 )
-from docstruct.fusion.noise import is_legitimate_text
-from docstruct.fusion.similarity import is_duplicate, pair_block
+from acessilia_core.pipeline.toolbox_fusion_compare import (
+    compare_context,
+    compare_operation,
+)
+from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
 
 #: Element types whose text the method rescues. Tables, formulas and pictures
 #: are what the router took the secondary page for; page headers and footers
@@ -171,67 +190,121 @@ def _format_rescue_summary(
     return "; ".join(parts)
 
 
-def _handle_rescue_omitted_method(
-    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
-) -> MethodResult:
-    """Restore the primary text blocks missing from the obligation's pages."""
+@dataclass(frozen=True)
+class _RescuePlan:
+    """What the method will do, once its preconditions hold."""
+
+    secondary: _SecondaryExtraction
+    routed: list[int]
+    kept: list[int]
+
+
+def _rescue_route(
+    manifest: ProcessingManifest, obligation_id: str
+) -> tuple[MethodResult | None, _RescuePlan | None]:
+    """The pages to rescue and the extraction to compare against.
+
+    ``routed`` is the pages the manifest took from the secondary provider -- the
+    only ones that can have lost a primary block -- and ``kept`` the others,
+    which already carry it. The first item is the method's failure, when a
+    precondition rules the method out.
+    """
     elements = _target_elements(manifest, obligation_id)
     pages = sorted({e.page_number for e in elements if e.page_number is not None})
     if not pages:
-        return _missing_obligation(obligation_id)
-
+        return _missing_obligation(obligation_id), None
     fused = _fused_pages(manifest, pages)
     if fused:
-        return MethodResult(
-            success=False,
-            validated=False,
-            message=t(MSG_RESCUE_FUSED_PAGES).format(pages=_pages(fused)),
+        return (
+            MethodResult(
+                success=False,
+                validated=False,
+                message=t(MSG_RESCUE_FUSED_PAGES).format(pages=_pages(fused)),
+            ),
+            None,
         )
-
     secondary, problem = _load_secondary_extraction(manifest)
     if secondary is None:
-        return MethodResult(success=False, validated=False, message=problem)
-
+        return MethodResult(success=False, validated=False, message=problem), None
     routed, kept, failure = _classify_rescue_pages(manifest, pages, secondary)
     if failure is not None:
+        return failure, None
+    return None, _RescuePlan(secondary, routed, kept)
+
+
+def _handle_rescue_omitted_method(
+    manifest: ProcessingManifest,
+    obligation_id: str,
+    *,
+    config: CoreConfig,
+    ports: RunPorts,
+) -> MethodResult:
+    """Restore the primary text blocks missing from the obligation's pages."""
+    failure, plan = _rescue_route(manifest, obligation_id)
+    if failure is not None:
         return failure
+    assert plan is not None
+    secondary, routed, kept = plan.secondary, plan.routed, plan.kept
+
+    donors = {
+        page: _primary_elements(secondary.replaced_primary[page], page)
+        for page in routed
+    }
+    outcome = (
+        compare_operation(
+            _rescue_page_inputs(manifest, secondary, routed, donors),
+            operation="rescue_omitted",
+            context=compare_context(
+                manifest,
+                primary_provider=secondary.provider,
+                secondary_provider=str(
+                    (manifest.extractor.configuration or {}).get("toolbox_provider") or ""
+                ),
+            ),
+            toolbox=config.toolbox,
+            ports=ports,
+            target_id=obligation_id,
+            target_ids=_page_target_ids(manifest, routed),
+        )
+        if routed
+        else None
+    )
+    if outcome is not None and outcome.failure is not None:
+        return failure_result(
+            manifest,
+            obligation_id,
+            outcome,
+            ports=ports,
+            data_dir=config.paths.data_dir,
+        )
 
     present = {element.id for element in manifest.elements}
-    complete: list[int] = []
-    restored: dict[int, int] = {}
-    for page in routed:
-        count = _rescue_page(
+    planned = _planned_rescues(
+        manifest,
+        routed,
+        donors,
+        {} if outcome is None else _insertions(outcome.pages),
+        present,
+    )
+    restored, complete = _splice_rescues(manifest, routed, planned)
+    artifact = None
+    if outcome is not None:
+        artifact = decide(
             manifest,
-            page,
-            _page_elements(manifest, page),
-            secondary.replaced_primary[page],
+            obligation_id,
+            outcome,
+            applied="adopted",
+            reason="restored" if restored else "confirmed",
+            detail={
+                "insertions": dict(sorted(restored.items())),
+                "pages_without_content": sorted(complete),
+                "primary_kept_pages": sorted(kept),
+            },
+            ports=ports,
+            data_dir=config.paths.data_dir,
         )
-        if count:
-            restored[page] = count
-        else:
-            complete.append(page)
     if restored:
-        _renumber(manifest, set(restored))
-        restored_elements = [
-            element for element in manifest.elements if element.id not in present
-        ]
-        unicode_repair_evidence = None
-        overflow_observations: tuple[Observation, ...] = ()
-        if normalize_unicode_mode(config.document.legacy_unicode_repair) != "off":
-            detection = detect_document_evidence_result(
-                restored_elements,
-                language=manifest.language or "pt-BR",
-                toolbox=config.toolbox,
-            )
-            unicode_repair_evidence = detection.evidence
-            overflow_observations = detection.observations
-        _add_restored_needs(
-            manifest,
-            restored_elements,
-            legacy_unicode_repair=config.document.legacy_unicode_repair,
-            unicode_repair_evidence=unicode_repair_evidence,
-            extra_observations=overflow_observations,
-        )
+        _derive_restored_needs(manifest, present, config=config)
 
     return MethodResult(
         success=True,
@@ -239,7 +312,148 @@ def _handle_rescue_omitted_method(
         message=_format_rescue_summary(
             restored=restored, complete=complete, kept=kept
         ),
+        artifacts=[] if artifact is None else [artifact],
     )
+
+
+def _rescue_page_inputs(
+    manifest: ProcessingManifest,
+    secondary: _SecondaryExtraction,
+    routed: Sequence[int],
+    donors: Mapping[int, list[ManifestElement]],
+) -> list[PageInput]:
+    """One request page per routed page, after the docling + mineru guard.
+
+    The page as the manifest carries it is the primary side and the primary
+    rows the routed extraction replaced are the secondary one: the recovery
+    direction is the opposite of the other operations', and sending the
+    ordinary secondary extraction here would invert it.
+    """
+    return [
+        page_input(
+            page,
+            primary=[
+                element_payload(element, page_number=page)
+                for element in _page_elements(manifest, page)
+            ],
+            secondary=[
+                element_payload(element, page_number=page) for element in donors[page]
+            ],
+            primary_size=manifest_page_size(manifest, page),
+            secondary_size=manifest_page_size(manifest, page),
+        )
+        for page in routed
+    ]
+
+
+def _splice_rescues(
+    manifest: ProcessingManifest,
+    routed: Sequence[int],
+    planned: Mapping[int, dict[int, list[ManifestElement]]],
+) -> tuple[dict[int, int], list[int]]:
+    """Splice every page's planned insertions; the pages that needed none."""
+    restored: dict[int, int] = {}
+    complete: list[int] = []
+    for page in routed:
+        page_inserts = planned.get(page) or {}
+        count = (
+            _splice_rescued_elements(
+                manifest, _page_elements(manifest, page), page_inserts
+            )
+            if page_inserts
+            else 0
+        )
+        if count:
+            restored[page] = count
+        else:
+            complete.append(page)
+    return restored, complete
+
+
+def _derive_restored_needs(
+    manifest: ProcessingManifest, present: set[str], *, config: CoreConfig
+) -> None:
+    """Renumber the restored blocks into the manifest and derive their needs."""
+    pages = {
+        element.page_number
+        for element in _restored(manifest, present)
+        if element.page_number is not None
+    }
+    _renumber(manifest, pages)
+    restored_elements = _restored(manifest, present)
+    unicode_repair_evidence = None
+    overflow_observations: tuple[Observation, ...] = ()
+    if normalize_unicode_mode(config.document.legacy_unicode_repair) != "off":
+        detection = detect_document_evidence_result(
+            restored_elements,
+            language=manifest.language or "pt-BR",
+            toolbox=config.toolbox,
+        )
+        unicode_repair_evidence = detection.evidence
+        overflow_observations = detection.observations
+    _add_restored_needs(
+        manifest,
+        restored_elements,
+        legacy_unicode_repair=config.document.legacy_unicode_repair,
+        unicode_repair_evidence=unicode_repair_evidence,
+        extra_observations=overflow_observations,
+    )
+
+
+def _restored(
+    manifest: ProcessingManifest, present: set[str]
+) -> list[ManifestElement]:
+    """The elements the splice added, in manifest order."""
+    return [element for element in manifest.elements if element.id not in present]
+
+
+def _insertions(answers: Sequence[RescuePage]) -> dict[int, tuple[RescueInsertion, ...]]:
+    """The capability's insertions by page."""
+    return {answer.page_number: answer.insertions for answer in answers}
+
+
+def _planned_rescues(
+    manifest: ProcessingManifest,
+    routed: Sequence[int],
+    donors: Mapping[int, list[ManifestElement]],
+    answers: Mapping[int, tuple[RescueInsertion, ...]],
+    present: set[str],
+) -> dict[int, dict[int, list[ManifestElement]]]:
+    """Each page's insertions by anchor index, with the ids the Core generates.
+
+    Nothing is mutated here: the answer is resolved against the page the Core
+    will splice into, and the ids are chosen in page order against a set that
+    grows with them, exactly as the per-page splice did, so the result does not
+    depend on how the capability batched its pages. An answer that names a page
+    or an anchor this manifest no longer has is refused instead of applied.
+    """
+    existing = set(present)
+    provider = str((manifest.extractor.configuration or {}).get("toolbox_provider") or "")
+    planned: dict[int, dict[int, list[ManifestElement]]] = {}
+    for page in routed:
+        current = _page_elements(manifest, page)
+        index_by_id = {element.id: index for index, element in enumerate(current)}
+        inserts: dict[int, list[ManifestElement]] = {}
+        for insertion in answers.get(page, ()):
+            anchor = (
+                -1
+                if insertion.after_primary_id is None
+                else index_by_id.get(insertion.after_primary_id, -2)
+            )
+            if anchor == -2:
+                raise ToolboxProviderOutputInvalid(
+                    "The Toolbox fusion compare capability answered an anchor that is "
+                    f"no longer on page {page}"
+                )
+            donor = donors[page][insertion.secondary_source_index]
+            rescued = _build_rescued_element(
+                donor, page=page, existing_ids=existing, provider=provider
+            )
+            existing.add(rescued.id)
+            inserts.setdefault(anchor, []).append(rescued)
+        if inserts:
+            planned[page] = inserts
+    return planned
 
 
 def _add_restored_needs(
@@ -297,11 +511,6 @@ def _pages(pages: Any) -> str:
     return ", ".join(map(str, sorted(pages)))
 
 
-def _page_elements(manifest: ProcessingManifest, page: int) -> list[ManifestElement]:
-    return sorted(
-        (element for element in manifest.elements if element.page_number == page),
-        key=lambda element: element.reading_order,
-    )
 
 
 def _primary_elements(
@@ -343,48 +552,6 @@ def _build_rescued_element(
     return rescued
 
 
-def _collect_page_rescues(
-    manifest: ProcessingManifest,
-    page: int,
-    current: list[ManifestElement],
-    rows: list[dict[str, Any]],
-) -> dict[int, list[ManifestElement]]:
-    primary = _primary_elements(rows, page)
-    parent_types = {element.id: element.type for element in primary}
-    boxes = [_element_bbox(element, manifest) for element in current]
-    texts = [element.text for element in current]
-    page_text = "\n".join(element.text or "" for element in current)
-    used: set[int] = set()
-    existing = {element.id for element in manifest.elements}
-    provider = str((manifest.extractor.configuration or {}).get("toolbox_provider") or "")
-
-    #: index in ``current`` after which a rescued block goes (-1: page start)
-    inserts: dict[int, list[ManifestElement]] = {}
-    anchor = -1
-    for element in primary:
-        box = _element_bbox(element, manifest)
-        match = pair_block(
-            box,
-            element.text or "",
-            boxes if box is not None else [],
-            texts,
-            used,
-            min_iou=_MIN_BLOCK_IOU,
-            min_text_ratio=_MIN_BLOCK_TEXT_RATIO,
-        )
-        if match is not None:
-            used.add(match)
-            anchor = match
-            continue
-        if not _omitted(element, page_text, parent_types):
-            continue
-        rescued = _build_rescued_element(
-            element, page=page, existing_ids=existing, provider=provider
-        )
-        inserts.setdefault(anchor, []).append(rescued)
-    return inserts
-
-
 def _splice_rescued_elements(
     manifest: ProcessingManifest,
     current: list[ManifestElement],
@@ -400,53 +567,6 @@ def _splice_rescued_elements(
     added = len(ordered) - len(manifest.elements)
     manifest.elements = ordered
     return added
-
-
-def _rescue_page(
-    manifest: ProcessingManifest,
-    page: int,
-    current: list[ManifestElement],
-    rows: list[dict[str, Any]],
-) -> int:
-    """Insert the omitted primary blocks of ``page``; returns how many."""
-    inserts = _collect_page_rescues(manifest, page, current, rows)
-    if not inserts:
-        return 0
-    return _splice_rescued_elements(manifest, current, inserts)
-
-
-def _omitted(
-    element: ManifestElement, page_text: str, parent_types: Mapping[str, str]
-) -> bool:
-    """Whether an unpaired primary block is legitimate text the page lacks.
-
-    The page lacks it unless its text, whitespace and case folded, is part of
-    the page's text: the secondary provider may have merged it into a longer
-    block, or split it across two.
-    """
-    if element.type not in _RESCUABLE_TYPES:
-        return False
-    if parent_types.get(element.parent_id or "") in _STRUCTURE_PARENTS:
-        return False
-    text = element.text or ""
-    if not is_legitimate_text(text):
-        return False
-    return not _contained(text, page_text)
-
-
-def _contained(text: str, page_text: str) -> bool:
-    """Whether the page already carries ``text``.
-
-    ``is_duplicate`` decides from ``_MIN_CONTAINED_TEXT`` characters on, as a
-    plain substring. A shorter block (``Fig. 2``, ``Note 1``) is matched as
-    whole words, case and spacing folded, so one the secondary merged into a
-    longer block is not inserted again (#891 review), and a short text is
-    not taken for part of a longer word.
-    """
-    if is_duplicate(text, [page_text], min_len=_MIN_CONTAINED_TEXT):
-        return True
-    needle, haystack = (" ".join(value.casefold().split()) for value in (text, page_text))
-    return bool(needle) and re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", haystack) is not None
 
 
 def _renumber(manifest: ProcessingManifest, pages: set[int]) -> None:
@@ -467,4 +587,3 @@ def _renumber(manifest: ProcessingManifest, pages: set[int]) -> None:
     manifest.summary.element_types = types
 
 
-__all__ = ["is_legitimate_text"]

@@ -105,6 +105,9 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
     "toolbox_text_normalize_provider",
     "toolbox_unicode_repair_provider",
     "toolbox_fusion_candidate_provider",
+    # #1130: the pipeline's comparison of the two extractions is part of what
+    # the document became, so another provider must not reuse its record.
+    "toolbox_fusion_compare_provider",
     "toolbox_structure_repair_provider",
 })
 

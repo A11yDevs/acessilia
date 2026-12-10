@@ -109,6 +109,26 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_job_attempts_task "
         "ON job_attempts(task_id, created_at)"
     )
+    # One row per capability decision of an attempt (option B, #1130/#1135), a
+    # child of job_attempts. Its only retention is the job record's: it is
+    # deleted with the job in delete_request and has no expiry of its own.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS attempt_capability_records ("
+        "task_id TEXT NOT NULL, attempt_id TEXT NOT NULL, "
+        "capability TEXT NOT NULL, operation TEXT NOT NULL, scope TEXT NOT NULL, "
+        "input_digest TEXT NOT NULL, target_ids TEXT NOT NULL, applied TEXT NOT NULL, "
+        "reason TEXT, response_fingerprint TEXT, versions TEXT, operation_id TEXT, "
+        "created_at REAL NOT NULL, "
+        "PRIMARY KEY (task_id, attempt_id, capability, operation, scope, input_digest))"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_attempt_capability_records_attempt "
+        "ON attempt_capability_records(task_id, attempt_id)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_attempt_capability_records_capability "
+        "ON attempt_capability_records(task_id, capability, operation)"
+    )
     key = str(settings.db_path)
     if key in _migrated:
         return
@@ -503,12 +523,113 @@ def pending_records() -> list[dict[str, Any]]:
     ]
 
 
-def delete_request(task_id: str) -> None:
-    """Delete the job and every attempt snapshot it owns (#944 retention).
+#: The states a capability record may carry (spec §6 of #1130, §9 of #1135).
+#: Written here as well as in the core helper so the store refuses a row from a
+#: consumer that bypassed it.
+CAPABILITY_RECORD_STATES: frozenset[str] = frozenset(
+    {"adopted", "rejected", "not_applied", "degraded", "failed", "cancelled"}
+)
 
-    There is no separate expiry for attempts: their lifecycle is the job
-    record's. Deleting the job record removes the configurations with it.
+
+def save_capability_record(
+    task_id: str, record: Mapping[str, Any], *, attempt_id: str
+) -> None:
+    """Store one capability decision under the attempt the execution holds.
+
+    The attempt is passed in, never resolved from ``api_jobs.current_attempt_id``:
+    a failed attempt-start can leave that pointer on the preceding attempt, and a
+    record attributed to the wrong attempt corrupts the audit trail this table
+    exists for (#1130 AR-01). A caller with no persisted attempt omits the write
+    instead of falling back to the pointer.
+
+    The key is the one the shared helper builds -- capability, operation, scope
+    and input_digest -- so retrying the same decision replaces its row instead
+    of adding a second one.
+    """
+    if not attempt_id:
+        raise ValueError("a capability record needs the attempt it belongs to")
+    applied = str(record.get("applied") or "")
+    if applied not in CAPABILITY_RECORD_STATES:
+        raise ValueError(f"unknown capability state: {applied!r}")
+    with connection() as conn:
+        conn.execute(
+            "INSERT INTO attempt_capability_records "
+            "(task_id, attempt_id, capability, operation, scope, input_digest, "
+            "target_ids, applied, reason, response_fingerprint, versions, "
+            "operation_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (task_id, attempt_id, capability, operation, scope, input_digest) "
+            "DO UPDATE SET applied=excluded.applied, reason=excluded.reason, "
+            "target_ids=excluded.target_ids, response_fingerprint=excluded.response_fingerprint, "
+            "versions=excluded.versions, operation_id=excluded.operation_id, "
+            "created_at=excluded.created_at",
+            (
+                task_id,
+                attempt_id,
+                str(record["capability"]),
+                str(record["operation"]),
+                str(record["scope"]),
+                str(record["input_digest"]),
+                json.dumps(list(record.get("target_ids") or []), ensure_ascii=False),
+                applied,
+                None if record.get("reason") is None else str(record["reason"]),
+                record.get("response_fingerprint"),
+                None
+                if record.get("versions") is None
+                else json.dumps(dict(record["versions"]), ensure_ascii=False, sort_keys=True),
+                record.get("operation_id"),
+                time.time(),
+            ),
+        )
+
+
+def load_capability_records(
+    task_id: str, *, attempt_id: str | None = None
+) -> list[dict[str, Any]]:
+    """The job's capability records, oldest first, for a reader or a test."""
+    with connection() as conn:
+        if attempt_id is None:
+            rows = conn.execute(
+                "SELECT * FROM attempt_capability_records WHERE task_id=? "
+                "ORDER BY created_at, rowid",
+                (task_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM attempt_capability_records WHERE task_id=? AND attempt_id=? "
+                "ORDER BY created_at, rowid",
+                (task_id, attempt_id),
+            ).fetchall()
+    return [_capability_record(row) for row in rows]
+
+
+def _capability_record(row: sqlite3.Row) -> dict[str, Any]:
+    raw_versions = row["versions"]
+    return {
+        "task_id": row["task_id"],
+        "attempt_id": row["attempt_id"],
+        "capability": row["capability"],
+        "operation": row["operation"],
+        "scope": row["scope"],
+        "input_digest": row["input_digest"],
+        "target_ids": json.loads(row["target_ids"] or "[]"),
+        "applied": row["applied"],
+        "reason": row["reason"],
+        "response_fingerprint": row["response_fingerprint"],
+        "versions": None if raw_versions is None else json.loads(raw_versions),
+        "operation_id": row["operation_id"],
+        "created_at": row["created_at"],
+    }
+
+
+def delete_request(task_id: str) -> None:
+    """Delete the job and every attempt snapshot and capability record it owns.
+
+    There is no separate expiry for attempts or for their capability records:
+    their lifecycle is the job record's, so deleting the job removes all three
+    in one transaction and leaves no orphan record behind (#944, #1130).
     """
     with connection() as conn:
+        conn.execute("DELETE FROM attempt_capability_records WHERE task_id=?", (task_id,))
         conn.execute("DELETE FROM job_attempts WHERE task_id=?", (task_id,))
         conn.execute("DELETE FROM api_jobs WHERE task_id=?", (task_id,))

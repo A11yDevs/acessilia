@@ -345,8 +345,9 @@ class TestV23Costs:
     def test_metodos_deterministicos_custam_menos_que_os_de_modelo(self):
         from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS as C
 
+        # ``agreement-rule`` left the catalogue with ``D-F2-3`` (#1130).
         deterministic = (
-            "agreement-rule", "xycut-order", "skeleton-order",
+            "xycut-order", "skeleton-order",
             "tailjoin", "tailjoin-positioned", "verse-chunker",
             "line-number-extractor", "norm-fix",
         )

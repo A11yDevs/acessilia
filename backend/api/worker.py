@@ -631,8 +631,7 @@ class JobExecutor:
                 resumed=resumed,
                 config=job_config,
                 settings_snapshot=run_settings,
-                outcome=outcome,
-            )
+                outcome=outcome, attempt_id=attempt_id)
             state_manager.verificar_cancelamento(task_id)
 
             # Ensures the task exists in the state_manager even if

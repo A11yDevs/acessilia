@@ -2556,6 +2556,14 @@ msgstr ""
 "VLM judge prefers the other provider ({routes}); the page swap is not "
 "applied automatically"
 
+#, python-brace-format
+msgid ""
+"The Toolbox comparison {operation} produced no applicable answer "
+"({error_type}: {error}); nothing was applied"
+msgstr ""
+"The Toolbox comparison {operation} produced no applicable answer "
+"({error_type}: {error}); nothing was applied"
+
 msgid "agree"
 msgstr "agree"
 

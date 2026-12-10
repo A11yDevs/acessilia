@@ -13,7 +13,7 @@ import asyncio
 import hashlib
 import os
 import tempfile
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +121,31 @@ def _target_elements(
         (el for el in manifest.elements if el.id in targets),
         key=lambda el: el.reading_order,
     )
+
+
+def _page_elements(
+    manifest: ProcessingManifest, page: int | None
+) -> list[ManifestElement]:
+    """The elements the manifest carries on ``page``, in reading order."""
+    return sorted(
+        (element for element in manifest.elements if element.page_number == page),
+        key=lambda element: element.reading_order,
+    )
+
+
+def _page_target_ids(
+    manifest: ProcessingManifest, pages: Iterable[int]
+) -> dict[int, tuple[str, ...]]:
+    """The ids each page's decision covers (shared-record H3).
+
+    A capability decision is identified by capability, operation, scope and
+    input digest; the scope appends these ids, so two pages or two tables with
+    the same content stay distinguishable in the record.
+    """
+    return {
+        page: tuple(element.id for element in _page_elements(manifest, page))
+        for page in pages
+    }
 
 
 def _missing_obligation(obligation_id: str) -> MethodResult:

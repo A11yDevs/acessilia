@@ -118,7 +118,6 @@ DEFAULT_METHOD_COSTS = {
     "human-review": 100,
     # --- Capacidades da PR #125 (domínio v2.3) ---
     # Determinísticas: custo baixo, o planner deve preferi-las.
-    "agreement-rule": 5,
     "xycut-order": 10,
     "skeleton-order": 5,
     "tailjoin": 5,
@@ -160,9 +159,11 @@ TYPE_BOUND_V23_KINDS: dict[str, frozenset[str]] = {
 }
 
 V23_OBLIGATION_BY_KIND = {
+    # ``agreement-rule`` was retired by ``D-F2-3`` (#1130): the router it re-ran
+    # had already decided from the evidence.
     "adjudicate-page": (
         "Página com divergência entre providers exige adjudicação.",
-        ["vlm-pairwise-judge", "agreement-rule", "human-review"],
+        ["vlm-pairwise-judge", "human-review"],
     ),
     "fuse-providers": (
         "Extração fundida de dois providers melhora a fidelidade do texto.",
