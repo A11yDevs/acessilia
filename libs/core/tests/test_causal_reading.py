@@ -47,6 +47,7 @@ from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.operations.formula import FormulaCrop
 from acessilia_sdk.toolbox.errors import (
     ToolboxInvalidInput,
+    ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
     ToolboxTimeout,
     ToolboxUnsupportedMediaType,
@@ -123,6 +124,17 @@ def test_a_provider_output_invalid_crop_is_not_unavailable_but_escapes(tmp_path,
     toolbox.crops = [ToolboxProviderOutputInvalid("bad schema")]
     with pytest.raises(ToolboxProviderOutputInvalid):
         call(registry(tmp_path), "pdf.render@2", build_manifest([formula()], []))
+
+
+def test_a_cancelled_crop_is_not_unavailable_but_escapes(tmp_path, toolbox):
+    # ADR-0035/#1082: cancellation is a terminal outcome, not provider
+    # unavailability; wrapping it as ReaderUnavailable would withdraw
+    # pdf.render from the causal catalogue instead of letting it propagate.
+    toolbox.crops = [ToolboxOperationCancelled("operation_cancelled")]
+    with pytest.raises(ToolboxOperationCancelled):
+        call(registry(tmp_path), "pdf.render@2", build_manifest([formula()], []))
+    # No fallback: math.recognize (and, transitively, any vision call) never ran.
+    assert toolbox.calls == ["crop"]
 
 
 # --- math.recognize@1 -----------------------------------------------------------------
