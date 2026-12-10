@@ -7,6 +7,13 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Descontinuado** `acessilia_sdk.operations.page_judge`: `render_judge_page`,
+  `judge_page` e `page_judgement` emitem um `DeprecationWarning` quando
+  aguardadas (`await`) e, no mais, se comportam como antes. Chame
+  `ToolboxPdfClient.render` e `ToolboxAdjudicateClient.judge_page` no lugar;
+  nenhuma capacidade composta as substitui. O comando `judge` não mudou e não
+  avisa. O README informa os consumidores conhecidos e o critério de saída
+  (#1136, D-F3-5).
 - **Alterado** O texto voltado ao chamador levantado ou impresso por
   `acessilia_sdk.toolbox.catalog`, `acessilia_sdk.toolbox.client` e
   `acessilia_sdk.cli` agora é resolvido via `acessilia_sdk.i18n` (catálogos
