@@ -135,6 +135,46 @@ METHOD_TOOLBOX_REQUIREMENTS: dict[str, Callable[[CoreConfig], list[Requirement]]
         ),
         Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
     ],
+    # The structural repairs moved to one Toolbox capability (#804 F2, C-04 of
+    # the accepted F2/F3 design, ``D-F2-1`` Option A, #1119): a Toolbox that
+    # does not publish ``document.structure.repair@1`` rules all five out, and
+    # there is no local ``docstruct`` fallback left to plan instead.
+    "line-number-extractor": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "verse-chunker": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "tailjoin": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "tailjoin-positioned": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "xycut-order": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "deterministic-heading-repair": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
 }
 
 
@@ -310,12 +350,6 @@ LOCAL_ROLES = ("transitional", "validation", "symbolic")
 #: (it may have optional ones), so the catalogue cannot rule it out. An inventory of the current state, kept
 #: complete by ``tests/test_toolbox_availability_gate.py``.
 LOCAL_METHODS: dict[str, tuple[str, str]] = {
-    "deterministic-heading-repair": ("transitional", "docstruct heading repair"),
-    "line-number-extractor": ("transitional", "deterministic text rule"),
-    "tailjoin": ("transitional", "docstruct tailjoin"),
-    "tailjoin-positioned": ("transitional", "docstruct tailjoin"),
-    "verse-chunker": ("transitional", "deterministic text rule"),
-    "xycut-order": ("transitional", "deterministic layout rule"),
     "agreement-rule": ("transitional", "compares the recorded secondary extraction"),
     "rescue-omitted": ("transitional", "compares the recorded secondary extraction"),
     "skeleton-order": ("transitional", "compares the recorded secondary extraction"),

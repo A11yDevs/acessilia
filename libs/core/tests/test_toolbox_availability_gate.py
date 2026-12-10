@@ -122,9 +122,38 @@ def test_unregistered_secondary_provider_blocks_only_dual_fusion() -> None:
 
 def test_methods_without_toolbox_requirements_are_never_blocked() -> None:
     decision = toolbox_gate.evaluate(
-        ["pandoc-table", "tailjoin", "human-review"], None, mode="enforce", config=_config()
+        ["pandoc-table", "skeleton-order", "human-review"],
+        None,
+        mode="enforce",
+        config=_config(),
     )
     assert decision.blocked == {}
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "deterministic-heading-repair",
+        "line-number-extractor",
+        "tailjoin",
+        "tailjoin-positioned",
+        "verse-chunker",
+        "xycut-order",
+    ],
+)
+def test_the_structural_repairs_need_the_structure_repair_capability(method) -> None:
+    """#1119: with no catalogue offering it, the method is ruled out.
+
+    The Core no longer computes any of these repairs itself, so a Toolbox
+    without ``document.structure.repair@1`` leaves nothing to plan instead.
+    """
+    decision = toolbox_gate.evaluate([method], None, mode="enforce", config=_config())
+
+    assert list(decision.blocked) == [method]
+    assert "document.structure.repair" in decision.blocked[method][0]
+    assert decision.requirements[method] == [
+        ("document.structure.repair@1", "docstruct-structure")
+    ]
 
 
 def test_the_removed_observe_mode_uses_the_snapshot() -> None:

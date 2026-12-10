@@ -1,6 +1,7 @@
 """Characterization and parity tests for core adoption of docstruct 0.5.7 primitives (#612)."""
 from __future__ import annotations
 
+from core_config_support import core_config
 from pddl_support import build_manifest, build_obligation
 
 from acessilia_core.agents.output_schemas import DataCell, DataOutput, DataRow
@@ -127,7 +128,7 @@ def test_data_output_table_ast_delegates_to_docstruct_structured_builder() -> No
     }
 
 
-def test_heading_gap_detection_and_repair_stay_in_sync() -> None:
+def test_heading_gap_detection_and_repair_stay_in_sync(structure_repair) -> None:
     elements = [
         ManifestElement(
             id="element-h1",
@@ -171,7 +172,9 @@ def test_heading_gap_detection_and_repair_stay_in_sync() -> None:
         ["deterministic-heading-repair", "human-review"],
     )
     manifest = build_manifest(elements, [repair_ob])
-    result = _handle_deterministic_heading_repair_method(manifest, repair_ob.id)
+    result = _handle_deterministic_heading_repair_method(
+        manifest, repair_ob.id, config=core_config()
+    )
     assert result.success is True
     assert [(el.type, el.hierarchy_level) for el in manifest.elements] == [
         ("heading", 1),

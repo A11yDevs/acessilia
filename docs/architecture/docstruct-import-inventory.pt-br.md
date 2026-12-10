@@ -37,6 +37,12 @@ plano de redução ao SDK).
 - A ADR-0028 conta 46 arquivos no `46f2fe7e`. A mesma varredura encontra 50
   ali, os mesmos arquivos do `82424b34`: a diferença está na contagem, e
   nenhum arquivo passou a importar o Docstruct desde então.
+- As migrações seguintes removeram importadores em vez de acrescentá-los, e o
+  fixture e a tabela abaixo são o estado atual: a #1119 levou as quatro
+  detecções por página (ordem XY-cut, pedaços de verso, números de linha
+  marginais, junção da cauda) e o reparo de títulos para
+  `document.structure.repair@1`, então `manifest/detectors/layout` e
+  `pipeline/handlers/text` não importam nenhum algoritmo do Docstruct.
 
 | Classe | Módulos | O que é | Destino |
 |---|---|---|---|
@@ -164,7 +170,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | Enriquecimento (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Recorte de imagem, fórmulas e matemática inline, contexto de figuras, recuperação de tabelas. São também os estágios semânticos que a ADR-0029 planeja |
 | Montagem do payload e do documento canônico | `pipeline/payload`, `pipeline/canonical_builder`, `pipeline/elements`, `pipeline/obligations` | Montagem canônica e texto das páginas: a composição por trás da exportação acessível |
 | Exportação acessível (`export/*`) | renderers, exporters, exportador Pandoc, markers, catalog | Renderização, por trás da capacidade de exportação (`document.export.*`) |
-| Construção do manifesto (`manifest/*`) | builder, detectores de layout e texto, slides | Ordem de leitura, junção final, verso e normalização durante a construção do manifesto |
+| Construção do manifesto (`manifest/*`) | builder, detectores de layout e texto, slides | Normalização, identidades e lacunas de título durante a construção do manifesto; as detecções de layout (ordem XY-cut, junção da cauda, versos, números de linha marginais) e o reparo de títulos são chamadas a `document.structure.repair@1` desde a #1119 |
 | Coordenação e fronteira | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Fusão de payloads, recorte de regiões e o limiar do juiz; a política de fusão é política |
 | Shims de compatibilidade | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Reexportações mantidas para imports antigos (`import docstruct.x`); saem quando seus chamadores saírem |
 | Serviço (`backend/service.py`) | `backend/service` | `merge_broken_paragraphs` (algoritmo) e `verbosity_for_mode` (política) |
@@ -193,24 +199,24 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.fusion.adjudication` | algoritmo | `clean_transcription`, `decide`, `decide_v0`, `decide_v1`, `filter_decision` | `agents/adjudication_agent`, `pipeline/handlers/fusion` |
 | `docstruct.fusion.hf_end` | algoritmo | `move_hf_to_end` | `agents/fusion_agent`, `agents/page_level_agent` |
 | `docstruct.fusion.judge` | algoritmo | `DEFAULT_NEW_THR`, `decide_pair`, `should_judge` | `agents/adjudication_agent`, `pipeline/handlers/judge`, `pipeline/judge` |
-| `docstruct.fusion.line_numbers` | algoritmo | `extract_line_numbers` | `agents/fusion_agent`, `manifest/detectors/layout` |
-| `docstruct.fusion.noise` | algoritmo | `PAGE_NUMBER_MARGIN`, `element_role`, `is_bare_page_number`, `is_decorated_page_number`, `is_legitimate_text`, `is_page_number_in_margin`, `select_page_numbers` | `pipeline/handlers/rescue`, `pipeline/handlers/text`, `pipeline/payload` |
+| `docstruct.fusion.line_numbers` | algoritmo | `extract_line_numbers` | `agents/fusion_agent` (`manifest/detectors/layout` deixou de importar `extract_line_numbers` quando a detecção de números de linha passou para `document.structure.repair@1`, #1119) |
+| `docstruct.fusion.noise` | algoritmo | `PAGE_NUMBER_MARGIN`, `element_role`, `is_bare_page_number`, `is_decorated_page_number`, `is_legitimate_text`, `is_page_number_in_margin`, `select_page_numbers` | `pipeline/handlers/rescue`, `pipeline/payload` (`pipeline/handlers/text` deixou de importar `element_role` quando a junção da cauda passou para `document.structure.repair@1` e a capacidade começou a derivar a posição do número de página, #1119) |
 | `docstruct.fusion.oracle` | algoritmo | `oracle_page` | `agents/adjudication_agent` |
 | `docstruct.fusion.page_select` | algoritmo | `fuse`, `page_agreement`, `page_norm`, `select_by_agreement`, `swap_low_agreement_pages` | `agents/adjudication_agent`, `agents/page_level_agent` |
 | `docstruct.fusion.repetition` | algoritmo | `collapse`, `guard_page` | `agents/fusion_agent`, `agents/vision_agent` |
 | `docstruct.fusion.similarity` | algoritmo | `area`, `is_duplicate`, `ordered_box`, `pair_block` | `manifest/slides`, `pipeline/handlers/rescue`, `pipeline/secondary` |
 | `docstruct.fusion.skeleton` | algoritmo | `DEFAULT_MIN_SKELETON_MATCH`, `skeleton_reading_order` | `pipeline/handlers/order` |
-| `docstruct.fusion.tailjoin` | algoritmo | `join_tail`, `page_number_position`, `tailjoin3` | `agents/fusion_agent`, `agents/page_level_agent`, `manifest/detectors/layout`, `pipeline/handlers/text` |
-| `docstruct.fusion.types` | algoritmo | `DiffBlock` | `agents/fusion_agent`, `manifest/detectors/layout` |
-| `docstruct.fusion.verse` | algoritmo | `split_box_rows`, `verse_blocks` | `agents/fusion_agent`, `manifest/detectors/layout`, `pipeline/handlers/structure` |
-| `docstruct.fusion.xycut` | algoritmo | `xycut_order` | `agents/fusion_agent`, `agents/order_adjudication_agent`, `manifest/detectors/layout` |
+| `docstruct.fusion.tailjoin` | algoritmo | `join_tail`, `tailjoin3` | `agents/fusion_agent`, `agents/page_level_agent` (`manifest/detectors/layout` e `pipeline/handlers/text` deixaram de importar `join_tail`, `page_number_position` e `tailjoin3` quando a detecção e a aplicação da junção da cauda passaram para `document.structure.repair@1`, #1119) |
+| `docstruct.fusion.types` | algoritmo | `DiffBlock` | `agents/fusion_agent` (`manifest/detectors/layout` deixou de importar `DiffBlock` quando suas detecções passaram a consumir a evidência da capacidade, #1119) |
+| `docstruct.fusion.verse` | algoritmo | `split_box_rows`, `verse_blocks` | `agents/fusion_agent`, `pipeline/handlers/structure` (`manifest/detectors/layout` deixou de importar `verse_blocks` quando a detecção de versos passou para `document.structure.repair@1`, #1119; `split_box_rows` permanece com a divisão do próprio manifesto no Core) |
+| `docstruct.fusion.xycut` | algoritmo | `xycut_order` | `agents/fusion_agent`, `agents/order_adjudication_agent` (`manifest/detectors/layout` deixou de importar `xycut_order` quando a detecção XY-cut passou para `document.structure.repair@1`, #1119) |
 | `docstruct.geometry` | algoritmo | `OrientedBox`, `ReadingItem`, `is_bottom_left`, `order_reading_items`, `reading_role`, `union` | `manifest/builder`, `manifest/detectors/types`, `manifest/slides`, `pipeline/elements`, `pipeline/payload`, `pipeline/secondary` |
 | `docstruct.geometry.boxes` | algoritmo | `PageBox`, `best_effort_clip`, `box_contains_center`, `box_distance`, `boxes_overlap`, `boxes_side_by_side`, `expand_box`, `holds_point`, `spans_horizontally`, `union_area` | `manifest/slides`, `pipeline/enrichment/common`, `pipeline/enrichment/inline_math`, `pipeline/toolbox` (`pipeline/handlers/unicode_repair` deixou de importar `downward_edges` quando a busca de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118) |
 | `docstruct.imaging.policy` | algoritmo | `decide_orientation`, `upscale_factor` | `agents/page_level_agent` |
 | `docstruct.placeholders` | algoritmo | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content`, `pipeline/payload` |
 | `docstruct.regions.classify` | algoritmo | `classify_region`, `region_needs_vision`, `region_prompt_key` | `agents/fusion_agent`, `agents/vision_agent` |
 | `docstruct.regions.letterhead` | algoritmo | `PlacedItem`, `letterhead_groups` | `pipeline/payload` |
-| `docstruct.sections` | algoritmo | `find_heading_gaps`, `repair_heading_levels` | `manifest/builder`, `pipeline/handlers/text` |
+| `docstruct.sections` | algoritmo | `find_heading_gaps` | `manifest/builder` (`pipeline/handlers/text` deixou de importar `repair_heading_levels` quando o reparo de títulos passou para `document.structure.repair@1`, #1119; `find_heading_gaps` permanece como fallback da correlação de fatos da F1a, `D-F2-1` Opção A) |
 | `docstruct.tables.ast` | algoritmo | módulo, `TABLE_SECTIONS`, `analyze_table_complexity`, `linearize_table_for_text`, `raw_rows_from_table_ast`, `table_ast_column_count`, `table_ast_from_rows` | `manifest/detectors/text`, `pipeline/elements`, `pipeline/enrichment/inline_math`, `pipeline/enrichment/tables`, `pipeline/handlers/content`, `pipeline/handlers/fusion`, `pipeline/table_ast` (`pipeline/handlers/unicode_repair` deixou de importar `TABLE_SECTIONS` quando o reparo de células de tabela migrou para `document.text.repair_unicode@1`, #1118) |
 | `docstruct.tables.garble` | algoritmo | `table_garble_reason` | `pipeline/enrichment/tables` |
 | `docstruct.tables.structured` | algoritmo | `normalize_strict_table_ast`, `table_ast_from_structured_rows`, `table_ast_has_structured_content` | `agents/output_schemas`, `pipeline/elements` |

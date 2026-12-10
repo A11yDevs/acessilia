@@ -11,12 +11,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from core_config_support import core_config
 from pddl_support import (
     build_element as _element,
     build_manifest as _manifest,
     build_obligation as _obligation,
     build_orchestrator as _orchestrator,
 )
+from structure_repair_support import structure_toolbox
 
 from acessilia_core.manifest.models import BoundingBox, ProcessingManifest, Provenance
 from acessilia_core.pipeline.handlers.text import (
@@ -52,6 +54,11 @@ _TAIL_BODY = (
 )
 
 
+def _config():
+    """The run's config, with the capability's provider key on its defaults."""
+    return core_config(toolbox={"providers": structure_toolbox().providers})
+
+
 def _box() -> Provenance:
     return Provenance(
         page_number=1,
@@ -80,7 +87,9 @@ def _assert_manifest_is_valid(manifest: ProcessingManifest) -> None:
 
 
 class TestLineNumbersReachTheManifest:
-    def test_the_text_loses_the_numbers_and_metadata_keeps_them(self, tmp_path) -> None:
+    def test_the_text_loses_the_numbers_and_metadata_keeps_them(
+        self, tmp_path, structure_repair
+    ) -> None:
         element = _element("el-1", "paragraph", text=_LONG_VERSE_TEXT)
         element.provenance = [_box()]
         manifest = _manifest(
@@ -88,7 +97,9 @@ class TestLineNumbersReachTheManifest:
             [_obligation("extract-line-numbers", ["el-1"], ["line-number-extractor"])],
         )
 
-        result = _handle_extract_line_numbers_method(manifest, "o-1")
+        result = _handle_extract_line_numbers_method(
+            manifest, "o-1", config=_config()
+        )
 
         assert result.success is True
         assert element.text is not None
@@ -104,14 +115,16 @@ class TestLineNumbersReachTheManifest:
         assert "3964" not in block["text"]
         assert block["metadata"]["line_numbers"] == ["3964", "3969", "3974"]
 
-    def test_it_fails_when_there_is_no_number_to_extract(self) -> None:
+    def test_it_fails_when_there_is_no_number_to_extract(self, structure_repair) -> None:
         element = _element("el-1", "paragraph", text="Um paragrafo comum, sem numeros.")
         manifest = _manifest(
             [element],
             [_obligation("extract-line-numbers", ["el-1"], ["line-number-extractor"])],
         )
 
-        result = _handle_extract_line_numbers_method(manifest, "o-1")
+        result = _handle_extract_line_numbers_method(
+            manifest, "o-1", config=_config()
+        )
 
         assert result.success is False
         assert element.text == "Um paragrafo comum, sem numeros."
@@ -120,7 +133,7 @@ class TestLineNumbersReachTheManifest:
 
 class TestPageMembershipSurvivesTheTransforms:
     def test_an_element_owned_by_the_page_without_page_number_stays_in_the_payload(
-        self, tmp_path
+        self, tmp_path, structure_repair
     ) -> None:
         stable = _element("el-1", "paragraph", text="Texto estavel da pagina.")
         stable.page_number = None
@@ -131,7 +144,7 @@ class TestPageMembershipSurvivesTheTransforms:
             [_obligation("chunk-verse", ["el-2"], ["verse-chunker"])],
         )
 
-        result = _handle_chunk_verse_method(manifest, "o-1")
+        result = _handle_chunk_verse_method(manifest, "o-1", config=_config())
 
         assert result.success is True
         # The page owned el-1 through element_ids, not through page_number.
@@ -145,7 +158,7 @@ class TestPageMembershipSurvivesTheTransforms:
         _assert_manifest_is_valid(manifest)
 
     def test_a_page_member_without_page_number_survives_the_join(
-        self, tmp_path
+        self, tmp_path, structure_repair
     ) -> None:
         body = _element("el-1", "paragraph", text=_TAIL_BODY, reading_order=1)
         header = _element("el-2", "paragraph", text="Capitulo 1", reading_order=2)
@@ -157,7 +170,7 @@ class TestPageMembershipSurvivesTheTransforms:
             [_obligation("join-tail-blocks", ["el-2", "el-3"], ["tailjoin"])],
         )
 
-        result = _handle_tailjoin_method(manifest, "o-1")
+        result = _handle_tailjoin_method(manifest, "o-1", config=_config())
 
         assert result.success is True
         assert manifest.pages[0].element_ids == ["el-1", "el-2"]
@@ -171,7 +184,9 @@ class TestPageMembershipSurvivesTheTransforms:
 
 
 class TestVerseChunksReachTheManifest:
-    def test_the_chunks_replace_the_element_in_the_payload(self, tmp_path) -> None:
+    def test_the_chunks_replace_the_element_in_the_payload(
+        self, tmp_path, structure_repair
+    ) -> None:
         element = _element("el-1", "paragraph", text=_VERSE_TEXT)
         element.provenance = [_box()]
         manifest = _manifest(
@@ -179,7 +194,7 @@ class TestVerseChunksReachTheManifest:
             [_obligation("chunk-verse", ["el-1"], ["verse-chunker"])],
         )
 
-        result = _handle_chunk_verse_method(manifest, "o-1")
+        result = _handle_chunk_verse_method(manifest, "o-1", config=_config())
 
         assert result.success is True
         assert [item.id for item in manifest.elements] == ["el-1", "el-1-verse-1"]
@@ -207,14 +222,14 @@ class TestVerseChunksReachTheManifest:
         assert [block["text"] for block in blocks] == [first.text, second.text]
         assert all(block["metadata"]["verse"] is True for block in blocks)
 
-    def test_it_fails_when_the_target_is_not_a_record(self) -> None:
+    def test_it_fails_when_the_target_is_not_a_record(self, structure_repair) -> None:
         element = _element("el-1", "paragraph", text="A short paragraph.")
         manifest = _manifest(
             [element],
             [_obligation("chunk-verse", ["el-1"], ["verse-chunker"])],
         )
 
-        result = _handle_chunk_verse_method(manifest, "o-1")
+        result = _handle_chunk_verse_method(manifest, "o-1", config=_config())
 
         assert result.success is False
         assert [item.id for item in manifest.elements] == ["el-1"]
@@ -231,11 +246,11 @@ class TestTailJoinReachesTheManifest:
         )
 
     def test_the_joined_text_replaces_the_tail_and_drops_the_extra_elements(
-        self, tmp_path
+        self, tmp_path, structure_repair
     ) -> None:
         manifest = self._manifest(["el-2", "el-3"])
 
-        result = _handle_tailjoin_method(manifest, "o-1")
+        result = _handle_tailjoin_method(manifest, "o-1", config=_config())
 
         assert result.success is True
         assert [item.id for item in manifest.elements] == ["el-1", "el-2"]
@@ -251,7 +266,9 @@ class TestTailJoinReachesTheManifest:
         blocks = _payload(tmp_path, manifest)["pages"][0]["blocks"]
         assert [block["text"] for block in blocks] == [_TAIL_BODY, "Capitulo 1 42"]
 
-    def test_the_joined_element_keeps_the_provenance_of_the_dropped_ones(self) -> None:
+    def test_the_joined_element_keeps_the_provenance_of_the_dropped_ones(
+        self, structure_repair
+    ) -> None:
         header_box = BoundingBox(
             left=100, top=10, right=200, bottom=20, coord_origin="TOPLEFT"
         )
@@ -272,7 +289,7 @@ class TestTailJoinReachesTheManifest:
             [_obligation("join-tail-blocks", ["el-2", "el-3"], ["tailjoin"])],
         )
 
-        result = _handle_tailjoin_method(manifest, "o-1")
+        result = _handle_tailjoin_method(manifest, "o-1", config=_config())
 
         assert result.success is True
         survivor = manifest.elements[1]
@@ -287,7 +304,9 @@ class TestTailJoinReachesTheManifest:
         ] == [(0, 6), (7, 9)]
         _assert_manifest_is_valid(manifest)
 
-    def test_a_child_reparented_by_the_join_updates_its_parent_ref(self) -> None:
+    def test_a_child_reparented_by_the_join_updates_its_parent_ref(
+        self, structure_repair
+    ) -> None:
         body = _element("el-1", "paragraph", text=_TAIL_BODY, reading_order=1)
         header = _element("el-2", "paragraph", text="Capitulo 1", reading_order=2)
         header.source_ref = "#/texts/0"
@@ -301,7 +320,7 @@ class TestTailJoinReachesTheManifest:
             [_obligation("join-tail-blocks", ["el-2", "el-3"], ["tailjoin"])],
         )
 
-        result = _handle_tailjoin_method(manifest, "o-1")
+        result = _handle_tailjoin_method(manifest, "o-1", config=_config())
 
         assert result.success is True
         survivor = next(item for item in manifest.elements if item.id == "el-2")
@@ -311,10 +330,10 @@ class TestTailJoinReachesTheManifest:
         assert reparented.metadata["original_parent_ref"] == "#/texts/1"
         _assert_manifest_is_valid(manifest)
 
-    def test_it_fails_when_the_targets_are_not_the_page_tail(self) -> None:
+    def test_it_fails_when_the_targets_are_not_the_page_tail(self, structure_repair) -> None:
         manifest = self._manifest(["el-3"])
 
-        result = _handle_tailjoin_method(manifest, "o-1")
+        result = _handle_tailjoin_method(manifest, "o-1", config=_config())
 
         assert result.success is False
         assert [item.id for item in manifest.elements] == ["el-1", "el-2", "el-3"]
@@ -358,7 +377,7 @@ class TestTheExecutorAppliesTheTransform:
         ],
     )
     def test_the_plan_completes_and_changes_the_manifest(
-        self, case: str, expected_ids: list[str]
+        self, case: str, expected_ids: list[str], structure_repair
     ) -> None:
         orchestrator = _orchestrator()
         manifest = self._manifest(case)

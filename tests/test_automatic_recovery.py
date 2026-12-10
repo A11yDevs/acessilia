@@ -107,6 +107,13 @@ async def test_recovered_worker_never_readmits_an_operation(
     monkeypatch.setattr(PddlAccessibilityOrchestrator, "_load_or_extract_manifest", stop_after_manifest)
     respx_mock.post(BASE + "/v1/artifacts").respond(201, json={"artifact_id": ARTIFACT})
     respx_mock.get(BASE + "/v1/operations/authority").respond(200, json={"authority_id": AUTHORITY})
+    # Rebuilding the manifest asks for the layout detections (#1119), a new
+    # Toolbox submission: while recovering an admitted operation the SDK
+    # refuses it (``unverified_correlation``) before it reaches the wire, so
+    # this route must never be called either.
+    repair = respx_mock.post(
+        BASE + "/v1/capabilities/document.structure.repair:execute"
+    ).respond(201, json={})
     # This route represents admission/provider execution: it must stay untouched.
     execution = respx_mock.post(EXECUTE).respond(
         200, headers={"X-Acessilia-Authority-Id": AUTHORITY}, json=SAMPLE_TOOLBOX_RESPONSE,
@@ -128,7 +135,11 @@ async def test_recovered_worker_never_readmits_an_operation(
     assert await item.callback(**item.callback_args) == "interrupted"
 
     assert execution.call_count == 0  # provider_delta = 0, including after marker expiry
-    assert bool(reached_manifest) == (scenario == "retained")
+    # A recovering run admits no new submission (#1119 makes the layout
+    # detection the first one, before the manifest exists), so it stops at the
+    # retained result it read and never rebuilds the document.
+    assert repair.call_count == 0
+    assert reached_manifest == []
     assert read.call_count == (0 if scenario in {"journal_expired", "legacy", "unattempted"} else 1)
     if read.called:
         assert read.calls.last.response.status_code == status

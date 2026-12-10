@@ -6,17 +6,31 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from pddl_support import build_orchestrator
+from structure_repair_support import structure_toolbox
 
 from acessilia_core.manifest.builder import (
     build_processing_manifest,
     inspect_document_needs,
 )
+from acessilia_core.manifest.detectors.layout import (
+    layout_repair_inputs,
+    pages_by_number,
+)
 from acessilia_core.manifest.models import BoundingBox, ManifestElement, Provenance
+from acessilia_core.manifest.toolbox_layout_detection import layout_evidence
 
 #: Pages the VLM judge may adjudicate in these tests: the service's default
 #: (FUSION_JUDGE_MAX_PAGES), given explicitly since the builder takes the
 #: run's value and defaults to no judge.
 JUDGE_PAGES = 5
+
+
+def detection_evidence(elements, page_sizes):
+    """The layout detection evidence the capability returns for ``elements``."""
+    return layout_evidence(
+        layout_repair_inputs(pages_by_number(elements), page_sizes=page_sizes),
+        toolbox=structure_toolbox(),
+    )
 
 
 def _element(
@@ -65,7 +79,9 @@ def _positioned_element(
     )
 
 
-def test_v23_obligations_require_concrete_signals_and_cover_catalog():
+def test_v23_obligations_require_concrete_signals_and_cover_catalog(
+    structure_repair,
+):
     elements = [
         _element("element-1", "paragraph", "ﬁnal\u00a0text", 1, 1),
         _element("element-2", "formula", "$α$", 1, 2),
@@ -110,11 +126,13 @@ def test_v23_obligations_require_concrete_signals_and_cover_catalog():
         ]
     }
 
+    page_sizes = {1: (100, 100), 3: (100, 100)}
     observations, obligations = inspect_document_needs(
         elements,
-        page_sizes={1: (100, 100), 3: (100, 100)},
+        page_sizes=page_sizes,
         fusion_evidence=evidence,
         fusion_judge_max_pages=JUDGE_PAGES,
+        layout_evidence=detection_evidence(elements, page_sizes),
     )
 
     expected = {
@@ -333,7 +351,11 @@ def test_toolbox_table_obligation_uses_the_core_methods(tmp_path: Path):
 
 
 def _reading_order_manifest(
-    tmp_path: Path, *, secondary_path: Path | None = None, remove_secondary: bool = False
+    tmp_path: Path,
+    *,
+    secondary_path: Path | None = None,
+    remove_secondary: bool = False,
+    toolbox=None,
 ):
     source = tmp_path / "reading-order.pdf"
     source.write_bytes(b"%PDF-test")
@@ -401,13 +423,14 @@ def _reading_order_manifest(
         duration_ms=1,
         configuration={},
     )
-    return build_processing_manifest(source, extraction)
+    return build_processing_manifest(source, extraction, toolbox=toolbox)
 
 
 def test_skeleton_order_is_planned_only_when_secondary_extraction_is_recorded(
-    tmp_path: Path,
+    tmp_path: Path, structure_repair
 ):
-    single_manifest = _reading_order_manifest(tmp_path)
+    toolbox = structure_toolbox()
+    single_manifest = _reading_order_manifest(tmp_path, toolbox=toolbox)
     [single_obligation] = [
         item
         for item in single_manifest.obligations
@@ -420,7 +443,7 @@ def test_skeleton_order_is_planned_only_when_secondary_extraction_is_recorded(
     assert [step.method for step in plan.steps if step.method] == ["norm-fix", "xycut-order"]
 
     dual_manifest = _reading_order_manifest(
-        tmp_path, secondary_path=tmp_path / "secondary.json"
+        tmp_path, secondary_path=tmp_path / "secondary.json", toolbox=toolbox
     )
     [dual_obligation] = [
         item
@@ -435,9 +458,16 @@ def test_skeleton_order_is_planned_only_when_secondary_extraction_is_recorded(
     assert dual_manifest.artifacts[0].kind == "provider-extraction"
 
 
-def test_skeleton_order_is_not_planned_when_the_recorded_file_is_gone(tmp_path: Path):
+def test_skeleton_order_is_not_planned_when_the_recorded_file_is_gone(
+    tmp_path: Path, structure_repair
+):
     secondary = tmp_path / "secondary.json"
-    manifest = _reading_order_manifest(tmp_path, secondary_path=secondary, remove_secondary=True)
+    manifest = _reading_order_manifest(
+        tmp_path,
+        secondary_path=secondary,
+        remove_secondary=True,
+        toolbox=structure_toolbox(),
+    )
 
     [obligation] = [
         item for item in manifest.obligations if item.kind == "refine-reading-order"

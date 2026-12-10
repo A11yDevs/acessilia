@@ -22,6 +22,7 @@ from acessilia_core.i18n.log_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.manifest.detectors import (
+    LayoutRepairEvidence,
     inspect_document_needs as _inspect_document_needs,
     normalized_element_bbox as _normalized_element_bbox,
     oriented_bbox as _oriented_bbox,
@@ -51,6 +52,7 @@ from acessilia_core.manifest.toolbox_bootstrap_facts import (
     ReadingOrderFacts,
     read_bootstrap_facts,
 )
+from acessilia_core.manifest.toolbox_layout_detection import document_layout_evidence
 from acessilia_core.manifest.toolbox_unicode_repair import (
     detect_evidence_if_enabled_result,
 )
@@ -494,29 +496,25 @@ def _build_from_toolbox_json(
         separate_equation_number(element)
     secondary = _extract_secondary_info(extraction)
     _apply_layout_passes(
-        manifest,
-        presentation=presentation,
-        refine_reading_order=refine_reading_order,
+        manifest, presentation=presentation, refine_reading_order=refine_reading_order,
         slide_visual_coverage=slide_visual_coverage,
-        slide_fold_figure_labels=slide_fold_figure_labels,
-        facts=facts,
+        slide_fold_figure_labels=slide_fold_figure_labels, facts=facts,
     )
-    observations, obligations = _derive_processing_needs(
-        manifest.elements, heading_gap_facts=facts.heading_gaps
-    )
+    observations, obligations = _derive_processing_needs(manifest.elements, heading_gap_facts=facts.heading_gaps)
     unicode_repair_detection = detect_evidence_if_enabled_result(
         manifest.elements, legacy_unicode_repair=legacy_unicode_repair, language=language, toolbox=toolbox,
     )
     observations.extend(unicode_repair_detection.observations)
+    page_sizes = {page.page_number: (page.width, page.height) for page in manifest.pages}
+    layout_detection = document_layout_evidence(manifest, page_sizes=page_sizes, toolbox=toolbox)
     document_observations, document_obligations = inspect_document_needs(
         manifest.elements,
-        page_sizes={
-            page.page_number: (page.width, page.height) for page in manifest.pages
-        },
+        page_sizes=page_sizes,
         fusion_evidence=extraction.document.get("fusion_evidence"),
         fusion_stats=extraction.document.get("fusion_stats"),
         legacy_unicode_repair=legacy_unicode_repair,
         unicode_repair_evidence=unicode_repair_detection.evidence,
+        layout_evidence=layout_detection,
         fusion_judge_max_pages=fusion_judge_max_pages,
         secondary_extraction_available=secondary.readable,
     )
@@ -826,6 +824,7 @@ def inspect_document_needs(
     fusion_judge_max_pages: int = 0,
     legacy_unicode_repair: str = "off",
     unicode_repair_evidence: Any = None,
+    layout_evidence: LayoutRepairEvidence | None = None,
     secondary_extraction_available: bool = False,
 ) -> tuple[list[Observation], list[Obligation]]:
     """Emit document-level needs when deterministic checks or fusion evidence support them.
@@ -846,6 +845,7 @@ def inspect_document_needs(
         fusion_judge_max_pages=fusion_judge_max_pages,
         legacy_unicode_repair=legacy_unicode_repair,
         unicode_repair_evidence=unicode_repair_evidence,
+        layout_evidence=layout_evidence,
         secondary_extraction_available=secondary_extraction_available,
     )
 

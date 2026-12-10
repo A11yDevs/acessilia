@@ -105,6 +105,7 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
     "toolbox_text_normalize_provider",
     "toolbox_unicode_repair_provider",
     "toolbox_fusion_candidate_provider",
+    "toolbox_structure_repair_provider",
 })
 
 #: Toolbox providers the processed document does not depend on, with reasons

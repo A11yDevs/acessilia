@@ -11,6 +11,7 @@ from typing import TypeVar
 
 import pytest
 from reading_support import toolbox  # noqa: F401 - a fixture (#934 PR 3c-2)
+from structure_repair_support import structure_repair  # noqa: F401 - a fixture (#1119)
 
 from acessilia_core.agents.model_calls import (
     ModelCallRunner,

@@ -27,7 +27,9 @@ from tests.test_region_inspection import inspection as inspection
 
 
 @pytest.mark.parametrize("levels, finding", [([2, 3], MSG_MISSING_FIRST_H1), ([1, 1], MSG_MULTIPLE_H1), ([0, 2], MSG_MISSING_FIRST_H1), ([1, 7], MSG_MISSING_FIRST_H1)])
-def test_complete_plan_repairs_invalid_heading_sequence(tmp_path, levels, finding):
+def test_complete_plan_repairs_invalid_heading_sequence(
+    tmp_path, levels, finding, structure_repair
+):
     elements = [_element(f"h{i}", "heading", text=f"Heading {i}", reading_order=i+1) for i in range(len(levels))]
     for element, level in zip(elements, levels):
         element.hierarchy_level = level
@@ -78,7 +80,7 @@ def test_accessibility_audit_accepts_existing_alternative_text():
 
 
 @pytest.mark.parametrize("types", [("title", "title"), ("heading", "title"), ("title", "heading")])
-def test_duplicate_top_level_titles_are_repaired(types, tmp_path):
+def test_duplicate_top_level_titles_are_repaired(types, tmp_path, structure_repair):
     elements = [_element(f"h{i}", kind, text=f"Heading {i}", reading_order=i+1)
                 for i, kind in enumerate(types)]
     for element in elements:

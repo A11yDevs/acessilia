@@ -3,17 +3,28 @@
 ``skeleton-order`` follows the secondary provider's reading order (a
 Dr.DocBench rule, calibrated on docling + mineru); ``xycut-order`` applies
 XY-cut to the elements' boxes. Moved verbatim from the PDDL orchestrator
-(#402, phase 3, step 6).
+(#402, phase 3, step 6). Since #1119 (C-04, ``D-F2-1`` Option A) the XY-cut
+permutation is computed by the Toolbox's ``document.structure.repair@1``
+capability, and ``skeleton-order`` stays out of it (a distinct method, over the
+secondary provider's own order).
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
+from acessilia_core.config import CoreConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.manifest.toolbox_structure_repair import (
+    PageItemsInput,
+    PageOrder,
+    call_operation,
+    xycut_order,
+)
 from acessilia_core.pipeline.elements import _element_bbox
 from acessilia_core.pipeline.handlers.common import (
-    _fusion_agent,
     _missing_obligation,
     _target_elements,
 )
@@ -130,36 +141,88 @@ def _refresh_page_element_ids(
             ]
 
 
-def _handle_xycut_order_method(
-    manifest: ProcessingManifest, obligation_id: str
-) -> MethodResult:
-    """Apply XY-cut reading order to the evidenced page elements."""
-    elements = _target_elements(manifest, obligation_id)
-    if not elements:
-        return _missing_obligation(obligation_id)
+def _xycut_page_inputs(
+    manifest: ProcessingManifest, elements: list[ManifestElement]
+) -> tuple[list[PageItemsInput], dict[int, list[ManifestElement]]]:
+    """Each page's XY-cut request group, and its elements in current order.
 
-    fusion_agent = _fusion_agent()
-    reordered_pages: set[int] = set()
+    Only elements with a normalized box can be reordered, and a page needs at
+    least two of them: with one, there is no order to refine.
+    """
     by_page: dict[int, list[ManifestElement]] = {}
     for element in elements:
         if element.page_number is not None:
             by_page.setdefault(element.page_number, []).append(element)
 
+    inputs: list[PageItemsInput] = []
+    current_pages: dict[int, list[ManifestElement]] = {}
     for page_number, page_elements in by_page.items():
-        positioned = [
-            element for element in page_elements
-            if _element_bbox(element, manifest) is not None
-        ]
+        positioned = sorted(
+            (
+                (element, box)
+                for element in page_elements
+                if (box := _element_bbox(element, manifest)) is not None
+            ),
+            key=lambda pair: pair[0].reading_order,
+        )
         if len(positioned) < 2:
             continue
-        current = sorted(positioned, key=lambda element: element.reading_order)
-        boxes = [_element_bbox(element, manifest) for element in current]
-        order = fusion_agent.process_refine_reading_order(
-            [list(box) for box in boxes if box is not None]
+        current_pages[page_number] = [element for element, _ in positioned]
+        inputs.append(
+            PageItemsInput(
+                page_number=page_number,
+                items=tuple((element.id, box) for element, box in positioned),
+            )
         )
-        if _apply_page_order(current, order):
-            reordered_pages.add(page_number)
+    return inputs, current_pages
 
+
+def _apply_xycut_orders(
+    orders: Sequence[PageOrder],
+    current_pages: dict[int, list[ManifestElement]],
+) -> set[int]:
+    """Apply each page's permutation to its elements' reading-order slots.
+
+    A permutation that does not name exactly the page's current ids is stale
+    (the manifest changed after the call) and is dropped rather than applied.
+    """
+    reordered: set[int] = set()
+    for order in orders:
+        current = current_pages.get(order.page_number)
+        if current is None:
+            continue
+        index_by_id = {element.id: index for index, element in enumerate(current)}
+        if set(order.ordered_ids) != set(index_by_id):
+            continue
+        slots = [index_by_id[element_id] for element_id in order.ordered_ids]
+        if _apply_page_order(current, slots):
+            reordered.add(order.page_number)
+    return reordered
+
+
+def _handle_xycut_order_method(
+    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
+) -> MethodResult:
+    """Apply XY-cut reading order to the evidenced page elements.
+
+    ``document.structure.repair@1``'s ``xycut_order`` operation computes the
+    permutation of each page's positioned elements (#1119, C-04) and refuses a
+    result that is not an exact permutation of the ids it received; this
+    handler maps it back onto the elements' reading-order slots. A capability
+    that refuses or is unavailable reports the method's existing no-change
+    result.
+    """
+    elements = _target_elements(manifest, obligation_id)
+    if not elements:
+        return _missing_obligation(obligation_id)
+
+    inputs, current_pages = _xycut_page_inputs(manifest, elements)
+    orders = (
+        call_operation(lambda: xycut_order(inputs, toolbox=config.toolbox))
+        if inputs
+        else None
+    )
+    reordered_pages = _apply_xycut_orders(orders, current_pages) if orders else set()
     if not reordered_pages:
         return MethodResult(
             success=False,

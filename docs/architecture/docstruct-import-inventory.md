@@ -37,6 +37,12 @@ downscale plan).
 - ADR-0028 counts 46 files at `46f2fe7e`. The same scan finds 50 there, with
   the same files as at `82424b34`: the difference is the counting, and no file
   has started importing docstruct since.
+- Later migrations removed importers rather than adding them, and the fixture
+  and the table below are the current state: #1119 took the four per-page
+  layout detections (XY-cut order, verse chunks, marginal line numbers, the
+  tail join) and the heading repair to `document.structure.repair@1`, so
+  `manifest/detectors/layout` and `pipeline/handlers/text` import no docstruct
+  algorithm at all.
 
 | Class | Modules | What it is | Target |
 |---|---|---|---|
@@ -158,7 +164,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | Enrichment (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Image clipping, formula and inline math, picture context, table recovery. These are also the semantic stages ADR-0029 plans |
 | Payload and canonical assembly | `pipeline/payload`, `pipeline/canonical_builder`, `pipeline/elements`, `pipeline/obligations` | Canonical assembly and page text: the composite behind accessible export |
 | Accessible export (`export/*`) | renderers, exporters, Pandoc exporter, markers, catalog | Rendering, behind the export capability (`document.export.*`) |
-| Manifest construction (`manifest/*`) | builder, layout and text detectors, slides | Reading order, tail join, verse, normalization while building the manifest |
+| Manifest construction (`manifest/*`) | builder, layout and text detectors, slides | Normalization, ids and heading gaps while building the manifest; the layout detections (XY-cut order, tail join, verse, marginal line numbers) and the heading repair are `document.structure.repair@1` calls since #1119 |
 | Coordination and boundary | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Payload fusion, region clipping and the judge's threshold; the fusion policy is policy |
 | Compatibility shims | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Re-exports kept for old imports (`import docstruct.x`); removed when their callers move |
 | Service (`backend/service.py`) | `backend/service` | `merge_broken_paragraphs` (algorithm) and `verbosity_for_mode` (policy) |
@@ -187,24 +193,24 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.fusion.adjudication` | algorithm | `clean_transcription`, `decide`, `decide_v0`, `decide_v1`, `filter_decision` | `agents/adjudication_agent`, `pipeline/handlers/fusion` |
 | `docstruct.fusion.hf_end` | algorithm | `move_hf_to_end` | `agents/fusion_agent`, `agents/page_level_agent` |
 | `docstruct.fusion.judge` | algorithm | `DEFAULT_NEW_THR`, `decide_pair`, `should_judge` | `agents/adjudication_agent`, `pipeline/handlers/judge`, `pipeline/judge` |
-| `docstruct.fusion.line_numbers` | algorithm | `extract_line_numbers` | `agents/fusion_agent`, `manifest/detectors/layout` |
-| `docstruct.fusion.noise` | algorithm | `PAGE_NUMBER_MARGIN`, `element_role`, `is_bare_page_number`, `is_decorated_page_number`, `is_legitimate_text`, `is_page_number_in_margin`, `select_page_numbers` | `pipeline/handlers/rescue`, `pipeline/handlers/text`, `pipeline/payload` |
+| `docstruct.fusion.line_numbers` | algorithm | `extract_line_numbers` | `agents/fusion_agent` (`manifest/detectors/layout` dropped `extract_line_numbers` when line-number detection moved to `document.structure.repair@1`, #1119) |
+| `docstruct.fusion.noise` | algorithm | `PAGE_NUMBER_MARGIN`, `element_role`, `is_bare_page_number`, `is_decorated_page_number`, `is_legitimate_text`, `is_page_number_in_margin`, `select_page_numbers` | `pipeline/handlers/rescue`, `pipeline/payload` (`pipeline/handlers/text` dropped `element_role` when the tail join moved to `document.structure.repair@1` and the capability began deriving the page-number position, #1119) |
 | `docstruct.fusion.oracle` | algorithm | `oracle_page` | `agents/adjudication_agent` |
 | `docstruct.fusion.page_select` | algorithm | `fuse`, `page_agreement`, `page_norm`, `select_by_agreement`, `swap_low_agreement_pages` | `agents/adjudication_agent`, `agents/page_level_agent` |
 | `docstruct.fusion.repetition` | algorithm | `collapse`, `guard_page` | `agents/fusion_agent`, `agents/vision_agent` |
 | `docstruct.fusion.similarity` | algorithm | `area`, `is_duplicate`, `ordered_box`, `pair_block` | `manifest/slides`, `pipeline/handlers/rescue`, `pipeline/secondary` |
 | `docstruct.fusion.skeleton` | algorithm | `DEFAULT_MIN_SKELETON_MATCH`, `skeleton_reading_order` | `pipeline/handlers/order` |
-| `docstruct.fusion.tailjoin` | algorithm | `join_tail`, `page_number_position`, `tailjoin3` | `agents/fusion_agent`, `agents/page_level_agent`, `manifest/detectors/layout`, `pipeline/handlers/text` |
-| `docstruct.fusion.types` | algorithm | `DiffBlock` | `agents/fusion_agent`, `manifest/detectors/layout` |
-| `docstruct.fusion.verse` | algorithm | `split_box_rows`, `verse_blocks` | `agents/fusion_agent`, `manifest/detectors/layout`, `pipeline/handlers/structure` |
-| `docstruct.fusion.xycut` | algorithm | `xycut_order` | `agents/fusion_agent`, `agents/order_adjudication_agent`, `manifest/detectors/layout` |
+| `docstruct.fusion.tailjoin` | algorithm | `join_tail`, `tailjoin3` | `agents/fusion_agent`, `agents/page_level_agent` (`manifest/detectors/layout` and `pipeline/handlers/text` dropped `join_tail`, `page_number_position` and `tailjoin3` when tail-join detection and application moved to `document.structure.repair@1`, #1119) |
+| `docstruct.fusion.types` | algorithm | `DiffBlock` | `agents/fusion_agent` (`manifest/detectors/layout` dropped `DiffBlock` when its detections started consuming the capability's evidence, #1119) |
+| `docstruct.fusion.verse` | algorithm | `split_box_rows`, `verse_blocks` | `agents/fusion_agent`, `pipeline/handlers/structure` (`manifest/detectors/layout` dropped `verse_blocks` when verse detection moved to `document.structure.repair@1`, #1119; `split_box_rows` stays with the Core's own manifest split) |
+| `docstruct.fusion.xycut` | algorithm | `xycut_order` | `agents/fusion_agent`, `agents/order_adjudication_agent` (`manifest/detectors/layout` dropped `xycut_order` when XY-cut detection moved to `document.structure.repair@1`, #1119) |
 | `docstruct.geometry` | algorithm | `OrientedBox`, `ReadingItem`, `is_bottom_left`, `order_reading_items`, `reading_role`, `union` | `manifest/builder`, `manifest/detectors/types`, `manifest/slides`, `pipeline/elements`, `pipeline/payload`, `pipeline/secondary` |
 | `docstruct.geometry.boxes` | algorithm | `PageBox`, `best_effort_clip`, `box_contains_center`, `box_distance`, `boxes_overlap`, `boxes_side_by_side`, `expand_box`, `holds_point`, `spans_horizontally`, `union_area` | `manifest/slides`, `pipeline/enrichment/common`, `pipeline/enrichment/inline_math`, `pipeline/toolbox` (`pipeline/handlers/unicode_repair` dropped `downward_edges` when its negation-overlay host-finding moved to `document.text.repair_unicode@1`, #1118) |
 | `docstruct.imaging.policy` | algorithm | `decide_orientation`, `upscale_factor` | `agents/page_level_agent` |
 | `docstruct.placeholders` | algorithm | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content`, `pipeline/payload` |
 | `docstruct.regions.classify` | algorithm | `classify_region`, `region_needs_vision`, `region_prompt_key` | `agents/fusion_agent`, `agents/vision_agent` |
 | `docstruct.regions.letterhead` | algorithm | `PlacedItem`, `letterhead_groups` | `pipeline/payload` |
-| `docstruct.sections` | algorithm | `find_heading_gaps`, `repair_heading_levels` | `manifest/builder`, `pipeline/handlers/text` |
+| `docstruct.sections` | algorithm | `find_heading_gaps` | `manifest/builder` (`pipeline/handlers/text` dropped `repair_heading_levels` when the heading repair moved to `document.structure.repair@1`, #1119; `find_heading_gaps` stays as the F1a facts-correlation fallback, `D-F2-1` Option A) |
 | `docstruct.tables.ast` | algorithm | module, `TABLE_SECTIONS`, `analyze_table_complexity`, `linearize_table_for_text`, `raw_rows_from_table_ast`, `table_ast_column_count`, `table_ast_from_rows` | `manifest/detectors/text`, `pipeline/elements`, `pipeline/enrichment/inline_math`, `pipeline/enrichment/tables`, `pipeline/handlers/content`, `pipeline/handlers/fusion`, `pipeline/table_ast` (`pipeline/handlers/unicode_repair` dropped `TABLE_SECTIONS` when table-cell repair moved to `document.text.repair_unicode@1`, #1118) |
 | `docstruct.tables.garble` | algorithm | `table_garble_reason` | `pipeline/enrichment/tables` |
 | `docstruct.tables.structured` | algorithm | `normalize_strict_table_ast`, `table_ast_from_structured_rows`, `table_ast_has_structured_content` | `agents/output_schemas`, `pipeline/elements` |

@@ -220,7 +220,9 @@ def test_legacy_closed_coverage_without_revision_evidence_survives_serialization
 
 
 @pytest.mark.parametrize("operation", ["unicode", "tailjoin"])
-def test_text_operation_orders_preserve_content_in_qualified_examples(provider, operation):
+def test_text_operation_orders_preserve_content_in_qualified_examples(
+    provider, operation, structure_repair
+):
     results = []
     for normalization_first in (True, False):
         handler_kwargs = {}
@@ -234,6 +236,7 @@ def test_text_operation_orders_preserve_content_in_qualified_examples(provider, 
             manifest = _manifest("Long body. " * 30, "Chapter ﬁ", "42")
             other = build_obligation("join-tail-blocks", ["b", "c"], ["tailjoin"])
             handler = _handle_tailjoin_method
+            handler_kwargs = {"config": core_config()}
             expected = ["Long body. " * 30, "Chapter fi 42"]
         other.id = "other"
         manifest.obligations.append(other)

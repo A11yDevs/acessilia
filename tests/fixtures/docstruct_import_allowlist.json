@@ -158,9 +158,6 @@
     "files": {
       "libs/core/src/acessilia_core/agents/fusion_agent.py": [
         "extract_line_numbers"
-      ],
-      "libs/core/src/acessilia_core/manifest/detectors/layout.py": [
-        "extract_line_numbers"
       ]
     }
   },
@@ -169,9 +166,6 @@
     "files": {
       "libs/core/src/acessilia_core/pipeline/handlers/rescue.py": [
         "is_legitimate_text"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/text.py": [
-        "element_role"
       ],
       "libs/core/src/acessilia_core/pipeline/payload.py": [
         "PAGE_NUMBER_MARGIN",
@@ -280,14 +274,6 @@
       "libs/core/src/acessilia_core/agents/page_level_agent.py": [
         "join_tail",
         "tailjoin3"
-      ],
-      "libs/core/src/acessilia_core/manifest/detectors/layout.py": [
-        "join_tail",
-        "page_number_position",
-        "tailjoin3"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/text.py": [
-        "page_number_position"
       ]
     }
   },
@@ -296,9 +282,6 @@
     "files": {
       "libs/core/src/acessilia_core/agents/fusion_agent.py": [
         "DiffBlock"
-      ],
-      "libs/core/src/acessilia_core/manifest/detectors/layout.py": [
-        "DiffBlock"
       ]
     }
   },
@@ -306,9 +289,6 @@
     "class": "algorithm",
     "files": {
       "libs/core/src/acessilia_core/agents/fusion_agent.py": [
-        "verse_blocks"
-      ],
-      "libs/core/src/acessilia_core/manifest/detectors/layout.py": [
         "verse_blocks"
       ],
       "libs/core/src/acessilia_core/pipeline/handlers/structure.py": [
@@ -323,9 +303,6 @@
         "xycut_order"
       ],
       "libs/core/src/acessilia_core/agents/order_adjudication_agent.py": [
-        "xycut_order"
-      ],
-      "libs/core/src/acessilia_core/manifest/detectors/layout.py": [
         "xycut_order"
       ]
     }
@@ -460,9 +437,6 @@
     "files": {
       "libs/core/src/acessilia_core/manifest/builder.py": [
         "find_heading_gaps"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/text.py": [
-        "repair_heading_levels"
       ]
     }
   },
