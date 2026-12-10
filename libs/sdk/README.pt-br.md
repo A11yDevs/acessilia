@@ -59,7 +59,7 @@ O `__all__` de cada módulo é a API pública do SDK ([ADR-0018](../../docs/adr/
 | `acessilia_sdk.toolbox.vlm` | `vlm_gateway_base_url`, `vlm_provider_healthy`, `VLM_GATEWAY_PATH` — o gateway VLM da Toolbox, uma rota de chat compatível com OpenAI que não é capacidade, e a saúde do seu provider ([ADR-0012](../../docs/adr/0012-agents-reach-the-vlm-through-the-toolbox.pt-br.md)) |
 | `acessilia_sdk.toolbox.errors` | `ToolboxError` e subclasses, incluindo `ToolboxUnavailable` (todos os endpoints falharam; `causes` lista cada falha) |
 | `acessilia_sdk.operations.formula` | `formula_chain` — recorta a caixa de uma fórmula (`pdf.render`, nunca a página inteira), reconhece (`math.recognize`, candidatos ordenados pelo docstruct), converte e verbaliza o candidato escolhido; cada passo é uma função própria (`crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula`, e `speak_formula` para os dois) que informa um `Step` (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; `FormulaCrop`, `FormulaCandidates`, `FormulaText`, `FormulaSpeech`, `FormulaChain`, `FORMULA_CROP_DPI`, `FORMULA_CROP_MIN_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
-| `acessilia_sdk.operations.page_judge` | `page_judgement` — renderiza uma página inteira para o juiz (`pdf.render`, 144 dpi, lado maior de 1600 px) e pergunta ao `document.adjudicate.page` qual de duas transcrições ela contém, lendo a resposta; cada passo é uma função própria (`render_judge_page`, `judge_page`) que informa um passo (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; uma resposta sem probabilidade válida é um julgamento cujo `p_b` é None, não uma decisão; `JudgePage`, `PageJudgement`, `PageJudgementChain`, `JUDGE_PAGE_DPI`, `JUDGE_PAGE_MAX_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
+| `acessilia_sdk.operations.page_judge` | **Alias descontinuado** ([veja abaixo](#alias-descontinuado-do-juiz-de-página)). `page_judgement` — renderiza uma página inteira para o juiz (`pdf.render`, 144 dpi, lado maior de 1600 px) e pergunta ao `document.adjudicate.page` qual de duas transcrições ela contém, lendo a resposta; cada passo é uma função própria (`render_judge_page`, `judge_page`) que informa um passo (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; uma resposta sem probabilidade válida é um julgamento cujo `p_b` é None, não uma decisão; `JudgePage`, `PageJudgement`, `PageJudgementChain`, `JUDGE_PAGE_DPI`, `JUDGE_PAGE_MAX_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
 | `acessilia_sdk.operations.fusion` | `extract_dual_fused` — executa dois clientes `document.structure.extract` em paralelo (reutilizando id de artefato com fallback para upload quando ausente) e funde ambos os payloads com `docstruct.fusion.payload`; devolve `DualFusionResult` (`payload`, `fused`, `failures`, `artifact_fallbacks`, `steps`) ou levanta `DualFusionUnavailable` com os erros dos dois provedores quando nenhum tem sucesso. Um cancelamento de qualquer provedor nunca degrada nem se combina em `DualFusionUnavailable`: sempre se propaga inalterado, cancelando ou aguardando antes a tarefa da chamada irmã ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md), #1003) |
 | `acessilia_sdk.runtime` | `run_sync` — executa uma coroutine a partir de código síncrono, dentro ou fora de um event loop, preservando contextvars na worker thread |
 | `acessilia_sdk.i18n` | `parse_locales`, `normalize_locale` — parsing e normalização de listas de locales compartilhados entre componentes; o core mantém catálogos e políticas (#712) |
@@ -67,6 +67,29 @@ O `__all__` de cada módulo é a API pública do SDK ([ADR-0018](../../docs/adr/
 | `acessilia_sdk.i18n.negotiation` | `expand_locale_candidates`, `shell_locale_candidates`, `negotiate_locale`, `negotiate_server_locale` — negociação genérica de ambiente/candidatos; quem chama fornece os locales disponíveis e o default (#712) |
 | `acessilia_sdk.i18n.translation` | `compile_catalog`, `catalog_for`, `gettext`, `ngettext` — compila um `.po` em memória, cai para o locale default/identidade em inglês e faz lookup gettext/plural; o dono fornece o diretório de catálogos e a política de locale (#712); `resolve_findings` formata findings estruturados `(msgid, kwargs)` por um lookup de locale fornecido pelo chamador (#656) |
 | `acessilia_sdk.cli` | `main` — a linha de comando, `python -m acessilia_sdk` (veja [Linha de comando](#linha-de-comando)); `formula_document`, o JSON que o comando formula imprime; `judge_document`, o JSON que o comando judge imprime |
+
+### Alias descontinuado do juiz de página
+
+`acessilia_sdk.operations.page_judge` é um alias descontinuado sobre duas
+capacidades publicadas (#1136, decisão D-F3-5, opção A). `render_judge_page`,
+`judge_page` e `page_judgement` se comportam como antes e emitem um
+`DeprecationWarning` quando aguardadas (`await`). Nenhuma capacidade composta
+as substitui.
+
+| Descontinuada | Chame no lugar |
+|---|---|
+| `render_judge_page` | `ToolboxPdfClient.render` (`pdf.render@2`), com `dpi=144` e `max_side=1600` |
+| `judge_page` | `ToolboxAdjudicateClient.judge_page` (`document.adjudicate.page`) com a imagem em um arquivo, lendo `pB` com `page_judgement_probability` |
+| `page_judgement` | as duas chamadas acima, nessa ordem |
+
+- **Consumidores conhecidos:** `python -m acessilia_sdk judge`, que roda a mesma
+  composição e não avisa, e os testes do alias neste repositório. O core chama
+  os dois clientes por conta própria. Não se conhecem consumidores fora do
+  repositório.
+- **Critério de saída:** o alias é removido quando não restar nenhum chamador do
+  próprio projeto e pelo menos uma versão minor do SDK tiver sido lançada com a
+  descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro. A
+  remoção é anunciada no [changelog](CHANGELOG.pt-br.md).
 
 ## Configurar um cliente
 
@@ -227,7 +250,7 @@ origem inferida das bordas. Uma caixa inutilizável não gera recorte nem
 requisição, e nunca vira a página inteira. `--recognize-provider` e
 `--transform-provider` substituem os providers do registro.
 
-**O `judge` roda o `acessilia_sdk.operations.page_judge.page_judgement`**
+**O `judge` roda a composição do `acessilia_sdk.operations.page_judge.page_judgement`**
 ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) e
 imprime o resumo da página renderizada (número da página e tamanho do PNG),
 `p_b` (probabilidade de o candidato B ser mais fiel, ou `null` quando ausente

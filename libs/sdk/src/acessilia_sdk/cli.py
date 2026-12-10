@@ -41,7 +41,8 @@ of a page (ADR-0017): the proof that the chain needs neither the core nor its
 settings. Providers are the registry's unless ``--recognize-provider`` or
 ``--transform-provider`` say otherwise; ``--crop-output`` keeps the crop.
 
-``judge`` runs ``acessilia_sdk.operations.page_judge.page_judgement`` on one
+``judge`` runs the composition of ``acessilia_sdk.operations.page_judge``
+(``page_judgement``, deprecated as a function; the command is not) on one
 page with two candidate transcriptions (ADR-0017): it renders the page and asks
 ``document.adjudicate.page`` for ``pB`` (without deciding what ``pB`` means).
 Providers are the registry's unless ``--provider`` or ``--render-provider`` say
@@ -73,7 +74,7 @@ from acessilia_sdk.operations.page_judge import (
     JUDGE_PAGE_DPI,
     JUDGE_PAGE_MAX_SIDE,
     PageJudgementChain,
-    page_judgement,
+    _page_judgement,
 )
 from acessilia_sdk.toolbox.artifacts import ARTIFACT_ID_RE
 from acessilia_sdk.toolbox.capabilities import (
@@ -629,7 +630,9 @@ async def _judge(
     pdf = ctx.client(ToolboxPdfClient, **render)
     adjudicate = ctx.client(ToolboxAdjudicateClient, **adjudicate_kwargs)
     try:
-        chain = await page_judgement(
+        # The command keeps the composition of the deprecated alias, without
+        # warning its user about a call they did not write.
+        chain = await _page_judgement(
             pdf,
             adjudicate,
             args.file,
