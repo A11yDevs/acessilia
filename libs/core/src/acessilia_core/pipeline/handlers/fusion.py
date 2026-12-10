@@ -6,12 +6,18 @@ for the same source. ``single-provider`` is the other method for
 ``fuse-providers``; it chooses nothing, and only checks that the manifest
 already carries the configured provider's extraction.
 
-``table-smart-fusion`` and ``agreement-rule`` choose between the two providers
-of ``FUSION_MODE=dual``; they port Dr.DocBench rules (tree_differ_v2.py of the
-drbench-2026-snapshot tag and docstruct.fusion.adjudication.decide_v1). They
-read the secondary provider's extraction (``acessilia_core.pipeline.secondary``).
-The rules were calibrated on the docling + mineru pair, so any other pair fails
-explicitly.
+``table-smart-fusion`` chooses between the two providers of
+``FUSION_MODE=dual``; it ports the Dr.DocBench rule (tree_differ_v2.py of the
+drbench-2026-snapshot tag) through the Toolbox's
+``document.fusion.compare@1`` ``table_select`` operation since #1130 (C-05,
+``D-F2-3``), which reads the secondary provider's extraction
+(``acessilia_core.pipeline.secondary``). The rule was calibrated on the
+docling + mineru pair, so any other pair fails explicitly. The Core keeps every
+adoption decision: it validates the recommendation against the page it sent,
+adopts the secondary table only for the calibrated preference, and records
+``table_source``/``table_source_reason``. ``agreement-rule`` was retired by
+``D-F2-3`` (#1130): the page router it re-ran already ran on the evidence, so
+no obligation is planned for it.
 
 Moved from the PDDL orchestrator (#402, phase 3, step 6): the code verbatim,
 with the two docstrings of the dual-provider fusion translated from Portuguese.
@@ -22,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -36,9 +43,18 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
 )
 from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
-from acessilia_core.pipeline.elements import _element_bbox
+from acessilia_core.pipeline.fusion_compare_answers import TableSelection
+from acessilia_core.pipeline.fusion_compare_wire import (
+    PageInput,
+    element_payload,
+    manifest_page_size,
+    page_input,
+    raw_element_payload,
+    recorded_page_size,
+)
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
+    _page_elements,
     _target_elements,
     write_atomic_artifact,
 )
@@ -54,20 +70,22 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_DUAL_FUSION_FAILED,
     MSG_DUAL_FUSION_SINGLE_PROVIDER,
     MSG_DUAL_FUSION_UNSUCCESSFUL,
-    MSG_ROUTER_NO_PAGE,
-    MSG_ROUTER_PRIMARY,
-    MSG_ROUTER_SECONDARY,
     MSG_SINGLE_PROVIDER_ONLY,
     MSG_TABLE_SOURCE,
 )
 from acessilia_core.pipeline.secondary import (
     _CALIBRATED_PAIR,
-    _page_markdown,
-    _pair_block,
     _secondary_or_failure,
     _SecondaryExtraction,
 )
 from acessilia_core.pipeline.toolbox import _source_artifact_id
+from acessilia_core.pipeline.toolbox_fusion_compare import (
+    compare_context,
+    compare_evidence,
+    compare_operation,
+    failure_result,
+)
+from acessilia_core.ports import RunPorts
 from acessilia_core.run_identity import fusion_reuse_identity
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import (
@@ -77,53 +95,10 @@ from acessilia_sdk.toolbox import (
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
-from docstruct.tables.ast import analyze_table_complexity
 
 #: Accepted Dr.DocBench table preference (TEDS): MinerU's table, unless Docling's
 #: has spans or is the only one.
 _TABLE_PREFERENCE = "mineru"
-
-
-def _match_secondary_table(
-    element: ManifestElement,
-    manifest: ProcessingManifest,
-    candidates: list[dict[str, Any]],
-    secondary: _SecondaryExtraction,
-    *,
-    single_primary_on_page: bool,
-) -> dict[str, Any] | None:
-    match = _pair_block(element, manifest, candidates, secondary, set())
-    if (
-        match is None
-        and len(candidates) == 1
-        and single_primary_on_page
-        and (
-            _element_bbox(element, manifest) is None
-            or secondary.bbox(candidates[0]) is None
-        )
-    ):
-        # One table on each side and no position to compare them by: the
-        # same table. With both positions known and no overlap, they are not.
-        match = 0
-    return candidates[match] if match is not None else None
-
-
-def _decide_table_source(
-    primary_ast: Any,
-    candidates: list[dict[str, Any]],
-    chosen: dict[str, Any] | None,
-) -> tuple[str, str]:
-    primary_name = _CALIBRATED_PAIR[0]
-    chosen_meta = (chosen or {}).get("metadata") or {}
-    if primary_ast and analyze_table_complexity(primary_ast).has_spans:
-        return primary_name, "primary-has-spans"
-    if not candidates:
-        return primary_name, "no-secondary-table"
-    if chosen is None:
-        return primary_name, "no-secondary-match"
-    if not (chosen.get("text") or chosen_meta.get("table_ast")):
-        return primary_name, "secondary-table-empty"
-    return _TABLE_PREFERENCE, f"preference-{_TABLE_PREFERENCE}"
 
 
 def _adopt_secondary_table(
@@ -156,15 +131,27 @@ def _adopt_secondary_table(
 
 
 def _handle_table_smart_fusion_method(
-    manifest: ProcessingManifest, obligation_id: str
+    manifest: ProcessingManifest,
+    obligation_id: str,
+    *,
+    config: CoreConfig,
+    ports: RunPorts,
 ) -> MethodResult:
     """Pick each table's source between the two providers (Dr.DocBench rule).
 
-    Docling's table is kept when it has spans (MinerU flattens them) or when it
-    is the only one; otherwise MinerU's table is adopted. Tables are paired by
-    position or text; a page with a single table on each side pairs them only
-    when there is no position to compare. The choice and its reason are recorded
-    in ``table_source`` / ``table_source_reason``.
+    ``document.fusion.compare@1``'s ``table_select`` ranks every primary table
+    of the page against the page's secondary tables, by position or text, and
+    recommends a source with its reason; a page with a single table on each
+    side pairs them only when there is no position to compare. The request
+    carries the whole page on both sides, because the recommendation names the
+    secondary table by its index in that side, and only the obligation's
+    tables are adopted or recorded here.
+
+    Docling's table is kept when it has spans (MinerU flattens them, a rule the
+    capability evaluates) or when it is the only one; otherwise MinerU's table
+    is adopted. The choice and its reason are recorded in ``table_source`` /
+    ``table_source_reason``, and adoption keeps the primary's boxes and flags
+    the table for the inline math step, as it always did.
     """
     tables = [
         element
@@ -178,34 +165,49 @@ def _handle_table_smart_fusion_method(
         return failure
     assert secondary is not None
 
-    secondary_name = _CALIBRATED_PAIR[1]
-    primary_tables_by_page = Counter(
-        element.page_number
-        for element in manifest.elements
-        if element.type == "table"
-    )
     reasons: Counter[str] = Counter()
-    for element in tables:
-        candidates = [
-            block
-            for block in secondary.pages.get(element.page_number or 0, [])
-            if block.get("type") == "table"
-        ]
-        chosen = _match_secondary_table(
-            element,
+    artifact = None
+    paged = [element for element in tables if element.page_number is not None]
+    if paged:
+        outcome = compare_operation(
+            _table_page_inputs(manifest, secondary, paged),
+            operation="table_select",
+            context=compare_context(
+                manifest,
+                primary_provider=str(
+                    (manifest.extractor.configuration or {}).get("toolbox_provider") or ""
+                ),
+                secondary_provider=secondary.provider,
+            ),
+            toolbox=config.toolbox,
+            ports=ports,
+            target_id=obligation_id,
+        )
+        if outcome.failure is not None:
+            return failure_result(
+                manifest, obligation_id, outcome, data_dir=config.paths.data_dir
+            )
+        # Preflight every decision before the first mutation: a reference the
+        # answer does not resolve leaves the whole method without effect.
+        decided = _planned_table_sources(manifest, paged, outcome.pages, secondary)
+        adopted = _record_table_sources(decided, reasons)
+        artifact = compare_evidence(
             manifest,
-            candidates,
-            secondary,
-            single_primary_on_page=primary_tables_by_page[element.page_number] == 1,
+            obligation_id,
+            outcome,
+            state="applied" if adopted else "confirmed",
+            applied={"tables": len(decided), "reasons": dict(sorted(reasons.items()))},
+            data_dir=config.paths.data_dir,
         )
-        source, reason = _decide_table_source(
-            (element.metadata or {}).get("table_ast"), candidates, chosen
-        )
-        if source == secondary_name and chosen is not None:
-            _adopt_secondary_table(element, chosen)
-        element.metadata["table_source"] = source
-        element.metadata["table_source_reason"] = reason
-        reasons[reason] += 1
+    # A table with no page has no secondary side to compare: the capability
+    # needs a page to carry the two sides, and the recommendation is the
+    # primary's, which is what this manifest already carries.
+    for element in tables:
+        if element.page_number is not None:
+            continue
+        element.metadata["table_source"] = _CALIBRATED_PAIR[0]
+        element.metadata["table_source_reason"] = "no-secondary-table"
+        reasons["no-secondary-table"] += 1
 
     return MethodResult(
         success=True,
@@ -215,75 +217,96 @@ def _handle_table_smart_fusion_method(
                 f"{reason}={count}" for reason, count in sorted(reasons.items())
             )
         ),
+        artifacts=[] if artifact is None else [artifact],
     )
 
 
-def _handle_agreement_rule_method(
-    manifest: ProcessingManifest, obligation_id: str
-) -> MethodResult:
-    """Deterministic page router between the providers (``decide_v1``).
+def _table_page_inputs(
+    manifest: ProcessingManifest,
+    secondary: _SecondaryExtraction,
+    tables: list[ManifestElement],
+) -> list[PageInput]:
+    """One request page per page that carries a table of the obligation.
 
-    When the router keeps the primary (Docling) page the obligation is
-    satisfied without changing the text. When it picks the secondary page the
-    decision is recorded but not applied: replacing a whole page would reopen
-    the manifest mid-plan, and Dr.DocBench measured this router below the
-    block-level fusion the core already runs. The method then fails, so the
-    obligation goes to ``human-review`` with the route in ``page_route``.
+    The primary side is the whole page, not only its tables: the capability
+    decides whether a page has a single table on each side, and the index it
+    answers with is relative to the whole secondary side.
     """
-    from docstruct.fusion.adjudication import decide_v1
+    return [
+        page_input(
+            page_number,
+            primary=[
+                element_payload(element, page_number=page_number)
+                for element in _page_elements(manifest, page_number)
+            ],
+            secondary=[
+                raw_element_payload(block, page_number=page_number)
+                for block in secondary.pages.get(page_number, [])
+            ],
+            primary_size=manifest_page_size(manifest, page_number),
+            secondary_size=recorded_page_size(secondary.sizes, page_number),
+        )
+        for page_number in sorted(
+            {element.page_number for element in tables if element.page_number is not None}
+        )
+    ]
 
-    elements = _target_elements(manifest, obligation_id)
-    if not elements:
-        return _missing_obligation(obligation_id)
-    secondary, failure = _secondary_or_failure(manifest)
-    if failure is not None:
-        return failure
-    assert secondary is not None
 
+def _record_table_sources(
+    decided: Sequence[tuple[ManifestElement, str, str, "dict[str, Any] | None"]],
+    reasons: Counter[str],
+) -> bool:
+    """Adopt and record each decision; whether any table came from the secondary."""
+    secondary_name = _CALIBRATED_PAIR[1]
     primary_name = _CALIBRATED_PAIR[0]
-    routes: dict[int, tuple[str, str]] = {}
-    for page_number in sorted({e.page_number for e in elements if e.page_number}):
-        primary_md = _page_markdown(
-            (element.type, element.text)
-            for element in sorted(manifest.elements, key=lambda e: e.reading_order)
-            if element.page_number == page_number
+    adopted = False
+    for element, source, reason, chosen in decided:
+        if reason == "preference-secondary":
+            reason = f"preference-{secondary_name}"
+        if source == "secondary" and chosen is not None:
+            _adopt_secondary_table(element, chosen)
+            adopted = True
+        element.metadata["table_source"] = (
+            secondary_name if source == "secondary" else primary_name
         )
-        secondary_md = _page_markdown(
-            (str(block.get("type") or ""), block.get("text"))
-            for block in secondary.pages.get(page_number, [])
-        )
-        routes[page_number] = decide_v1(primary_md, secondary_md)
+        element.metadata["table_source_reason"] = reason
+        reasons[reason] += 1
+    return adopted
 
-    for element in elements:
-        if element.page_number in routes:
-            choice, reason = routes[element.page_number]
-            element.metadata["page_route"] = {"choice": choice, "reason": reason}
 
-    rerouted = {page: route for page, route in routes.items() if route[0] != primary_name}
-    if not routes:
-        return MethodResult(
-            success=False,
-            validated=False,
-            message=t(MSG_ROUTER_NO_PAGE),
+def _planned_table_sources(
+    manifest: ProcessingManifest,
+    tables: list[ManifestElement],
+    answers: Sequence[TableSelection],
+    secondary: _SecondaryExtraction,
+) -> list[tuple[ManifestElement, str, str, dict[str, Any] | None]]:
+    """Each target table's recommendation, resolved against the page it names.
+
+    The parser already refused a recommendation that points outside the request;
+    this resolves the adopted source against the recorded extraction and
+    refuses a decision that is not the table's own.
+    """
+    by_table = {
+        (answer.page_number, answer.primary_id): answer for answer in answers
+    }
+    planned: list[tuple[ManifestElement, str, str, dict[str, Any] | None]] = []
+    for element in tables:
+        page = element.page_number
+        if page is None:  # pragma: no cover - the caller passes paged tables only
+            continue
+        answer = by_table.get((page, element.id))
+        if answer is None:
+            raise ToolboxProviderOutputInvalid(
+                "The Toolbox fusion compare capability answered no decision for "
+                f"table {element.id!r}"
+            )
+        chosen = None
+        if answer.matched_secondary_index is not None:
+            chosen = secondary.pages[page][answer.matched_secondary_index]
+        planned.append(
+            (element, answer.recommended_source, answer.reason, chosen)
         )
-    if rerouted:
-        return MethodResult(
-            success=False,
-            validated=False,
-            message=t(MSG_ROUTER_SECONDARY).format(
-                routes=", ".join(
-                    f"p{page}: {reason}"
-                    for page, (_, reason) in sorted(rerouted.items())
-                )
-            ),
-        )
-    return MethodResult(
-        success=True,
-        validated=True,
-        message=t(MSG_ROUTER_PRIMARY).format(
-            pages=", ".join(map(str, sorted(routes)))
-        ),
-    )
+    return planned
 
 
 def _handle_single_provider_method(

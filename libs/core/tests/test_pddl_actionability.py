@@ -147,7 +147,6 @@ class TestRegistryWiring:
             text_handlers._handle_deterministic_heading_repair_method
         ),
         "table-smart-fusion": fusion_handlers._handle_table_smart_fusion_method,
-        "agreement-rule": fusion_handlers._handle_agreement_rule_method,
         "skeleton-order": order_handlers._handle_skeleton_order_method,
         "xycut-order": order_handlers._handle_xycut_order_method,
         "pymupdf-region": inspection_handlers._handle_pymupdf_region_method,
@@ -680,19 +679,17 @@ class TestEveryHandlerIsCallable:
             "fuse-providers",
             [_element("el-1", "paragraph", text="texto")],
         ),
-        # These choose between the two providers and read the secondary
-        # extraction artifact; without one they must fail, not raise. The
-        # positive cases live in tests/test_provider_choice_methods.py.
+        # These compare the two providers (#1130: through
+        # document.fusion.compare@1) and read the secondary extraction
+        # artifact; without one they must fail, not raise. The positive cases
+        # live in tests/test_provider_choice_methods.py and
+        # tests/test_fusion_compare_consumer.py.
         "table-smart-fusion": (
             "select-table-source",
             [_element("el-1", "table", metadata={"table_ast": {"rows": []}})],
         ),
         "skeleton-order": (
             "refine-reading-order",
-            [_element("el-1", "paragraph", text="texto")],
-        ),
-        "agreement-rule": (
-            "adjudicate-page",
             [_element("el-1", "paragraph", text="texto")],
         ),
         # Reads the secondary extraction artifact too; the positive cases live
@@ -722,7 +719,7 @@ class TestEveryHandlerIsCallable:
 
     @pytest.mark.parametrize("method", sorted(CASES))
     def test_handler_runs_without_raising(
-        self, method, monkeypatch, tmp_path, structure_repair
+        self, method, monkeypatch, tmp_path, structure_repair, fusion_compare
     ) -> None:
         # The fixture points at a path that does not exist; that must surface as a
         # failed `MethodResult`, never as an unhandled exception.

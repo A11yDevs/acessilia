@@ -34,6 +34,7 @@ from acessilia_core.pipeline.handlers.rescue import _handle_rescue_omitted_metho
 from acessilia_core.pipeline.handlers.unicode_repair import (
     _handle_unicode_repair_method,
 )
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
 from acessilia_sdk.toolbox.errors import ToolboxError, ToolboxProviderOutputInvalid
 
@@ -1067,7 +1068,7 @@ class TestPartialDegradationD2D4:
         assert repair_ob.target_ids == ["p2-e0"]
 
     def test_d4_rescue_omitted_preserves_overflow_observation(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fusion_compare
     ) -> None:
         monkeypatch.setattr(
             ToolboxUnicodeRepairClient,
@@ -1164,6 +1165,7 @@ class TestPartialDegradationD2D4:
             manifest,
             "o-rescue",
             config=core_config(document={"legacy_unicode_repair": "repair"}),
+            ports=RunPorts.none(),
         )
 
         assert result.success is True

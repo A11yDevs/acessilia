@@ -39,8 +39,11 @@ EXPECTED_RUN_PARAMETERS = {
     "latex-verbalizer": ("config",),
     "dual-provider-fusion": ("config",),
     "single-provider": ("config",),
-    "vlm-pairwise-judge": ("config",),
-    "rescue-omitted": ("config",),
+    # #1130: the four comparisons journal their call and record their evidence.
+    "vlm-pairwise-judge": ("config", "ports"),
+    "rescue-omitted": ("config", "ports"),
+    "skeleton-order": ("config", "ports"),
+    "table-smart-fusion": ("config", "ports"),
     "pymupdf-region": ("config", "ports"),
     "table-enrichment": ("config", "ports"),
     "picture-description": ("config", "ports"),

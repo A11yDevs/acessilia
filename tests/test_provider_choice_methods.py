@@ -1,8 +1,10 @@
 """v2.3 methods that choose between the two providers of FUSION_MODE=dual.
 
-table-smart-fusion, skeleton-order and agreement-rule read the secondary
-provider's extraction that the structure extractor keeps as a manifest artifact
-(kind ``provider-extraction``, content hash recorded).
+table-smart-fusion and skeleton-order read the secondary provider's extraction
+that the structure extractor keeps as a manifest artifact (kind
+``provider-extraction``, content hash recorded), and since #1130 (C-05,
+``D-F2-3``) they ask the Toolbox's ``document.fusion.compare@1`` to compare the
+two; ``agreement-rule`` was retired with that decision and is not planned.
 """
 
 from __future__ import annotations
@@ -33,15 +35,19 @@ from acessilia_core.manifest.models import (
     SourceDocument,
 )
 from acessilia_core.pipeline import secondary as pipeline_secondary
-from acessilia_core.pipeline.handlers.fusion import (
-    _handle_agreement_rule_method,
-    _handle_table_smart_fusion_method,
-)
+from acessilia_core.pipeline.handlers.fusion import _handle_table_smart_fusion_method
 from acessilia_core.pipeline.handlers.order import _handle_skeleton_order_method
-from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 from acessilia_core.planning.planner_agent import PlannerAgent
+from acessilia_core.ports import RunPorts
 from tests.core_config_support import core_config, toolbox_config
 from tests.judge_support import judged
+
+
+@pytest.fixture(autouse=True)
+def _fusion_compare_stand_in(fusion_compare):
+    """The comparison is the Toolbox's since #1130: every test here answers it."""
+    return fusion_compare
+
 
 NOW = datetime(2026, 10, 16, tzinfo=timezone.utc)
 W, H = 600.0, 800.0
@@ -201,7 +207,7 @@ class TestTableSmartFusion:
             secondary,
             **kwargs,
         )
-        return manifest, table, _handle_table_smart_fusion_method(manifest, "o-1")
+        return manifest, table, _handle_table_smart_fusion_method(manifest, "o-1", config=core_config(), ports=RunPorts.none())
 
     def test_adopts_the_paired_mineru_table(self, tmp_path) -> None:
         _, table, result = self._run(
@@ -254,7 +260,7 @@ class TestTableSmartFusion:
             [_raw("table", "A | B", LEFT, 1)],
         )
 
-        result = _handle_table_smart_fusion_method(manifest, "o-1")
+        result = _handle_table_smart_fusion_method(manifest, "o-1", config=core_config(), ports=RunPorts.none())
 
         assert result.success
         assert table.text == "A | B"
@@ -286,7 +292,7 @@ class TestTableSmartFusion:
             [_raw("table", "outra tabela", BOTTOM, 1, {"table_ast": MINERU_AST})],
         )
 
-        _handle_table_smart_fusion_method(manifest, "o-1")
+        _handle_table_smart_fusion_method(manifest, "o-1", config=core_config(), ports=RunPorts.none())
 
         assert table.metadata["table_ast"] == MINERU_AST
         assert table.metadata["table_source_reason"] == "preference-mineru"
@@ -335,7 +341,7 @@ class TestTableSmartFusion:
         )
         Path(manifest.artifacts[0].path).write_text('{"provider": "mineru"}')
 
-        result = _handle_table_smart_fusion_method(manifest, "o-1")
+        result = _handle_table_smart_fusion_method(manifest, "o-1", config=core_config(), ports=RunPorts.none())
 
         assert not result.success
         assert "sha256 diverge" in result.message
@@ -357,7 +363,7 @@ class TestSkeletonOrder:
             ],
         )
 
-        result = _handle_skeleton_order_method(manifest, "o-1")
+        result = _handle_skeleton_order_method(manifest, "o-1", config=core_config(), ports=RunPorts.none())
 
         assert result.success and result.validated
         assert (left.reading_order, right.reading_order) == (1, 2)
@@ -375,7 +381,7 @@ class TestSkeletonOrder:
             [_raw("paragraph", "bloco b", RIGHT, 1), _raw("paragraph", "bloco a", LEFT, 2)],
         )
 
-        _handle_skeleton_order_method(manifest, "o-1")
+        _handle_skeleton_order_method(manifest, "o-1", config=core_config(), ports=RunPorts.none())
 
         assert sorted([a, x, b], key=lambda e: e.reading_order) == [b, a, x]
 
@@ -393,7 +399,7 @@ class TestSkeletonOrder:
             ],
         )
 
-        result = _handle_skeleton_order_method(manifest, "o-1")
+        result = _handle_skeleton_order_method(manifest, "o-1", config=core_config(), ports=RunPorts.none())
 
         assert result.success
         assert "confirmada" in result.message
@@ -410,74 +416,37 @@ class TestSkeletonOrder:
             [_raw("paragraph", "nada a ver", BOTTOM, 1)],
         )
 
-        result = _handle_skeleton_order_method(manifest, "o-1")
+        result = _handle_skeleton_order_method(manifest, "o-1", config=core_config(), ports=RunPorts.none())
 
         assert not result.success
         assert (left.reading_order, right.reading_order) == (1, 2)
 
 
-class TestAgreementRule:
-    def _manifest(self, tmp_path, secondary):
+class TestRetiredAgreementRule:
+    def test_an_adjudication_goes_straight_to_the_judge(self, tmp_path) -> None:
+        """``D-F2-3`` (#1130): the retired router is never planned."""
         elements = [
-            _el("p-1", "paragraph", "Texto da página com conteúdo suficiente para o roteador decidir.", LEFT, 1),
+            _el(
+                "p-1",
+                "paragraph",
+                "Texto da página com conteúdo suficiente para o roteador decidir.",
+                LEFT,
+                1,
+            ),
         ]
-        return _manifest(
+        manifest = _manifest(
             tmp_path,
             elements,
             "adjudicate-page",
-            ["agreement-rule", "human-review"],
-            secondary,
+            ["vlm-pairwise-judge", "human-review"],
+            [_raw("paragraph", "Outro texto qualquer da página.", LEFT, 1)],
         )
-
-    def test_keeps_the_primary_page(self, tmp_path) -> None:
-        manifest = self._manifest(
-            tmp_path,
-            [_raw("paragraph", "Texto da página com conteúdo parecido para o roteador decidir.", LEFT, 1)],
-        )
-
-        result = _handle_agreement_rule_method(manifest, "o-1")
-
-        assert result.success and result.validated
-        assert manifest.elements[0].metadata["page_route"] == {
-            "choice": "docling",
-            "reason": "default_docling",
-        }
-
-    def test_rerouted_page_is_recorded_and_escalated(self, tmp_path) -> None:
-        """MinerU wins on a table only it found; the page is not swapped."""
-        manifest = self._manifest(
-            tmp_path,
-            [
-                _raw("paragraph", "Texto da página com conteúdo parecido para o roteador decidir.", LEFT, 1),
-                _raw("table", "A | B", BOTTOM, 2),
-            ],
-        )
-        text_before = manifest.elements[0].text
-
-        result = _handle_agreement_rule_method(manifest, "o-1")
-
-        assert not result.success
-        assert "only_mineru_table" in result.message
-        assert manifest.elements[0].metadata["page_route"]["choice"] == "mineru"
-        assert manifest.elements[0].text == text_before
-
-    def test_escalation_reaches_human_review_through_replanning(self, tmp_path) -> None:
-        manifest = self._manifest(
-            tmp_path,
-            [
-                _raw("paragraph", "Texto da página com conteúdo parecido para o roteador decidir.", LEFT, 1),
-                _raw("table", "A | B", BOTTOM, 2),
-            ],
-        )
-        executor = PddlAccessibilityOrchestrator._build_executor()
 
         _, plan = PlannerAgent().plan(manifest, selected_roots=["o-1"])
-        assert [s.method for s in plan.steps if s.method] == ["agreement-rule"]
-        manifest, report = executor.execute(plan, manifest, dry_run=False)
-        assert report.replan_required
 
-        _, replan = PlannerAgent().plan(manifest, selected_roots=["o-1"])
-        assert [s.method for s in replan.steps if s.method] == ["human-review"]
+        assert [s.method for s in plan.steps if s.method] == ["vlm-pairwise-judge"]
+        assert "agreement-rule" not in manifest.obligations[0].admissible_methods
+        assert "page_route" not in manifest.elements[0].metadata
 
 
 @pytest.mark.parametrize(
@@ -485,7 +454,6 @@ class TestAgreementRule:
     [
         _handle_table_smart_fusion_method,
         _handle_skeleton_order_method,
-        _handle_agreement_rule_method,
     ],
 )
 def test_without_the_secondary_artifact_the_method_fails(handler, tmp_path) -> None:
@@ -495,7 +463,9 @@ def test_without_the_secondary_artifact_the_method_fails(handler, tmp_path) -> N
     )
     manifest.artifacts = []
 
-    result = handler(manifest, "o-1")
+    result = handler(
+        manifest, "o-1", config=core_config(), ports=RunPorts.none()
+    )
 
     assert not result.success
     assert "secundário ausente" in result.message
@@ -547,7 +517,9 @@ class TestVlmPairwiseJudge:
         manifest = self._manifest(tmp_path)
         seen = self._fake_judge(monkeypatch, 0.1)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert result.success and result.validated
         assert seen["image"].startswith(b"\x89PNG")
@@ -580,7 +552,9 @@ class TestVlmPairwiseJudge:
         manifest = self._routed_manifest(tmp_path)
         seen = self._fake_judge(monkeypatch, p_b)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert seen["a"] == self.TEXT + " (mineru)" and seen["b"] == self.TEXT
         judgement = manifest.elements[0].metadata["page_judgement"]
@@ -605,7 +579,9 @@ class TestVlmPairwiseJudge:
         manifest.elements[0].metadata["provider"] = "mineru"
         seen = self._fake_judge(monkeypatch, 0.1)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert not result.success and not result.validated
         assert not seen
@@ -619,7 +595,9 @@ class TestVlmPairwiseJudge:
         manifest = self._manifest(tmp_path)
         self._fake_judge(monkeypatch, 0.9)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert not result.success
         assert "pB=0.90" in result.message
@@ -639,7 +617,9 @@ class TestVlmPairwiseJudge:
 
         monkeypatch.setattr("acessilia_core.pipeline.judge._judge_page", down)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert not result.success
         assert "indisponível" in result.message
@@ -659,7 +639,9 @@ class TestVlmPairwiseJudge:
         manifest = self._manifest(tmp_path)
         self._fake_judge(monkeypatch, None, document=document)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert not result.success and not result.validated
         assert "pB válido" in result.message
@@ -675,7 +657,9 @@ class TestVlmPairwiseJudge:
         manifest = self._manifest(tmp_path, secondary=self.TEXT)
         seen = self._fake_judge(monkeypatch, 0.9)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert result.success and result.validated
         assert not seen
@@ -699,7 +683,9 @@ class TestVlmPairwiseJudge:
 
         monkeypatch.setattr("acessilia_core.pipeline.judge._render_page_png", broken)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert not result.success and not result.validated
         assert result.message.endswith(" 1 n\u00e3o p\u00f4de ser renderizada: broken source")
@@ -732,7 +718,9 @@ class TestVlmPairwiseJudge:
                 {"type": "paragraph", "text": manifest.elements[1].text}]}, secondary.sizes), None),
         )
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert result.success and result.validated
         assert result.message.startswith("Juiz VLM confirma a p")
@@ -751,7 +739,9 @@ class TestVlmPairwiseJudge:
         manifest = self._manifest(tmp_path, secondary="")
         seen = self._fake_judge(monkeypatch, 0.1)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert not result.success
         assert "Sem páginas com as duas transcrições" in result.message
@@ -770,7 +760,9 @@ class TestVlmPairwiseJudge:
 
         monkeypatch.setattr("acessilia_core.pipeline.judge._judge_page", rejected)
 
-        result = _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        result = _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert not result.success
         assert "recusou" in result.message and "ToolboxAuthenticationError" in result.message
@@ -790,7 +782,9 @@ class TestVlmPairwiseJudge:
         monkeypatch.setattr("acessilia_core.pipeline.judge._judge_page", broken)
 
         with pytest.raises(TypeError):
-            _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+            _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
     @pytest.mark.integration
     @pytest.mark.slow
@@ -807,7 +801,9 @@ class TestVlmPairwiseJudge:
         )
         self._fake_judge(monkeypatch, 0.1)
 
-        _handle_vlm_pairwise_judge_method(manifest, "o-1", config=core_config())
+        _handle_vlm_pairwise_judge_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert manifest.elements[0].metadata["page_judgement"]["truncated"] is True
 

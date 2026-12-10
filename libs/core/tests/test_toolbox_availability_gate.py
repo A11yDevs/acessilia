@@ -122,7 +122,7 @@ def test_unregistered_secondary_provider_blocks_only_dual_fusion() -> None:
 
 def test_methods_without_toolbox_requirements_are_never_blocked() -> None:
     decision = toolbox_gate.evaluate(
-        ["pandoc-table", "skeleton-order", "human-review"],
+        ["pandoc-table", "human-review"],
         None,
         mode="enforce",
         config=_config(),
@@ -154,6 +154,53 @@ def test_the_structural_repairs_need_the_structure_repair_capability(method) -> 
     assert decision.requirements[method] == [
         ("document.structure.repair@1", "docstruct-structure")
     ]
+
+
+COMPARISON_METHODS = (
+    "skeleton-order",
+    "table-smart-fusion",
+    "rescue-omitted",
+    "vlm-pairwise-judge",
+)
+
+
+@pytest.mark.parametrize("method", COMPARISON_METHODS)
+def test_the_comparisons_need_the_fusion_compare_capability(method) -> None:
+    """#1130: with no catalogue offering it, the method is ruled out.
+
+    The Core no longer compares the two extractions itself, so a Toolbox
+    without ``document.fusion.compare@1`` leaves nothing to plan instead: the
+    obligation escalates to ``human-review`` rather than silently confirming a
+    page or keeping a table nobody ranked.
+    """
+    decision = toolbox_gate.evaluate([method], None, mode="enforce", config=_config())
+
+    assert list(decision.blocked) == [method]
+    # The judge's first requirement is its own capability; the comparison is
+    # declared among the rest of what it calls.
+    assert any(
+        "document.fusion.compare" in reason for reason in decision.blocked[method]
+    )
+    assert ("document.fusion.compare@1", "docstruct-fusion") in decision.requirements[method]
+
+
+def test_a_toolbox_without_the_comparison_leaves_only_review(tmp_path) -> None:
+    """The plan of a document that needs a comparison falls back to review."""
+    from pddl_support import build_element, build_manifest, build_obligation
+
+    element = build_element("t-1", "table")
+    manifest = build_manifest(
+        [element],
+        [build_obligation("select-table-source", ["t-1"], COMPARISON_METHODS)],
+    )
+    decision = toolbox_gate.evaluate(
+        COMPARISON_METHODS, None, mode="enforce", config=_config(), manifest=manifest
+    )
+
+    assert set(decision.blocked) == set(COMPARISON_METHODS)
+    facts = decision.catalogue_facts()
+    assert facts.offered == frozenset()
+    assert "human-review" not in facts.requirements
 
 
 def test_the_removed_observe_mode_uses_the_snapshot() -> None:
@@ -893,8 +940,11 @@ async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_th
 #: cannot come back unreviewed (``latex-normalizer``, #804; ``rep-guard``, #986;
 #: ``pandoc-code``, #993).
 TRANSITIONAL_BASELINE = frozenset({
-    "unicode-repair", "agreement-rule", "rescue-omitted", "skeleton-order",
-    "table-smart-fusion",
+    "unicode-repair",
+    # #1130: skeleton-order, table-smart-fusion and rescue-omitted left this set
+    # when they started declaring document.fusion.compare@1, and agreement-rule
+    # left the catalogue with them; reintroducing any of them as transitional
+    # now needs the review this baseline exists to force.
     # #1119: deterministic-heading-repair, line-number-extractor, tailjoin,
     # tailjoin-positioned, verse-chunker and xycut-order left this set when they
     # started declaring document.structure.repair@1; reintroducing any of them

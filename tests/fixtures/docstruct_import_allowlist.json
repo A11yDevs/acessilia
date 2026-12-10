@@ -112,14 +112,6 @@
       ]
     }
   },
-  "docstruct.fusion.adjudication": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/handlers/fusion.py": [
-        "decide_v1"
-      ]
-    }
-  },
   "docstruct.fusion.hf_end": {
     "class": "algorithm",
     "files": {
@@ -131,9 +123,6 @@
   "docstruct.fusion.judge": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/pipeline/handlers/judge.py": [
-        "should_judge"
-      ],
       "libs/core/src/acessilia_core/pipeline/judge.py": [
         "DEFAULT_NEW_THR"
       ]
@@ -150,9 +139,6 @@
   "docstruct.fusion.noise": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/pipeline/handlers/rescue.py": [
-        "is_legitimate_text"
-      ],
       "libs/core/src/acessilia_core/pipeline/payload.py": [
         "PAGE_NUMBER_MARGIN",
         "element_role",
@@ -192,23 +178,6 @@
     "files": {
       "libs/core/src/acessilia_core/manifest/slides.py": [
         "area"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/rescue.py": [
-        "is_duplicate",
-        "pair_block"
-      ],
-      "libs/core/src/acessilia_core/pipeline/secondary.py": [
-        "ordered_box",
-        "pair_block"
-      ]
-    }
-  },
-  "docstruct.fusion.skeleton": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/handlers/order.py": [
-        "DEFAULT_MIN_SKELETON_MATCH",
-        "skeleton_reading_order"
       ]
     }
   },
@@ -268,9 +237,6 @@
       ],
       "libs/core/src/acessilia_core/pipeline/payload.py": [
         "reading_role"
-      ],
-      "libs/core/src/acessilia_core/pipeline/secondary.py": [
-        "OrientedBox"
       ]
     }
   },
@@ -393,9 +359,6 @@
       "libs/core/src/acessilia_core/pipeline/handlers/content.py": [
         "linearize_table_for_text",
         "raw_rows_from_table_ast"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/fusion.py": [
-        "analyze_table_complexity"
       ],
       "libs/core/src/acessilia_core/pipeline/table_ast.py": [
         "*",

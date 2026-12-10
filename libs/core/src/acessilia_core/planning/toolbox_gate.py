@@ -91,6 +91,16 @@ def _provider(config: CoreConfig, key: str) -> str:
     return config.toolbox.providers.get(key) or provider_default(key)
 
 
+def _comparison(config: CoreConfig) -> list[Requirement]:
+    """The one capability the dual-source comparisons call."""
+    return [
+        Requirement(
+            "document.fusion.compare",
+            _provider(config, "toolbox_fusion_compare_provider"),
+        )
+    ]
+
+
 #: Method -> Toolbox requirements, resolved from the run's config when
 #: evaluated, so the providers checked are the ones the run calls. Every
 #: method whose handler needs the Toolbox to run is listed (#789); one whose
@@ -134,7 +144,18 @@ METHOD_TOOLBOX_REQUIREMENTS: dict[str, Callable[[CoreConfig], list[Requirement]]
             "document.adjudicate.page", _provider(config, "toolbox_adjudicate_provider")
         ),
         Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
+        Requirement(
+            "document.fusion.compare",
+            _provider(config, "toolbox_fusion_compare_provider"),
+        ),
     ],
+    # The dual-source comparisons moved to one Toolbox capability (#804 F2/F3,
+    # C-05, ``D-F2-3``, #1130): a Toolbox that does not publish
+    # ``document.fusion.compare@1`` rules these out, and no local ``docstruct``
+    # comparison is left to plan instead.
+    "skeleton-order": _comparison,
+    "table-smart-fusion": _comparison,
+    "rescue-omitted": _comparison,
     # The structural repairs moved to one Toolbox capability (#804 F2, C-04 of
     # the accepted F2/F3 design, ``D-F2-1`` Option A, #1119): a Toolbox that
     # does not publish ``document.structure.repair@1`` rules all five out, and
@@ -350,10 +371,6 @@ LOCAL_ROLES = ("transitional", "validation", "symbolic")
 #: (it may have optional ones), so the catalogue cannot rule it out. An inventory of the current state, kept
 #: complete by ``tests/test_toolbox_availability_gate.py``.
 LOCAL_METHODS: dict[str, tuple[str, str]] = {
-    "agreement-rule": ("transitional", "compares the recorded secondary extraction"),
-    "rescue-omitted": ("transitional", "compares the recorded secondary extraction"),
-    "skeleton-order": ("transitional", "compares the recorded secondary extraction"),
-    "table-smart-fusion": ("transitional", "compares the recorded secondary extraction"),
     # Moved from before planning into the plan (#640, M2); not new work in the
     # core. Its Toolbox calls are optional (METHOD_OPTIONAL_CAPABILITIES).
     "table-enrichment": ("transitional", "reads tables with the DataAgent model; marks cell math"),

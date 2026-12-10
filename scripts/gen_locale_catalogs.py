@@ -1139,6 +1139,10 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
     handler_messages.MSG_SECONDARY_UNREADABLE: (
         "Extração do provider secundário ilegível: {path}"
     ),
+    handler_messages.MSG_COMPARE_FAILED: (
+        "A comparação da Toolbox {operation} não produziu resposta aplicável "
+        "({error_type}: {error}); nada foi aplicado"
+    ),
     handler_messages.MSG_TABLE_SOURCE: "Fonte de tabela escolhida: {reasons}",
     handler_messages.MSG_ROUTER_NO_PAGE: "Obrigação sem página identificada para o roteador",
     handler_messages.MSG_ROUTER_SECONDARY: (

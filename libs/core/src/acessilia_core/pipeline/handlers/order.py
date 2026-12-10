@@ -3,10 +3,15 @@
 ``skeleton-order`` follows the secondary provider's reading order (a
 Dr.DocBench rule, calibrated on docling + mineru); ``xycut-order`` applies
 XY-cut to the elements' boxes. Moved verbatim from the PDDL orchestrator
-(#402, phase 3, step 6). Since #1119 (C-04, ``D-F2-1`` Option A) the XY-cut
-permutation is computed by the Toolbox's ``document.structure.repair@1``
-capability, and ``skeleton-order`` stays out of it (a distinct method, over the
-secondary provider's own order).
+(#402, phase 3, step 6).
+
+XY-cut is the Toolbox's ``document.structure.repair@1`` since #1119 (C-04,
+``D-F2-1`` Option A). ``skeleton-order``'s comparison is the Toolbox's
+``document.fusion.compare@1`` since #1130 (C-05, ``D-F2-3``):
+``operation="skeleton_order"`` carries the page as the manifest has it and the
+secondary provider's own order, and returns the permutation. The Core only
+applies it -- the reading-order slots, the ids of the touched pages and every
+failure/message stay here.
 """
 
 from __future__ import annotations
@@ -24,6 +29,15 @@ from acessilia_core.manifest.toolbox_structure_repair import (
     xycut_order,
 )
 from acessilia_core.pipeline.elements import _element_bbox
+from acessilia_core.pipeline.fusion_compare_answers import SkeletonPage
+from acessilia_core.pipeline.fusion_compare_wire import (
+    PageInput,
+    element_payload,
+    manifest_page_size,
+    page_input,
+    raw_element_payload,
+    recorded_page_size,
+)
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
     _target_elements,
@@ -35,22 +49,35 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_XYCUT_APPLIED,
     MSG_XYCUT_NONE,
 )
-from acessilia_core.pipeline.secondary import _pair_block, _secondary_or_failure
-from docstruct.fusion.skeleton import (
-    DEFAULT_MIN_SKELETON_MATCH as _MIN_SKELETON_MATCH,
-    skeleton_reading_order,
+from acessilia_core.pipeline.secondary import (
+    _secondary_or_failure,
+    _SecondaryExtraction,
 )
+from acessilia_core.pipeline.toolbox_fusion_compare import (
+    compare_context,
+    compare_evidence,
+    compare_operation,
+    failure_result,
+)
+from acessilia_core.ports import RunPorts
 
 
 def _handle_skeleton_order_method(
-    manifest: ProcessingManifest, obligation_id: str
+    manifest: ProcessingManifest,
+    obligation_id: str,
+    *,
+    config: CoreConfig,
+    ports: RunPorts,
 ) -> MethodResult:
     """Follow the secondary provider's reading order (MinerU skeleton).
 
-    Page elements are paired with the secondary blocks by position (falling
-    back to text); paired elements take the skeleton order and unpaired ones
-    stay right after the element that preceded them. A page with fewer than
-    half its elements paired is left alone.
+    ``document.fusion.compare@1``'s ``skeleton_order`` pairs the page's
+    elements with the secondary blocks by position (falling back to text) and
+    returns the order they take; unpaired elements stay right after the element
+    that preceded them. The Core applies the permutation of a ``reordered``
+    page, records a ``confirmed`` one, and leaves an ``insufficient_match``
+    page alone, exactly as the local rule did. A capability that refuses or is
+    unavailable fails the method: no local computation stands in for it.
     """
     elements = _target_elements(manifest, obligation_id)
     if not elements:
@@ -64,36 +91,91 @@ def _handle_skeleton_order_method(
     for element in elements:
         if element.page_number is not None:
             by_page.setdefault(element.page_number, []).append(element)
-
-    reordered: set[int] = set()
-    confirmed: set[int] = set()
-    for page_number, page_elements in by_page.items():
-        current = sorted(page_elements, key=lambda element: element.reading_order)
-        skeleton = secondary.pages.get(page_number, [])
-        used: set[int] = set()
-        keys: dict[int, int] = {}
-        for index, element in enumerate(current):
-            match = _pair_block(element, manifest, skeleton, secondary, used)
-            if match is not None:
-                used.add(match)
-                keys[index] = match
-        order = skeleton_reading_order(
-            len(current), keys, min_match_ratio=_MIN_SKELETON_MATCH
+    current_pages = {
+        page: sorted(page_elements, key=lambda element: element.reading_order)
+        for page, page_elements in by_page.items()
+    }
+    outcome = compare_operation(
+        _skeleton_page_inputs(manifest, secondary, current_pages),
+        operation="skeleton_order",
+        context=compare_context(
+            manifest,
+            primary_provider=_primary_provider(manifest),
+            secondary_provider=secondary.provider,
+        ),
+        toolbox=config.toolbox,
+        ports=ports,
+        target_id=obligation_id,
+    )
+    if outcome.failure is not None:
+        return failure_result(
+            manifest, obligation_id, outcome, data_dir=config.paths.data_dir
         )
-        if order is None:
-            continue
-        if _apply_page_order(current, order):
-            reordered.add(page_number)
-        else:
-            confirmed.add(page_number)
 
+    reordered, confirmed = _apply_skeleton_answers(current_pages, outcome.pages)
+    artifact = compare_evidence(
+        manifest,
+        obligation_id,
+        outcome,
+        state=_skeleton_state(reordered, confirmed),
+        applied={
+            "reordered_pages": sorted(reordered),
+            "confirmed_pages": sorted(confirmed),
+        },
+        data_dir=config.paths.data_dir,
+    )
     if not reordered and not confirmed:
         return MethodResult(
             success=False,
             validated=False,
             message=t(MSG_SKELETON_NO_MATCH),
+            artifacts=[artifact],
         )
     _refresh_page_element_ids(manifest, reordered)
+    return MethodResult(
+        success=True,
+        validated=True,
+        message=_skeleton_message(reordered, confirmed),
+        artifacts=[artifact],
+    )
+
+
+def _primary_provider(manifest: ProcessingManifest) -> str:
+    """The provider the manifest was extracted by: the run's provenance."""
+    return str((manifest.extractor.configuration or {}).get("toolbox_provider") or "")
+
+
+def _skeleton_page_inputs(
+    manifest: ProcessingManifest,
+    secondary: _SecondaryExtraction,
+    current_pages: dict[int, list[ManifestElement]],
+) -> list[PageInput]:
+    """One request page per page of the obligation's targets.
+
+    The primary side is the page as the manifest carries it and the secondary
+    side is the provider's own order, whole; the page geometry travels with
+    each side, because the pairing normalizes their boxes with it.
+    """
+    return [
+        page_input(
+            page_number,
+            primary=[
+                element_payload(element, page_number=page_number)
+                for element in current
+            ],
+            secondary=[
+                raw_element_payload(block, page_number=page_number)
+                for block in secondary.pages.get(page_number, [])
+            ],
+            primary_size=manifest_page_size(manifest, page_number),
+            secondary_size=recorded_page_size(secondary.sizes, page_number),
+        )
+        for page_number, current in current_pages.items()
+    ]
+
+
+def _skeleton_message(reordered: set[int], confirmed: set[int]) -> str:
+    """The method's message for the pages it reordered and the ones it confirmed."""
     parts = []
     if reordered:
         parts.append(
@@ -107,11 +189,55 @@ def _handle_skeleton_order_method(
                 pages=", ".join(map(str, sorted(confirmed)))
             )
         )
-    return MethodResult(
-        success=True,
-        validated=True,
-        message="; ".join(parts),
-    )
+    return "; ".join(parts)
+
+
+def _skeleton_state(reordered: set[int], confirmed: set[int]) -> str:
+    """The evidence state of one ``skeleton_order`` answer."""
+    if reordered:
+        return "applied"
+    return "confirmed" if confirmed else "degraded"
+
+
+def _apply_skeleton_answers(
+    current_pages: dict[int, list[ManifestElement]],
+    answers: Sequence[SkeletonPage],
+) -> tuple[set[int], set[int]]:
+    """Apply each page's permutation; preflight every page before the first.
+
+    The parser already refused an order that is not a permutation of what the
+    request carried; this is the second guard, on the manifest as it is now. A
+    page whose elements changed since the request is dropped rather than
+    reordered, so no half-applied answer reaches the manifest.
+    """
+    planned: list[tuple[int, list[ManifestElement], list[int]]] = []
+    reordered: set[int] = set()
+    confirmed: set[int] = set()
+    for answer in answers:
+        current = current_pages.get(answer.page_number)
+        if current is None:
+            continue
+        index_by_id = {element.id: index for index, element in enumerate(current)}
+        if len(answer.ordered_ids) != len(current) or set(answer.ordered_ids) != set(
+            index_by_id
+        ):
+            continue
+        if answer.status == "insufficient_match":
+            continue
+        if answer.status == "confirmed":
+            confirmed.add(answer.page_number)
+            continue
+        slots = [index_by_id[element_id] for element_id in answer.ordered_ids]
+        if slots == list(range(len(current))):
+            confirmed.add(answer.page_number)
+            continue
+        planned.append((answer.page_number, current, slots))
+    for page_number, current, slots in planned:
+        if _apply_page_order(current, slots):
+            reordered.add(page_number)
+        else:  # pragma: no cover - a moving permutation always moves
+            confirmed.add(page_number)
+    return reordered, confirmed
 
 
 def _apply_page_order(current: list[ManifestElement], order: list[int]) -> bool:

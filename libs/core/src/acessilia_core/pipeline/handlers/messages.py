@@ -211,6 +211,15 @@ MSG_JUDGE_PREFERS_OTHER = (
 MSG_JUDGE_AGREES = "agree"
 MSG_JUDGE_CONFIRMS = "VLM judge confirms the applied page: {pages}"
 
+#: The one message of the Toolbox comparisons (#1130). A capability that
+#: refused, was unavailable or answered outside its contract is a failure of the
+#: method, never an empty recommendation and never a local computation: the
+#: pages and the typed reason say which obligation degraded and why.
+MSG_COMPARE_FAILED = (
+    "The Toolbox comparison {operation} produced no applicable answer "
+    "({error_type}: {error}); nothing was applied"
+)
+
 MSG_TABLES: tuple[tuple[str, str], ...] = (
     MSG_VISION_VALIDATED,
     MSG_PICTURES_DESCRIBED,
@@ -286,6 +295,7 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_JUDGE_INVALID_PB,
     MSG_JUDGE_NO_PAGES,
     MSG_JUDGE_PREFERS_OTHER,
+    MSG_COMPARE_FAILED,
     MSG_JUDGE_AGREES,
     MSG_JUDGE_CONFIRMS,
 )

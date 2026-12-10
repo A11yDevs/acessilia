@@ -123,6 +123,16 @@ def _target_elements(
     )
 
 
+def _page_elements(
+    manifest: ProcessingManifest, page: int | None
+) -> list[ManifestElement]:
+    """The elements the manifest carries on ``page``, in reading order."""
+    return sorted(
+        (element for element in manifest.elements if element.page_number == page),
+        key=lambda element: element.reading_order,
+    )
+
+
 def _missing_obligation(obligation_id: str) -> MethodResult:
     return MethodResult(
         success=False,

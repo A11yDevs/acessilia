@@ -33,8 +33,9 @@ evidence, and so does any metadata they wrote (``latex_normalized``,
 :mod:`acessilia_core.pipeline.retired_checkpoints`.
 
 A method can also leave the catalogue while its kind stays active
-(``table-specialist`` of ``select-table-source``, #1138). Nothing is removed
-from an older manifest then: :data:`LEGACY_V23_METHODS` keeps it valid.
+(``table-specialist`` of ``select-table-source``, #1138; ``agreement-rule`` of
+``adjudicate-page``, #1130). Nothing is removed from an older manifest then:
+:data:`LEGACY_V23_METHODS` keeps it valid.
 
 The PDDL domain and its description stay byte for byte as pinned
 (``test_domain_identity``); kinds and methods are problem symbols, not domain
@@ -61,13 +62,20 @@ RETIRED_OBLIGATION_KINDS: dict[str, str] = {
     "preserve-code-semantics": "#993",
 }
 
-#: Legacy compatibility only, NOT plannable (#1138): methods that left the
-#: catalogue and that manifests saved earlier still declare, by obligation kind.
-#: They only keep those manifests valid. No new manifest lists them, they have
-#: no cost in ``DEFAULT_METHOD_COSTS`` and no handler, and the PDDL compiler
+#: Legacy compatibility only, NOT plannable (#1138, #1130): methods that left
+#: the catalogue and that manifests saved earlier still declare, by obligation
+#: kind. They only keep those manifests valid. No new manifest lists them, they
+#: have no cost in ``DEFAULT_METHOD_COSTS`` and no handler, and the PDDL compiler
 #: never makes them available to a planner.
+#:
+#: ``agreement-rule`` re-ran the page router whose answer the evidence already
+#: carries, and ``D-F2-3`` retired it (#1130): its kind ``adjudicate-page`` stays
+#: active -- the VLM judge and human review still serve it -- so the obligation,
+#: an old checkpoint's or a new one's, is never removed. The old method simply
+#: stops being available; no ``agreement_route`` replaces it.
 LEGACY_V23_METHODS: dict[str, frozenset[str]] = {
     "select-table-source": frozenset({"table-specialist"}),
+    "adjudicate-page": frozenset({"agreement-rule"}),
 }
 
 

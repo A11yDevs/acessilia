@@ -40,6 +40,7 @@ from acessilia_core.pipeline.handlers.text import (
     _handle_unicode_repair_method,
 )
 from acessilia_core.pipeline.secondary import _load_secondary_extraction
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
 
 
@@ -161,7 +162,7 @@ class TestSecondaryExtractionCharacterization:
 
 class TestFusionHandlersCharacterization:
     def test_table_smart_fusion_covers_adoption_spans_empty_and_no_table_reasons(
-        self, tmp_path: Path
+        self, tmp_path: Path, fusion_compare
     ) -> None:
         t_adopt = build_element(
             "t-adopt",
@@ -233,7 +234,9 @@ class TestFusionHandlersCharacterization:
             },
         )
 
-        result = _handle_table_smart_fusion_method(manifest, "ob-tbl")
+        result = _handle_table_smart_fusion_method(
+            manifest, "ob-tbl", config=core_config(), ports=RunPorts.none()
+        )
         assert result.success is True
         assert t_adopt.text == "new mineru table"
         assert "table_stale" not in t_adopt.metadata
@@ -540,6 +543,8 @@ class TestTextAndRescueHandlersCharacterization:
             update={"id": "ob-res"}
         )
         manifest = build_manifest([el], [ob])
-        result = _handle_rescue_omitted_method(manifest, "ob-res", config=core_config())
+        result = _handle_rescue_omitted_method(
+            manifest, "ob-res", config=core_config(), ports=RunPorts.none()
+        )
         assert result.success is False
         assert "1" in result.message

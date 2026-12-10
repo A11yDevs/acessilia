@@ -2597,6 +2597,14 @@ msgstr ""
 "Juiz VLM prefere o outro provider ({routes}); a troca de página não é "
 "aplicada automaticamente"
 
+#, python-brace-format
+msgid ""
+"The Toolbox comparison {operation} produced no applicable answer "
+"({error_type}: {error}); nothing was applied"
+msgstr ""
+"A comparação da Toolbox {operation} não produziu resposta aplicável "
+"({error_type}: {error}); nada foi aplicado"
+
 msgid "agree"
 msgstr "concordam"
 

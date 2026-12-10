@@ -8,6 +8,7 @@ y grew downwards, so every page came out bottom to top, footers aside.
 from types import SimpleNamespace
 
 import pytest
+from fusion_compare_support import _normalised_box
 
 from acessilia_core.manifest.builder import (
     _normalized_element_bbox,
@@ -20,7 +21,7 @@ from acessilia_core.manifest.models import (
     Provenance,
 )
 from acessilia_core.pipeline.elements import _element_bbox as orchestrator_bbox
-from acessilia_core.pipeline.secondary import _SecondaryExtraction
+from acessilia_core.pipeline.fusion_compare_wire import raw_element_payload
 from docstruct.geometry import is_bottom_left
 from docstruct.geometry.boxes import best_effort_clip
 
@@ -181,11 +182,11 @@ def test_orchestrator_boxes_share_the_origin_rule(origin):
 
     assert orchestrator_bbox(element, manifest) == pytest.approx(expected)
 
-    secondary = _SecondaryExtraction(
-        provider="mineru", pages={}, sizes={1: (595.0, PAGE_HEIGHT)}
-    )
+    # The comparison's projection keeps the box and its origin; the capability
+    # normalizes it with the page geometry it is sent (#1130).
     raw = {"page_number": 1, "provenance": [{"bbox": _box_dict(origin)}]}
-    assert secondary.bbox(raw) == pytest.approx(expected)
+    projected = raw_element_payload(raw, page_number=1)["bbox"]
+    assert _normalised_box(projected, {"width": 595.0, "height": PAGE_HEIGHT}) == pytest.approx(expected)
 
     # Picture crops run on the Toolbox (pdf.render@2), which converts the
     # origin; the core must send the box untouched with the same origin rule.

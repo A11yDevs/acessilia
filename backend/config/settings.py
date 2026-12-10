@@ -396,6 +396,15 @@ class Settings:
             provider_default("toolbox_unicode_repair_provider"),
         )
     )
+    # The dual-source comparisons (#1130, document.fusion.compare@1). Its own
+    # key, not the extraction's: the capability compares what the extractors
+    # produced and is never the source of either side.
+    toolbox_fusion_compare_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_FUSION_COMPARE_PROVIDER",
+            provider_default("toolbox_fusion_compare_provider"),
+        )
+    )
     toolbox_structure_repair_provider: str = field(
         default_factory=lambda: os.getenv(
             "TOOLBOX_STRUCTURE_REPAIR_PROVIDER",

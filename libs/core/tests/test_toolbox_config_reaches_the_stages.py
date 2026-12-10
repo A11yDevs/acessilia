@@ -261,16 +261,33 @@ def test_the_judge_handler_gives_the_judge_the_run_config(monkeypatch) -> None:
     monkeypatch.setattr(judge_handlers, "_target_elements", lambda *_a: [
         SimpleNamespace(page_number=1)
     ])
-    monkeypatch.setattr(judge_handlers, "_secondary_or_failure", lambda _m: ({}, None))
-    monkeypatch.setattr(judge_handlers, "_judge_texts", lambda *_a: ("a", "b", "x", "y"))
-    monkeypatch.setattr(judge_handlers, "should_judge", lambda *_a: True, raising=False)
+    monkeypatch.setattr(
+        judge_handlers,
+        "_secondary_or_failure",
+        lambda _m: (SimpleNamespace(provider="mineru", pages={1: []}, sizes={}), None),
+    )
+    monkeypatch.setattr(
+        judge_handlers, "_judge_candidates", lambda *_a: ("a", "b", [{"id": "b"}])
+    )
+    monkeypatch.setattr(judge_handlers, "_candidate_texts", lambda *_a: ("x", "y"))
     monkeypatch.setattr(judge_handlers, "_judge_one_page", judge_one_page)
-    monkeypatch.setattr(judge_handlers, "_judgement_result", lambda *_a: "result")
-    monkeypatch.setattr("docstruct.fusion.judge.should_judge", lambda *_a: True)
+    monkeypatch.setattr(judge_handlers, "_judgement_result", lambda *_a, **_k: "result")
+    monkeypatch.setattr(judge_handlers, "_page_elements", lambda *_a: [])
+
+    comparison = SimpleNamespace(
+        failure=None,
+        pages=(
+            SimpleNamespace(page_number=1, should_judge=True, reason="divergent"),
+        ),
+    )
+    monkeypatch.setattr(
+        judge_handlers, "compare_operation", lambda *_a, **_k: comparison
+    )
+    monkeypatch.setattr(judge_handlers, "compare_evidence", lambda *_a, **_k: None)
 
     config = replace(core_config(), toolbox=RUN)
     assert judge_handlers._handle_vlm_pairwise_judge_method(
-        build_manifest([], []), "o-1", config=config
+        build_manifest([], []), "o-1", config=config, ports=RunPorts.none()
     ) == "result"
     assert seen == [RUN] and seen[0] is RUN
 

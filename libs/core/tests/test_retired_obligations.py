@@ -663,3 +663,55 @@ def test_a_new_manifest_never_proposes_a_retired_method() -> None:
     assert [item.admissible_methods for item in obligations] == [
         ["table-smart-fusion", "human-review"]
     ]
+
+
+def _saved_adjudication_manifest(tmp_path) -> ProcessingManifest:
+    """A checkpoint saved before #1130, written to disk and loaded again.
+
+    Its ``adjudicate-page`` obligation still declares ``agreement-rule``, the
+    router method ``D-F2-3`` retired: the method must stay legal in the saved
+    manifest and never be planned, while the kind and its remaining methods
+    (the VLM judge and review) keep serving it.
+    """
+    manifest = build_manifest(
+        [build_element("p1", "paragraph", text="Text.")],
+        [build_obligation("adjudicate-page", ["p1"], ["human-review"])],
+    )
+    payload = manifest.model_dump(mode="json", by_alias=True)
+    saved = payload["obligations"][0]
+    saved["admissible_methods"] = ["vlm-pairwise-judge", "agreement-rule", "human-review"]
+    saved["method_costs"] = {
+        "vlm-pairwise-judge": 40,
+        "agreement-rule": 5,
+        "human-review": 100,
+    }
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return ProcessingManifest.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def test_a_saved_manifest_with_agreement_rule_stays_valid_and_is_never_planned(
+    tmp_path,
+) -> None:
+    manifest = _saved_adjudication_manifest(tmp_path)
+
+    compiled, plan = PlannerAgent().plan(manifest)
+
+    assert "agreement-rule" in manifest.obligations[0].admissible_methods
+    assert "agreement-rule" not in compiled.projection.available_methods
+    assert "agreement-rule" not in compiled.projection.runnable_methods
+    # The judge is the plan; the retired method never runs, and nothing turns
+    # the obligation into a silent routing decision or a false success.
+    assert [step.method for step in plan.steps if step.obligation_id] == [
+        "vlm-pairwise-judge"
+    ]
+    assert build_orchestrator()._unavailable_methods(manifest) == ["agreement-rule"]
+
+
+def test_the_retired_router_never_becomes_a_routing_decision() -> None:
+    """No ``agreement_route`` replaces it: the retired method writes nothing."""
+    from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
+
+    assert "agreement-rule" not in METHOD_HANDLERS
+    assert "agreement_route" not in METHOD_HANDLERS
+    assert "agreement_route" not in DEFAULT_METHOD_COSTS
