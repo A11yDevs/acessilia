@@ -122,9 +122,38 @@ def test_unregistered_secondary_provider_blocks_only_dual_fusion() -> None:
 
 def test_methods_without_toolbox_requirements_are_never_blocked() -> None:
     decision = toolbox_gate.evaluate(
-        ["pandoc-table", "tailjoin", "human-review"], None, mode="enforce", config=_config()
+        ["pandoc-table", "skeleton-order", "human-review"],
+        None,
+        mode="enforce",
+        config=_config(),
     )
     assert decision.blocked == {}
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "deterministic-heading-repair",
+        "line-number-extractor",
+        "tailjoin",
+        "tailjoin-positioned",
+        "verse-chunker",
+        "xycut-order",
+    ],
+)
+def test_the_structural_repairs_need_the_structure_repair_capability(method) -> None:
+    """#1119: with no catalogue offering it, the method is ruled out.
+
+    The Core no longer computes any of these repairs itself, so a Toolbox
+    without ``document.structure.repair@1`` leaves nothing to plan instead.
+    """
+    decision = toolbox_gate.evaluate([method], None, mode="enforce", config=_config())
+
+    assert list(decision.blocked) == [method]
+    assert "document.structure.repair" in decision.blocked[method][0]
+    assert decision.requirements[method] == [
+        ("document.structure.repair@1", "docstruct-structure")
+    ]
 
 
 def test_the_removed_observe_mode_uses_the_snapshot() -> None:
@@ -864,10 +893,12 @@ async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_th
 #: cannot come back unreviewed (``latex-normalizer``, #804; ``rep-guard``, #986;
 #: ``pandoc-code``, #993).
 TRANSITIONAL_BASELINE = frozenset({
-    "deterministic-heading-repair", "line-number-extractor",
-    "tailjoin", "tailjoin-positioned", "unicode-repair",
-    "verse-chunker", "xycut-order", "agreement-rule", "rescue-omitted", "skeleton-order",
+    "unicode-repair", "agreement-rule", "rescue-omitted", "skeleton-order",
     "table-smart-fusion",
+    # #1119: deterministic-heading-repair, line-number-extractor, tailjoin,
+    # tailjoin-positioned, verse-chunker and xycut-order left this set when they
+    # started declaring document.structure.repair@1; reintroducing any of them
+    # as transitional now needs the review this baseline exists to force.
     # #640 M2: the table enrichment that ran before planning, now a method of
     # the plan. The same computation, moved, not added.
     "table-enrichment",

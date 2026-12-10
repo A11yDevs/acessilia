@@ -37,7 +37,6 @@ from acessilia_core.manifest.models import (
     ManifestElement,
     Obligation,
     ObligationAttempt,
-    ProcessingManifest,
     Provenance,
 )
 from acessilia_core.pipeline.handlers import (
@@ -54,7 +53,6 @@ from acessilia_core.pipeline.handlers.content import (
 )
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS, bind_run
 from acessilia_core.pipeline.handlers.review import _handle_human_review_method
-from acessilia_core.pipeline.handlers.text import _tailjoin_position
 from acessilia_core.pipeline.obligations import _unsatisfied_obligations
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 from acessilia_core.ports import RunPorts
@@ -183,8 +181,20 @@ class TestRegistryWiring:
         )
 
 
+def _structure_config():
+    """The run's config, whose toolbox provider defaults serve the capability."""
+    return core_config(
+        toolbox={
+            "providers": {
+                **core_config().toolbox.providers,
+                "toolbox_structure_repair_provider": "docstruct-structure",
+            }
+        }
+    )
+
+
 class TestXycutOrder:
-    def test_applies_multicolumn_reading_order(self) -> None:
+    def test_applies_multicolumn_reading_order(self, structure_repair) -> None:
             elements = [
                 _element("left-top", "paragraph", text="Left top", reading_order=1),
                 _element("right-top", "paragraph", text="Right top", reading_order=2),
@@ -222,7 +232,9 @@ class TestXycutOrder:
             manifest.pages[0].width = 100
             manifest.pages[0].height = 100
 
-            result = METHOD_HANDLERS["xycut-order"](manifest, "o-1")
+            result = METHOD_HANDLERS["xycut-order"](
+                manifest, "o-1", config=_structure_config()
+            )
 
             assert result.success is True
             assert [element.id for element in manifest.elements] == [
@@ -709,7 +721,9 @@ class TestEveryHandlerIsCallable:
     }
 
     @pytest.mark.parametrize("method", sorted(CASES))
-    def test_handler_runs_without_raising(self, method, monkeypatch, tmp_path) -> None:
+    def test_handler_runs_without_raising(
+        self, method, monkeypatch, tmp_path, structure_repair
+    ) -> None:
         # The fixture points at a path that does not exist; that must surface as a
         # failed `MethodResult`, never as an unhandled exception.
         kind, elements = self.CASES[method]
@@ -753,95 +767,67 @@ class TestEveryHandlerIsCallable:
         assert registered <= covered, sorted(registered - covered)
 
 
-class TestTailjoinPosition:
-    """The builder marks page furniture in `type`, not in `metadata["role"]`."""
+class TestTailjoinBlockRoles:
+    """The role the Core sends the tail join for each element type.
 
-    def _footer_manifest(self, metadata: dict | None = None) -> ProcessingManifest:
-        footer = ManifestElement(
+    The page-number position itself is derived by
+    ``document.structure.repair@1`` (#1119, C-04), from the ``role`` each block
+    carries, so what the Core still owns is the mapping that fills it: page
+    furniture is recorded in an element's ``type``, not in
+    ``metadata["role"]``, and an explicit ``metadata["role"]`` wins.
+    """
+
+    def _block(self, kind: str, *, metadata: dict | None = None):
+        element = ManifestElement(
             id="el-1",
-            type="page_footer",
-            raw_label="page_footer",
+            type=kind,
+            raw_label=kind,
             reading_order=1,
             hierarchy_level=1,
             text="42",
             page_number=1,
             metadata=metadata or {},
+        )
+        manifest = _manifest([element], [])
+        manifest.pages[0].width = 600
+        manifest.pages[0].height = 840
+        return text_handlers._block_input(element, manifest)
+
+    def test_a_page_footer_carries_the_footer_role(self) -> None:
+        assert self._block("page_footer").role == "footer"
+
+    def test_a_page_header_carries_the_header_role(self) -> None:
+        assert self._block("page_header").role == "header"
+
+    def test_explicit_role_metadata_still_wins(self) -> None:
+        assert self._block("page_footer", metadata={"role": "body"}).role == "body"
+
+    def test_body_text_carries_no_role(self) -> None:
+        assert self._block("paragraph").role is None
+
+    def test_a_page_without_size_sends_no_box(self) -> None:
+        element = ManifestElement(
+            id="el-1",
+            type="paragraph",
+            raw_label="paragraph",
+            reading_order=1,
+            hierarchy_level=1,
+            text="texto",
+            page_number=1,
             provenance=[
                 Provenance(
                     page_number=1,
                     bbox=BoundingBox(
-                        left=280, top=780, right=320, bottom=800,
-                        coord_origin="TOPLEFT",
+                        left=0, top=0, right=10, bottom=10, coord_origin="TOPLEFT"
                     ),
                 )
             ],
         )
-        manifest = _manifest([footer], [])
-        manifest.pages[0].width = 600
-        manifest.pages[0].height = 840
-        return manifest
+        manifest = _manifest([element], [])
+        manifest.pages[0].width = None
+        manifest.pages[0].height = None
 
-    def test_position_is_derived_from_page_footer_type(self) -> None:
-        assert _tailjoin_position(self._footer_manifest()) == "bot"
-
-    def test_explicit_role_metadata_still_wins(self) -> None:
-        manifest = self._footer_manifest(metadata={"role": "body"})
-        assert _tailjoin_position(manifest) is None
-
-    # Characterization (#402), written on develop before the rule moved to
-    # docstruct.fusion.tailjoin.page_number_position.
-
-    def _element(self, element_id, kind, text, top, bottom, *, order, box=True, metadata=None):
-        return ManifestElement(
-            id=element_id, type=kind, raw_label=kind, reading_order=order, hierarchy_level=1,
-            text=text, page_number=1, metadata=metadata or {},
-            provenance=[Provenance(page_number=1, bbox=BoundingBox(
-                left=280, top=top, right=320, bottom=bottom, coord_origin="TOPLEFT"))] if box else [],
-        )
-
-    def _position(self, *elements) -> str | None:
-        manifest = _manifest(list(elements), [])
-        manifest.pages[0].width = 600
-        manifest.pages[0].height = 800
-        return _tailjoin_position(manifest)
-
-    def test_a_page_header_number_is_at_the_top(self) -> None:
-        assert self._position(self._element("h", "page_header", "iv", 10, 30, order=1)) == "top"
-
-    def test_the_first_placed_page_number_decides(self) -> None:
-        assert self._position(
-            self._element("a", "page_footer", "Rodape do documento", 760, 780, order=1),
-            self._element("b", "page_header", "7", 10, 30, order=2, box=False),
-            self._element("c", "paragraph", "8", 760, 780, order=3, metadata={"role": "footer"}),
-            self._element("d", "page_header", "9", 10, 30, order=4),
-        ) == "bot"
-
-    def test_a_centre_on_the_middle_line_is_at_the_bottom(self) -> None:
-        assert self._position(self._element("m", "page_footer", "5", 390, 410, order=1)) == "bot"
-        assert self._position(self._element("m", "page_footer", "5", 389, 410, order=1)) == "top"
-
-    def test_body_text_has_no_position(self) -> None:
-        assert self._position(self._element("p", "paragraph", "12", 760, 780, order=1)) is None
-
-    def test_only_page_number_furniture_reads_a_box(self, monkeypatch) -> None:
-        from acessilia_core.pipeline.handlers import text as text_handlers
-
-        calls = []
-        original = text_handlers._element_bbox
-
-        def counting(element, manifest):
-            calls.append(element.id)
-            return original(element, manifest)
-
-        monkeypatch.setattr(text_handlers, "_element_bbox", counting)
-        self._position(
-            self._element("p", "paragraph", "texto", 100, 120, order=1),
-            self._element("r", "page_footer", "Rodape", 760, 780, order=2),
-            self._element("n", "page_footer", "3", 760, 780, order=3),
-            self._element("late", "page_header", "4", 10, 30, order=4),
-        )
-
-        assert calls == ["n"]
+        assert text_handlers._block_input(element, manifest).bbox is None
 
 
 class TestUnsatisfiedObligations:

@@ -48,6 +48,13 @@ EXPECTED_RUN_PARAMETERS = {
     "formula-region-classifier": ("config", "ports"),
     "inline-math-marker": ("config", "ports"),
     "vision-page-inspection": ("config", "ports"),
+    # #1119: the structural repairs moved to document.structure.repair@1.
+    "deterministic-heading-repair": ("config",),
+    "line-number-extractor": ("config",),
+    "tailjoin": ("config",),
+    "tailjoin-positioned": ("config",),
+    "verse-chunker": ("config",),
+    "xycut-order": ("config",),
 }
 
 

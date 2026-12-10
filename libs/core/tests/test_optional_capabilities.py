@@ -494,7 +494,7 @@ def test_a_missing_evidence_marks_the_report_partial(monkeypatch) -> None:
     initial = _manifest(
         "application/pdf",
         [picture],
-        [build_obligation("tailjoin", ["p-1"], ["tailjoin", "human-review"])],
+        [build_obligation("tailjoin", ["p-1"], ["skeleton-order", "human-review"])],
     )
     decision = asyncio.run(toolbox_gate.decide(initial, config))
     assert decision.optional_evidence is None

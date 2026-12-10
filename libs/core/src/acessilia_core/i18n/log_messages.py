@@ -402,6 +402,17 @@ MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW: str = (
     "Page {page} exceeds the legacy-Unicode repair request limit ({limit}: "
     "{elements} elements, {payload_bytes} bytes) and was excluded from batching."
 )
+#: Observation message when one page alone exceeds the published request bounds of one layout detection; {page} identifies the page, {operation} the capability operation, {items} the blocks/items it carries and {limit} the bound it breaks.
+MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED: str = (
+    "Page {page} alone exceeds the structural repair request limit for "
+    "{operation} ({items} items, limit {limit}) and was excluded from that "
+    "detection."
+)
+#: Observation message when one block alone exceeds the published request bounds of a block-scoped layout detection; {element} is the manifest element, {operations} the detections that skipped it, {payload_bytes} the serialized size and {limit} the bound it breaks.
+MSG_OBSERVATION_LAYOUT_DETECTION_BLOCK_EXCLUDED: str = (
+    "Block {element} was excluded from {operations} detection: it exceeds the "
+    "published request limit ({payload_bytes} bytes, limit {limit})."
+)
 #: Manifest processing-needs rationale for a page without extracted structure.
 MSG_OBLIGATION_UNSTRUCTURED_PAGE: str = (
     "The page must be inspected visually: described when it has content, or accepted as blank."

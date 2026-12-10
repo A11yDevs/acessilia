@@ -69,6 +69,7 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_pdf_validate_provider": "verapdf",
     "toolbox_docx_provider": "pandoc-docx",
     "toolbox_fusion_candidate_provider": "docstruct-fusion",
+    "toolbox_structure_repair_provider": "docstruct-structure",
 }
 
 #: Default provider for each provider key of a Toolbox route that is not a
@@ -105,6 +106,7 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('document.ocr', 1): ('ocr-result@1', True),
     ('document.ocr.page', 1): ('page-transcription@1', True),
     ('document.structure.extract', 1): ('structured-document@1', True),
+    ('document.structure.repair', 1): ('structure-repair-result@1', True),
     ('document.text.normalize', 1): ('text-normalization-result@1', True),
     ('document.text.repair_unicode', 1): ('unicode-repair-result@1', True),
     ('document.text.spans', 1): ('text-spans@1', True),
@@ -152,6 +154,13 @@ def _selected(
 #: running scripts/generate_sdk_bindings.py is all the registry needs.
 _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected("document.structure.extract", 1, "Extração", provider_key="toolbox_provider"),
+    # Structural detection/repair over headings, text blocks and page boxes
+    # (#804 F2, C-04, issue #1119). The Core detects and applies; the
+    # capability only computes, so nothing here is adopted by the SDK.
+    _selected(
+        "document.structure.repair", 1, "Reparação estrutural",
+        provider_key="toolbox_structure_repair_provider",
+    ),
     _selected(
         "document.layout.analyze", 1, "Análise de layout", provider_key="toolbox_layout_provider"
     ),

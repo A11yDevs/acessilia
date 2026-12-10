@@ -18,11 +18,12 @@ from acessilia_core.manifest.detectors.fusion import (
     pages_for_vlm_judge,
 )
 from acessilia_core.manifest.detectors.layout import (
-    detect_line_numbers_need,
+    LayoutRepairEvidence,
+    detect_counted_page_needs,
     detect_page_layout_needs,
     detect_reading_order_need,
     detect_tail_join_need,
-    detect_verse_chunk_need,
+    pages_by_number,
 )
 from acessilia_core.manifest.detectors.text import (
     TEXT_NORMALIZATION_ELEMENT_TYPES,
@@ -55,11 +56,16 @@ def collect_document_needs(
     fusion_judge_max_pages: int = 0,
     legacy_unicode_repair: str = "off",
     unicode_repair_evidence: Any = None,
+    layout_evidence: LayoutRepairEvidence | None = None,
 ) -> list[NeedCandidate]:
-    """Run every document detector and return raw need candidates in canonical order."""
-    by_page: dict[int | None, list[ManifestElement]] = {}
-    for element in elements:
-        by_page.setdefault(element.page_number, []).append(element)
+    """Run every document detector and return raw need candidates in canonical order.
+
+    ``layout_evidence`` is the caller's pre-computed ``document.structure.repair@1``
+    detection evidence (plain data, like ``unicode_repair_evidence``; #1119):
+    this function makes no Toolbox call of its own, and without evidence the
+    layout detectors emit no need.
+    """
+    by_page = pages_by_number(elements)
 
     candidates: list[NeedCandidate] = []
     candidates.extend(detect_text_and_formula_normalizations(elements))
@@ -70,7 +76,11 @@ def collect_document_needs(
             unicode_repair_evidence=unicode_repair_evidence,
         )
     )
-    candidates.extend(detect_page_layout_needs(by_page, page_sizes=page_sizes))
+    candidates.extend(
+        detect_page_layout_needs(
+            by_page, page_sizes=page_sizes, evidence=layout_evidence
+        )
+    )
     candidates.extend(
         detect_fusion_needs(
             elements,
@@ -94,6 +104,7 @@ def inspect_document_needs(
     fusion_judge_max_pages: int = 0,
     legacy_unicode_repair: str = "off",
     unicode_repair_evidence: Any = None,
+    layout_evidence: LayoutRepairEvidence | None = None,
     secondary_extraction_available: bool = False,
 ) -> tuple[list[Observation], list[Obligation]]:
     """Inspect document elements and fusion evidence to emit observations and obligations."""
@@ -105,6 +116,7 @@ def inspect_document_needs(
         fusion_judge_max_pages=fusion_judge_max_pages,
         legacy_unicode_repair=legacy_unicode_repair,
         unicode_repair_evidence=unicode_repair_evidence,
+        layout_evidence=layout_evidence,
     )
     return materialize_needs(
         candidates,
@@ -119,18 +131,18 @@ __all__ = [
     "TEXT_NORMALIZATION_ELEMENT_TYPES",
     "UNICODE_REPAIR_ELEMENT_TYPES",
     "VLM_JUDGE_METHODS",
+    "LayoutRepairEvidence",
     "NeedCandidate",
     "PageSizes",
     "collect_document_needs",
     "detect_fusion_needs",
     "detect_legacy_unicode_needs",
-    "detect_line_numbers_need",
+    "detect_counted_page_needs",
     "detect_page_fusion_needs",
     "detect_page_layout_needs",
     "detect_reading_order_need",
     "detect_tail_join_need",
     "detect_text_and_formula_normalizations",
-    "detect_verse_chunk_need",
     "inspect_document_needs",
     "legacy_unicode_eligible_targets",
     "materialize_needs",
@@ -139,6 +151,7 @@ __all__ = [
     "normalized_element_bbox",
     "obligation_suffix",
     "oriented_bbox",
+    "pages_by_number",
     "pages_for_vlm_judge",
     "unicode_repair_text",
 ]

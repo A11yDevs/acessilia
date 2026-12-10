@@ -25,10 +25,6 @@
       "backend/services/history_service.py:salvar_ocr_translated"
     ],
     [
-      "backend/services/operation_registry.py:JobOperations.__init__",
-      "libs/core/src/acessilia_core/pipeline/handlers/text.py:_FurnitureView.__init__"
-    ],
-    [
       "frontend/telegram/handlers/start.py:cmd_ativar",
       "frontend/telegram/handlers/start.py:cmd_desativar"
     ],
@@ -106,10 +102,6 @@
     [
       "libs/core/src/acessilia_core/pipeline/fusion.py:_structure_client",
       "libs/core/src/acessilia_core/pipeline/obligations.py:add_table_enrichment_obligation"
-    ],
-    [
-      "libs/core/src/acessilia_core/pipeline/handlers/text.py:_FurnitureView.box",
-      "libs/core/src/acessilia_core/toolbox/toolbox_client.py:toolbox_endpoints"
     ],
     [
       "libs/core/src/acessilia_core/pipeline/table_ast.py:__dir__",
@@ -213,7 +205,7 @@
     ]
   ],
   "totals": {
-    "groups": 47,
-    "functions_in_groups": 116
+    "groups": 45,
+    "functions_in_groups": 112
   }
 }

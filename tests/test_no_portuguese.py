@@ -88,6 +88,15 @@ GLOBAL_EXEMPT_STRINGS = ("português brasileiro",)
 # Tuple of (relative_file_path, substring). Add new entries here when
 # adding intentional detection patterns that match Portuguese words.
 EXEMPT_STRINGS: list[tuple[str, str]] = [
+    # The structural repair provider (#1119); the file's other variables are
+    # documented the same way, in Portuguese.
+    (".env.example", "Reparos estruturais (#1119, document.structure.repair@1)"),
+    # Capability label used in the user-facing Toolbox failure message
+    # ("<label> falhou na Toolbox"), as every other label in the registry.
+    (
+        "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py",
+        "Reparação estrutural",
+    ),
     # Vision retry instruction — an AI prompt, in the language of the region prompts
     ("libs/core/src/acessilia_core/agents/vision_agent.py", "Responda com um objeto JSON completo e válido"),
     ("libs/core/src/acessilia_core/agents/vision_agent.py", "Não repita tokens nem preencha campos"),

@@ -764,6 +764,24 @@ msgstr ""
 
 #, python-brace-format
 msgid ""
+"Page {page} alone exceeds the structural repair request limit for "
+"{operation} ({items} items, limit {limit}) and was excluded from that "
+"detection."
+msgstr ""
+"A página {page} sozinha excede o limite de requisição do reparo "
+"estrutural para {operation} ({items} itens, limite {limit}) e foi "
+"excluída dessa detecção."
+
+#, python-brace-format
+msgid ""
+"Block {element} was excluded from {operations} detection: it exceeds the "
+"published request limit ({payload_bytes} bytes, limit {limit})."
+msgstr ""
+"O bloco {element} foi excluído da detecção de {operations}: ele excede o "
+"limite de requisição publicado ({payload_bytes} bytes, limite {limit})."
+
+#, python-brace-format
+msgid ""
 "Page {page} exceeds the legacy-Unicode repair request limit ({limit}: "
 "{elements} elements, {payload_bytes} bytes) and was excluded from "
 "batching."

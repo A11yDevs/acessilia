@@ -346,6 +346,13 @@ class TestFusionHandlersCharacterization:
         assert manifest.summary.element_types == {"paragraph": 2}
 
 
+#: Body block long enough to stay out of the short-tail window, so a page's
+#: trailing short blocks are the ones the tail join merges.
+_TAILJOIN_BODY = (
+    "Um paragrafo de corpo bem mais longo que o limite de bloco curto usado aqui."
+)
+
+
 class TestTextAndRescueHandlersCharacterization:
     def test_reattach_negation_overlays_handles_composed_latex_ambiguous_and_retry(
         self,
@@ -478,38 +485,48 @@ class TestTextAndRescueHandlersCharacterization:
         assert res_none.success is False
 
     def test_tailjoin_validates_all_pages_before_mutating_earlier_page(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, structure_repair
     ) -> None:
-        p1_a = build_element("p1-a", "paragraph", text="Body 1", reading_order=1).model_copy(
-            update={"page_number": 1}
-        )
-        p1_b = build_element("p1-b", "paragraph", text="Tail 1", reading_order=2).model_copy(
-            update={"page_number": 1}
-        )
-        p2_a = build_element("p2-a", "paragraph", text="Body 2", reading_order=3).model_copy(
-            update={"page_number": 2}
-        )
-        p2_b = build_element("p2-b", "paragraph", text="Untargeted tail", reading_order=4).model_copy(
-            update={"page_number": 2}
-        )
-        # Note: p2-b is NOT in target_ids -> page 2 triggers mismatch!
+        body_1 = build_element(
+            "p1-a", "paragraph", text=_TAILJOIN_BODY, reading_order=1
+        ).model_copy(update={"page_number": 1})
+        header_1 = build_element(
+            "p1-b", "paragraph", text="Capitulo 1", reading_order=2
+        ).model_copy(update={"page_number": 1})
+        number_1 = build_element(
+            "p1-c", "paragraph", text="42", reading_order=3
+        ).model_copy(update={"page_number": 1})
+        body_2 = build_element(
+            "p2-a", "paragraph", text=_TAILJOIN_BODY, reading_order=4
+        ).model_copy(update={"page_number": 2})
+        header_2 = build_element(
+            "p2-b", "paragraph", text="Capitulo 2", reading_order=5
+        ).model_copy(update={"page_number": 2})
+        number_2 = build_element(
+            "p2-c", "paragraph", text="99", reading_order=6
+        ).model_copy(update={"page_number": 2})
+        # p2-b and p2-c are NOT in target_ids -> page 2 reports the mismatch the
+        # method has always reported, and page 1 must stay untouched.
         ob = build_obligation(
-            "join-tail-blocks", ["p1-a", "p1-b", "p2-a"], ["tailjoin"]
+            "join-tail-blocks", ["p1-b", "p1-c", "p2-a"], ["tailjoin"]
         ).model_copy(update={"id": "ob-tj"})
-        manifest = build_manifest([p1_a, p1_b, p2_a, p2_b], [ob])
-
-        class FakeAgent:
-            def process_join_tail(self, texts: list[str], *, position: str | None) -> list[str]:
-                return [" ".join(texts)]
-
-        monkeypatch.setattr(
-            "acessilia_core.pipeline.handlers.text._fusion_agent", lambda: FakeAgent()
+        manifest = build_manifest(
+            [body_1, header_1, number_1, body_2, header_2, number_2], [ob]
         )
-        result = _handle_tailjoin_method(manifest, "ob-tj")
+
+        result = _handle_tailjoin_method(manifest, "ob-tj", config=core_config())
+
         assert result.success is False
         # Page 1 must remain completely untouched because page 2 failed validation.
-        assert p1_a.text == "Body 1"
-        assert [el.id for el in manifest.elements] == ["p1-a", "p1-b", "p2-a", "p2-b"]
+        assert header_1.text == "Capitulo 1"
+        assert [el.id for el in manifest.elements] == [
+            "p1-a",
+            "p1-b",
+            "p1-c",
+            "p2-a",
+            "p2-b",
+            "p2-c",
+        ]
 
     def test_rescue_rejects_fused_pages_before_reading_secondary(self) -> None:
         el = build_element(
