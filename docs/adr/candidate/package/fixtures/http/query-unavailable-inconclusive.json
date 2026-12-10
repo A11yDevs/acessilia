@@ -1,0 +1,213 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "bundle_id": "query-unavailable-inconclusive",
+  "title": "Unavailable query, 400 non-proof, and isolated 404/503 non-proof rules (S-07 / U4-SCOPE-01)",
+  "requirements": [
+    "DO-02",
+    "DO-05",
+    "CT-04",
+    "OP-01",
+    "SDK-01"
+  ],
+  "pending_decisions": [
+    "M-04",
+    "M-06",
+    "M-07"
+  ],
+  "cases": [
+    {
+      "case_id": "query-persistence-outage-503-inconclusive",
+      "description": "GET /v1/operations/{id} during temporary persistence outage returns 503 operation_authority_unavailable with authoritative_read=false. Strictly distinct from 504 operation_wait_timeout and terminal 504 provider_timeout. Client enters lookup_unavailable_inconclusive and MUST NOT assume absence or submit a new operation_id.",
+      "prior_operational_state": "running(persisted, store temporarily unreachable)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "M-04"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-001",
+          "X-Acessilia-Attempt-Id": "http-att-0040",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 503,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01",
+          "Retry-After": "3"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_authority_unavailable",
+          "message": "operational authority storage is temporarily unavailable",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "authoritative_read": false
+          }
+        }
+      },
+      "invariants": [
+        "An isolated 503 on query is NEVER proof of absence and NEVER authorizes blind re-submission or a new operation_id.",
+        "Query failure (503 operation_authority_unavailable, authoritative_read=false) is strictly distinct from sync wait timeout (504 operation_wait_timeout) and retained terminal failure (504 provider_timeout).",
+        "Toolbox does NOT fall back silently to process-local memory.",
+        "Without a verified terminal outcome this 503 operation_authority_unavailable stays lookup_unavailable_inconclusive; any bounded read stays on the original authority. The retained terminal 503 provider_unavailable has precedence under Section 7."
+      ]
+    },
+    {
+      "case_id": "query-wrong-task-scope-404-non-disclosing",
+      "description": "U4-SCOPE-01: Querying an existing operation under a different X-Acessilia-Task-Id returns non-disclosing 404 operation_not_found (ADR-0019 / CT-04); isolated 404 does not prove operation absence.",
+      "prior_operational_state": "running(immutable owner task_id=job-20261205-001)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "M-07"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-OTHER",
+          "X-Acessilia-Attempt-Id": "http-att-0041",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 404,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_not_found",
+          "message": "operation not found",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "earliest_retained_at": "2026-12-04T23:00:00Z"
+          }
+        }
+      },
+      "invariants": [
+        "Response body is byte-identical in structure to unknown-ID 404; never discloses that another immutable task_id owns op-math-001.",
+        "Shared deployment key + task header establishes lookup scope only, not per-user/tenant authorization."
+      ]
+    },
+    {
+      "case_id": "query-wrong-authority-404-not-proof",
+      "description": "Querying an endpoint backed by a DIFFERENT authority_id without Expected-Authority guard yields 404 carrying a mismatched authority_id. Client MUST NOT treat this isolated 404 as proof of absence on the original authority.",
+      "prior_operational_state": "running(on auth-toolbox-primary-01, absent on auth-toolbox-secondary-02)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "M-07"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-001",
+          "X-Acessilia-Attempt-Id": "http-att-0042"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 404,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-secondary-02"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_not_found",
+          "message": "operation not found",
+          "details": {
+            "authority_id": "auth-toolbox-secondary-02",
+            "earliest_retained_at": "2026-12-04T23:00:00Z"
+          }
+        }
+      },
+      "invariants": [
+        "Because returned authority_id (auth-toolbox-secondary-02) != submission authority_id (auth-toolbox-primary-01), this 404 is NOT proof of absence.",
+        "Sending X-Acessilia-Expected-Authority-Id prevents silent cross-authority lookup by returning 409 authority_mismatch."
+      ]
+    },
+    {
+      "case_id": "query-400-malformed-task-header-not-absence-proof",
+      "description": "A 400 invalid_input response on GET /v1/operations/{id} rejects ONLY the malformed query request before lookup and NEVER proves absence of the operation.",
+      "prior_operational_state": "any(existing or uncertain)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "../invalid-task",
+          "X-Acessilia-Attempt-Id": "http-att-0043"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 400,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "invalid_input",
+          "message": "invalid X-Acessilia-Task-Id format",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01"
+          }
+        }
+      },
+      "invariants": [
+        "400 invalid_input fails validation before consulting operational storage and NEVER proves absence of op-math-001.",
+        "Client remains in lookup_unavailable_inconclusive and must not mint a new operation_id."
+      ]
+    },
+    {
+      "case_id": "result-wrong-task-scope-404-non-disclosing",
+      "description": "U4-SCOPE-01: Fetching GET /v1/operations/{id}/result under a different X-Acessilia-Task-Id with a shared deployment key returns non-disclosing 404 operation_not_found and never reveals result payload or ownership.",
+      "prior_operational_state": "finished(immutable owner task_id=job-20261205-001, result_available)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "M-07"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001/result",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-OTHER",
+          "X-Acessilia-Attempt-Id": "http-att-0044",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 404,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_not_found",
+          "message": "operation not found",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "earliest_retained_at": "2026-12-04T23:00:00Z"
+          }
+        }
+      },
+      "invariants": [
+        "Wrong task_id on GET /result returns non-disclosing 404 operation_not_found with zero payload, artifact, or ownership leakage.",
+        "Authentication still executes prior to task-scope matching."
+      ]
+    }
+  ]
+}

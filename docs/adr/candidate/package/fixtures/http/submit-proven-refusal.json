@@ -1,0 +1,208 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "bundle_id": "submit-proven-refusal",
+  "title": "Per-attempt pre-admission refusals and non-settlement of earlier uncertain attempts (S-04 / U4-ABS-02)",
+  "requirements": [
+    "DO-02",
+    "CT-04",
+    "OP-01"
+  ],
+  "pending_decisions": [
+    "M-04",
+    "R-06"
+  ],
+  "cases": [
+    {
+      "case_id": "refusal-pre-admission-capacity-exhausted",
+      "description": "Admission capacity ceiling reached strictly before commit transaction on the SOLE initial attempt; server proves admission_committed=false for THIS attempt (no earlier uncertain attempt exists).",
+      "prior_operational_state": "absent(no earlier attempt sent)",
+      "client_epistemic_state_after": "attempt_refused_pre_admission",
+      "pending_decisions": [
+        "M-04",
+        "M-09"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-002",
+          "X-Acessilia-Operation-Id": "op-math-002",
+          "X-Acessilia-Attempt-Id": "http-att-0010",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1,
+          "parameters": {},
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 503,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01",
+          "Retry-After": "5"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_authority_unavailable",
+          "message": "admission capacity exhausted before commit; retry later",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "admission_committed": false,
+            "refusal_stage": "pre_admission",
+            "reason": "admission_capacity_exhausted"
+          }
+        }
+      },
+      "invariants": [
+        "Verified authority_id + admission_committed=false + refusal_stage=pre_admission proves ONLY that THIS HTTP attempt did not write; operation non-admission follows ONLY because no earlier uncertain attempt exists.",
+        "Existing admitted operations and their retention promises remain intact; zero silent fallback to process-local in-memory execution."
+      ]
+    },
+    {
+      "case_id": "refusal-invalid-parameters-400",
+      "description": "Malformed identifier or invalid parameters rejected before persistence. A 400 rejects ONLY this request and NEVER proves absence of an operation if an earlier attempt was uncertain or already admitted.",
+      "prior_operational_state": "absent(or unknown if prior attempt existed)",
+      "client_epistemic_state_after": "attempt_refused_pre_admission",
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-002",
+          "X-Acessilia-Operation-Id": "../bad-id",
+          "X-Acessilia-Attempt-Id": "http-att-0011",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 400,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "invalid_input",
+          "message": "invalid X-Acessilia-Operation-Id format",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "admission_committed": false,
+            "refusal_stage": "pre_admission"
+          }
+        }
+      },
+      "invariants": [
+        "Identifier regex ^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$ enforced before persistence or hashing (ADR-0019).",
+        "400 invalid_input rejects only THIS attempt and NEVER proves absence of an existing or uncertain operation."
+      ]
+    },
+    {
+      "case_id": "refusal-missing-input-artifact-404",
+      "description": "Input artifact_id does not exist in artifact store; rejected before committing admission for THIS attempt.",
+      "prior_operational_state": "absent(no earlier attempt sent)",
+      "client_epistemic_state_after": "attempt_refused_pre_admission",
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-002",
+          "X-Acessilia-Operation-Id": "op-math-003",
+          "X-Acessilia-Attempt-Id": "http-att-0012",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "provider": "rapid-latex-ocr",
+          "version": 1
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 404,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "artifact_not_found",
+          "message": "referenced input artifact was not found",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "admission_committed": false,
+            "refusal_stage": "pre_admission"
+          }
+        }
+      },
+      "invariants": [
+        "Toolbox verifies input artifact existence and retention protection before confirming admission (Invariant 4).",
+        "Refusal of THIS attempt never settles an earlier uncertain attempt for the same operation_id."
+      ]
+    },
+    {
+      "case_id": "refusal-later-attempt-503-does-not-settle-earlier-uncertain-attempt",
+      "description": "U4-ABS-02: First submit attempt (http-att-0013a) timed out in admission_uncertain; a later replay attempt (http-att-0013b) receives 503 with admission_committed=false, refusal_stage=pre_admission. Refusal of THIS later attempt does NOT prove absence of the operation and does NOT settle the earlier uncertain attempt.",
+      "prior_operational_state": "uncertain(earlier attempt http-att-0013a may have committed or still be in flight)",
+      "client_epistemic_state_after": "admission_uncertain",
+      "pending_decisions": [
+        "M-04",
+        "M-07"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-002",
+          "X-Acessilia-Operation-Id": "op-math-uncertain-retry-01",
+          "X-Acessilia-Attempt-Id": "http-att-0013b",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 503,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01",
+          "Retry-After": "5"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_authority_unavailable",
+          "message": "admission capacity exhausted before commit for this attempt",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "admission_committed": false,
+            "refusal_stage": "pre_admission",
+            "reason": "admission_capacity_exhausted"
+          }
+        }
+      },
+      "invariants": [
+        "Refusal of THIS later HTTP attempt proves ONLY that http-att-0013b did not write; it NEVER proves absence of op-math-uncertain-retry-01 or settles earlier uncertain attempt http-att-0013a.",
+        "Client MUST remain in admission_uncertain, preserve op-math-uncertain-retry-01, and NEVER mint a fresh operation_id."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,313 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "bundle_id": "cancel-requested-vs-terminal",
+  "title": "Durable cancellation: orthogonal versioned projection, compatible legacy projection, races, and ADR-0035 boundary (S-09 / U4-LEGACY-01 / U4-SCOPE-01)",
+  "requirements": [
+    "DO-03",
+    "DO-06",
+    "ADR-0019",
+    "ADR-0035",
+    "OP-03"
+  ],
+  "pending_decisions": [
+    "M-02",
+    "M-07",
+    "M-09"
+  ],
+  "cases": [
+    {
+      "case_id": "cancel-before-acquisition-immediate-terminal",
+      "description": "Cancelling a queued operation before any worker acquires it immediately arbitrates terminal cancelled without needing a worker lease. Versioned profile returns orthogonal state=cancelled + terminal=true; legacy projection returns strict baseline OperationCancelResponse.",
+      "prior_operational_state": "queued(exec=0, gen=0)",
+      "client_epistemic_state_after": "confirmed_terminal",
+      "request": {
+        "method": "POST",
+        "path": "/v1/operations/op-math-cancel-queued:cancel",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-006",
+          "X-Acessilia-Attempt-Id": "http-att-0060",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-cancel-response",
+        "body": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-cancel-queued",
+          "state": "cancelled",
+          "cancel_requested": true,
+          "terminal": true,
+          "physical_execution": "idle"
+        },
+        "baseline_alternative": {
+          "body_schema": "baseline-operation-cancel-response",
+          "body": {
+            "operation_id": "op-math-cancel-queued",
+            "state": "cancelled",
+            "cancel_requested": true
+          },
+          "note": "Unversioned legacy SDK callers receive strictly {operation_id, state: 'cancelled', cancel_requested: true} with zero extra fields and zero new labels."
+        }
+      },
+      "invariants": [
+        "Control API arbitrates queued -> cancelled atomically without holding a worker lease.",
+        "No worker may later acquire op-math-cancel-queued, even after restarts.",
+        "Legacy unversioned SDK receives only baseline OperationCancelResponse (no 'queued' label, no extra fields)."
+      ]
+    },
+    {
+      "case_id": "cancel-while-running-acknowledged-non-terminal",
+      "description": "Cancelling a running operation persists cancel_requested=true orthogonally to lifecycle state WITHOUT claiming physical provider termination or releasing the physical execution slot (DO-03, ADR-0035). Versioned profile returns state=running + cancel_requested=true + terminal=false; legacy projection returns state=cancel_requested.",
+      "prior_operational_state": "running(exec=1, gen=1)",
+      "client_epistemic_state_after": "confirmed_admitted",
+      "pending_decisions": [
+        "M-02"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/operations/op-math-cancel-run:cancel",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-006",
+          "X-Acessilia-Attempt-Id": "http-att-0061",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-cancel-response",
+        "body": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-cancel-run",
+          "state": "running",
+          "cancel_requested": true,
+          "terminal": false,
+          "physical_execution": "active"
+        },
+        "baseline_alternative": {
+          "decision": "M-02",
+          "body_schema": "baseline-operation-cancel-response",
+          "body": {
+            "operation_id": "op-math-cancel-run",
+            "state": "cancel_requested",
+            "cancel_requested": true
+          },
+          "note": "Unversioned legacy SDK callers receive baseline ADR-0019 projection {operation_id, state: 'cancel_requested', cancel_requested: true} with zero extra fields."
+        }
+      },
+      "invariants": [
+        "In the versioned durable profile, state (running) and cancel_requested (true) are strictly orthogonal; terminal=false is distinct from terminal state=cancelled.",
+        "Persisted cancel_requested survives subsequent API restart, worker crash, and lease expiry, suppressing any retry acquisition.",
+        "Physical execution capacity remains accounted while physical_execution is active or possibly_active (DO-03)."
+      ]
+    },
+    {
+      "case_id": "cancel-while-reconciling-legacy-projection-hides-new-label",
+      "description": "U4-LEGACY-01: Unversioned legacy SDK (without X-Acessilia-Operations-Profile) cancels an operation whose internal durable phase is reconciling. Server returns strictly baseline OperationCancelResponse with state=cancel_requested and ZERO new labels (never emits reconciling or queued) and ZERO extra fields.",
+      "prior_operational_state": "reconciling(exec=1, gen=1, physical_execution=possibly_active)",
+      "client_epistemic_state_after": "confirmed_admitted",
+      "pending_decisions": [
+        "M-02"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/operations/op-math-cancel-reconciling:cancel",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-006",
+          "X-Acessilia-Attempt-Id": "http-att-0064"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "baseline-operation-cancel-response",
+        "body": {
+          "operation_id": "op-math-cancel-reconciling",
+          "state": "cancel_requested",
+          "cancel_requested": true
+        }
+      },
+      "invariants": [
+        "Unversioned legacy SDKs NEVER receive new durable state labels ('queued' or 'reconciling') or extra fields (passes baseline OperationCancelResponse with extra='forbid').",
+        "Persisted cancel_requested suppresses replacement worker acquisition while keeping physical capacity accounted until drain (DO-03)."
+      ]
+    },
+    {
+      "case_id": "cancel-while-reconciling-versioned-orthogonal-state",
+      "description": "Versioned durable profile client (X-Acessilia-Operations-Profile: operations.v1-candidate) cancels an operation while reconciling and receives orthogonal state=reconciling + cancel_requested=true + terminal=false.",
+      "prior_operational_state": "reconciling(exec=1, gen=1, physical_execution=possibly_active)",
+      "client_epistemic_state_after": "confirmed_admitted",
+      "pending_decisions": [
+        "M-02"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/operations/op-math-cancel-reconciling:cancel",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-006",
+          "X-Acessilia-Attempt-Id": "http-att-0065",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-cancel-response",
+        "body": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-cancel-reconciling",
+          "state": "reconciling",
+          "cancel_requested": true,
+          "terminal": false,
+          "physical_execution": "possibly_active"
+        }
+      },
+      "invariants": [
+        "Versioned durable profile exposes orthogonal lifecycle state (reconciling) + cancel_requested=true without conflating acknowledgement with terminal cancellation.",
+        "Physical execution remains possibly_active until upstream drain is confirmed (DO-03)."
+      ]
+    },
+    {
+      "case_id": "cancel-wins-race-result-returns-409-operation-cancelled",
+      "description": "Cancellation wins conditional terminal arbitration before worker commits finished; GET /result returns 409 operation_cancelled and withholds any successful result without rolling back already-started artifact/cache writes (ADR-0035).",
+      "prior_operational_state": "cancelled(cancel won terminal arbitration)",
+      "client_epistemic_state_after": "confirmed_terminal",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-cancel-run/result",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-006",
+          "X-Acessilia-Attempt-Id": "http-att-0062"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 409,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_cancelled",
+          "message": "operation was cancelled before committing a successful result",
+          "details": {
+            "operation_id": "op-math-cancel-run",
+            "authority_id": "auth-toolbox-primary-01",
+            "state": "cancelled",
+            "terminal": true
+          }
+        }
+      },
+      "invariants": [
+        "Preserves ADR-0035 and Core #1003: 409 operation_cancelled is an intentional terminal outcome, never retried, failed over, or substituted with a vision fallback.",
+        "No successful result is retained or returned; already-started shared artifact/cache writes are not deleted."
+      ]
+    },
+    {
+      "case_id": "cancel-after-finished-committed-preserves-finished",
+      "description": "When finished committed conditionally before cancel arrived, POST :cancel returns state=finished and leaves the committed result intact (ADR-0035).",
+      "prior_operational_state": "finished(committed before cancel)",
+      "client_epistemic_state_after": "confirmed_terminal",
+      "request": {
+        "method": "POST",
+        "path": "/v1/operations/op-math-already-done:cancel",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-006",
+          "X-Acessilia-Attempt-Id": "http-att-0063",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-cancel-response",
+        "body": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-already-done",
+          "state": "finished",
+          "cancel_requested": false,
+          "terminal": true,
+          "physical_execution": "drained"
+        },
+        "baseline_alternative": {
+          "body_schema": "baseline-operation-cancel-response",
+          "body": {
+            "operation_id": "op-math-already-done",
+            "state": "finished",
+            "cancel_requested": false
+          }
+        }
+      },
+      "invariants": [
+        "Terminal finished committed before cancellation stays finished and retrievable via GET /result within T_result (ADR-0035)."
+      ]
+    },
+    {
+      "case_id": "cancel-wrong-task-scope-404-non-disclosing",
+      "description": "U4-SCOPE-01: Calling POST :cancel with a different X-Acessilia-Task-Id under a shared deployment key returns non-disclosing 404 operation_not_found and performs zero mutation on the owning task's operation.",
+      "prior_operational_state": "running(immutable owner task_id=job-20261205-006)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "M-07"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/operations/op-math-cancel-run:cancel",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-OTHER",
+          "X-Acessilia-Attempt-Id": "http-att-0066"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 404,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_not_found",
+          "message": "operation not found",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "earliest_retained_at": "2026-12-04T23:00:00Z"
+          }
+        }
+      },
+      "invariants": [
+        "Wrong task_id on POST :cancel never sets cancel_requested=true and never reveals that op-math-cancel-run exists under another task.",
+        "Authentication runs prior to task-scope matching and mutation."
+      ]
+    }
+  ]
+}

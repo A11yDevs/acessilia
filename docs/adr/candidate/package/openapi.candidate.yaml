@@ -1,0 +1,1157 @@
+openapi: 3.1.0
+info:
+  title: Acessilia Toolbox Durable Operational REST Contract (CANDIDATE)
+  version: 0.3.0-u4-candidate.1
+  summary: >-
+    Candidate OpenAPI 3.1.0 specification for durable asynchronous and identified
+    synchronous operational lifecycle endpoints (Toolbox #255 / Core #632 CT-04 / U4).
+  description: >-
+    CANDIDATE PROPOSAL ONLY — NOT PUBLISHED, NOT RATIFIED, NOT IMPLEMENTED.
+    Baseline: A11yDevs/acessilia-toolbox@47be63e17b362210f15d1ff90801e816a8723891.
+    Applies all 6 Architect review conditions and approved DO-01..DO-08 / CT-04 /
+    ADR-0019 / ADR-0035 / ADR-0040 (observe default) guidelines. Scoped durable
+    profile (operations.v1-candidate); legacy unversioned synchronous and cancel
+    routes retain their published contracts without new labels or breaking codes.
+    No persistence engine is selected, no multi-host HA is claimed (DO-02), and
+    silent fallback to process-local memory is forbidden.
+  x-acessilia-contract-status: candidate-proposal
+  x-acessilia-baseline-commit: 47be63e17b362210f15d1ff90801e816a8723891
+  x-acessilia-tracking-issues:
+    - A11yDevs/acessilia-toolbox#255
+    - A11yDevs/acessilia#632
+    - A11yDevs/acessilia#639
+    - A11yDevs/acessilia#640
+    - A11yDevs/acessilia#1003
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: operations
+    description: >-
+      Authoritative durable operational lifecycle endpoints (submit, query,
+      result retrieval, cancellation) sharing one operational authority with
+      identified synchronous capability execution (DO-04).
+  - name: capabilities
+    description: >-
+      Cross-mode identified synchronous execution interoperability view against
+      the same durable operational authority.
+paths:
+  /v1/capabilities/{capability_id}:submit:
+    post:
+      operationId: submit_capability_operation_candidate
+      tags:
+        - operations
+      summary: Submit an identified durable asynchronous capability operation (Candidate M-01)
+      description: >-
+        Admits an immutable capability command into the durable operational
+        authority with unique operation_id per authority_id and an immutable
+        bound task_id. Authentication runs strictly before lookup, task-scope
+        matching, fingerprinting, or admission. Returns 202 Accepted ONLY after
+        the sealed command, initial queued state, and recoverable input artifact
+        protection are durably committed (DO-02 without HA). An identical repeat
+        submission returns 200 OK observing the existing operation without
+        starting another provider execution. A conflicting command for a
+        retained operation_id in the versioned durable profile returns 409
+        operation_conflict without mutating the original record (legacy sync
+        :execute keeps 400 invalid_input). Submitting an already-owned
+        operation_id under a different task_id returns non-disclosing 404
+        operation_not_found and NEVER creates a second operation. Normalized
+        cross-mode fingerprinting applies ONLY in the durable profile using
+        immutable artifact_id in both modes and excludes wait/attempt/ownership
+        metadata. Never falls back silently to in-memory execution. Raw
+        multipart durable submission remains deferred (M-01/M-05).
+      x-acessilia-pending-decisions:
+        - M-01
+        - M-02
+        - M-03
+        - M-04
+        - M-05
+        - M-06
+        - M-07
+        - M-09
+      parameters:
+        - $ref: '#/components/parameters/CapabilityIdPath'
+        - $ref: '#/components/parameters/TaskIdHeaderRequired'
+        - $ref: '#/components/parameters/OperationIdHeaderRequired'
+        - $ref: '#/components/parameters/AttemptIdHeaderOptional'
+        - $ref: '#/components/parameters/ExpectedAuthorityIdHeaderOptional'
+        - $ref: '#/components/parameters/OperationsProfileHeaderOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperationSubmitRequest'
+      responses:
+        '200':
+          description: >-
+            Idempotent identical replay observing an already-admitted active or
+            terminal operation within the marker retention window (zero extra
+            provider execution).
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationSubmitResponse'
+        '202':
+          description: Fresh operation durably admitted and confirmed post-persistence.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+            Location:
+              description: Relative URI of the authoritative status endpoint.
+              schema:
+                type: string
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationSubmitResponse'
+        '400':
+          description: >-
+            Refusal of THIS HTTP attempt for malformed headers, parameters, or
+            invalid input before writing. A 400 rejects only this attempt and
+            NEVER proves absence of an operation if an earlier attempt was
+            uncertain or already admitted.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '401':
+          description: >-
+            Missing or invalid deployment API key (checked strictly prior to
+            lookup, replay, or admission; see R-06). NEVER discloses operation
+            existence/state and NEVER proves absence of the operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationFailureResponse'
+        '404':
+          description: >-
+            Capability, provider, or input artifact not found (refusal of THIS
+            attempt before admission), OR non-disclosing operation_not_found
+            when operation_id is already owned by a different immutable task_id
+            within this authority_id.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '409':
+          description: >-
+            Command fingerprint conflict (operation_conflict, versioned durable
+            profile only per M-03; legacy sync :execute keeps 400 invalid_input),
+            provider not bound (provider_not_bound), or authority mismatch
+            (authority_mismatch, M-07).
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '415':
+          description: Input media type unsupported by the capability (refusal of THIS attempt).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '500':
+          description: >-
+            Configuration error (configuration_error) or internal error. Distinct
+            from 502 provider_output_invalid and 503 unavailability; zero silent
+            fallback to process-local memory.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '503':
+          description: >-
+            Operational authority unavailable or admission capacity exhausted.
+            A verified pre-admission refusal (admission_committed=false,
+            refusal_stage=pre_admission) proves ONLY that THIS HTTP attempt did
+            not write; it NEVER settles an earlier uncertain attempt or proves
+            absence of the operation. All other 503 outcomes leave admission
+            uncertain under the original identity. Zero silent memory fallback.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+  /v1/operations/{operation_id}:
+    get:
+      operationId: get_operation_status_candidate
+      tags:
+        - operations
+      summary: Query authoritative operational status
+      description: >-
+        Reads the operational record uniquely identified by (authority_id,
+        operation_id) with immutable bound task_id. Authentication runs strictly
+        before lookup or task-scope matching. Separates lifecycle phase
+        (queued/running/reconciling/finished/failed/cancelled), orthogonal
+        cancel_requested, result availability, execution attempts/generations,
+        and retention. An authoritative 404 within the retention window is ONLY
+        an empty snapshot at read time and NEVER by itself proves that an
+        in-flight original submission cannot still commit.
+      x-acessilia-pending-decisions:
+        - M-02
+        - M-04
+        - M-06
+        - M-07
+        - M-09
+        - M-11
+      parameters:
+        - $ref: '#/components/parameters/OperationIdPath'
+        - $ref: '#/components/parameters/TaskIdHeaderRequired'
+        - $ref: '#/components/parameters/AttemptIdHeaderOptional'
+        - $ref: '#/components/parameters/ExpectedAuthorityIdHeaderOptional'
+      responses:
+        '200':
+          description: Authoritative operational status snapshot.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationStatusResponse'
+        '400':
+          description: >-
+            Missing or malformed X-Acessilia-Task-Id or operation_id. Rejects
+            THIS malformed query only and NEVER proves absence of the operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '401':
+          description: >-
+            Missing or invalid deployment API key (checked strictly prior to
+            lookup). NEVER discloses existence/state and NEVER proves absence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationFailureResponse'
+        '404':
+          description: >-
+            No visible record for (authority_id, operation_id) under the
+            supplied task_id (unknown, wrong task scope, or purged past T_marker).
+            Even an authoritative 404 within the retention window is ONLY an
+            empty snapshot at read time and NEVER proves non-admission while an
+            original submission attempt may still commit.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '409':
+          description: Authority mismatch (authority_mismatch) when expected authority differs.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '500':
+          description: Configuration error (configuration_error) or internal error.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '503':
+          description: >-
+            Operational authority unavailable (operation_authority_unavailable,
+            authoritative_read: false). Epistemic lookup_unavailable_inconclusive;
+            strictly distinct from sync wait timeout (504 operation_wait_timeout)
+            and retained terminal failure (504 provider_timeout); never proof of
+            absence; zero silent memory fallback.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+  /v1/operations/{operation_id}/result:
+    get:
+      operationId: get_operation_result_candidate
+      tags:
+        - operations
+      summary: Retrieve recoverable typed result or authoritative terminal error
+      description: >-
+        Redelivers the persisted typed result of a terminal finished operation
+        within its result recovery window T_result without re-executing the
+        provider. Authentication runs strictly before lookup or task-scope
+        matching. Preserves artifact/latex@1 strict non-empty invariant
+        (legitimate no-recognition requires an explicit semantic outcome under
+        M-08, never empty latex under latex@1) and ADR-0040 Decision B with
+        observe as default. Returns distinct typed errors for non-terminal state
+        (409 operation_not_ready), winning cancellation (409 operation_cancelled,
+        ADR-0035), invalid provider output (502 provider_output_invalid,
+        ADR-0040), expired result within marker window T_result < now < T_marker
+        (410 operation_result_expired, DO-05; never resurrected by rollback),
+        unresolved outcome uncertainty (409 operation_outcome_uncertain, M-11),
+        retained terminal failures (504 provider_timeout / 502 / 503 with
+        details.terminal=true), and configuration errors (500 configuration_error).
+      x-acessilia-pending-decisions:
+        - M-04
+        - M-06
+        - M-07
+        - M-08
+        - M-09
+        - M-11
+      parameters:
+        - $ref: '#/components/parameters/OperationIdPath'
+        - $ref: '#/components/parameters/TaskIdHeaderRequired'
+        - $ref: '#/components/parameters/AttemptIdHeaderOptional'
+        - $ref: '#/components/parameters/ExpectedAuthorityIdHeaderOptional'
+      responses:
+        '200':
+          description: Recoverable typed result of a terminal finished operation.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationResultResponse'
+        '400':
+          description: >-
+            Missing or malformed X-Acessilia-Task-Id or operation_id. Rejects
+            THIS query only; NEVER proves operation absence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '401':
+          description: >-
+            Missing or invalid deployment API key (checked strictly prior to
+            lookup). NEVER discloses existence/state and NEVER proves absence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationFailureResponse'
+        '404':
+          description: >-
+            Operation unknown, wrong task scope (non-disclosing), or purged past
+            T_marker. Empty snapshot only; never standalone proof of absence.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '409':
+          description: >-
+            Distinguished by error.code: operation_cancelled (terminal winning
+            cancellation, ADR-0035), operation_not_ready (non-terminal),
+            operation_outcome_uncertain (unresolved/non-repeatable, M-11), or
+            authority_mismatch (M-07).
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '410':
+          description: >-
+            Result payload expired after T_result while operation marker remains
+            retained (T_result < now < T_marker, operation_result_expired).
+            Historical state remains finished; NEVER authorizes automatic
+            re-execution or payload resurrection during rollback (DO-05).
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '500':
+          description: >-
+            Configuration error (configuration_error) or internal error. Distinct
+            from enforce-mode 502 provider_output_invalid and 503 unavailability.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '502':
+          description: >-
+            Distinguished by error.code: provider_output_invalid (ADR-0040
+            Decision B contract violation under enforce; never auto-retry or
+            failover; observe remains default) vs provider_execution_failed
+            (provider reached and failed).
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '503':
+          description: >-
+            Distinguish unavailable authoritative read or retrieval
+            (operation_authority_unavailable, authoritative_read=false) from an
+            already committed terminal provider_unavailable outcome (terminal=true,
+            state=failed). A retained terminal failure also forbids implicit retry, failover or polling.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '504':
+          description: >-
+            Retained terminal failure due to provider timeout (provider_timeout,
+            details.terminal=true, details.state=failed). Strictly distinct from
+            non-terminal sync wait timeout (504 operation_wait_timeout) and query
+            failure (503 operation_authority_unavailable).
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+  /v1/operations/{operation_id}:cancel:
+    post:
+      operationId: cancel_operation_candidate
+      tags:
+        - operations
+      summary: Persistently request or arbitrate cancellation of an operation
+      description: >-
+        Authentication runs strictly before lookup, task-scope matching, or
+        cancellation mutation. Persists cancel_requested=true independently of
+        execution phase without requiring a worker lease. If the operation is
+        queued (unacquired), immediately arbitrates terminal cancelled. If
+        running or reconciling, persists cancel_requested=true without claiming
+        physical provider termination or releasing physical capacity (DO-03,
+        ADR-0035). If finished or failed already committed first, leaves that
+        terminal outcome intact. Compatible projection rule: unversioned legacy
+        SDK callers receive ONLY LegacyOperationCancelResponse ({operation_id,
+        state in [running, cancel_requested, cancelled, finished, failed],
+        cancel_requested}, additionalProperties=false) with ZERO new labels
+        (queued/reconciling are projected as cancel_requested when non-terminal
+        and cancelled when immediately arbitrated). Callers opting into the
+        versioned durable profile (X-Acessilia-Operations-Profile:
+        operations.v1-candidate) receive OperationCancelResponse with strictly
+        orthogonal state (queued/running/reconciling/finished/failed/cancelled)
+        plus cancel_requested boolean.
+      x-acessilia-pending-decisions:
+        - M-02
+        - M-04
+        - M-07
+      parameters:
+        - $ref: '#/components/parameters/OperationIdPath'
+        - $ref: '#/components/parameters/TaskIdHeaderRequired'
+        - $ref: '#/components/parameters/AttemptIdHeaderOptional'
+        - $ref: '#/components/parameters/ExpectedAuthorityIdHeaderOptional'
+        - $ref: '#/components/parameters/OperationsProfileHeaderOptional'
+      responses:
+        '200':
+          description: >-
+            Current cancellation/lifecycle projection after durable persistence.
+            Unversioned legacy callers receive LegacyOperationCancelResponse (no
+            new labels); versioned profile callers receive OperationCancelResponse
+            (orthogonal phase state + cancel_requested boolean).
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/OperationCancelResponse'
+                  - $ref: '#/components/schemas/LegacyOperationCancelResponse'
+        '400':
+          description: >-
+            Missing or malformed X-Acessilia-Task-Id or operation_id. Rejects
+            THIS request only; NEVER proves operation absence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '401':
+          description: >-
+            Missing or invalid deployment API key (checked strictly prior to
+            lookup or cancellation). NEVER discloses state and NEVER proves
+            absence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationFailureResponse'
+        '404':
+          description: >-
+            Operation unknown, wrong task scope (non-disclosing), or purged past
+            T_marker. Empty snapshot only; never standalone proof of absence.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '409':
+          description: Authority mismatch when expected authority differs.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '500':
+          description: Configuration error (configuration_error) or internal error.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '503':
+          description: >-
+            Operational authority unavailable (operation_authority_unavailable).
+            Inconclusive cancel; caller records failed (not not_found) per
+            ADR-0019 and retries within bounded cancel budget. Zero memory
+            fallback.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+  /v1/capabilities/{capability_id}:execute:
+    post:
+      operationId: execute_capability_identified_sync_interoperability_view
+      tags:
+        - capabilities
+      summary: Identified synchronous execution sharing the common durable authority (DO-04)
+      description: >-
+        Delta interoperability view over the existing synchronous route in
+        docs/openapi.json. Authentication runs strictly prior to lookup, replay,
+        or execution. For a durable-enabled capability, calls carrying
+        X-Acessilia-Operation-Id and X-Acessilia-Task-Id bind to the SAME
+        operational authority (unique operation_id per authority_id, immutable
+        task_id) as :submit. Normalized cross-mode command fingerprinting applies
+        ONLY in the durable profile using immutable artifact_id in both modes
+        and excludes wait/timeout, attempt_id/execution attempt, and ownership
+        generation metadata (raw upload equivalence is NOT assumed). Legacy
+        unversioned command conflicts preserve 400 invalid_input; 409
+        operation_conflict is emitted ONLY when X-Acessilia-Operations-Profile:
+        operations.v1-candidate is negotiated (M-03). Sync wait timeout while
+        non-terminal returns 504 operation_wait_timeout (details.terminal=false),
+        strictly distinct from retained terminal 504 provider_timeout
+        (details.terminal=true) and query 503 operation_authority_unavailable.
+        During T_result < now < T_marker, returns 410 operation_result_expired
+        and NEVER resurrects an expired payload (including across rollback).
+        If durable authority is unavailable or in an unsupported rollback
+        transition, returns 503 operation_authority_unavailable with ZERO silent
+        fallback to process-local memory. Calls without X-Acessilia-Operation-Id
+        and non-durable capabilities retain the published baseline contract.
+      x-acessilia-pending-decisions:
+        - M-03
+        - M-04
+        - M-05
+        - M-07
+        - M-10
+      parameters:
+        - $ref: '#/components/parameters/CapabilityIdPath'
+        - $ref: '#/components/parameters/TaskIdHeaderOptional'
+        - $ref: '#/components/parameters/OperationIdHeaderOptional'
+        - $ref: '#/components/parameters/AttemptIdHeaderOptional'
+        - $ref: '#/components/parameters/ExpectedAuthorityIdHeaderOptional'
+        - $ref: '#/components/parameters/OperationsProfileHeaderOptional'
+      responses:
+        '200':
+          description: Baseline ExecutionResponse envelope plus additive X-Acessilia-Authority-Id.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionResponse'
+        '400':
+          description: >-
+            Malformed headers/parameters/input, OR legacy unversioned command
+            conflict (400 invalid_input preserved for backward compatibility
+            when X-Acessilia-Operations-Profile is not set). Never proves
+            absence of an already-admitted or uncertain operation.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '401':
+          description: >-
+            Missing or invalid deployment API key (checked strictly prior to
+            lookup/replay/execution). NEVER discloses state and NEVER proves
+            absence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationFailureResponse'
+        '404':
+          description: >-
+            Capability, provider, or input artifact not found, OR non-disclosing
+            operation_not_found when operation_id belongs to a different
+            immutable task_id within this authority_id.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '409':
+          description: >-
+            operation_cancelled (ADR-0035), operation_conflict (ONLY when
+            versioned durable profile operations.v1-candidate is negotiated,
+            M-03; legacy callers keep 400 invalid_input), provider_not_bound,
+            authority_mismatch, or operation_outcome_uncertain.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '410':
+          description: >-
+            Sync replay during marker-only window (T_result < now < T_marker)
+            returns operation_result_expired; NEVER re-executes or resurrects an
+            expired payload (DO-05).
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '500':
+          description: >-
+            Configuration error (configuration_error) or internal error. Distinct
+            from enforce-mode 502 provider_output_invalid and 503 unavailability.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '502':
+          description: >-
+            provider_output_invalid (ADR-0040 Decision B under enforce; observe
+            remains default) or provider_execution_failed.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '503':
+          description: >-
+            operation_authority_unavailable (zero silent memory fallback,
+            including during rollback covering active, T_result, and
+            T_result < now < T_marker windows) or provider_unavailable.
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+        '504':
+          description: >-
+            Discriminated by error.code: operation_wait_timeout (details.terminal=false,
+            details.state non-terminal: sync wait budget elapsed while durable
+            operation stays admitted and recoverable via GET /v1/operations/{id})
+            vs provider_timeout (details.terminal=true, details.state=failed:
+            retained terminal failure). Both are distinct from query outage
+            (503 operation_authority_unavailable).
+          headers:
+            X-Acessilia-Authority-Id:
+              $ref: '#/components/headers/AuthorityIdHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationalErrorResponse'
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        Deployment-level API key (TOOLBOX_API_KEY). Checked strictly prior to
+        query, replay, cancel, or execution. Not per-user or multi-tenant
+        authentication; task isolation is scoped by immutable bound
+        X-Acessilia-Task-Id within the deployment trust boundary (CT-04).
+  headers:
+    AuthorityIdHeader:
+      description: >-
+        Opaque stable identifier of the durable operational authority that
+        served this response. Required to verify authority continuity and
+        prevent silent cross-authority failover (DO-02 without HA).
+      schema:
+        $ref: '#/components/schemas/AuthorityId'
+    RetryAfterHeader:
+      description: Advisory non-normative wait interval in integer seconds.
+      schema:
+        type: integer
+        minimum: 1
+  parameters:
+    CapabilityIdPath:
+      name: capability_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    OperationIdPath:
+      name: operation_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/LogSafeIdentifier'
+    TaskIdHeaderRequired:
+      name: X-Acessilia-Task-Id
+      in: header
+      required: true
+      description: >-
+        Core job/task scope identifier (ADR-0019), immutable once bound to
+        (authority_id, operation_id) at admission.
+      schema:
+        $ref: '#/components/schemas/LogSafeIdentifier'
+    TaskIdHeaderOptional:
+      name: X-Acessilia-Task-Id
+      in: header
+      required: false
+      description: Required whenever X-Acessilia-Operation-Id is sent.
+      schema:
+        $ref: '#/components/schemas/LogSafeIdentifier'
+    OperationIdHeaderRequired:
+      name: X-Acessilia-Operation-Id
+      in: header
+      required: true
+      description: >-
+        Unique logical operation identifier per authority_id, permanently bound
+        to its admitting task_id for the retention lifetime.
+      schema:
+        $ref: '#/components/schemas/LogSafeIdentifier'
+    OperationIdHeaderOptional:
+      name: X-Acessilia-Operation-Id
+      in: header
+      required: false
+      description: Optional on legacy sync :execute; binds to durable authority when present on durable-enabled capabilities.
+      schema:
+        $ref: '#/components/schemas/LogSafeIdentifier'
+    AttemptIdHeaderOptional:
+      name: X-Acessilia-Attempt-Id
+      in: header
+      required: false
+      description: >-
+        HTTP transport attempt identifier (ADR-0019). Fresh UUID per HTTP
+        request; never enters the sealed command fingerprint and is distinct
+        from operational execution_attempt_number and ownership_generation.
+      schema:
+        $ref: '#/components/schemas/LogSafeIdentifier'
+    ExpectedAuthorityIdHeaderOptional:
+      name: X-Acessilia-Expected-Authority-Id
+      in: header
+      required: false
+      description: >-
+        Optional client guard (M-07): if set and different from the serving
+        endpoint's authority_id, the server refuses with 409 authority_mismatch.
+      schema:
+        $ref: '#/components/schemas/AuthorityId'
+    OperationsProfileHeaderOptional:
+      name: X-Acessilia-Operations-Profile
+      in: header
+      required: false
+      description: >-
+        Explicit versioned durable contract profile selector (operations.v1-candidate).
+        When omitted on legacy routes (:execute, :cancel), preserves baseline
+        400 invalid_input on conflict and baseline LegacyOperationCancelResponse
+        (zero new state labels or extra fields to old SDKs). When set to
+        operations.v1-candidate (and implicitly on new durable routes :submit,
+        GET /v1/operations/{id}, GET /v1/operations/{id}/result), activates
+        409 operation_conflict and orthogonal :cancel projection.
+      schema:
+        type: string
+        enum:
+          - operations.v1-candidate
+  schemas:
+    LogSafeIdentifier:
+      type: string
+      pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$
+      minLength: 1
+      maxLength: 200
+    AuthorityId:
+      type: string
+      pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$
+      minLength: 1
+      maxLength: 128
+    OperationLifecycleState:
+      type: string
+      enum:
+        - queued
+        - running
+        - reconciling
+        - finished
+        - failed
+        - cancelled
+      description: >-
+        Authoritative durable operational lifecycle state (M-02). Strictly
+        orthogonal to cancel_requested. Never emitted raw (queued/reconciling)
+        to unversioned legacy SDK callers on :cancel.
+    ResultAvailability:
+      type: string
+      enum:
+        - pending
+        - available
+        - withheld_cancelled
+        - none_failed
+        - expired
+    PhysicalExecutionState:
+      type: string
+      enum:
+        - idle
+        - active
+        - possibly_active
+        - drained
+      description: DO-03 physical/possibly-active resource accounting projection.
+    AttemptMetadata:
+      type: object
+      additionalProperties: false
+      required:
+        - execution_attempt_number
+        - ownership_generation
+      properties:
+        execution_attempt_id:
+          type:
+            - string
+            - 'null'
+          description: Opaque Toolbox-assigned identifier of the current/last provider execution attempt.
+        execution_attempt_number:
+          type: integer
+          minimum: 0
+          description: >-
+            Count of operational provider execution attempts started by Toolbox
+            (0 while queued before first acquisition; >=1 once acquired). Never
+            incremented by HTTP retries or result redelivery.
+        ownership_generation:
+          type: integer
+          minimum: 0
+          description: >-
+            Monotonic fencing token incremented on each conditional worker
+            acquisition (0 before first acquisition; >=1 thereafter).
+        lease_expires_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: Current worker ownership lease expiry in UTC, if running.
+    RetentionMetadata:
+      type: object
+      additionalProperties: false
+      required:
+        - earliest_retained_at
+      properties:
+        earliest_retained_at:
+          type: string
+          format: date-time
+          description: >-
+            Oldest marker timestamp guaranteed retained by this authority. Used
+            with authority_id and task_id to determine whether a 404 is an
+            authoritative empty snapshot within the active retention window (not
+            standalone proof that an in-flight admission attempt cannot commit).
+        result_expires_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: End of result recovery window T_result (set on terminal finished).
+        marker_expires_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: End of identity/outcome marker window T_marker >= T_result (set on terminal).
+    SanitizedOperationError:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - http_status
+        - message
+      properties:
+        code:
+          type: string
+          minLength: 1
+        http_status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        message:
+          type: string
+          minLength: 1
+        details:
+          type: object
+          additionalProperties: true
+    OperationSubmitRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - artifact_id
+      properties:
+        artifact_id:
+          type: string
+          pattern: ^(?:sha256:)?[0-9a-f]{64}$
+          description: >-
+            Immutable content-addressed input artifact reference required in
+            both :submit and identified durable :execute for normalized
+            cross-mode command fingerprinting (M-01/M-05). Bare 64-hex digests
+            canonicalize to sha256:<hex>.
+        provider:
+          type:
+            - string
+            - 'null'
+        version:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        parameters:
+          type: object
+          additionalProperties: true
+        language:
+          type: string
+          default: pt-BR
+        no_cache:
+          type: boolean
+          default: false
+    OperationSubmitResponse:
+      $ref: schemas/operation-submit-response.candidate.schema.json
+    OperationStatusResponse:
+      $ref: schemas/operation-status.candidate.schema.json
+    ArtifactRef:
+      type: object
+      additionalProperties: false
+      required:
+        - artifact_id
+        - media_type
+        - size
+      properties:
+        artifact_id:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+        media_type:
+          type: string
+        size:
+          type: integer
+          minimum: 0
+        uri:
+          type:
+            - string
+            - 'null'
+        storage_backend:
+          type:
+            - string
+            - 'null'
+        filename:
+          type:
+            - string
+            - 'null'
+    ExecutionProvenance:
+      type: object
+      additionalProperties: false
+      required:
+        - capability
+        - capability_version
+        - provider
+        - provider_version
+        - parameters_hash
+        - started_at
+        - completed_at
+        - duration_ms
+      properties:
+        capability:
+          type: string
+        capability_version:
+          type: integer
+          minimum: 1
+        provider:
+          type: string
+        provider_version:
+          type: string
+        input_fingerprints:
+          type: array
+          items:
+            type: string
+        output_fingerprints:
+          type: array
+          items:
+            type: string
+        parameters_hash:
+          type: string
+        model_versions:
+          type: object
+          additionalProperties:
+            type: string
+        orientation:
+          type:
+            - object
+            - 'null'
+        started_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        duration_ms:
+          type: integer
+          minimum: 0
+        cache_key:
+          type:
+            - string
+            - 'null'
+        cache_hit:
+          type: boolean
+    ExecutionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - capability
+        - provider
+        - artifacts
+        - document
+        - provenance
+      properties:
+        status:
+          type: string
+          const: succeeded
+        capability:
+          type: string
+        provider:
+          type: string
+        artifacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtifactRef'
+        document: {}
+        provenance:
+          $ref: '#/components/schemas/ExecutionProvenance'
+    LegacyOperationCancelResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - operation_id
+        - state
+        - cancel_requested
+      description: >-
+        Baseline ADR-0019 / 47be63e1 compatible :cancel projection for
+        unversioned legacy SDK callers. Strictly forbids extra fields and new
+        state labels (queued/reconciling project to cancel_requested while
+        non-terminal, or cancelled when arbitrated terminally).
+      properties:
+        operation_id:
+          $ref: '#/components/schemas/LogSafeIdentifier'
+        state:
+          type: string
+          enum:
+            - running
+            - cancel_requested
+            - cancelled
+            - finished
+            - failed
+        cancel_requested:
+          type: boolean
+    OperationResultResponse:
+      $ref: schemas/operation-result.candidate.schema.json
+    OperationCancelResponse:
+      $ref: schemas/operation-cancel-response.candidate.schema.json
+    OperationalErrorResponse:
+      $ref: schemas/operation-error.candidate.schema.json
+    LegacyMissingAuthenticationHeaderResponse:
+      description: Missing Authorization header, using the preserved FastAPI detail envelope.
+      type: object
+      additionalProperties: false
+      required: [detail]
+      properties:
+        detail:
+          type: string
+          const: Missing or invalid token
+    InvalidDeploymentKeyResponse:
+      description: Invalid deployment key, using the preserved typed error envelope.
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          const: authorization_failed
+        message:
+          type: string
+          minLength: 1
+    AuthenticationFailureResponse:
+      description: >
+        Shared authentication precedes routing by operational profile. Preserve the two
+        observed envelopes without changing runtime or revealing operational metadata.
+      oneOf:
+        - $ref: '#/components/schemas/LegacyMissingAuthenticationHeaderResponse'
+        - $ref: '#/components/schemas/InvalidDeploymentKeyResponse'
+x-acessilia-durable-wire-profile: operations.v1-candidate
+x-acessilia-semantic-contract: rest-operational-contract.md
+x-acessilia-verification-report: u4-verification.md
+x-acessilia-candidate-guardrails:
+  - An authoritative 404 within the retention window is ONLY an empty snapshot at read time, never standalone proof of absence while an original submit could still commit.
+  - A pre-admission refusal proves only that THIS HTTP attempt did not write; it never settles an earlier uncertain attempt or proves absence of the operation.
+  - 401 and 400 responses never prove absence of an operation; authentication runs strictly prior to query, replay, and cancel.
+  - operation_id is unique per authority_id with an immutable bound task_id; wrong task_id returns non-disclosing 404 operation_not_found.
+  - Legacy :cancel receives only {operation_id, state in [running, cancel_requested, cancelled, finished, failed], cancel_requested} with no new labels; versioned profile uses orthogonal state + cancel_requested.
+  - Legacy sync :execute preserves 400 invalid_input on conflict; 409 operation_conflict applies only in the versioned durable profile.
+  - Normalized cross-mode fingerprint applies only in the durable profile with immutable artifact_id in both modes, excluding wait/attempt/ownership metadata.
+  - Rollback protection covers active, T_result, and marker-only (T_result < now < T_marker) windows so no old executor resurrects an expired payload.
+  - Sync wait timeout (504 operation_wait_timeout, non-terminal) is strictly distinct from retained terminal failure (504 provider_timeout) and query outage (503 operation_authority_unavailable).
+  - Legitimate no-recognition requires an explicit semantic outcome (M-08) without relaxing artifact/latex@1 (minLength=1); observe remains default under ADR-0040 Decision B.
+  - DO-02 fault model excludes multi-host HA; zero silent fallback to process-local memory.

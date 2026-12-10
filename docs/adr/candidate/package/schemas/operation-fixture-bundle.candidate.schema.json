@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:a11y-devs:candidate-schema:operation-fixture-bundle:0.1.0-draft",
+  "title": "Candidate Operation Fixture Bundle",
+  "description": "CANDIDATE PROPOSAL ONLY (not published). Structural envelope for REST operational interoperability fixture bundles verified as contract oracles in U4 (not durability proof).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "contract_version",
+    "baseline_commit",
+    "bundle_id",
+    "title",
+    "requirements",
+    "pending_decisions",
+    "cases"
+  ],
+  "properties": {
+    "status": {
+      "const": "candidate-proposal"
+    },
+    "contract_version": {
+      "const": "operations.v1-candidate"
+    },
+    "baseline_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8,40}$"
+    },
+    "bundle_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "requirements": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "pending_decisions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[MR]-[0-9]{2}$"
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "case_id",
+          "description",
+          "prior_operational_state",
+          "client_epistemic_state_after",
+          "request",
+          "expected_response",
+          "invariants"
+        ],
+        "properties": {
+          "case_id": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "prior_operational_state": { "type": "string", "minLength": 1 },
+          "client_epistemic_state_after": { "type": "string", "minLength": 1 },
+          "pending_decisions": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[MR]-[0-9]{2}$" }
+          },
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["method", "path", "headers"],
+            "properties": {
+              "method": { "type": "string", "enum": ["GET", "POST"] },
+              "path": { "type": "string", "minLength": 1 },
+              "headers": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              },
+              "body": {}
+            }
+          },
+          "expected_response": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["transport_outcome"],
+            "properties": {
+              "transport_outcome": {
+                "type": "string",
+                "enum": ["http_response", "response_lost_or_timeout"]
+              },
+              "http_status": { "type": "integer", "minimum": 200, "maximum": 599 },
+              "headers": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              },
+              "body_schema": {
+                "type": ["string", "null"],
+                "enum": [
+                  "operation-submit-response",
+                  "operation-status",
+                  "operation-result",
+                  "operation-cancel-response",
+                  "baseline-operation-cancel-response",
+                  "operation-error",
+                  "baseline-execution-response",
+                  "baseline-fastapi-401",
+                  null
+                ]
+              },
+              "body": {},
+              "baseline_alternative": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          },
+          "invariants": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  }
+}
