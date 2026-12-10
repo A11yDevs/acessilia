@@ -103,15 +103,25 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxUnsupportedMediaType,
     ToolboxUploadTooLarge,
 )
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 #: The capability id, at the version the SDK allowlist binds.
 CAPABILITY = "document.fusion.compare@1"
 
+#: Errors whose outcome the Core cannot know: the original call may still be
+#: running or may have answered. They propagate, the journal keeps its row
+#: unresolved, and no durable state is written (spec §6 of #1130).
+UNKNOWN_OUTCOME_ERRORS: tuple[type[Exception], ...] = (
+    ToolboxOperationWaitTimeout,
+    ToolboxRecoveryRequired,
+)
+
 #: Errors the seam never converts into a method failure: an authority refusal
 #: cannot authorize another method under another authority, a cancellation is a
-#: terminal outcome rather than a quality gap, and an answer that violates its
-#: own published contract is a defect (ADR-0040, #1003). The executor already
-#: gives them their own terminal handling.
+#: terminal outcome rather than a quality gap, an answer that violates its own
+#: published contract is a defect, and a wait timeout or a pending recovery is
+#: an outcome the Core cannot know (ADR-0040, #1003, spec §6 of #1130). The
+#: executor already gives each of them its own handling.
 PROPAGATING_ERRORS: tuple[type[Exception], ...] = (
     ToolboxAuthorityMismatch,
     ToolboxAuthoritySubstituted,
@@ -119,6 +129,7 @@ PROPAGATING_ERRORS: tuple[type[Exception], ...] = (
     ToolboxOperationCancelled,
     ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
+    ToolboxRecoveryRequired,
 )
 
 
@@ -523,17 +534,21 @@ def _answer(
     """One verified answer, with its binding and the journal's operation id."""
     client = make_toolbox_client(ToolboxFusionCompareClient, toolbox)
     fingerprint = _journal_fingerprint(request, target_id=target_id)
+    operations = None if ports is None else ports.operations
     slot = call_target_slot(
         f"{CAPABILITY}:{target_id}",
         f"{request['operation']}:{request['context']['input_digest']}",
     )
     try:
         with remote_operation(
-            None if ports is None else ports.operations,
+            operations,
             slot,
             capability=CAPABILITY,
             request_fingerprint=fingerprint,
-            fallback_task_id=None,
+            # Outside a job there is no journal, but the call still carries its
+            # operation context and headers (#1130 RV-09): the ephemeral id
+            # labels it, and only a journaled call's id reaches the record.
+            fallback_task_id=str(request["context"]["document_id"]),
         ) as operation_id:
             envelope = run_sync(
                 client.compare(request, use_remote_cache=toolbox.use_remote_cache)
@@ -541,7 +556,11 @@ def _answer(
     finally:
         run_sync(client.close())
     document = verified_document(envelope, request["operation"])
-    return document, verified_binding(document, request), operation_id
+    return (
+        document,
+        verified_binding(document, request),
+        None if operations is None else operation_id,
+    )
 
 
 def _run_batch(
@@ -651,12 +670,23 @@ def _retry_in_halves(
         secondary_elements=sum(record.secondary_elements for record in halves),
         bytes=sum(record.bytes for record in halves),
         request_fingerprint="+".join(record.request_fingerprint for record in halves),
-        input_digest=halves[0].input_digest,
+        # The unit's own identity, not one half's (#1130 RV-07): a retry of the
+        # same pages that the transport does not split sends exactly this, so it
+        # replaces the record instead of adding a second one.
+        input_digest=pages_digest([page.payload for page in pages]),
         versions=halves[0].versions,
-        operation_id=halves[0].operation_id,
+        # Two journal rows answer for this unit: naming one would be arbitrary,
+        # so the record leaves it out and the artifact lists both halves.
+        operation_id=_single_operation_id(halves),
         retried=True,
     )
     return results, merged
+
+
+def _single_operation_id(halves: Sequence[CompareBatch]) -> str | None:
+    """The unit's journal row, only when one call answered for all of it."""
+    identifiers = {record.operation_id for record in halves}
+    return identifiers.pop() if len(identifiers) == 1 else None
 
 
 def compare_operation(
@@ -683,8 +713,15 @@ def compare_operation(
 
     A cancellation and an answer that violates its own contract are recorded
     before they propagate, so the durable record says how the call ended even
-    though the run does not continue; an unknown outcome (a wait timeout, a
-    pending recovery) writes no state, only the journal row stays unresolved.
+    though the run does not continue. A wait timeout or a pending recovery is an
+    outcome the Core cannot know: it propagates with the journal row unresolved
+    and writes no state.
+
+    A request the transport refuses as too large is retried in halves, and the
+    unit's record is identified by the whole page set it covers, so a retry of
+    the same pages that the transport does not split replaces that record.
+    Outside a job the call still carries its operation context, but no journal
+    id reaches the record: there is no journal row to name.
     """
     if operation not in OPERATIONS:  # pragma: no cover - the callers are typed
         raise ValueError(f"unsupported fusion-compare operation: {operation!r}")
@@ -803,7 +840,15 @@ def _record_terminal(
     error: BaseException,
     ports: RunPorts | None,
 ) -> None:
-    """Record the atomic-unit decisions of a terminal outcome before it propagates."""
+    """Record the atomic-unit decisions of a terminal outcome before it propagates.
+
+    A cancellation and an answer that violates its own contract are decided
+    outcomes and are recorded; a wait timeout and a pending recovery are not --
+    the journal keeps the row unresolved and the durable record writes no state,
+    so it never asserts a decision the Core could not make (spec §6).
+    """
+    if isinstance(error, UNKNOWN_OUTCOME_ERRORS):
+        return
     cancelled = isinstance(error, ToolboxOperationCancelled)
     outcome = CompareOutcome(
         operation=operation,

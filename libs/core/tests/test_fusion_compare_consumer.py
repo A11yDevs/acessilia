@@ -20,6 +20,7 @@ import unicode_repair_support
 from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_obligation
 
+import acessilia_core.execution.models
 from acessilia_core.manifest.builder import (
     SECONDARY_EXTRACTION_ARTIFACT_ID,
     SECONDARY_EXTRACTION_KIND,
@@ -994,3 +995,243 @@ def test_the_evidence_names_the_binding_and_no_document_text(fusion_compare, tmp
     serialized = json.dumps(evidence)
     assert "secret cell text" not in serialized
     assert "adopted cells" not in serialized
+
+
+# ── RV-10: the judge's canonical state and reason follow the answer ──────────
+
+
+class _Ports:
+    """A run's ``CapabilityRecords`` port that keeps what it was given."""
+
+    def __init__(self) -> None:
+        self.records: list[dict[str, Any]] = []
+
+    def record(self, decision: dict[str, Any]) -> None:
+        self.records.append(dict(decision))
+
+
+def _ports_with(store: _Ports) -> RunPorts:
+    ports = RunPorts.none()
+    object.__setattr__(ports, "capability_records", store)
+    return ports
+
+
+def test_a_divergent_page_whose_vlm_failed_is_recorded_as_adopted_judged(
+    fusion_compare, tmp_path, monkeypatch
+):
+    """The prefilter was followed; the VLM's failure is the method's, not the answer's."""
+    from acessilia_core.pipeline.handlers import judge as judge_handlers
+
+    monkeypatch.setattr(
+        judge_handlers,
+        "_judge_one_page",
+        lambda *_args, **_kwargs: (
+            None,
+            acessilia_core.execution.models.MethodResult(
+                success=False, validated=False, message="judge unavailable"
+            ),
+        ),
+    )
+    element = _element("p-1", "paragraph", "A transcription of the page body.", TOP, 1)
+    manifest = _judge_manifest(
+        tmp_path,
+        elements=[element],
+        secondary=_secondary(
+            {
+                1: [
+                    _block(
+                        "m-1",
+                        "paragraph",
+                        "Something else entirely on this page, with other words.",
+                        TOP,
+                        1,
+                    )
+                ]
+            }
+        ),
+    )
+    store = _Ports()
+
+    result = _handle_vlm_pairwise_judge_method(
+        manifest, "ob-judge", config=CONFIG, ports=_ports_with(store)
+    )
+
+    assert result.success is False
+    [record] = store.records
+    assert (record["applied"], record["reason"]) == ("adopted", "judged")
+    assert record["target_ids"] == ["p-1"]
+
+
+def test_a_batch_of_no_comparable_text_pages_is_recorded_not_applied(
+    fusion_compare, tmp_path, monkeypatch
+):
+    """``no-comparable-text`` has nothing to apply, so it is not ``confirmed``."""
+    from acessilia_core.pipeline.handlers import judge as judge_handlers
+
+    def judge_one_page(*_args, **_kwargs):  # pragma: no cover - never called
+        raise AssertionError("no page should reach the VLM")
+
+    monkeypatch.setattr(judge_handlers, "_judge_one_page", judge_one_page)
+    element = _element("p-1", "paragraph", "A transcription of the page body.", TOP, 1)
+    manifest = _judge_manifest(
+        tmp_path,
+        elements=[element],
+        secondary=_secondary(
+            {
+                1: [
+                    _block(
+                        "m-1",
+                        "paragraph",
+                        "Something else entirely on this page, with other words.",
+                        TOP,
+                        1,
+                    )
+                ]
+            }
+        ),
+    )
+    # The capability normalizes both sides to nothing comparable.
+    original = fusion_compare.mutate
+
+    def mutate(document):
+        if original is not None:
+            original(document)
+        document["pages"][0].update(should_judge=False, reason="no-comparable-text")
+
+    fusion_compare.mutate = mutate
+    store = _Ports()
+
+    _handle_vlm_pairwise_judge_method(
+        manifest, "ob-judge", config=CONFIG, ports=_ports_with(store)
+    )
+
+    [record] = store.records
+    assert (record["applied"], record["reason"]) == ("not_applied", "no-comparable-text")
+
+
+# ── RV-11: each consumer's decision reaches the run's port ───────────────────
+
+
+class _ConsumerStore:
+    """What a consumer wrote through ``RunPorts.capability_records``."""
+
+    def __init__(self) -> None:
+        self.records: list[dict[str, Any]] = []
+
+    def record(self, decision: dict[str, Any]) -> None:
+        self.records.append(dict(decision))
+
+
+def _ports_recording(store: _ConsumerStore) -> RunPorts:
+    ports = RunPorts.none()
+    object.__setattr__(ports, "capability_records", store)
+    return ports
+
+
+def _skeleton_case(tmp_path):
+    first = _element("p-1", "paragraph", "Alpha body text.", TOP, 1)
+    second = _element("p-2", "paragraph", "Beta body text.", MIDDLE, 2)
+    manifest = _skeleton_manifest(
+        tmp_path,
+        elements=[first, second],
+        secondary=_secondary(
+            {1: [_block("m-1", "paragraph", "Alpha body text.", TOP, 1),
+                 _block("m-2", "paragraph", "Beta body text.", MIDDLE, 2)]}
+        ),
+    )
+    return _handle_skeleton_order_method, manifest, "ob-order"
+
+
+def _table_case(tmp_path):
+    table = _element("t-1", "table", "old cells", MIDDLE, 1)
+    manifest = _table_manifest(
+        tmp_path,
+        tables=[table],
+        secondary=_secondary({1: [_block("m-1", "table", "Mass | 3 kg", MIDDLE, 1)]}),
+    )
+    return _handle_table_smart_fusion_method, manifest, "ob-table"
+
+
+def _rescue_case(tmp_path):
+    page = [_adopted("m-1", "paragraph", "The page's own text.", MIDDLE, 1)]
+    replaced = [
+        {
+            "id": "u-1",
+            "type": "paragraph",
+            "raw_label": "paragraph",
+            "reading_order": 1,
+            "hierarchy_level": 0,
+            "page_number": 1,
+            "text": "The page's own text.",
+            "provenance": [],
+        },
+        {
+            "id": "u-2",
+            "type": "paragraph",
+            "raw_label": "paragraph",
+            "reading_order": 2,
+            "hierarchy_level": 0,
+            "page_number": 1,
+            "text": "A sentence only the primary provider kept here.",
+            "provenance": [],
+        },
+    ]
+    manifest = _routed_manifest(tmp_path, page_elements=page, replaced=replaced)
+    return _handle_rescue_omitted_method, manifest, "ob-rescue"
+
+
+def _judge_case(tmp_path):
+    element = _element("p-1", "paragraph", "Text on the page.", TOP, 1)
+    manifest = _judge_manifest(
+        tmp_path,
+        elements=[element],
+        secondary=_secondary(
+            {1: [_block("m-1", "paragraph", "Text on the page.", TOP, 1)]}
+        ),
+    )
+    return _handle_vlm_pairwise_judge_method, manifest, "ob-judge"
+
+
+@pytest.mark.parametrize(
+    ("builder", "operation", "state"),
+    [
+        (_skeleton_case, "skeleton_order", ("adopted", "confirmed")),
+        (_table_case, "table_select", ("adopted", "preference-secondary")),
+        (_rescue_case, "rescue_omitted", ("adopted", "restored")),
+        # Identical transcriptions: the prefilter names no page, so the answer
+        # has nothing to apply (RV-10) while the method stays satisfied.
+        (_judge_case, "judge_prefilter", ("not_applied", "agree")),
+    ],
+    ids=["skeleton", "table", "rescue", "judge"],
+)
+def test_each_consumer_records_its_decision_through_the_port(
+    fusion_compare, tmp_path, builder, operation, state
+):
+    """A consumer that stopped passing ``ports`` to the writer would fail here."""
+    handler, manifest, obligation_id = builder(tmp_path)
+    store = _ConsumerStore()
+
+    result = handler(
+        manifest, obligation_id, config=CONFIG, ports=_ports_recording(store)
+    )
+
+    assert result.artifacts, "the method keeps its operational evidence"
+    [record] = store.records
+    assert record["capability"] == "document.fusion.compare@1"
+    assert record["operation"] == operation
+    assert (record["applied"], record["reason"]) == state
+    assert record["target_ids"], "the record names the ids it covers"
+    assert record["input_digest"].startswith("sha256:")
+    assert record["scope"].startswith("pages:")
+
+
+def test_a_consumer_that_lost_its_port_writes_nothing_but_still_applies(
+    fusion_compare, tmp_path
+):
+    """The record is evidence: losing the port must not change the document."""
+    handler, manifest, obligation_id = _skeleton_case(tmp_path)
+
+    result = handler(manifest, obligation_id, config=CONFIG, ports=PORTS)
+
+    assert result.success is True
+    assert result.artifacts

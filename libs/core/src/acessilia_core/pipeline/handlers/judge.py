@@ -124,7 +124,7 @@ def _handle_vlm_pairwise_judge_method(
         obligation_id,
         outcome,
         judged=judgements,
-        state=_judge_state(outcome, judgements),
+        state=_judge_state(outcome),
         detail={"vlm_failure": judged_failure is not None},
         config=config,
         ports=ports,
@@ -134,24 +134,28 @@ def _handle_vlm_pairwise_judge_method(
     return _judgement_result(elements, judgements, artifacts=[artifact])
 
 
-def _judge_state(
-    outcome: CompareOutcome, judgements: dict[int, dict[str, Any]]
-) -> tuple[str, str]:
+#: The prefilter reasons that leave nothing to apply: the Core asks the VLM for
+#: none of those pages, so the answer is ``not_applied`` with that reason.
+_NO_OP_REASONS: tuple[str, ...] = ("missing-transcription", "no-comparable-text", "agree")
+
+
+def _judge_state(outcome: CompareOutcome) -> tuple[str, str]:
     """The canonical state of the prefilter answer, and its reason code.
 
-    The record describes the capability's answer, not the VLM's: when the
-    prefilter named pages to judge the Core followed it (``adopted``), whether
-    or not a later VLM call succeeded. A page the prefilter answered
-    ``missing-transcription`` or ``no-comparable-text`` for has no decision to
-    apply, so the state is ``not_applied`` with that reason.
+    The record describes the capability's answer, not the VLM's: any page the
+    prefilter named ``divergent`` was followed -- the Core consulted the VLM --
+    so the state is ``adopted`` with ``judged``, whatever the VLM then answered.
+    A batch whose every page carries a no-op reason has nothing to apply, so it
+    is ``not_applied`` with the first such reason in page order; a mixed batch is
+    ``judged`` because the pages it named were acted on.
     """
-    if any(entry["pB"] is not None for entry in judgements.values()):
+    answered = [page.reason for page in outcome.pages]
+    if any(page.should_judge for page in outcome.pages):
         return "adopted", "judged"
-    if judgements:
-        return "adopted", "confirmed"
-    reasons = {page.reason for page in outcome.pages}
-    reason = sorted(reasons)[0] if reasons else "missing-transcription"
-    return "not_applied", reason
+    for reason in answered:
+        if reason in _NO_OP_REASONS:
+            return "not_applied", reason
+    return "not_applied", answered[0] if answered else "missing-transcription"
 
 
 def _scheduled_pages(

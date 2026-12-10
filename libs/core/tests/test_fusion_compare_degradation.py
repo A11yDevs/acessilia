@@ -29,9 +29,11 @@ from acessilia_core.pipeline.toolbox_fusion_compare import (
     compare_operation,
 )
 from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.clients import ToolboxFusionCompareClient
 from acessilia_sdk.toolbox.errors import (
     ToolboxInvalidInput,
     ToolboxOperationCancelled,
+    ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
@@ -314,3 +316,89 @@ def test_an_invalid_answer_is_recorded_as_failed_before_it_propagates(
 
     [record] = store.records
     assert record["applied"] == "failed"
+
+
+def test_a_split_then_unsplit_retry_keeps_one_record_identity(fusion_compare):
+    """RV-07: the unit's identity is its page set, not one half's request.
+
+    The transport splits the first call in halves; the second call of the same
+    pages is not split. Both must produce the same record key, so the second
+    replaces the first instead of adding a row.
+    """
+    pages = _pages(2)
+    fusion_compare.fail_over_pages = 1
+    split = _tracked_run(pages, _Store())
+    fusion_compare.fail_over_pages = None
+    unsplit = _tracked_run(pages, _Store())
+
+    [split_decision] = [
+        d.to_record() for d in split.decisions(applied="adopted", reason="confirmed")
+    ]
+    [unsplit_decision] = [
+        d.to_record() for d in unsplit.decisions(applied="adopted", reason="confirmed")
+    ]
+
+    assert split.batches[0].retried is True
+    assert split_decision["scope"] == unsplit_decision["scope"]
+    assert split_decision["input_digest"] == unsplit_decision["input_digest"]
+    # Two journal rows answered for the split unit: the record names none of them.
+    assert split_decision["operation_id"] is None
+
+
+def test_a_wait_timeout_writes_no_state(fusion_compare):
+    """RV-08: the outcome is unknown, so no durable decision is asserted."""
+    fusion_compare.fail_with = ToolboxOperationWaitTimeout("operation wait timed out")
+    store = _Store()
+
+    with pytest.raises(ToolboxOperationWaitTimeout):
+        _tracked_run(_pages(1), store)
+
+    assert store.records == []
+
+
+def test_a_pending_recovery_writes_no_state(fusion_compare):
+    from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
+
+    fusion_compare.fail_with = ToolboxRecoveryRequired("recovery required")
+    store = _Store()
+
+    with pytest.raises(ToolboxRecoveryRequired):
+        _tracked_run(_pages(1), store)
+
+    assert store.records == []
+
+
+def test_a_jobless_call_keeps_its_operation_context_but_names_no_journal_row(
+    monkeypatch,
+):
+    """RV-09: outside a job the call still carries its headers; the record does not."""
+    from acessilia_sdk.toolbox.operation import current_operation
+
+    seen: list = []
+
+    async def compare(self, request, *, use_remote_cache=True):
+        seen.append(current_operation())
+        from fusion_compare_support import fake_fusion_compare_envelope
+
+        return fake_fusion_compare_envelope(request)
+
+    monkeypatch.setattr(ToolboxFusionCompareClient, "compare", compare)
+    store = _Store()
+    outcome = _tracked_run(_pages(1), store)
+
+    assert outcome.ok is True
+    assert seen and seen[0] is not None
+    store = _Store()
+    ports = RunPorts.none()
+    object.__setattr__(ports, "capability_records", store)
+    outcome = compare_operation(
+        _pages(1),
+        operation="skeleton_order",
+        context=_context(),
+        toolbox=CONFIG.toolbox,
+        ports=ports,
+        target_id="ob-1",
+        target_ids={1: ("p-1",)},
+    )
+    [record] = [d.to_record() for d in outcome.decisions(applied="adopted", reason="confirmed")]
+    assert record["operation_id"] is None
