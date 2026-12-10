@@ -41,7 +41,8 @@ page in step.
 
 ## Summary
 
-Measured on `develop` at `a1a68a7b`.
+Measured on `develop` at `a1a68a7b`; the counts are updated after
+[#1138](https://github.com/A11yDevs/acessilia/issues/1138).
 
 - **4 agents: 0 strategic, 0 managerial, 4 operational, all `legacy`.**
   #735's indicator "Agentes do Core classificados" was closed with the eight

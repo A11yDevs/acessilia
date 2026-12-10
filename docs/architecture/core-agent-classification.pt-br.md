@@ -43,7 +43,8 @@ página alinhados.
 
 ## Resumo
 
-Medido em `develop` no `a1a68a7b`.
+Medido em `develop` no `a1a68a7b`; as contagens estão atualizadas depois da
+[#1138](https://github.com/A11yDevs/acessilia/issues/1138).
 
 - **4 agentes: 0 estratégicos, 0 gerenciais, 4 operacionais, todos
   `legacy`.** O indicador "Agentes do Core classificados" da #735 foi fechado
