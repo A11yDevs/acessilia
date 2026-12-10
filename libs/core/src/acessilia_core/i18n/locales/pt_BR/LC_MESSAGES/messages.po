@@ -764,6 +764,16 @@ msgstr ""
 
 #, python-brace-format
 msgid ""
+"Page {page} alone exceeds the structural repair request limit for "
+"{operation} ({items} items, limit {limit}) and was excluded from that "
+"detection."
+msgstr ""
+"A página {page} sozinha excede o limite de requisição do reparo "
+"estrutural para {operation} ({items} itens, limite {limit}) e foi "
+"excluída dessa detecção."
+
+#, python-brace-format
+msgid ""
 "Page {page} exceeds the legacy-Unicode repair request limit ({limit}: "
 "{elements} elements, {payload_bytes} bytes) and was excluded from "
 "batching."

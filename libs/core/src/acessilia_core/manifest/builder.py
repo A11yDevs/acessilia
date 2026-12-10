@@ -506,7 +506,8 @@ def _build_from_toolbox_json(
     )
     observations.extend(unicode_repair_detection.observations)
     page_sizes = {page.page_number: (page.width, page.height) for page in manifest.pages}
-    layout_detection = document_layout_evidence(manifest, page_sizes=page_sizes, toolbox=toolbox)
+    detected = document_layout_evidence(manifest, page_sizes=page_sizes, toolbox=toolbox)
+    observations.extend(detected.observations)
     document_observations, document_obligations = inspect_document_needs(
         manifest.elements,
         page_sizes=page_sizes,
@@ -514,7 +515,7 @@ def _build_from_toolbox_json(
         fusion_stats=extraction.document.get("fusion_stats"),
         legacy_unicode_repair=legacy_unicode_repair,
         unicode_repair_evidence=unicode_repair_detection.evidence,
-        layout_evidence=layout_detection,
+        layout_evidence=detected.evidence,
         fusion_judge_max_pages=fusion_judge_max_pages,
         secondary_extraction_available=secondary.readable,
     )

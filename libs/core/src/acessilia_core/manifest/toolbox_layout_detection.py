@@ -3,24 +3,31 @@
 The Core's four per-page layout detections -- XY-cut reading order, verse
 chunking, marginal line numbers and the tail join -- run in the Toolbox since
 #1119 (C-04 of the accepted F2/F3 design for #804, ``D-F2-1`` Option A). This
-module collects their evidence before planning, with the same capability and
-the same request builders the handlers apply with
+module collects their evidence before planning, with the same capability, the
+same request builders and the same parsers the handlers apply with
 (:mod:`acessilia_core.manifest.toolbox_structure_repair`), which is what makes
 ``dry_run`` meaningful: detection and application are one engine, and the flag
 says which one a call is.
 
-Two properties shape it:
+Three properties shape it:
 
-- **The page is the atomic unit.** ``xycut_order`` answers a permutation per
-  page and ``join_tail`` a plan per page, so a page group is never split across
-  requests. What cannot fit the published bounds is skipped and logged: one
-  unusable page never suppresses the needs of the others (#1118 D4), and
-  nothing is computed locally instead.
-- **No evidence is a valid answer.** A Toolbox that is absent, refuses or is
-  unavailable yields ``None`` for the whole set, and the detectors then emit no
-  layout need at all: there is no local ``docstruct`` fallback left (#804
-  MG-07). Authority, cancellation and contract-violation errors propagate
-  unconverted.
+- **The page is the atomic unit, the batch is bounded.** ``xycut_order``
+  answers a permutation per page and ``join_tail`` a plan per page, so a page
+  group is never split across requests; the requests themselves are packed up
+  to the published array, total-item and payload bounds
+  (:func:`acessilia_core.manifest.structure_repair_wire.bounded_requests`), so
+  a large document takes several valid requests instead of one refused one.
+- **Degradation is per page and explicit.** A page that alone exceeds the
+  published bounds is excluded from that detection and reported through an
+  ``Observation`` on the elements whose need is lost, the channel
+  ``document.text.repair_unicode@1``'s detection already uses (#1118 D4). A
+  capability that refuses one call family does not silence the other three:
+  each detection is isolated, and the refusal is logged. Nothing is computed
+  locally instead.
+- **No evidence is a valid answer.** A Toolbox that is absent or refuses
+  everything yields no evidence, and the detectors then emit no layout need at
+  all: there is no local ``docstruct`` fallback left (#804 MG-07). Authority,
+  cancellation and contract-violation errors propagate unconverted.
 
 ``detect_heading_gaps`` is published by the same capability but not collected
 here: ``D-F2-1`` Option A keeps ``manifest/builder._local_heading_gaps`` behind
@@ -29,10 +36,15 @@ the F1a facts correlation guard, unchanged.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from typing import Any, TypeVar
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any
 
 from acessilia_core.config import ToolboxConfig
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import (
+    MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED,
+)
 from acessilia_core.logger import logger
 from acessilia_core.manifest.detectors.layout import (
     BlockInput,
@@ -44,29 +56,65 @@ from acessilia_core.manifest.detectors.layout import (
     layout_repair_inputs,
     pages_by_number,
 )
-from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.models import Observation, ProcessingManifest
 from acessilia_core.manifest.toolbox_structure_repair import (
-    MAX_PAYLOAD_BYTES,
     PROPAGATING_ERRORS,
     PageBlocksInput,
     PageItemsInput,
-    block_payload,
-    bounded_requests,
-    chunk_verse_request,
     execute_requests,
-    extract_line_numbers_request,
-    join_tail_request,
+    join_tail_requests,
+    line_number_requests,
     parse_chunk_verse,
     parse_extract_line_numbers,
     parse_join_tail,
     parse_xycut_order,
-    serialized_bytes,
-    xycut_order_request,
+    parser_for_request,
+    verse_requests,
+    xycut_requests,
 )
 from acessilia_sdk.toolbox.errors import ToolboxError
 
-T = TypeVar("T")
+#: Observation kind emitted when a page alone exceeds the published request
+#: bounds of one layout detection (follows the
+#: ``UNICODE_REPAIR_BATCH_OVERFLOW_OBSERVATION_KIND`` precedent, #1118).
+LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND = "layout-detection-batch-excluded"
 
+
+@dataclass(frozen=True)
+class LayoutDetection:
+    """What the layout detections yielded, and what they could not.
+
+    ``evidence`` is ``None`` when nothing at all could be collected -- no
+    Toolbox to call, or every call family refused -- and the detectors then
+    emit no need. ``observations`` reports the pages an exclusion cost, so the
+    degradation is visible in the manifest instead of swallowed.
+    """
+
+    evidence: LayoutRepairEvidence | None
+    observations: tuple[Observation, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Exclusion:
+    """One page excluded from one detection, with the elements it affected."""
+
+    operation: str
+    page_number: int | None
+    wire_page_number: int
+    element_ids: tuple[str, ...]
+    items: int
+    limit: str
+
+
+@dataclass
+class _Collected:
+    """Per-operation results while the four families are collected."""
+
+    reading_order: dict[int | None, ReadingOrderEvidence] = field(default_factory=dict)
+    tail_join: dict[int | None, TailJoinEvidence] = field(default_factory=dict)
+    verse: dict[str, int] = field(default_factory=dict)
+    line_numbers: dict[str, int] = field(default_factory=dict)
+    exclusions: list[_Exclusion] = field(default_factory=list)
 
 
 def _reading_order_pages(
@@ -108,234 +156,246 @@ def _tail_join_pages(
     return pages, keys
 
 
-def _reading_order_evidence(
-    pages: Sequence[PageItemsInput],
-    *,
-    keys: dict[int, int | None],
-    toolbox: ToolboxConfig,
-) -> dict[int | None, ReadingOrderEvidence]:
+def _wire_key(wire_page_number: int, keys: dict[int, int | None]) -> int | None:
+    """The manifest page a wire page number stands for."""
+    return keys.get(wire_page_number)
+
+
+def _collect_reading_order(
+    inputs: LayoutRepairInputs, *, toolbox: ToolboxConfig, collected: _Collected
+) -> None:
+    pages, keys = _reading_order_pages(inputs)
     if not pages:
-        return {}
-    requests = bounded_requests(
-        list(pages),
-        item_payload=lambda page: {
-            "page_number": page.page_number,
-            "items": [
-                {"id": element_id, "bbox": [float(value) for value in bbox]}
-                for element_id, bbox in page.items
-            ],
-        },
-        build=lambda batch: xycut_order_request(batch, dry_run=True),
+        return
+    bounded = xycut_requests(pages, dry_run=True)
+    collected.exclusions.extend(
+        _Exclusion(
+            operation="xycut_order",
+            page_number=_wire_key(unit.page_number, keys) if unit.page_number else None,
+            wire_page_number=unit.page_number or 0,
+            element_ids=unit.element_ids,
+            items=unit.items,
+            limit=unit.limit,
+        )
+        for unit in bounded.excluded
     )
     parsed = execute_requests(
         toolbox,
-        requests,
+        bounded.requests,
         operation="xycut_order",
         dry_run=True,
-        parse=parse_xycut_order,
+        parse=parser_for_request(pages, lambda page: str(page.page_number), parse_xycut_order),
     )
-    return {
-        keys[order.page_number]: ReadingOrderEvidence(
-            changed=order.changed, ordered_ids=order.ordered_ids
-        )
-        for orders in parsed
-        for order in orders
-        if order.page_number in keys
-    }
+    for orders in parsed:
+        for order in orders:
+            key = _wire_key(order.page_number, keys)
+            if key is None and order.page_number not in keys:
+                continue
+            collected.reading_order[key] = ReadingOrderEvidence(
+                changed=order.changed, ordered_ids=order.ordered_ids
+            )
 
 
-def _tail_join_evidence(
-    pages: Sequence[PageBlocksInput],
-    *,
-    keys: dict[int, int | None],
-    toolbox: ToolboxConfig,
-) -> dict[int | None, TailJoinEvidence]:
+def _collect_tail_join(
+    inputs: LayoutRepairInputs, *, toolbox: ToolboxConfig, collected: _Collected
+) -> None:
+    pages, keys = _tail_join_pages(inputs)
     if not pages:
-        return {}
-    requests = bounded_requests(
-        list(pages),
-        item_payload=lambda page: {
-            "page_number": page.page_number,
-            "target_ids": list(page.target_ids),
-            "blocks": [block_payload(block) for block in page.blocks],
-        },
-        build=lambda batch: join_tail_request(batch, dry_run=True),
+        return
+    bounded = join_tail_requests(pages, dry_run=True)
+    collected.exclusions.extend(
+        _Exclusion(
+            operation="join_tail",
+            page_number=_wire_key(unit.page_number, keys) if unit.page_number else None,
+            wire_page_number=unit.page_number or 0,
+            element_ids=unit.element_ids,
+            items=unit.items,
+            limit=unit.limit,
+        )
+        for unit in bounded.excluded
     )
     parsed = execute_requests(
         toolbox,
-        requests,
+        bounded.requests,
         operation="join_tail",
         dry_run=True,
-        parse=parse_join_tail,
+        parse=parser_for_request(pages, lambda page: str(page.page_number), parse_join_tail),
     )
-    return {
-        keys[plan.page_number]: TailJoinEvidence(
-            changed=plan.changed,
-            position=plan.position,
-            survivor_id=plan.survivor_id,
-            removed_ids=plan.removed_ids,
-            before_count=plan.before_count,
-            after_count=plan.after_count,
-        )
-        for plans in parsed
-        for plan in plans
-        if plan.page_number in keys
-    }
+    for plans in parsed:
+        for plan in plans:
+            key = _wire_key(plan.page_number, keys)
+            if key is None and plan.page_number not in keys:
+                continue
+            collected.tail_join[key] = TailJoinEvidence(
+                changed=plan.changed,
+                position=plan.position,
+                survivor_id=plan.survivor_id,
+                removed_ids=plan.removed_ids,
+                before_count=plan.before_count,
+                after_count=plan.after_count,
+            )
 
 
-def _verse_split_counts(
-    blocks: Sequence[BlockInput], *, toolbox: ToolboxConfig
-) -> dict[str, int]:
-    """Text block id -> chunks the capability would split it into."""
+def _collect_verse(
+    blocks: Sequence[BlockInput], *, toolbox: ToolboxConfig, collected: _Collected
+) -> None:
     if not blocks:
-        return {}
-    requests = bounded_requests(
-        list(blocks),
-        item_payload=block_payload,
-        build=lambda batch: chunk_verse_request(batch, dry_run=True),
-    )
+        return
+    bounded = verse_requests(blocks, dry_run=True)
     parsed = execute_requests(
         toolbox,
-        requests,
+        bounded.requests,
         operation="chunk_verse",
         dry_run=True,
-        parse=parse_chunk_verse,
+        parse=parser_for_request(blocks, lambda block: block.id, parse_chunk_verse),
     )
-    return {split.id: len(split.chunks) for splits in parsed for split in splits}
+    collected.verse.update(
+        {split.id: len(split.chunks) for splits in parsed for split in splits}
+    )
 
 
-def _line_number_counts(
-    blocks: Sequence[BlockInput], *, toolbox: ToolboxConfig
-) -> dict[str, int]:
-    """Text block id -> marginal line numbers the capability would extract."""
+def _collect_line_numbers(
+    blocks: Sequence[BlockInput], *, toolbox: ToolboxConfig, collected: _Collected
+) -> None:
     if not blocks:
-        return {}
-    requests = bounded_requests(
-        list(blocks),
-        item_payload=block_payload,
-        build=lambda batch: extract_line_numbers_request(batch, dry_run=True),
-    )
+        return
+    bounded = line_number_requests(blocks, dry_run=True)
     parsed = execute_requests(
         toolbox,
-        requests,
+        bounded.requests,
         operation="extract_line_numbers",
         dry_run=True,
-        parse=parse_extract_line_numbers,
+        parse=parser_for_request(blocks, lambda block: block.id, parse_extract_line_numbers),
     )
-    return {
-        result.id: len(result.line_numbers)
-        for results in parsed
-        for result in results
-        if result.changed
-    }
+    collected.line_numbers.update(
+        {
+            result.id: len(result.line_numbers)
+            for results in parsed
+            for result in results
+            if result.changed
+        }
+    )
 
 
-def _skip_oversized(
-    units: Sequence[T],
-    *,
-    item_payload: Callable[[T], dict[str, Any]],
-    build: Callable[[Sequence[T]], dict[str, Any]],
-) -> list[T]:
-    """Drop the units that alone exceed the payload bound, keeping the others.
+def _softly(operation: str, collect: Any) -> bool:
+    """Run one detection's calls, isolating its refusal from the other three.
 
-    Detection degrades per unit, as ``document.text.repair_unicode@1``'s
-    detection does (#1118 D4): one unusable page never suppresses the needs of
-    the rest, and nothing is ever split or computed locally instead.
+    A refused or unavailable call family loses its own detection and nothing
+    else: the needs of the other three still reach the plan, and the refusal is
+    logged with the operation that declined. Authority, cancellation,
+    wait-timeout and contract-violation errors propagate: an uncertain
+    operation is not a refusal (ADR-0040).
     """
-    empty = serialized_bytes(build(()))
-    kept: list[T] = []
-    for unit in units:
-        if empty + serialized_bytes(item_payload(unit)) > MAX_PAYLOAD_BYTES:
-            logger.warning(
-                "Structure repair detection skipped a unit that alone exceeds "
-                "the published request payload bound"
+    try:
+        collect()
+    except PROPAGATING_ERRORS:
+        raise
+    except (ToolboxError, ValueError) as exc:
+        logger.warning("Structure repair {} detection refused: {}", operation, exc)
+        return False
+    return True
+
+
+def exclusion_observations(
+    exclusions: Sequence[_Exclusion],
+) -> tuple[Observation, ...]:
+    """One ``layout-detection-batch-excluded`` observation per excluded page.
+
+    The page whose detection is lost is reported on the elements it would have
+    needed, so the plan and the payload show the degradation instead of a
+    document that looks as though the algorithm found nothing.
+    """
+    observations: list[Observation] = []
+    for exclusion in exclusions:
+        page = (
+            str(exclusion.page_number)
+            if exclusion.page_number is not None
+            else f"unnumbered ({exclusion.wire_page_number})"
+        )
+        observations.append(
+            Observation(
+                id=(
+                    f"observation-{LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND}"
+                    f"-{exclusion.operation}-{exclusion.wire_page_number:04d}"
+                ),
+                kind=LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND,
+                severity="error",
+                message=t(MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED).format(
+                    page=page,
+                    operation=exclusion.operation,
+                    items=exclusion.items,
+                    limit=exclusion.limit,
+                ),
+                target_ids=list(exclusion.element_ids),
+                evidence={
+                    "page_number": exclusion.page_number,
+                    "operation": exclusion.operation,
+                    "items": exclusion.items,
+                    "limit": exclusion.limit,
+                },
             )
-            continue
-        kept.append(unit)
-    return kept
+        )
+    return tuple(observations)
 
 
-def _page_items_payload(page: PageItemsInput) -> dict[str, Any]:
-    return {
-        "page_number": page.page_number,
-        "items": [
-            {"id": element_id, "bbox": [float(value) for value in bbox]}
-            for element_id, bbox in page.items
-        ],
-    }
-
-
-def _page_blocks_payload(page: PageBlocksInput) -> dict[str, Any]:
-    return {
-        "page_number": page.page_number,
-        "target_ids": list(page.target_ids),
-        "blocks": [block_payload(block) for block in page.blocks],
-    }
-
-
-def layout_evidence(
-    inputs: LayoutRepairInputs, *, toolbox: ToolboxConfig
-) -> LayoutRepairEvidence | None:
+def layout_evidence(inputs: LayoutRepairInputs, *, toolbox: ToolboxConfig) -> LayoutDetection:
     """Collect the four layout detections' evidence with ``dry_run=True``.
 
     Each detection is one bounded call family over the pages that can produce
     it: ``xycut_order`` over the pages with at least two positioned elements,
     ``join_tail`` over the pages with at least two text blocks, and
-    ``chunk_verse``/``extract_line_numbers`` over every page's text blocks.
-    A refused or unavailable capability returns ``None`` for the whole set, and
-    the caller emits no layout need: there is no local fallback (#1119).
-    Authority, cancellation and contract-violation errors propagate.
+    ``chunk_verse``/``extract_line_numbers`` over every page's text blocks. The
+    families are isolated: one refusal loses its own detection, never the other
+    three, and a page the bounds cannot carry is reported as an observation.
     """
+    collected = _Collected()
     if not inputs.pages:
-        return None
-    reading_pages, reading_keys = _reading_order_pages(inputs)
-    tail_pages, tail_keys = _tail_join_pages(inputs)
-    reading_pages = _skip_oversized(
-        reading_pages,
-        item_payload=_page_items_payload,
-        build=lambda batch: xycut_order_request(batch, dry_run=True),
-    )
-    tail_pages = _skip_oversized(
-        tail_pages,
-        item_payload=_page_blocks_payload,
-        build=lambda batch: join_tail_request(batch, dry_run=True),
-    )
-    all_blocks = _skip_oversized(
-        [block for page in inputs.pages for block in page.blocks],
-        item_payload=block_payload,
-        build=lambda batch: chunk_verse_request(batch, dry_run=True),
-    )
-    try:
-        reading_order = _reading_order_evidence(
-            reading_pages, keys=reading_keys, toolbox=toolbox
-        )
-        tail_join = _tail_join_evidence(tail_pages, keys=tail_keys, toolbox=toolbox)
-        verse = _verse_split_counts(all_blocks, toolbox=toolbox)
-        line_numbers = _line_number_counts(all_blocks, toolbox=toolbox)
-    except PROPAGATING_ERRORS:
-        raise
-    except (ToolboxError, ValueError) as exc:
-        logger.warning("Structure repair detection refused: {}", exc)
-        return None
+        return LayoutDetection(evidence=None)
+    all_blocks: list[BlockInput] = [block for page in inputs.pages for block in page.blocks]
+    outcomes = [
+        _softly(
+            "xycut_order",
+            lambda: _collect_reading_order(inputs, toolbox=toolbox, collected=collected),
+        ),
+        _softly(
+            "join_tail",
+            lambda: _collect_tail_join(inputs, toolbox=toolbox, collected=collected),
+        ),
+        _softly(
+            "chunk_verse",
+            lambda: _collect_verse(all_blocks, toolbox=toolbox, collected=collected),
+        ),
+        _softly(
+            "extract_line_numbers",
+            lambda: _collect_line_numbers(
+                all_blocks, toolbox=toolbox, collected=collected
+            ),
+        ),
+    ]
+    observations = exclusion_observations(collected.exclusions)
+    if not any(outcomes):
+        return LayoutDetection(evidence=None, observations=observations)
 
     pages: dict[int | None, PageLayoutEvidence] = {}
     for page in inputs.pages:
         page_ids = [block.id for block in page.blocks]
         pages[page.page_number] = PageLayoutEvidence(
-            reading_order=reading_order.get(page.page_number),
+            reading_order=collected.reading_order.get(page.page_number),
             verse_chunks={
-                element_id: verse[element_id]
+                element_id: collected.verse[element_id]
                 for element_id in page_ids
-                if element_id in verse
+                if element_id in collected.verse
             },
             line_numbers={
-                element_id: line_numbers[element_id]
+                element_id: collected.line_numbers[element_id]
                 for element_id in page_ids
-                if element_id in line_numbers
+                if element_id in collected.line_numbers
             },
-            tail_join=tail_join.get(page.page_number),
+            tail_join=collected.tail_join.get(page.page_number),
         )
-    return LayoutRepairEvidence(pages=pages)
+    return LayoutDetection(
+        evidence=LayoutRepairEvidence(pages=pages), observations=observations
+    )
 
 
 def document_layout_evidence(
@@ -343,17 +403,17 @@ def document_layout_evidence(
     *,
     page_sizes: dict[int, tuple[float | None, float | None]],
     toolbox: ToolboxConfig | None,
-) -> LayoutRepairEvidence | None:
-    """The layout detection evidence for ``manifest``, or ``None``.
+) -> LayoutDetection:
+    """The layout detection result for ``manifest``.
 
     One line for the builder: it selects the inputs the detectors use and makes
     the capability's bounded ``dry_run=True`` calls, the same way the
     legacy-Unicode detection does (#1118), so the detectors stay pure and
     consume plain evidence. Without a ``toolbox`` to call there is no evidence
-    and no layout need.
+    and no layout need; what the bounds excluded is always reported.
     """
     if toolbox is None:
-        return None
+        return LayoutDetection(evidence=None)
     return layout_evidence(
         layout_repair_inputs(pages_by_number(manifest.elements), page_sizes=page_sizes),
         toolbox=toolbox,
@@ -361,6 +421,9 @@ def document_layout_evidence(
 
 
 __all__ = [
+    "LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND",
+    "LayoutDetection",
     "document_layout_evidence",
+    "exclusion_observations",
     "layout_evidence",
 ]

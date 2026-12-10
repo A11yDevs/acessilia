@@ -183,8 +183,11 @@ def _apply_xycut_orders(
 ) -> set[int]:
     """Apply each page's permutation to its elements' reading-order slots.
 
-    A permutation that does not name exactly the page's current ids is stale
-    (the manifest changed after the call) and is dropped rather than applied.
+    A permutation that does not name exactly the page's current ids -- same
+    length, same set -- is stale (the manifest changed after the call) and is
+    dropped rather than applied. The parser already refuses a non-permutation
+    of the submitted ids; this is the second guard, on the manifest as it is
+    now.
     """
     reordered: set[int] = set()
     for order in orders:
@@ -192,7 +195,9 @@ def _apply_xycut_orders(
         if current is None:
             continue
         index_by_id = {element.id: index for index, element in enumerate(current)}
-        if set(order.ordered_ids) != set(index_by_id):
+        if len(order.ordered_ids) != len(current) or set(order.ordered_ids) != set(
+            index_by_id
+        ):
             continue
         slots = [index_by_id[element_id] for element_id in order.ordered_ids]
         if _apply_page_order(current, slots):

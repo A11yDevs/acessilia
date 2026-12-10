@@ -278,6 +278,7 @@ from acessilia_core.i18n.log_messages import (
     MSG_OBLIGATION_TABLE_ENRICHMENT,
     MSG_OBLIGATION_UNKNOWN,
     MSG_OBLIGATION_UNSTRUCTURED_PAGE,
+    MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED,
     MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW,
     MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE,
     MSG_PLANNER_NOT_STARTED,
@@ -718,6 +719,7 @@ MESSAGES: tuple[str, ...] = (
     MSG_SLIDE_HEADING,
     MSG_SLIDE_HEADING_WITH_TITLE,
     MSG_OBLIGATION_UNSTRUCTURED_PAGE,
+    MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED,
     MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW,
     MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE,
     MSG_HEADING_GAP,
@@ -1638,6 +1640,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE: (
             "A página {page_number} não tem estrutura extraída; pode estar em branco ou ser "
             "puramente visual."
+        ),
+        MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED: (
+            "A página {page} sozinha excede o limite de requisição do reparo "
+            "estrutural para {operation} ({items} itens, limite {limit}) e foi "
+            "excluída dessa detecção."
         ),
         MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW: (
             "A página {page} excede o limite de requisição do reparo Unicode legado "

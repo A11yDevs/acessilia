@@ -40,6 +40,7 @@ from acessilia_core.manifest.detectors.types import (
 )
 from acessilia_core.manifest.models import ManifestElement
 from acessilia_core.manifest.slides import is_slide_heading
+from acessilia_core.manifest.structure_repair_wire import BlockInput
 
 _NON_TEXT_ELEMENT_TYPES = frozenset({"formula", "table", "picture"})
 _ROLE_BY_TYPE = {
@@ -49,21 +50,6 @@ _ROLE_BY_TYPE = {
 }
 
 BBox4 = tuple[float, float, float, float]
-
-
-@dataclass(frozen=True)
-class BlockInput:
-    """One text block as ``document.structure.repair@1`` receives it.
-
-    ``bbox`` is already normalized to page fractions, the convention every
-    structural algorithm in the capability reads.
-    """
-
-    id: str
-    type: str
-    role: str | None
-    text: str
-    bbox: BBox4 | None
 
 
 @dataclass(frozen=True)

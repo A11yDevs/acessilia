@@ -3,34 +3,46 @@
 Since #1119 the Toolbox computes the structural repairs the Core used to run
 over ``docstruct.fusion.{xycut,verse,line_numbers,tailjoin}`` and
 ``docstruct.sections.repair_heading_levels``, in one capability per ``D-F2-1``
-Option A. This module is the Core's only seam to it: it builds the bounded
-requests, runs them synchronously for the detectors and the plan-method
-handlers, and parses the published result shape into typed values. It never
+Option A. This module is the Core's only seam to it: it sends what
+:mod:`acessilia_core.manifest.structure_repair_wire` builds, verifies the
+answers it parses, and hands the plan-method handlers typed values. It never
 computes a repair itself and never falls back to a local one.
 
 Division of work (ADR-0032, ``D-F2-1``):
 
 - **The capability computes.** All six operations are pure and stateless, so
   ``dry_run=True`` runs the exact same engine as ``dry_run=False``: detection
-  feeds the plan with ``dry_run=True`` and the handlers apply with
-  ``dry_run=False``. Each response echoes the flag it was asked for and it is
-  verified, so a probe can never be mistaken for an applied result.
+  feeds the plan with ``dry_run=True``
+  (:mod:`acessilia_core.manifest.toolbox_layout_detection`) and the handlers
+  apply with ``dry_run=False``. Each response echoes the flag it was asked for
+  and it is verified, so a probe can never be mistaken for an applied result.
 - **The Core adopts.** Which need a detection raises, which manifest element
   changes, which id survives a tail join, the provenance, the reading-order
   slots and the derived-result invalidation all stay in the Core
   (``manifest/detectors/layout.py``, ``pipeline/handlers/text.py``,
-  ``pipeline/handlers/order.py``). :func:`join_tail` therefore declares the
-  whole page group it sends as authorized, and the handler applies the
-  obligation-target rule itself -- the capability's own atomic validation
-  still refuses a plan that names an id outside the declared scope, which the
-  consumer tests exercise with a narrowed scope.
-- **Nothing local replaces it.** A page group that alone exceeds the published
-  request bounds is refused (:class:`StructureRepairRequestTooLarge`), never
-  split across batches -- ``xycut_order``'s permutation and ``join_tail``'s
-  plan are per page, so a page is one atomic unit. For detection a refused or
-  unavailable capability means "no evidence", so no need is emitted; for a
-  handler it means the method's existing no-change result, never a local
-  ``docstruct`` computation (fail closed, #804 MG-07).
+  ``pipeline/handlers/order.py``).
+- **Nothing local replaces it.** A refused or unavailable capability is the
+  method's existing no-change result through :func:`call_operation`, never a
+  local computation (fail closed, #804 MG-07). Authority, cancellation,
+  wait-timeout and contract-violation errors propagate unconverted.
+
+Batching bounds and atomicity ride on the wire module: one request per array
+bound, one page per request for the page-scoped operations, and the heading
+sequence in a single request because it is document-global. A handler refuses
+(:class:`StructureRepairRequestTooLarge`) rather than send a partial plan or a
+split sequence.
+
+``join_tail``'s ``target_ids``: the request declares **the whole page group**
+it sends, not the obligation's targets, because the algorithm needs the block
+before the tail to recognize it and the Core must keep the pre-migration
+user-facing message, which names the survivor and the removed ids the plan
+would touch -- ids the capability does not report back on a refusal. The
+obligation-target rule is therefore applied by the handler that owns adoption
+(``pipeline/handlers/text.py::_plan_page_tailjoin``), newest-answer-wins, and
+the capability's own atomic validation stays a contract guard exercised at the
+consumer seam. Residual risk: on the production path a plan outside the
+obligation's targets is rejected by the Core, not by the capability, so the two
+guards cannot fail independently.
 
 ``detect_heading_gaps`` is published by the same capability, but this phase
 does not consume it: ``D-F2-1`` Option A keeps the Core's
@@ -40,15 +52,59 @@ correlation guard, unchanged.
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from typing import Any, Literal, TypeVar
+from typing import Any, TypeVar
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
-from acessilia_core.manifest.detectors.layout import BlockInput
+from acessilia_core.manifest.structure_repair_wire import (
+    CONTRACT as CONTRACT,
+    MAX_ITEMS as MAX_ITEMS,
+    MAX_PAYLOAD_BYTES as MAX_PAYLOAD_BYTES,
+    TAIL_BOT as TAIL_BOT,
+    TAIL_K as TAIL_K,
+    TAIL_MAX_LEN as TAIL_MAX_LEN,
+    TAIL_MODE as TAIL_MODE,
+    VERSE_KIND as VERSE_KIND,
+    VERSE_MAX_CHARS as VERSE_MAX_CHARS,
+    BBox4 as BBox4,
+    BlockInput as BlockInput,
+    BoundedRequests,
+    ExcludedUnit as ExcludedUnit,
+    HeadingInput as HeadingInput,
+    HeadingUpdate as HeadingUpdate,
+    LimitKind as LimitKind,
+    LineNumbersResult as LineNumbersResult,
+    Operation,
+    PageBlocksInput as PageBlocksInput,
+    PageItemsInput as PageItemsInput,
+    PageOrder as PageOrder,
+    StructureRepairRequestTooLarge,
+    TailBotMode as TailBotMode,
+    TailJoinPagePlan as TailJoinPagePlan,
+    TailMode as TailMode,
+    TailPosition as TailPosition,
+    TailPositionMode as TailPositionMode,
+    VerseKind as VerseKind,
+    VerseSplitResult as VerseSplitResult,
+    block_fingerprint as block_fingerprint,
+    block_payload as block_payload,
+    bounded_requests as bounded_requests,
+    check_dry_run,
+    heading_requests,
+    join_tail_requests,
+    line_number_requests,
+    parse_chunk_verse,
+    parse_extract_line_numbers,
+    parse_join_tail,
+    parse_repair_headings,
+    parse_xycut_order,
+    serialized_bytes as serialized_bytes,
+    verified_document,
+    verse_requests,
+    xycut_requests,
+)
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxStructureRepairClient
@@ -61,40 +117,6 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
 )
-
-CONTRACT = "structure-repair@1"
-
-Operation = Literal[
-    "repair_headings",
-    "extract_line_numbers",
-    "chunk_verse",
-    "join_tail",
-    "xycut_order",
-    "detect_heading_gaps",
-]
-VerseKind = Literal["records", "all"]
-TailPositionMode = Literal["auto", "none"]
-TailMode = Literal["end", "num", "any"]
-TailBotMode = Literal["keep", "hdr"]
-
-#: Published request bounds: ``properties.blocks.maxItems`` /
-#: ``properties.pages.maxItems`` and the serialized byte cap, from
-#: ``structure-repair-request@1.json`` at Toolbox ``8c452c27``. Hardcoded here
-#: because no generated SDK model exists for this capability (the same rule
-#: ``manifest/toolbox_unicode_repair.py`` follows).
-MAX_ITEMS = 5_000
-MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
-
-#: Separator ``json.dumps`` writes between two array items (``", "``).
-_JSON_ITEM_SEPARATOR_BYTES = 2
-
-#: Detection defaults, the ones the retired local detectors used.
-VERSE_MAX_CHARS = 300
-VERSE_KIND: VerseKind = "records"
-TAIL_MAX_LEN = 50
-TAIL_K = 3
-TAIL_MODE: TailMode = "end"
-TAIL_BOT: TailBotMode = "keep"
 
 #: Errors the handlers treat as "the capability declined": an ordinary
 #: :class:`ToolboxError` (unavailable instance, timeout, provider failure,
@@ -112,400 +134,10 @@ PROPAGATING_ERRORS: tuple[type[Exception], ...] = (
 )
 
 T = TypeVar("T")
+T2 = TypeVar("T2")
 
-BBox4 = tuple[float, float, float, float]
 
-
-class StructureRepairRequestTooLarge(ValueError):
-    """One atomic unit (a page, or a single block) exceeds the published bounds."""
-
-
-# ── Typed results ────────────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class HeadingInput:
-    """One title/heading, in reading order, as ``repair_headings`` reads it."""
-
-    id: str
-    type: str
-    hierarchy_level: int
-
-
-@dataclass(frozen=True)
-class HeadingUpdate:
-    """The repaired level of one heading, and whether a title must be demoted."""
-
-    id: str
-    new_level: int
-    demote_title_to_heading: bool
-    changed: bool
-
-
-@dataclass(frozen=True)
-class LineNumbersResult:
-    """``extract_line_numbers`` for one block."""
-
-    id: str
-    changed: bool
-    text: str
-    line_numbers: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class VerseSplitResult:
-    """``chunk_verse`` for one block: its chunks, in order."""
-
-    id: str
-    chunks: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class TailJoinPagePlan:
-    """``join_tail``'s plan for one page."""
-
-    page_number: int
-    position: str | None
-    changed: bool
-    survivor_id: str | None
-    removed_ids: tuple[str, ...]
-    joined_text: str | None
-    before_count: int
-    after_count: int
-
-
-@dataclass(frozen=True)
-class PageOrder:
-    """``xycut_order``'s permutation for one page."""
-
-    page_number: int
-    changed: bool
-    ordered_ids: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class PageBlocksInput:
-    """One page group for ``join_tail``.
-
-    ``target_ids`` is the scope the caller authorizes that page's plan to
-    touch; ``blocks`` is the page's text, in reading order.
-    """
-
-    page_number: int
-    target_ids: tuple[str, ...]
-    blocks: tuple[BlockInput, ...]
-
-
-@dataclass(frozen=True)
-class PageItemsInput:
-    """One page group for ``xycut_order``, in current reading order."""
-
-    page_number: int
-    items: tuple[tuple[str, BBox4], ...]
-
-
-# ── Wire request builders (pure) ─────────────────────────────────────────────
-
-
-def _bbox_payload(bbox: BBox4 | None) -> dict[str, Any] | None:
-    """A page-fraction box in the capability's ``StructureBoundingBox`` shape.
-
-    The values are already normalized top-down page fractions (the convention
-    ``docstruct`` reads), so the coordinate origin the capability echoes is
-    always ``TOPLEFT`` and never re-interprets them.
-    """
-    if bbox is None:
-        return None
-    left, top, right, bottom = bbox
-    return {
-        "left": float(left),
-        "top": float(top),
-        "right": float(right),
-        "bottom": float(bottom),
-        "coord_origin": "TOPLEFT",
-    }
-
-
-def block_payload(block: BlockInput) -> dict[str, Any]:
-    """One ``BlockItem`` object."""
-    return {
-        "id": block.id,
-        "type": block.type,
-        "role": block.role,
-        "text": block.text,
-        "bbox": _bbox_payload(block.bbox),
-    }
-
-
-def _base(operation: Operation, *, dry_run: bool) -> dict[str, Any]:
-    return {"contract": CONTRACT, "operation": operation, "dry_run": dry_run}
-
-
-def repair_headings_request(
-    headings: Sequence[HeadingInput], *, dry_run: bool
-) -> dict[str, Any]:
-    return {
-        **_base("repair_headings", dry_run=dry_run),
-        "headings": [
-            {
-                "id": heading.id,
-                "type": heading.type,
-                "hierarchy_level": heading.hierarchy_level,
-            }
-            for heading in headings
-        ],
-    }
-
-
-def extract_line_numbers_request(
-    blocks: Sequence[BlockInput], *, dry_run: bool
-) -> dict[str, Any]:
-    return {
-        **_base("extract_line_numbers", dry_run=dry_run),
-        "blocks": [block_payload(block) for block in blocks],
-    }
-
-
-def chunk_verse_request(
-    blocks: Sequence[BlockInput],
-    *,
-    dry_run: bool,
-    max_chars: int = VERSE_MAX_CHARS,
-    kind: VerseKind = VERSE_KIND,
-) -> dict[str, Any]:
-    return {
-        **_base("chunk_verse", dry_run=dry_run),
-        "blocks": [block_payload(block) for block in blocks],
-        "max_chars": max_chars,
-        "kind": kind,
-    }
-
-
-def join_tail_request(
-    pages: Sequence[PageBlocksInput],
-    *,
-    dry_run: bool,
-    position_mode: TailPositionMode = "auto",
-    mode: TailMode = TAIL_MODE,
-    max_len: int = TAIL_MAX_LEN,
-    k: int = TAIL_K,
-    bot: TailBotMode = TAIL_BOT,
-) -> dict[str, Any]:
-    return {
-        **_base("join_tail", dry_run=dry_run),
-        "position_mode": position_mode,
-        "mode": mode,
-        "max_len": max_len,
-        "k": k,
-        "bot": bot,
-        "pages": [
-            {
-                "page_number": page.page_number,
-                "target_ids": list(page.target_ids),
-                "blocks": [block_payload(block) for block in page.blocks],
-            }
-            for page in pages
-        ],
-    }
-
-
-def xycut_order_request(
-    pages: Sequence[PageItemsInput], *, dry_run: bool
-) -> dict[str, Any]:
-    return {
-        **_base("xycut_order", dry_run=dry_run),
-        "pages": [
-            {
-                "page_number": page.page_number,
-                "items": [
-                    {"id": element_id, "bbox": [float(value) for value in bbox]}
-                    for element_id, bbox in page.items
-                ],
-            }
-            for page in pages
-        ],
-    }
-
-
-# ── Response parsing (pure) ──────────────────────────────────────────────────
-
-
-def _document(envelope: Any, operation: Operation) -> dict[str, Any]:
-    """The ``structure-repair@1`` payload of one response, verified."""
-    document = envelope.get("document") if isinstance(envelope, dict) else None
-    if not isinstance(document, dict):
-        raise ToolboxProviderOutputInvalid(
-            "The Toolbox structure repair capability answered without a document object"
-        )
-    if document.get("contract") != CONTRACT:
-        raise ToolboxProviderOutputInvalid(
-            "The Toolbox structure repair capability answered with contract "
-            f"{document.get('contract')!r}, not {CONTRACT!r}"
-        )
-    if document.get("operation") != operation:
-        raise ToolboxProviderOutputInvalid(
-            "The Toolbox structure repair capability answered operation "
-            f"{document.get('operation')!r}, not {operation!r}"
-        )
-    return document
-
-
-def _check_dry_run(document: dict[str, Any], *, dry_run: bool) -> None:
-    """Refuse a probe presented as an applied result, or the reverse."""
-    value = document.get("dry_run")
-    if not isinstance(value, bool) or value is not dry_run:
-        raise ToolboxProviderOutputInvalid(
-            "The Toolbox structure repair capability answered dry_run="
-            f"{value!r} for a request with dry_run={dry_run!r}"
-        )
-
-
-def _list_field(document: dict[str, Any], field_name: str) -> list[Any]:
-    value = document.get(field_name)
-    if not isinstance(value, list):
-        raise ToolboxProviderOutputInvalid(
-            "The Toolbox structure repair capability answered without a "
-            f"{field_name} list"
-        )
-    return value
-
-
-def _checked(item: Any, key: str, name: str, expected: type) -> Any:
-    """``item[key]`` when its type is exactly ``expected``, or a violation.
-
-    ``type(value) is expected`` on purpose: ``True`` is an ``int`` in Python,
-    and a boolean where the contract publishes a count would otherwise pass.
-    """
-    value = item.get(key) if isinstance(item, dict) else None
-    if type(value) is not expected:
-        raise ToolboxProviderOutputInvalid(
-            f"The Toolbox structure repair {name} answered without a "
-            f"{expected.__name__} {key}"
-        )
-    return value
-
-
-def parse_repair_headings(document: dict[str, Any]) -> tuple[HeadingUpdate, ...]:
-    updates: list[HeadingUpdate] = []
-    for item in _list_field(document, "updates"):
-        updates.append(
-            HeadingUpdate(
-                id=_checked(item, "id", "heading update", str),
-                new_level=_checked(item, "new_level", "heading update", int),
-                demote_title_to_heading=_checked(
-                    item, "demote_title_to_heading", "heading update", bool
-                ),
-                changed=_checked(item, "changed", "heading update", bool),
-            )
-        )
-    return tuple(updates)
-
-
-def parse_extract_line_numbers(
-    document: dict[str, Any],
-) -> tuple[LineNumbersResult, ...]:
-    results: list[LineNumbersResult] = []
-    for item in _list_field(document, "results"):
-        numbers = item.get("line_numbers") if isinstance(item, dict) else None
-        if not isinstance(numbers, list) or not all(
-            isinstance(number, str) for number in numbers
-        ):
-            raise ToolboxProviderOutputInvalid(
-                "The Toolbox structure repair line-number result answered without "
-                "a line_numbers list"
-            )
-        results.append(
-            LineNumbersResult(
-                id=_checked(item, "id", "line-number result", str),
-                changed=_checked(item, "changed", "line-number result", bool),
-                text=_checked(item, "text", "line-number result", str),
-                line_numbers=tuple(numbers),
-            )
-        )
-    return tuple(results)
-
-
-def parse_chunk_verse(document: dict[str, Any]) -> tuple[VerseSplitResult, ...]:
-    splits: list[VerseSplitResult] = []
-    for item in _list_field(document, "splits"):
-        chunks = item.get("chunks") if isinstance(item, dict) else None
-        if not isinstance(chunks, list) or not chunks:
-            raise ToolboxProviderOutputInvalid(
-                "The Toolbox structure repair verse split answered without a chunks list"
-            )
-        splits.append(
-            VerseSplitResult(
-                id=_checked(item, "id", "verse split", str),
-                chunks=tuple(_checked(chunk, "text", "verse chunk", str) for chunk in chunks),
-            )
-        )
-    return tuple(splits)
-
-
-def parse_join_tail(document: dict[str, Any]) -> tuple[TailJoinPagePlan, ...]:
-    plans: list[TailJoinPagePlan] = []
-    for item in _list_field(document, "page_plans"):
-        removed = item.get("removed_ids") if isinstance(item, dict) else None
-        if not isinstance(removed, list) or not all(
-            isinstance(element_id, str) for element_id in removed
-        ):
-            raise ToolboxProviderOutputInvalid(
-                "The Toolbox structure repair tail-join plan answered without a "
-                "removed_ids list"
-            )
-        position = item.get("position") if isinstance(item, dict) else None
-        if position is not None and not isinstance(position, str):
-            raise ToolboxProviderOutputInvalid(
-                "The Toolbox structure repair tail-join plan answered with an "
-                "invalid position"
-            )
-        survivor = item.get("survivor_id") if isinstance(item, dict) else None
-        joined_text = item.get("joined_text") if isinstance(item, dict) else None
-        plans.append(
-            TailJoinPagePlan(
-                page_number=_checked(item, "page_number", "tail-join plan", int),
-                position=position,
-                changed=_checked(item, "changed", "tail-join plan", bool),
-                survivor_id=survivor if isinstance(survivor, str) else None,
-                removed_ids=tuple(removed),
-                joined_text=joined_text if isinstance(joined_text, str) else None,
-                before_count=_checked(item, "before_count", "tail-join plan", int),
-                after_count=_checked(item, "after_count", "tail-join plan", int),
-            )
-        )
-    return tuple(plans)
-
-
-def parse_xycut_order(document: dict[str, Any]) -> tuple[PageOrder, ...]:
-    orders: list[PageOrder] = []
-    for item in _list_field(document, "page_orders"):
-        ordered = item.get("ordered_ids") if isinstance(item, dict) else None
-        if not isinstance(ordered, list) or not all(
-            isinstance(element_id, str) for element_id in ordered
-        ):
-            raise ToolboxProviderOutputInvalid(
-                "The Toolbox structure repair reading-order result answered "
-                "without an ordered_ids list"
-            )
-        orders.append(
-            PageOrder(
-                page_number=_checked(item, "page_number", "reading-order result", int),
-                changed=_checked(item, "changed", "reading-order result", bool),
-                ordered_ids=tuple(ordered),
-            )
-        )
-    return tuple(orders)
-
-
-# ── Requests to the wire ─────────────────────────────────────────────────────
-
-
-async def _answer(toolbox: ToolboxConfig, request: dict[str, Any]) -> Any:
-    """One response envelope, from a client this call opens and closes."""
-    async with _client(toolbox) as client:
-        return await client.repair_structure(
-            request, use_remote_cache=toolbox.use_remote_cache
-        )
+# ── The client ───────────────────────────────────────────────────────────────
 
 
 @asynccontextmanager
@@ -518,61 +150,12 @@ async def _client(toolbox: ToolboxConfig) -> AsyncIterator[ToolboxStructureRepai
         await client.close()
 
 
-def serialized_bytes(payload: dict[str, Any]) -> int:
-    """Exact size, in UTF-8 bytes, of the JSON the capability client uploads.
-
-    Byte size, never character count: the request's cap is published in bytes,
-    and an accented document serializes to more of them than of characters.
-    """
-    encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    return len(encoded)
-
-
-def bounded_requests(
-    units: Sequence[T],
-    *,
-    item_payload: Callable[[T], dict[str, Any]],
-    build: Callable[[Sequence[T]], dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Greedy, order-preserving packing of atomic ``units`` into bounded requests.
-
-    Each unit is one JSON array item of the request. A unit that alone exceeds
-    the published bounds is refused (:class:`StructureRepairRequestTooLarge`)
-    instead of being split: ``xycut_order``'s permutation and ``join_tail``'s
-    plan are per page, so the page is the smallest splittable unit, and a
-    single block is never divided.
-    """
-    empty = serialized_bytes(build(()))
-    requests: list[dict[str, Any]] = []
-    batch: list[T] = []
-    inner_bytes = 0
-    for unit in units:
-        unit_bytes = serialized_bytes(item_payload(unit))
-        if not batch:
-            if empty + unit_bytes > MAX_PAYLOAD_BYTES:
-                raise StructureRepairRequestTooLarge(
-                    "one unit alone exceeds the published request payload bound"
-                )
-        elif (
-            empty + inner_bytes + _JSON_ITEM_SEPARATOR_BYTES + unit_bytes
-            > MAX_PAYLOAD_BYTES
-            or len(batch) + 1 > MAX_ITEMS
-        ):
-            requests.append(build(batch))
-            batch, inner_bytes = [], 0
-        inner_bytes = (
-            inner_bytes + _JSON_ITEM_SEPARATOR_BYTES + unit_bytes
-            if batch
-            else unit_bytes
+async def _answer(toolbox: ToolboxConfig, request: dict[str, Any]) -> Any:
+    """One response envelope, from a client this call opens and closes."""
+    async with _client(toolbox) as client:
+        return await client.repair_structure(
+            request, use_remote_cache=toolbox.use_remote_cache
         )
-        batch.append(unit)
-        if len(batch) > MAX_ITEMS:
-            raise StructureRepairRequestTooLarge(
-                "one unit alone exceeds the published request item bound"
-            )
-    if batch:
-        requests.append(build(batch))
-    return requests
 
 
 def _verified_binding(documents: Sequence[dict[str, Any]]) -> dict[str, str]:
@@ -591,7 +174,10 @@ def _verified_binding(documents: Sequence[dict[str, Any]]) -> dict[str, str]:
         if (
             not isinstance(versions, dict)
             or not versions
-            or not all(isinstance(key, str) and isinstance(value, str) for key, value in versions.items())
+            or not all(
+                isinstance(key, str) and isinstance(value, str)
+                for key, value in versions.items()
+            )
         ):
             raise ToolboxProviderOutputInvalid(
                 "The Toolbox structure repair capability answered without valid "
@@ -613,9 +199,14 @@ def execute_requests(
     *,
     operation: Operation,
     dry_run: bool,
-    parse: Callable[[dict[str, Any]], T],
+    parse: Callable[[dict[str, Any], dict[str, Any]], T],
 ) -> list[T]:
     """Run every packed request of one logical operation, in order.
+
+    ``parse`` receives the verified payload **and** the request it answers, so
+    a logical operation split into several requests is verified batch by batch:
+    each answer names exactly the units its own request carried, never the
+    whole logical operation's.
 
     Returns the parsed payloads. Raises the SDK's typed errors unconverted: a
     refused, cancelled or contract-violating call is never answered with an
@@ -633,14 +224,52 @@ def execute_requests(
             dry_run,
             serialized_bytes(request),
         )
-        document = _document(run_sync(_answer(toolbox, request)), operation)
-        _check_dry_run(document, dry_run=dry_run)
-        documents.append(document)
+        documents.append(_verified_payload(request, operation, dry_run, toolbox))
     _verified_binding(documents)
-    return [parse(document) for document in documents]
+    return [parse(document, request) for document, request in zip(documents, requests)]
+
+
+def _verified_payload(
+    request: dict[str, Any],
+    operation: Operation,
+    dry_run: bool,
+    toolbox: ToolboxConfig,
+) -> dict[str, Any]:
+    """One verified payload: the right document, for the flag that was asked."""
+    document = verified_document(run_sync(_answer(toolbox, request)), operation)
+    check_dry_run(document, dry_run=dry_run)
+    return document
 
 
 # ── Application operations (plan-method handlers) ────────────────────────────
+
+
+def _submitted_ids(request: dict[str, Any]) -> set[str]:
+    """The unit ids one request carries, in the key its parser compares on."""
+    pages = request.get("pages")
+    if isinstance(pages, list):
+        return {str(page["page_number"]) for page in pages}
+    for field_name in ("blocks", "headings"):
+        entries = request.get(field_name)
+        if isinstance(entries, list):
+            return {str(entry["id"]) for entry in entries}
+    return set()
+
+
+def parser_for_request(units: Sequence[T], key: Callable[[T], str], parse: Callable[..., T2]) -> Callable[[dict[str, Any], dict[str, Any]], T2]:
+    """A parser bound to the units of whichever batch it is answering.
+
+    The same logical operation may take several requests; each answer is
+    verified against the units of its own request, so the coverage check stays
+    exact without pretending one batch answered for all of them.
+    """
+    by_key = {key(unit): unit for unit in units}
+
+    def parse_answer(document: dict[str, Any], request: dict[str, Any]) -> T2:
+        submitted = [by_key[item] for item in _submitted_ids(request) if item in by_key]
+        return parse(document, submitted)
+
+    return parse_answer
 
 
 def call_operation(
@@ -663,23 +292,37 @@ def call_operation(
         return None
 
 
+def _refuse_excluded(operation: Operation, bounded: BoundedRequests) -> None:
+    """A handler never applies a partial operation: an excluded unit refuses."""
+    if bounded.excluded:
+        units = ", ".join(
+            f"page {unit.page_number} ({unit.items} {unit.limit})"
+            if unit.page_number is not None
+            else f"{len(unit.element_ids)} block(s) ({unit.items} {unit.limit})"
+            for unit in bounded.excluded
+        )
+        raise StructureRepairRequestTooLarge(
+            f"{operation} cannot carry {units} within the published request bounds"
+        )
+
+
 def repair_headings(
     headings: Sequence[HeadingInput], *, toolbox: ToolboxConfig
 ) -> tuple[HeadingUpdate, ...]:
-    """``repair_headings`` over every heading of the document, applied in order."""
-    requests = bounded_requests(
-        list(headings),
-        item_payload=lambda heading: repair_headings_request([heading], dry_run=False)[
-            "headings"
-        ][0],
-        build=lambda batch: repair_headings_request(batch, dry_run=False),
-    )
+    """``repair_headings`` over the document's whole heading sequence, atomically.
+
+    One request: the sequence is document-global, and the capability has no way
+    to carry its state between calls (see
+    :func:`acessilia_core.manifest.structure_repair_wire.heading_requests`).
+    """
+    expected = tuple(headings)
+    bounded = heading_requests(expected, dry_run=False)
     parsed = execute_requests(
         toolbox,
-        requests,
+        bounded.requests,
         operation="repair_headings",
         dry_run=False,
-        parse=parse_repair_headings,
+        parse=parser_for_request(expected, lambda heading: heading.id, parse_repair_headings),
     )
     return tuple(update for updates in parsed for update in updates)
 
@@ -687,18 +330,16 @@ def repair_headings(
 def extract_line_numbers(
     blocks: Sequence[BlockInput], *, toolbox: ToolboxConfig
 ) -> tuple[LineNumbersResult, ...]:
-    """``extract_line_numbers`` over the given blocks."""
-    requests = bounded_requests(
-        list(blocks),
-        item_payload=block_payload,
-        build=lambda batch: extract_line_numbers_request(batch, dry_run=False),
-    )
+    """``extract_line_numbers`` over the given blocks, in bounded batches."""
+    expected = tuple(blocks)
+    bounded = line_number_requests(expected, dry_run=False)
+    _refuse_excluded("extract_line_numbers", bounded)
     parsed = execute_requests(
         toolbox,
-        requests,
+        bounded.requests,
         operation="extract_line_numbers",
         dry_run=False,
-        parse=parse_extract_line_numbers,
+        parse=parser_for_request(expected, lambda block: block.id, parse_extract_line_numbers),
     )
     return tuple(result for results in parsed for result in results)
 
@@ -710,20 +351,18 @@ def chunk_verse(
     max_chars: int = VERSE_MAX_CHARS,
     kind: VerseKind = VERSE_KIND,
 ) -> tuple[VerseSplitResult, ...]:
-    """``chunk_verse`` over the given blocks."""
-    requests = bounded_requests(
-        list(blocks),
-        item_payload=block_payload,
-        build=lambda batch: chunk_verse_request(
-            batch, dry_run=False, max_chars=max_chars, kind=kind
-        ),
+    """``chunk_verse`` over the given blocks, in bounded batches."""
+    expected = tuple(blocks)
+    bounded = verse_requests(
+        expected, dry_run=False, max_chars=max_chars, kind=kind
     )
+    _refuse_excluded("chunk_verse", bounded)
     parsed = execute_requests(
         toolbox,
-        requests,
+        bounded.requests,
         operation="chunk_verse",
         dry_run=False,
-        parse=parse_chunk_verse,
+        parse=parser_for_request(expected, lambda block: block.id, parse_chunk_verse),
     )
     return tuple(split for splits in parsed for split in splits)
 
@@ -739,29 +378,23 @@ def join_tail(
     bot: TailBotMode = TAIL_BOT,
 ) -> tuple[TailJoinPagePlan, ...]:
     """``join_tail`` over the given page groups, one atomic plan per page."""
-    requests = bounded_requests(
-        list(pages),
-        item_payload=lambda page: {
-            "page_number": page.page_number,
-            "target_ids": list(page.target_ids),
-            "blocks": [block_payload(block) for block in page.blocks],
-        },
-        build=lambda batch: join_tail_request(
-            batch,
-            dry_run=False,
-            position_mode=position_mode,
-            mode=mode,
-            max_len=max_len,
-            k=k,
-            bot=bot,
-        ),
+    expected = tuple(pages)
+    bounded = join_tail_requests(
+        expected,
+        dry_run=False,
+        position_mode=position_mode,
+        mode=mode,
+        max_len=max_len,
+        k=k,
+        bot=bot,
     )
+    _refuse_excluded("join_tail", bounded)
     parsed = execute_requests(
         toolbox,
-        requests,
+        bounded.requests,
         operation="join_tail",
         dry_run=False,
-        parse=parse_join_tail,
+        parse=parser_for_request(expected, lambda page: str(page.page_number), parse_join_tail),
     )
     return tuple(plan for plans in parsed for plan in plans)
 
@@ -770,22 +403,64 @@ def xycut_order(
     pages: Sequence[PageItemsInput], *, toolbox: ToolboxConfig
 ) -> tuple[PageOrder, ...]:
     """``xycut_order`` over the given page groups, a permutation per page."""
-    requests = bounded_requests(
-        list(pages),
-        item_payload=lambda page: {
-            "page_number": page.page_number,
-            "items": [
-                {"id": element_id, "bbox": [float(value) for value in bbox]}
-                for element_id, bbox in page.items
-            ],
-        },
-        build=lambda batch: xycut_order_request(batch, dry_run=False),
-    )
+    expected = tuple(pages)
+    bounded = xycut_requests(expected, dry_run=False)
+    _refuse_excluded("xycut_order", bounded)
     parsed = execute_requests(
         toolbox,
-        requests,
+        bounded.requests,
         operation="xycut_order",
         dry_run=False,
-        parse=parse_xycut_order,
+        parse=parser_for_request(expected, lambda page: str(page.page_number), parse_xycut_order),
     )
     return tuple(order for orders in parsed for order in orders)
+
+
+__all__ = [
+    "CONTRACT",
+    "MAX_ITEMS",
+    "MAX_PAYLOAD_BYTES",
+    "PROPAGATING_ERRORS",
+    "TAIL_BOT",
+    "TAIL_K",
+    "TAIL_MAX_LEN",
+    "TAIL_MODE",
+    "VERSE_KIND",
+    "VERSE_MAX_CHARS",
+    "BBox4",
+    "BlockInput",
+    "BoundedRequests",
+    "ExcludedUnit",
+    "HeadingInput",
+    "HeadingUpdate",
+    "LimitKind",
+    "LineNumbersResult",
+    "PageBlocksInput",
+    "PageItemsInput",
+    "PageOrder",
+    "StructureRepairRequestTooLarge",
+    "TailBotMode",
+    "TailJoinPagePlan",
+    "TailMode",
+    "TailPosition",
+    "TailPositionMode",
+    "VerseKind",
+    "VerseSplitResult",
+    "block_fingerprint",
+    "block_payload",
+    "bounded_requests",
+    "call_operation",
+    "chunk_verse",
+    "execute_requests",
+    "extract_line_numbers",
+    "join_tail",
+    "parse_chunk_verse",
+    "parse_extract_line_numbers",
+    "parse_join_tail",
+    "parse_repair_headings",
+    "parse_xycut_order",
+    "parser_for_request",
+    "repair_headings",
+    "serialized_bytes",
+    "xycut_order",
+]

@@ -297,11 +297,19 @@ def _page_tailjoin_input(
     """One page's ``join_tail`` request group and the elements it names.
 
     The join runs over the whole page, not only over the obligation targets: the
-    primitive needs the block before the tail to recognize it. The capability
-    therefore receives every one of the page's text blocks, and its
-    ``target_ids`` declare that whole group as the scope of the plan it may
-    propose; the obligation-target rule is applied here, by the caller that owns
-    adoption (#1119 keeps the capability compute-only).
+    primitive needs the block before the tail to recognize it, so the request
+    carries every one of the page's text blocks, and ``target_ids`` declares
+    exactly that whole group as the scope the plan may touch (RV-03).
+
+    Why the whole page and not the obligation targets: the capability's refusal
+    for a plan outside ``target_ids`` reports neither the survivor nor the
+    removed ids, and the method's user-facing message names both, so narrowing
+    the scope here would replace an existing message with a generic failure.
+    The obligation-target rule is therefore applied by the caller that owns
+    adoption, in :func:`_plan_page_tailjoin`, with the same result and the same
+    message as before #1119. Residual risk: the capability's atomic validation
+    is exercised at the consumer seam (``test_structure_repair_consumer``), not
+    on this production request, so the two guards cannot fail independently.
     """
     page_elements = sorted(
         (

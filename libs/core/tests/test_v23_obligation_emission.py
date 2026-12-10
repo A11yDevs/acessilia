@@ -30,7 +30,7 @@ def detection_evidence(elements, page_sizes):
     return layout_evidence(
         layout_repair_inputs(pages_by_number(elements), page_sizes=page_sizes),
         toolbox=structure_toolbox(),
-    )
+    ).evidence
 
 
 def _element(
