@@ -33,6 +33,7 @@ from acessilia_core.pipeline.fusion_compare_wire import (
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
     _page_elements,
+    _page_target_ids,
     _target_elements,
 )
 from acessilia_core.pipeline.judge import (
@@ -106,7 +107,7 @@ def _handle_vlm_pairwise_judge_method(
         toolbox=config.toolbox,
         ports=ports,
         target_id=obligation_id,
-        target_ids=_judge_targets(manifest, scheduled),
+        target_ids=_page_target_ids(manifest, sorted(scheduled)),
     )
     if outcome.failure is not None:
         return failure_result(
@@ -171,17 +172,6 @@ def _scheduled_pages(
         if candidates is not None:
             scheduled[page_number] = candidates
     return scheduled
-
-
-def _judge_targets(
-    manifest: ProcessingManifest,
-    scheduled: dict[int, tuple[str, str, list[dict[str, Any]]]],
-) -> dict[int, tuple[str, ...]]:
-    """The ids each page's decision covers (H3): the page's own elements."""
-    return {
-        page: tuple(element.id for element in _page_elements(manifest, page))
-        for page in scheduled
-    }
 
 
 def _judge_page_inputs(

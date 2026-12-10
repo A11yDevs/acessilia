@@ -79,6 +79,7 @@ from acessilia_core.pipeline.fusion_compare_wire import (
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
     _page_elements,
+    _page_target_ids,
     _target_elements,
 )
 from acessilia_core.pipeline.handlers.messages import (
@@ -263,7 +264,7 @@ def _handle_rescue_omitted_method(
             toolbox=config.toolbox,
             ports=ports,
             target_id=obligation_id,
-            target_ids=_rescue_targets(manifest, routed),
+            target_ids=_page_target_ids(manifest, routed),
         )
         if routed
         else None
@@ -313,16 +314,6 @@ def _handle_rescue_omitted_method(
         ),
         artifacts=[] if artifact is None else [artifact],
     )
-
-
-def _rescue_targets(
-    manifest: ProcessingManifest, routed: Sequence[int]
-) -> dict[int, tuple[str, ...]]:
-    """The ids each routed page's decision covers (H3): the page's own elements."""
-    return {
-        page: tuple(element.id for element in _page_elements(manifest, page))
-        for page in routed
-    }
 
 
 def _rescue_page_inputs(
