@@ -12,24 +12,14 @@ use. This client only moves the request/response bytes.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
 
 CAPABILITY = "document.fusion.compare"
 
-#: The request file name and its bytes, as ``:execute`` receives them.
+#: The request file name, as ``:execute`` receives it.
 UPLOAD_NAME = "fusion-compare-request.json"
-
-
-def _json_upload(request: dict[str, Any]) -> tuple[str, bytes, str]:
-    """The multipart upload triple for one request."""
-    return (
-        UPLOAD_NAME,
-        json.dumps(request, ensure_ascii=False).encode("utf-8"),
-        "application/json",
-    )
 
 
 class ToolboxFusionCompareClient(ToolboxCapabilityClient):
@@ -44,10 +34,8 @@ class ToolboxFusionCompareClient(ToolboxCapabilityClient):
         payload under ``document``; the caller unwraps and verifies it (this
         client performs no contract validation of its own).
         """
-        return await self._execute(
-            CAPABILITY,
-            upload=_json_upload(request),
-            no_cache=not use_remote_cache,
+        return await self.execute_json(
+            CAPABILITY, request, name=UPLOAD_NAME, use_remote_cache=use_remote_cache
         )
 
 

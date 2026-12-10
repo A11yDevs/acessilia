@@ -13,7 +13,7 @@ import pytest
 from fusion_compare_support import fake_fusion_compare
 from pddl_support import build_element, build_manifest
 
-from acessilia_core.hashing import canonical_json
+from acessilia_core.hashing import canonical_json, json_size
 from acessilia_core.manifest.models import BoundingBox, PageDescriptor, Provenance
 from acessilia_core.pipeline.fusion_compare_answers import (
     parse_judge,
@@ -36,7 +36,6 @@ from acessilia_core.pipeline.fusion_compare_wire import (
     pages_digest,
     raw_element_payload,
     recorded_page_size,
-    request_bytes,
     table_ast_payload,
     unique_ids,
 )
@@ -211,7 +210,7 @@ def test_a_request_is_one_operation_of_the_published_contract() -> None:
     assert request["strategy"] == STRATEGY
     assert request["operation"] == "skeleton_order"
     assert request["context"]["input_digest"] == pages_digest([page.payload])
-    assert request_bytes(request) > 0
+    assert json_size(request) > 0
 
 
 def test_two_pages_of_one_request_keep_their_order_and_their_ids() -> None:

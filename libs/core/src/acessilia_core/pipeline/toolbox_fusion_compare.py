@@ -54,7 +54,7 @@ from typing import Any, Literal
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.execution.models import MethodResult
-from acessilia_core.hashing import canonical_json
+from acessilia_core.hashing import canonical_json, json_size
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import Artifact, ProcessingManifest
@@ -73,7 +73,6 @@ from acessilia_core.pipeline.fusion_compare_wire import (
     Operation,
     PageInput,
     build_request,
-    request_bytes,
     unique_ids,
 )
 from acessilia_core.pipeline.handlers.common import write_atomic_artifact
@@ -298,7 +297,7 @@ def batches_for(
         candidate = [*current, page]
         if current and (
             _excess(candidate) is not None
-            or request_bytes(_request(candidate, operation=operation, context=context))
+            or json_size(_request(candidate, operation=operation, context=context))
             > MAX_REQUEST_BYTES
         ):
             batches.append(tuple(current))
@@ -433,7 +432,7 @@ def _record(
         secondary_elements=sum(
             len(page["secondary_elements"]) for page in request["pages"]
         ),
-        bytes=request_bytes(request),
+        bytes=json_size(request),
         request_fingerprint=binding.request_fingerprint,
         input_digest=binding.input_digest,
         versions=binding.versions,

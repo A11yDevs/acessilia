@@ -48,7 +48,6 @@ instead of being split in the middle of a per-page decision.
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
@@ -468,11 +467,6 @@ def build_request(
     }
 
 
-def request_bytes(request: Mapping[str, Any]) -> int:
-    """Exact size, in UTF-8 bytes, of the JSON the capability client uploads."""
-    return len(json.dumps(request, ensure_ascii=False).encode("utf-8"))
-
-
 __all__ = [
     "COMPOSITION",
     "CONTRACT",
@@ -494,7 +488,6 @@ __all__ = [
     "pages_digest",
     "raw_element_payload",
     "recorded_page_size",
-    "request_bytes",
-    "table_ast_payload",
+        "table_ast_payload",
     "unique_ids",
 ]

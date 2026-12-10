@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -193,6 +194,31 @@ class ToolboxCapabilityClient:
         # Verified callers persist the live-confirmed pre-attempt hook value.
         self.authority_id = self.endpoints[0].authority_id
         self._client = self._clients[0]
+
+    async def execute_json(
+        self,
+        capability_id: str,
+        request: dict[str, Any],
+        *,
+        name: str,
+        use_remote_cache: bool = True,
+    ) -> dict[str, Any]:
+        """Send one JSON document as the capability's input, return the envelope.
+
+        The shape of the ``document.*`` capabilities whose input is a single
+        request object: the bytes are the request serialized as UTF-8, and the
+        cache policy is the run's. Nothing else is validated here -- the
+        caller reads ``envelope["document"]`` and verifies it.
+        """
+        return await self._execute(
+            capability_id,
+            upload=(
+                name,
+                json.dumps(request, ensure_ascii=False).encode("utf-8"),
+                "application/json",
+            ),
+            no_cache=not use_remote_cache,
+        )
 
     async def _execute(
         self,

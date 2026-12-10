@@ -29,12 +29,12 @@ Batching invariants (Architect addendum for #1118 / PR #1133):
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from acessilia_core.config import ToolboxConfig
+from acessilia_core.hashing import json_size
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW,
@@ -274,11 +274,6 @@ def build_request(
     }
 
 
-def _serialized_json_bytes(value: Any) -> int:
-    """Exact UTF-8 byte size produced by ``ToolboxUnicodeRepairClient.repair``."""
-    return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
-
-
 def _envelope_base_bytes(*, language: str) -> int:
     """Worst-case serialized byte size for an empty ``elements`` request.
 
@@ -287,7 +282,7 @@ def _envelope_base_bytes(*, language: str) -> int:
     override serialization (``null``/``true`` are 4 bytes). Measuring against
     ``False`` guarantees every batch fits under both probe and repair modes.
     """
-    return _serialized_json_bytes(
+    return json_size(
         build_request(
             [],
             mode="repair",
@@ -299,7 +294,7 @@ def _envelope_base_bytes(*, language: str) -> int:
 
 def _group_serialized_inner_bytes(elements: Sequence[ManifestElement]) -> int:
     """Serialized bytes of ``elements`` joined with ``", "`` inside the JSON array."""
-    total = sum(_serialized_json_bytes(_element_payload(element)) for element in elements)
+    total = sum(json_size(_element_payload(element)) for element in elements)
     return total + _JSON_ITEM_SEPARATOR_BYTES * (len(elements) - 1)
 
 
