@@ -98,37 +98,6 @@ class TestDomainVersionIsConsistent:
             assert current in (DOCS / name).read_text(encoding="utf-8"), name
 
 
-class TestAgentsAreDocumented:
-    AGENTS = (
-        "AdjudicationAgent",
-        "PageLevelAgent",
-        "OrderAdjudicationAgent",
-        "TableSpecialistAgent",
-    )
-
-    @pytest.mark.parametrize("agent", AGENTS)
-    def test_agent_exists(self, agent):
-        import acessilia_core.agents  # noqa: F401
-
-        module = {
-            "AdjudicationAgent": "acessilia_core.agents.adjudication_agent",
-            "PageLevelAgent": "acessilia_core.agents.page_level_agent",
-            "OrderAdjudicationAgent": "acessilia_core.agents.order_adjudication_agent",
-            "TableSpecialistAgent": "acessilia_core.agents.table_specialist_agent",
-        }[agent]
-        assert hasattr(importlib.import_module(module), agent)
-
-    def test_pipeline_doc_lists_every_agent(self):
-        text = (DOCS / "pddl_pipeline.md").read_text(encoding="utf-8")
-        for agent in self.AGENTS:
-            assert agent in text, f"pddl_pipeline.md não menciona {agent}"
-
-    def test_mirror_lists_every_agent(self):
-        text = (DOCS / "pddl_pipeline.pt-br.md").read_text(encoding="utf-8")
-        for agent in self.AGENTS:
-            assert agent in text, f"espelho pt-BR não menciona {agent}"
-
-
 class TestDrbenchDocStatesTheStandard:
     def test_states_the_default_rule(self):
         text = (DOCS / "drbench.md").read_text(encoding="utf-8")

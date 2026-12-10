@@ -292,6 +292,10 @@ signature, docstring and Agno tool registration and delegates to the helper.
 The callables are typed with protocols, so the process and docstruct
 signatures stay checked.
 
+Later, [#1138](https://github.com/A11yDevs/acessilia/issues/1138) retired the
+adjudication and page-level agents, and `select_page_tool` and
+`swap_low_agreement_tool` with them; only `join_tail_tool` remains.
+
 **Measured delta against the common base of the three parallel PRs:**
 6 groups / 13 functions / 201 lines → **3 groups / 7 functions / 63 lines**.
 The three agent groups disappear.

@@ -190,9 +190,9 @@ a #640.
 | `picture-description`, `formula-recognizer`, `formula-region-classifier`, validação `vision-description`; composições de fórmulas/julgamento do SDK | Providers existentes de renderização/matemática/VLM mais composição delimitada no runtime. | Reutilizar `pdf.render`, `math.*` e `document.adjudicate.page` quando seus contratos forem adequados. Core mantém seleção de candidatos, limiares, fallback e decisões de reclassificação; agentes não migram para a Toolbox. |
 | `inline-math-marker` | Algoritmos CPU de fontes/spans com o provider existente `document.text.spans`. | Preservar evidência, política efetiva, invalidação e progresso; Core mantém descoberta de alvos e transições das obrigações. |
 
-`human-review` continua simbólico no Core. `table-specialist` não tem handler
-e não é uma implementação disponível. Esta decisão não muda classificações
-nem retira permissões transitórias antes de uma migração funcionar.
+`human-review` continua simbólico no Core. Esta decisão não muda essa
+classificação nem retira permissões transitórias antes de uma migração
+funcionar.
 
 ## Primeira fatia e critérios de aceite
 

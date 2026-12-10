@@ -297,6 +297,10 @@ assinatura, docstring e registro Agno e delega ao helper. Os callables usam
 protocolos, então as assinaturas dos processos e do docstruct continuam
 verificadas.
 
+Depois, a [#1138](https://github.com/A11yDevs/acessilia/issues/1138)
+aposentou os agentes de adjudicação e de página, e com eles
+`select_page_tool` e `swap_low_agreement_tool`; só `join_tail_tool` permanece.
+
 **Delta medido contra a base comum dos três PRs paralelos:** 6 grupos / 13
 funções / 201 linhas → **3 grupos / 7 funções / 63 linhas**. Os três grupos de
 agentes desaparecem.
