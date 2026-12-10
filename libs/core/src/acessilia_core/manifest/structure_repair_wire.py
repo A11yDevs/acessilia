@@ -207,10 +207,6 @@ class BoundedRequests:
     requests: tuple[dict[str, Any], ...] = ()
     excluded: tuple[ExcludedUnit, ...] = field(default=())
 
-    @property
-    def excluded_ids(self) -> list[str]:
-        return [element_id for unit in self.excluded for element_id in unit.element_ids]
-
 
 # ── Request builders ─────────────────────────────────────────────────────────
 

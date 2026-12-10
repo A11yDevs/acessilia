@@ -156,11 +156,6 @@ def _tail_join_pages(
     return pages, keys
 
 
-def _wire_key(wire_page_number: int, keys: dict[int, int | None]) -> int | None:
-    """The manifest page a wire page number stands for."""
-    return keys.get(wire_page_number)
-
-
 def _collect_reading_order(
     inputs: LayoutRepairInputs, *, toolbox: ToolboxConfig, collected: _Collected
 ) -> None:
@@ -171,7 +166,7 @@ def _collect_reading_order(
     collected.exclusions.extend(
         _Exclusion(
             operation="xycut_order",
-            page_number=_wire_key(unit.page_number, keys) if unit.page_number else None,
+            page_number=keys.get(unit.page_number) if unit.page_number else None,
             wire_page_number=unit.page_number or 0,
             element_ids=unit.element_ids,
             items=unit.items,
@@ -188,7 +183,7 @@ def _collect_reading_order(
     )
     for orders in parsed:
         for order in orders:
-            key = _wire_key(order.page_number, keys)
+            key = keys.get(order.page_number)
             if key is None and order.page_number not in keys:
                 continue
             collected.reading_order[key] = ReadingOrderEvidence(
@@ -206,7 +201,7 @@ def _collect_tail_join(
     collected.exclusions.extend(
         _Exclusion(
             operation="join_tail",
-            page_number=_wire_key(unit.page_number, keys) if unit.page_number else None,
+            page_number=keys.get(unit.page_number) if unit.page_number else None,
             wire_page_number=unit.page_number or 0,
             element_ids=unit.element_ids,
             items=unit.items,
@@ -223,7 +218,7 @@ def _collect_tail_join(
     )
     for plans in parsed:
         for plan in plans:
-            key = _wire_key(plan.page_number, keys)
+            key = keys.get(plan.page_number)
             if key is None and plan.page_number not in keys:
                 continue
             collected.tail_join[key] = TailJoinEvidence(
