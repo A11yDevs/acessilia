@@ -258,7 +258,7 @@ def build_processing_manifest(
     ``presentation`` is structured slide by slide (``slides.structure_as_slides``)
     before its processing needs are derived.
 
-    ``toolbox``, given and ``legacy_unicode_repair`` not ``"off"``, makes the live detect-mode call #1118 needs; see ``_build_from_toolbox_json``.
+    ``toolbox``, given and ``legacy_unicode_repair`` not ``"off"``, makes the live detect-mode call #1118 needs, unless this rebuilds the manifest during automatic recovery (#1142); see ``_build_from_toolbox_json``.
 
     Raises:
         TypeError: When the extraction is not a Toolbox JSON response.
@@ -485,7 +485,7 @@ def _build_from_toolbox_json(
     The Toolbox already returns a complete ProcessingManifest-compatible JSON
     payload inside ``extraction.document["document"]``, so we parse it directly.
 
-    ``toolbox``, given and ``legacy_unicode_repair`` not ``"off"``, makes one live ``document.text.repair_unicode@1`` detect-mode call over this manifest's own final elements, feeding ``inspect_document_needs`` plain evidence (#1118); a refused or unavailable call emits no need, never a local docstruct fallback.
+    ``toolbox``, given and ``legacy_unicode_repair`` not ``"off"``, makes one live ``document.text.repair_unicode@1`` detect-mode call over this manifest's own final elements, feeding ``inspect_document_needs`` plain evidence (#1118); a refused or unavailable call emits no need, never a local docstruct fallback. During automatic recovery (#1142) that call is skipped instead, and the skip is marked on the manifest rather than treated as an ordinary negative result.
     """
     facts = read_bootstrap_facts(extraction.document)
     data = _prepare_manifest_data(

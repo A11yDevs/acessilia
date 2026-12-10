@@ -124,6 +124,25 @@ def _has_unrepaired_legacy_unicode(manifest: ProcessingManifest) -> bool:
     )
 
 
+#: Observation kinds ``manifest/toolbox_layout_detection.py`` and
+#: ``manifest/toolbox_unicode_repair.py`` emit when automatic recovery skips
+#: a detection that a configured Toolbox would otherwise have run (#1142).
+#: Unlike an absent Toolbox or a disabled feature, that skip is not an
+#: ordinary negative result: the payload must not be cached and replayed to
+#: a later, non-recovery submission as though the detection had run.
+_RECOVERY_SKIPPED_DETECTION_OBSERVATION_KINDS = frozenset(
+    {"layout-detection-recovery-skipped", "legacy-unicode-recovery-skipped"}
+)
+
+
+def _has_recovery_skipped_detection(manifest: ProcessingManifest) -> bool:
+    observations = getattr(manifest, "observations", [])
+    return any(
+        observation.kind in _RECOVERY_SKIPPED_DETECTION_OBSERVATION_KINDS
+        for observation in observations
+    )
+
+
 def _collect_technical_warnings(
     *,
     manifest: ProcessingManifest,
@@ -228,6 +247,7 @@ def _build_canonical_metadata(
 
 def _is_payload_cacheable(
     *,
+    manifest: ProcessingManifest,
     facts: _PayloadFacts,
     execution_report: ExecutionReport | None,
 ) -> bool:
@@ -244,6 +264,7 @@ def _is_payload_cacheable(
         )
         and not records_visual_failures(facts.visual_failures)
         and not facts.extraction_degraded
+        and not _has_recovery_skipped_detection(manifest)
     )
 
 
@@ -297,6 +318,7 @@ def build_pddl_structured_payload(
         "canonical_metadata": canonical_metadata,
         "technical_warnings": technical_warnings,
         "cacheable": not fell_back and _is_payload_cacheable(
+            manifest=manifest,
             facts=facts,
             execution_report=execution_report,
         ),

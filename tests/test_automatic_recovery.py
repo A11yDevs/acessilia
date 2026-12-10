@@ -31,6 +31,7 @@ OP = "original-operation"
 ARTIFACT = "immutable-input"
 EXECUTE = BASE + "/v1/capabilities/document.structure.extract:execute"
 RESULT = BASE + f"/v1/operations/{OP}/result"
+UNICODE_DETECT = BASE + "/v1/capabilities/document.text.repair_unicode:execute"
 
 
 def _seed_operation(source, *, verified=True):
@@ -180,6 +181,88 @@ async def test_recovered_worker_never_readmits_an_operation(
         assert execution.call_count == 1
         assert journal.lookup(TASK, "primary").is_proven_absent
         assert journal.lookup("explicit-new-job", "primary").entry.operation_id != OP
+
+
+@pytest.mark.asyncio
+async def test_retained_recovery_also_skips_the_unicode_detect_guard_sensitively(
+    isolated_worker, tmp_path, monkeypatch, respx_mock, model_calls,
+):
+    """RV-02 (#1142 correction): with ``legacy_unicode_repair=detect`` enabled and a Toolbox
+    configured, a rebuilt manifest from a retained extraction must still never reach the
+    legacy-Unicode detect probe.
+
+    The ``retained`` scenario above always keeps ``legacy_unicode_repair`` at
+    its default ``"off"``, so removing ``detect_evidence_if_enabled_result``'s
+    ``is_automatic_recovery()`` guard would not make that test fail (RV-02).
+    Here the mode is ``"detect"``, so without the guard this call would reach
+    ``UNICODE_DETECT`` -- and, because automatic recovery admits no new
+    submission, the SDK would then raise ``ToolboxRecoveryRequired`` out of
+    manifest reconstruction before it is ever returned, so ``reached_manifest``
+    would stay empty either way.
+    """
+    from backend import service
+    from backend.api import worker
+    from backend.api.routes.jobs import job_executor
+
+    source = tmp_path / "doc.pdf"
+    source.write_bytes(b"%PDF-investigation")
+    _save_processing_job(TASK, source)
+    _seed_operation(source)
+    config = core_config(
+        document={"legacy_unicode_repair": "detect"},
+        toolbox={"base_url": BASE, "base_urls": "", "api_key": "key", "verify_authority": True,
+                 "use_artifact_store": True, "use_remote_cache": False, "media_inspect_enabled": False,
+                 "providers": {"toolbox_provider": "docling"}},
+        fusion={"mode": "single"},
+    )
+    await RunCheckpoints(job_checkpoint.FileJobCheckpoints(TASK), config).save(
+        PHASE_MEDIA, lambda: {"inspection": None, "configuration": {}},
+    )
+    monkeypatch.setattr(settings, "job_resume_on_restart", True)
+    monkeypatch.setattr(worker, "core_config_from_settings", lambda _settings: config)
+    monkeypatch.setattr(service, "get_model_calls", lambda: model_calls)
+
+    async def no_cache(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(service, "get_cached", no_cache)
+    original = PddlAccessibilityOrchestrator._load_or_extract_manifest
+    reached_manifest = []
+
+    async def stop_after_manifest(self, *args, **kwargs):
+        manifest = await original(self, *args, **kwargs)
+        reached_manifest.append(manifest)
+        raise ToolboxRecoveryRequired("test_after_manifest")
+
+    monkeypatch.setattr(PddlAccessibilityOrchestrator, "_load_or_extract_manifest", stop_after_manifest)
+    respx_mock.post(BASE + "/v1/artifacts").respond(201, json={"artifact_id": ARTIFACT})
+    respx_mock.get(BASE + "/v1/operations/authority").respond(200, json={"authority_id": AUTHORITY})
+    repair = respx_mock.post(
+        BASE + "/v1/capabilities/document.structure.repair:execute"
+    ).respond(201, json={})
+    unicode_detect = respx_mock.post(UNICODE_DETECT).respond(
+        200, json={"status": "succeeded", "capability": "document.text.repair_unicode@1"},
+    )
+    execution = respx_mock.post(EXECUTE).respond(
+        200, headers={"X-Acessilia-Authority-Id": AUTHORITY}, json=SAMPLE_TOOLBOX_RESPONSE,
+    )
+    respx_mock.get(RESULT).respond(
+        200, json=_result_payload(), headers={"X-Acessilia-Authority-Id": AUTHORITY},
+    )
+
+    await worker.recover_pending_jobs()
+    assert isolated_worker.qsize() == 1
+    item = isolated_worker._queue.popleft()
+    assert item.callback == job_executor.run and item.callback_args["job"].recovery
+    assert await item.callback(**item.callback_args) == "interrupted"
+
+    assert execution.call_count == 0
+    assert repair.call_count == 0
+    assert unicode_detect.call_count == 0
+    assert len(reached_manifest) == 1
+    assert reached_manifest[0].elements
+    marker_kinds = [observation.kind for observation in reached_manifest[0].observations]
+    assert "legacy-unicode-recovery-skipped" in marker_kinds
 
 
 @pytest.mark.asyncio

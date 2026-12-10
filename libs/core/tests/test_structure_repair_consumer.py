@@ -50,6 +50,7 @@ from acessilia_core.manifest.structure_repair_wire import (
 )
 from acessilia_core.manifest.toolbox_layout_detection import (
     LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND,
+    LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND,
     document_layout_evidence,
     layout_evidence,
 )
@@ -70,6 +71,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
 )
+from acessilia_sdk.toolbox.recovery import automatic_recovery
 
 #: Columns swapped in reading order: XY-cut reads left before right.
 _COLUMNS = (
@@ -843,6 +845,32 @@ class TestTheBuilderWiring:
 
         assert detection.evidence is None
         assert detection.observations == ()
+
+    def test_during_automatic_recovery_the_detection_is_skipped_and_marked(
+        self, structure_repair: StructureRepairRecorder
+    ) -> None:
+        """RV-01/RV-02 (#1142 correction): a configured Toolbox is still never called during recovery.
+
+        Unlike the no-``toolbox`` case above, a Toolbox is configured here, so
+        an unmarked ``LayoutDetection(evidence=None)`` would be
+        indistinguishable from a real negative result. The observation is
+        what lets ``payload._is_payload_cacheable`` keep the rebuilt payload
+        out of the cache.
+        """
+        elements = _column_elements()
+
+        with automatic_recovery():
+            detection = document_layout_evidence(
+                build_manifest(elements, []),
+                page_sizes={1: (100.0, 100.0)},
+                toolbox=structure_toolbox(),
+            )
+
+        assert detection.evidence is None
+        assert [observation.kind for observation in detection.observations] == [
+            LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND
+        ]
+        assert structure_repair.requests == []
 
 
 def test_execute_requests_verifies_the_binding(
