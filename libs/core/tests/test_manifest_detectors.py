@@ -16,15 +16,14 @@ from acessilia_core.manifest.detectors import (
     MAX_ID_SUFFIX,
     VLM_JUDGE_METHODS,
     NeedCandidate,
+    detect_counted_page_needs,
     detect_fusion_needs,
     detect_legacy_unicode_needs,
-    detect_line_numbers_need,
     detect_page_fusion_needs,
     detect_page_layout_needs,
     detect_reading_order_need,
     detect_tail_join_need,
     detect_text_and_formula_normalizations,
-    detect_verse_chunk_need,
     materialize_needs,
     needs_vlm_judge,
     obligation_suffix,
@@ -323,23 +322,31 @@ def test_detect_reading_order_need_without_evidence_emits_nothing() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_detect_verse_chunk_need_fires_on_long_record_block() -> None:
+def test_detect_counted_page_needs_reads_the_capability_counts() -> None:
     el = _element("el-rec", "paragraph", text="Entry 1 1")
 
-    candidate = detect_verse_chunk_need([el], verse_chunks={"el-rec": 3})
-    assert candidate is not None
-    assert candidate.kind == "chunk-verse"
-    assert candidate.targets == [el]
-    assert candidate.evidence == {"chunks": 3}
+    [verse] = detect_counted_page_needs(
+        [el], verse_chunks={"el-rec": 3}, line_numbers={}
+    )
+    assert verse.kind == "chunk-verse"
+    assert verse.targets == [el]
+    assert verse.evidence == {"chunks": 3}
 
     prose = _element("el-prose", "paragraph", text="A single normal paragraph.")
-    assert detect_verse_chunk_need([prose], verse_chunks={}) is None
+    assert (
+        detect_counted_page_needs([prose], verse_chunks={}, line_numbers={}) == []
+    )
 
 
-def test_detect_verse_chunk_need_ignores_another_pages_blocks() -> None:
+def test_detect_counted_page_needs_ignores_another_pages_blocks() -> None:
     el = _element("el-rec", "paragraph", text="Entry 1 1")
 
-    assert detect_verse_chunk_need([el], verse_chunks={"el-other": 4}) is None
+    assert (
+        detect_counted_page_needs(
+            [el], verse_chunks={"el-other": 4}, line_numbers={"el-other": 2}
+        )
+        == []
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -347,16 +354,29 @@ def test_detect_verse_chunk_need_ignores_another_pages_blocks() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_detect_line_numbers_need_fires_on_numbered_lines() -> None:
+def test_detect_counted_page_needs_flags_marginal_line_numbers() -> None:
     el = _element("el-verse", "paragraph", text="word " * 30)
 
-    candidate = detect_line_numbers_need([el], line_numbers={"el-verse": 4})
-    assert candidate is not None
-    assert candidate.kind == "extract-line-numbers"
-    assert candidate.targets == [el]
-    assert candidate.evidence == {"count": 4}
+    [need] = detect_counted_page_needs(
+        [el], verse_chunks={}, line_numbers={"el-verse": 4}
+    )
+    assert need.kind == "extract-line-numbers"
+    assert need.targets == [el]
+    assert need.evidence == {"count": 4}
 
-    assert detect_line_numbers_need([el], line_numbers={}) is None
+
+def test_detect_counted_page_needs_emits_both_kinds_on_one_page() -> None:
+    verse = _element("el-verse", "paragraph", text="Entry 1 1")
+    numbered = _element("el-numbered", "paragraph", text="word " * 30)
+
+    needs = detect_counted_page_needs(
+        [verse, numbered],
+        verse_chunks={"el-verse": 2},
+        line_numbers={"el-numbered": 3},
+    )
+
+    assert [need.kind for need in needs] == ["chunk-verse", "extract-line-numbers"]
+    assert [need.evidence for need in needs] == [{"chunks": 2}, {"count": 3}]
 
 
 # ---------------------------------------------------------------------------

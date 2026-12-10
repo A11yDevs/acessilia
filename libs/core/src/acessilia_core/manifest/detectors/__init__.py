@@ -19,11 +19,10 @@ from acessilia_core.manifest.detectors.fusion import (
 )
 from acessilia_core.manifest.detectors.layout import (
     LayoutRepairEvidence,
-    detect_line_numbers_need,
+    detect_counted_page_needs,
     detect_page_layout_needs,
     detect_reading_order_need,
     detect_tail_join_need,
-    detect_verse_chunk_need,
     pages_by_number,
 )
 from acessilia_core.manifest.detectors.text import (
@@ -138,13 +137,12 @@ __all__ = [
     "collect_document_needs",
     "detect_fusion_needs",
     "detect_legacy_unicode_needs",
-    "detect_line_numbers_need",
+    "detect_counted_page_needs",
     "detect_page_fusion_needs",
     "detect_page_layout_needs",
     "detect_reading_order_need",
     "detect_tail_join_need",
     "detect_text_and_formula_normalizations",
-    "detect_verse_chunk_need",
     "inspect_document_needs",
     "legacy_unicode_eligible_targets",
     "materialize_needs",

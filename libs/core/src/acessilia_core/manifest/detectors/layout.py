@@ -273,36 +273,47 @@ def detect_reading_order_need(
     )
 
 
-def detect_verse_chunk_need(
+def _page_total(
+    text_elements: list[ManifestElement], counts: Mapping[str, int]
+) -> int:
+    """The capability's count over this page's own text elements, summed.
+
+    Evidence keyed by an element another page owns never contributes: a stale
+    element id must not raise a need here, the same correlation rule the
+    reading-order and tail-join detectors apply.
+    """
+    page_ids = {item.id for item in text_elements}
+    return sum(value for element_id, value in counts.items() if element_id in page_ids)
+
+
+#: The counted detections: need kind, and the evidence key the caller expects
+#: (``docs``/``#612`` keep both shapes stable).
+_COUNTED_NEEDS: tuple[tuple[str, str], ...] = (
+    ("chunk-verse", "chunks"),
+    ("extract-line-numbers", "count"),
+)
+
+
+def detect_counted_page_needs(
     text_elements: list[ManifestElement],
     *,
     verse_chunks: Mapping[str, int],
-) -> NeedCandidate | None:
-    """Detect multi-line verse/record blocks the capability would chunk."""
-    page_ids = {item.id for item in text_elements}
-    chunks = sum(
-        count for element_id, count in verse_chunks.items() if element_id in page_ids
-    )
-    if not chunks:
-        return None
-    return NeedCandidate("chunk-verse", text_elements, {"chunks": chunks})
-
-
-def detect_line_numbers_need(
-    text_elements: list[ManifestElement],
-    *,
     line_numbers: Mapping[str, int],
-) -> NeedCandidate | None:
-    """Detect marginal line numbers the capability would split into their own blocks."""
-    page_ids = {item.id for item in text_elements}
-    count = sum(
-        numbers
-        for element_id, numbers in line_numbers.items()
-        if element_id in page_ids
-    )
-    if not count:
-        return None
-    return NeedCandidate("extract-line-numbers", text_elements, {"count": count})
+) -> list[NeedCandidate]:
+    """The page's counted detections: verse/record chunks and marginal numbers.
+
+    One function for both because they read the same evidence the same way --
+    the capability's per-block count, summed over this page's own blocks -- and
+    differ only in the need kind and the evidence key. Each is emitted on its
+    own condition, so a page may need either, both or neither.
+    """
+    counts = {"chunks": verse_chunks, "count": line_numbers}
+    found: list[NeedCandidate] = []
+    for kind, key in _COUNTED_NEEDS:
+        total = _page_total(text_elements, counts[key])
+        if total:
+            found.append(NeedCandidate(kind, text_elements, {key: total}))
+    return found
 
 
 def detect_tail_join_need(
@@ -365,17 +376,18 @@ def detect_page_layout_needs(
         text_elements = text_blocks_of(page_elements)
         if not text_elements:
             continue
-        for detected in (
-            detect_verse_chunk_need(
-                text_elements, verse_chunks=page_evidence.verse_chunks
-            ),
-            detect_line_numbers_need(
-                text_elements, line_numbers=page_evidence.line_numbers
-            ),
-            detect_tail_join_need(text_elements, evidence=page_evidence.tail_join),
-        ):
-            if detected is not None:
-                candidates.append(detected)
+        candidates.extend(
+            detect_counted_page_needs(
+                text_elements,
+                verse_chunks=page_evidence.verse_chunks,
+                line_numbers=page_evidence.line_numbers,
+            )
+        )
+        tail_join = detect_tail_join_need(
+            text_elements, evidence=page_evidence.tail_join
+        )
+        if tail_join is not None:
+            candidates.append(tail_join)
     return candidates
 
 
@@ -390,11 +402,10 @@ __all__ = [
     "ReadingOrderEvidence",
     "TailJoinEvidence",
     "block_inputs",
-    "detect_line_numbers_need",
+    "detect_counted_page_needs",
     "detect_page_layout_needs",
     "detect_reading_order_need",
     "detect_tail_join_need",
-    "detect_verse_chunk_need",
     "layout_repair_inputs",
     "pages_by_number",
     "positioned_inputs",

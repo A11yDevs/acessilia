@@ -370,41 +370,31 @@ def _list_field(document: dict[str, Any], field_name: str) -> list[Any]:
     return value
 
 
-def _value(item: Any, key: str, name: str) -> Any:
-    """``item[key]``, or a contract violation naming what was missing."""
+def _checked(item: Any, key: str, name: str, expected: type) -> Any:
+    """``item[key]`` when its type is exactly ``expected``, or a violation.
+
+    ``type(value) is expected`` on purpose: ``True`` is an ``int`` in Python,
+    and a boolean where the contract publishes a count would otherwise pass.
+    """
     value = item.get(key) if isinstance(item, dict) else None
-    if value is None:
+    if type(value) is not expected:
         raise ToolboxProviderOutputInvalid(
-            f"The Toolbox structure repair {name} answered without {key}"
+            f"The Toolbox structure repair {name} answered without a "
+            f"{expected.__name__} {key}"
         )
     return value
 
 
 def _text(item: Any, key: str, name: str) -> str:
-    value = _value(item, key, name)
-    if not isinstance(value, str):
-        raise ToolboxProviderOutputInvalid(
-            f"The Toolbox structure repair {name} answered with a non-string {key}"
-        )
-    return value
+    return _checked(item, key, name, str)
 
 
 def _integer(item: Any, key: str, name: str) -> int:
-    value = _value(item, key, name)
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise ToolboxProviderOutputInvalid(
-            f"The Toolbox structure repair {name} answered with a non-integer {key}"
-        )
-    return value
+    return _checked(item, key, name, int)
 
 
 def _flag(item: Any, key: str, name: str) -> bool:
-    value = _value(item, key, name)
-    if not isinstance(value, bool):
-        raise ToolboxProviderOutputInvalid(
-            f"The Toolbox structure repair {name} answered with a non-boolean {key}"
-        )
-    return value
+    return _checked(item, key, name, bool)
 
 
 def parse_repair_headings(document: dict[str, Any]) -> tuple[HeadingUpdate, ...]:
