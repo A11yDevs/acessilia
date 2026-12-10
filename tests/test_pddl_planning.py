@@ -350,7 +350,7 @@ class TestV23Costs:
             "tailjoin", "tailjoin-positioned", "verse-chunker",
             "line-number-extractor", "norm-fix",
         )
-        model_based = ("vlm-pairwise-judge", "table-specialist", "dual-provider-fusion")
+        model_based = ("vlm-pairwise-judge", "dual-provider-fusion")
         assert max(C[m] for m in deterministic) < min(C[m] for m in model_based)
 
     def test_human_review_e_o_mais_caro(self):

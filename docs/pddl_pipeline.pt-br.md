@@ -343,19 +343,9 @@ núcleo determinístico + envelope Agno opcional que o agente
 Informacional-Estrutural. Veja [docstruct_algorithms.pt-br.md](docstruct_algorithms.pt-br.md)
 para saber como funcionam os algoritmos subjacentes.
 
-### 5.3 Agentes adicionados para o Dr.DocBench (PR #125)
+### 5.3 Ferramentas de pós-processamento adicionadas para o Dr.DocBench (PR #125)
 
-Mais quatro agentes seguem o mesmo padrão (método `process_*` puro + envelope
-JSON), cada um envolvendo uma política determinística do `docstruct`:
-
-| Agente | Ferramentas | Biblioteca |
-|---|---|---|
-| `AdjudicationAgent` | `route_page`, `decide_from_transcription`, `filter_decisions`, `judge_pair`, `should_judge`, `select_page`, `swap_low_agreement`, `oracle_headroom` | `fusion.adjudication`, `fusion.judge`, `fusion.page_select`, `fusion.oracle` |
-| `PageLevelAgent` | `fuse_page`, `select_page`, `swap_low_agreement`, `page_agreement`, `join_tail`, `move_header_footer_to_end`, `upscale_factor`, `decide_orientation` | `fusion.page_select`, `fusion.tailjoin`, `fusion.hf_end`, `imaging.policy` |
-| `OrderAdjudicationAgent` | `parse_order`, `kendall_tau`, `complete_order`, `adjudicate_order`, `refine_reading_order` | `fusion.xycut` |
-| `TableSpecialistAgent` | `extract_table`, `normalize_table`, `is_valid_table`, `build_candidates`, `select_table`, `select_greedy` | `fusion.table_specialist` |
-
-O `FusionAgent` também ganhou as ferramentas de pós-processamento determinístico
+O `FusionAgent` ganhou as ferramentas de pós-processamento determinístico
 (`chunk_verse`, `extract_line_numbers`, `join_tail`, `guard_repetition`,
 `normalize_text`, `normalize_formula`, `refine_reading_order`,
 `move_header_footer_to_end`).

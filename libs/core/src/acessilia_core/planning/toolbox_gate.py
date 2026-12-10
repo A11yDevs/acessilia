@@ -342,9 +342,7 @@ LOCAL_METHODS: dict[str, tuple[str, str]] = {
 }
 
 #: Methods with a cost but no handler: never available, so never planned.
-NEVER_AVAILABLE_METHODS: dict[str, str] = {
-    "table-specialist": "no handler registered (#804)",
-}
+NEVER_AVAILABLE_METHODS: dict[str, str] = {}
 
 
 @dataclass(frozen=True)
