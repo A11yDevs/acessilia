@@ -264,7 +264,7 @@ def _judge_evidence(
         outcome,
         applied=applied,
         reason=reason,
-        applied_detail={
+        detail={
             **detail,
             "judged_pages": sorted(judged),
             "agreed_pages": sorted(

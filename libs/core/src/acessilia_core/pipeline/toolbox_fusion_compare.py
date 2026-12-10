@@ -43,7 +43,9 @@ are separate on purpose:
   keyed before the call (H1), with a nullable response fingerprint (H2), the ids
   in the scope (H3) and opaque versions (H4), in the canonical six states. This
   module builds those decisions; :mod:`acessilia_core.pipeline.
-  fusion_compare_evidence` persists them with the method's operational evidence.
+  fusion_compare_evidence` persists them, and writes the call's telemetry beside
+  them -- no state in the artifact, so the table stays the single applied-state
+  authority (#1130 AR-02).
 
 The record therefore outlives the job the journal row belongs to, and neither
 record holds primary or secondary text, markdown or OCR.
@@ -205,8 +207,8 @@ class CompareFailure:
     retryable: bool = True
 
     def to_evidence(self) -> dict[str, Any]:
+        """The telemetry of a refused call: no canonical state (#1130 AR-02)."""
         return {
-            "state": self.applied,
             "reason": self.reason,
             "pages": list(self.pages),
             "error_type": self.error_type,
@@ -235,27 +237,27 @@ class CompareOutcome:
     def ok(self) -> bool:
         return self.failure is None
 
-    def to_evidence(self, *, state: str, applied: dict[str, Any]) -> dict[str, Any]:
-        """The operational evidence of this operation (no document content).
+    def to_telemetry(self, *, detail: Mapping[str, Any]) -> dict[str, Any]:
+        """The operational telemetry of this operation (no document content).
 
-        ``state`` is the canonical one; the durable decision itself is the
-        shared helper's record, and this artifact keeps the detail of the call:
-        the providers, the batches, the counts and the retry.
+        It carries what the durable record does not -- the providers, the
+        batches, the counts, the retry and the consumer's own page numbers -- and
+        **no decision**: the capability table is the single applied-state
+        authority, so this artifact cannot disagree with it (#1130 AR-02).
         """
-        evidence: dict[str, Any] = {
+        telemetry: dict[str, Any] = {
             "capability": CAPABILITY,
             "operation": self.operation,
             "document_id": self.context.document_id,
             "revision": self.context.revision,
             "primary_provider": self.context.primary_provider,
             "secondary_provider": self.context.secondary_provider,
-            "state": state,
             "batches": [batch.to_evidence() for batch in self.batches],
-            "applied": applied,
+            "detail": dict(detail),
         }
         if self.failure is not None:
-            evidence["failure"] = self.failure.to_evidence()
-        return evidence
+            telemetry["failure"] = self.failure.to_evidence()
+        return telemetry
 
     def decisions(self, *, applied: str, reason: str | None) -> tuple[CapabilityDecision, ...]:
         """The durable record of each atomic unit of this operation.

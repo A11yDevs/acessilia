@@ -124,7 +124,7 @@ def _handle_skeleton_order_method(
         outcome,
         applied=state,
         reason=reason,
-        applied_detail={
+        detail={
             "reordered_pages": sorted(reordered),
             "confirmed_pages": sorted(confirmed),
         },

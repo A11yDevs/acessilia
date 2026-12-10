@@ -197,7 +197,7 @@ def test_a_page_outside_the_published_bounds_never_reaches_the_wire(
 def test_the_evidence_of_a_failed_operation_names_the_pages_and_no_content(
     fusion_compare, tmp_path
 ):
-    from acessilia_core.pipeline.fusion_compare_evidence import compare_evidence
+    from acessilia_core.pipeline.fusion_compare_evidence import compare_telemetry
 
     fusion_compare.fail_over_pages = 1
     fusion_compare.fail_pages = {2}
@@ -206,12 +206,14 @@ def test_the_evidence_of_a_failed_operation_names_the_pages_and_no_content(
     element.page_number = 1
     manifest = build_manifest([element], [])
 
-    artifact = compare_evidence(
-        manifest, "ob-1", outcome, state="degraded", applied={}, data_dir=tmp_path
+    artifact = compare_telemetry(
+        manifest, "ob-1", outcome, detail={}, data_dir=tmp_path
     )
 
     evidence = json.loads(Path(artifact.path).read_text(encoding="utf-8"))
-    assert evidence["state"] == "degraded"
+    # AR-02: the artifact is telemetry, so it carries no applied state.
+    assert "state" not in evidence
+    assert "applied" not in evidence
     assert evidence["failure"]["pages"] == [2]
     assert evidence["failure"]["retryable"] is True
     assert evidence["obligation_id"] == "ob-1"

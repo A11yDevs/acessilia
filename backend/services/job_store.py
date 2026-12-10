@@ -531,26 +531,23 @@ CAPABILITY_RECORD_STATES: frozenset[str] = frozenset(
 )
 
 
-def current_attempt_id(task_id: str) -> str | None:
-    """The attempt the job points at, if it has one."""
-    with connection() as conn:
-        row = conn.execute(
-            "SELECT current_attempt_id FROM api_jobs WHERE task_id=?", (task_id,)
-        ).fetchone()
-    return None if row is None else row["current_attempt_id"]
+def save_capability_record(
+    task_id: str, record: Mapping[str, Any], *, attempt_id: str
+) -> None:
+    """Store one capability decision under the attempt the execution holds.
 
-
-def save_capability_record(task_id: str, record: Mapping[str, Any]) -> bool:
-    """Store one capability decision under the job's current attempt.
+    The attempt is passed in, never resolved from ``api_jobs.current_attempt_id``:
+    a failed attempt-start can leave that pointer on the preceding attempt, and a
+    record attributed to the wrong attempt corrupts the audit trail this table
+    exists for (#1130 AR-01). A caller with no persisted attempt omits the write
+    instead of falling back to the pointer.
 
     The key is the one the shared helper builds -- capability, operation, scope
     and input_digest -- so retrying the same decision replaces its row instead
-    of adding a second one. Returns whether a row was written: a job without an
-    attempt row has nowhere to attach it, and the caller keeps its own evidence.
+    of adding a second one.
     """
-    attempt_id = current_attempt_id(task_id)
     if not attempt_id:
-        return False
+        raise ValueError("a capability record needs the attempt it belongs to")
     applied = str(record.get("applied") or "")
     if applied not in CAPABILITY_RECORD_STATES:
         raise ValueError(f"unknown capability state: {applied!r}")
@@ -584,7 +581,6 @@ def save_capability_record(task_id: str, record: Mapping[str, Any]) -> bool:
                 time.time(),
             ),
         )
-    return True
 
 
 def load_capability_records(

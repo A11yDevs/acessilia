@@ -295,7 +295,7 @@ def _handle_rescue_omitted_method(
             outcome,
             applied="adopted",
             reason="restored" if restored else "confirmed",
-            applied_detail={
+            detail={
                 "insertions": dict(sorted(restored.items())),
                 "pages_without_content": sorted(complete),
                 "primary_kept_pages": sorted(kept),

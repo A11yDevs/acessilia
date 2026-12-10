@@ -201,7 +201,7 @@ def _handle_table_smart_fusion_method(
             outcome,
             applied="adopted",
             reason="preference-secondary" if adopted else "confirmed",
-            applied_detail={
+            detail={
                 "tables": len(decided),
                 "reasons": dict(sorted(reasons.items())),
             },

@@ -57,7 +57,7 @@ def _record(**overrides) -> dict:
 def test_a_decision_is_stored_under_the_current_attempt(tmp_path, monkeypatch) -> None:
     _attempt(tmp_path, monkeypatch)
 
-    assert job_store.save_capability_record(TASK, _record()) is True
+    job_store.save_capability_record(TASK, _record(), attempt_id="attempt-a")
 
     [stored] = job_store.load_capability_records(TASK)
     assert stored["task_id"] == TASK
@@ -80,8 +80,12 @@ def test_the_same_decision_again_replaces_its_row(tmp_path, monkeypatch) -> None
     """The key is capability, operation, scope and digest: a retry does not duplicate."""
     _attempt(tmp_path, monkeypatch)
 
-    job_store.save_capability_record(TASK, _record(applied="degraded", reason="timeout"))
-    job_store.save_capability_record(TASK, _record(applied="adopted", reason="reordered"))
+    job_store.save_capability_record(
+        TASK, _record(applied="degraded", reason="timeout"), attempt_id="attempt-a"
+    )
+    job_store.save_capability_record(
+        TASK, _record(applied="adopted", reason="reordered"), attempt_id="attempt-a"
+    )
 
     [stored] = job_store.load_capability_records(TASK)
     assert stored["applied"] == "adopted"
@@ -90,13 +94,17 @@ def test_the_same_decision_again_replaces_its_row(tmp_path, monkeypatch) -> None
 
 def test_two_attempts_keep_their_own_records(tmp_path, monkeypatch) -> None:
     _attempt(tmp_path, monkeypatch, "attempt-a")
-    job_store.save_capability_record(TASK, _record(applied="degraded"))
+    job_store.save_capability_record(
+        TASK, _record(applied="degraded"), attempt_id="attempt-a"
+    )
     job_store.save_attempt_start(
         TASK,
         {"id": "attempt-b", "captured_at": "2026-12-10T11:00:00+00:00", "resumed": True},
         {"schema": "acessilia/effective-configuration@2", "attempt": {"id": "attempt-b"}},
     )
-    job_store.save_capability_record(TASK, _record(applied="adopted"))
+    job_store.save_capability_record(
+        TASK, _record(applied="adopted"), attempt_id="attempt-b"
+    )
 
     assert [
         record["applied"] for record in job_store.load_capability_records(TASK, attempt_id="attempt-a")
@@ -106,18 +114,55 @@ def test_two_attempts_keep_their_own_records(tmp_path, monkeypatch) -> None:
     ] == ["adopted"]
 
 
-def test_a_job_without_an_attempt_has_nowhere_to_attach_the_record(tmp_path, monkeypatch) -> None:
+def test_a_job_without_an_attempt_has_nowhere_to_attach_the_record(
+    tmp_path, monkeypatch
+) -> None:
+    from backend.services.run_ports import service_run_ports
+
     _job(tmp_path, monkeypatch)
 
-    assert job_store.save_capability_record(TASK, _record()) is False
+    # No attempt was persisted for this execution: the port is absent, so the
+    # write is omitted instead of landing on the job's pointer (AR-01).
+    assert service_run_ports(TASK, attempt_id=None).capability_records is None
     assert job_store.load_capability_records(TASK) == []
+
+
+def test_an_attempt_is_required_and_never_resolved_from_the_pointer(
+    tmp_path, monkeypatch
+) -> None:
+    """AR-01: an earlier attempt on the pointer never receives the record."""
+    _attempt(tmp_path, monkeypatch, "attempt-old")
+    job_store.save_attempt_start(
+        TASK,
+        {"id": "attempt-new", "captured_at": "2026-12-10T12:00:00+00:00", "resumed": True},
+        {"schema": "acessilia/effective-configuration@2", "attempt": {"id": "attempt-new"}},
+    )
+    # A failed attempt-start for a third run leaves the pointer on attempt-new...
+    with job_store.connection() as conn:
+        conn.execute(
+            "UPDATE api_jobs SET current_attempt_id='attempt-new' WHERE task_id=?", (TASK,)
+        )
+
+    # ...and the run without a persisted attempt writes nothing at all.
+    from backend.services.run_ports import service_run_ports
+
+    ports = service_run_ports(TASK, attempt_id=None)
+    assert ports.capability_records is None
+
+    with pytest.raises(ValueError, match="attempt"):
+        job_store.save_capability_record(TASK, _record(), attempt_id="")
+
+    assert job_store.load_capability_records(TASK, attempt_id="attempt-old") == []
+    assert job_store.load_capability_records(TASK, attempt_id="attempt-new") == []
 
 
 def test_a_state_outside_the_canonical_vocabulary_is_refused(tmp_path, monkeypatch) -> None:
     _attempt(tmp_path, monkeypatch)
 
     with pytest.raises(ValueError, match="capability state"):
-        job_store.save_capability_record(TASK, _record(applied="confirmed"))
+        job_store.save_capability_record(
+        TASK, _record(applied="confirmed"), attempt_id="attempt-a"
+    )
 
 
 def test_deleting_the_job_removes_its_records_in_the_same_transaction(
@@ -125,7 +170,7 @@ def test_deleting_the_job_removes_its_records_in_the_same_transaction(
 ) -> None:
     """No orphan record survives the job record it belongs to."""
     _attempt(tmp_path, monkeypatch)
-    job_store.save_capability_record(TASK, _record())
+    job_store.save_capability_record(TASK, _record(), attempt_id="attempt-a")
 
     job_store.delete_request(TASK)
 
@@ -176,7 +221,7 @@ def test_the_run_ports_carry_the_store_for_a_job(tmp_path, monkeypatch) -> None:
     _attempt(tmp_path, monkeypatch)
     from backend.services.run_ports import service_run_ports
 
-    ports = service_run_ports(TASK)
+    ports = service_run_ports(TASK, attempt_id="attempt-a")
 
     assert isinstance(ports.capability_records, JobCapabilityRecords)
     ports.capability_records.record(_record())
@@ -193,7 +238,7 @@ def test_the_ports_of_a_run_without_a_job_have_no_store() -> None:
 
 def test_the_record_holds_no_document_content(tmp_path, monkeypatch) -> None:
     _attempt(tmp_path, monkeypatch)
-    job_store.save_capability_record(TASK, _record())
+    job_store.save_capability_record(TASK, _record(), attempt_id="attempt-a")
 
     with job_store.connection() as conn:
         row = conn.execute(
@@ -231,3 +276,43 @@ def test_a_cached_payload_with_a_capability_failure_is_not_reused(
 
     assert _usable_cache(payload, service_settings) is None
     assert _usable_cache(clean, service_settings) is clean
+
+
+def test_a_failed_attempt_start_never_writes_onto_the_earlier_attempt(
+    tmp_path, monkeypatch
+) -> None:
+    """AR-01 acceptance: the attempt comes from the execution, not the pointer.
+
+    The job already has an attempt. The service fails while creating the next
+    one, so the worker has no attempt id for this execution: the pointer still
+    names the earlier attempt, and no record may be added to it.
+    """
+    import asyncio
+
+    from backend.api import worker
+    from backend.services.run_ports import service_run_ports
+
+    _attempt(tmp_path, monkeypatch, "attempt-old")
+    monkeypatch.setattr(
+        worker, "effective_configuration", lambda *args, **kwargs: {"attempt": {}}
+    )
+
+    def failed_start(*_args, **_kwargs):
+        raise OSError("configuration snapshot not persisted")
+
+    monkeypatch.setattr(worker, "save_attempt_start", failed_start)
+
+    attempt_id = asyncio.run(
+        worker.JobExecutor()._start_attempt(
+            TASK,
+            worker.ApiJob(task_id=TASK, file_path=tmp_path / "a.pdf", filename="a.pdf"),
+            object(),
+            settings,
+            resumed=True,
+        )
+    )
+
+    assert attempt_id is None
+    ports = service_run_ports(TASK, attempt_id=attempt_id)
+    assert ports.capability_records is None
+    assert job_store.load_capability_records(TASK, attempt_id="attempt-old") == []

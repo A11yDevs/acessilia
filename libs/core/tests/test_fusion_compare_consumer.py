@@ -299,11 +299,12 @@ def test_skeleton_order_never_falls_back_to_a_local_order(fusion_compare, tmp_pa
         }
     ]
     assert _without_marker(manifest) == _without_marker_before(before)
-    # The refused call is evidence on the method, with the reason and no content.
+    # The refused call leaves telemetry on the method, with the reason and no
+    # content; the applied state is the durable record (AR-02).
     [artifact] = result.artifacts
     evidence = json.loads(Path(artifact.path).read_text(encoding="utf-8"))
-    assert evidence["state"] == "degraded"
-    assert evidence["failure"]["state"] == "degraded"
+    assert "state" not in evidence
+    assert "state" not in evidence["failure"]
     assert evidence["failure"]["retryable"] is True
     assert "Beta body text" not in json.dumps(evidence)
 
@@ -724,7 +725,7 @@ def test_a_rescue_too_large_for_one_request_is_refused_before_sending(
     assert [item.kind for item in manifest.observations] == ["capability-failure"]
     [artifact] = result.artifacts
     evidence = json.loads(Path(artifact.path).read_text(encoding="utf-8"))
-    assert evidence["failure"]["state"] == "degraded"
+    assert "state" not in evidence["failure"]
     assert evidence["failure"]["retryable"] is False
 
 
@@ -966,7 +967,7 @@ def test_the_journal_records_the_binding_the_evidence_names(fusion_compare, tmp_
     [batch] = evidence["batches"]
     assert batch["operation_id"] == "operation-1"
     assert batch["request_fingerprint"].startswith("sha256:")
-    assert evidence["state"] == "adopted"
+    assert "state" not in evidence
 
 
 def test_the_evidence_names_the_binding_and_no_document_text(fusion_compare, tmp_path):
@@ -991,7 +992,7 @@ def test_the_evidence_names_the_binding_and_no_document_text(fusion_compare, tmp
         "provider",
         "strategy",
     }
-    assert evidence["applied"]["tables"] == 1
+    assert evidence["detail"]["tables"] == 1
     serialized = json.dumps(evidence)
     assert "secret cell text" not in serialized
     assert "adopted cells" not in serialized
@@ -1235,3 +1236,33 @@ def test_a_consumer_that_lost_its_port_writes_nothing_but_still_applies(
 
     assert result.success is True
     assert result.artifacts
+
+
+def test_the_artifact_is_telemetry_and_never_repeats_the_decision(
+    fusion_compare, tmp_path
+):
+    """AR-02: the table is the single applied-state authority.
+
+    The artifact keeps the operational detail and no state, so it cannot
+    disagree with the durable record when the table write is best effort.
+    """
+    table = _element("t-1", "table", "old cells", MIDDLE, 1)
+    manifest = _table_manifest(
+        tmp_path,
+        tables=[table],
+        secondary=_secondary({1: [_block("m-1", "table", "Mass | 3 kg", MIDDLE, 1)]}),
+    )
+    store = _ConsumerStore()
+
+    result = _handle_table_smart_fusion_method(
+        manifest, "ob-table", config=CONFIG, ports=_ports_recording(store)
+    )
+
+    [record] = store.records
+    [artifact] = result.artifacts
+    evidence = json.loads(Path(artifact.path).read_text(encoding="utf-8"))
+    assert record["applied"] == "adopted"
+    assert "state" not in evidence
+    assert "applied" not in evidence
+    assert evidence["detail"]["tables"] == 1
+    assert evidence["batches"]

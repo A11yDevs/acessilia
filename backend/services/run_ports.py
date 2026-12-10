@@ -27,20 +27,27 @@ class JobCapabilityRecords:
     """The core's ``CapabilityRecords`` port for one job, on ``history.db``.
 
     Option B (#1130/#1135): the compact record of what the Core did with a
-    capability answer, a child of the job's attempt row. A job without an
-    attempt has nowhere to attach it, and the write is skipped.
+    capability answer, a child of the attempt row of *this* execution. The
+    attempt arrives with the port, so a record can never land on another
+    attempt through ``api_jobs.current_attempt_id`` (#1130 AR-01).
     """
 
-    def __init__(self, job_id: str) -> None:
+    def __init__(self, job_id: str, attempt_id: str) -> None:
         self.job_id = job_id
+        self.attempt_id = attempt_id
 
     def record(self, decision: Mapping[str, Any]) -> None:
-        """Store one decision; the store validates the canonical state."""
-        job_store.save_capability_record(self.job_id, decision)
+        """Store one decision under this execution's attempt."""
+        job_store.save_capability_record(
+            self.job_id, decision, attempt_id=self.attempt_id
+        )
 
 
 def service_run_ports(
-    task_id: str | None = None, *, outcome: RunOutcome | None = None
+    task_id: str | None = None,
+    *,
+    attempt_id: str | None = None,
+    outcome: RunOutcome | None = None,
 ) -> RunPorts:
     """The ports of a run the service hosts: the region cache on its file
     cache and, inside a job (``task_id``), that job's checkpoints and
@@ -49,6 +56,13 @@ def service_run_ports(
 
     ``outcome`` is the attempt's mutable result record (#944); a run without
     one gets a fresh object that nobody reads.
+
+    ``attempt_id`` is the attempt this execution started, when the service
+    persisted one. It is passed, never resolved from the job's current pointer:
+    a failed attempt-start leaves that pointer on the preceding attempt, so the
+    durable capability records would be attributed to a run that did not make
+    them (#1130 AR-01). Without it there is no attempt to attach a record to and
+    the port is absent, so the write is omitted rather than misattributed.
     """
     return RunPorts(
         region_cache=ContentCache(),
@@ -56,7 +70,11 @@ def service_run_ports(
         operations=JobOperations(task_id) if task_id else None,
         outcome=outcome or RunOutcome(),
         admission=model_call_metrics,
-        capability_records=JobCapabilityRecords(task_id) if task_id else None,
+        capability_records=(
+            JobCapabilityRecords(task_id, attempt_id)
+            if task_id and attempt_id
+            else None
+        ),
     )
 
 
