@@ -1,10 +1,10 @@
 # Core-804 C-08 & C-09 Implementation Addendum
 
-**Status:** R3 In Review — ratification of this exact revision is the maintainer’s decision. Supersedes the R2 merged in PR #1150 and R1 submitted in PR #1149, closed without merge.
+**Status:** R4 In Review — ratification of this exact revision is the maintainer’s decision. Supersedes the R3 merged in PR #1151, the R2 merged in PR #1150, and R1 submitted in PR #1149, closed without merge.
 **Author:** Acessilia Architect
 **Original authorship:** 2026-12-08
-**R3 base:** Core develop `853963bd8453ce9d34a1557e268dc52f0406855e`; carried-forward Toolbox baseline `a0481dd4d0acad240ae9aa617b694326660a052a`.
-**R3 date:** 2026-12-10.
+**R4 base:** Core develop `8ea0b30aac904670cf65994c709f8c92f6245702`; carried-forward Toolbox baseline `a0481dd4d0acad240ae9aa617b694326660a052a`.
+**R4 date:** 2026-12-10.
 **Publication provenance:** authored locally on 2026-12-08; R1 was published in closed, unmerged PR #1149. Original local source: `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-c08-c09-implementation-addendum.md`.
 **Scope:** Implementation-ready specifications for C-08 (`pdf.render@3` + `math.recognize@2`) and C-09 (`document.math.mark_inline@1`) of the accepted F2/F3 design tranche for issue #804.
 
@@ -16,13 +16,13 @@
 
 - **Parent issue:** #804 — "Migrate supported document computation to the Toolbox and retire local paths" (milestone 0.3.0)
 - **Accepted F2/F3 design:** decisions `D-F2-1`…`D-F2-5`, `D-F3-1`…`D-F3-6` ratified; `D-F3-2` (Option A: publish `math.recognize@2`), `D-F3-3` (Option A, applied to deployed state by preserving `pdf.render@2` and adding versioned `pdf.render@3`/`artifact/image@3`), `D-F3-4` (Option A for 0.3.0: migrate Docstruct computation, keep VLM gateway in Core).
-- **Design document:** `core-804-f2-f3-toolbox-contracts-and-integration.md` (accepted revision including updated Section 9), located at `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`. R3 reconciles with **Section 2.6** (`pdf.render`/`math.recognize`) and **Section 2.7** (`document.math.mark_inline@1`) of that document, preserving the deployed `pdf.render@2` surface and adding the ratification-requested operational details for `pdf.render@3`/`artifact/image@3`.
+- **Design document:** `core-804-f2-f3-toolbox-contracts-and-integration.md` (accepted revision including updated Section 9), located at `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`. R4 reconciles with **Section 2.6** (`pdf.render`/`math.recognize`) and **Section 2.7** (`document.math.mark_inline@1`) of that document, preserving the deployed `pdf.render@2` surface and adding the ratification-requested operational details for `pdf.render@3`/`artifact/image@3`.
 
 ### 1.2 SHAs and Issues Used as Evidence
 
 | Artifact | Reference | SHA / State |
 |----------|-----------|-------------|
-| Core develop (R3 base) | `A11yDevs/acessilia` | `853963bd8453ce9d34a1557e268dc52f0406855e` (R2 integration commit, PR #1150) |
+| Core develop (R4 base) | `A11yDevs/acessilia` | `8ea0b30aac904670cf65994c709f8c92f6245702` (R3 integration commit, PR #1151) |
 | Toolbox develop (R2 revalidation baseline) | `A11yDevs/acessilia-toolbox` | `a0481dd4d0acad240ae9aa617b694326660a052a` |
 | Original authorship snapshots | Core / Toolbox | `603b141b` / `6d972c7b`, historical snapshots from 2026-12-08, not current develop state |
 | Design document (authoritative for contracts) | `core-804-f2-f3-toolbox-contracts-and-integration.md` | Accepted revision with Section 9 update (2026-12-08) |
@@ -179,7 +179,7 @@ The Core SDK v2 recognition call passes `artifact_id` and the optional context p
 - `recognized` requires at least one ranked candidate. `legitimate_absence` requires an explicit sidecar signal, returns `candidates: []`, and sets both `equation_number.label` and `equation_number.stripped_latex` to empty strings. It does not require a top candidate.
 - The adapter maps only explicit sidecar `outcome: "legitimate_absence"` to this success result. Empty/missing `latex` without that signal is invalid provider output (502 per ADR-0040), not inferred absence. The sidecar response contract must include an explicit outcome for no formula.
 - The provider writes `recognition_mode: "remote_ocr"`; the shared cache layer writes `cache_only`. Core records `crop_only` and `vlm_fallback` in Core execution evidence, not in the Toolbox provider result. The Toolbox result enum is only `remote_ocr`/`cache_only`.
-- Malformed output is `ProviderOutputInvalidError` (502); provider unavailable is 503; cancellation is terminal 499 and never triggers VLM fallback. VLM decision/fallback remains in Core per D-F3-4.
+- Malformed output is `ProviderOutputInvalidError` (502); provider unavailable is 503; cancellation is terminal 409 `operation_cancelled` and never triggers VLM fallback. VLM decision/fallback remains in Core per D-F3-4.
 
 ### 3.4 DTO, Provider Configuration and Generated Artifacts
 
@@ -227,7 +227,7 @@ Keep provider descriptor `rapid-latex-ocr` version `0.1`, transport `http`, endp
 ### 4.2 Gate Requirement and Fail-Closed Behavior
 
 - **Gate:** `ToolboxGate.require_capability("math.recognize", 2)` and `ToolboxGate.require_capability("pdf.render", 3)` before the corresponding handler executes; existing v2 callers retain the `pdf.render@2` client.
-- **Fail-closed:** If capability unavailable, returns `ProviderExecutionError` (502), times out, or `OperationCancelledError` (499), the handler returns `MethodResult(success=False, validated=False, message=<localized failure>)` and **does not** fall back to local recognition, ranked candidates, or VLM.
+- **Fail-closed:** If capability unavailable, returns `ProviderExecutionError` (502), times out, or `OperationCancelledError` (409, `operation_cancelled`), the handler returns `MethodResult(success=False, validated=False, message=<localized failure>)` and **does not** fall back to local recognition, ranked candidates, or VLM.
 - **#1082 enforcement:** The cancellation fix is merged in #1134; preserve terminal `ToolboxOperationCancelled` propagation in new code and do not trigger fallback.
 
 ### 4.3 Removed Core/SDK Logic (Per Design Section 2.6)
@@ -452,7 +452,7 @@ Per the accepted design (Section 2.7):
 | **`claimed_overlays`** | Overlay candidates that the capability identifies as inline math hosts. Core uses `outcome="inline-math"` to mark them resolved (prevents duplicate claiming by `formula-recognizer`). |
 | **Table cell marking** | `elements` with `type="table"` and `table_ast` receive inline math marks inside cells via `placements` → cell bbox mapping. |
 | **Reuses `pymupdf-pdf` internally** | Toolbox calls `pymupdf-pdf` provider (already registered) to extract spans from `source_artifact_id`. No raw spans cross the boundary (ADR-0032). |
-| **Error taxonomy** | Reuses: `InvalidInputError` (400), `UnsupportedMediaTypeError` (415), `ProviderOutputInvalidError` (502), `ProviderUnavailableError` (503), `OperationCancelledError` (499). |
+| **Error taxonomy** | Reuses: `InvalidInputError` (400), `UnsupportedMediaTypeError` (415), `ProviderOutputInvalidError` (502), `ProviderUnavailableError` (503), `OperationCancelledError` (409, `operation_cancelled`). |
 | **Cache identity** | Key: `request_fingerprint` + `docstruct` version + `pymupdf` version + `docstruct_math` version. |
 
 ### 5.4 DTO Shapes and Provider Registration
@@ -513,7 +513,7 @@ class DocstructMathProvider(ProviderAdapter):
 | **`spans_by_page` path** | Fixture spans → identical marking logic, no `pymupdf` call | New (test-only) |
 | **Idempotency** | Same request → same `request_fingerprint`, `binding.versions`, results | PR #277, #284 |
 | **Cache invalidation** | Bump `docstruct`/`pymupdf`/`docstruct_math` version → new cache key | PR #277, #284 |
-| **Error taxonomy** | Invalid input → 400; unsupported media → 415; algorithm panic → 502; cancellation → 499 | PR #284 |
+| **Error taxonomy** | Invalid input → 400; unsupported media → 415; algorithm panic → 502; cancellation → 409 `operation_cancelled` | PR #284 |
 | **DTO round-trip** | Request/result serialize/deserialize with `extra="forbid"` | PR #284 |
 | **Schema freshness** | JSON schemas match `OperationalDTO` models | `test_schema_files.py` |
 
@@ -763,7 +763,8 @@ All six questions were **RESOLVED** by maintainer on 2026-12-08. Decisions recor
 11. Remaining Unverified Statements (10 statements, 4 resolved per decisions)
 12. File Path and Section Summary (this section)
 13. R1/R2 historical revalidation records
-13.5 R3 Contract Additions (Q1, Q2, Q3)
+13.5 R3 Contract Additions (Q1, Q2, Q3; historical)
+13.6 R4 Factual Correction (cancellation status)
 
 ---
 
@@ -817,7 +818,7 @@ R2 was revalidated after confirming the complete refs: Core `develop` `ffd41d16c
 
 The published schemas and Core clients at the R2 base confirmed why the version split was required. The new `pdf.render@3`/`image@3` and `math.recognize@2` definitions remain design proposals; their implementation is future Toolbox/Core work. R2 was ratified through PR #1150. No code, ADR, AEP or Project was changed by that specification.
 
-### 13.5 R3 Contract Additions (Q1, Q2, Q3)
+### 13.5 R3 Contract Additions (Q1, Q2, Q3; historical)
 
 R3 supersedes the ratified R2 of PR #1150 and is based on Core develop integration commit `853963bd8453ce9d34a1557e268dc52f0406855e`. The inherited Toolbox baseline for the reviewed `pdf.render@2` surface is `a0481dd4d0acad240ae9aa617b694326660a052a`. The changes below add no capability or code; Q1, Q2(a), and Q2(d) make the R2 behavior explicit, while Q2(b), Q2(c), and Q3 add material contract semantics submitted for fresh human ratification.
 
@@ -831,3 +832,10 @@ R3 supersedes the ratified R2 of PR #1150 and is based on Core develop integrati
 | Q3 binary payload limit | `pdf.render@3` validates the effective binary payload at 32 MiB before cache lookup and provider execution; over limit returns HTTP 413 `payload_too_large`. The global deployment upload cap remains an outer limit, not a replacement. | Material addition; ratification requested |
 
 The R3 contract behavior changes are confined to `pdf.render@3` in Sections 2.1–2.5. Other textual changes only update revision/base provenance, the file-section index, and the historical R2 label. No other contract decisions changed. The exact R3 revision is submitted for maintainer ratification; no code, ADR, AEP or Project is changed.
+
+
+### 13.6 R4 factual correction — cancellation status
+
+R4 supersedes the R3 revision from PR #1151 and is based on Core develop integration commit `8ea0b30aac904670cf65994c709f8c92f6245702`. In Sections 3, 4 and 5, `OperationCancelledError` is corrected from HTTP 499 to HTTP 409 `operation_cancelled`, matching the published Toolbox contract and AEP-0001. The design document Section 0 taxonomy is aligned to the same status and code. Reference `#1003` remains because its acceptance criterion requires the contractual HTTP 409 plus `operation_cancelled` pair. These factual corrections do not change `pdf.render@3` or decisions Q1–Q3.
+
+The exact R4 revision is submitted for maintainer ratification. No code, ADR, AEP or Project was changed.

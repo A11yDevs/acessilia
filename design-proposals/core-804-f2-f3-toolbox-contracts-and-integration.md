@@ -1,14 +1,15 @@
 # Proposta arquitetural: contratos mínimos da Toolbox e integração no Core para as fatias F2 e F3 (`Core #804` / `#735`)
 
-**Status:** revisão R3 para ratificação humana da revisão exata. Substitui a R2 publicada no PR #1150, mesclado em `853963bd8453ce9d34a1557e268dc52f0406855e`, e a R1 do PR #1149. Documento originalmente autorado localmente em 2026-12-08; origem: `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`.
-**R3 revalidada:** Core `develop` `853963bd8453ce9d34a1557e268dc52f0406855e`; baseline Toolbox herdada da R2 `develop` `a0481dd4d0acad240ae9aa617b694326660a052a`; escopo C-08/C-09.
-**Data da R3:** 2026-12-10.
+**Status:** revisão R4 para ratificação humana da revisão exata. Substitui a R3 publicada no PR #1151, integrada em `8ea0b30aac904670cf65994c709f8c92f6245702`, a R2 do PR #1150 e a R1 do PR #1149. Documento originalmente autorado localmente em 2026-12-08; origem: `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`.
+**R4 revalidada:** Core `develop` `8ea0b30aac904670cf65994c709f8c92f6245702`; baseline Toolbox herdada da R3 `develop` `a0481dd4d0acad240ae9aa617b694326660a052a`; escopo C-08/C-09.
+**Data da R4:** 2026-12-10.
 **Autor:** Acessilia Architect · **Decisor final:** mantenedor (`A11yDevs/acessilia` e `A11yDevs/acessilia-toolbox`)
 **Escopo:** fatias **F2 (reparo, ordenação e resgate)** e **F3 (multimodal e matemática)** de `A11yDevs/acessilia#804` dentro de `#735`.
-**Base R3 revalidada (somente leitura, por SHA exato; escopo C-08/C-09):**
+**Base R3 (registro histórico, escopo C-08/C-09):**
 - `A11yDevs/acessilia` (`develop`): `853963bd8453ce9d34a1557e268dc52f0406855e` (merge da R2 pelo PR #1150).
-- `A11yDevs/acessilia-toolbox` (`develop`): `a0481dd4d0acad240ae9aa617b694326660a052a` (baseline Toolbox já verificada na R2; sem nova alteração de contrato nesta R3).
-- Os SHAs da revisão original de 2026-12-08 são snapshots históricos de autoria, não o estado atual; a R1 foi submetida no PR #1149, fechado sem merge, e a R2 no PR #1150, agora substituída por esta R3.
+- `A11yDevs/acessilia-toolbox` (`develop`): `a0481dd4d0acad240ae9aa617b694326660a052a` (baseline herdada na R3).
+**Base R4 revalidada:** Core `develop` `8ea0b30aac904670cf65994c709f8c92f6245702` (merge da R3 pelo PR #1151); o baseline Toolbox `a0481dd4d0acad240ae9aa617b694326660a052a` é carregado da revisão anterior, sem nova verificação nesta correção focal.
+- Os SHAs da revisão original de 2026-12-08 são snapshots históricos de autoria, não o estado atual; a R1 foi submetida no PR #1149, fechado sem merge, a R2 no PR #1150 e a R3 no PR #1151, agora substituídas por esta R4.
 
 > **Proveniência e verificação de pin:** leitura estática direta nos SHAs acima e nas issues/PRs referenciadas (`#804`, `#735`, `#980`, `#982`, `#992`, `#998`, `#1082`, `#1106`, `#1111`, `#1112`; Toolbox `#117`, `#118`, `#170`, `#264`, `#265`, `#266`, `#273`, `#277`, `#278`, `#279`, `#280`; Core PRs `#1104`, `#1105`, `#1108`). `git diff --stat docstruct-v0.6.0..42549788 -- libs/docstruct/src/docstruct/` altera apenas `__init__.py`, `canonical.py` e `text/code_reflow.py`: **todos os algoritmos de F2 e F3 são idênticos entre `docstruct 0.6.0` (Toolbox) e `0.6.1` (Core)**. O pin da Toolbox permanece em `0.6.0`; a correção de `bare_latex` em equações exige `docstruct >= 0.6.2` e é rastreada por **Toolbox #285**.
 
@@ -66,7 +67,7 @@ Todos os contratos novos seguem o padrão estrito já estabelecido em `text-norm
 - JSON Schema Draft 2020-12 (`$id: urn:a11y-devs:schema:<nome>:1.0.0`), `additionalProperties: false` em todos os objetos (exceto mapas explícitos de estatísticas/metadados quando declarados), números finitos (`allow_inf_nan=False`), chaves duplicadas recusadas, limites explícitos de bytes/profundidade/itens.
 - **Vínculo de contexto obrigatório:** todo resultado devolve `binding: {request_fingerprint, input_digest, versions: {composition, docstruct, ...}}` e/ou `input_fingerprint` por alvo (`sha256:<64-hex>`), nunca um `ProcessingManifest` completo (`#908`, ADR-0032).
 - **Sem efeito lógico ou adoção:** nenhum contrato altera obrigações, orçamentos ou marca resultados como aceitos (PL-02 permanece exclusivo do Core).
-- **Erros tipados:** reutilizam exclusivamente a taxonomia existente (`InvalidInputError` 400, `UnsupportedMediaTypeError` 415, `ProviderOutputInvalidError` 502 [`#117`], `ProviderUnavailableError` 503, `OperationCancelledError` 499 [`#1003`]) e códigos subtipados apenas quando distinguem modos de recuperação (como `fusion_candidate_*`).
+- **Erros tipados:** reutilizam exclusivamente a taxonomia existente (`InvalidInputError` 400, `UnsupportedMediaTypeError` 415, `ProviderOutputInvalidError` 502 [`#117`], `ProviderUnavailableError` 503, `OperationCancelledError` 409 `operation_cancelled` [`#1003`]) e códigos subtipados apenas quando distinguem modos de recuperação (como `fusion_candidate_*`).
 
 ### 2.1. `document.text.repair_unicode@1` (F2-A)
 - **Entrada (`artifact/unicode-repair-request@1`, `application/json`, limite 8 MiB / 2.000 itens):**
@@ -370,3 +371,8 @@ A seção 2.6 substitui as antigas formulações inline/PDF-only e corrige os po
 ## 11. Revisão R3 — esclarecimentos e adições de contrato
 
 R3 substitui a revisão R2 do PR #1150. A base Core é o commit integrado `853963bd8453ce9d34a1557e268dc52f0406855e`; a seção 2.6 esclarece a escala de `shrink_to` e `clip_min_side` e registra a forma de `clip_used`. A definição do algoritmo `best_effort`, da fronteira de `unusable_clip` e do limite de 32 MiB com erro 413 acrescenta semântica material ao contrato e é submetida à ratificação humana desta revisão exata. Não há mudanças adicionais de contrato nesta R3.
+
+
+## 12. Revisão R4 — correção factual de cancelamento
+
+R4 substitui a R3 ratificada do PR #1151, integrada no commit `8ea0b30aac904670cf65994c709f8c92f6245702`. A Seção 0 deste documento e as seções 3, 4 e 5 do addendum alinham `OperationCancelledError` a HTTP 409 `operation_cancelled`, conforme AEP-0001 e a exigência de aceite da issue #1003. A referência `#1003` permanece correta como proveniência do contrato. A correção não altera `pdf.render@3` nem as decisões Q1–Q3. A revisão exata R4 é submetida à ratificação humana.
