@@ -1,13 +1,14 @@
 # Proposta arquitetural: contratos mínimos da Toolbox e integração no Core para as fatias F2 e F3 (`Core #804` / `#735`)
 
-**Status:** revisão R2 para ratificação humana da revisão exata. Substitui a R1 apresentada no PR #1149, fechado sem merge. Documento originalmente autorado localmente em 2026-12-08; origem: `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`.
-**R2 revalidada:** 2026-12-10, contra Core `develop` `ffd41d16c6c64a17fc577ea46f0311cad1a3cb8a` e Toolbox `develop` `a0481dd4d0acad240ae9aa617b694326660a052a`, no escopo C-08/C-09.
+**Status:** revisão R3 para ratificação humana da revisão exata. Substitui a R2 publicada no PR #1150, mesclado em `853963bd8453ce9d34a1557e268dc52f0406855e`, e a R1 do PR #1149. Documento originalmente autorado localmente em 2026-12-08; origem: `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`.
+**R3 revalidada:** Core `develop` `853963bd8453ce9d34a1557e268dc52f0406855e`; baseline Toolbox herdada da R2 `develop` `a0481dd4d0acad240ae9aa617b694326660a052a`; escopo C-08/C-09.
+**Data da R3:** 2026-12-10.
 **Autor:** Acessilia Architect · **Decisor final:** mantenedor (`A11yDevs/acessilia` e `A11yDevs/acessilia-toolbox`)
 **Escopo:** fatias **F2 (reparo, ordenação e resgate)** e **F3 (multimodal e matemática)** de `A11yDevs/acessilia#804` dentro de `#735`.
-**Base R2 revalidada (somente leitura, por SHA exato; escopo C-08/C-09):**
-- `A11yDevs/acessilia` (`develop`): `ffd41d16c6c64a17fc577ea46f0311cad1a3cb8a` (inclui o merge da #1144).
-- `A11yDevs/acessilia-toolbox` (`develop`): `a0481dd4d0acad240ae9aa617b694326660a052a`.
-- Os SHAs da revisão original de 2026-12-08 são snapshots históricos de autoria, não o estado atual; a R1 foi submetida no PR #1149, fechado sem merge, e é substituída por esta R2.
+**Base R3 revalidada (somente leitura, por SHA exato; escopo C-08/C-09):**
+- `A11yDevs/acessilia` (`develop`): `853963bd8453ce9d34a1557e268dc52f0406855e` (merge da R2 pelo PR #1150).
+- `A11yDevs/acessilia-toolbox` (`develop`): `a0481dd4d0acad240ae9aa617b694326660a052a` (baseline Toolbox já verificada na R2; sem nova alteração de contrato nesta R3).
+- Os SHAs da revisão original de 2026-12-08 são snapshots históricos de autoria, não o estado atual; a R1 foi submetida no PR #1149, fechado sem merge, e a R2 no PR #1150, agora substituída por esta R3.
 
 > **Proveniência e verificação de pin:** leitura estática direta nos SHAs acima e nas issues/PRs referenciadas (`#804`, `#735`, `#980`, `#982`, `#992`, `#998`, `#1082`, `#1106`, `#1111`, `#1112`; Toolbox `#117`, `#118`, `#170`, `#264`, `#265`, `#266`, `#273`, `#277`, `#278`, `#279`, `#280`; Core PRs `#1104`, `#1105`, `#1108`). `git diff --stat docstruct-v0.6.0..42549788 -- libs/docstruct/src/docstruct/` altera apenas `__init__.py`, `canonical.py` e `text/code_reflow.py`: **todos os algoritmos de F2 e F3 são idênticos entre `docstruct 0.6.0` (Toolbox) e `0.6.1` (Core)**. O pin da Toolbox permanece em `0.6.0`; a correção de `bare_latex` em equações exige `docstruct >= 0.6.2` e é rastreada por **Toolbox #285**.
 
@@ -36,7 +37,7 @@
 
 ## 1. Grupos coesos, capacidades e versões (F2 e F3)
 
-Em `planning/toolbox_gate.py`, restam **16 métodos `transitional`** (11 em F2, 5 em F3), **2 `validation`** (`vision-description`, `pandoc-table`), **1 `symbolic`** (`human-review`, fica no Core) e **1 `NEVER_AVAILABLE`** (`table-specialist`). A arquitetura mínima abaixo cobre **todos** os caminhos suportados de F2 e F3 com **apenas 6 capacidades `in_process` novas** (3 em F2, 3 em F3), **1 capacidade já publicada** (`document.fusion.candidate@1`) e revisões versionadas de `math.convert`, `math.verbalize`, `pdf.render` e `math.recognize`. O R2 concretiza a revisão de render como `pdf.render@3`, preservando `@2`. Zero novos containers/sidecars.
+Em `planning/toolbox_gate.py`, restam **16 métodos `transitional`** (11 em F2, 5 em F3), **2 `validation`** (`vision-description`, `pandoc-table`), **1 `symbolic`** (`human-review`, fica no Core) e **1 `NEVER_AVAILABLE`** (`table-specialist`). A arquitetura mínima abaixo cobre **todos** os caminhos suportados de F2 e F3 com **apenas 6 capacidades `in_process` novas** (3 em F2, 3 em F3), **1 capacidade já publicada** (`document.fusion.candidate@1`) e revisões versionadas de `math.convert`, `math.verbalize`, `pdf.render` e `math.recognize`. A R2 concretiza a revisão de render como `pdf.render@3`, preservando `@2`; a R3 explicita seus limites e resultados geométricos. Zero novos containers/sidecars.
 
 ### Tabela consolidada de capacidades e versões
 
@@ -169,14 +170,15 @@ Todos os contratos novos seguem o padrão estrito já estabelecido em `text-norm
 - **Lote 2b (`Core #1112`/`#1126`, mesclado):** consome `math.convert@2` e `math.verbalize@2` no Core preservando `obligations.py` e fallback canônico; `@1` legacy passthrough mantido para compatibilidade com Toolbox antiga.
 - **Lote 3 opcional (pós-Lote 2b, coordenado com ADR-0036 e F4):** parâmetro opcional `variables: list[str]` (itens `^[A-Za-z]$`, ordenados e deduplicados na chave de cache e proveniência) aplicando `docstruct.text.implicit_products.mark_implicit_products`.
 
-### 2.6. Revisões de `pdf.render` e `math.recognize` (F3-B; aplicação R2)
+### 2.6. Revisões de `pdf.render` e `math.recognize` (F3-B; aplicação R3)
 
-- **`pdf.render@2` permanece inalterada:** a versão publicada aceita `artifact/binary@1` com PDF, PNG e JPEG e retorna `artifact/image@2` por referência. O R2 não troca esse envelope nem seus significados publicados de `clip` e `scale`.
-- **`pdf.render@3` (R2):** nova versão aditiva, com `artifact/binary@1` e os mesmos tipos PDF/PNG/JPEG; saída por referência em `artifact/image@3`. O schema `image@3` retém os campos e semânticas de `image@2` e adiciona `applied`, `no_op_reason`, `clip_used` e `binding`. A decisão de criar capability e schema novos evita alterar silenciosamente `image@2`, que é estrito (`additionalProperties: false`) e consumido pelo SDK do Core. `pdf.render@2` continua disponível para clientes atuais.
+- **`pdf.render@2` permanece inalterada:** a versão publicada aceita `artifact/binary@1` com PDF, PNG e JPEG e retorna `artifact/image@2` por referência. R3 não troca esse envelope nem seus significados publicados de `clip` e `scale`.
+- **`pdf.render@3` (R2, detalhada em R3):** nova versão aditiva, com `artifact/binary@1` e os mesmos tipos PDF/PNG/JPEG; saída por referência em `artifact/image@3`. O schema `image@3` retém os campos e semânticas de `image@2` e adiciona `applied`, `no_op_reason`, `clip_used` e `binding`. A decisão de criar capability e schema novos evita alterar silenciosamente `image@2`, que é estrito (`additionalProperties: false`) e consumido pelo SDK do Core. `pdf.render@2` continua disponível para clientes atuais.
   - Mantém `page_number`, `dpi`, `max_side` e `clip`; a combinação legada `max_side` + `clip` continua válida.
-  - Usa `shrink_to` (`0 < shrink_to < 1`) para a nova redução proporcional; não reutiliza o nome de saída `scale`, que segue significando pixels por unidade de página.
-  - Adiciona `raw_clip` + `clip_min_side` + `clip_policy: "best_effort"`. Clip inutilizável retorna somente `InvalidInputError(400, reason="unusable_clip")`; nunca faz fallback para a página inteira nem retorna no-op.
-  - `applied=true` acompanha a referência PNG gerada. Quando `shrink_to` não pode reduzir a imagem, `applied=false` e `no_op_reason="already_within_scale"`; esse ramo não contém `artifact_id` nem metadados de imagem, pois não houve render. `clip` conserva a região em unidades de página e origem top-left; `clip_used` registra o retângulo `raw_clip` efetivamente aceito, nas coordenadas da entrada.
+  - Usa `shrink_to` (`0 < shrink_to < 1`) como limite máximo da escala final em pixels por unidade de página: `effective_scale = min(dpi / 72, shrink_to)`. Se `effective_scale == dpi / 72`, não houve redução: `applied=false`, `no_op_reason="already_within_scale"` e nenhum artefato; caso contrário, `applied=true` e o resultado `scale` é `shrink_to`. Não reutiliza o nome de saída `scale` como parâmetro de entrada.
+  - `clip_min_side` é expresso em unidades de página, default 4 e mínimo 1. `raw_clip` exige coordenadas finitas e `coord_origin` explícito. Para `clip_policy: "best_effort"`, normalizar cantos, converter para origem canônica top-left, intersectar com os limites da página, expandir cada lado simetricamente em torno do centro até o mínimo e clampear aos limites da página. Se a página inteira for menor que o mínimo numa dimensão, usar toda essa dimensão; resultado menor devido aos limites da página continua válido. Retângulo não finito, sem interseção ou de área resultante zero retorna somente `InvalidInputError(400, reason="unusable_clip")`; nunca usar a página inteira como fallback nem retornar no-op.
+  - `clip_used` contém `left`, `top`, `right`, `bottom` e o `coord_origin` da entrada; representa o retângulo efetivamente aceito no referencial de entrada. `clip` mantém semântica publicada.
+  - `pdf.render@3` limita o payload binário efetivo a 32 MiB, com validação pré-cache e pré-provider; exceder retorna HTTP 413 `payload_too_large`. O limite global de upload do deployment é uma barreira externa e não substitui o limite da capability.
   - O SDK do Core mantém o cliente de `pdf.render@2` e adiciona o consumidor de `@3`; `plan_downscale` é retirado do caminho migrado. A validação pura recebe `shrink_to` (`validate_shrink_to`) e não lê bytes nem importa `docstruct.imaging`.
 - **`math.recognize@2` (D-F3-2, `#265`/`#279`):** recebe o artefato de imagem por referência (`artifact_id`) e aceita contexto opcional `region_target`, `text_layer_hint` e `separate_equation_number`. Não usa `data_base64` no fluxo 0.3.0; upload inline requer requisito explícito futuro.
   - Rapid Latex OCR é o provider padrão de `@2`, isolado da escolha existente de `@1` pela configuração Core `toolbox_math_recognize_v2_provider` (default `rapid-latex-ocr`), passada explicitamente na chamada de `@2`. A configuração `toolbox_math_recognize_provider` e os providers de `@1` permanecem inalterados.
@@ -363,4 +365,8 @@ Esta revisão R2 substitui a revisão documental R1 submetida no PR #1149, que f
 
 A aplicação R2 preserva `pdf.render@2` e `artifact/image@2` como publicados. Como o novo resultado precisa expressar estado de aplicação e binding sem alterar o schema estrito existente, a escolha concreta é `pdf.render@3` + `artifact/image@3`: schema aditivo que mantém os campos `image@2`, as entradas PDF/PNG/JPEG e o transporte por referência, e acrescenta os campos de execução definidos no addendum. `shrink_to` evita colidir com o `scale` de saída. Para `math.recognize@2`, a imagem é referenciada por artefato, Rapid Latex OCR é selecionado por chave Core versionada, e os modos e outcomes pertencem às camadas que os observam.
 
-A seção 2.6 substitui as antigas formulações inline/PDF-only e corrige os pontos de compatibilidade; o addendum R2 traz schemas, DTOs, seleção de provider e sequência de PRs. A ratificação solicitada é para a revisão exata publicada no novo PR.
+A seção 2.6 substitui as antigas formulações inline/PDF-only e corrige os pontos de compatibilidade; o addendum R2 traz schemas, DTOs, seleção de provider e sequência de PRs. A ratificação solicitada foi para a revisão exata publicada no PR #1150.
+
+## 11. Revisão R3 — esclarecimentos e adições de contrato
+
+R3 substitui a revisão R2 do PR #1150. A base Core é o commit integrado `853963bd8453ce9d34a1557e268dc52f0406855e`; a seção 2.6 esclarece a escala de `shrink_to` e `clip_min_side` e registra a forma de `clip_used`. A definição do algoritmo `best_effort`, da fronteira de `unusable_clip` e do limite de 32 MiB com erro 413 acrescenta semântica material ao contrato e é submetida à ratificação humana desta revisão exata. Não há mudanças adicionais de contrato nesta R3.
