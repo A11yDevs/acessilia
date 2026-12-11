@@ -44,10 +44,6 @@
       "frontend/web/app.py:upload_page"
     ],
     [
-      "libs/core/src/acessilia_core/agents/_tool_mixins.py:_JoinTail.__call__",
-      "libs/core/src/acessilia_core/agents/_tool_mixins.py:_TailJoin3.__call__"
-    ],
-    [
       "libs/core/src/acessilia_core/i18n/__init__.py:negotiate_server_locale",
       "libs/sdk/src/acessilia_sdk/toolbox/results/_dataset_generated.py:_read"
     ],
@@ -192,7 +188,7 @@
     ]
   ],
   "totals": {
-    "groups": 43,
-    "functions_in_groups": 103
+    "groups": 42,
+    "functions_in_groups": 101
   }
 }
