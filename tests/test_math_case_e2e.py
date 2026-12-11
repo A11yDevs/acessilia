@@ -25,6 +25,7 @@ import pytest
 
 from backend.config.settings import settings
 from scripts.bench import math_case
+from scripts.bench.dataset_reference import assert_pinned_dataset
 
 OUT = math_case.REPO / "var" / "bench" / "math-reference" / "e2e"
 
@@ -38,12 +39,22 @@ LOCKED_TEXT_CHECKS = (
 @pytest.mark.e2e
 def test_math_reference_case(monkeypatch):
     root = math_case.dataset_dir()
+    if not root.is_dir():
+        pytest.skip(f"pinned Dataset checkout is not configured: {root}")
+    assert_pinned_dataset(root)
     pdf = root / math_case.CASE_DIR / math_case.CASE_PDF
     if not pdf.exists():
-        pytest.skip(f"math reference case not found: {pdf}")
-    rows, expectations = math_case.load_case(root)
+        raise FileNotFoundError(f"required math-reference input is missing from pinned Dataset: {pdf}")
+    rows, expectations, dataset_metadata = math_case.resolve_case(root, require_pinned=True)
     monkeypatch.setattr(settings, "legacy_unicode_repair", "repair")
     monkeypatch.setattr(settings, "pddl_execute_dry_run", False)
+
+    # Other test modules may import backend.service during collection, which
+    # constructs its module-level orchestrator before these overrides exist.
+    import backend.service as core_service
+
+    monkeypatch.setattr(core_service, "agente", core_service._build_orchestrator())
+    assert core_service.agente.execute_dry_run is False
 
     canonical_path, txt_path, pdf_ua_path = asyncio.run(math_case._process(pdf, OUT, pdf_ua=True))
     card = math_case.score_case(
@@ -52,6 +63,7 @@ def test_math_reference_case(monkeypatch):
         json.loads(canonical_path.read_text(encoding="utf-8")),
         txt_path.read_text(encoding="utf-8"),
         math_case.pdf_text(pdf_ua_path),
+        dataset_metadata=dataset_metadata,
     )
     math_case._write(card, OUT)
     summary = card.summary()

@@ -36,6 +36,7 @@ from acessilia_sdk.toolbox.recovery import (
     is_automatic_recovery,
 )
 from backend.agents.state_manager import TaskCancelledError, state_manager
+from backend.config.core_config import core_config_from_settings
 from backend.config.processing_identity import processing_cache_configuration
 from backend.config.settings import Settings, settings
 from backend.services import shutdown
@@ -57,6 +58,39 @@ def _normalized_engine() -> str:
         f"Pipeline legado ({engine}) foi desativado. "
         f"Use PIPELINE_ENGINE=pddl para o pipeline PDDL+Toolbox."
     )
+
+
+def _resolve_processing_configuration(
+    config: CoreConfig | None, settings_snapshot: Settings | None,
+) -> tuple[CoreConfig, Settings]:
+    """Resolve the configuration and settings used by the same job."""
+    service_settings = settings_snapshot if settings_snapshot is not None else settings
+    if config is None:
+        config = core_config_from_settings(service_settings)
+    return config, service_settings
+
+
+def _prepare_processed_result(
+    result: str | dict[str, Any],
+) -> tuple[str | dict[str, Any], str, dict[str, Any] | None, list[str] | None]:
+    canonical_metadata = None
+    technical_warnings = None
+    if isinstance(result, dict):
+        raw_text = result["text"]
+        canonical_metadata = record_payload_metadata(result.get("canonical_metadata"))
+        warnings = result.get("technical_warnings")
+        if isinstance(warnings, list):
+            technical_warnings = [str(item) for item in warnings]
+    else:
+        raw_text = result
+
+    raw_text = merge_broken_paragraphs(raw_text)
+    processed_result: str | dict[str, Any]
+    if isinstance(result, dict):
+        processed_result = {**result, "text": raw_text}
+    else:
+        processed_result = raw_text
+    return processed_result, raw_text, canonical_metadata, technical_warnings
 
 
 def _build_orchestrator():
@@ -402,7 +436,7 @@ async def process(
     display_filename: str | None = None,
     resumed: bool = False,
     *,
-    config: CoreConfig,
+    config: CoreConfig | None = None,
     settings_snapshot: Settings | None = None,
     outcome: RunOutcome | None = None,
     attempt_id: str | None = None,
@@ -411,7 +445,8 @@ async def process(
 
     ``config`` is the job's ``CoreConfig``, built once by the caller at the
     job's start (ADR-0016, step 3): the pipeline, the canonical build and,
-    in the worker, the exports and the audit read the same values.
+    in the worker, the exports and the audit read the same values. The legacy
+    external benchmark adapter may omit it and use the settings snapshot.
 
     ``display_filename`` is the name the user uploaded. The API stores the
     upload under a random name (``<uuid>.pdf``), so without it a document
@@ -422,21 +457,22 @@ async def process(
     progress and stage the user already saw are kept instead of being reset to
     the start of the pipeline (#407).
 
-    ``settings_snapshot`` is the service settings the caller captured at the
+    settings_snapshot is the service settings the caller captured at the
     job's start; the global settings are read by default. The cache variant
-    and the history's ``ai_client`` read it, so they see the same values as
-    the job's ``CoreConfig``. The pipeline engine and its orchestrator remain
+    and the history's ai_client read it, so they see the same values as
+    the job's CoreConfig. The pipeline engine and its orchestrator remain
     process-level values fixed at import.
 
-    ``outcome`` is the attempt's result record (#944): a cache hit sets its
-    origin to ``cache``, a run that reused checkpoints sets ``resumed`` and
-    the phases, and a fresh run sets ``produced``. A caller that omits it gets
+    outcome is the attempt's result record (#944): a cache hit sets its
+    origin to cache, a run that reused checkpoints sets resumed and
+    the phases, and a fresh run sets produced. A caller that omits it gets
     an object nobody reads.
 
     ``attempt_id`` is the attempt this execution persisted, when there is one:
     it reaches the ``CapabilityRecords`` port, so a record is never attached to
     the job's pointer, which a failed attempt-start leaves stale (#1130 AR-01).
     """
+    config, service_settings = _resolve_processing_configuration(config, settings_snapshot)
     run_outcome = outcome if outcome is not None else RunOutcome()
     external_task_id = task_id is not None
     # Only the name, never a path the client sent.
@@ -464,7 +500,6 @@ async def process(
     )
 
     try:
-        service_settings = settings_snapshot if settings_snapshot is not None else settings
         cache_variant = _cache_version(
             config, mode, custom_prompt, thinking_mode, settings_snapshot=service_settings
         )
@@ -504,9 +539,8 @@ async def process(
             file_path, status_callback, mode, custom_prompt, thinking_mode,
             config, task_id, run_outcome, attempt_id)
 
-        raw_text, canonical_metadata, technical_warnings = _payload_parts(resultado)
-        processed_result: str | dict[str, Any] = (
-            {**resultado, "text": raw_text} if isinstance(resultado, dict) else raw_text
+        processed_result, raw_text, canonical_metadata, technical_warnings = (
+            _prepare_processed_result(resultado)
         )
 
         state_manager.verificar_cancelamento(task_id)

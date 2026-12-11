@@ -12,7 +12,7 @@
     },
     "backend/service.py::process": {
       "lines": 196,
-      "complexity": 25
+      "complexity": 23
     },
     "backend/services/model_calls.py::ModelCallExecutor._invoke": {
       "complexity": 20

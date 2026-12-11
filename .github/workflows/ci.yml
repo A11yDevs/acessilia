@@ -547,6 +547,62 @@ jobs:
             uv run --locked --extra dev python scripts/check_action_pins.py
           fi
 
+  benchmark-adapter:
+    name: benchmark adapter (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_PYTHON: "3.12"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Keep this adapter pin on a reviewed acessilia-benchmark revision.
+      - name: Check out acessilia-benchmark adapter
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: A11yDevs/acessilia-benchmark
+          ref: 810c748d3a2caf0074cfddab68bf307c59976f40
+          path: external/acessilia-benchmark
+          persist-credentials: false
+
+      - name: Set up root environment
+        uses: ./.github/actions/setup-root
+        with:
+          python-version: "3.12"
+          lock-hash: ${{ hashFiles('uv.lock') }}
+
+      - name: Check out the pinned Dataset
+        uses: ./.github/actions/checkout-benchmark-dataset
+
+      - name: Smoke test the Dataset reference readers offline
+        run: |
+          test -f "$ACESSILIA_TEST_DATASET_DIR/references/manifest.csv"
+          uv run --locked --extra dev python -m pytest -q \
+            tests/test_dataset_references.py::test_ci_dataset_contract_and_case_readers_when_checkout_is_provided
+
+      - name: Smoke test the external benchmark adapter against Core
+        env:
+          ACESSILIA_BENCHMARK_ADAPTER: ${{ github.workspace }}/external/acessilia-benchmark/src/acessilia_benchmark/adapters/acessilia.py
+        run: |
+          mkdir -p var/test-results
+          test -f "$ACESSILIA_BENCHMARK_ADAPTER"
+          uv run --locked --extra dev python -m pytest -m external_adapter \
+            tests/test_benchmark_adapter_smoke.py \
+            --junitxml=var/test-results/benchmark-adapter.xml -q
+
+      - name: Upload benchmark adapter report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-report-benchmark-adapter
+          path: var/test-results/benchmark-adapter.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
   app-integration:
     name: app integration (Python 3.12)
     runs-on: ubuntu-latest
@@ -633,6 +689,10 @@ jobs:
           python-version: "3.12"
           lock-hash: ${{ hashFiles('uv.lock') }}
 
+      - name: Check out the pinned Dataset
+        if: matrix.component == 'app'
+        uses: ./.github/actions/checkout-benchmark-dataset
+
       - name: Run ${{ matrix.component }} test suite
         working-directory: ${{ matrix.directory }}
         env:
@@ -642,7 +702,7 @@ jobs:
           args=()
           coverage=()
           case "$COMPONENT" in
-            app) args=(-m "not e2e and not integration and not fast_downward" -n 4 --dist worksteal); coverage=(backend frontend) ;;
+            app) args=(-m "not e2e and not integration and not fast_downward and not external_adapter" -n 4 --dist worksteal); coverage=(backend frontend) ;;
             docstruct) coverage=(docstruct) ;;
             sdk) coverage=(acessilia_sdk) ;;
             core) coverage=(acessilia_core) ;;
@@ -898,7 +958,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # This aggregator keeps the required check name while the four suites run
+  # This aggregator keeps the required check name while the suites run
   # in parallel. It publishes the evidence even on failure and fails closed at
   # the end if any provider failed or was skipped.
   tests:
@@ -907,6 +967,7 @@ jobs:
     timeout-minutes: 10
     needs:
       - quality
+      - benchmark-adapter
       - component-tests
       - planning-backends
       - app-integration
@@ -1041,10 +1102,11 @@ jobs:
           COMPONENTS: ${{ needs.component-tests.result }}
           BACKENDS: ${{ needs.planning-backends.result }}
           APP_INTEGRATION: ${{ needs.app-integration.result }}
+          BENCHMARK_ADAPTER: ${{ needs.benchmark-adapter.result }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           failed=0
-          for entry in "quality:$QUALITY" "component-tests:$COMPONENTS" "planning-backends:$BACKENDS"; do
+          for entry in "quality:$QUALITY" "benchmark-adapter:$BENCHMARK_ADAPTER" "component-tests:$COMPONENTS" "planning-backends:$BACKENDS"; do
             name=${entry%%:*}
             result=${entry#*:}
             if [ "$result" != "success" ]; then

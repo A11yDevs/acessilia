@@ -95,6 +95,7 @@ markers = [
     "integration: expensive in-process handler/pipeline test; run in the dedicated integration job",
     "slow: expensive test; part of make test-all and local full runs",
     "fast_downward: needs a Fast Downward build at ACESSILIA_FAST_DOWNWARD; skipped without one (#790, #934 PR 4a)",
+    "external_adapter: smoke test for the pinned acessilia-benchmark adapter against this Core checkout",
 ]
 
 [tool.ruff]
