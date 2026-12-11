@@ -369,9 +369,14 @@ async def _execute_pipeline(
                     task_id, attempt_id=attempt_id, outcome=run_outcome
                 ),
             )
-        except Exception:
+        except Exception as error:
             # A cancellation that arrives while the extraction thread is
             # running must win over the timeout/error it produces when it ends.
+            # The phase is then a cancellation, not a failure of it (#370
+            # RV-02); the recorded duration is up to the cancel, as the job
+            # record's is.
+            if isinstance(error, TaskCancelledError) or state_manager.foi_cancelada(task_id):
+                pipeline.finish(outcome="cancelled")
             state_manager.verificar_cancelamento(task_id)
             raise
         finally:

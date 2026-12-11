@@ -356,9 +356,9 @@ class JobExecutor:
                     export_kwargs["check_cancelled"] = functools.partial(
                         state_manager.verificar_cancelamento, task_id
                     )
-                with Span("export", task_id=task_id, format=step.format_id):
+                with Span("export", task_id=task_id, format=step.format_id) as export_span:
                     paths[step.format_id] = await self._optional_toolbox_export(
-                        task_id, enabled=getattr(export, requires_flag),
+                        task_id, span=export_span, enabled=getattr(export, requires_flag),
                         stage=stage, progress=progress,
                         export_fn=functools.partial(exporter, **export_kwargs),
                         canonical=delivered, path=path, filename=job.filename,
@@ -392,6 +392,7 @@ class JobExecutor:
         self,
         task_id: str,
         *,
+        span: Span,
         enabled: bool,
         stage: str,
         progress: float,
@@ -411,15 +412,22 @@ class JobExecutor:
         A failure is recorded as an optional export error instead of failing
         the job, and switching the format off is a deployment choice, not an
         error.
+
+        ``span`` is the phase's record, finished here because this is the only
+        place that knows what happened: an export that never ran is
+        ``skipped`` and one that failed is ``error``, instead of both leaving
+        the record ``ok`` (#370 RV-01).
         """
         if not enabled:
             logger.info(t(skipped_log))
+            span.finish(outcome="skipped")
             return None
         state_manager.atualizar(task_id, etapa=t(stage), progresso=progress)
         try:
             await self._run_in_executor(export_fn, canonical, path, filename)
         except TaskCancelledError:
             _remove_partial_output(path)
+            span.finish(outcome="cancelled")
             raise
         except Exception as exc:
             if not optional:
@@ -429,6 +437,7 @@ class JobExecutor:
             optional_errors.append(error_msg)
             state_manager.atualizar(task_id, erro=error_msg)
             _remove_partial_output(path)
+            span.finish(outcome="error")
             return None
         completed_formats.append(format_name)
         return path
@@ -737,11 +746,10 @@ class JobExecutor:
                 if not isinstance(pdf_ua_path, Path):
                     Span("audit", task_id=task_id).finish(outcome="skipped")
                     return [], None
-                with Span("audit", task_id=task_id):
-                    return await self._audit_pdf_ua(
-                        task_id, pdf_ua_path, out_dir / f"{base}.pdf_ua.verapdf.json", toolbox,
-                        audit_max_rules,
-                    )
+                return await _timed_stage(task_id, "audit", self._audit_pdf_ua(
+                    task_id, pdf_ua_path, out_dir / f"{base}.pdf_ua.verapdf.json", toolbox,
+                    audit_max_rules,
+                ))
 
             async def mp3() -> Path | None:
                 if not txt_path.exists():
@@ -758,13 +766,12 @@ class JobExecutor:
                     )
 
                 try:
-                    with Span("audio", task_id=task_id):
-                        await _until_cancelled(
-                            task_id,
-                            export_mp3(
-                                clean_text, mp3_path, export.tts_voice, progress_callback=audio_progress
-                            ),
-                        )
+                    await _timed_stage(task_id, "audio", _until_cancelled(
+                        task_id,
+                        export_mp3(
+                            clean_text, mp3_path, export.tts_voice, progress_callback=audio_progress
+                        ),
+                    ))
                 except TaskCancelledError:
                     raise
                 except Exception as e:
@@ -1031,6 +1038,21 @@ async def _until_cancelled(task_id: str, awaitable: Any) -> Any:
             work.cancel()
     state_manager.verificar_cancelamento(task_id)
     return work.result()
+
+
+async def _timed_stage(task_id: str, stage: str, awaitable: Any) -> Any:
+    """Awaits ``awaitable`` as one timed ``stage`` record of the job (#370).
+
+    A user's cancel ends the phase as ``cancelled``, not as ``error``:
+    :class:`TaskCancelledError` is the phase ending, not a failure of it
+    (#370 RV-02).
+    """
+    with Span(stage, task_id=task_id) as span:
+        try:
+            return await awaitable
+        except TaskCancelledError:
+            span.finish(outcome="cancelled")
+            raise
 
 
 def _remove_partial_output(path: Path) -> None:
