@@ -263,8 +263,9 @@ def _composed_plan(problem: str, tmp_path: Path) -> list[str]:
         DomainFragment.load(_FRAGMENTS / f"math-{name}-1.json")
         for name in ("recognize", "convert", "verbalize")
     ]
-    # The catalogue snapshot is explicit, as on any production path.
-    snapshot = {"math.recognize@2", "math.convert@1", "math.verbalize@1"}
+    # The catalogue snapshot is explicit, as on any production path. These are
+    # the fixtures' own fragments, at the versions they declare.
+    snapshot = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
     domain_text = compose(base, fragments, offered=snapshot).text
     actions = _solve(domain_text, (_FRAGMENTS / f"problem-{problem}.pddl").read_text(encoding="utf-8"), tmp_path)
     assert actions is not None, f"no plan for {problem}"
