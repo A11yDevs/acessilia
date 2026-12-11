@@ -162,11 +162,9 @@ off is an experimental question (#774, #619).
    extraction" run. Each use becomes a non-agentic capability. The core keeps
    the decision of when to ask for one and interprets the result in the
    plan's context.
-2. **`FusionAgent`'s `process_*` methods**, per plan method, with the
-   docstruct inventory's migration.
-3. **`InformationalStructuralAgent`.** A composite extraction capability
+2. **`InformationalStructuralAgent`.** A composite extraction capability
    returns the fused document; the core derives the obligations from it.
-4. **The Agno envelopes.** They go with their agents; none runs in
+3. **The Agno envelopes.** They go with their agents; none runs in
    production.
 
 Each step follows the [docstruct inventory](docstruct-import-inventory.md#how-a-migration-shrinks-the-allowlist)'s

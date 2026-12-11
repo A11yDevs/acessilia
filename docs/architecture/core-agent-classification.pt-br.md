@@ -166,11 +166,9 @@ compensam é uma questão experimental (#774, #619).
    fórmulas" da ADR-0029. Cada uso vira uma capacidade não agêntica. O Core
    fica com a decisão de quando pedir uma e interpreta o resultado no
    contexto do plano.
-2. **Os métodos `process_*` do `FusionAgent`**, por método do plano, com a
-   migração do inventário do Docstruct.
-3. **`InformationalStructuralAgent`.** Uma capacidade composta de extração
+2. **`InformationalStructuralAgent`.** Uma capacidade composta de extração
    devolve o documento fundido; o Core deriva as obrigações a partir dele.
-4. **Os envelopes Agno.** Saem com seus agentes; nenhum roda em produção.
+3. **Os envelopes Agno.** Saem com seus agentes; nenhum roda em produção.
 
 Cada passo segue os passos do
 [inventário do Docstruct](docstruct-import-inventory.pt-br.md#como-uma-migração-diminui-a-allowlist):
