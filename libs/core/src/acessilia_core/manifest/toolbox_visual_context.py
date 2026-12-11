@@ -264,21 +264,9 @@ class _BatchFailure(Exception):
 # ── The call ─────────────────────────────────────────────────────────────────
 
 
-def _field(
-    request: Mapping[str, Any], key: str, field: str, cast: Any
-) -> tuple[Any, ...]:
-    """One list of values a request carries, keyed by its own property."""
-    return tuple(cast(item[field]) for item in request.get(key) or ())
-
-
-def _pages(request: Mapping[str, Any]) -> tuple[int, ...]:
-    """The page numbers a request names (a deduplication request names none)."""
-    return _field(request, "pages", "page_number", int)
-
-
-def _elements(request: Mapping[str, Any]) -> tuple[str, ...]:
-    """The element ids an ownership request covers."""
-    return _field(request, "elements", "id", str)
+def _values(request: Mapping[str, Any], key: str, field: str) -> tuple[Any, ...]:
+    """One property of every unit a request carries (none for a deduplication)."""
+    return tuple(item[field] for item in request.get(key) or ())
 
 
 async def _answer(
@@ -336,7 +324,7 @@ def _batch(
     targets: Sequence[str],
 ) -> VisualContextBatch:
     return VisualContextBatch(
-        pages=_pages(request),
+        pages=_values(request, "pages", "page_number"),
         elements=tuple(targets),
         bytes=json_size(request),
         request_fingerprint=binding.request_fingerprint,
@@ -369,7 +357,7 @@ def _record_terminal(
         reason=failure.reason,
         error_type=failure.error_type,
         element_ids=tuple(targets),
-        pages=_pages(request),
+        pages=_values(request, "pages", "page_number"),
         input_digest=request_digest(request),
         applied=failure.applied,
         retryable=failure.retryable,
@@ -426,7 +414,13 @@ async def analyze_ownership(
                     manifest=manifest,
                     toolbox=toolbox,
                     ports=ports,
-                    target_id=f"{operation}:{','.join(str(page) for page in _pages(request))}",
+                    target_id=(
+                        f"{operation}:"
+                        + ",".join(
+                            str(page)
+                            for page in _values(request, "pages", "page_number")
+                        )
+                    ),
                 )
                 parsed = parse_ownership(document, request)
                 if executed and binding.versions != executed[0].versions:
@@ -434,7 +428,12 @@ async def analyze_ownership(
             except PROPAGATING_ERRORS as exc:
                 if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
                     _record_terminal(
-                        operation, executed, request, exc, ports, _elements(request)
+                        operation,
+                        executed,
+                        request,
+                        exc,
+                        ports,
+                        _values(request, "elements", "id"),
                     )
                 raise
             except Exception as exc:  # noqa: BLE001 - classified below
@@ -445,17 +444,22 @@ async def analyze_ownership(
                     failure=VisualContextFailure(
                         reason=str(exc),
                         error_type=type(exc).__name__,
-                        element_ids=_elements(request),
-                        pages=_pages(request),
+                        element_ids=_values(request, "elements", "id"),
+                        pages=_values(request, "pages", "page_number"),
                         input_digest=request_digest(request),
                         retryable=retryable(exc),
                     ),
-                    target_ids=_elements(request),
+                    target_ids=_values(request, "elements", "id"),
                 )
             ownership.update(parsed.ownership)
             contexts.update(parsed.contexts)
             executed.append(
-                _batch(request, binding, operation_id, _elements(request))
+                _batch(
+                    request,
+                    binding,
+                    operation_id,
+                    _values(request, "elements", "id"),
+                )
             )
     return VisualContextOutcome(
         operation=operation,
