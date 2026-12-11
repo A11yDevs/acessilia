@@ -145,7 +145,22 @@ class ToolboxOperationNotFound(ToolboxResourceNotFound):
 
 
 class ToolboxUploadTooLarge(ToolboxError):
-    """The uploaded request exceeds the Toolbox limit (HTTP 413, ``upload_too_large``)."""
+    """The request exceeds a limit the Toolbox published for it (HTTP 413).
+
+    Both published 413 codes map here deliberately. ``upload_too_large`` is the
+    deployment-wide upload cap, enforced before any capability sees the
+    request; ``payload_too_large`` (A11yDevs/acessilia-toolbox#311) is a
+    capability's own, tighter input ceiling -- ``pdf.render@3`` rejects an
+    effective binary payload above 32 MiB before its cache lookup and provider
+    -- which the Toolbox reports apart so a consumer can tell the two apart.
+    Both refuse the extent of the request, not its correctness, the provider's
+    health or the authority, so they share this one type instead of adding a
+    new public error, and the raised message still names which ceiling answered
+    ("Upload too large" versus "Payload too large"). Neither is retried or
+    failed over, and a caller that recovers by shrinking the request treats
+    both the same: the shrink is bounded and ends on the smallest request it
+    can build.
+    """
 
 
 class ToolboxIncompatibleEndpoint(ToolboxCapabilityError):
