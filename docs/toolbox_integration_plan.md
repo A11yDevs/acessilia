@@ -57,18 +57,19 @@ obrigações artificiais em cada documento.
 
 ### 3. Tornar os métodos Dr.DocBench executáveis
 
-- Implementar o método ainda explicitamente indisponível
-  (`table-specialist`) usando as
-  funções/agents Dr.DocBench já existentes ou os clientes Toolbox
-  correspondentes. `single-provider` e `rep-guard` já têm handlers registrados;
+- O método `table-specialist`, que não tinha handler, foi retirado do catálogo
+  junto com os agentes Dr.DocBench sem chamador (#1138).
+  `single-provider` e `rep-guard` já têm handlers registrados;
   a guarda também altera o texto e registra quantos tokens removeu.
-- `table-smart-fusion`, `skeleton-order` e `agreement-rule` têm handlers que
-  decidem entre os dois providers lendo a extração secundária que o extrator
-  guarda como artefato (`provider-extraction`, com sha256) em `FUSION_MODE=dual`.
-  As regras são as do Dr.DocBench, calibradas para docling + mineru; outro par
-  falha explicitamente. Quando o roteador por página (`agreement-rule`) escolhe o
-  provider secundário, a decisão fica em `page_route` e a obrigação segue para
-  `human-review`: a troca de página inteira não é aplicada automaticamente.
+- `table-smart-fusion` e `skeleton-order` comparam os dois providers lendo a
+  extração secundária que o extrator guarda como artefato (`provider-extraction`,
+  com sha256) em `FUSION_MODE=dual`, pela capacidade publicada
+  `document.fusion.compare@1` desde #1130 (C-05). As regras são as do Dr.DocBench,
+  calibradas para docling + mineru; outro par falha explicitamente. O método
+  `agreement-rule` do roteador por página foi aposentado por `D-F2-3` (#1130): a
+  rota já foi decidida a partir da evidência, a obrigação `adjudicate-page` segue
+  para o juiz VLM ou `human-review`, e a troca de página inteira continua não
+  sendo aplicada automaticamente.
 - Fazer o client da página OCR usar um contrato realmente publicado pela
   Toolbox ou completar o manifesto/provider correspondente; não manter um ID
   que falha apenas em runtime.
@@ -156,7 +157,7 @@ obrigações artificiais em cada documento.
 | Truncamento tabular | corrigido com `DATA_AGENT_MAX_TOKENS=8192`; caso `004.pdf` e suíte E2E completa passaram anteriormente |
 | PDDL/P1 | removido fallback silencioso; execução real e replanejamento limitado cobertos |
 | PDDL/P2 | obrigações v2.3 cobertas; evidência dual por página agora percorre o extrator de produção até `problem.pddl` quando `FUSION_MODE=dual` |
-| Métodos v2.3 | `rep-guard`, `single-provider`, `table-smart-fusion`, `skeleton-order`, `agreement-rule`, `vlm-pairwise-judge` e `rescue-omitted` têm handler; só `table-specialist` segue indisponível |
+| Métodos v2.3 | `rep-guard`, `single-provider`, `table-smart-fusion`, `skeleton-order`, `vlm-pairwise-judge` e `rescue-omitted` têm handler; o `table-specialist`, que não tinha, foi retirado (#1138) e o `agreement-rule` foi aposentado em favor de `LEGACY_V23_METHODS` (#1130) |
 | Availability gate | indisponibilidade excluída do PDDL e plano externo inválido rejeitado por teste |
 | Contrato ao vivo atual | OpenAPI 3.1 genérica disponível; 26 capacidades; 3 IDs OCR/adjudicação consultados pelo core retornam 404 |
 | Estado de publicação | alterações deste progresso permanecem locais no core; sem push/deploy nesta etapa |

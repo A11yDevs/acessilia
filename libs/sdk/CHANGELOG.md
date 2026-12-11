@@ -7,6 +7,62 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** 413 `payload_too_large` now raises `ToolboxUploadTooLarge`, the
+  same type as the 413 `upload_too_large` deployment cap, deliberately: both
+  refuse the extent of the request, neither is retried or failed over, and the
+  raised message names which ceiling answered. The code reports a capability's
+  own tighter input ceiling, published by the Toolbox in
+  A11yDevs/acessilia-toolbox#311; classifying it keeps the mapping fixture in
+  step with that release. No new public error, no change to the existing
+  `upload_too_large` semantics, and the SDK contract fixture now pins the pair.
+- **Deprecated** `acessilia_sdk.operations.page_judge`: `render_judge_page`,
+  `judge_page` and `page_judgement` emit a `DeprecationWarning` when awaited,
+  and otherwise behave as before. Call `ToolboxPdfClient.render` and
+  `ToolboxAdjudicateClient.judge_page` instead; no composite capability replaces
+  them. The `judge` command is unchanged and does not warn. The alias is
+  removed when no first-party caller remains and at least one SDK minor release
+  has shipped carrying the deprecation, or at the next SDK major, whichever comes
+  first. The README states the known consumers (#1136, D-F3-5).
+- **Changed** Caller-facing text raised or printed by `acessilia_sdk.toolbox.catalog`,
+  `acessilia_sdk.toolbox.client` and `acessilia_sdk.cli` now resolves through
+  `acessilia_sdk.i18n` (pt-BR and en catalogs under
+  `acessilia_sdk/toolbox/locales/`) instead of hand-written strings, per the
+  maintainer's language-policy decision for #1120. Each module keeps its own
+  previous default: `catalog`'s messages, previously hardcoded Portuguese
+  (including the shared `capability_unavailable_reason` helper introduced by
+  #1114), still default to `pt_BR` — unchanged, since Core's
+  `test_toolbox_availability_gate.py` depends on that exact wording; `client`'s
+  and `cli`'s messages default to `en_US`, matching every one of their
+  messages but two: `client`'s `health()` timeout and connection-failure
+  messages were themselves hardcoded Portuguese before this change (no caller
+  matched on that text) and are now English by default, with the previous
+  Portuguese wording moved to the `pt_BR` translation. Both languages are now
+  available for every converted message, selected per task with
+  `acessilia_sdk.i18n.context.set_request_locale(...)`. No exception type,
+  raising condition or return shape changed; only the message text moves
+  into the catalogs.
+- **Changed** `TOOLBOX_CAPABILITIES` now binds `math.convert` and
+  `math.verbalize` to `contract_version=2` (reusing `mathml@1` and
+  `verbalized@1`), consuming the Toolbox's in-process `bare_latex` and
+  `named_operators` preparation (Lot 2a/2b). A Toolbox that only publishes `@1`
+  is rejected fail-closed by the `#848` availability gate and failover checks,
+  while coexisting `@1` and `@2` remain accepted (#1112).
+- **Added** `ToolboxFusionCandidateClient` (`acessilia_sdk.toolbox.clients`)
+  for the published `document.fusion.candidate@1` capability, along with the
+  `toolbox_fusion_candidate_provider` provider default (`docstruct-fusion`) and
+  result binding (`fusion-candidate-result@1`). The client only transports the
+  request/response JSON envelope; parsing, verification, and any adoption
+  decision stay in the Core (#1117, #804 F1b).
+- **Changed** `CatalogSnapshot.capabilities` (`acessilia_sdk.toolbox.catalog`)
+  now tracks every version a Toolbox publishes per capability as a
+  `frozenset[int]` instead of collapsing them to the highest one. The new
+  public `capability_unavailable_reason` helper backs both
+  `missing_requirements` and `_require_published` with version membership
+  checks, so a Toolbox publishing `@1` and `@2` side by side no longer
+  rejects a client that still requires `@1`. `catalog_document` (the
+  `python -m acessilia_sdk ... catalog` command) now prints each
+  capability's versions as a sorted list instead of a single integer; this
+  is an unversioned inspection-output change, not a public contract (#1114).
 - **Changed** 409 `operation_cancelled` now raises `ToolboxOperationCancelled`,
   a direct `ToolboxError` outside the unavailability and contract-violation
   families and excluded from `FAILOVER_ERRORS`: it is never retried or failed

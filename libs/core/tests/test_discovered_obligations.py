@@ -223,10 +223,13 @@ def test_a_resumed_execution_keeps_unselected_what_a_failed_handler_added():
 
 
 @pytest.mark.asyncio
-async def test_a_restored_block_is_repaired_in_the_same_job(monkeypatch, tmp_path):
+async def test_a_restored_block_is_repaired_in_the_same_job(
+    monkeypatch, tmp_path, fusion_compare
+):
     """#594 acceptance: the rescue's new obligation is planned and run."""
     from types import SimpleNamespace
 
+    import unicode_repair_support
     from core_config_support import core_config
     from pddl_support import build_orchestrator
     from test_rescue_omitted_method import (
@@ -245,10 +248,13 @@ async def test_a_restored_block_is_repaired_in_the_same_job(monkeypatch, tmp_pat
         text_normalization,
     )
     from acessilia_core.ports import RunPorts
+    from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
     from acessilia_sdk.toolbox.text_normalization import (
         TextObservation,
         target_fingerprint,
     )
+
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
 
     legacy = "The capital moved to Bras\u0131\u0301lia in the sixties."
     body = "The first paragraph of the body text."
@@ -298,7 +304,9 @@ async def test_a_restored_block_is_repaired_in_the_same_job(monkeypatch, tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_a_restored_math_block_is_marked_after_the_replan(monkeypatch, tmp_path):
+async def test_a_restored_math_block_is_marked_after_the_replan(
+    monkeypatch, tmp_path, fusion_compare
+):
     """#599 through a real rescue, replan and second pass."""
     from types import SimpleNamespace
 

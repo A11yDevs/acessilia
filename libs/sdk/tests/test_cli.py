@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
 import subprocess
 import sys
+import warnings
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
@@ -14,6 +17,7 @@ import pytest
 import respx
 
 from acessilia_sdk import cli
+from acessilia_sdk.i18n.context import reset_request_locale, set_request_locale
 from acessilia_sdk.toolbox.clients.artifact import ToolboxArtifactClient
 from acessilia_sdk.toolbox.clients.dataset import ToolboxDatasetClient
 
@@ -69,7 +73,7 @@ def test_catalog_prints_the_first_endpoint_s_catalogue(key_file) -> None:
     assert (status, err) == (0, "")
     document = json.loads(out)
     assert document["endpoint"] == A
-    assert document["capabilities"] == {"document.structure.extract": 1, "math.recognize": 1}
+    assert document["capabilities"] == {"document.structure.extract": [1], "math.recognize": [1]}
     assert document["providers"] == {
         "docling": ["document.structure.extract"],
         "pp-formulanet": ["math.recognize"],
@@ -79,6 +83,23 @@ def test_catalog_prints_the_first_endpoint_s_catalogue(key_file) -> None:
     assert request.headers["Authorization"] == "Bearer secret-key"
     assert set(request.extensions["timeout"].values()) == {cli.CATALOG_TIMEOUT_SECONDS}
     assert not other.called
+
+
+def test_catalog_lists_every_coexisting_version_sorted() -> None:
+    coexisting = [*CAPABILITIES, {"id": "document.structure.extract", "version": 2}]
+    with respx.mock() as router:
+        router.get(f"{A}/v1/providers").mock(return_value=httpx.Response(200, json=PROVIDERS))
+        router.get(f"{A}/v1/capabilities").mock(
+            return_value=httpx.Response(200, json=coexisting)
+        )
+        status, out, _ = _run("--endpoint", A, "catalog")
+
+    assert status == 0
+    document = json.loads(out)
+    assert document["capabilities"] == {
+        "document.structure.extract": [1, 2],
+        "math.recognize": [1],
+    }
 
 
 def test_the_key_can_come_from_standard_input_and_the_timeout_from_an_argument() -> None:
@@ -1010,6 +1031,21 @@ def test_judge_runs_the_chain_with_inline_candidates_and_saves_page(pdf, tmp_pat
     assert JUDGE_PAGE in judge_req.content
 
 
+def test_judge_does_not_warn_about_the_deprecated_alias(pdf) -> None:
+    """``page_judgement`` is deprecated as a function (#1136); the command that
+    runs the same composition prints what it printed, and nothing else."""
+    with warnings.catch_warnings(), respx.mock() as router:
+        warnings.filterwarnings("error", r"acessilia_sdk\.", DeprecationWarning)
+        _serve_page_judge(router)
+        status, out, err = _run(
+            "--endpoint", A, "judge", "--file", str(pdf), "--page", "2",
+            "--candidate-a", "A", "--candidate-b", "B",
+        )
+
+    assert (status, err) == (0, "")
+    assert json.loads(out)["p_b"] == pytest.approx(0.83)
+
+
 def test_judge_reads_candidate_files_and_accepts_a_stored_artifact(tmp_path) -> None:
     cand_a = tmp_path / "a.md"
     cand_b = tmp_path / "b.md"
@@ -1155,3 +1191,272 @@ def test_judge_closes_its_clients_on_success_and_on_failure(pdf, monkeypatch) ->
         )[0] == 1
 
     assert closed == ["pdf", "adjudicate", "pdf", "adjudicate"]
+
+
+# i18n (#1120): cli.py routes its caller-facing text through acessilia_sdk.i18n
+# (en default, pt-BR translation); every case above already pins the English
+# wording end to end through ``main()`` (exit status and typed-error handling
+# unchanged). These pin the matching pt-BR wording for the same sites.
+
+
+@contextlib.contextmanager
+def _locale(name: str) -> Iterator[None]:
+    token = set_request_locale(name)
+    try:
+        yield
+    finally:
+        reset_request_locale(token)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (("formula", "--box", "1,2,3"), "--box recebe quatro números"),
+        (("formula", "--box", "1,2,3,4", "--page", "0"), "--page é baseado em 1"),
+        (("formula", "--box", "1,2,3,4", "--candidate", "0"), "--candidate é baseado em 1"),
+        (("judge", "--page", "0"), "--page é baseado em 1"),
+        (("judge", "--page", "1", "--dpi", "0"), "--dpi deve ser positivo"),
+        (("judge", "--page", "1", "--max-side", "0"), "--max-side deve ser positivo"),
+        (("judge", "--page", "1", "--prompt", "   "), "--prompt não deve estar vazio"),
+    ],
+)
+def test_formula_and_judge_argument_checks_pin_their_pt_br_wording(pdf, arguments, message) -> None:
+    command, *rest = arguments
+    if command == "formula" and "--page" not in rest:
+        rest = (*rest, "--page", "1")
+    extra = ("--candidate-a", "A", "--candidate-b", "B") if command == "judge" else ()
+    with _locale("pt_BR"), respx.mock() as router:
+        status, _, err = _run(
+            "--endpoint", A, command, "--file", str(pdf), *rest, *extra,
+        )
+        assert not router.calls
+
+    assert status == 2
+    assert err.startswith(f"erro: {message}")
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (("--timeout", "-1", "catalog"), "--timeout deve ser positivo"),
+    ],
+)
+def test_top_level_argument_checks_pin_their_pt_br_wording(arguments, message) -> None:
+    with _locale("pt_BR"), respx.mock() as router:
+        status, _, err = _run("--endpoint", A, *arguments)
+        assert not router.calls
+
+    assert status == 2
+    assert err.startswith(f"erro: {message}")
+
+
+def test_offset_without_all_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"), respx.mock() as router:
+        status, _, err = _run(
+            "--endpoint", A, "dataset", "items", "d", "dev", "--all", "--offset", "5",
+        )
+        assert not router.calls
+
+    assert status == 2
+    assert err == "erro: --offset não se aplica com --all\n"
+
+
+def test_missing_file_pins_its_pt_br_wording(tmp_path: Path) -> None:
+    missing = tmp_path / "no-such-file"
+    with _locale("pt_BR"):
+        status, out, err = _run("--endpoint", A, "upload", str(missing))
+
+    assert (status, out) == (2, "")
+    assert err == f"erro: não é um arquivo: {str(missing)!r}\n"
+
+
+def test_malformed_artifact_id_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"):
+        status, out, err = _run("--endpoint", A, "download", "not-an-id", "out")
+
+    assert (status, out) == (2, "")
+    assert err == "erro: não é um id de artefato: 'not-an-id'\n"
+
+
+def test_unregistered_capability_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"):
+        status, out, err = _run("--endpoint", A, "run", "no.such.capability", "--artifact", ARTIFACT_ID)
+
+    assert (status, out) == (2, "")
+    assert err == (
+        "erro: 'no.such.capability' não está no registro de capacidades do SDK; "
+        "o SDK chama apenas os contratos para os quais foi escrito\n"
+    )
+
+
+def test_rest_capability_run_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"):
+        status, out, err = _run(
+            "--endpoint", A, "run", "artifact.retrieve", "--artifact", ARTIFACT_ID
+        )
+
+    assert (status, out) == (2, "")
+    assert err == (
+        "erro: artifact.retrieve é uma capacidade REST, não uma de :execute; "
+        "use o comando 'download'\n"
+    )
+
+
+def test_malformed_parameters_json_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"), respx.mock() as router:
+        status, out, err = _run(
+            "--endpoint", A, "run", "media.inspect", "--artifact", ARTIFACT_ID,
+            "--parameters", "{",
+        )
+        assert not router.calls
+
+    assert (status, out) == (2, "")
+    assert err.startswith("erro: --parameters não é um JSON válido: ")
+
+
+def test_non_object_parameters_pins_its_pt_br_wording() -> None:
+    with _locale("pt_BR"), respx.mock() as router:
+        status, out, err = _run(
+            "--endpoint", A, "run", "media.inspect", "--artifact", ARTIFACT_ID,
+            "--parameters", "[1]",
+        )
+        assert not router.calls
+
+    assert (status, out) == (2, "")
+    assert err == "erro: --parameters deve ser um objeto JSON\n"
+
+
+def test_failover_warning_pins_its_pt_br_wording(tmp_path: Path) -> None:
+    output = tmp_path / "out.pdf"
+    with _locale("pt_BR"), respx.mock() as router:
+        router.get(f"{A}/v1/artifacts/{DIGEST}").mock(return_value=httpx.Response(404))
+        _publish_retrieve(router, B)
+        router.get(f"{B}/v1/artifacts/{DIGEST}").mock(
+            return_value=httpx.Response(200, content=CONTENT)
+        )
+        status, out, err = _run("--endpoint", A, "--endpoint", B, "download", DIGEST, str(output))
+
+    assert (status, out) == (0, f"{output}\n")
+    assert output.read_bytes() == CONTENT
+    lines = err.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith(f"aviso: endpoint {A} falhou: ToolboxArtifactNotFound: ")
+
+
+# RV-01 (PR #1129 review): the cases above pin the en-US default end to end
+# through main(), but seven of them have no equivalent (locale, expected)
+# pin for en_US itself -- only for pt_BR. These add that missing en_US pin,
+# matching the pt-BR cases above one for one.
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (("--timeout", "-1", "catalog"), "--timeout must be positive"),
+    ],
+)
+def test_top_level_argument_checks_pin_their_en_us_wording(arguments, message) -> None:
+    with _locale("en_US"), respx.mock() as router:
+        status, _, err = _run("--endpoint", A, *arguments)
+        assert not router.calls
+
+    assert status == 2
+    assert err.startswith(f"error: {message}")
+
+
+def test_offset_without_all_pins_its_en_us_wording() -> None:
+    with _locale("en_US"), respx.mock() as router:
+        status, _, err = _run(
+            "--endpoint", A, "dataset", "items", "d", "dev", "--all", "--offset", "5",
+        )
+        assert not router.calls
+
+    assert status == 2
+    assert err == "error: --offset does not apply with --all\n"
+
+
+def test_malformed_artifact_id_pins_its_en_us_wording() -> None:
+    with _locale("en_US"):
+        status, out, err = _run("--endpoint", A, "download", "not-an-id", "out")
+
+    assert (status, out) == (2, "")
+    assert err == "error: not an artifact id: 'not-an-id'\n"
+
+
+def test_unregistered_capability_pins_its_en_us_wording() -> None:
+    with _locale("en_US"):
+        status, out, err = _run("--endpoint", A, "run", "no.such.capability", "--artifact", ARTIFACT_ID)
+
+    assert (status, out) == (2, "")
+    assert err == (
+        "error: 'no.such.capability' is not in the SDK's capability registry; "
+        "the SDK calls only the contracts it was written against\n"
+    )
+
+
+def test_rest_capability_run_pins_its_en_us_wording() -> None:
+    with _locale("en_US"):
+        status, out, err = _run(
+            "--endpoint", A, "run", "artifact.retrieve", "--artifact", ARTIFACT_ID
+        )
+
+    assert (status, out) == (2, "")
+    assert err == (
+        "error: artifact.retrieve is a REST capability, not an :execute one; "
+        "use the 'download' command\n"
+    )
+
+
+def test_malformed_parameters_json_pins_its_en_us_wording() -> None:
+    with _locale("en_US"), respx.mock() as router:
+        status, out, err = _run(
+            "--endpoint", A, "run", "media.inspect", "--artifact", ARTIFACT_ID,
+            "--parameters", "{",
+        )
+        assert not router.calls
+
+    assert (status, out) == (2, "")
+    assert err.startswith("error: --parameters is not valid JSON: ")
+
+
+def test_non_object_parameters_pins_its_en_us_wording() -> None:
+    with _locale("en_US"), respx.mock() as router:
+        status, out, err = _run(
+            "--endpoint", A, "run", "media.inspect", "--artifact", ARTIFACT_ID,
+            "--parameters", "[1]",
+        )
+        assert not router.calls
+
+    assert (status, out) == (2, "")
+    assert err == "error: --parameters must be a JSON object\n"
+
+
+# RV-01: cli.py's "no default provider" message (_run) has no registered
+# capability that can reach it through main() -- every :execute capability
+# in TOOLBOX_CAPABILITIES has a provider_key -- so this calls the module's
+# _run directly with a synthetic spec, the same way the registry would if a
+# future capability omitted provider_key.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en_US", "demo.capability has no default provider; pass --provider"),
+        ("pt_BR", "demo.capability não tem provider padrão; informe --provider"),
+    ],
+)
+async def test_run_pins_the_no_default_provider_wording(locale, expected) -> None:
+    spec = cli.ToolboxCapability("demo.capability", 1, "Demo", idempotent=True)
+    with _locale(locale), pytest.raises(ValueError) as info:
+        await cli._run(
+            None,
+            spec,
+            provider=None,
+            file_path=None,
+            artifact_id=None,
+            language=None,
+            parameters=None,
+            no_cache=False,
+        )
+    assert str(info.value) == expected

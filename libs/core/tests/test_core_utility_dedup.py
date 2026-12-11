@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fusion_compare_support import _normalised_box
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.manifest.models import (
@@ -23,11 +24,15 @@ from acessilia_core.manifest.models import (
     Provenance,
 )
 from acessilia_core.pipeline.elements import _element_bbox
+from acessilia_core.pipeline.fusion_compare_answers import RescueInsertion
+from acessilia_core.pipeline.fusion_compare_wire import (
+    element_payload,
+    raw_element_payload,
+)
 from acessilia_core.pipeline.handlers import common as handler_common
 from acessilia_core.pipeline.handlers.fusion import _persist_fusion_payload
 from acessilia_core.pipeline.handlers.inspection import _save_region_artifact
-from acessilia_core.pipeline.handlers.rescue import _rescue_page
-from acessilia_core.pipeline.secondary import _SecondaryExtraction
+from acessilia_core.pipeline.handlers.rescue import _planned_rescues
 
 
 def _box(**overrides: object) -> dict[str, object]:
@@ -180,7 +185,6 @@ def test_element_bbox_and_secondary_bbox_delegate_to_oriented_box(
     manifest = SimpleNamespace(
         pages=[PageDescriptor(page_number=1, width=500.0, height=1000.0, element_ids=["el-1"])]
     )
-    secondary = _SecondaryExtraction(provider="mineru", pages={}, sizes={1: (500.0, 1000.0)})
     raw = {
         "page_number": 1,
         "provenance": [
@@ -197,7 +201,9 @@ def test_element_bbox_and_secondary_bbox_delegate_to_oriented_box(
     }
 
     assert _element_bbox(element, manifest) == pytest.approx(expected)
-    assert secondary.bbox(raw) == pytest.approx(expected)
+    size = {"width": 500.0, "height": 1000.0}
+    projected = raw_element_payload(raw, page_number=1)["bbox"]
+    assert _normalised_box(projected, size) == pytest.approx(expected)
 
 
 def test_element_bbox_and_secondary_bbox_return_none_for_missing_or_invalid_inputs() -> None:
@@ -225,16 +231,18 @@ def test_element_bbox_and_secondary_bbox_return_none_for_missing_or_invalid_inpu
     assert _element_bbox(element, no_size_manifest) is None
     assert _element_bbox(element, other_page_manifest) is None
 
-    secondary = _SecondaryExtraction(provider="mineru", pages={}, sizes={1: (500.0, 1000.0)})
+    # A box from another page is not sent: the request carries one geometry
+    # per side, so normalizing it with this page's would move the element.
     other_page = {"page_number": 2, "provenance": [{"bbox": _box()}]}
-    assert secondary.bbox(other_page) is None
-    assert secondary.bbox({"page_number": 1, "provenance": [{"bbox": _box(left="bad")}]}) is None
+    assert raw_element_payload(other_page, page_number=1)["bbox"] is None
+    bad = {"page_number": 1, "provenance": [{"bbox": _box(left="bad")}]}
+    assert raw_element_payload(bad, page_number=1)["bbox"] is None
 
-    unpositioned = {"page_number": 1, "provenance": [{"bbox": _box()}]}
-    no_size = _SecondaryExtraction(provider="mineru", pages={}, sizes={})
-    zero_width = _SecondaryExtraction(provider="mineru", pages={}, sizes={1: (0.0, 1000.0)})
-    assert no_size.bbox(unpositioned) is None
-    assert zero_width.bbox(unpositioned) is None
+    unpositioned = raw_element_payload({"page_number": 1}, page_number=1)
+    assert unpositioned["bbox"] is None
+    boxed = element_payload(element, page_number=1)["bbox"]
+    assert _normalised_box(boxed, None) is None
+    assert _normalised_box(boxed, {"width": 0.0, "height": 1000.0}) is None
 
 
 def test_element_bbox_uses_the_first_provenance_that_has_a_box() -> None:
@@ -288,10 +296,15 @@ def test_rescue_page_uses_unique_element_id_on_id_collisions() -> None:
         }
     ]
 
-    added = _rescue_page(manifest, 1, [existing_rescued], rows)
+    planned = _planned_rescues(
+        manifest,
+        [1],
+        {1: [ManifestElement.model_validate(rows[0])]},
+        {1: (RescueInsertion(after_primary_id=None, secondary_source_index=0, source_element_id="orig-1"),)},
+        {element.id for element in manifest.elements},
+    )
 
-    assert added == 1
-    assert [element.id for element in manifest.elements] == [
-        "element-rescued-p1-orig-1-2",
-        "element-rescued-p1-orig-1",
-    ]
+    assert list(planned[1]) == [-1]
+    assert [
+        element.id for element in planned[1][-1]
+    ] == ["element-rescued-p1-orig-1-2"]

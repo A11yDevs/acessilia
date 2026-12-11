@@ -1,14 +1,4 @@
 {
-  "_tool_mixins": {
-    "kind": "support",
-    "class": "operational",
-    "lifecycle": "legacy"
-  },
-  "adjudication_agent": {
-    "kind": "agent",
-    "class": "operational",
-    "lifecycle": "legacy"
-  },
   "agno_support": {
     "kind": "support",
     "class": "infrastructure",
@@ -29,11 +19,6 @@
     "class": "operational",
     "lifecycle": "legacy"
   },
-  "fusion_agent": {
-    "kind": "agent",
-    "class": "operational",
-    "lifecycle": "legacy"
-  },
   "informational_structural": {
     "kind": "agent",
     "class": "operational",
@@ -49,18 +34,8 @@
     "class": "infrastructure",
     "lifecycle": "active"
   },
-  "order_adjudication_agent": {
-    "kind": "agent",
-    "class": "operational",
-    "lifecycle": "legacy"
-  },
   "output_schemas": {
     "kind": "support",
-    "class": "operational",
-    "lifecycle": "legacy"
-  },
-  "page_level_agent": {
-    "kind": "agent",
     "class": "operational",
     "lifecycle": "legacy"
   },
@@ -76,11 +51,6 @@
   },
   "run_helpers": {
     "kind": "support",
-    "class": "operational",
-    "lifecycle": "legacy"
-  },
-  "table_specialist_agent": {
-    "kind": "agent",
     "class": "operational",
     "lifecycle": "legacy"
   },

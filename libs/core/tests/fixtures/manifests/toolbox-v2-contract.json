@@ -275,19 +275,6 @@
         "page_number": 1,
         "elements": 2
       }
-    },
-    {
-      "id": "observation-normalize-formula-000005",
-      "kind": "normalize-formula-detected",
-      "severity": "warning",
-      "message": "Fórmula traz delimitadores e espaços que a conversão remove.",
-      "target_ids": [
-        "element-000005"
-      ],
-      "evidence": {
-        "before": "x=1",
-        "after": "x = 1"
-      }
     }
   ],
   "obligations": [
@@ -379,7 +366,7 @@
   "summary": {
     "page_count": 1,
     "element_count": 5,
-    "observation_count": 5,
+    "observation_count": 4,
     "obligation_count": 4,
     "element_types": {
       "formula": 1,

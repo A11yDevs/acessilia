@@ -13,6 +13,8 @@ from acessilia_sdk.toolbox.clients.adjudicate import ToolboxAdjudicateClient
 from acessilia_sdk.toolbox.clients.artifact import ToolboxArtifactClient
 from acessilia_sdk.toolbox.clients.dataset import ToolboxDatasetClient
 from acessilia_sdk.toolbox.clients.docx import ToolboxDocxClient
+from acessilia_sdk.toolbox.clients.fusion_candidate import ToolboxFusionCandidateClient
+from acessilia_sdk.toolbox.clients.fusion_compare import ToolboxFusionCompareClient
 from acessilia_sdk.toolbox.clients.layout import ToolboxLayoutClient
 from acessilia_sdk.toolbox.clients.math import ToolboxMathClient
 from acessilia_sdk.toolbox.clients.media_inspect import ToolboxMediaInspectClient
@@ -24,14 +26,18 @@ from acessilia_sdk.toolbox.clients.pdf import ToolboxPdfClient
 from acessilia_sdk.toolbox.clients.pdf_ua import ToolboxPdfUaClient
 from acessilia_sdk.toolbox.clients.pdf_validate import ToolboxPdfValidateClient
 from acessilia_sdk.toolbox.clients.structure import ToolboxStructureClient
+from acessilia_sdk.toolbox.clients.structure_repair import ToolboxStructureRepairClient
 from acessilia_sdk.toolbox.clients.table import ToolboxTableClient
 from acessilia_sdk.toolbox.clients.text_normalization import ToolboxTextNormalizeClient
+from acessilia_sdk.toolbox.clients.unicode_repair import ToolboxUnicodeRepairClient
 
 __all__ = [
     "ToolboxAdjudicateClient",
     "ToolboxArtifactClient",
     "ToolboxDatasetClient",
     "ToolboxDocxClient",
+    "ToolboxFusionCandidateClient",
+    "ToolboxFusionCompareClient",
     "ToolboxLayoutClient",
     "ToolboxMathClient",
     "ToolboxMediaInspectClient",
@@ -43,8 +49,10 @@ __all__ = [
     "ToolboxPdfUaClient",
     "ToolboxPdfValidateClient",
     "ToolboxStructureClient",
+    "ToolboxStructureRepairClient",
     "ToolboxTableClient",
     "ToolboxTextNormalizeClient",
+    "ToolboxUnicodeRepairClient",
     "client_timeout_keys",
 ]
 

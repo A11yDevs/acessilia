@@ -19,10 +19,18 @@ import json
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 import httpx
+from babel.support import NullTranslations, Translations
 
+from acessilia_sdk.i18n.context import request_locale as _request_locale
+from acessilia_sdk.i18n.translation import (
+    catalog_for as _sdk_catalog_for,
+    gettext as _sdk_gettext,
+)
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
 from acessilia_sdk.toolbox.endpoints import ToolboxEndpoint
 from acessilia_sdk.toolbox.errors import (
@@ -33,6 +41,62 @@ from acessilia_sdk.toolbox.errors import (
 )
 from acessilia_sdk.toolbox.transport import auth_headers, raise_for_error
 
+#: Caller-facing message catalogs for this module, ``client`` and ``cli``
+#: (issue #1120): a ``.po`` source per locale, compiled in memory by the
+#: SDK's generic i18n infrastructure (``acessilia_sdk.i18n``). ``client`` and
+#: ``cli`` import a translator from here rather than duplicating this wiring,
+#: since the policy restricts this change to these three modules.
+_LOCALE_CATALOGS_DIR = Path(__file__).resolve().parent / "locales"
+
+#: Fallback when a request locale (:func:`acessilia_sdk.i18n.context.set_request_locale`)
+#: names neither ``en_US`` nor ``pt_BR``: both catalogs always exist here, but
+#: an unsupported locale (``es_ES``, for example) has no catalog of its own,
+#: so :func:`acessilia_sdk.i18n.translation.catalog_for` falls through to
+#: this one -- English, regardless of which translator (:data:`t` or
+#: :data:`t_client`) is resolving, so ``catalog``'s own messages fall back to
+#: English rather than to their ``pt_BR`` default in that case.
+_FALLBACK_LOCALE = "en_US"
+
+
+@lru_cache(maxsize=None)
+def _catalog_for(locale: str) -> Translations | NullTranslations:
+    return _sdk_catalog_for(_LOCALE_CATALOGS_DIR, locale, _FALLBACK_LOCALE)
+
+
+def _translator(default_locale: str) -> Callable[[str], str]:
+    """Build a translator resolving against the per-task locale override
+    (:func:`acessilia_sdk.i18n.context.set_request_locale`) when the caller
+    set one, else ``default_locale``. Placeholders use ``str.format``
+    ``{name}`` syntax; the caller substitutes them after this lookup, as
+    :func:`acessilia_sdk.i18n.translation.resolve_findings` does.
+    """
+
+    def translate(message_id: str) -> str:
+        locale = _request_locale() or default_locale
+        return _sdk_gettext(_catalog_for(locale), message_id)
+
+    return translate
+
+
+#: ``catalog``'s own default locale (#1120). Its messages were hardcoded
+#: Portuguese before this change, including ``capability_unavailable_reason``
+#: (shared with ``client``'s ``_require_published`` by #1115); Core's
+#: ``test_toolbox_availability_gate.py`` asserts on that exact text passed
+#: through unchanged from ``missing_requirements``. ``pt_BR`` keeps that
+#: observed default; the (now also available) English wording is the
+#: ``en_US`` translation.
+DEFAULT_LOCALE = "pt_BR"
+t = _translator(DEFAULT_LOCALE)
+
+#: ``client``'s and ``cli``'s own default locale (#1120): their messages
+#: were already English before this change (``client``'s two Portuguese
+#: stragglers, ``_health`` and the ``_request_on``/``_health`` connection
+#: error, had no caller depending on that inconsistency). ``en_US`` keeps
+#: their default; the module-level :data:`DEFAULT_LOCALE` above is
+#: ``catalog``'s own and does not apply to them.
+CLIENT_CLI_DEFAULT_LOCALE = "en_US"
+t_client = _translator(CLIENT_CLI_DEFAULT_LOCALE)
+
 
 @dataclass(frozen=True)
 class CatalogSnapshot:
@@ -41,8 +105,8 @@ class CatalogSnapshot:
     #: Content hash of ``capabilities`` and ``bindings``; equal revisions mean
     #: the same catalogue, whichever replica answered.
     revision: str
-    #: Capability id -> manifest version.
-    capabilities: Mapping[str, int]
+    #: Capability id -> published manifest versions.
+    capabilities: Mapping[str, frozenset[int]]
     #: Registered provider id -> capability ids it implements. Read from
     #: ``/v1/providers``, which lists registered providers, rather than from the
     #: provider names a capability manifest declares.
@@ -65,25 +129,31 @@ def snapshot_from_payloads(
     """Build a snapshot from ``/v1/capabilities`` and ``/v1/providers`` bodies."""
     if not isinstance(capabilities, list) or not isinstance(providers, list):
         raise ToolboxContractViolation(
-            "Catálogo da Toolbox deve ser uma lista de capacidades e de providers"
+            t("Toolbox catalog must be a list of capabilities and of providers")
         )
-    versions: dict[str, int] = {}
+    raw_versions: dict[str, set[int]] = {}
     for entry in capabilities:
         if not isinstance(entry, dict) or not entry.get("id"):
-            raise ToolboxContractViolation("Capacidade sem id no catálogo da Toolbox")
+            raise ToolboxContractViolation(
+                t("Capability without id in the Toolbox catalog")
+            )
         capability_id = str(entry["id"])
         version = _manifest_version(capability_id, entry.get("version"))
-        versions[capability_id] = max(version, versions.get(capability_id, 0))
+        raw_versions.setdefault(capability_id, set()).add(version)
+    versions: dict[str, frozenset[int]] = {
+        capability_id: frozenset(published)
+        for capability_id, published in raw_versions.items()
+    }
     bindings: dict[str, frozenset[str]] = {}
     for entry in providers:
         if not isinstance(entry, dict) or not entry.get("id"):
-            raise ToolboxContractViolation("Provider sem id no catálogo da Toolbox")
+            raise ToolboxContractViolation(t("Provider without id in the Toolbox catalog"))
         bindings[str(entry["id"])] = frozenset(
             str(item) for item in entry.get("capabilities") or []
         )
     canonical = json.dumps(
         {
-            "capabilities": sorted(versions.items()),
+            "capabilities": sorted((k, sorted(v)) for k, v in versions.items()),
             "bindings": sorted((k, sorted(v)) for k, v in bindings.items()),
         },
         separators=(",", ":"),
@@ -122,7 +192,7 @@ async def fetch_catalog(
             return current
         previous = current
     raise ToolboxContractViolation(
-        "Catálogo da Toolbox mudou durante a leitura; tente novamente"
+        t("Toolbox catalog changed during the read; try again")
     )
 
 
@@ -152,6 +222,40 @@ async def read_catalog(
         return await fetch_catalog(http, clock=clock)
 
 
+def _format_versions(versions: Iterable[int]) -> str:
+    return ", ".join(f"v{version}" for version in sorted(versions))
+
+
+def capability_unavailable_reason(
+    snapshot: CatalogSnapshot | None, capability_id: str
+) -> str | None:
+    """Why ``capability_id`` cannot be called on ``snapshot``, ignoring providers."""
+    spec = TOOLBOX_CAPABILITIES.get(capability_id)
+    if spec is None:
+        return t("{capability_id}: outside the SDK's allowlist").format(
+            capability_id=capability_id
+        )
+    if snapshot is None:
+        return t("{capability_id}: Toolbox catalog unavailable").format(
+            capability_id=capability_id
+        )
+    published = snapshot.capabilities.get(capability_id)
+    if not published:
+        return t("{capability_id}: not published by the Toolbox").format(
+            capability_id=capability_id
+        )
+    if spec.contract_version not in published:
+        return t(
+            "{capability_id}: Toolbox publishes {published_versions}, client "
+            "expects v{contract_version}"
+        ).format(
+            capability_id=capability_id,
+            published_versions=_format_versions(published),
+            contract_version=spec.contract_version,
+        )
+    return None
+
+
 def missing_requirements(
     snapshot: CatalogSnapshot | None, requirements: Iterable[Requirement]
 ) -> list[str]:
@@ -163,29 +267,24 @@ def missing_requirements(
     reasons: list[str] = []
     for requirement in requirements:
         capability_id, provider = requirement.capability_id, requirement.provider
-        spec = TOOLBOX_CAPABILITIES.get(capability_id)
-        if spec is None:
-            reasons.append(f"{capability_id}: fora da allowlist do SDK")
+        reason = capability_unavailable_reason(snapshot, capability_id)
+        if reason is not None:
+            reasons.append(reason)
             continue
-        if snapshot is None:
-            reasons.append(f"{capability_id}: catálogo da Toolbox indisponível")
-            continue
-        published = snapshot.capabilities.get(capability_id)
-        if published is None:
-            reasons.append(f"{capability_id}: não publicada pela Toolbox")
-            continue
-        if published != spec.contract_version:
-            reasons.append(
-                f"{capability_id}: Toolbox publica v{published}, "
-                f"cliente espera v{spec.contract_version}"
-            )
-            continue
+        assert snapshot is not None
         implemented = snapshot.bindings.get(provider)
         if implemented is None:
-            reasons.append(f"{capability_id}: provider {provider} não registrado")
+            reasons.append(
+                t("{capability_id}: provider {provider} not registered").format(
+                    capability_id=capability_id, provider=provider
+                )
+            )
         elif capability_id not in implemented:
             reasons.append(
-                f"{capability_id}: provider {provider} não implementa a capacidade"
+                t(
+                    "{capability_id}: provider {provider} does not implement the "
+                    "capability"
+                ).format(capability_id=capability_id, provider=provider)
             )
     return reasons
 
@@ -245,7 +344,9 @@ def _manifest_version(capability_id: str, raw: Any) -> int:
         return 1
     if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
         raise ToolboxContractViolation(
-            f"Versão inválida para {capability_id} no catálogo da Toolbox: {raw!r}"
+            t("Invalid version for {capability_id} in the Toolbox catalog: {raw!r}").format(
+                capability_id=capability_id, raw=raw
+            )
         )
     return raw
 
@@ -254,22 +355,27 @@ async def _get_json(http: httpx.AsyncClient, path: str) -> Any:
     try:
         response = await http.get(path)
     except httpx.TimeoutException as e:
-        raise ToolboxTimeout(f"Timeout em GET {path}: {e}") from e
+        raise ToolboxTimeout(t("Timeout on GET {path}: {e}").format(path=path, e=e)) from e
     except httpx.RequestError as e:
         raise ToolboxProviderUnavailable(
-            f"Toolbox indisponível em {http.base_url}: {e}"
+            t("Toolbox unavailable at {base_url}: {e}").format(
+                base_url=http.base_url, e=e
+            )
         ) from e
     raise_for_error(response, path)
     try:
         return response.json()
     except ValueError as e:
-        raise ToolboxContractViolation(f"Resposta de {path} não contém JSON válido") from e
+        raise ToolboxContractViolation(
+            t("Response from {path} does not contain valid JSON").format(path=path)
+        ) from e
 
 
 __all__ = [
     "CatalogCache",
     "CatalogSnapshot",
     "Requirement",
+    "capability_unavailable_reason",
     "fetch_catalog",
     "missing_requirements",
     "read_catalog",

@@ -175,10 +175,10 @@ class ToolboxManifestExtractor:
         self.enable_ocr = enable_ocr
         # Policy for FUSION_MODE=dual; None keeps the fusion stack's default.
         self.fusion_policy = fusion_policy
-        # The preparatory ``fusion-candidate@1`` seam (#804 F1b). No production
-        # binding supplies one: Toolbox PR #266 publishes an internal
-        # composition, not a public capability. While it is None, the local
-        # fusion below is the explicit transitional producer.
+        # The ``fusion-candidate@1`` seam (#804 F1b/C-01, #1117). An explicit
+        # value always wins (tests, advanced callers); otherwise the per-call
+        # ``fusion_config.candidate_enabled`` decides, via
+        # ``effective_fusion_candidate_provider`` (same-named module).
         self.fusion_candidate_provider = fusion_candidate_provider
 
     def extract(
@@ -682,6 +682,9 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         data_dir: Path,
     ) -> dict[str, Any]:
+        from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
+            effective_fusion_candidate_provider,
+        )
         from acessilia_core.pipeline.fusion import apply_page_routes
 
         fusion, reuse, candidate, candidate_ref = _produce_dual_fusion_record(
@@ -695,7 +698,9 @@ class ToolboxManifestExtractor:
             data_dir=data_dir,
             fusion_policy=self.fusion_policy,
             fusion_policy_record=_fusion_policy_dict(self.fusion_policy),
-            fusion_candidate_provider=self.fusion_candidate_provider,
+            fusion_candidate_provider=effective_fusion_candidate_provider(
+                self.fusion_candidate_provider, fusion_config, toolbox_config
+            ),
         )
         replaced: dict[int, list[dict[str, Any]]] = {}
         result = primary_result

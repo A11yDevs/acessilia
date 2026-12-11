@@ -36,8 +36,8 @@
         "libs/core/src/acessilia_core/manifest/detectors/text.py::detect_text_and_formula_normalizations",
         "libs/core/src/acessilia_core/manifest/detectors/text.py::detect_legacy_unicode_needs"
       ],
-      "summary": "Local algorithms predict changes and create text/formula repair goals; Unicode modes are policy.",
-      "disposition": "#969 changed prose granularity; normalize-formula is observation-only (#977); Unicode computation remains #804 debt."
+      "summary": "Per-page prose normalization creates page-level text goals; local Unicode detection creates repair goals under policy modes.",
+      "disposition": "#969 changed prose granularity; normalize-formula detector emission was removed (#977, #1111); Unicode computation remains #804 debt."
     },
     {
       "id": "layout-needs",

@@ -155,23 +155,36 @@ A retired kind's detector may keep the observation as evidence. Saved
 manifests and checkpoints lose the retired obligations before planning, and a
 saved plan with them is migrated with its recovery budgets kept
 ([`retired_checkpoints.py`](../../libs/core/src/acessilia_core/pipeline/retired_checkpoints.py)).
+When `retire_obligations()` removes obligations of retired kinds (including
+satisfied and failed obligations and their recorded attempts), the Core records
+the retirement policy version (`retired-obligations@1`), the removed obligation
+ids, and a minimised per-obligation summary (kind, status, recorded attempt
+methods and statuses without free-text messages, and phase) on `RunOutcome`
+([`retired.py`](../../libs/core/src/acessilia_core/manifest/retired.py)). The
+service persists that record on the attempt row in `job_attempts` and exposes it
+under `provenance.retired_obligations` on the read-only audit routes, so
+cleaning active state is distinguishable from losing execution history without
+keeping retired methods in the active catalogue or altering manifest,
+checkpoint, plan or `acessilia/effective-configuration@2` snapshot identities.
 
-The compatibility policy for retired obligations (progress, budgets, history,
-policy versioning) is tracked in #979, with #955.
+In-flight execution-progress reuse after a changed step sequence and the
+broader compatibility policy consolidation for retired obligations (progress,
+budgets, history, policy versioning) remain pending later work in #979, with
+#955, #908 and #640.
 
 | Core/SDK work | Suitable execution family and library | Contract status and Core responsibility |
 |---|---|---|
 | `norm-fix` | Existing lightweight process → new runtime function → `docstruct.text.norm_fix`. | First slice [#929](https://github.com/A11yDevs/acessilia/issues/929). New versioned normalization contract; Core selects targets and applies validated observations. |
-| `unicode-repair`, `line-number-extractor`, `verse-chunker`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | CPU text/structure functions from Docstruct, grouped only where contracts permit. | Audit existing `code.normalize@1`/`text.postprocess@1` for reusable primitives; no equivalent batch contract is demonstrated. Preserve context/evidence and keep eligibility/acceptance decisions in the Core. `latex-normalizer` was retired in Core 0.3.37 (#804) instead of migrated: its output had no consumer. `rep-guard` was retired in Core 0.3.39 (#986): without the reference texts the fusion's guard uses, re-guarding the delivered text failed the job or cut legitimate repetition. `pandoc-code` was retired in Core 0.3.42 (#993): the payload builder already normalizes every code block with the same function (idempotent since Docstruct 0.6.1, #997), and the method failed the job on an empty block. |
+| `unicode-repair` | Existing lightweight process → runtime function → `docstruct.text.unicode_repair` and `docstruct.text.negation_overlay`. | Migrated in [#1118](https://github.com/A11yDevs/acessilia/issues/1118) (C-03) onto `document.text.repair_unicode@1` / `docstruct-text`. Core keeps detection mode gating, target scoping and observation/obligation decisions without a local fallback. |
+| `line-number-extractor`, `verse-chunker`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | CPU text/structure functions from Docstruct, grouped only where contracts permit. | Audit existing `code.normalize@1`/`text.postprocess@1` for reusable primitives; no equivalent batch contract is demonstrated. Preserve context/evidence and keep eligibility/acceptance decisions in the Core. `latex-normalizer` was retired in Core 0.3.37 (#804) instead of migrated: its output had no consumer. `rep-guard` was retired in Core 0.3.39 (#986): without the reference texts the fusion's guard uses, re-guarding the delivered text failed the job or cut legitimate repetition. `pandoc-code` was retired in Core 0.3.42 (#993): the payload builder already normalizes every code block with the same function (idempotent since Docstruct 0.6.1, #997), and the method failed the job on an empty block. |
 | `xycut-order`, `skeleton-order` | CPU layout functions (`docstruct.fusion.xycut`, `skeleton`). | Stable ids, boxes, source order and resulting order need an explicit contract. Core chooses which evidence/obligation to serve. |
 | `agreement-rule`, `rescue-omitted`, `table-smart-fusion`; SDK fusion composition | CPU fusion/runtime plus existing extraction providers. | Reuse structural primitives; define fusion/route/provenance results and partial-failure semantics. Core owns quality policy and alternative selection. |
 | `table-enrichment`, `pandoc-table` validation | Existing recognizers/VLM plus CPU AST normalization. | Reuse table capability work, including [Toolbox #170](https://github.com/A11yDevs/acessilia-toolbox/issues/170). An extracted table and a valid recognized table are not interchangeable without contract checks. |
 | `picture-description`, `formula-recognizer`, `formula-region-classifier`, `vision-description` validation; SDK formula/page-judge compositions | Existing render/math/VLM providers plus bounded runtime composition. | Reuse `pdf.render`, `math.*` and `document.adjudicate.page` where their contracts fit. Core keeps candidate selection, thresholds, fallback and reclassification decisions; agents do not move to the Toolbox. |
 | `inline-math-marker` | CPU font/span algorithms with the existing `document.text.spans` provider. | Preserve evidence, effective policy, invalidation and progress; Core owns target discovery and obligation transitions. |
 
-`human-review` remains symbolic in the Core. `table-specialist` has no handler
-and is not an available implementation. This decision does not change those
-classifications or remove a transitional allowance before a migration works.
+`human-review` remains symbolic in the Core. This decision does not change that
+classification or remove a transitional allowance before a migration works.
 
 ## First slice and acceptance gates
 

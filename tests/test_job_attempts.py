@@ -398,3 +398,147 @@ def test_consumer_failure_cannot_rollback_a_completed_legacy_migration(legacy_au
     _, attempts = job_store.load_audit_view("legacy-job")
     assert len(attempts) == 1 and attempts[0]["state"] == "legacy"
     assert attempts[0]["configuration"] == json.loads(legacy_audit_database)
+
+
+def test_attempt_result_persists_retired_obligations_audit_and_validates_shape(
+    tmp_path, monkeypatch
+) -> None:
+    _job(tmp_path, monkeypatch)
+    job_store.save_attempt_start(
+        "attempt-job", _attempt("a", "2026-11-27T10:00:00+00:00"), _configuration("a")
+    )
+    retired = {
+        "policy_version": "retired-obligations@1",
+        "removed_ids": ["legacy-t1", "legacy-p1"],
+        "obligations": [
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "satisfied",
+                "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                "phase": "plan",
+            },
+            {
+                "id": "legacy-p1",
+                "kind": "guard-repetition",
+                "status": "failed",
+                "attempts": [{"method": "rep-guard", "status": "failed"}],
+                "phase": "plan",
+            },
+        ],
+    }
+
+    with pytest.raises(ValueError, match="policy_version"):
+        job_store.save_attempt_result(
+            "attempt-job",
+            "a",
+            state="completed",
+            origin="resumed",
+            retired_obligations={"policy_version": "", "removed_ids": ["legacy-t1"]},
+        )
+    with pytest.raises(ValueError, match="removed_ids"):
+        job_store.save_attempt_result(
+            "attempt-job",
+            "a",
+            state="completed",
+            origin="resumed",
+            retired_obligations={"policy_version": "retired-obligations@1", "removed_ids": []},
+        )
+
+    job_store.save_attempt_result(
+        "attempt-job",
+        "a",
+        state="interrupted",
+        origin="unknown",
+        reused_phases=["enriched"],
+        retired_obligations=retired,
+    )
+    job_store.save_attempt_start(
+        "attempt-job",
+        _attempt("b", "2026-11-27T10:05:00+00:00", resumed=True),
+        _configuration("b"),
+    )
+    job_store.save_attempt_result(
+        "attempt-job",
+        "b",
+        state="completed",
+        origin="resumed",
+        reused_phases=["plan"],
+    )
+
+    _, attempts = job_store.load_audit_view("attempt-job")
+    assert attempts[0]["retired_obligations"] == retired
+    assert attempts[1]["retired_obligations"] is None
+
+
+def test_pre_979_job_attempts_table_migrates_additively_without_inventing_history(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    database = tmp_path / "history.db"
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "CREATE TABLE api_jobs (task_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, "
+            "request TEXT NOT NULL, status TEXT NOT NULL, configuration TEXT, current_attempt_id TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE job_attempts ("
+            "task_id TEXT NOT NULL, attempt_id TEXT NOT NULL, captured_at TEXT NOT NULL, "
+            "resumed INTEGER NOT NULL, state TEXT NOT NULL, origin TEXT NOT NULL, "
+            "configuration TEXT NOT NULL, reused_phases TEXT NOT NULL, "
+            "error_type TEXT, created_at REAL NOT NULL, finished_at REAL, "
+            "PRIMARY KEY (task_id, attempt_id))"
+        )
+        conn.execute(
+            "INSERT INTO api_jobs VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                "pre-979",
+                "hash",
+                "{}",
+                '{"task_id": "pre-979", "status": "done"}',
+                json.dumps(_configuration("old-a")),
+                "old-a",
+            ),
+        )
+        conn.execute(
+            "INSERT INTO job_attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "pre-979",
+                "old-a",
+                "2026-11-27T10:00:00+00:00",
+                0,
+                "completed",
+                "produced",
+                json.dumps(_configuration("old-a")),
+                "[]",
+                None,
+                1.0,
+                2.0,
+            ),
+        )
+
+    _, attempts = job_store.load_audit_view("pre-979")
+    assert len(attempts) == 1
+    assert attempts[0]["attempt_id"] == "old-a"
+    assert attempts[0]["retired_obligations"] is None
+
+    job_store.save_attempt_start(
+        "pre-979", _attempt("new-b", "2026-11-28T10:00:00+00:00", resumed=True), _configuration("new-b")
+    )
+    job_store.save_attempt_result(
+        "pre-979",
+        "new-b",
+        state="completed",
+        origin="resumed",
+        retired_obligations={
+            "policy_version": "retired-obligations@1",
+            "removed_ids": ["legacy-t1"],
+        },
+    )
+    _, attempts = job_store.load_audit_view("pre-979")
+    assert attempts[0]["retired_obligations"] is None
+    assert attempts[1]["retired_obligations"] == {
+        "policy_version": "retired-obligations@1",
+        "removed_ids": ["legacy-t1"],
+        "obligations": [],
+    }

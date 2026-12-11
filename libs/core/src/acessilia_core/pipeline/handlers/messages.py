@@ -70,9 +70,20 @@ MSG_NORMALIZE_APPLIED = (
 )
 
 MSG_UNICODE_REPAIR_NO_TEXT = "No text eligible for Unicode repair"
+MSG_UNICODE_REPAIR_FAILED = "Unicode repair failed ({reason}); no targets were updated"
+MSG_UNICODE_REPAIR_OVERSIZED = (
+    "Unicode repair skipped: page(s) {pages} exceed the request limit ({limits}); "
+    "no targets were updated"
+)
 MSG_UNICODE_REPAIR_APPLIED = (
     "Unicode repair applied to {done}/{total} element; {review} for review",
     "Unicode repair applied to {done}/{total} elements; {review} for review",
+)
+MSG_UNICODE_REPAIR_APPLIED_PARTIAL = (
+    "Unicode repair applied to {done}/{total} element; {review} for review "
+    "(excluded oversized page(s): {pages})",
+    "Unicode repair applied to {done}/{total} elements; {review} for review "
+    "(excluded oversized page(s): {pages})",
 )
 
 MSG_LINE_NUMBERS_NONE = "No marginal line number found"
@@ -200,6 +211,15 @@ MSG_JUDGE_PREFERS_OTHER = (
 MSG_JUDGE_AGREES = "agree"
 MSG_JUDGE_CONFIRMS = "VLM judge confirms the applied page: {pages}"
 
+#: The one message of the Toolbox comparisons (#1130). A capability that
+#: refused, was unavailable or answered outside its contract is a failure of the
+#: method, never an empty recommendation and never a local computation: the
+#: pages and the typed reason say which obligation degraded and why.
+MSG_COMPARE_FAILED = (
+    "The Toolbox comparison {operation} produced no applicable answer "
+    "({error_type}: {error}); nothing was applied"
+)
+
 MSG_TABLES: tuple[tuple[str, str], ...] = (
     MSG_VISION_VALIDATED,
     MSG_PICTURES_DESCRIBED,
@@ -210,6 +230,7 @@ MSG_TABLES: tuple[tuple[str, str], ...] = (
     MSG_TABLE_VALIDATED,
     MSG_NORMALIZE_APPLIED,
     MSG_UNICODE_REPAIR_APPLIED,
+    MSG_UNICODE_REPAIR_APPLIED_PARTIAL,
     MSG_LINE_NUMBERS_EXTRACTED,
     MSG_VERSE_SPLIT,
     MSG_BLOCK_COUNT,
@@ -232,6 +253,8 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_NORMALIZE_FAILED,
     MSG_NORMALIZE_STALE,
     MSG_UNICODE_REPAIR_NO_TEXT,
+    MSG_UNICODE_REPAIR_FAILED,
+    MSG_UNICODE_REPAIR_OVERSIZED,
     MSG_LINE_NUMBERS_NONE,
     MSG_VERSE_NONE,
     MSG_TAILJOIN_NONE,
@@ -272,6 +295,7 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_JUDGE_INVALID_PB,
     MSG_JUDGE_NO_PAGES,
     MSG_JUDGE_PREFERS_OTHER,
+    MSG_COMPARE_FAILED,
     MSG_JUDGE_AGREES,
     MSG_JUDGE_CONFIRMS,
 )

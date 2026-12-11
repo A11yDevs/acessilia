@@ -48,7 +48,7 @@ Each module's `__all__` is the SDK's public API ([ADR-0018](../../docs/adr/0018-
 | `acessilia_sdk.toolbox.transport` | `execute_capability` — the only path to `POST /v1/capabilities/{id}:execute`; `require_capability`, `raise_for_error`, `auth_headers`, `media_type_for` |
 | `acessilia_sdk.toolbox.client` | `ToolboxCapabilityClient` — base for per-capability clients (connections, Bearer header, provider, failover, `health`, `close`); `FailoverHook` |
 | `acessilia_sdk.toolbox.config` | `ToolboxClientConfig`, `make_client` — every client setting as an explicit value (endpoints, API key, timeouts, retries, providers by `provider_key`, export timeouts by `timeout_key`, failover hook), and the factory that builds a client from it |
-| `acessilia_sdk.toolbox.clients` | `ToolboxAdjudicateClient`, `ToolboxArtifactClient`, `ToolboxDatasetClient`, `ToolboxDocxClient`, `ToolboxLayoutClient`, `ToolboxMathClient`, `ToolboxMediaInspectClient`, `ToolboxOcrClient`, `ToolboxOperationClient`, `ToolboxOrientationClient`, `ToolboxPageOcrClient`, `ToolboxPdfClient`, `ToolboxPdfUaClient`, `ToolboxPdfValidateClient`, `ToolboxStructureClient`, `ToolboxTableClient`, `ToolboxTextNormalizeClient` — one client per capability family; no settings, no logging; `client_timeout_keys` lists the clients' own timeout settings for a caller building a ToolboxClientConfig |
+| `acessilia_sdk.toolbox.clients` | `ToolboxAdjudicateClient`, `ToolboxArtifactClient`, `ToolboxDatasetClient`, `ToolboxDocxClient`, `ToolboxFusionCandidateClient`, `ToolboxLayoutClient`, `ToolboxMathClient`, `ToolboxMediaInspectClient`, `ToolboxOcrClient`, `ToolboxOperationClient`, `ToolboxOrientationClient`, `ToolboxPageOcrClient`, `ToolboxPdfClient`, `ToolboxPdfUaClient`, `ToolboxPdfValidateClient`, `ToolboxStructureClient`, `ToolboxTableClient`, `ToolboxTextNormalizeClient` — one client per capability family; no settings, no logging; `client_timeout_keys` lists the clients' own timeout settings for a caller building a ToolboxClientConfig |
 | `acessilia_sdk.toolbox.text_normalization` | `TextTarget`, `TextObservation`, `NormalizationBatch`, `NormalizedBatch`, `NormalizationProvenance`, `normalization_batches`, `read_normalization`, `target_fingerprint`, `canonical_json`, `fingerprint`, `CAPABILITY`, `PROVIDER_VERSION`, `DOCSTRUCT_VERSION`, `MAX_TARGETS`, `MAX_PAYLOAD_BYTES` — immutable DTOs, bounded original request batches, protocol fingerprints and strict observation/provenance validation |
 | `acessilia_sdk.toolbox.clients.adjudicate` | `page_judgement_probability` — the `pB` of a `document.adjudicate.page` answer, or `None` when it is missing or outside [0, 1] |
 | `acessilia_sdk.toolbox.endpoints` | `ToolboxEndpoint`, `parse_endpoints`, `FAILOVER_ERRORS` — the Toolbox instances a client tries, in order |
@@ -59,7 +59,7 @@ Each module's `__all__` is the SDK's public API ([ADR-0018](../../docs/adr/0018-
 | `acessilia_sdk.toolbox.vlm` | `vlm_gateway_base_url`, `vlm_provider_healthy`, `VLM_GATEWAY_PATH` — the Toolbox VLM gateway, an OpenAI-compatible chat route that is not a capability, and its provider health ([ADR-0012](../../docs/adr/0012-agents-reach-the-vlm-through-the-toolbox.md)) |
 | `acessilia_sdk.toolbox.errors` | `ToolboxError` and its subclasses, including `ToolboxUnavailable` (every endpoint failed; `causes` lists each one) |
 | `acessilia_sdk.operations.formula` | `formula_chain` — crop a formula's box (`pdf.render`, never the whole page), recognize it (`math.recognize`, candidates ranked by docstruct), convert and verbalize the chosen candidate; each step is a function of its own (`crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula`, and `speak_formula` for both) that reports a `Step` (capability, provider, parameters) and raises the typed errors unchanged; `FormulaCrop`, `FormulaCandidates`, `FormulaText`, `FormulaSpeech`, `FormulaChain`, `FORMULA_CROP_DPI`, `FORMULA_CROP_MIN_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) |
-| `acessilia_sdk.operations.page_judge` | `page_judgement` — render a whole page for the judge (`pdf.render`, 144 dpi, longest side 1600 px), then ask `document.adjudicate.page` which of two transcriptions it holds and read its answer; each step is a function of its own (`render_judge_page`, `judge_page`) that reports a step (capability, provider, parameters) and raises the typed errors unchanged; an answer without a valid probability is a judgement whose `p_b` is None, not a decision; `JudgePage`, `PageJudgement`, `PageJudgementChain`, `JUDGE_PAGE_DPI`, `JUDGE_PAGE_MAX_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) |
+| `acessilia_sdk.operations.page_judge` | **Deprecated alias** ([see below](#deprecated-page-judge)). `page_judgement` — render a whole page for the judge (`pdf.render`, 144 dpi, longest side 1600 px), then ask `document.adjudicate.page` which of two transcriptions it holds and read its answer; each step is a function of its own (`render_judge_page`, `judge_page`) that reports a step (capability, provider, parameters) and raises the typed errors unchanged; an answer without a valid probability is a judgement whose `p_b` is None, not a decision; `JudgePage`, `PageJudgement`, `PageJudgementChain`, `JUDGE_PAGE_DPI`, `JUDGE_PAGE_MAX_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) |
 | `acessilia_sdk.operations.fusion` | `extract_dual_fused` — run two `document.structure.extract` clients in parallel (reusing an artifact id with upload fallback when missing) and fuse both payloads with `docstruct.fusion.payload`; returns `DualFusionResult` (`payload`, `fused`, `failures`, `artifact_fallbacks`, `steps`) or raises `DualFusionUnavailable` with both provider errors when neither succeeds. A cancellation from either provider never degrades or combines into `DualFusionUnavailable`: it always propagates unchanged, cancelling or awaiting the sibling call's task first ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md), #1003) |
 | `acessilia_sdk.runtime` | `run_sync` — run a coroutine from sync code, inside or outside an event loop, preserving contextvars across the worker thread |
 | `acessilia_sdk.i18n` | `parse_locales`, `normalize_locale` — locale list parsing and normalization shared across components; the core keeps catalogs and policies (#712) |
@@ -67,6 +67,28 @@ Each module's `__all__` is the SDK's public API ([ADR-0018](../../docs/adr/0018-
 | `acessilia_sdk.i18n.negotiation` | `expand_locale_candidates`, `shell_locale_candidates`, `negotiate_locale`, `negotiate_server_locale` — generic environment/candidate negotiation; the caller supplies available locales and default (#712) |
 | `acessilia_sdk.i18n.translation` | `compile_catalog`, `catalog_for`, `gettext`, `ngettext` — compile a `.po` in memory, fall back to a default locale/English identity and perform gettext/plural lookup; the owner supplies catalog directory and locale policy (#712); `resolve_findings` formats structured `(msgid, kwargs)` findings through a caller-supplied locale lookup (#656) |
 | `acessilia_sdk.cli` | `main` — the command line, `python -m acessilia_sdk` (see [Command line](#command-line)); `formula_document`, the JSON its formula command prints; `judge_document`, the JSON its judge command prints |
+
+### Deprecated page judge
+
+`acessilia_sdk.operations.page_judge` is a deprecated alias over two published
+capabilities (#1136, decision D-F3-5 Option A). `render_judge_page`,
+`judge_page` and `page_judgement` behave as before and emit a
+`DeprecationWarning` when awaited. No composite capability replaces them.
+
+| Deprecated | Call instead |
+|---|---|
+| `render_judge_page` | `ToolboxPdfClient.render` (`pdf.render@2`), with `dpi=144` and `max_side=1600` |
+| `judge_page` | `ToolboxAdjudicateClient.judge_page` (`document.adjudicate.page`) with the image in a file, reading `pB` with `page_judgement_probability` |
+| `page_judgement` | both calls above, in that order |
+
+- **Known consumers:** `python -m acessilia_sdk judge`, which runs the same
+  composition and does not warn, and this repository's tests of the alias. The
+  core calls the two clients itself. Consumers outside the repository are not
+  known.
+- **Exit criterion:** the alias is removed when no first-party caller remains
+  and at least one SDK minor release has shipped carrying the deprecation, or at
+  the next SDK major, whichever comes first. The removal is announced in the
+  [changelog](CHANGELOG.md).
 
 ## Configuring a client
 
@@ -223,7 +245,7 @@ inferred from the edges. A box that cannot be used is no crop and no request,
 never the whole page. `--recognize-provider` and `--transform-provider`
 override the registry's providers.
 
-**`judge` runs `acessilia_sdk.operations.page_judge.page_judgement`**
+**`judge` runs the composition of `acessilia_sdk.operations.page_judge.page_judgement`**
 ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) and
 prints the rendered page summary (page number and PNG size), `p_b`
 (probability that candidate B is more faithful, or `null` when absent or
@@ -323,3 +345,15 @@ batches across retries; apply results only after checking the current caller
 context. A target exceeding the 1 MiB request boundary is rejected, never split.
 See the [consumer report](../../docs/architecture/norm-fix-consumer.md) for recovery
 and compatibility limits.
+
+## Unicode repair
+
+`ToolboxUnicodeRepairClient.repair(request, *, use_remote_cache=True)` runs
+`document.text.repair_unicode@1` (provider key `toolbox_unicode_repair_provider`,
+default `docstruct-text`, not shared with `toolbox_text_normalize_provider`).
+Request and response stay raw dicts, like `document.fusion.candidate`: both
+schemas are too structurally complex (nested elements/overlays/results) for
+the generated typed-model generator (`MODELS`/`SDK_MODEL_SCHEMAS` cover flat
+scalar schemas only). The core builds the request from `ManifestElement` and
+applies the response in `acessilia_core.manifest.toolbox_unicode_repair` and
+`acessilia_core.pipeline.handlers.unicode_repair` (#1118).

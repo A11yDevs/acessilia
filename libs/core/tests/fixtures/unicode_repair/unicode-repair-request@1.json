@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:a11y-devs:schema:unicode-repair-request:1.0.0",
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "title": "Left",
+          "type": "number"
+        },
+        "top": {
+          "title": "Top",
+          "type": "number"
+        },
+        "right": {
+          "title": "Right",
+          "type": "number"
+        },
+        "bottom": {
+          "title": "Bottom",
+          "type": "number"
+        },
+        "coord_origin": {
+          "default": "UNKNOWN",
+          "enum": [
+            "TOPLEFT",
+            "BOTTOMLEFT",
+            "UNKNOWN"
+          ],
+          "title": "Coord Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "left",
+        "top",
+        "right",
+        "bottom"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "RepairPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "standalone_spacing_min": {
+          "maximum": 2000,
+          "minimum": 0,
+          "title": "Standalone Spacing Min",
+          "type": "integer"
+        },
+        "allow_standalone_override": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Allow Standalone Override"
+        },
+        "overlay_host_tolerance": {
+          "maximum": 1000.0,
+          "minimum": 0.0,
+          "title": "Overlay Host Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "standalone_spacing_min",
+        "allow_standalone_override",
+        "overlay_host_tolerance"
+      ],
+      "title": "RepairPolicy",
+      "type": "object"
+    },
+    "UnicodeRepairElement": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "block_type": {
+          "enum": [
+            "prose",
+            "heading",
+            "table",
+            "formula",
+            "other"
+          ],
+          "title": "Block Type",
+          "type": "string"
+        },
+        "page_number": {
+          "minimum": 1,
+          "title": "Page Number",
+          "type": "integer"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundingBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 8388608,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "table_ast": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Ast"
+        },
+        "overlay_already_resolved": {
+          "default": false,
+          "title": "Overlay Already Resolved",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "block_type",
+        "page_number"
+      ],
+      "title": "UnicodeRepairElement",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "const": "unicode-repair@1",
+      "title": "Contract",
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "detect",
+        "repair"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "language": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Language",
+      "type": "string"
+    },
+    "policy": {
+      "$ref": "#/$defs/RepairPolicy"
+    },
+    "elements": {
+      "items": {
+        "$ref": "#/$defs/UnicodeRepairElement"
+      },
+      "maxItems": 2000,
+      "title": "Elements",
+      "type": "array"
+    }
+  },
+  "required": [
+    "contract",
+    "mode",
+    "language",
+    "policy",
+    "elements"
+  ],
+  "title": "UnicodeRepairRequest",
+  "type": "object"
+}

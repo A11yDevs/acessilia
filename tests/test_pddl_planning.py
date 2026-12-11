@@ -335,22 +335,23 @@ class TestV23Costs:
         from acessilia_core.planning.domain_bundle import V23_OBLIGATION_KINDS
 
         assert set(V23_OBLIGATION_KINDS) == set(V23_OBLIGATION_BY_KIND)
-        # No obligation, no method: #804 and #986.
-        observation_only = {"normalize-formula", "guard-repetition"}
+        # Retired v2.3 kinds have no admissible methods (#804/#1111 and #986).
+        retired_kinds = {"normalize-formula", "guard-repetition"}
         for kind, (_, methods) in V23_OBLIGATION_BY_KIND.items():
-            assert bool(methods) is (kind not in observation_only), kind
+            assert bool(methods) is (kind not in retired_kinds), kind
             for method in methods:
                 assert method in DEFAULT_METHOD_COSTS, f"{kind}: {method} sem custo"
 
     def test_metodos_deterministicos_custam_menos_que_os_de_modelo(self):
         from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS as C
 
+        # ``agreement-rule`` left the catalogue with ``D-F2-3`` (#1130).
         deterministic = (
-            "agreement-rule", "xycut-order", "skeleton-order",
+            "xycut-order", "skeleton-order",
             "tailjoin", "tailjoin-positioned", "verse-chunker",
             "line-number-extractor", "norm-fix",
         )
-        model_based = ("vlm-pairwise-judge", "table-specialist", "dual-provider-fusion")
+        model_based = ("vlm-pairwise-judge", "dual-provider-fusion")
         assert max(C[m] for m in deterministic) < min(C[m] for m in model_based)
 
     def test_human_review_e_o_mais_caro(self):

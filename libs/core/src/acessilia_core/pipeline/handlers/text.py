@@ -2,7 +2,11 @@
 
 Unicode and negation-overlay repair, normalization, line numbers, verse
 chunking, tail joins and the heading hierarchy. Normalization delegates to the
-remote handler; the other handlers remain transitional. The repetition guard
+remote handler. Since #1119 (C-04, ``D-F2-1`` Option A) the structural repairs
+are computed by the Toolbox's ``document.structure.repair@1`` capability
+(:mod:`acessilia_core.manifest.toolbox_structure_repair`); these handlers keep
+every workflow decision and manifest mutation, and have no local ``docstruct``
+fallback. The repetition guard
 (``rep-guard``) was retired in Core 0.3.39 (#986): without the reference
 texts the fusion's guard uses, it failed the job or cut legitimate repetition.
 Moved from the PDDL orchestrator (#402, phase 3,
@@ -14,15 +18,25 @@ from __future__ import annotations
 from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any
 
+from acessilia_core.config import CoreConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
 from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
+from acessilia_core.manifest.detectors.layout import BlockInput, wire_page_numbers
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.manifest.toolbox_structure_repair import (
+    HeadingInput,
+    PageBlocksInput,
+    TailJoinPagePlan,
+    call_operation,
+    chunk_verse,
+    extract_line_numbers,
+    join_tail,
+    repair_headings,
+)
 from acessilia_core.pipeline.elements import _element_bbox
 from acessilia_core.pipeline.handlers.common import (
-    _fusion_agent,
     _missing_obligation,
     _target_elements,
 )
@@ -48,12 +62,7 @@ from acessilia_core.pipeline.handlers.structure import (
 from acessilia_core.pipeline.handlers.text_normalization import _handle_norm_fix_method
 from acessilia_core.pipeline.handlers.unicode_repair import (
     _handle_unicode_repair_method,
-    _reattach_negation_overlays,
-    _repair_table_cells,
 )
-from docstruct.fusion.noise import element_role
-from docstruct.fusion.tailjoin import page_number_position
-from docstruct.sections import repair_heading_levels
 
 __all__ = [
     "_handle_chunk_verse_method",
@@ -62,48 +71,49 @@ __all__ = [
     "_handle_norm_fix_method",
     "_handle_tailjoin_method",
     "_handle_unicode_repair_method",
-    "_reattach_negation_overlays",
-    "_repair_table_cells",
 ]
 
 
-def _element_blocks(
-    elements: list[ManifestElement],
-    manifest: ProcessingManifest,
-) -> list[dict[str, Any]]:
-    """Manifest elements as the fusion stack's block dicts.
+#: Element type -> fusion block role, mirroring the
+#: ``docstruct.fusion.noise.element_role`` the Toolbox's own block adapter
+#: applies (a manifest records page furniture in its element type, not in the
+#: metadata, and a ``metadata["role"]`` that is set wins).
+_DECOR_ROLES = {"page_header": "header", "page_footer": "footer"}
 
-    The deterministic primitives in `docstruct` operate on classified blocks, not
-    on bare strings, so the elements are adapted once here instead of each handler
-    guessing at a signature. The builder sends every target of these handlers as
-    ``kind="text"`` (it derives them from text elements), so the adapter does the
-    same instead of narrowing headings and list items out of the algorithm.
+
+def _element_role(element: ManifestElement) -> str | None:
+    role = element.metadata.get("role")
+    if role:
+        return str(role)
+    return _DECOR_ROLES.get(element.type)
+
+
+def _block_input(element: ManifestElement, manifest: ProcessingManifest) -> BlockInput:
+    """One manifest element as the capability's ``BlockItem`` values.
+
+    ``bbox`` is the element's page box normalized to page fractions by
+    :func:`acessilia_core.pipeline.elements._element_bbox`, the convention every
+    structural algorithm in ``document.structure.repair@1`` reads.
     """
-    blocks: list[dict[str, Any]] = []
-    for element in elements:
-        bbox = _element_bbox(element, manifest)
-        blocks.append(
-            {
-                "md": element.text or "",
-                "text": element.text or "",
-                "kind": "text",
-                "type": element.type,
-                "role": element_role(element),
-                "box": list(bbox) if bbox else None,
-            }
-        )
-    return blocks
+    return BlockInput(
+        id=element.id,
+        type=element.type,
+        role=_element_role(element),
+        text=element.text or "",
+        bbox=_element_bbox(element, manifest),
+    )
 
 
 def _handle_extract_line_numbers_method(
-    manifest: ProcessingManifest, obligation_id: str
+    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
 ) -> MethodResult:
     """Pull marginal verse line numbers out of the target blocks.
 
-    Uses `FusionAgent.process_extract_line_numbers`, which is the supported entry
-    point: `docstruct.fusion.line_numbers.extract_line_numbers` needs a block list
-    plus a stats counter and a provenance tag, so calling it with a plain string
-    raised `TypeError` on every step.
+    The detection and the extraction are ``document.structure.repair@1``'s
+    ``extract_line_numbers`` operation (#1119, C-04): one bounded call over the
+    obligation's targets, applied here. A capability that refuses or is
+    unavailable leaves the blocks untouched and reports the method's existing
+    no-change result -- never a local computation.
 
     The numbers leave the element text and stay in ``metadata["line_numbers"]``,
     where the structured payload exposes them; every target keeps its id and
@@ -113,28 +123,30 @@ def _handle_extract_line_numbers_method(
     if not elements:
         return _missing_obligation(obligation_id)
 
-    agent = _fusion_agent()
+    blocks = tuple(_block_input(element, manifest) for element in elements)
+    results = call_operation(
+        lambda: extract_line_numbers(blocks, toolbox=config.toolbox)
+    )
+    if results is None:
+        return MethodResult(
+            success=False,
+            validated=False,
+            message=t(MSG_LINE_NUMBERS_NONE),
+        )
+
+    by_id = {element.id: element for element in elements}
     extracted = 0
     changed = 0
-    for element in elements:
-        result = agent.process_extract_line_numbers(
-            _element_blocks([element], manifest)
-        )
-        blocks = result.get("blocks") or []
-        source = blocks[0] if blocks else None
-        numbers = [
-            str(block.get("text") or "")
-            for block in blocks
-            if block.get("type") == "line_number"
-        ]
-        if not numbers or not isinstance(source, dict) or not source.get("verse_nums"):
+    for result in results:
+        element = by_id.get(result.id)
+        if element is None or not result.changed or not result.line_numbers:
             continue
         before = content_revision(element)
-        element.text = str(source.get("md") or "")
-        element.metadata["line_numbers"] = numbers
+        element.text = result.text
+        element.metadata["line_numbers"] = list(result.line_numbers)
         element.metadata["verse_nums"] = True
         invalidate_derived_results(element, before=before)
-        extracted += len(numbers)
+        extracted += len(result.line_numbers)
         changed += 1
 
     if not extracted:
@@ -155,33 +167,31 @@ def _handle_extract_line_numbers_method(
 
 def _split_verse_element(
     element: ManifestElement,
-    manifest: ProcessingManifest,
     known_ids: set[str],
+    chunks: list[str],
 ) -> list[ManifestElement] | None:
     """``element`` as one manifest element per verse chunk, or ``None``.
+
+    ``chunks`` is what ``document.structure.repair@1``'s ``chunk_verse``
+    operation split the block into (#1119, C-04). The split itself -- the id
+    the first chunk keeps, the suffixed ids, ``split_from``, ``verse`` and the
+    proportional boxes :func:`split_provenance` derives with
+    ``docstruct.fusion.verse.split_box_rows`` -- stays here: it is a manifest
+    mutation, not a document algorithm.
 
     The first chunk keeps the source id, so obligations and observations that
     point at the element keep working; the other chunks get suffixed ids and
     carry ``split_from``, ``verse`` and their position in the split.
     """
-    result = _fusion_agent().process_chunk_verse(
-        _element_blocks([element], manifest)
-    )
-    blocks = result.get("blocks") or []
-    if len(blocks) <= 1:
+    if len(chunks) <= 1:
         return None
 
-    chunks = [str(block.get("md") or "") for block in blocks]
-    provenance = split_provenance(
-        element, [chunk.count("\n") + 1 for chunk in chunks]
-    )
+    provenance = split_provenance(element, [chunk.count("\n") + 1 for chunk in chunks])
     count = len(chunks)
     parts: list[ManifestElement] = []
     for index, chunk in enumerate(chunks):
         metadata = deepcopy(element.metadata)
-        metadata.update(
-            {"verse": True, "chunk_index": index, "chunk_count": count}
-        )
+        metadata.update({"verse": True, "chunk_index": index, "chunk_count": count})
         source_provenance = provenance[index] if index < len(provenance) else []
         if index == 0:
             before = content_revision(element)
@@ -195,9 +205,7 @@ def _split_verse_element(
         part = element.model_copy(
             deep=True,
             update={
-                "id": unique_element_id(
-                    f"{element.id}-verse-{index}", known_ids
-                ),
+                "id": unique_element_id(f"{element.id}-verse-{index}", known_ids),
                 "text": chunk,
                 "provenance": source_provenance,
                 "metadata": metadata,
@@ -209,13 +217,13 @@ def _split_verse_element(
 
 
 def _handle_chunk_verse_method(
-    manifest: ProcessingManifest, obligation_id: str
+    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
 ) -> MethodResult:
     """Split verse/record blocks into chunks the evaluator can re-group.
 
-    `docstruct.fusion.verse.chunk_verse` takes already-split lines plus a character
-    budget, so the handler goes through `FusionAgent.process_chunk_verse`, which
-    detects the verse lines itself.
+    ``document.structure.repair@1``'s ``chunk_verse`` operation detects the
+    verse lines and splits the blocks (#1119, C-04); this handler applies the
+    split to the manifest, which is the part the capability never does.
 
     The chunks replace the target in the manifest instead of only being counted:
     the first keeps the source id and the others become new elements, so the
@@ -225,13 +233,23 @@ def _handle_chunk_verse_method(
     if not elements:
         return _missing_obligation(obligation_id)
 
+    blocks = tuple(_block_input(element, manifest) for element in elements)
+    splits = call_operation(lambda: chunk_verse(blocks, toolbox=config.toolbox))
+    if splits is None:
+        return MethodResult(
+            success=False,
+            validated=False,
+            message=t(MSG_VERSE_NONE),
+        )
+    by_id = {split.id: list(split.chunks) for split in splits}
+
     known_ids = {element.id for element in manifest.elements}
     replacements: dict[str, list[ManifestElement]] = {}
     expansion: dict[str, list[str]] = {}
     split_blocks = 0
     chunks = 0
     for element in elements:
-        parts = _split_verse_element(element, manifest, known_ids)
+        parts = _split_verse_element(element, known_ids, by_id.get(element.id, []))
         if parts is None:
             continue
         replacements[element.id] = parts
@@ -257,47 +275,6 @@ def _handle_chunk_verse_method(
     )
 
 
-class _FurnitureView:
-    """A manifest element as ``page_number_position`` reads it.
-
-    ``box`` is computed when read, so only the page-number furniture pays for
-    ``_element_bbox``.
-    """
-
-    def __init__(self, element: ManifestElement, manifest: ProcessingManifest) -> None:
-        self._element = element
-        self._manifest = manifest
-
-    @property
-    def role(self) -> str | None:
-        return element_role(self._element)
-
-    @property
-    def md(self) -> str:
-        return self._element.text or ""
-
-    @property
-    def box(self) -> tuple[float, float, float, float] | None:
-        return _element_bbox(self._element, self._manifest)
-
-
-def _tailjoin_position(
-    manifest: ProcessingManifest,
-    elements: list[ManifestElement] | None = None,
-) -> str | None:
-    """Vertical position ("top"/"bot") of the page number in ``elements``.
-
-    `join_tail` only applies the position-conditioned `tj3` rule when it knows
-    where the page number sits, which is the distinction between `tailjoin` and
-    `tailjoin-positioned`. Pagination is a page property, so the handler passes
-    one page's elements and callers that omit them read the whole manifest.
-    """
-    return page_number_position(
-        _FurnitureView(element, manifest)
-        for element in (manifest.elements if elements is None else elements)
-    )
-
-
 #: Element types the tail join leaves out, matching what the builder sends it.
 _TAILJOIN_EXCLUDED_TYPES = frozenset({"formula", "table", "picture"})
 
@@ -311,13 +288,29 @@ class _TailJoinPlan:
     after_count: int
 
 
-def _plan_page_tailjoin(
+def _page_tailjoin_input(
     manifest: ProcessingManifest,
     page_number: int | None,
     *,
-    target_ids: set[str],
-    agent: Any,
-) -> tuple[_TailJoinPlan | None, MethodResult | None]:
+    wire_page_number: int,
+) -> tuple[PageBlocksInput | None, dict[str, ManifestElement]]:
+    """One page's ``join_tail`` request group and the elements it names.
+
+    The join runs over the whole page, not only over the obligation targets: the
+    primitive needs the block before the tail to recognize it, so the request
+    carries every one of the page's text blocks, and ``target_ids`` declares
+    exactly that whole group as the scope the plan may touch (RV-03).
+
+    Why the whole page and not the obligation targets: the capability's refusal
+    for a plan outside ``target_ids`` reports neither the survivor nor the
+    removed ids, and the method's user-facing message names both, so narrowing
+    the scope here would replace an existing message with a generic failure.
+    The obligation-target rule is therefore applied by the caller that owns
+    adoption, in :func:`_plan_page_tailjoin`, with the same result and the same
+    message as before #1119. Residual risk: the capability's atomic validation
+    is exercised at the consumer seam (``test_structure_repair_consumer``), not
+    on this production request, so the two guards cannot fail independently.
+    """
     page_elements = sorted(
         (
             element
@@ -328,19 +321,40 @@ def _plan_page_tailjoin(
         ),
         key=lambda element: element.reading_order,
     )
-    texts = [element.text or "" for element in page_elements]
-    if len(texts) < 2:
-        return None, None
-    merged = agent.process_join_tail(
-        texts,
-        position=_tailjoin_position(manifest, page_elements),
+    by_id = {element.id: element for element in page_elements}
+    if len(page_elements) < 2:
+        return None, by_id
+    return (
+        PageBlocksInput(
+            page_number=wire_page_number,
+            target_ids=tuple(element.id for element in page_elements),
+            blocks=tuple(_block_input(element, manifest) for element in page_elements),
+        ),
+        by_id,
     )
-    if len(merged) >= len(texts):
+
+
+def _plan_page_tailjoin(
+    plan: TailJoinPagePlan,
+    by_id: dict[str, ManifestElement],
+    *,
+    target_ids: set[str],
+) -> tuple[_TailJoinPlan | None, MethodResult | None]:
+    """Apply the obligation-target rule to one page's capability plan.
+
+    A plan naming an element the page no longer has is stale and is dropped; a
+    plan whose survivor or removed ids fall outside the obligation's targets is
+    the mismatch this method has always reported, with the same message and no
+    partial change.
+    """
+    if not plan.changed or plan.survivor_id is None or plan.joined_text is None:
         return None, None
-    # `join_tail` only merges the trailing blocks, so the survivor is the
-    # first one of the merged tail and everything after it is gone.
-    survivor = page_elements[len(merged) - 1]
-    removed = page_elements[len(merged) :]
+    survivor = by_id.get(plan.survivor_id)
+    removed = [
+        by_id[element_id] for element_id in plan.removed_ids if element_id in by_id
+    ]
+    if survivor is None or len(removed) != len(plan.removed_ids):
+        return None, None
     removed_ids = {element.id for element in removed}
     if survivor.id not in target_ids or not removed_ids <= target_ids:
         return None, MethodResult(
@@ -353,10 +367,10 @@ def _plan_page_tailjoin(
     return (
         _TailJoinPlan(
             survivor=survivor,
-            joined_text=merged[-1],
+            joined_text=plan.joined_text,
             removed=removed,
-            before_count=len(texts),
-            after_count=len(merged),
+            before_count=plan.before_count,
+            after_count=plan.after_count,
         ),
         None,
     )
@@ -386,13 +400,14 @@ def _apply_tailjoin_plans(
 
 
 def _handle_tailjoin_method(
-    manifest: ProcessingManifest, obligation_id: str
+    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
 ) -> MethodResult:
     """Join the trailing short blocks (header/footer/page number).
 
-    `docstruct.fusion.tailjoin.join_tail` requires the tail mode, a maximum short
-    block length and the number of blocks to consider, so it cannot be called with
-    the text alone. `FusionAgent.process_join_tail` supplies those defaults.
+    ``document.structure.repair@1``'s ``join_tail`` operation plans the join per
+    page, with its own tail mode, maximum short-block length and tail size, and
+    the page-number position it derives from the blocks (#1119, C-04). This
+    handler applies the plan.
 
     The join runs over the whole page, not only over the obligation targets: the
     primitive needs the block before the tail to recognize it. The joined text
@@ -404,18 +419,44 @@ def _handle_tailjoin_method(
         return _missing_obligation(obligation_id)
 
     target_ids = {element.id for element in elements}
-    agent = _fusion_agent()
     page_numbers = list(dict.fromkeys(element.page_number for element in elements))
+    wire_numbers = wire_page_numbers(page_numbers)
+
+    inputs: list[PageBlocksInput] = []
+    page_elements: dict[int, dict[str, ManifestElement]] = {}
+    for page_number in page_numbers:
+        request_page, by_id = _page_tailjoin_input(
+            manifest, page_number, wire_page_number=wire_numbers[page_number]
+        )
+        page_elements[wire_numbers[page_number]] = by_id
+        if request_page is not None:
+            inputs.append(request_page)
+    if not inputs:
+        return MethodResult(
+            success=False,
+            validated=False,
+            message=t(MSG_TAILJOIN_NONE),
+        )
+
+    capability_plans = call_operation(lambda: join_tail(inputs, toolbox=config.toolbox))
+    if capability_plans is None:
+        return MethodResult(
+            success=False,
+            validated=False,
+            message=t(MSG_TAILJOIN_NONE),
+        )
 
     plans: list[_TailJoinPlan] = []
-    for page_number in page_numbers:
-        plan, failure = _plan_page_tailjoin(
-            manifest, page_number, target_ids=target_ids, agent=agent
+    for capability_plan in capability_plans:
+        page_plan, failure = _plan_page_tailjoin(
+            capability_plan,
+            page_elements.get(capability_plan.page_number, {}),
+            target_ids=target_ids,
         )
         if failure is not None:
             return failure
-        if plan is not None:
-            plans.append(plan)
+        if page_plan is not None:
+            plans.append(page_plan)
 
     if not plans:
         return MethodResult(
@@ -438,17 +479,24 @@ def _handle_tailjoin_method(
 
 
 def _handle_deterministic_heading_repair_method(
-    manifest: ProcessingManifest, obligation_id: str
+    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
 ) -> MethodResult:
-    """Repair the full sequence, since fixing one heading can expose a later gap."""
-    obligation = next(
-        (o for o in manifest.obligations if o.id == obligation_id), None
-    )
+    """Repair the full sequence, since fixing one heading can expose a later gap.
+
+    ``document.structure.repair@1``'s ``repair_headings`` operation computes the
+    repaired sequential levels and the title demotions after the first heading
+    (#1119, C-04); this handler writes them onto the manifest, keeping the
+    original type and level as metadata. A capability that refuses or is
+    unavailable reports the method's existing no-change result.
+    """
+    obligation = next((o for o in manifest.obligations if o.id == obligation_id), None)
     if obligation is None:
         return _missing_obligation(obligation_id)
 
     targets = _target_elements(manifest, obligation_id)
-    if not targets or any(element.type not in {"title", "heading"} for element in targets):
+    if not targets or any(
+        element.type not in {"title", "heading"} for element in targets
+    ):
         return MethodResult(
             success=False,
             validated=False,
@@ -459,20 +507,43 @@ def _handle_deterministic_heading_repair_method(
         for element in sorted(manifest.elements, key=lambda item: item.reading_order)
         if element.type in {"title", "heading"}
     ]
-    repaired_levels = repair_heading_levels(
-        [element.hierarchy_level for element in headings]
+    updates = call_operation(
+        lambda: repair_headings(
+            [
+                HeadingInput(
+                    id=element.id,
+                    type=element.type,
+                    hierarchy_level=element.hierarchy_level,
+                )
+                for element in headings
+            ],
+            toolbox=config.toolbox,
+        )
     )
+    if updates is None:
+        return MethodResult(
+            success=False,
+            validated=False,
+            message=t(MSG_HEADING_NONE),
+        )
+    by_id = {update.id: update for update in updates}
+
     repaired = 0
-    for index, (element, level) in enumerate(zip(headings, repaired_levels, strict=True)):
-        if index > 0 and element.type == "title":
+    for element in headings:
+        update = by_id.get(element.id)
+        if update is None:
+            continue
+        if update.demote_title_to_heading and element.type == "title":
             element.metadata["original_type"] = "title"
             element.type = "heading"
-        if level != element.hierarchy_level:
+        if update.new_level != element.hierarchy_level:
             element.metadata["original_heading_level"] = element.hierarchy_level
-            element.hierarchy_level = level
+            element.hierarchy_level = update.new_level
             element.metadata["heading_repaired"] = True
             repaired += 1
-    manifest.summary.element_types = dict(Counter(element.type for element in manifest.elements))
+    manifest.summary.element_types = dict(
+        Counter(element.type for element in manifest.elements)
+    )
     return MethodResult(
         success=True,
         validated=True,

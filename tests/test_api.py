@@ -423,6 +423,7 @@ def test_audit_legacy_record_fills_the_documented_fields(client, monkeypatch):
     assert body["attempt"]["state"] is None
     assert body["attempt"]["finished_at"] is None
     assert body["provenance"]["reused_phases"] == []
+    assert body["provenance"]["retired_obligations"] is None
 
 
 def test_audit_configuration_returns_the_latest_attempt(client, monkeypatch):
@@ -480,6 +481,7 @@ def test_audit_configuration_returns_the_latest_attempt(client, monkeypatch):
     assert body["attempt"]["state"] == "completed"
     assert body["provenance"]["result_origin"] == "resumed"
     assert body["provenance"]["reused_phases"] == ["manifest", "enriched"]
+    assert body["provenance"]["retired_obligations"] is None
     assert body["current"] is True
     assert response.headers["cache-control"] == "no-store"
 
@@ -497,6 +499,69 @@ def test_audit_configuration_returns_the_latest_attempt(client, monkeypatch):
         ).status_code
         == 404
     )
+
+
+def test_audit_routes_expose_retired_obligations_without_mutating_snapshot(client, monkeypatch):
+    from backend.services import job_store
+
+    monkeypatch.setattr(settings, "audit_api_token", "audit-secret")
+    job_store.save_request(
+        "retired-audit-task",
+        "job-token",
+        {"file": "legacy.pdf"},
+        {"task_id": "retired-audit-task", "status": "processing"},
+    )
+    snapshot = {
+        "schema": "acessilia/effective-configuration@2",
+        "attempt": {"id": "attempt-retire"},
+        "provenance": {"result_origin": "unknown", "note": "immutable snapshot"},
+    }
+    retired = {
+        "policy_version": "retired-obligations@1",
+        "removed_ids": ["legacy-t1", "legacy-p1"],
+        "obligations": [
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "satisfied",
+                "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                "phase": "plan",
+            },
+            {
+                "id": "legacy-p1",
+                "kind": "guard-repetition",
+                "status": "failed",
+                "attempts": [{"method": "rep-guard", "status": "failed"}],
+                "phase": "plan",
+            },
+        ],
+    }
+    job_store.save_attempt_start(
+        "retired-audit-task",
+        {"id": "attempt-retire", "captured_at": "2026-11-27T10:00:00+00:00", "resumed": True},
+        snapshot,
+    )
+    job_store.save_attempt_result(
+        "retired-audit-task",
+        "attempt-retire",
+        state="completed",
+        origin="resumed",
+        reused_phases=["enriched"],
+        retired_obligations=retired,
+    )
+    headers = {"Authorization": "Bearer audit-secret"}
+
+    latest = client.get("/api/v1/audit/jobs/retired-audit-task/configuration", headers=headers)
+    assert latest.status_code == 200
+    assert latest.json()["provenance"]["retired_obligations"] == retired
+
+    history = client.get("/api/v1/audit/jobs/retired-audit-task/configuration/attempts", headers=headers)
+    assert history.status_code == 200
+    assert history.json()["attempts"][0]["provenance"]["retired_obligations"] == retired
+
+    # Persisted effective-configuration@2 snapshot stays immutable.
+    stored = job_store.load_latest_attempt("retired-audit-task")
+    assert stored["configuration"] == snapshot
 
 
 def test_audit_configuration_marks_a_stale_attempt(client, monkeypatch):

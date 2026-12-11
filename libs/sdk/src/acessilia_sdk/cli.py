@@ -41,7 +41,8 @@ of a page (ADR-0017): the proof that the chain needs neither the core nor its
 settings. Providers are the registry's unless ``--recognize-provider`` or
 ``--transform-provider`` say otherwise; ``--crop-output`` keeps the crop.
 
-``judge`` runs ``acessilia_sdk.operations.page_judge.page_judgement`` on one
+``judge`` runs the composition of ``acessilia_sdk.operations.page_judge``
+(``page_judgement``, deprecated as a function; the command is not) on one
 page with two candidate transcriptions (ADR-0017): it renders the page and asks
 ``document.adjudicate.page`` for ``pB`` (without deciding what ``pB`` means).
 Providers are the registry's unless ``--provider`` or ``--render-provider`` say
@@ -73,7 +74,7 @@ from acessilia_sdk.operations.page_judge import (
     JUDGE_PAGE_DPI,
     JUDGE_PAGE_MAX_SIDE,
     PageJudgementChain,
-    page_judgement,
+    _page_judgement,
 )
 from acessilia_sdk.toolbox.artifacts import ARTIFACT_ID_RE
 from acessilia_sdk.toolbox.capabilities import (
@@ -81,7 +82,7 @@ from acessilia_sdk.toolbox.capabilities import (
     TOOLBOX_CAPABILITIES,
     ToolboxCapability,
 )
-from acessilia_sdk.toolbox.catalog import CatalogSnapshot, read_catalog
+from acessilia_sdk.toolbox.catalog import CatalogSnapshot, read_catalog, t_client as t
 from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
 from acessilia_sdk.toolbox.clients.adjudicate import ToolboxAdjudicateClient
 from acessilia_sdk.toolbox.clients.artifact import ToolboxArtifactClient
@@ -309,13 +310,13 @@ def _read_api_key(path: str | None, stdin: TextIO) -> str:
 
 def _artifact_id(value: str) -> str:
     if not ARTIFACT_ID_RE.fullmatch(value):
-        raise ValueError(f"not an artifact id: {value!r}")
+        raise ValueError(t("not an artifact id: {value!r}").format(value=value))
     return value
 
 
 def _input_file(path: Path) -> Path:
     if not path.is_file():
-        raise ValueError(f"not a file: {str(path)!r}")
+        raise ValueError(t("not a file: {path!r}").format(path=str(path)))
     return path
 
 
@@ -324,13 +325,17 @@ def executable_capability(capability_id: str) -> ToolboxCapability:
     spec = TOOLBOX_CAPABILITIES.get(capability_id)
     if spec is None:
         raise ValueError(
-            f"{capability_id!r} is not in the SDK's capability registry; "
-            "the SDK calls only the contracts it was written against"
+            t(
+                "{capability_id!r} is not in the SDK's capability registry; the SDK "
+                "calls only the contracts it was written against"
+            ).format(capability_id=capability_id)
         )
     if spec.transport != "execute":
         raise ValueError(
-            f"{capability_id} is a REST capability, not an :execute one; "
-            f"use the '{REST_COMMANDS[capability_id]}' command"
+            t(
+                "{capability_id} is a REST capability, not an :execute one; use the "
+                "'{command}' command"
+            ).format(capability_id=capability_id, command=REST_COMMANDS[capability_id])
         )
     return spec
 
@@ -352,7 +357,9 @@ def _box(text: str, origin: str | None) -> _Box:
     except ValueError:
         edges = []
     if len(edges) != 4:
-        raise ValueError(f"--box takes four numbers, LEFT,TOP,RIGHT,BOTTOM: {text!r}")
+        raise ValueError(
+            t("--box takes four numbers, LEFT,TOP,RIGHT,BOTTOM: {text!r}").format(text=text)
+        )
     return _Box(edges[0], edges[1], edges[2], edges[3], coord_origin=origin)
 
 
@@ -404,9 +411,9 @@ def _parameters(text: str | None) -> dict[str, Any] | None:
     try:
         value = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ValueError(f"--parameters is not valid JSON: {exc}") from exc
+        raise ValueError(t("--parameters is not valid JSON: {exc}").format(exc=exc)) from exc
     if not isinstance(value, dict):
-        raise ValueError("--parameters must be a JSON object")
+        raise ValueError(t("--parameters must be a JSON object"))
     return value
 
 
@@ -415,7 +422,10 @@ def catalog_document(endpoint: ToolboxEndpoint, snapshot: CatalogSnapshot) -> di
     return {
         "endpoint": endpoint.base_url,
         "revision": snapshot.revision,
-        "capabilities": dict(sorted(snapshot.capabilities.items())),
+        "capabilities": {
+            capability_id: sorted(versions)
+            for capability_id, versions in sorted(snapshot.capabilities.items())
+        },
         "providers": {
             provider: sorted(capabilities)
             for provider, capabilities in sorted(snapshot.bindings.items())
@@ -444,7 +454,10 @@ class _Context:
         # Called for each endpoint that failed, the last one included, so it
         # does not promise another attempt: the final error, if any, follows.
         self.stderr.write(
-            f"warning: endpoint {endpoint.base_url} failed: {type(error).__name__}: {error}\n"
+            t("warning: endpoint {base_url} failed: {error_type}: {error}").format(
+                base_url=endpoint.base_url, error_type=type(error).__name__, error=error
+            )
+            + "\n"
         )
 
     def client(self, cls: type[ToolboxCapabilityClient], **kwargs: Any):
@@ -482,7 +495,11 @@ async def _run(
         PROVIDER_DEFAULTS.get(spec.provider_key) if spec.provider_key else None
     )
     if not provider:
-        raise ValueError(f"{spec.id} has no default provider; pass --provider")
+        raise ValueError(
+            t("{capability_id} has no default provider; pass --provider").format(
+                capability_id=spec.id
+            )
+        )
     client = ctx.client(ToolboxCapabilityClient, provider=provider)
     try:
         # The base client's call: the registry check, failover, retries for
@@ -613,7 +630,9 @@ async def _judge(
     pdf = ctx.client(ToolboxPdfClient, **render)
     adjudicate = ctx.client(ToolboxAdjudicateClient, **adjudicate_kwargs)
     try:
-        chain = await page_judgement(
+        # The command keeps the composition of the deprecated alias, without
+        # warning its user about a call they did not write.
+        chain = await _page_judgement(
             pdf,
             adjudicate,
             args.file,
@@ -659,7 +678,7 @@ def main(
     try:
         # Every argument is checked before the first request.
         if args.timeout is not None and args.timeout <= 0:
-            raise ValueError("--timeout must be positive")
+            raise ValueError(t("--timeout must be positive"))
         ctx = _Context(
             parse_endpoints(args.endpoint),
             _read_api_key(args.api_key_file, stdin),
@@ -687,7 +706,7 @@ def main(
             asyncio.run(_upload(ctx, _input_file(args.file)))
         elif args.command == "dataset":
             if args.route == "items" and args.all and args.offset:
-                raise ValueError("--offset does not apply with --all")
+                raise ValueError(t("--offset does not apply with --all"))
             asyncio.run(_dataset(ctx, args))
         elif args.command == "formula":
             if args.file:
@@ -695,11 +714,11 @@ def main(
             if args.artifact:
                 _artifact_id(args.artifact)
             if args.page < 1:
-                raise ValueError("--page is 1-based")
+                raise ValueError(t("--page is 1-based"))
             if args.candidate < 1:
-                raise ValueError("--candidate is 1-based")
+                raise ValueError(t("--candidate is 1-based"))
             if args.dpi <= 0:
-                raise ValueError("--dpi must be positive")
+                raise ValueError(t("--dpi must be positive"))
             asyncio.run(_formula(ctx, args, _box(args.box, args.origin)))
         elif args.command == "judge":
             if args.file:
@@ -707,26 +726,32 @@ def main(
             if args.artifact:
                 _artifact_id(args.artifact)
             if args.page < 1:
-                raise ValueError("--page is 1-based")
+                raise ValueError(t("--page is 1-based"))
             if args.dpi <= 0:
-                raise ValueError("--dpi must be positive")
+                raise ValueError(t("--dpi must be positive"))
             if args.max_side <= 0:
-                raise ValueError("--max-side must be positive")
+                raise ValueError(t("--max-side must be positive"))
             if not args.prompt.strip():
-                raise ValueError("--prompt must not be empty")
+                raise ValueError(t("--prompt must not be empty"))
             candidate_a = _candidate_text(args.candidate_a, args.candidate_a_file)
             candidate_b = _candidate_text(args.candidate_b, args.candidate_b_file)
             asyncio.run(_judge(ctx, args, candidate_a, candidate_b))
         else:
             asyncio.run(_download(ctx, _artifact_id(args.artifact_id), args.output))
     except ToolboxError as exc:
-        stderr.write(f"error: {type(exc).__name__}: {exc}\n")
+        stderr.write(
+            t("error: {error_type}: {error}").format(error_type=type(exc).__name__, error=exc)
+            + "\n"
+        )
         return EXIT_FAILED
     except ValueError as exc:
-        stderr.write(f"error: {exc}\n")
+        stderr.write(t("error: {error}").format(error=exc) + "\n")
         return EXIT_USAGE
     except OSError as exc:
-        stderr.write(f"error: {type(exc).__name__}: {exc}\n")
+        stderr.write(
+            t("error: {error_type}: {error}").format(error_type=type(exc).__name__, error=exc)
+            + "\n"
+        )
         return EXIT_FAILED
     return EXIT_OK
 

@@ -240,7 +240,7 @@ class TestHandlerMessagesFollowTheLocale:
         assert result.message == expected
 
     def test_line_numbers_flex_numbers_and_source_blocks_independently(
-        self, locale
+        self, locale, structure_repair
     ) -> None:
         manifest = _manifest(
             [_element("el-1", "paragraph", text=_LONG_VERSE_TEXT)],
@@ -251,7 +251,9 @@ class TestHandlerMessagesFollowTheLocale:
             ],
         )
 
-        result = _handle_extract_line_numbers_method(manifest, "o-1")
+        result = _handle_extract_line_numbers_method(
+            manifest, "o-1", config=core_config()
+        )
 
         expected = (
             "3 marginal line numbers extracted from 1 block"
@@ -260,13 +262,15 @@ class TestHandlerMessagesFollowTheLocale:
         )
         assert result.message == expected
 
-    def test_verse_flexes_chunks_and_source_blocks_independently(self, locale) -> None:
+    def test_verse_flexes_chunks_and_source_blocks_independently(
+        self, locale, structure_repair
+    ) -> None:
         manifest = _manifest(
             [_element("el-1", "paragraph", text=_VERSE_TEXT)],
             [_obligation("chunk-verse", ["el-1"], ["verse-chunker"])],
         )
 
-        result = _handle_chunk_verse_method(manifest, "o-1")
+        result = _handle_chunk_verse_method(manifest, "o-1", config=core_config())
 
         expected = (
             "Verse split into 2 chunks from 1 block"

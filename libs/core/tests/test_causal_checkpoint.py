@@ -27,7 +27,7 @@ from acessilia_core.pipeline.formula_conversions import (
 )
 from acessilia_core.planning import causal_formulas
 
-FULL = frozenset({"math.recognize@1", "math.convert@1", "math.verbalize@1"})
+FULL = frozenset({"math.recognize@1", "math.convert@2", "math.verbalize@2"})
 LATEX = r"a(b+c) = \frac{1}{2}"
 
 
@@ -77,8 +77,8 @@ def _writer(key, value, calls=None):
 
 
 def _registry(calls=None, **overrides):
-    handlers = {"math.convert@1": _writer("mathml", "<math/>", calls),
-                "math.verbalize@1": _writer("verbalization", "fala", calls)}
+    handlers = {"math.convert@2": _writer("mathml", "<math/>", calls),
+                "math.verbalize@2": _writer("verbalization", "fala", calls)}
     handlers.update(overrides)
     return CausalActionRegistry(handlers)
 
@@ -108,8 +108,8 @@ def test_the_identity_is_deterministic_and_ignores_ref_order():
 @pytest.mark.parametrize(
     "change",
     [
-        pytest.param({"offered": FULL - {"math.verbalize@1"}}, id="catalogue"),
-        pytest.param({"registry": CausalActionRegistry({"math.convert@1": _writer("mathml", "<math/>")})},
+        pytest.param({"offered": FULL - {"math.verbalize@2"}}, id="catalogue"),
+        pytest.param({"registry": CausalActionRegistry({"math.convert@2": _writer("mathml", "<math/>")})},
                      id="bindings"),
         pytest.param({"allow_degraded_delivery": False}, id="policy"),
         pytest.param({"max_replans": 5}, id="replans"),
@@ -147,26 +147,26 @@ def test_a_job_resumes_after_a_crash_without_redoing_a_confirmed_effect():
     assert report.resume.kind == "resumed"
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
     assert calls == [("mathml", ("f1",)), ("verbalization", ("f1",))]
-    assert report.calls == {"math.convert@1": 1, "math.verbalize@1": 1}
+    assert report.calls == {"math.convert@2": 1, "math.verbalize@2": 1}
     assert fresh.elements[0].metadata["mathml"] == "<math/>"
     assert len(report.history) == 2 and report.history[0].steps[0].status == "confirmed"
 
 
 def test_budgets_and_withdrawals_survive_a_crash():
     store = MemoryStore()
-    failing = {"math.verbalize@1": lambda manifest, ids: ActionOutcome("failed", "no")}
+    failing = {"math.verbalize@2": lambda manifest, ids: ActionOutcome("failed", "no")}
     with pytest.raises(Crash):
         _run(_manifest(), store, _registry(**failing), on_step=_crash_after(2), failure_budget=2)
-    assert store.payload["failures"] == {"math.verbalize@1": 1}
+    assert store.payload["failures"] == {"math.verbalize@2": 1}
     report = _run(_manifest(), store, _registry(**failing), failure_budget=2)
     assert report.resume.kind == "resumed"
-    assert report.withdrawn["math.verbalize@1"] == "failures-exhausted"
+    assert report.withdrawn["math.verbalize@2"] == "failures-exhausted"
     assert report.formulas == {"f1": "delivered-degraded"}
 
 
 def test_rounds_count_toward_the_limit_across_resumes():
     store = MemoryStore()
-    failing = {"math.verbalize@1": lambda manifest, ids: ActionOutcome("failed", "no")}
+    failing = {"math.verbalize@2": lambda manifest, ids: ActionOutcome("failed", "no")}
     with pytest.raises(Crash):
         _run(_manifest(), store, _registry(**failing), on_step=_crash_after(3), failure_budget=9, max_replans=2)
     report = _run(_manifest(), store, _registry(**failing), failure_budget=9, max_replans=2)
@@ -196,14 +196,14 @@ def test_the_checkpoint_is_saved_after_each_step_and_round():
 
 def test_a_changed_catalogue_migrates_and_offers_an_unavailable_capability_again():
     store = MemoryStore()
-    down = {"math.verbalize@1": lambda manifest, ids: ActionOutcome("unavailable", "down")}
+    down = {"math.verbalize@2": lambda manifest, ids: ActionOutcome("unavailable", "down")}
     with pytest.raises(Crash):
         _run(_manifest(), store, _registry(**down), on_step=_crash_after(2))
-    assert store.payload["withdrawn"]["math.verbalize@1"] == "unavailable"
+    assert store.payload["withdrawn"]["math.verbalize@2"] == "unavailable"
     calls = []
     report = _run(_manifest(), store, _registry(calls), offered=FULL - {"math.recognize@1"})
     assert report.resume.kind == "migrated" and "catalogue_sha256" in report.resume.reason
-    assert "math.verbalize@1" not in report.withdrawn
+    assert "math.verbalize@2" not in report.withdrawn
     # The MathML accepted before the migration is reused, not converted again.
     assert calls == [("verbalization", ("f1",))]
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
@@ -211,12 +211,12 @@ def test_a_changed_catalogue_migrates_and_offers_an_unavailable_capability_again
 
 def test_a_domain_migration_keeps_exhausted_failures_and_drops_deliveries():
     payload = _saved()
-    payload = _reseal(payload, withdrawn={"math.verbalize@1": "failures-exhausted", "math.convert@1": "unavailable"},
-                      failures={"math.verbalize@1": 2})
+    payload = _reseal(payload, withdrawn={"math.verbalize@2": "failures-exhausted", "math.convert@2": "unavailable"},
+                      failures={"math.verbalize@2": 2})
     decision, kept = decide_resume(payload, _identity(offered=FULL - {"math.recognize@1"}), _manifest())
     assert decision.kind == "migrated" and "catalogue_sha256" in decision.reason
-    assert kept.withdrawn == {"math.verbalize@1": "failures-exhausted"}
-    assert kept.failures == {"math.verbalize@1": 2} and kept.deliveries == {}
+    assert kept.withdrawn == {"math.verbalize@2": "failures-exhausted"}
+    assert kept.failures == {"math.verbalize@2": 2} and kept.deliveries == {}
     assert kept.outcome is None and kept.migrations[-1].kind == "domain"
 
 
@@ -239,11 +239,11 @@ def test_forbidding_degradation_drops_degraded_deliveries():
 
 
 def test_a_lower_failure_budget_applies_to_the_restored_counts():
-    payload = _reseal(_saved(), failures={"math.verbalize@1": 2})
+    payload = _reseal(_saved(), failures={"math.verbalize@2": 2})
     _, kept = decide_resume(payload, _identity(failure_budget=1), _manifest())
-    assert kept.withdrawn["math.verbalize@1"] == "failures-exhausted"
+    assert kept.withdrawn["math.verbalize@2"] == "failures-exhausted"
     _, kept = decide_resume(payload, _identity(failure_budget=3), _manifest())
-    assert "math.verbalize@1" not in kept.withdrawn
+    assert "math.verbalize@2" not in kept.withdrawn
 
 
 def _reseal(payload, **changes):
@@ -328,12 +328,12 @@ def test_a_call_interrupted_before_its_step_was_journaled_is_counted_and_planned
 
     store = MemoryStore()
     with pytest.raises(Killed):
-        _run(_manifest(), store, _registry(**{"math.verbalize@1": killed}))
-    assert [call["binding"] for call in store.payload["pending"]] == ["math.verbalize@1"]
+        _run(_manifest(), store, _registry(**{"math.verbalize@2": killed}))
+    assert [call["binding"] for call in store.payload["pending"]] == ["math.verbalize@2"]
     calls = []
     report = _run(_manifest(), store, _registry(calls))
-    assert [call.binding for call in report.interrupted] == ["math.verbalize@1"]
-    assert report.calls["math.verbalize@1"] == 2 and calls == [("verbalization", ("f1",))]
+    assert [call.binding for call in report.interrupted] == ["math.verbalize@2"]
+    assert report.calls["math.verbalize@2"] == 2 and calls == [("verbalization", ("f1",))]
     assert report.outcome == "completed" and store.payload["pending"] == []
 
 
@@ -343,7 +343,7 @@ def test_the_incompatible_policy_is_checked():
 
 
 def test_the_replan_limit_says_why():
-    failing = {"math.verbalize@1": lambda manifest, ids: ActionOutcome("failed", "no")}
+    failing = {"math.verbalize@2": lambda manifest, ids: ActionOutcome("failed", "no")}
     report = _run(_manifest(), MemoryStore(), _registry(**failing), failure_budget=9, max_replans=0)
     assert report.outcome == "replan-limit" and "1 rounds counted (1 run), max_replans=0" in report.message
 
@@ -364,7 +364,7 @@ def _saved():
                      "unknown checkpoint schema", id="schema"),
         pytest.param(lambda p: _of_profile(p, "obligations@2.4"), "profile", id="profile"),
         pytest.param(lambda p: p.update({"failures": "many"}), "corrupted", id="corrupted"),
-        pytest.param(lambda p: _reseal(p, failures={"math.convert@1": -1}), "unreadable", id="negative-count"),
+        pytest.param(lambda p: _reseal(p, failures={"math.convert@2": -1}), "unreadable", id="negative-count"),
         pytest.param(lambda p: _reseal(p, manifest={}), "unreadable", id="invalid-manifest"),
         pytest.param(lambda p: _reseal(p, identity_sha256="0" * 64), "identity does not match", id="identity"),
     ],
@@ -433,7 +433,7 @@ def test_a_handler_defect_stays_an_error_after_a_stop_right_after_its_round():
 
     store = CrashingStore(lambda payload: payload["outcome"] is not None)
     with pytest.raises(Crash):
-        _run(_manifest(), store, _registry(**{"math.verbalize@1": broken}))
+        _run(_manifest(), store, _registry(**{"math.verbalize@2": broken}))
     planner = SearchPlanner()
     report = run_causal_loop(_manifest(), planner, _registry(), offered=FULL, allow_degraded_delivery=True,
                              checkpoint=store)
@@ -465,15 +465,15 @@ def test_a_handler_defect_survives_a_stop_right_after_its_step_is_journaled(max_
 
     store = CrashingStore(_has_error_step)
     with pytest.raises(Crash):
-        _run(_manifest(), store, _registry(**{"math.verbalize@1": broken}), max_replans=max_replans)
+        _run(_manifest(), store, _registry(**{"math.verbalize@2": broken}), max_replans=max_replans)
     assert store.payload["outcome"] == "error" and "RuntimeError: bug" in store.payload["message"]
     planner = SearchPlanner()
-    report = run_causal_loop(_manifest(), planner, _registry(**{"math.verbalize@1": broken}), offered=FULL,
+    report = run_causal_loop(_manifest(), planner, _registry(**{"math.verbalize@2": broken}), offered=FULL,
                              allow_degraded_delivery=True, checkpoint=store, max_replans=max_replans)
     assert report.outcome == "error" and "RuntimeError: bug" in report.message
     assert not planner.calls and not report.rounds and len(calls) == 1
     assert [step.status for step in report.history[-1].steps][-1] == "error"
-    assert report.calls == {"math.convert@1": 1, "math.verbalize@1": 1}
+    assert report.calls == {"math.convert@2": 1, "math.verbalize@2": 1}
 
 
 def test_a_pending_call_is_not_read_as_a_terminal_error():
@@ -485,7 +485,7 @@ def test_a_pending_call_is_not_read_as_a_terminal_error():
 
     store = MemoryStore()
     with pytest.raises(Killed):
-        _run(_manifest(), store, _registry(**{"math.verbalize@1": killed}), max_replans=1)
+        _run(_manifest(), store, _registry(**{"math.verbalize@2": killed}), max_replans=1)
     assert store.payload["outcome"] is None and store.payload["pending"]
     report = _run(_manifest(), store, max_replans=1)
     assert report.outcome == "completed"
@@ -508,8 +508,8 @@ def _core_0_3_59():
 def _current_identity(**policy):
     from acessilia_core.execution.causal_checkpoint import causal_job_identity
 
-    registry = CausalActionRegistry({"math.convert@1": None, "math.verbalize@1": None})
-    return causal_job_identity(offered={"math.convert@1", "math.verbalize@1"}, registry=registry,
+    registry = CausalActionRegistry({"math.convert@2": None, "math.verbalize@2": None})
+    return causal_job_identity(offered={"math.convert@2", "math.verbalize@2"}, registry=registry,
                                allow_degraded_delivery=True, max_replans=2, failure_budget=2, **policy)
 
 

@@ -98,6 +98,7 @@ class InformationalStructuralAgent:
             slide_visual_coverage=document.slide_visual_coverage,
             slide_fold_figure_labels=document.slide_fold_figure_labels,
             legacy_unicode_repair=document.legacy_unicode_repair,
+            toolbox=toolbox,
             fusion_judge_max_pages=fusion.judge_max_pages,
         )
 

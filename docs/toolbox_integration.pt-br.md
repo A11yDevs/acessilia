@@ -91,7 +91,7 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
 - `ToolboxResourceNotFound` — base para um recurso ausente na Toolbox (HTTP 404)
   - `ToolboxArtifactNotFound` — artefato inexistente, ou 404 legado sem código tipado
   - `ToolboxDatasetNotFound`, `ToolboxSplitNotFound`, `ToolboxItemNotFound`, `ToolboxOperationNotFound` — recursos que não são artefatos e não existem (HTTP 404 com o código publicado)
-- `ToolboxUploadTooLarge` — o upload excede o limite da Toolbox (HTTP 413, `upload_too_large`)
+- `ToolboxUploadTooLarge` — a requisição excede um limite publicado pela Toolbox (HTTP 413: `upload_too_large`, o teto de upload da implantação, ou `payload_too_large`, o teto mais restrito da própria capacidade); os dois compartilham esse tipo de propósito, e nenhum sofre retry ou failover
 - `ToolboxContractViolation` — resposta fora do contrato (ex.: `status != "succeeded"`)
 - `ToolboxCapabilityError` — base para capacidade ou provider recusado pela Toolbox
   - `ToolboxInvalidInput` — recusa 400 `invalid_input` (a requisição chegou a um provider)
@@ -606,6 +606,7 @@ Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 | `TOOLBOX_USE_REMOTE_CACHE` | `true` | Usa o cache remoto (`no_cache=false`) |
 | `TOOLBOX_MEDIA_INSPECT_PROVIDER` | `pure-media-inspect` | Provider da capacidade `media.inspect` |
 | `TOOLBOX_TEXT_NORMALIZE_PROVIDER` | `docstruct-text` | Provider de `document.text.normalize@1` para `norm-fix`, sem fallback local; ao mudar configuração no mesmo id/versão, incremente `PROCESSING_MODEL_REVISION` ([política](architecture/norm-fix-consumer.pt-br.md)) |
+| `TOOLBOX_UNICODE_REPAIR_PROVIDER` | `docstruct-text` | Provider de `document.text.repair_unicode@1` para `unicode-repair`, sem fallback local (#1118); chave dedicada, não compartilhada com `TOOLBOX_TEXT_NORMALIZE_PROVIDER` |
 | `TOOLBOX_MEDIA_INSPECT_ENABLED` | `true` | Executa `media.inspect` na Toolbox ou pula a etapa. Não há fallback local: com `false`, a etapa é pulada; uma falha na Toolbox é registrada no log e no manifesto, o processamento segue sem o sinal de imagem isolada e o resultado degradado não é cacheado |
 | `SLIDE_VISUAL_COVERAGE` | `0.5` | Fração do slide que as imagens precisam cobrir para um slide de apresentação (`document_genre=presentation`) ser descrito como uma imagem em vez de lido como texto |
 | `SLIDE_FOLD_FIGURE_LABELS` | `true` | Num slide de apresentação lido como texto, incorpora à imagem o texto curto sobre ela ou logo em volta (fundindo as imagens que uma linha de legenda atravessa), cuja descrição o transcreve no lugar |
@@ -630,6 +631,8 @@ Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 | `FUSION_HYBRID_PROVIDER` | `mineru-hyb` | Id do provider MinerU hybrid-VLM (a fonte B da melhor submissão dentro do método do artigo) |
 | `FUSION_JUDGE_MAX_PAGES` | `5` | Páginas por documento que o juiz VLM pode verificar em `FUSION_MODE=dual`: só as que o roteador determinístico não decide (os dois providers acharam tabela ou fórmula) e que divergem, das menos similares para as mais. O veredito é registrado, não aplicado; uma discordância é um aviso técnico. `0` desliga o juiz |
 | `FUSION_APPLY_PAGE_ROUTES` | `true` | Em `FUSION_MODE=dual`, usa a página do provider secundário onde o roteador determinístico a prefere (tabelas, fórmulas, página primária quase vazia); o texto corrido fica com `TOOLBOX_PROVIDER`. `false` mantém todas as páginas do provider primário |
+| `FUSION_CANDIDATE_TOOLBOX_ENABLED` | `false` | Em `FUSION_MODE=dual`, chama a capacidade `document.fusion.candidate@1` da Toolbox como `FusionCandidateProvider` do bootstrap (#804 F1b/C-01). O candidato é apenas verificado e registrado como evidência ali, nunca adotado (MG-02); `true` permite que o handler `dual-provider-fusion` o adote depois em vez de recomputar a fusão local. Enquanto `false` (padrão) sem provider injetado nem candidato retido, roda a fusão local `docstruct`; um candidato retido continua sujeito a verificação mesmo com `false` (propagando erros se corrompido ou inverificável), e com `true` qualquer falha do provider (incluindo construção/configuração, transporte ou `FusionCandidateError` tipado) é terminal e se propaga sem fallback silencioso (MG-07) |
+| `TOOLBOX_FUSION_CANDIDATE_PROVIDER` | `docstruct-fusion` | Provider para a capacidade `document.fusion.candidate` |
 
 > `TOOLBOX_USE_ARTIFACT_STORE` e `TOOLBOX_USE_REMOTE_CACHE` afetam diretamente o
 > fluxo de extração: com o artifact store ativo e uma única implantação, o core

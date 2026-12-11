@@ -108,9 +108,11 @@ No public capability exists yet, so this slice makes **no** catalog change:
 - `dual-provider-fusion` keeps its existing `document.structure.extract`
   requirements;
 - `single-provider` is unchanged;
-- `table-smart-fusion`, `agreement-rule` and the secondary-extraction pairing
-  remain transitional;
-- no alias is retired.
+- `table-smart-fusion`, `skeleton-order`, `rescue-omitted` and the judge's
+  prefilter were transitional at this slice; #1130 (C-05) has since moved them
+  onto the published `document.fusion.compare@1`, and `agreement-rule` was
+  retired with them (`D-F2-3`). This section records the state at F1b;
+- no alias was retired at this slice.
 
 A test (`test_catalog_does_not_advertise_an_unpublished_fusion_capability`)
 keeps the catalog from claiming a capability the Toolbox does not publish. The
@@ -202,8 +204,12 @@ is parametrized to cover it end to end through the real executor.
   provider pair, deployment transition or rollback policy.
 - **Retirement**: local fusion, `table-smart-fusion`, `agreement-rule`, the
   `pipeline/secondary.py` pairing/normalizers and the SDK `operations/fusion`
-  composition remain. They are retired only after every consumer switches and
-  the predecessor handles in-flight work, per MG-06/MG-07.
+  composition remained at this slice. They are retired only after every
+  consumer switches and the predecessor handles in-flight work, per MG-06/MG-07.
+  Since then #1130 retired `agreement-rule` (out of the catalogue, into
+  `LEGACY_V23_METHODS` for `adjudicate-page`), removed the local comparison of
+  the four consumers and the `pipeline/secondary.py` box pairing; the local
+  fusion and the SDK composition remain.
 - **Live qualification**: no real provider, network call, cache store or
   interruption experiment is claimed. The Core differential uses Docstruct
   0.6.1 against the Toolbox's 0.6.0 fixtures.

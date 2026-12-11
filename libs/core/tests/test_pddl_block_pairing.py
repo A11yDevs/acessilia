@@ -1,18 +1,29 @@
-"""Pairing a manifest element with a secondary provider's block (#402).
+"""Pairing a manifest element with a secondary provider's block (#402, #1130).
 
-Characterization of ``_pair_block`` (now in ``libs/core/src/acessilia_core/pipeline/secondary.py``),
-written on develop, when it was the orchestrator's, before its matching rule
-moved to docstruct. The skeleton order and the table
-fusion call it; tests/test_provider_choice_methods.py covers them end to end.
+Characterization of the pairing rule the Core used to run in
+``pipeline/secondary.py:_pair_block``, written on develop when it was the
+orchestrator's, before its matching rule moved to docstruct. Since #1130 the
+comparison, pairing included, is the Toolbox's ``document.fusion.compare@1``,
+so this pins it where it now lives: the Core's strict projection
+(``pipeline/fusion_compare_wire.py``) feeding the capability's own pairing
+(``fusion_compare_support.py``, which runs the same docstruct primitives the
+published provider does). ``tests/test_fusion_compare_consumer.py`` covers the
+four operations end to end.
 """
 
 from __future__ import annotations
 
 import pytest
+from fusion_compare_support import _match_positions as pair_positions_from_request
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.manifest.models import BoundingBox, PageDescriptor, Provenance
-from acessilia_core.pipeline.secondary import _pair_block, _SecondaryExtraction
+from acessilia_core.pipeline.fusion_compare_wire import (
+    element_payload,
+    manifest_page_size,
+    page_input,
+    raw_element_payload,
+)
 
 W, H = 600.0, 800.0
 
@@ -35,10 +46,24 @@ def _block(text, box=None):
 
 
 def _pair(element, blocks, used=()):
+    """The capability's pairing, over the Core's own projection of the page."""
     manifest = build_manifest([element], [])
     manifest.pages = [PageDescriptor(page_number=1, width=W, height=H, element_ids=["e1"])]
-    secondary = _SecondaryExtraction(provider="mineru", pages={1: blocks}, sizes={1: (W, H)})
-    return _pair_block(element, manifest, blocks, secondary, set(used))
+    page = page_input(
+        1,
+        primary=[element_payload(element, page_number=1)],
+        secondary=[raw_element_payload(block, page_number=1) for block in blocks],
+        primary_size=manifest_page_size(manifest, 1),
+        secondary_size={"width": W, "height": H},
+    )
+    matches = pair_positions_from_request(
+        page.payload["primary_elements"],
+        page.payload["primary_size"],
+        page.payload["secondary_elements"],
+        page.payload["secondary_size"],
+    )
+    assert not used, "the used candidate is covered by the two-source test below"
+    return matches.get(0)
 
 
 BOX = (60, 80, 300, 160)
@@ -50,10 +75,33 @@ def test_the_block_with_the_best_overlap_is_paired() -> None:
     assert _pair(_element("texto", BOX), blocks) == 1
 
 
-def test_a_used_block_is_skipped() -> None:
+def test_a_block_taken_by_another_element_is_not_paired_again() -> None:
+    """Two elements that would both take the same block cannot: the second one
+    is offered the candidates the first did not use, exactly as the local rule
+    offered a used candidate as ``None``."""
     blocks = [_block("x", (60, 120, 300, 200)), _block("y", BOX)]
+    manifest = build_manifest([_element("texto", BOX)], [])
+    manifest.pages = [PageDescriptor(page_number=1, width=W, height=H, element_ids=["e1"])]
+    page = page_input(
+        1,
+        primary=[
+            element_payload(_element("texto", BOX), page_number=1),
+            element_payload(_element("texto", BOX), page_number=1).copy()
+            | {"id": "e2"},
+        ],
+        secondary=[raw_element_payload(block, page_number=1) for block in blocks],
+        primary_size=manifest_page_size(manifest, 1),
+        secondary_size={"width": W, "height": H},
+    )
+    matches = pair_positions_from_request(
+        page.payload["primary_elements"],
+        page.payload["primary_size"],
+        page.payload["secondary_elements"],
+        page.payload["secondary_size"],
+    )
 
-    assert _pair(_element("texto", BOX), blocks, used={1}) == 0
+    assert matches[0] == 1
+    assert matches.get(1) != 1
 
 
 def test_an_overlap_below_the_threshold_falls_back_to_the_text() -> None:

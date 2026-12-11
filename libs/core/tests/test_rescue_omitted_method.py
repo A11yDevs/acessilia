@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import unicode_repair_support
 from core_config_support import core_config, document_config, toolbox_config
 
 from acessilia_core.i18n import reset_request_locale, set_request_locale
@@ -37,12 +38,18 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.pipeline.enrichment import inline_math as inline_math_stage
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
-from acessilia_core.pipeline.handlers.rescue import (
-    _handle_rescue_omitted_method,
-    is_legitimate_text,
-)
+from acessilia_core.pipeline.handlers.rescue import _handle_rescue_omitted_method
 from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
 from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolbox_unicode_repair(monkeypatch):
+    """#1118 C-03: the rescued-blocks re-derivation now needs one live
+    detect-mode ``document.text.repair_unicode@1`` call."""
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
+
 
 NOW = datetime(2026, 11, 18, tzinfo=UTC)
 W, H = 600.0, 800.0
@@ -173,9 +180,17 @@ def _manifest(
     )
 
 
+@pytest.fixture(autouse=True)
+def _fusion_compare_stand_in(fusion_compare):
+    """The comparison is the Toolbox's since #1130: every rescue test answers it."""
+    return fusion_compare
+
+
 def _rescue(manifest, obligation_id="o-1", *, legacy_unicode_repair="off"):
     config = core_config(document={"legacy_unicode_repair": legacy_unicode_repair})
-    return _handle_rescue_omitted_method(manifest, obligation_id, config=config)
+    return _handle_rescue_omitted_method(
+        manifest, obligation_id, config=config, ports=RunPorts.none()
+    )
 
 
 def _routed_page(tmp_path, **kwargs):
@@ -446,22 +461,6 @@ def test_an_unknown_obligation_fails(tmp_path):
     manifest = _routed_page(tmp_path)
 
     assert not _rescue(manifest, "o-missing").success
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        (LOST, True),
-        ("Summary", True),
-        ("12", False),
-        ("iv", False),
-        ("—— ** ——", False),
-        ("ab", False),
-        ("x7 #% q2 &8 @@", False),
-    ],
-)
-def test_is_legitimate_text(text, expected):
-    assert is_legitimate_text(text) is expected
 
 
 # --- processing needs of the restored blocks (#594) -------------------------

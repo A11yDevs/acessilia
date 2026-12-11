@@ -21,7 +21,7 @@ conversions (#934 PR 3b):
   model); whether it is asked after math.recognize is the planner's decision,
   through the facts (a refusal of math.recognize leaves the crop to it) and
   the costs, not a sequence written here;
-- ``math.convert@1`` and ``math.verbalize@1`` produce MathML and speech.
+- ``math.convert@2`` and ``math.verbalize@2`` produce MathML and speech.
 
 How a call went, per target:
 
@@ -79,6 +79,7 @@ from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox import ToolboxError
 from acessilia_sdk.toolbox.errors import (
     ToolboxInvalidInput,
+    ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
     ToolboxUnsupportedMediaType,
 )
@@ -236,11 +237,13 @@ def _render_crops(source: FormulaSource, config: CoreConfig) -> CausalActionHand
         except OSError as exc:
             logger.warning("Formula crop failed for {}: {}", element.id, exc)
             return "failed"
-        except ToolboxProviderOutputInvalid:
-            # A contract violation on the render's own output, not an outage:
-            # wrapping it as ReaderUnavailable would report "unavailable" and
-            # withdraw pdf.render from the causal catalogue for the rest of
-            # the job (ADR-0040). Propagates as the defect it is instead.
+        except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
+            # Cancellation is a terminal outcome (ADR-0035), and a contract
+            # violation on the render's own output is not an outage
+            # (ADR-0040): wrapping either as ReaderUnavailable would report
+            # "unavailable" and withdraw pdf.render from the causal
+            # catalogue for the rest of the job. Propagates unconditionally
+            # instead.
             raise
         except ToolboxError as exc:
             raise ReaderUnavailable(f"{type(exc).__name__}: {exc}") from exc
@@ -364,10 +367,10 @@ def formula_action_registry(
     """
     agreement_min = config.document.formula_text_agreement_min
     handlers: dict[str, CausalActionHandler] = {
-        "math.convert@1": _per_formula(
+        "math.convert@2": _per_formula(
             lambda element, variables: convert_formula(element, variables, toolbox=config.toolbox), "MathML"
         ),
-        "math.verbalize@1": _per_formula(
+        "math.verbalize@2": _per_formula(
             lambda element, variables: verbalize_formula(element, variables, toolbox=config.toolbox), "speech"
         ),
     }

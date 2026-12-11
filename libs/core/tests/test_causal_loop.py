@@ -19,7 +19,7 @@ from acessilia_core.pipeline.formula_conversions import (
 )
 from acessilia_core.planning.causal_engine import CausalPlanningResult
 
-FULL = frozenset({"math.recognize@1", "math.convert@1", "math.verbalize@1"})
+FULL = frozenset({"math.recognize@1", "math.convert@2", "math.verbalize@2"})
 LATEX = r"a(b+c) = \frac{1}{2}"
 
 
@@ -40,7 +40,7 @@ def _writer(key, value):
 
 
 def _registry(**overrides):
-    handlers = {"math.convert@1": _writer("mathml", "<math/>"), "math.verbalize@1": _writer("verbalization", "fala")}
+    handlers = {"math.convert@2": _writer("mathml", "<math/>"), "math.verbalize@2": _writer("verbalization", "fala")}
     handlers.update(overrides)
     return CausalActionRegistry(handlers)
 
@@ -70,10 +70,10 @@ def _failing(status, times=None):
 def test_a_formula_is_converted_verbalized_and_delivered():
     report, planner, _ = _run()
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
-    assert report.calls == {"math.convert@1": 1, "math.verbalize@1": 1} and report.replans == 0
+    assert report.calls == {"math.convert@2": 1, "math.verbalize@2": 1} and report.replans == 0
     # Recognition has no handler, so it is never offered.
     assert report.withdrawn == {"math.recognize@1": "no-handler"}
-    assert planner.calls == [frozenset({"math.convert@1", "math.verbalize@1"})]
+    assert planner.calls == [frozenset({"math.convert@2", "math.verbalize@2"})]
 
 
 def test_current_results_are_reused_without_a_call():
@@ -88,42 +88,42 @@ def test_current_results_are_reused_without_a_call():
 
 
 def test_an_unavailable_capability_leaves_the_snapshot_and_the_policy_degrades():
-    report, planner, _ = _run(registry=_registry(**{"math.verbalize@1": _failing("unavailable")}))
-    assert report.withdrawn["math.verbalize@1"] == "unavailable"
-    assert planner.calls[1] == frozenset({"math.convert@1"})
+    report, planner, _ = _run(registry=_registry(**{"math.verbalize@2": _failing("unavailable")}))
+    assert report.withdrawn["math.verbalize@2"] == "unavailable"
+    assert planner.calls[1] == frozenset({"math.convert@2"})
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered-degraded"}
-    assert report.calls["math.verbalize@1"] == 1
+    assert report.calls["math.verbalize@2"] == 1
 
 
 def test_with_a_restrictive_policy_an_unavailable_route_is_unsolvable():
-    report, _, _ = _run(registry=_registry(**{"math.verbalize@1": _failing("unavailable")}), allow=False)
+    report, _, _ = _run(registry=_registry(**{"math.verbalize@2": _failing("unavailable")}), allow=False)
     assert report.outcome == "unsolvable" and report.formulas == {"f1": "pending"}
 
 
 def test_a_failing_capability_is_retried_within_its_budget():
-    report, _, _ = _run(registry=_registry(**{"math.verbalize@1": _failing("failed", times=1)}))
+    report, _, _ = _run(registry=_registry(**{"math.verbalize@2": _failing("failed", times=1)}))
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
-    assert report.calls["math.verbalize@1"] == 2 and "math.verbalize@1" not in report.withdrawn
+    assert report.calls["math.verbalize@2"] == 2 and "math.verbalize@2" not in report.withdrawn
     # The MathML of the first round is reused, not converted again.
-    assert report.calls["math.convert@1"] == 1
+    assert report.calls["math.convert@2"] == 1
 
 
 def test_an_exhausted_budget_withdraws_the_capability_then_degrades():
-    report, _, _ = _run(registry=_registry(**{"math.verbalize@1": _failing("failed")}), failure_budget=2)
-    assert report.withdrawn["math.verbalize@1"] == "failures-exhausted"
-    assert report.calls["math.verbalize@1"] == 2
+    report, _, _ = _run(registry=_registry(**{"math.verbalize@2": _failing("failed")}), failure_budget=2)
+    assert report.withdrawn["math.verbalize@2"] == "failures-exhausted"
+    assert report.calls["math.verbalize@2"] == 2
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered-degraded"}
 
 
 def test_an_effect_not_observed_spends_an_attempt():
     liar = lambda manifest, ids: ActionOutcome("succeeded")  # noqa: E731
-    report, _, _ = _run(registry=_registry(**{"math.verbalize@1": liar}), failure_budget=1)
-    assert report.withdrawn["math.verbalize@1"] == "failures-exhausted"
+    report, _, _ = _run(registry=_registry(**{"math.verbalize@2": liar}), failure_budget=1)
+    assert report.withdrawn["math.verbalize@2"] == "failures-exhausted"
     assert report.rounds[0].execution.failed_step.status == "effect-not-observed"
 
 
 def test_replans_are_bounded():
-    report, _, _ = _run(registry=_registry(**{"math.verbalize@1": _failing("failed")}),
+    report, _, _ = _run(registry=_registry(**{"math.verbalize@2": _failing("failed")}),
                         failure_budget=10, max_replans=2)
     assert report.outcome == "replan-limit" and report.replans == 2
     assert report.formulas == {"f1": "pending"}
@@ -139,11 +139,11 @@ def test_a_formula_found_while_the_plan_ran_is_a_discovery():
             manifest.elements.append(_formula("f2", text=r"\sqrt{x}", reading_order=2))
         return convert(manifest, element_ids)
 
-    report, _, _ = _run(registry=_registry(**{"math.convert@1": convert_and_find}))
+    report, _, _ = _run(registry=_registry(**{"math.convert@2": convert_and_find}))
     assert report.outcome == "completed" and report.replans == 1
     assert report.rounds[0].execution.outcome == "completed"
     assert report.formulas == {"f1": "delivered", "f2": "delivered"}
-    assert report.calls == {"math.convert@1": 2, "math.verbalize@1": 2}
+    assert report.calls == {"math.convert@2": 2, "math.verbalize@2": 2}
 
 
 def test_an_unresolved_formula_stays_pending_for_review():
@@ -181,7 +181,7 @@ def test_the_snapshot_is_required():
 def test_legacy_text_that_is_not_mathml_is_converted_again():
     formula = _formula(mathml="not mathml at all", verbalization="fala")
     report, _, manifest = _run(formula)
-    assert report.calls == {"math.convert@1": 1} and report.formulas == {"f1": "delivered"}
+    assert report.calls == {"math.convert@2": 1} and report.formulas == {"f1": "delivered"}
     assert manifest.elements[0].metadata["mathml"] == "<math/>"
 
 
@@ -232,13 +232,13 @@ def test_a_lost_precondition_spends_no_budget_and_no_call():
         return outcome
 
     verbalized = []
-    registry = _registry(**{"math.convert@1": convert_and_lose_the_latex,
-                            "math.verbalize@1": lambda manifest, ids: verbalized.append(ids) or ActionOutcome("failed")})
+    registry = _registry(**{"math.convert@2": convert_and_lose_the_latex,
+                            "math.verbalize@2": lambda manifest, ids: verbalized.append(ids) or ActionOutcome("failed")})
     formula = _formula()
     report, _, _ = _run(formula, registry=registry)
     steps = [step for round_ in report.rounds if round_.execution for step in round_.execution.steps]
     assert [step.status for step in steps] == ["confirmed", "precondition-not-observed"]
-    assert "math.verbalize@1" not in report.withdrawn and not verbalized
+    assert "math.verbalize@2" not in report.withdrawn and not verbalized
     assert report.outcome == "unsolvable" and report.formulas == {"f1": "pending"}
 
 
@@ -247,7 +247,7 @@ def test_representations_without_a_confirmed_delivery_are_ready_not_delivered():
         _writer("verbalization", "fala")(manifest, ids)
         return ActionOutcome("failed", "said it failed")
 
-    report, _, _ = _run(registry=_registry(**{"math.verbalize@1": speak_then_report_failure}), max_replans=0)
+    report, _, _ = _run(registry=_registry(**{"math.verbalize@2": speak_then_report_failure}), max_replans=0)
     assert report.outcome == "replan-limit" and report.formulas == {"f1": "ready"}
 
 
@@ -273,5 +273,5 @@ def test_failures_of_one_formula_spend_the_budget_for_all():
         return _writer("verbalization", "fala")(manifest, ids)
 
     report, _, _ = _run(_formula(), _formula("f2", text=r"\sqrt{x}", reading_order=2),
-                        registry=_registry(**{"math.verbalize@1": verbalize_only_f2}), failure_budget=1)
-    assert report.withdrawn["math.verbalize@1"] == "failures-exhausted"
+                        registry=_registry(**{"math.verbalize@2": verbalize_only_f2}), failure_budget=1)
+    assert report.withdrawn["math.verbalize@2"] == "failures-exhausted"

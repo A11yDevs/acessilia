@@ -49,8 +49,8 @@ def _writer(key, value):
 def _with_conversions(handlers):
     return CausalActionRegistry({
         **handlers,
-        "math.convert@1": _writer("mathml", "<math><mi>x</mi></math>"),
-        "math.verbalize@1": _writer("verbalization", "x sobre y"),
+        "math.convert@2": _writer("mathml", "<math><mi>x</mi></math>"),
+        "math.verbalize@2": _writer("verbalization", "x sobre y"),
     })
 
 
@@ -97,7 +97,7 @@ def test_the_planner_turns_to_vision_once_math_recognize_refused_the_formula(tmp
     report = _loop(manifest, registry(tmp_path, reader=lambda image, page: vision()), max_replans=0)
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
     assert report.calls == {
-        "pdf.render@2": 1, "math.recognize@1": 1, "vision.formula@1": 1, "math.convert@1": 1, "math.verbalize@1": 1,
+        "pdf.render@2": 1, "math.recognize@1": 1, "vision.formula@1": 1, "math.convert@2": 1, "math.verbalize@2": 1,
     }
     # One crop for both readers; the refusal spent nothing and no counted replan.
     assert toolbox.calls == ["crop", "recognize"] and report.withdrawn == {}

@@ -6,13 +6,22 @@ Offline: respx answers ``pdf.render``, the PNG download and
 
 from __future__ import annotations
 
+import ast
 import hashlib
+import inspect
 import json
+import os
+import subprocess
+import sys
+import tempfile
+import warnings
+from pathlib import Path
 from urllib.parse import parse_qs
 
 import httpx
 import pytest
 
+from acessilia_sdk.operations import page_judge
 from acessilia_sdk.operations.formula import Step
 from acessilia_sdk.operations.page_judge import (
     JUDGE_PAGE_DPI,
@@ -22,7 +31,10 @@ from acessilia_sdk.operations.page_judge import (
     render_judge_page,
 )
 from acessilia_sdk.toolbox import ToolboxInvalidInput, ToolboxProviderUnavailable
-from acessilia_sdk.toolbox.clients.adjudicate import ToolboxAdjudicateClient
+from acessilia_sdk.toolbox.clients.adjudicate import (
+    ToolboxAdjudicateClient,
+    page_judgement_probability,
+)
 from acessilia_sdk.toolbox.clients.pdf import ToolboxPdfClient
 
 BASE = "http://toolbox.test"
@@ -249,3 +261,154 @@ async def test_the_chain_forwards_the_options_of_its_steps(respx_mock, pdf, adju
     assert _no_cache(render.calls.last.request) and _no_cache(judge.calls.last.request)
     assert chain.page.step.parameters == {"page_number": 2, "dpi": 96, "max_side": 1000}
     assert chain.judgement.step.parameters == {"prompt": "para"}
+
+
+# --- deprecated alias (#1136) -----------------------------------------------
+
+_ALIAS = "acessilia_sdk.operations.page_judge"
+
+
+def _alias_warnings(caught) -> list[warnings.WarningMessage]:
+    return [w for w in caught if str(w.message).startswith(_ALIAS)]
+
+
+@pytest.mark.asyncio
+async def test_each_function_of_the_alias_warns_its_caller_once(
+    respx_mock, pdf, adjudicate
+) -> None:
+    """One ``DeprecationWarning`` per call, naming the function and the atomic
+    client, attributed to the caller's file; the chain does not add one per step."""
+    _mock_render(respx_mock)
+    _mock_judge(respx_mock, {"pB": 0.5})
+
+    async def render() -> None:
+        await render_judge_page(pdf, None, page_number=2, artifact_id=SOURCE_ID)
+
+    async def judge() -> None:
+        await judge_page(adjudicate, PNG, "a", "b")
+
+    async def chain() -> None:
+        await page_judgement(
+            pdf, adjudicate, None, page_number=2, candidate_a="A", candidate_b="B",
+            artifact_id=SOURCE_ID,
+        )
+
+    for name, call, replacement in (
+        ("render_judge_page", render, "ToolboxPdfClient.render"),
+        ("judge_page", judge, "ToolboxAdjudicateClient.judge_page"),
+        (
+            "page_judgement",
+            chain,
+            "ToolboxPdfClient.render, then ToolboxAdjudicateClient.judge_page",
+        ),
+    ):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            await call()
+
+        (warning,) = _alias_warnings(caught)
+        assert warning.category is DeprecationWarning, name
+        assert str(warning.message) == f"{_ALIAS}.{name} is deprecated; call {replacement}"
+        assert warning.filename == __file__, name
+
+
+@pytest.mark.asyncio
+async def test_the_alias_sends_and_returns_what_the_atomic_clients_do(
+    respx_mock, pdf, adjudicate
+) -> None:
+    """The alias adds nothing to the two published capabilities: same requests,
+    same image, same answer."""
+    answer = {"pB": "0.8", "pB_ab": 0.7, "pA_ba": 0.2, "model": "m"}
+    render_route = _mock_render(respx_mock)
+    judge_route = _mock_judge(respx_mock, answer)
+
+    rendered = await pdf.render(
+        None, SOURCE_ID, page_number=2, dpi=JUDGE_PAGE_DPI, max_side=JUDGE_PAGE_MAX_SIDE
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        image = Path(directory) / "page.png"
+        image.write_bytes(rendered.image)
+        envelope = await adjudicate.judge_page("a", "b", file_path=image)
+    direct = [_parameters(r.calls.last.request) for r in (render_route, judge_route)]
+
+    with pytest.warns(DeprecationWarning):
+        chain = await page_judgement(
+            pdf, adjudicate, None, page_number=2, candidate_a="a", candidate_b="b",
+            artifact_id=SOURCE_ID,
+        )
+
+    assert [_parameters(r.calls.last.request) for r in (render_route, judge_route)] == direct
+    assert (render_route.call_count, judge_route.call_count) == (2, 2)
+    assert chain.page.image == rendered.image
+    assert chain.judgement.document == envelope["document"]
+    assert chain.judgement.p_b == page_judgement_probability(envelope["document"])
+    assert (chain.judgement.p_b_ab, chain.judgement.p_a_ba, chain.judgement.model) == (
+        0.7, 0.2, "m",
+    )
+
+
+def test_the_public_functions_keep_their_signatures() -> None:
+    functions = {
+        render_judge_page: (
+            "(pdf, source, *, page_number, artifact_id=None, dpi=144, max_side=1600, "
+            "use_remote_cache=None)"
+        ),
+        judge_page: (
+            "(adjudicate, image, candidate_a, candidate_b, *, prompt='base', "
+            "use_remote_cache=None)"
+        ),
+        page_judgement: (
+            "(pdf, adjudicate, source, *, page_number, candidate_a, candidate_b, "
+            "artifact_id=None, prompt='base', dpi=144, max_side=1600, use_remote_cache=None)"
+        ),
+    }
+    for function, expected in functions.items():
+        signature = inspect.signature(function)
+        bare = signature.replace(
+            parameters=[
+                p.replace(annotation=inspect.Parameter.empty)
+                for p in signature.parameters.values()
+            ],
+            return_annotation=inspect.Signature.empty,
+        )
+        assert inspect.iscoroutinefunction(function), function.__name__
+        assert str(bare) == expected, function.__name__
+
+
+def test_the_alias_imports_no_docstruct() -> None:
+    tree = ast.parse(Path(page_judge.__file__).read_text(encoding="utf-8"))
+    imported = {
+        name
+        for node in ast.walk(tree)
+        for name in (
+            [alias.name for alias in node.names]
+            if isinstance(node, ast.Import)
+            else [node.module or ""]
+            if isinstance(node, ast.ImportFrom)
+            else []
+        )
+    }
+
+    assert imported, "the imports were read"
+    assert not [name for name in imported if name.split(".")[0] == "docstruct"]
+
+
+def test_importing_the_alias_and_the_command_line_does_not_warn() -> None:
+    """The warning belongs to a call: a script that only imports the module, or
+    runs another command, sees nothing."""
+    probe = (
+        "import warnings\n"
+        "with warnings.catch_warnings(record=True) as caught:\n"
+        "    warnings.simplefilter('always')\n"
+        "    import acessilia_sdk.cli, acessilia_sdk.operations.page_judge\n"
+        f"print([str(w.message) for w in caught if {_ALIAS!r} in str(w.message)])\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PYTHONPATH": str(Path(page_judge.__file__).parents[2])},
+    )
+
+    assert result.stdout.strip() == "[]"

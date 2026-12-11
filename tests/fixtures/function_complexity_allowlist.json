@@ -7,12 +7,12 @@
       "complexity": 17
     },
     "backend/api/worker.py::JobExecutor.run": {
-      "lines": 272,
-      "complexity": 32
+      "lines": 225,
+      "complexity": 26
     },
     "backend/service.py::process": {
-      "lines": 186,
-      "complexity": 22
+      "lines": 196,
+      "complexity": 23
     },
     "backend/services/model_calls.py::ModelCallExecutor._invoke": {
       "complexity": 20

@@ -98,6 +98,7 @@ def _attempt_response(
     provenance = dict(configuration.get("provenance") or {})
     provenance["result_origin"] = attempt["origin"]
     provenance["reused_phases"] = attempt["reused_phases"]
+    provenance["retired_obligations"] = attempt["retired_obligations"]
     configuration["provenance"] = provenance
     current = _current_attempt_id(record, latest)
     configuration["current"] = None if current is None else current == attempt["attempt_id"]
@@ -114,6 +115,7 @@ def _legacy_response(configuration: dict[str, Any]) -> dict[str, Any]:
     provenance = dict(response.get("provenance") or {})
     provenance.setdefault("result_origin", "unknown")
     provenance.setdefault("reused_phases", [])
+    provenance.setdefault("retired_obligations", None)
     response["provenance"] = provenance
     response["current"] = None
     return response

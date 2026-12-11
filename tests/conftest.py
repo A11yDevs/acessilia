@@ -7,9 +7,67 @@ import pytest
 # The deployed-core E2E suites share one health-checked client (CORE_BASE_URL).
 from tests.core_api_support import core_client  # noqa: F401
 
+# Also puts the core suite's own support modules (its Toolbox stand-ins, which
+# live in ``libs/core/tests``) on the path, so the fixture below can import
+# them the way ``tests/differential/build_cases.py`` reaches ``pddl_support``.
+from tests.differential import fusion_compare_fake, structure_repair_fake  # noqa: F401
+
 # Pages and regions are rendered by the Toolbox (pdf.render@2); this fixture
 # answers those requests with real pixels behind mocked HTTP.
 from tests.toolbox_render_fake import fake_toolbox_render  # noqa: F401
+
+
+@pytest.fixture
+def structure_repair(monkeypatch):
+    """The ``document.structure.repair@1`` stand-in, recording what the Core sent.
+
+    A handler that applies a structural repair (#1119) calls the Toolbox, so a
+    test that runs one asks for this fixture and asserts on the recorded
+    requests when the dry-run/apply distinction matters.
+    """
+    from structure_repair_support import StructureRepairRecorder
+
+    return StructureRepairRecorder().install(monkeypatch)
+
+
+@pytest.fixture
+def fusion_compare(monkeypatch):
+    """The ``document.fusion.compare@1`` stand-in, recording what the Core sent.
+
+    A handler that compares the two providers (#1130) calls the Toolbox, so a
+    test that runs one asks for this fixture and asserts on the recorded
+    requests: the strict projection, the two sides' roles and the page
+    geometry.
+    """
+    from fusion_compare_support import FusionCompareRecorder
+
+    return FusionCompareRecorder().install(monkeypatch)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_fusion_compare():
+    """The differential Toolbox also serves ``document.fusion.compare@1``.
+
+    Since #1130 the Core asks the Toolbox for the dual-source comparisons it
+    used to run in process, so the differential fake must answer them
+    (``tests/differential/fusion_compare_fake.py``); it is installed here
+    rather than in ``fake_toolbox.py`` so the recorded references keep their
+    ``harness_sha256``.
+    """
+    fusion_compare_fake.install()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_structure_repair():
+    """The differential Toolbox also serves ``document.structure.repair@1``.
+
+    Since #1119 the Core asks the Toolbox for the structural repairs it used
+    to run in process, so the differential fake must answer them
+    (``tests/differential/structure_repair_fake.py``); it is installed here
+    rather than in ``fake_toolbox.py`` so the recorded references keep their
+    ``harness_sha256``.
+    """
+    structure_repair_fake.install()
 
 
 @pytest.fixture(autouse=True)

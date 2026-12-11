@@ -32,7 +32,7 @@ TEXT_LAYER = "x y"
 AGREEING = r"\frac{x}{y}"
 #: LaTeX with no markup a heuristic could see; ``latex_markup`` is the evidence.
 PLAIN = "x = 1"
-READERS = frozenset({"pdf.render@2", "math.recognize@1", "vision.formula@1", "math.convert@1", "math.verbalize@1"})
+READERS = frozenset({"pdf.render@2", "math.recognize@1", "vision.formula@1", "math.convert@2", "math.verbalize@2"})
 
 
 def formula(element_id="f1", *, text=TEXT_LAYER, reading_order=1, **metadata):

@@ -395,3 +395,36 @@ def test_merged_cache_policy_requires_success_across_all_stages(
     assert payload["cacheable"] is (
         execution_status == "completed" and not fusion_degraded and not visual_failed
     )
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "layout-detection-recovery-skipped",
+        "legacy-unicode-recovery-skipped",
+    ],
+    ids=["layout-detection", "legacy-unicode"],
+)
+def test_a_manifest_with_a_recovery_skipped_detection_is_not_cacheable(kind):
+    """RV-01 (#1142 correction): a recovery-only skip must not look like a cacheable, complete run.
+
+    ``document_layout_evidence`` and ``detect_evidence_if_enabled_result``
+    mark the skip with one of these observation kinds instead of silently
+    returning no evidence, precisely so this manifest-level marker keeps the
+    rebuilt payload out of the cache; otherwise a later, non-recovery
+    submission of the same file/configuration could replay it as complete.
+    """
+    from acessilia_core.manifest.models import Observation
+    from tests.pddl_support import build_manifest
+
+    manifest = build_manifest([], [])
+    manifest.observations.append(
+        Observation(
+            id=f"observation-{kind}", kind=kind, severity="warning",
+            message="skipped during automatic recovery",
+            evidence={"reason": "automatic-recovery"},
+        )
+    )
+    payload = _payload(manifest)
+
+    assert payload["cacheable"] is False

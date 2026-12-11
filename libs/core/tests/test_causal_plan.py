@@ -27,7 +27,7 @@ from acessilia_core.planning.causal_plan import (
 )
 from acessilia_core.planning.profiles import CAUSAL_PROFILE
 
-FULL = {"pdf.render@2", "math.recognize@1", "math.convert@1", "math.verbalize@1"}
+FULL = {"pdf.render@2", "math.recognize@1", "math.convert@2", "math.verbalize@2"}
 LATEX = r"\frac{a}{b}"
 BOX = BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT")
 FULL_ROUTE = ["convert-formula-to-mathml", "verbalize-formula", "deliver-formula"]
@@ -75,7 +75,7 @@ def test_a_plan_maps_symbols_to_elements_and_actions_to_their_bindings():
     problem = _problem(_formula())
     plan = _plan(problem, *FULL_ROUTE)
     assert [step.arguments for step in plan.steps] == [["Eq_1"]] * 3
-    assert [step.binding for step in plan.steps] == ["math.convert@1", "math.verbalize@1", None]
+    assert [step.binding for step in plan.steps] == ["math.convert@2", "math.verbalize@2", None]
     assert [step.expected_cost for step in plan.steps] == [10, 20, 0]
     assert plan.expected_total_cost == 30
     assert (plan.manifest_id, plan.manifest_sha256) == (problem.manifest_id, problem.manifest_sha256)
@@ -107,7 +107,7 @@ def test_output_that_is_not_a_plan_of_the_problem_is_an_error(text, match):
 
 
 def test_an_action_the_snapshot_does_not_offer_is_not_in_the_plan():
-    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@1"})
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@2"})
     with pytest.raises(CausalPlanError, match="does not compose"):
         parse_causal_plan(_sas("verbalize-formula"), problem)
 
@@ -224,7 +224,7 @@ def test_valid_plans_of_the_pilot_states_pass():
     problem = _problem(_formula(text="x mais y"))
     validate_causal_plan(_plan(problem, "crop-formula-region", "recognize-formula", *FULL_ROUTE), problem)
 
-    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@1"})
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@2"})
     validate_causal_plan(_plan(problem, "deliver-formula-degraded"), problem)
 
 
@@ -264,7 +264,7 @@ def test_a_plan_that_does_not_reach_the_goal_is_rejected():
 
 
 def test_degraded_delivery_needs_the_policy():
-    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@1"}, allow=False)
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@2"}, allow=False)
     _rejected(_plan(problem, "deliver-formula-degraded"), problem, "precondition of deliver-formula-degraded")
 
 
@@ -272,8 +272,8 @@ def test_degraded_delivery_needs_the_policy():
     ("changes", "match"),
     [
         pytest.param({"expected_cost": 1}, "costs 10, not 1", id="step-cost"),
-        pytest.param({"binding": "math.verbalize@1"}, "bound to math.convert@1", id="binding"),
-        pytest.param({"binding": None}, "bound to math.convert@1, not None", id="binding-dropped"),
+        pytest.param({"binding": "math.verbalize@2"}, "bound to math.convert@2", id="binding"),
+        pytest.param({"binding": None}, "bound to math.convert@2, not None", id="binding-dropped"),
         pytest.param({"arguments": ["f9"]}, "not an object of the problem", id="unknown-element"),
         pytest.param({"arguments": []}, "takes 1 arguments", id="arity"),
         pytest.param({"action": "summon-formula"}, "not an action", id="unknown-action"),

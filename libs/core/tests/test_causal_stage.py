@@ -101,8 +101,8 @@ def registry(monkeypatch):
             def convert(manifest, element_ids):
                 raise RuntimeError("a handler defect")
         return CausalActionRegistry({
-            "math.convert@1": convert,
-            "math.verbalize@1": _writer("verbalization", "a times b", stand_in.made),
+            "math.convert@2": convert,
+            "math.verbalize@2": _writer("verbalization", "a times b", stand_in.made),
         })
 
     monkeypatch.setattr(causal_stage, "formula_action_registry", build)
@@ -226,9 +226,9 @@ def test_a_formula_without_a_route_is_reviewed_and_never_blocks_the_others(tmp_p
 def test_without_the_review_policy_the_same_job_is_unsolvable(tmp_path):
     manifest, _ = _job(tmp_path, _formula())
     _unread_formula(manifest, "f2", tmp_path)
-    registry = CausalActionRegistry({"math.convert@1": _writer("mathml", MATHML, []),
-                                     "math.verbalize@1": _writer("verbalization", "x", [])})
-    report = run_causal_loop(manifest, SearchPlanner(), registry, offered={"math.convert@1", "math.verbalize@1"},
+    registry = CausalActionRegistry({"math.convert@2": _writer("mathml", MATHML, []),
+                                     "math.verbalize@2": _writer("verbalization", "x", [])})
+    report = run_causal_loop(manifest, SearchPlanner(), registry, offered={"math.convert@2", "math.verbalize@2"},
                              allow_degraded_delivery=False)
     assert report.outcome == "unsolvable" and report.formulas["f1"] == "pending"
 
@@ -268,9 +268,9 @@ def test_the_stage_derives_again_a_result_without_provenance(tmp_path, calls):
 def test_without_the_strict_mode_a_result_without_provenance_is_kept(tmp_path):
     manifest, _ = _job(tmp_path, _with_unproven_results(_formula()))
     made: list[str] = []
-    registry = CausalActionRegistry({"math.convert@1": _writer("mathml", MATHML, made),
-                                     "math.verbalize@1": _writer("verbalization", "x", made)})
-    report = run_causal_loop(manifest, SearchPlanner(), registry, offered={"math.convert@1", "math.verbalize@1"},
+    registry = CausalActionRegistry({"math.convert@2": _writer("mathml", MATHML, made),
+                                     "math.verbalize@2": _writer("verbalization", "x", made)})
+    report = run_causal_loop(manifest, SearchPlanner(), registry, offered={"math.convert@2", "math.verbalize@2"},
                              allow_degraded_delivery=False)
     assert report.formulas == {"f1": "delivered"} and made == [] and not strict_evidence(manifest)
 
@@ -294,10 +294,10 @@ def test_the_strict_mode_reads_neither_a_legacy_reading_nor_the_latex_flag(tmp_p
 def test_turning_the_strict_mode_on_migrates_the_job_and_forgets_its_deliveries(tmp_path, calls):
     manifest, source = _job(tmp_path, _with_unproven_results(_formula()))
     checkpoints = MemoryCheckpoints()
-    registry = CausalActionRegistry({"math.convert@1": _writer("mathml", MATHML, []),
-                                     "math.verbalize@1": _writer("verbalization", "x", [])})
+    registry = CausalActionRegistry({"math.convert@2": _writer("mathml", MATHML, []),
+                                     "math.verbalize@2": _writer("verbalization", "x", [])})
     lenient = JobCausalCheckpointStore(checkpoints)
-    first = run_causal_loop(manifest, SearchPlanner(), registry, offered={"math.convert@1", "math.verbalize@1"},
+    first = run_causal_loop(manifest, SearchPlanner(), registry, offered={"math.convert@2", "math.verbalize@2"},
                             allow_degraded_delivery=True, review_allowed=True, checkpoint=lenient)
     assert first.formulas == {"f1": "delivered"}
     result = _stage(manifest, source, tmp_path, store=JobCausalCheckpointStore(checkpoints))
@@ -370,9 +370,9 @@ def _as_1_1_0(payload):
 def test_a_1_1_0_checkpoint_is_upgraded_and_migrated_not_rejected(tmp_path, calls):
     manifest, source = _job(tmp_path, _formula())
     checkpoints = MemoryCheckpoints()
-    registry_ = CausalActionRegistry({"math.convert@1": _writer("mathml", MATHML, []),
-                                      "math.verbalize@1": _writer("verbalization", "x", [])})
-    run_causal_loop(manifest, SearchPlanner(), registry_, offered={"math.convert@1", "math.verbalize@1"},
+    registry_ = CausalActionRegistry({"math.convert@2": _writer("mathml", MATHML, []),
+                                      "math.verbalize@2": _writer("verbalization", "x", [])})
+    run_causal_loop(manifest, SearchPlanner(), registry_, offered={"math.convert@2", "math.verbalize@2"},
                     allow_degraded_delivery=True, checkpoint=JobCausalCheckpointStore(checkpoints))
     envelope = checkpoints.phases[PHASE_CAUSAL]
     envelope["checkpoint"] = _as_1_1_0(envelope["checkpoint"])

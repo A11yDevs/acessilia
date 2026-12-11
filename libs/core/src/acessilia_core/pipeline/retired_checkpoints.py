@@ -42,10 +42,15 @@ from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
 from acessilia_core.manifest.inline_math_policy import record_inline_math_policy
 from acessilia_core.manifest.models import ProcessingManifest, validate_obligation_graph
-from acessilia_core.manifest.retired import retire_obligations, retired_kinds
+from acessilia_core.manifest.retired import (
+    RetiredAuditCallback,
+    retire_obligations,
+    retired_kinds,
+)
 from acessilia_core.pipeline.checkpointing import restored_admission_deferred_ids
 from acessilia_core.planning import toolbox_gate
 from acessilia_core.planning.models import NominalPlan
+from acessilia_core.ports import PHASE_EXECUTION, PHASE_PLAN
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,8 @@ def migrate_plan_checkpoint(
     manifest: ProcessingManifest,
     toolbox: ToolboxConfig,
     policy: str | None = None,
+    *,
+    on_retired: RetiredAuditCallback | None = None,
 ) -> PlanSeed | None:
     """The seed of the plan replacing a checkpoint with retired kinds, or ``None``.
 
@@ -81,7 +88,7 @@ def migrate_plan_checkpoint(
     if policy is not None:
         record_inline_math_policy(manifest, policy)
     plan = NominalPlan.model_validate(plan_state["plan"])
-    removed = set(retire_obligations(manifest))
+    removed = set(retire_obligations(manifest, on_retired=on_retired, phase=PHASE_PLAN))
     validate_obligation_graph(manifest)
     admissible = {method for item in manifest.obligations for method in item.admissible_methods}
     seed = PlanSeed(
@@ -108,11 +115,15 @@ def migrate_plan_checkpoint(
     return seed
 
 
-def resumed_without_retired(manifest: ProcessingManifest) -> ProcessingManifest:
+def resumed_without_retired(
+    manifest: ProcessingManifest,
+    *,
+    on_retired: RetiredAuditCallback | None = None,
+) -> ProcessingManifest:
     """The manifest an execution resumes from, without retired obligations.
 
     Only an execution of the same plan id gets here; that plan selected no
     retired obligation, so no step result refers to one."""
-    if retire_obligations(manifest):
+    if retire_obligations(manifest, on_retired=on_retired, phase=PHASE_EXECUTION):
         validate_obligation_graph(manifest)
     return manifest

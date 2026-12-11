@@ -1,4 +1,4 @@
-"""The visual failures a payload reports, counted once per element (#975).
+"""The failures a payload reports, counted once per object (#975, #1130).
 
 The payload records the pictures left undescribed, the tables left unread and
 the formulas left without a classification or a reading by an outage. The
@@ -7,6 +7,14 @@ metadata from a previous type (a formula later described as a picture), and it
 still counts once, in the category of its current type. Failure keys that do
 not belong to the current type are obsolete and deliberately ignored, so they
 cannot hide the current failure or add a second count.
+
+``capability`` is the fourth category (RC-1, #1130/#1135): a capability that
+could not finish leaves a content-free Observation on the manifest, and it is
+counted there, per marker rather than per element. It deliberately does not go
+into ``pictures`` or ``tables``: a comparison outage is not an image left
+undescribed nor a table left unread, and putting it there would raise a warning
+about content that is fine. The run that records it is not cached, which is the
+point: the next execution must be free to ask again.
 
 Split out of ``payload.py`` so the module stays below the size limit (#995) and
 the failure categories have one owner.
@@ -17,6 +25,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from acessilia_core.capability_records import capability_failure_counts
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 
 #: Why a picture or table left without a description or a reading may come
@@ -101,8 +110,9 @@ def _visual_failure(element: ManifestElement) -> tuple[str, str] | None:
 
 
 def _visual_failures(manifest: ProcessingManifest) -> dict[str, dict[str, int]] | None:
-    """Pictures left undescribed, tables left unread and formulas left without
-    a classification or a reading by an outage, counted by reason.
+    """Pictures left undescribed, tables left unread, formulas left without a
+    classification or a reading by an outage, and capabilities that could not
+    finish, counted by reason.
 
     Each element counts at most once, in the category of its current type, so
     ``degraded_targets`` is a unique-object cardinality of this payload rather
@@ -121,6 +131,8 @@ def _visual_failures(manifest: ProcessingManifest) -> dict[str, dict[str, int]] 
         if failure is not None:
             kind, reason = failure
             counts[kind][reason] += 1
+    # RC-1: one marker, one failure, whatever the number of elements it covered.
+    counts["capability"] = Counter(capability_failure_counts(manifest))
     failures = {kind: dict(by_reason) for kind, by_reason in counts.items() if by_reason}
     return failures or None
 

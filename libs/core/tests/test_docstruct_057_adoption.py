@@ -1,6 +1,7 @@
 """Characterization and parity tests for core adoption of docstruct 0.5.7 primitives (#612)."""
 from __future__ import annotations
 
+from core_config_support import core_config
 from pddl_support import build_manifest, build_obligation
 
 from acessilia_core.agents.output_schemas import DataCell, DataOutput, DataRow
@@ -12,14 +13,8 @@ from acessilia_core.pipeline.elements import (
     _table_element_has_structured_content,
 )
 from acessilia_core.pipeline.handlers import order as order_handler
-from acessilia_core.pipeline.handlers.rescue import is_legitimate_text
 from acessilia_core.pipeline.handlers.text import (
     _handle_deterministic_heading_repair_method,
-)
-from docstruct.fusion.noise import is_legitimate_text as docstruct_is_legitimate_text
-from docstruct.fusion.skeleton import (
-    DEFAULT_MIN_SKELETON_MATCH as docstruct_min_skeleton_match,
-    skeleton_reading_order as docstruct_skeleton_reading_order,
 )
 from docstruct.geometry.boxes import (
     box_contains_center,
@@ -30,8 +25,11 @@ from docstruct.geometry.boxes import (
 )
 
 
-def test_rescue_is_legitimate_text_is_docstruct_function() -> None:
-    assert is_legitimate_text is docstruct_is_legitimate_text
+def test_the_legitimacy_rule_left_the_core() -> None:
+    """#1130: ``is_legitimate_text`` is the capability's, not the Core's."""
+    from acessilia_core.pipeline.handlers import rescue
+
+    assert not hasattr(rescue, "is_legitimate_text")
 
 
 def test_table_ast_from_metadata_delegates_strict_normalization_and_drops_bool_spans() -> None:
@@ -127,7 +125,7 @@ def test_data_output_table_ast_delegates_to_docstruct_structured_builder() -> No
     }
 
 
-def test_heading_gap_detection_and_repair_stay_in_sync() -> None:
+def test_heading_gap_detection_and_repair_stay_in_sync(structure_repair) -> None:
     elements = [
         ManifestElement(
             id="element-h1",
@@ -171,7 +169,9 @@ def test_heading_gap_detection_and_repair_stay_in_sync() -> None:
         ["deterministic-heading-repair", "human-review"],
     )
     manifest = build_manifest(elements, [repair_ob])
-    result = _handle_deterministic_heading_repair_method(manifest, repair_ob.id)
+    result = _handle_deterministic_heading_repair_method(
+        manifest, repair_ob.id, config=core_config()
+    )
     assert result.success is True
     assert [(el.type, el.hierarchy_level) for el in manifest.elements] == [
         ("heading", 1),
@@ -182,17 +182,30 @@ def test_heading_gap_detection_and_repair_stay_in_sync() -> None:
     assert [obs for obs in after_obs if obs.kind == "heading-hierarchy-gap"] == []
 
 
-def test_skeleton_order_wiring_ranking_and_threshold_are_unchanged() -> None:
-    assert order_handler.skeleton_reading_order is docstruct_skeleton_reading_order
-    assert order_handler._MIN_SKELETON_MATCH == docstruct_min_skeleton_match == 0.5
-    # The ranking pins the primitive itself; the second call pins the 0.5
-    # threshold (DEFAULT_MIN_SKELETON_MATCH): one match in four is too few.
-    assert order_handler.skeleton_reading_order(
-        5, {0: 3, 1: 0, 3: 4}, min_match_ratio=order_handler._MIN_SKELETON_MATCH
+def test_skeleton_order_ranking_and_threshold_are_the_capabilitys() -> None:
+    """#1130: the ranking left the Core with the comparison.
+
+    The Core no longer imports the primitive; the published capability runs it
+    in the Toolbox, with the calibrated threshold behind the opaque strategy.
+    The stand-in the Core's tests and the differential harness use is the same
+    function, and it pins the ranking the references were recorded against.
+    """
+    from fusion_compare_support import STRATEGY
+
+    from docstruct.fusion.skeleton import (
+        DEFAULT_MIN_SKELETON_MATCH as docstruct_min_skeleton_match,
+        skeleton_reading_order as docstruct_skeleton_reading_order,
+    )
+
+    assert not hasattr(order_handler, "skeleton_reading_order")
+    assert not hasattr(order_handler, "_MIN_SKELETON_MATCH")
+    assert STRATEGY["min_skeleton_match"] == docstruct_min_skeleton_match == 0.5
+    assert docstruct_skeleton_reading_order(
+        5, {0: 3, 1: 0, 3: 4}, min_match_ratio=STRATEGY["min_skeleton_match"]
     ) == [1, 2, 0, 3, 4]
     assert (
-        order_handler.skeleton_reading_order(
-            4, {0: 0}, min_match_ratio=order_handler._MIN_SKELETON_MATCH
+        docstruct_skeleton_reading_order(
+            4, {0: 0}, min_match_ratio=STRATEGY["min_skeleton_match"]
         )
         is None
     )

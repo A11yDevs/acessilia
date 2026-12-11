@@ -41,6 +41,7 @@ def test_the_adapter_exposes_only_its_config_and_factory() -> None:
 #: ``toolbox_client`` when they call it.
 BOUND_FACTORY_MODULES = (
     "acessilia_core.manifest.toolbox_extractor",
+    "acessilia_core.manifest.toolbox_fusion_candidate_provider",
     "acessilia_core.pipeline.fusion",
     "acessilia_core.toolbox.toolbox_math_tools",
     "acessilia_core.toolbox.vision_payload",
@@ -104,6 +105,9 @@ def _call(run_toolbox, tmp_path):
     """One call per helper, each given ``run_toolbox``."""
     from acessilia_core.export.pandoc_exporter import toolbox_export_docx
     from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
+    from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
+        make_toolbox_fusion_candidate_provider,
+    )
     from acessilia_core.pipeline import fusion, judge
     from acessilia_core.pipeline.enrichment.common import _extract_picture_bytes
     from acessilia_core.pipeline.toolbox import _toolbox_render
@@ -149,6 +153,14 @@ def _call(run_toolbox, tmp_path):
         "fusion": lambda: asyncio.run(
             fusion.extract_fused(FIXTURE_PDF, secondary_provider="mineru", toolbox=run_toolbox)
         ),
+        "fusion.candidate": lambda: make_toolbox_fusion_candidate_provider(run_toolbox)(
+            fusion.FusionCandidateInvocation(
+                primary_res={"document": {"pages": [], "elements": []}},
+                secondary_res={"document": {"pages": [], "elements": []}},
+                primary_provider="docling",
+                secondary_provider="mineru",
+            )
+        ),
         "extraction": lambda: ToolboxManifestExtractor().extract(
             FIXTURE_PDF, fusion=fusion_config(), toolbox=run_toolbox,
             paths=paths_config(), operations=None
@@ -158,7 +170,8 @@ def _call(run_toolbox, tmp_path):
 
 HELPERS = [
     "render", "picture crop", "judge", "math.recognize", "math.convert", "math.verbalize",
-    "downscale", "media.inspect", "pdf.validate", "text spans", "export", "fusion", "extraction",
+    "downscale", "media.inspect", "pdf.validate", "text spans", "export", "fusion",
+    "fusion.candidate", "extraction",
 ]
 
 

@@ -14,14 +14,16 @@ from acessilia_core.planning.causal_formulas import refs_digest
 from acessilia_core.planning.toolbox_gate import causal_pilot_requirements
 from acessilia_sdk.toolbox import TOOLBOX_CAPABILITIES, CatalogSnapshot
 
-REMOTE = {"pdf.render@2", "math.recognize@1", "math.convert@1", "math.verbalize@1"}
+REMOTE = {"pdf.render@2", "math.recognize@1", "math.convert@2", "math.verbalize@2"}
 
 
 def pilot_snapshot(config, *, without=(), version=None, unbound=()):
     """A catalogue publishing the pilot's capabilities on the providers ``config`` calls."""
     requirements = causal_pilot_requirements(config)
     capabilities = {
-        item.capability_id: (version or {}).get(item.capability_id, TOOLBOX_CAPABILITIES[item.capability_id].contract_version)
+        item.capability_id: frozenset(
+            {(version or {}).get(item.capability_id, TOOLBOX_CAPABILITIES[item.capability_id].contract_version)}
+        )
         for item in requirements if item.capability_id not in without
     }
     bindings: dict[str, set[str]] = {}
@@ -51,7 +53,9 @@ def test_the_core_vision_reader_is_offered_only_with_a_reader():
     [
         pytest.param({"without": ("math.recognize",)}, "math.recognize@1", "math.recognize:", id="missing"),
         pytest.param({"version": {"pdf.render": 1}}, "pdf.render@2", "v1", id="other-version"),
-        pytest.param({"unbound": ("math.convert",)}, "math.convert@1", "provider", id="provider-lacks-it"),
+        pytest.param({"version": {"math.convert": 1}}, "math.convert@2", "v1", id="math-convert-v1-only"),
+        pytest.param({"version": {"math.verbalize": 1}}, "math.verbalize@2", "v1", id="math-verbalize-v1-only"),
+        pytest.param({"unbound": ("math.convert",)}, "math.convert@2", "provider", id="provider-lacks-it"),
     ],
 )
 def test_a_capability_the_snapshot_cannot_serve_is_withheld_with_its_reason(kwargs, ref, reason):

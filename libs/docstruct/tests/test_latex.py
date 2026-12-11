@@ -119,6 +119,24 @@ class TestConservativeHelpers:
         assert bare_latex("") == ""
         assert bare_latex("$ $") == ""
 
+    def test_bare_latex_strips_one_equation_environment(self):
+        """#1121: reuses the same ``_EQUATION_ENV_RE`` as ``strip_latex_delimiters``."""
+        from docstruct.text.latex import bare_latex
+
+        assert bare_latex(r"\begin{equation} y = mx + b \end{equation}") == "y = mx + b"
+        assert bare_latex(r"\begin{equation*} y = mx + b \end{equation*}") == "y = mx + b"
+        assert bare_latex(r"\begin{equation}   \end{equation}") == ""
+        assert bare_latex(r"\begin{equation*}  \end{equation*}") == ""
+
+    def test_bare_latex_strips_only_the_outermost_equation_environment(self):
+        """The one-pair rule: a nested or repeated wrapper loses only the outer pair."""
+        from docstruct.text.latex import bare_latex
+
+        nested = r"\begin{equation}\begin{equation} x \end{equation}\end{equation}"
+        assert bare_latex(nested) == r"\begin{equation} x \end{equation}"
+        mixed = r"$\begin{equation} x \end{equation}$"
+        assert bare_latex(mixed) == r"\begin{equation} x \end{equation}"
+
     def test_markdown_export_uses_the_same_function(self):
         from docstruct.export import markdown
         from docstruct.text import latex
