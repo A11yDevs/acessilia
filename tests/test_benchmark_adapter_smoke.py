@@ -122,9 +122,10 @@ else:
 
     async def smoke_pipeline(
         file_path, status_callback, mode, custom_prompt, thinking_mode, config,
-        task_id, run_outcome,
+        task_id, run_outcome, attempt_id=None,
     ):
         assert Path(file_path).is_file()
+        assert attempt_id is None
         assert mode == "normal"
         assert isinstance(config, CoreConfig)
         assert task_id == "adapter-smoke-task"
