@@ -91,7 +91,7 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
 - `ToolboxResourceNotFound` — base para um recurso ausente na Toolbox (HTTP 404)
   - `ToolboxArtifactNotFound` — artefato inexistente, ou 404 legado sem código tipado
   - `ToolboxDatasetNotFound`, `ToolboxSplitNotFound`, `ToolboxItemNotFound`, `ToolboxOperationNotFound` — recursos que não são artefatos e não existem (HTTP 404 com o código publicado)
-- `ToolboxUploadTooLarge` — o upload excede o limite da Toolbox (HTTP 413, `upload_too_large`)
+- `ToolboxUploadTooLarge` — a requisição excede um limite publicado pela Toolbox (HTTP 413: `upload_too_large`, o teto de upload da implantação, ou `payload_too_large`, o teto mais restrito da própria capacidade); os dois compartilham esse tipo de propósito, e nenhum sofre retry ou failover
 - `ToolboxContractViolation` — resposta fora do contrato (ex.: `status != "succeeded"`)
 - `ToolboxCapabilityError` — base para capacidade ou provider recusado pela Toolbox
   - `ToolboxInvalidInput` — recusa 400 `invalid_input` (a requisição chegou a um provider)

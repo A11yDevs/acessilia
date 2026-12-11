@@ -7,6 +7,15 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Alterado** O código 413 `payload_too_large` agora levanta
+  `ToolboxUploadTooLarge`, o mesmo tipo do teto de upload `upload_too_large`,
+  de propósito: os dois recusam a extensão da requisição, nenhum sofre retry ou
+  failover, e a mensagem levantada diz qual teto respondeu. O código informa o
+  teto de entrada mais restrito da própria capacidade, publicado pela Toolbox
+  em A11yDevs/acessilia-toolbox#311; classificá-lo mantém a fixture do
+  mapeamento em dia com essa versão. Nenhum erro público novo, nenhuma mudança
+  na semântica existente de `upload_too_large`, e a fixture de contrato do SDK
+  agora fixa o par.
 - **Descontinuado** `acessilia_sdk.operations.page_judge`: `render_judge_page`,
   `judge_page` e `page_judgement` emitem um `DeprecationWarning` quando
   aguardadas (`await`) e, no mais, se comportam como antes. Chame
