@@ -1,0 +1,355 @@
+{
+  "schema_version": "1.0.0",
+  "issue": 370,
+  "description": "Measurable corpus of the Core 0.3.0 viability baseline (#370, phase 0). Metadata only: identity, SHA-256, byte size and page count of each document. No document is stored here; the documents belong to A11yDevs/acessilia-dataset and are materialized by the reader.",
+  "dataset": {
+    "repository": "A11yDevs/acessilia-dataset",
+    "url": "https://github.com/A11yDevs/acessilia-dataset",
+    "revision": "05da99a139795a265895dfe6eda22e52b78872a9",
+    "revision_date": "2026-11-25",
+    "manifest": "input/manifest.csv",
+    "materialize": "git clone https://github.com/A11yDevs/acessilia-dataset.git tests/dataset && git -C tests/dataset checkout 05da99a139795a265895dfe6eda22e52b78872a9"
+  },
+  "categories": {
+    "text-only": "Body text with few or no tables, formulas or pictures: the cheapest extraction.",
+    "mixed": "Long or varied documents that combine text, tables, pictures and formulas.",
+    "table-heavy": "Pages whose cost is dominated by table structures.",
+    "image-heavy": "Pages whose cost is dominated by pictures, charts or photographs.",
+    "formula-heavy": "Pages whose cost is dominated by formula recognition.",
+    "scanned": "Input without a text layer. The corpus has no scanner capture; the degraded renders (rotation, blur, noise, JPEG q55) stand in for one and are marked in each entry."
+  },
+  "configurations": [
+    {
+      "id": "single",
+      "fusion_mode": "single",
+      "description": "One structure provider (TOOLBOX_PROVIDER); the baseline default."
+    },
+    {
+      "id": "dual",
+      "fusion_mode": "dual",
+      "description": "Two structure providers (TOOLBOX_PROVIDER and the secondary one), page adjudication and rescue on. Needs both providers healthy on the Toolbox."
+    }
+  ],
+  "entries": [
+    {
+      "id": "001",
+      "filename": "java-oo-3pgs.pdf",
+      "file": "input/001.pdf",
+      "local_copy": "tests/fixtures/tutorials/java-oo-3pgs.pdf",
+      "category": "text-only",
+      "covers": [
+        "text-only"
+      ],
+      "pages": 3,
+      "bytes": 193244,
+      "sha256": "2ec8bda39e8d18df3e7e01900746eaff5b5998311d443a29b233d70dcdecbf56",
+      "features": {
+        "tables": 0,
+        "formulas": 0,
+        "images": 2,
+        "callouts": 1,
+        "chapters": 3
+      }
+    },
+    {
+      "id": "002",
+      "filename": "java-oo-369pgs.pdf",
+      "file": "input/002.pdf",
+      "local_copy": "tests/fixtures/tutorials/java-oo-369pgs.pdf",
+      "category": "mixed",
+      "covers": [
+        "text-only",
+        "mixed"
+      ],
+      "pages": 369,
+      "bytes": 10429830,
+      "sha256": "0cdfa28247fca96bced239993c99a96ec3d00f9dfdc58dfb63f0753e064418cd",
+      "features": {
+        "tables": 5,
+        "formulas": 0,
+        "images": 30,
+        "callouts": 10,
+        "chapters": 20
+      },
+      "note": "The long document: 369 pages, the only corpus entry that exercises sustained memory and per-page cost."
+    },
+    {
+      "id": "003",
+      "filename": "java-oo-caps-9-11-39pgs.pdf",
+      "file": "input/003.pdf",
+      "local_copy": "tests/fixtures/tutorials/java-oo-caps-9-11-39pgs.pdf",
+      "category": "mixed",
+      "covers": [
+        "text-only",
+        "mixed"
+      ],
+      "pages": 39,
+      "bytes": 978279,
+      "sha256": "822dbccf6ffe7bbf72f3bda53309f99e19de9fdd0742919b40b34366e96724fd",
+      "features": {
+        "tables": 2,
+        "formulas": 0,
+        "images": 8,
+        "callouts": 3,
+        "chapters": 3
+      }
+    },
+    {
+      "id": "004",
+      "filename": "java-oo-tables-pg26.pdf",
+      "file": "input/004.pdf",
+      "local_copy": "tests/fixtures/tutorials/java-oo-tables-pg26.pdf",
+      "category": "table-heavy",
+      "covers": [
+        "table-heavy"
+      ],
+      "pages": 1,
+      "bytes": 358314,
+      "sha256": "b5dbe02e17dd536e085fb0f24ededab28c583a970846d2191a4b5c090d0e8899",
+      "features": {
+        "tables": 1,
+        "formulas": 0,
+        "images": 0,
+        "callouts": 0,
+        "chapters": 0
+      }
+    },
+    {
+      "id": "005",
+      "filename": "sunset-skyline.jpeg",
+      "file": "input/005.jpeg",
+      "local_copy": "tests/fixtures/images/sunset-skyline.jpeg",
+      "category": "image-heavy",
+      "covers": [
+        "image-heavy"
+      ],
+      "pages": 1,
+      "bytes": 130493,
+      "sha256": "efe4501b2bf0db2a264bbd6d4be42af504be2a5cd28501bf87d0a4cfe6a7b731",
+      "features": {
+        "tables": 0,
+        "formulas": 0,
+        "images": 1,
+        "callouts": 0,
+        "chapters": 0
+      },
+      "note": "A single photograph, no text layer: the shortest image path."
+    },
+    {
+      "id": "006",
+      "filename": "grandezas-e-medidas-42pgs.pdf",
+      "file": "input/006.pdf",
+      "local_copy": "tests/fixtures/presentations/grandezas-e-medidas-42pgs.pdf",
+      "category": "mixed",
+      "covers": [
+        "image-heavy",
+        "table-heavy",
+        "formula-heavy"
+      ],
+      "pages": 42,
+      "bytes": 2260430,
+      "sha256": "ce9874fd3219241766772904c84f7eed3e340befa9a6beee6ca206308b8a549f",
+      "features": {
+        "tables": 3,
+        "formulas": 5,
+        "images": 15,
+        "callouts": 2,
+        "chapters": 8
+      },
+      "note": "A slide deck: the cheapest document that reaches every costly capability at once."
+    },
+    {
+      "id": "007",
+      "filename": "grandezas-e-medidas-pg3-42.pdf",
+      "file": "input/007.pdf",
+      "local_copy": "tests/fixtures/presentations/grandezas-e-medidas-pg3-42.pdf",
+      "category": "formula-heavy",
+      "covers": [
+        "formula-heavy",
+        "image-heavy"
+      ],
+      "pages": 1,
+      "bytes": 648946,
+      "sha256": "965a50c5055cb4f138f3962f16b0821e73314458e8e707883838e6771589b10b",
+      "features": {
+        "tables": 0,
+        "formulas": 1,
+        "images": 2,
+        "callouts": 0,
+        "chapters": 0
+      },
+      "note": "One page of the deck: a single-page probe of the formula path."
+    },
+    {
+      "id": "008",
+      "filename": "grandezas-e-medidas-pg7-42.pdf",
+      "file": "input/008.pdf",
+      "local_copy": "tests/fixtures/presentations/grandezas-e-medidas-pg7-42.pdf",
+      "category": "image-heavy",
+      "covers": [
+        "image-heavy",
+        "table-heavy"
+      ],
+      "pages": 1,
+      "bytes": 642162,
+      "sha256": "6480e5093b894dd0ed95061bf4c9e296e9b776d012242fc64cdc54464893ef33",
+      "features": {
+        "tables": 1,
+        "formulas": 0,
+        "images": 1,
+        "callouts": 0,
+        "chapters": 0
+      },
+      "note": "The deck's bar-chart page."
+    },
+    {
+      "id": "021",
+      "filename": "simples_limpa.pdf",
+      "file": "input/formula-images/simples_limpa.pdf",
+      "local_copy": null,
+      "category": "formula-heavy",
+      "covers": [
+        "formula-heavy"
+      ],
+      "pages": 1,
+      "bytes": 11890,
+      "sha256": "36284f5a095ca5546055067ff95ddfef81b1c9d245b838dfdecdeef6d3bbccc3",
+      "features": {
+        "tables": 0,
+        "formulas": 1,
+        "images": 1,
+        "callouts": 0,
+        "chapters": 0
+      },
+      "note": "Synthetic A4 page with one embedded formula image (E=mc2)."
+    },
+    {
+      "id": "022",
+      "filename": "simples_degradada.pdf",
+      "file": "input/formula-images/simples_degradada.pdf",
+      "local_copy": null,
+      "category": "formula-heavy",
+      "covers": [
+        "formula-heavy",
+        "scanned"
+      ],
+      "pages": 1,
+      "bytes": 4928,
+      "sha256": "7a403815d6a9616f3a7cbfb26a6e0df5ba5036704d6498f2d404fff007f64f72",
+      "features": {
+        "tables": 0,
+        "formulas": 1,
+        "images": 1,
+        "callouts": 0,
+        "chapters": 0
+      },
+      "note": "The same page with the formula degraded (rotation, blur, noise, JPEG q55): the corpus' stand-in for a scanner capture, not a real scan."
+    },
+    {
+      "id": "023",
+      "filename": "bhaskara_limpa.pdf",
+      "file": "input/formula-images/bhaskara_limpa.pdf",
+      "local_copy": null,
+      "category": "formula-heavy",
+      "covers": [
+        "formula-heavy"
+      ],
+      "pages": 1,
+      "bytes": 52087,
+      "sha256": "8534407e604db6b098b6f4156d08b9db4be642e92e9712a0fd15442339cc8641",
+      "features": {
+        "tables": 0,
+        "formulas": 1,
+        "images": 1,
+        "callouts": 0,
+        "chapters": 0
+      },
+      "note": "Synthetic A4 page with the Bhaskara formula image."
+    },
+    {
+      "id": "025",
+      "filename": "integral_limpa.pdf",
+      "file": "input/formula-images/integral_limpa.pdf",
+      "local_copy": null,
+      "category": "formula-heavy",
+      "covers": [
+        "formula-heavy"
+      ],
+      "pages": 1,
+      "bytes": 49109,
+      "sha256": "c541e310084ce13cd5d09614fd8144f83862f2bf7895078f16e5bcb78556d75f",
+      "features": {
+        "tables": 0,
+        "formulas": 1,
+        "images": 1,
+        "callouts": 0,
+        "chapters": 0
+      },
+      "note": "Synthetic A4 page with a Gaussian integral image."
+    },
+    {
+      "id": "031",
+      "filename": "maxwell_limpa.pdf",
+      "file": "input/formula-images/maxwell_limpa.pdf",
+      "local_copy": null,
+      "category": "formula-heavy",
+      "covers": [
+        "formula-heavy"
+      ],
+      "pages": 1,
+      "bytes": 63738,
+      "sha256": "cd57c234de7bb29dacfe41421b381b20f977b1130a40504ba6cc4a631d6d8fad",
+      "features": {
+        "tables": 0,
+        "formulas": 1,
+        "images": 1,
+        "callouts": 0,
+        "chapters": 0
+      },
+      "note": "Synthetic A4 page with the Maxwell-Ampere equation image."
+    },
+    {
+      "id": "035",
+      "filename": "grafico_barras.png",
+      "file": "input/formula-images/grafico_barras.png",
+      "local_copy": null,
+      "category": "image-heavy",
+      "covers": [
+        "image-heavy"
+      ],
+      "pages": 1,
+      "bytes": 9489,
+      "sha256": "d1d0ea0d3bcc60c7461290f0e32cf2f406ea5fa1aa521eff14b991af9f85ec08",
+      "features": {
+        "tables": 0,
+        "formulas": 0,
+        "images": 1,
+        "callouts": 0,
+        "chapters": 0
+      },
+      "note": "A bar chart: the picture path with no formula false positive expected."
+    },
+    {
+      "id": "036",
+      "filename": "velocidade-instantanea.pdf",
+      "file": "input/math-reference/velocidade-instantanea.pdf",
+      "local_copy": null,
+      "category": "formula-heavy",
+      "covers": [
+        "formula-heavy",
+        "table-heavy"
+      ],
+      "pages": 5,
+      "bytes": 53109,
+      "sha256": "ab72d5c0b524c4b1d2d34e4ccbf0342b217e41394e3eb9bee7188076729c7787",
+      "features": {
+        "tables": 2,
+        "formulas": 16,
+        "images": 1,
+        "callouts": 2,
+        "chapters": 2
+      },
+      "note": "A five-page Calculus handout (UnB, pdfTeX/dvips 2016): 16 formulas on 5 pages, the densest formula input of the corpus."
+    }
+  ]
+}
