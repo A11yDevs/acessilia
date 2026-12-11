@@ -209,10 +209,34 @@ def test_every_published_toolbox_code_has_a_deliberate_mapping() -> None:
         assert type(caught.value) is error, entry
 
 
+def test_the_two_published_413_codes_share_one_deliberate_type() -> None:
+    """A capability's own ceiling is not a new error (A11yDevs/acessilia-toolbox#311).
+
+    ``payload_too_large`` reports a tighter, capability-level input ceiling
+    that the Toolbox publishes apart from the deployment-wide
+    ``upload_too_large`` cap. In the SDK both refuse the extent of the request
+    with the same typed answer -- the shared type is the decision, not an
+    oversight -- while the raised label keeps the two answers distinguishable
+    and neither becomes retry or failover eligible.
+    """
+    labels = {}
+    for code in ("upload_too_large", "payload_too_large"):
+        response = httpx.Response(413, json={"code": code, "message": "limit"})
+        with pytest.raises(ToolboxUploadTooLarge) as caught:
+            raise_for_error(response, "pdf.render@3")
+        assert type(caught.value) is ToolboxUploadTooLarge
+        labels[code] = str(caught.value)
+
+    assert labels["upload_too_large"].startswith("Upload too large")
+    assert labels["payload_too_large"].startswith("Payload too large")
+    assert not issubclass(ToolboxUploadTooLarge, FAILOVER_ERRORS)
+
+
 @pytest.mark.parametrize(
     ("status", "code", "error"),
     [
         (404, "upload_too_large", ToolboxArtifactNotFound),
+        (404, "payload_too_large", ToolboxArtifactNotFound),
         (400, "dataset_not_found", ToolboxCapabilityError),
         (404, "operation_cancelled", ToolboxArtifactNotFound),
     ],
