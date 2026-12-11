@@ -1,10 +1,10 @@
 # Core-804 C-08 & C-09 Implementation Addendum
 
-**Status:** R2 In Review — ratification of this exact revision is the maintainer’s decision. Supersedes the R1 submitted in PR #1149, closed without merge.
-**Author:** Acessilia Architect (read-only role)
+**Status:** R3 In Review — ratification of this exact revision is the maintainer’s decision. Supersedes the R2 merged in PR #1150 and R1 submitted in PR #1149, closed without merge.
+**Author:** Acessilia Architect
 **Original authorship:** 2026-12-08
-**R2 revalidation:** Core develop `ffd41d16c6c64a17fc577ea46f0311cad1a3cb8a`; Toolbox develop `a0481dd4d0acad240ae9aa617b694326660a052a`.
-**R2 date:** 2026-12-10.
+**R3 base:** Core develop `853963bd8453ce9d34a1557e268dc52f0406855e`; carried-forward Toolbox baseline `a0481dd4d0acad240ae9aa617b694326660a052a`.
+**R3 date:** 2026-12-10.
 **Publication provenance:** authored locally on 2026-12-08; R1 was published in closed, unmerged PR #1149. Original local source: `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-c08-c09-implementation-addendum.md`.
 **Scope:** Implementation-ready specifications for C-08 (`pdf.render@3` + `math.recognize@2`) and C-09 (`document.math.mark_inline@1`) of the accepted F2/F3 design tranche for issue #804.
 
@@ -16,13 +16,13 @@
 
 - **Parent issue:** #804 — "Migrate supported document computation to the Toolbox and retire local paths" (milestone 0.3.0)
 - **Accepted F2/F3 design:** decisions `D-F2-1`…`D-F2-5`, `D-F3-1`…`D-F3-6` ratified; `D-F3-2` (Option A: publish `math.recognize@2`), `D-F3-3` (Option A, applied to deployed state by preserving `pdf.render@2` and adding versioned `pdf.render@3`/`artifact/image@3`), `D-F3-4` (Option A for 0.3.0: migrate Docstruct computation, keep VLM gateway in Core).
-- **Design document:** `core-804-f2-f3-toolbox-contracts-and-integration.md` (accepted revision including updated Section 9), located at `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`. This R2 reconciles with **Section 2.6** (`pdf.render`/`math.recognize`) and **Section 2.7** (`document.math.mark_inline@1`) of that document, with the deployed `pdf.render@2` surface preserved and the new result contract versioned as `pdf.render@3`/`artifact/image@3`.
+- **Design document:** `core-804-f2-f3-toolbox-contracts-and-integration.md` (accepted revision including updated Section 9), located at `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`. R3 reconciles with **Section 2.6** (`pdf.render`/`math.recognize`) and **Section 2.7** (`document.math.mark_inline@1`) of that document, preserving the deployed `pdf.render@2` surface and adding the ratification-requested operational details for `pdf.render@3`/`artifact/image@3`.
 
 ### 1.2 SHAs and Issues Used as Evidence
 
 | Artifact | Reference | SHA / State |
 |----------|-----------|-------------|
-| Core develop (R2 revalidation baseline) | `A11yDevs/acessilia` | `ffd41d16c6c64a17fc577ea46f0311cad1a3cb8a` (includes #1144) |
+| Core develop (R3 base) | `A11yDevs/acessilia` | `853963bd8453ce9d34a1557e268dc52f0406855e` (R2 integration commit, PR #1150) |
 | Toolbox develop (R2 revalidation baseline) | `A11yDevs/acessilia-toolbox` | `a0481dd4d0acad240ae9aa617b694326660a052a` |
 | Original authorship snapshots | Core / Toolbox | `603b141b` / `6d972c7b`, historical snapshots from 2026-12-08, not current develop state |
 | Design document (authoritative for contracts) | `core-804-f2-f3-toolbox-contracts-and-integration.md` | Accepted revision with Section 9 update (2026-12-08) |
@@ -64,7 +64,7 @@
 
 ## 2. C-08 Phase 1: additive `pdf.render@3` while preserving `pdf.render@2`
 
-`pdf.render@2` remains unchanged: input `artifact/binary@1` for PDF, PNG and JPEG; by-reference output `artifact/image@2`; parameters and result fields retain their published meanings. R2 adds a separate `pdf.render@3` because the new execution status and binding cannot be added to the strict `artifact/image@2` contract without changing its identity.
+`pdf.render@2` remains unchanged: input `artifact/binary@1` for PDF, PNG and JPEG; by-reference output `artifact/image@2`; parameters and result fields retain their published meanings. R2 introduced a separate `pdf.render@3` because the new execution status and binding cannot be added to the strict `artifact/image@2` contract without changing its identity; R3 specifies the new operation semantics below.
 
 ### 2.1 Manifest Version and Provider
 
@@ -72,7 +72,7 @@
 - **Input:** `artifact/binary@1`, with `application/pdf`, `image/png`, `image/jpeg`; the existing upload and artifact-reference paths remain available.
 - **Output:** `artifact/image@3`, `image/png`, by-reference when a render artifact exists.
 - **Provider:** `pymupdf-pdf >=1.25.0`; the current production `@2` remains available with its `1.24+` provider range.
-- **Transport/limits:** `in_process`; timeout hint 60 seconds; payload limit 32 MiB.
+- **Transport/limits:** `in_process`; timeout hint 60 seconds; the 32 MiB maximum effective binary payload is enforced before cache lookup and provider execution; over-limit input returns HTTP 413 `payload_too_large` (R3, ratification requested).
 - **Compatibility rationale:** all published `image@2` fields and semantics are retained in the applied `image@3` branch. Existing clients keep using `pdf.render@2`; clients opting into the new scale/clip result use explicit capability version 3.
 
 ### 2.2 Request Parameters (preserve the Toolbox execute envelope)
@@ -89,7 +89,7 @@ The request continues to use the Toolbox capability execution envelope: binary i
     "clip": {"type": "object", "description": "Published page-unit clip; may coexist with max_side."},
     "shrink_to": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
     "raw_clip": {"type": "object", "required": ["left", "top", "right", "bottom", "coord_origin"]},
-    "clip_min_side": {"type": "number", "minimum": 1, "default": 4},
+    "clip_min_side": {"type": "number", "minimum": 1, "default": 4, "description": "Minimum side length in page units."},
     "clip_policy": {"enum": ["best_effort"], "default": "best_effort"}
   },
   "not": {"anyOf": [
@@ -102,15 +102,17 @@ The request continues to use the Toolbox capability execution envelope: binary i
 }
 ```
 
-The published `max_side` + `clip` combination remains valid; none of the optional transform groups is mandatory. `shrink_to` is the request name; output `scale` remains pixels per page unit. `raw_clip` uses finite `left`, `top`, `right`, `bottom` values and an explicit `coord_origin`; omitted `clip_min_side` and `clip_policy` resolve to 4 and `best_effort`. The provider applies those defaults and validates the same exclusivity, raising `InvalidInputError` (400) for invalid combinations.
+The published `max_side` + `clip` combination remains valid; none of the optional transform groups is mandatory. `shrink_to` is a maximum output scale, with `effective_scale = min(dpi / 72, shrink_to)`. If `effective_scale == dpi / 72`, no reduction occurred: return `applied=false`, `no_op_reason="already_within_scale"`, and no artifact; otherwise render at `scale=shrink_to` and return `applied=true`. Output `scale` remains pixels per page unit.
+
+`clip_min_side` is in page units (default 4, minimum 1). `raw_clip` uses finite `left`, `top`, `right`, `bottom` values and an explicit `coord_origin`; omitted `clip_policy` resolves to `best_effort`. Apply the policy in this order: normalize corner order, convert the input origin to canonical top-left, intersect with page bounds, expand each side symmetrically around the resulting center to the minimum side, then clamp to page bounds. If the full page is smaller than the minimum in a dimension, use that full page dimension; a result below the minimum due to page bounds remains valid. A non-finite input, empty intersection, or zero-area result returns only `InvalidInputError(400, "invalid_input", reason="unusable_clip")`; it never falls back to the full page or to a no-op. Other invalid parameter combinations return `InvalidInputError` (400).
 
 ### 2.3 Result Schema: `artifact/image@3`
 
 `artifact/image@3` preserves every field of `artifact/image@2` and adds `applied`, conditional `no_op_reason`, optional `clip_used`, and `binding`. It is a versioned additive extension: no field or meaning in the `image@2` schema changes. The output remains by-reference.
 
-- **Applied branch:** contains all existing image metadata (`artifact_id`, `media_type`, `size_bytes`, `page_number`, `page_count`, `page_width`, `page_height`, `clip`, `scale`, `dpi`, `width_px`, `height_px`, `source_media_type`, `source_filename`) and `applied: true`; `clip_used` is present only for `raw_clip`. `clip` retains its published meaning: actual rendered region in page units with top-left origin. `scale` retains pixels per page unit. `clip_used` records the accepted/adjusted `raw_clip` in its input coordinate system and origin. `binding` contains `request_fingerprint`, `input_digest`, and `versions`.
-- **No-op branch:** `applied: false`, `no_op_reason: "already_within_scale"`, and `binding`; it has no `artifact_id` or image metadata because no render was produced. Callers must not retrieve an image on this branch. No other no-op reason is valid.
-- **`raw_clip` failure:** unusable clip returns only `InvalidInputError(400, "invalid_input", reason="unusable_clip")`; it never returns a no-op and never renders the whole page. `unusable_clip` is an error reason, not a `no_op_reason` enum member; the only successful no-op reason is `already_within_scale`.
+- **Applied branch:** contains all existing image metadata (`artifact_id`, `media_type`, `size_bytes`, `page_number`, `page_count`, `page_width`, `page_height`, `clip`, `scale`, `dpi`, `width_px`, `height_px`, `source_media_type`, `source_filename`) and `applied: true`; `clip_used` is present only for `raw_clip`. `clip` retains its published meaning: actual rendered region in page units with top-left origin. `scale` retains pixels per page unit. `clip_used` has `left`, `top`, `right`, `bottom`, and the input `coord_origin`, and records the accepted rectangle in the input coordinate frame. `binding` contains `request_fingerprint`, `input_digest`, and `versions`.
+- **No-op branch:** applies when `effective_scale == dpi / 72`; return `applied: false`, `no_op_reason: "already_within_scale"`, and `binding`, with no `artifact_id` or image metadata because no render was produced. Callers must not retrieve an image on this branch. No other no-op reason is valid.
+- **`raw_clip` failure:** non-finite coordinates, empty page intersection, or zero area after intersection returns only `InvalidInputError(400, "invalid_input", reason="unusable_clip")`; it never returns a no-op and never renders the whole page. `unusable_clip` is an error reason, not a `no_op_reason` enum member.
 
 ### 2.4 DTO Shapes and Provider Registration
 
@@ -126,7 +128,7 @@ class PdfRenderV3Result(OperationalDTO):
 # retain the existing adapter; implement the v3 transform and result branches
 ```
 
-Registration: publish manifest version 3 with provider `pymupdf-pdf >=1.25.0`; leave version 2 and `artifact/image@2` unchanged. Update `providers-config.yaml` provider version and retain `pdf.render` in its flat capability list. Re-derive `deploy/providers-config.{default,music,nougat}.yaml` with `scripts/derive_providers_config.py`, regenerate `contract/toolbox-contract.json` with `scripts/export_contract.py`, and update `EXPECTED_EXECUTION_FLAGS` for `("pdf.render", 3)`.
+Registration: publish manifest version 3 with provider `pymupdf-pdf >=1.25.0` and `pre_cache_validation: true`; validate the 32 MiB effective binary limit before cache lookup and provider execution. Over-limit payload returns HTTP 413 `payload_too_large`. Leave version 2 and `artifact/image@2` unchanged. Update `providers-config.yaml` provider version and retain `pdf.render` in its flat capability list. Re-derive `deploy/providers-config.{default,music,nougat}.yaml` with `scripts/derive_providers_config.py`, regenerate `contract/toolbox-contract.json` with `scripts/export_contract.py`, and update `EXPECTED_EXECUTION_FLAGS` for `("pdf.render", 3)`.
 
 The Core SDK keeps its strict v2 client and adds an explicit v3 client/result type. The v3 client retrieves the PNG only when `applied=true`; `applied=false` returns status without image bytes.
 
@@ -137,6 +139,9 @@ The Core SDK keeps its strict v2 client and adds an explicit v3 client/result ty
 | Compatibility | v2 contract, raster inputs and `max_side` + `clip` stay unchanged | Existing published behavior |
 | `shrink_to` | valid reduction; scale already within bound → no artifact, `applied=false`; invalid bounds → 400 | New |
 | `raw_clip` | valid adjusted clip → image@3; unusable clip → 400 only; no full-page fallback | DQ-2 |
+| `raw_clip` geometry | finite input/origin conversion, reversed corners, no intersection, zero area, center expansion, clamp, smaller-than-minimum page | R3 contract |
+| `clip_used` | coordinates and origin match the accepted rectangle in the input frame | R3 contract |
+| Payload limit | 32 MiB accepted; above limit → 413 `payload_too_large` before cache/provider | R3 contract |
 | Mutual exclusion | new mode with `max_side` or `clip`; `shrink_to` with `raw_clip`; missing raw-clip companions → 400 | New |
 | Result version | image@3 includes unchanged image@2 fields when applied; no-op branch omits artifact fields; v2 schema remains exact | New |
 | Binding/cache | repeated request binds same fingerprint and versions; relevant provider/runtime version change alters binding | ADR-0032 |
@@ -757,6 +762,8 @@ All six questions were **RESOLVED** by maintainer on 2026-12-08. Decisions recor
 10. Reconciliation with Accepted Design Document (exact delta table, updated per decisions)
 11. Remaining Unverified Statements (10 statements, 4 resolved per decisions)
 12. File Path and Section Summary (this section)
+13. R1/R2 historical revalidation records
+13.5 R3 Contract Additions (Q1, Q2, Q3)
 
 ---
 
@@ -793,7 +800,7 @@ None of these touch a ratified contract decision; they are exact-location errors
 
 The R1 statement was written against older Core/Toolbox SHAs and did not account for the deployed `pdf.render@2` request/result contracts. R2 applies the maintainer-accepted decisions below: preserve v2, add an explicitly versioned v3 path for the new result, and keep `math.recognize@2` and `document.math.mark_inline@1` as proposed capabilities.
 
-## 13.4 R2 Revalidation — current develop baselines
+## 13.4 R2 Revalidation — historical develop baselines, superseded by R3
 
 R2 was revalidated after confirming the complete refs: Core `develop` `ffd41d16c6c64a17fc577ea46f0311cad1a3cb8a` (includes #1144) and Toolbox `develop` `a0481dd4d0acad240ae9aa617b694326660a052a`. This section supersedes the R1 revalidation above and the R1 document in PR #1149, closed without merge.
 
@@ -808,4 +815,19 @@ R2 was revalidated after confirming the complete refs: Core `develop` `ffd41d16c
 | Core C-09 target files | Inline-math computation is in `pipeline/enrichment/inline_math.py`; consumers are `pipeline/handlers/inline_math.py` and `pipeline/handlers/tables.py`. | Retarget §6.1; do not refer to nonexistent `table_enrichment.py` or `enrichment/inline_math.py` paths. |
 | DQ-2 and PR ordering | DQ-2 chooses one 400 error for unusable `raw_clip`. Provider configs and `toolbox-contract.json` are generated from shared source files. | Remove every unusable-clip no-op alternative. PR-A precedes PR-B; after A merges, rebase B and regenerate global outputs from the new base. |
 
-The published schemas and current Core clients confirm why the R2 version split is required. The new `pdf.render@3`/`image@3` and `math.recognize@2` definitions are design proposals in this document; their implementation remains future Toolbox/Core work. The exact R2 documents are submitted for maintainer ratification; no code, ADR, AEP or Project is changed by this specification.
+The published schemas and Core clients at the R2 base confirmed why the version split was required. The new `pdf.render@3`/`image@3` and `math.recognize@2` definitions remain design proposals; their implementation is future Toolbox/Core work. R2 was ratified through PR #1150. No code, ADR, AEP or Project was changed by that specification.
+
+### 13.5 R3 Contract Additions (Q1, Q2, Q3)
+
+R3 supersedes the ratified R2 of PR #1150 and is based on Core develop integration commit `853963bd8453ce9d34a1557e268dc52f0406855e`. The inherited Toolbox baseline for the reviewed `pdf.render@2` surface is `a0481dd4d0acad240ae9aa617b694326660a052a`. The changes below add no capability or code; Q1, Q2(a), and Q2(d) make the R2 behavior explicit, while Q2(b), Q2(c), and Q3 add material contract semantics submitted for fresh human ratification.
+
+| Question | R3 contract | Classification |
+|---|---|---|
+| Q1 `shrink_to` | `effective_scale = min(dpi / 72, shrink_to)`. If equal to `dpi / 72`, return `applied=false`, `no_op_reason="already_within_scale"`, and no artifact; otherwise render at `scale=shrink_to`, with `applied=true`. | Clarification consistent with R2 |
+| Q2(a) minimum side units | `clip_min_side` is in page units, default 4, minimum 1. | Clarification consistent with R2 |
+| Q2(b) `best_effort` | Normalize corner order; convert origin to top-left; intersect with page bounds; expand symmetrically around the resulting center to the minimum; clamp to page bounds. If the entire page is smaller than the minimum in one dimension, use that full dimension; a smaller result caused by page bounds is valid. | Material addition; ratification requested |
+| Q2(c) unusable boundary | Non-finite coordinate, empty page intersection, or zero area after intersection returns `InvalidInputError(400, "invalid_input", reason="unusable_clip")`. No full-page fallback or no-op. | Material addition; ratification requested |
+| Q2(d) `clip_used` | Object has `left`, `top`, `right`, `bottom`, and the input `coord_origin`; coordinates describe the accepted rectangle in the input frame. | Clarification consistent with R2 |
+| Q3 binary payload limit | `pdf.render@3` validates the effective binary payload at 32 MiB before cache lookup and provider execution; over limit returns HTTP 413 `payload_too_large`. The global deployment upload cap remains an outer limit, not a replacement. | Material addition; ratification requested |
+
+The R3 contract behavior changes are confined to `pdf.render@3` in Sections 2.1–2.5. Other textual changes only update revision/base provenance, the file-section index, and the historical R2 label. No other contract decisions changed. The exact R3 revision is submitted for maintainer ratification; no code, ADR, AEP or Project is changed.
