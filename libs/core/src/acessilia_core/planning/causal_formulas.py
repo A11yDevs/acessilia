@@ -86,8 +86,8 @@ from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 FRAGMENTS_DIR = Path(__file__).with_name("domains") / "fragments"
 BASE_FRAGMENT = "core-causal-formulas-1.json"
 CAPABILITY_FRAGMENTS = (
-    "pdf-render-3.json",
-    "math-recognize-2.json",
+    "pdf-render-2.json",
+    "math-recognize-1.json",
     "vision-formula-1.json",
     "math-convert-2.json",
     "math-verbalize-2.json",
@@ -340,28 +340,6 @@ def observe_formulas(manifest: ProcessingManifest, element_ids: Iterable[str]) -
 def refs_digest(refs: Iterable[str]) -> str:
     """The digest of a set of ``capability@version`` refs, whatever their order."""
     return hashlib.sha256("\n".join(sorted(set(refs))).encode("utf-8")).hexdigest()
-
-
-def pilot_capability_bindings() -> tuple[tuple[str, int], ...]:
-    """Every ``(capability, version)`` the pilot's fragments bind, once each.
-
-    Read from the fragments themselves, so the versions the plan composes with
-    and the versions the catalogue must offer come from one place (#1131).
-    ``toolbox_gate`` resolves the provider setting of each of them.
-    """
-    _, capabilities = production_fragments()
-    bindings: list[tuple[str, int]] = []
-    seen: set[tuple[str, int]] = set()
-    for fragment in capabilities:
-        for action in fragment.actions:
-            binding = action.binding
-            if binding is None:
-                continue
-            key = (binding.capability, binding.version)
-            if key not in seen:
-                seen.add(key)
-                bindings.append(key)
-    return tuple(bindings)
 
 
 def core_capability_refs() -> frozenset[str]:

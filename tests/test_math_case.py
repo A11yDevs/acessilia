@@ -592,16 +592,11 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
     tmp_path, monkeypatch, capsys
 ) -> None:
     from acessilia_sdk.operations.formula import (
+        FormulaCandidates,
         FormulaChain,
         FormulaCrop,
-        FormulaRecognition,
         FormulaSpeech,
         Step,
-    )
-    from acessilia_sdk.toolbox.clients.math import (
-        MathRecognition,
-        RecognitionCandidate,
-        RecognitionProvenance,
     )
     from scripts.bench import toolbox
 
@@ -664,28 +659,9 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
             b"\x89PNG", page_number, (10.0, 20.0, 110.0, 60.0),
             step=Step("pdf.render", "pymupdf-pdf", {"page_number": page_number}),
         )
-        recognition = FormulaRecognition(
-            MathRecognition(
-                outcome="recognized",
-                candidates=(
-                    RecognitionCandidate(r"s(t) = \frac{1}{2} a t^2", 0.95, None),
-                ),
-                equation_number={"label": "", "stripped_latex": ""},
-                provenance=RecognitionProvenance(
-                    capability="math.recognize",
-                    capability_version=2,
-                    provider=recognize_provider or "rapid-latex-ocr",
-                    provider_version="0.1",
-                    docstruct_version="0.6.2",
-                    cache_hit=False,
-                    recognition_mode="remote_ocr",
-                ),
-            ),
-            step=Step(
-                "math.recognize",
-                recognize_provider or "rapid-latex-ocr",
-                {"language": language},
-            ),
+        candidates = FormulaCandidates(
+            [{"latex": r"s(t) = \frac{1}{2} a t^2", "confidence": 0.95}],
+            step=Step("math.recognize", recognize_provider or "pp-formulanet", {"language": language}),
         )
         speech = FormulaSpeech(
             "<math><mfrac/></math>",
@@ -695,7 +671,7 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
                 Step("math.verbalize", transform_provider or "math-speech", {"language": language}),
             ),
         )
-        return FormulaChain(crop, recognition, r"s(t) = \frac{1}{2} a t^2", speech)
+        return FormulaChain(crop, candidates, r"s(t) = \frac{1}{2} a t^2", speech)
 
     monkeypatch.setattr(toolbox, "run_formula_chain", fake_chain)
 

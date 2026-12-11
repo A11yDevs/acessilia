@@ -22,7 +22,6 @@ from acessilia_sdk.toolbox.capabilities import (
     PROVIDER_DEFAULTS,
     ROUTE_PROVIDER_DEFAULTS,
     TOOLBOX_CAPABILITIES,
-    TOOLBOX_CAPABILITY_VERSIONS,
 )
 from acessilia_sdk.toolbox.clients import (
     ToolboxAdjudicateClient,
@@ -150,15 +149,9 @@ def test_provider_settings_default_to_the_registry() -> None:
 
 
 def test_every_provider_setting_is_used_by_a_capability() -> None:
-    """Each provider setting keys at least one selected capability version.
-
-    The comparison is over every selected version, not over one entry per id:
-    a capability id may carry a setting per version (``math.recognize@1`` and
-    ``@2``, #1131).
-    """
     used = {
         capability.provider_key
-        for capability in TOOLBOX_CAPABILITY_VERSIONS.values()
+        for capability in TOOLBOX_CAPABILITIES.values()
         if capability.provider_key
     }
     assert set(PROVIDER_DEFAULTS) == used

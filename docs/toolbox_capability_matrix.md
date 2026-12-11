@@ -83,8 +83,6 @@ Legend for **Call path**: how the core reaches the capability.
 | `text.postprocess` | **absent** | — | `pure-text` | pending: evidence-driven client and obligation/method/handler |
 | `music.omr` | **absent** | — | `homr`, `audiveris` | pending: evidence-driven client and obligation/method/handler |
 | `document.text.guard_repetition` | **absent** | — | `docstruct-repetition` | pending: tracked separately (#992), out of scope for #1117/C-01 |
-| `document.visual.context` | **absent** | — | `docstruct-visual` | pending: published by the Toolbox for C-10 (visual context), no Core client yet; not consumed by this slice (#1131) |
-| `document.table.normalize` | **absent** | — | `docstruct-tables` | pending: published by the Toolbox for C-10 (table normalization), no Core client yet; not consumed by this slice (#1131) |
 | `cache.get` / `cache.put` | — (internal) | — | `valkey` | Toolbox-internal cache; not a public capability |
 
 ## Confirmed drift (as of the review)

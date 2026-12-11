@@ -10,12 +10,6 @@ SDK are declared. Everything else is derived from it:
 - ``scripts/check_capability_contract.py`` (in the core) compares this registry
   with the Toolbox catalogue.
 
-A capability id may be selected at several contract versions, because the
-Toolbox publishes additive revisions and the older version keeps serving its
-callers (``pdf.render@2``/``@3``, ``math.recognize@1``/``@2``). Every call names
-the version it was written against; the entry in ``TOOLBOX_CAPABILITIES`` is
-only the default a call reaches when it names none.
-
 It is pure data on purpose: it must stay importable on its own, without the
 HTTP client or anything else.
 """
@@ -62,9 +56,6 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_layout_provider": "docling-layout",
     "toolbox_pdf_provider": "pymupdf-pdf",
     "toolbox_math_recognize_provider": "pp-formulanet",
-    # ``math.recognize@2`` is served by rapid-latex-ocr only, and its own key
-    # keeps the ``@1`` default above from moving (#1131, C-08).
-    "toolbox_math_recognize_v2_provider": "rapid-latex-ocr",
     "toolbox_math_provider": "math-speech",
     "toolbox_ocr_provider": "docling-ocr",
     "toolbox_page_ocr_provider": "qwen3-vl-8b",
@@ -124,11 +115,9 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('image.page.orient', 1): ('page-orientation@1', True),
     ('math.convert', 2): ('mathml@1', True),
     ('math.recognize', 1): ('latex@1', True),
-    ('math.recognize', 2): ('math-recognition-result@2', True),
     ('math.verbalize', 2): ('verbalized@1', True),
     ('media.inspect', 1): ('media-inspection@1', True),
     ('pdf.render', 2): ('image@2', True),
-    ('pdf.render', 3): ('image@3', True),
     ('pdf.split', 1): ('page-collection@1', True),
     ('pdf.validate.pdf_ua', 1): ('pdf-validation-report@1', True),
     ('table.recognize', 1): ('table-candidates@1', True),
@@ -180,11 +169,6 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected("pdf.split", 1, "Divisão de PDF", provider_key="toolbox_pdf_provider"),
     # Version 2: clip, size bound, raster inputs, PNG by reference.
     _selected("pdf.render", 2, "Renderização de PDF", provider_key="toolbox_pdf_provider"),
-    # Version 3: an additive revision of version 2 -- ``shrink_to`` bounds the
-    # render proportionally, ``raw_clip`` asks for a best-effort crop, and the
-    # result (``artifact/image@3``) reports whether anything was applied.
-    # Callers that send neither keep calling version 2 (#1131, C-08).
-    _selected("pdf.render", 3, "Renderização de PDF", provider_key="toolbox_pdf_provider"),
     # The text layer with fonts and baselines, read for inline math (#265).
     _selected("document.text.spans", 1, "Text spans", provider_key="toolbox_pdf_provider"),
     _selected(
@@ -202,14 +186,6 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected(
         "math.recognize", 1, "Reconhecimento de fórmula",
         provider_key="toolbox_math_recognize_provider",
-    ),
-    # Version 2: the image by artifact reference, ranked candidates with their
-    # text-layer agreement, an explicit outcome (``recognized`` or
-    # ``legitimate_absence``) and the provenance that produced them. Its own
-    # provider key and call sites, so nothing of version 1 moves (#1131).
-    _selected(
-        "math.recognize", 2, "Reconhecimento de fórmula",
-        provider_key="toolbox_math_recognize_v2_provider",
     ),
     # Version 2: Toolbox absorbs bare_latex and named_operators (#980, Lot 2a/2b).
     _selected("math.convert", 2, "Conversão de fórmula", provider_key="toolbox_math_provider"),
@@ -274,24 +250,12 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected("artifact.retrieve", 1, "Recuperação de artefato", transport="rest"),
 )
 
-#: Every selected ``(capability id, contract version)`` the SDK may call: the
-#: allowlist itself. A capability id may be selected at more than one version
-#: when a published revision is additive and the older one keeps serving its
-#: callers (``pdf.render@2``/``@3``, ``math.recognize@1``/``@2``, #1131). A
-#: call names the version it was written against; nothing is upgraded silently.
-TOOLBOX_CAPABILITY_VERSIONS: dict[tuple[str, int], ToolboxCapability] = {
-    (capability.id, capability.contract_version): capability
-    for capability in _CAPABILITIES
+TOOLBOX_CAPABILITIES: dict[str, ToolboxCapability] = {
+    capability.id: capability for capability in _CAPABILITIES
 }
 
-#: One entry per capability id: the version a call reaches when it names none,
-#: which is the first ``_selected`` entry written for that id above.
-TOOLBOX_CAPABILITIES: dict[str, ToolboxCapability] = {}
-for _capability in _CAPABILITIES:
-    TOOLBOX_CAPABILITIES.setdefault(_capability.id, _capability)
-
-if len(TOOLBOX_CAPABILITY_VERSIONS) != len(_CAPABILITIES):
-    raise RuntimeError("duplicate capability id and version in the SDK allowlist")
+if len(TOOLBOX_CAPABILITIES) != len(_CAPABILITIES):
+    raise RuntimeError("duplicate capability id in TOOLBOX_CAPABILITIES")
 for _capability in _CAPABILITIES:
     if (
         _capability.provider_key is not None
@@ -301,20 +265,6 @@ for _capability in _CAPABILITIES:
             f"{_capability.id} names provider key "
             f"{_capability.provider_key!r} with no entry in PROVIDER_DEFAULTS"
         )
-
-
-def selected_capability(
-    capability_id: str, version: int | None = None
-) -> ToolboxCapability | None:
-    """The allowlist entry for ``capability_id`` at ``version``; ``None`` if absent.
-
-    ``version`` is ``None`` for the id's default version
-    (:data:`TOOLBOX_CAPABILITIES`). A version the SDK does not select is not
-    callable, even when the Toolbox publishes it.
-    """
-    if version is None:
-        return TOOLBOX_CAPABILITIES.get(capability_id)
-    return TOOLBOX_CAPABILITY_VERSIONS.get((capability_id, version))
 
 
 def provider_default(key: str) -> str:
@@ -328,8 +278,6 @@ __all__ = [
     "PROVIDER_DEFAULTS",
     "ROUTE_PROVIDER_DEFAULTS",
     "TOOLBOX_CAPABILITIES",
-    "TOOLBOX_CAPABILITY_VERSIONS",
     "ToolboxCapability",
     "provider_default",
-    "selected_capability",
 ]

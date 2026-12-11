@@ -18,12 +18,13 @@ from acessilia_sdk.toolbox.authority import (
     confirm_authority,
     probe_authority,
 )
-from acessilia_sdk.toolbox.capabilities import provider_default, selected_capability
+from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, provider_default
 from acessilia_sdk.toolbox.catalog import (
     CatalogCache,
+    Requirement,
     capability_unavailable_reason,
     fetch_catalog,
-    requirement_reasons,
+    missing_requirements,
     t_client as t,
 )
 from acessilia_sdk.toolbox.endpoints import (
@@ -224,12 +225,9 @@ class ToolboxCapabilityClient:
         capability_id: str,
         *,
         provider: str | None = None,
-        version: int | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        _, result = await self._execute_on(
-            capability_id, provider=provider, version=version, **kwargs
-        )
+        _, result = await self._execute_on(capability_id, provider=provider, **kwargs)
         return result
 
     async def _execute_on(
@@ -237,14 +235,9 @@ class ToolboxCapabilityClient:
         capability_id: str,
         *,
         provider: str | None = None,
-        version: int | None = None,
         **kwargs: Any,
     ) -> tuple[httpx.AsyncClient, dict[str, Any]]:
         """Execute with failover; return the HTTP client of the endpoint that served it.
-
-        ``version`` is the contract version the call was written against;
-        ``None`` asks for the capability id's default one, so a client that
-        does not choose keeps calling the version it always did.
 
         A capability that returns an artifact must download it through that
         client, not through ``self._client``.
@@ -252,23 +245,19 @@ class ToolboxCapabilityClient:
         provider = provider or self.provider
         if is_automatic_recovery():
             http = self._clients[0]
-            return http, await recover_result(
-                http, capability_id, provider=provider, version=version
-            )
+            return http, await recover_result(http, capability_id, provider=provider)
         if provider is None:
             raise ValueError(
                 t("{capability_id} needs a provider").format(capability_id=capability_id)
             )
 
         async def check(catalog: CatalogCache) -> None:
-            await _require_compatible(catalog, capability_id, provider, version)
+            await _require_compatible(catalog, capability_id, provider)
 
         return await self._with_failover(
-            lambda http: self._execute_once(
-                http, capability_id, provider, kwargs, version
-            ),
+            lambda http: self._execute_once(http, capability_id, provider, kwargs),
             check,
-            idempotent=_idempotent(capability_id, version),
+            idempotent=_idempotent(capability_id),
         )
 
     async def _request_on(
@@ -341,7 +330,7 @@ class ToolboxCapabilityClient:
         when ``call`` needs the HTTP client itself, for example to stream a
         download; otherwise use :meth:`_request_on`.
         """
-        spec = selected_capability(capability_id)
+        spec = TOOLBOX_CAPABILITIES.get(capability_id)
         if spec is None or spec.transport != "rest":
             raise ToolboxCapabilityError(
                 t("{capability_id} is not a registered REST capability").format(
@@ -551,11 +540,10 @@ class ToolboxCapabilityClient:
         capability_id: str,
         provider: str,
         kwargs: dict[str, Any],
-        version: int | None = None,
     ) -> dict[str, Any]:
         try:
             return await execute_capability(
-                http, capability_id, provider=provider, version=version, **kwargs
+                http, capability_id, provider=provider, **kwargs
             )
         except ToolboxResourceNotFound:
             has_file = (
@@ -571,7 +559,6 @@ class ToolboxCapabilityClient:
             http,
             capability_id,
             provider=provider,
-            version=version,
             **{**kwargs, "artifact_id": None},
         )
 
@@ -637,13 +624,13 @@ def _normalize_endpoints(
     return tuple(normalized)
 
 
-def _idempotent(capability_id: str, version: int | None = None) -> bool:
-    """The registry's ``idempotent`` for ``capability_id`` at ``version``.
+def _idempotent(capability_id: str) -> bool:
+    """The registry's ``idempotent`` for ``capability_id``.
 
-    An unregistered id or version counts as not idempotent; the transport
-    refuses it anyway (``require_capability``), before anything is sent.
+    An unregistered id counts as not idempotent; the transport refuses it
+    anyway (``require_capability``), before anything is sent.
     """
-    spec = selected_capability(capability_id, version)
+    spec = TOOLBOX_CAPABILITIES.get(capability_id)
     return spec.idempotent if spec is not None else False
 
 
@@ -718,13 +705,10 @@ def _check_dispatched_authority(response: httpx.Response, base_url: httpx.URL) -
 
 
 async def _require_compatible(
-    catalog: CatalogCache,
-    capability_id: str,
-    provider: str,
-    version: int | None = None,
+    catalog: CatalogCache, capability_id: str, provider: str
 ) -> None:
-    reasons = requirement_reasons(
-        await catalog.get(), capability_id, provider, version=version
+    reasons = missing_requirements(
+        await catalog.get(), [Requirement(capability_id, provider)]
     )
     if reasons:
         raise ToolboxIncompatibleEndpoint("; ".join(reasons))

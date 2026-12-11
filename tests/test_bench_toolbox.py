@@ -388,7 +388,7 @@ def test_run_formula_chain_runs_every_sdk_step(tmp_path) -> None:
                 200,
                 json={
                     "status": "succeeded",
-                    "capability": "pdf.render@3",
+                    "capability": "pdf.render@2",
                     "provider": "pymupdf-pdf",
                     "document": {
                         "artifact_id": crop_id,
@@ -405,12 +405,6 @@ def test_run_formula_chain_runs_every_sdk_step(tmp_path) -> None:
                         "height_px": 111,
                         "source_media_type": "application/pdf",
                         "source_filename": "doc.pdf",
-                        "applied": True,
-                        "binding": {
-                            "request_fingerprint": "sha256:" + "0" * 64,
-                            "input_digest": "sha256:" + "1" * 64,
-                            "versions": {"composition": "1", "provider": "1.25.0"},
-                        },
                     },
                 },
             )
@@ -423,27 +417,7 @@ def test_run_formula_chain_runs_every_sdk_step(tmp_path) -> None:
                 200,
                 json={
                     "status": "succeeded",
-                    "document": {
-                        "contract": "math-recognition@2",
-                        "outcome": "recognized",
-                        "candidates": [
-                            {
-                                "latex": r"x^2",
-                                "confidence": 0.95,
-                                "text_layer_agreement": None,
-                            }
-                        ],
-                        "equation_number": {"label": "", "stripped_latex": ""},
-                        "provenance": {
-                            "capability": "math.recognize",
-                            "capability_version": 2,
-                            "provider": "rapid-latex-ocr",
-                            "provider_version": "0.1",
-                            "docstruct_version": "0.6.2",
-                            "cache_hit": False,
-                            "recognition_mode": "remote_ocr",
-                        },
-                    },
+                    "document": {"formulas": [{"latex": r"x^2", "confidence": 0.95}]},
                 },
             )
         )

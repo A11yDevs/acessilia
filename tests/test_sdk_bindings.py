@@ -56,20 +56,15 @@ def test_the_generated_block_is_up_to_date(generator, source, contract) -> None:
 
 
 def test_the_registry_is_built_from_the_generated_block(generator, source, contract) -> None:
-    """Every allowed capability version takes its schema and idempotency from the contract.
-
-    A capability id may be selected at several versions (#1131), so the
-    comparison is over the selected ``(id, version)`` pairs, not over one entry
-    per id.
-    """
-    from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITY_VERSIONS
+    """Every allowed capability takes its schema and idempotency from the contract."""
+    from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
 
     data = generator.bindings(generator.selection(source), contract)
-    assert set(data) == set(TOOLBOX_CAPABILITY_VERSIONS)
-    for (capability_id, version), capability in TOOLBOX_CAPABILITY_VERSIONS.items():
+    assert set(data) == {(c.id, c.contract_version) for c in TOOLBOX_CAPABILITIES.values()}
+    for capability in TOOLBOX_CAPABILITIES.values():
         assert (capability.output_schema, capability.idempotent) == data[
-            (capability_id, version)
-        ], f"{capability_id}@{version}"
+            (capability.id, capability.contract_version)
+        ], capability.id
 
 
 def test_a_changed_contract_makes_the_block_stale(generator, source, contract) -> None:

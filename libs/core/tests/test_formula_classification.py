@@ -47,15 +47,8 @@ def install_vision(monkeypatch, output):
 
     monkeypatch.setattr(formula_stage, "VisionAgent", Vision)
     monkeypatch.setattr(picture_stage, "VisionAgent", Vision)
-    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (_crop(), 1))
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (b"crop", 1))
     return calls
-
-
-def _crop(image: bytes = b"crop", artifact_id: str = "sha256:" + "a" * 64):
-    """The crop the stage reads: bytes for the vision model and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
-
-    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
 
 
 @pytest.mark.asyncio
@@ -178,7 +171,7 @@ async def test_a_classification_without_an_answer_keeps_the_formula_path(monkeyp
         recognized.append(image)
         return [{"latex": r"x=\frac{a}{b}", "confidence": 0.9}]
 
-    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (_crop(), 1))
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (b"crop", 1))
     install_formula_recognizer(monkeypatch, recognize)
     await formula_stage._enrich_formula_latex(
         manifest, Path("source.pdf"), mode="medio", document=document_config(), breaker=ProviderBreaker(3),
@@ -305,7 +298,7 @@ async def test_a_local_admission_rejection_is_not_counted_against_the_provider(m
             raise ModelCallRejected("model-call execution capacity is full")
 
     monkeypatch.setattr(formula_stage, "VisionAgent", RejectingVision)
-    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (_crop(), 1))
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (b"crop", 1))
     breaker = ProviderBreaker(1)
     candidates = build_manifest(
         [

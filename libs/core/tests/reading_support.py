@@ -32,7 +32,7 @@ TEXT_LAYER = "x y"
 AGREEING = r"\frac{x}{y}"
 #: LaTeX with no markup a heuristic could see; ``latex_markup`` is the evidence.
 PLAIN = "x = 1"
-READERS = frozenset({"pdf.render@3", "math.recognize@2", "vision.formula@1", "math.convert@2", "math.verbalize@2"})
+READERS = frozenset({"pdf.render@2", "math.recognize@1", "vision.formula@1", "math.convert@2", "math.verbalize@2"})
 
 
 def formula(element_id="f1", *, text=TEXT_LAYER, reading_order=1, **metadata):
@@ -88,62 +88,7 @@ def vision(kind="formula", latex=AGREEING, description="", uncertain=False):
 
 
 def candidate(latex):
-    """What the pilot's stand-in says the provider read, as its provider would."""
-    return {"latex": latex, "confidence": None}
-
-
-def recognition(readings, text_layer_hint=None, *, outcome=None):
-    """The published ``math-recognition@2`` document ``readings`` become.
-
-    The Toolbox ranks, strips delimiters, separates the equation number and
-    scores each candidate against the hint it was sent; the stand-in does the
-    same here, with the same shared ``docstruct`` helpers.
-    """
-    from acessilia_sdk.toolbox.clients.math import (
-        MathRecognition,
-        RecognitionCandidate,
-        RecognitionProvenance,
-    )
-    from docstruct.text.equations import split_equation_number
-    from docstruct.text.latex import bare_latex, latex_text_agreement
-
-    candidates = []
-    number: dict[str, str] = {"label": "", "stripped_latex": ""}
-    for entry in readings:
-        reading = str(entry.get("latex") or "")
-        if not reading.strip():
-            continue
-        expression, label = split_equation_number(bare_latex(reading))
-        candidates.append(
-            RecognitionCandidate(
-                latex=expression,
-                confidence=entry.get("confidence"),
-                text_layer_agreement=(
-                    None
-                    if text_layer_hint is None
-                    else latex_text_agreement(expression, text_layer_hint)
-                ),
-            )
-        )
-        if label and not number["label"]:
-            number = {"label": label, "stripped_latex": expression}
-    resolved = outcome or "recognized"
-    if resolved == "legitimate_absence":
-        candidates, number = [], {"label": "", "stripped_latex": ""}
-    return MathRecognition(
-        outcome=resolved,
-        candidates=tuple(candidates),
-        equation_number=number,
-        provenance=RecognitionProvenance(
-            capability="math.recognize",
-            capability_version=2,
-            provider="rapid-latex-ocr",
-            provider_version="1.0.4",
-            docstruct_version="0.6.2",
-            cache_hit=False,
-            recognition_mode="remote_ocr",
-        ),
-    )
+    return {"latex": latex, "confidence": None, "page": 1, "bbox": None}
 
 
 def registry(tmp_path, reader=None):
@@ -160,9 +105,8 @@ def call(handlers, binding, manifest, *ids):
 def toolbox(monkeypatch):
     """A Toolbox stand-in: ``crops`` and ``candidates`` are what it answers, in call order.
 
-    An answer that is a list in ``candidates`` is the provider's readings, which
-    become the published recognition document; an exception is raised. With no
-    ``candidates`` left, math.recognize answers with the formula's own text.
+    An answer that is a list in ``candidates`` is a reading; an exception is raised.
+    With no ``candidates`` left, math.recognize answers with the formula's own text.
     """
 
     class Toolbox:
@@ -177,16 +121,13 @@ def toolbox(monkeypatch):
             raise answer
         return answer
 
-    def recognize(
-        image_bytes, *, artifact_id=None, text_layer_hint=None, toolbox, raise_on_unavailable
-    ):
+    def recognize(image_bytes, *, toolbox, raise_on_unavailable):
         Toolbox.calls.append("recognize")
         assert image_bytes == b"png" and raise_on_unavailable
         answer = Toolbox.candidates.pop(0) if Toolbox.candidates else [candidate(AGREEING)]
         if isinstance(answer, Exception):
             raise answer
-        # ``None`` stands for an image the Toolbox refused: no document to read.
-        return None if answer is None else recognition(answer, text_layer_hint)
+        return answer
 
     monkeypatch.setattr(causal_actions, "_toolbox_formula_crop", crop)
     monkeypatch.setattr(formula_readers, "toolbox_recognize_formula", recognize)

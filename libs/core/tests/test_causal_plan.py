@@ -27,7 +27,7 @@ from acessilia_core.planning.causal_plan import (
 )
 from acessilia_core.planning.profiles import CAUSAL_PROFILE
 
-FULL = {"pdf.render@3", "math.recognize@2", "math.convert@2", "math.verbalize@2"}
+FULL = {"pdf.render@2", "math.recognize@1", "math.convert@2", "math.verbalize@2"}
 LATEX = r"\frac{a}{b}"
 BOX = BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT")
 FULL_ROUTE = ["convert-formula-to-mathml", "verbalize-formula", "deliver-formula"]
@@ -107,7 +107,7 @@ def test_output_that_is_not_a_plan_of_the_problem_is_an_error(text, match):
 
 
 def test_an_action_the_snapshot_does_not_offer_is_not_in_the_plan():
-    problem = _problem(_formula(), offered={"math.recognize@2", "math.convert@2"})
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@2"})
     with pytest.raises(CausalPlanError, match="does not compose"):
         parse_causal_plan(_sas("verbalize-formula"), problem)
 
@@ -224,7 +224,7 @@ def test_valid_plans_of_the_pilot_states_pass():
     problem = _problem(_formula(text="x mais y"))
     validate_causal_plan(_plan(problem, "crop-formula-region", "recognize-formula", *FULL_ROUTE), problem)
 
-    problem = _problem(_formula(), offered={"math.recognize@2", "math.convert@2"})
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@2"})
     validate_causal_plan(_plan(problem, "deliver-formula-degraded"), problem)
 
 
@@ -264,7 +264,7 @@ def test_a_plan_that_does_not_reach_the_goal_is_rejected():
 
 
 def test_degraded_delivery_needs_the_policy():
-    problem = _problem(_formula(), offered={"math.recognize@2", "math.convert@2"}, allow=False)
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@2"}, allow=False)
     _rejected(_plan(problem, "deliver-formula-degraded"), problem, "precondition of deliver-formula-degraded")
 
 

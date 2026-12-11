@@ -172,13 +172,6 @@ def test_a_threshold_of_zero_never_opens_the_breaker():
     assert not breaker.open
 
 
-def _crop(image: bytes = b"crop", artifact_id: str = "sha256:" + "a" * 64):
-    """The crop the stage reads: bytes for the vision model and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
-
-    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
-
-
 @pytest.mark.asyncio
 async def test_pictures_the_provider_failed_are_described_on_the_second_pass(
     monkeypatch, tmp_path
@@ -373,14 +366,14 @@ async def test_a_breaker_opened_by_the_pictures_skips_the_formula_fallback(
     vision_calls = _vision(monkeypatch, [None] * 10)
     recognize_calls = []
 
-    def recognize(image, **kwargs):
+    def recognize(image, *, raise_on_unavailable=False):
         recognize_calls.append(image)
-        return None
+        return []
 
     install_formula_recognizer(monkeypatch, recognize)
     monkeypatch.setattr(
         "acessilia_core.pipeline.enrichment.formulas._formula_recognition_crop",
-        lambda *_args, **_kwargs: (_crop(b"png"), 1),
+        lambda *_args, **_kwargs: (b"png", 1),
     )
     pictures = _manifest([_element("pic-1", "picture"), _element("pic-2", "picture")], [])
     formulas = _manifest([_element("formula-1", "formula")], [])

@@ -601,15 +601,9 @@ async def test_context_overflow_retries_full_page_with_smaller_image_and_token_c
         BytesIO(retry_image)
     ) as retry:
         assert first.size == (400, 240)
-        # ``pdf.render@3`` bounds the retry with ``shrink_to``, a shade in
-        # pixels per page unit: the Toolbox derives the page of a raster from
-        # its own resolution (400 px at the default 96 dpi is 300 pt), so half
-        # of it is 150 px (#1131, addendum §4.3).
-        assert retry.size == (150, 90)
+        assert retry.size == (200, 120)
     assert budgets == [None, 1234]
-    # The bound the retry asks for: the shrink, not a pixel count (#1131).
-    assert fake_toolbox_render.parameters[0]["shrink_to"] == 0.5
-    assert fake_toolbox_render.requests[0]["version"] == "3"
+    assert fake_toolbox_render.parameters[0]["max_side"] == 200
     assert "reasoning_enabled" not in model_options[0]
     assert model_options[1]["reasoning_enabled"] is False
     assert calls[0]["input"] == calls[1]["input"]

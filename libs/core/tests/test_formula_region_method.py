@@ -82,7 +82,7 @@ def _answers(monkeypatch, answers: dict[str, VisionOutput | None]) -> list[str]:
 
     monkeypatch.setattr(formula_stage, "VisionAgent", Vision)
     monkeypatch.setattr(
-        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (_crop(element.id.encode()), 1)
+        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (element.id.encode(), 1)
     )
     return calls
 
@@ -197,7 +197,7 @@ def test_an_admission_rejection_defers_the_method(monkeypatch) -> None:
     monkeypatch.setattr(formula_stage, "VisionAgent", RejectingVision)
     monkeypatch.setattr(
         formula_stage, "_formula_recognition_crop",
-        lambda _source, element, **_kwargs: (_crop(element.id.encode()), 1),
+        lambda _source, element, **_kwargs: (element.id.encode(), 1),
     )
     manifest = _manifest(("f-text", "x plus y"))
 
@@ -304,13 +304,6 @@ def test_the_method_leaves_the_regions_as_the_step_before_planning_did(monkeypat
     ]
 
 
-def _crop(image: bytes = b"crop", artifact_id: str = "sha256:" + "a" * 64):
-    """The crop the stage reads: bytes for the vision model and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
-
-    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
-
-
 @pytest.mark.parametrize("step", [FORMULA_CLASSIFICATION, FORMULA_RECOGNITION])
 def test_a_formula_the_vision_model_read_is_not_classified_again(step) -> None:
     """A picture read as a formula (M1) is not asked again whether it is
@@ -370,7 +363,7 @@ def test_a_placeholder_the_descriptions_read_as_a_formula_is_not_classified_agai
         lambda source, element, fallback, *rest, **_kwargs: (element.id.encode(), fallback or 1),
     )
     monkeypatch.setattr(formula_stage, "VisionAgent", RegionVision)
-    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda _s, element, **_k: (_crop(element.id.encode()), 1))
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda _s, element, **_k: (element.id.encode(), 1))
     install_formula_recognizer(monkeypatch, lambda _image, **_kwargs: [{"latex": "E = mc2"}])
 
     async def nothing(*_args, **_kwargs):

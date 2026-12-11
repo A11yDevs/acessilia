@@ -104,17 +104,6 @@ EXEMPT_STRINGS: list[tuple[str, str]] = [
         "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py",
         "Comparação de fusão",
     ),
-    # The added versions reuse the label of their capability id (#1131):
-    # pdf.render@3 and math.recognize@2 are the same capability, so they are
-    # the same user-facing label.
-    (
-        "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py",
-        '"pdf.render", 3, "Renderização de PDF"',
-    ),
-    (
-        "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py",
-        '"math.recognize", 2, "Reconhecimento de fórmula"',
-    ),
     # Vision retry instruction — an AI prompt, in the language of the region prompts
     ("libs/core/src/acessilia_core/agents/vision_agent.py", "Responda com um objeto JSON completo e válido"),
     ("libs/core/src/acessilia_core/agents/vision_agent.py", "Não repita tokens nem preencha campos"),

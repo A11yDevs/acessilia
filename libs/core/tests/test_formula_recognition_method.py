@@ -86,7 +86,7 @@ def _recognizer(monkeypatch, latex: str | None = r"\frac{a}{b}") -> list[bytes]:
 
     install_formula_recognizer(monkeypatch, answer)
     monkeypatch.setattr(
-        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (_crop(element.id.encode()), 1)
+        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (element.id.encode(), 1)
     )
     return calls
 
@@ -150,13 +150,6 @@ def test_the_plan_recognizes_the_formulas_before_it_verbalizes_them() -> None:
 
     order = [step.obligation_id for step in plan.steps if step.method]
     assert order.index("obligation-recognize-formulas") < order.index("verbalize-f-1")
-
-
-def _crop(image: bytes = b"crop", artifact_id: str = "sha256:" + "a" * 64):
-    """The crop the stage reads: bytes for the vision model and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
-
-    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
 
 
 @pytest.mark.parametrize("element_type", ["picture", "formula", "table", "heading", "paragraph"])
@@ -386,7 +379,7 @@ def test_each_obligation_probes_math_recognize_once(monkeypatch) -> None:
 
     install_formula_recognizer(monkeypatch, down)
     monkeypatch.setattr(
-        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (_crop(element.id.encode()), 1)
+        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (element.id.encode(), 1)
     )
 
     class Vision:
@@ -422,7 +415,7 @@ def test_an_outage_of_math_recognize_falls_back_to_the_vision_model(monkeypatch)
         raise MathCapabilityUnavailable("math.recognize", ToolboxError("down"))
 
     install_formula_recognizer(monkeypatch, down)
-    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *_a, **_k: (_crop(), 1))
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *_a, **_k: (b"crop", 1))
     asked: list[str] = []
 
     class Vision:

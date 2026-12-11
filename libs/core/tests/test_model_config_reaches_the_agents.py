@@ -60,12 +60,8 @@ def _agents(monkeypatch, *modules, seen):
 def _crops(monkeypatch):
     monkeypatch.setattr(picture_stage, "_extract_picture_bytes", lambda *_a, **_k: (b"png", 1))
     monkeypatch.setattr(table_stage, "_extract_picture_bytes", lambda *_a, **_k: (b"png", 1))
-    monkeypatch.setattr(
-        formula_stage, "_formula_recognition_crop", lambda *_a, **_k: (_crop(), 1)
-    )
-    monkeypatch.setattr(
-        formula_stage, "toolbox_recognize_formula", lambda *_a, **_k: _no_reading()
-    )
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *_a, **_k: (b"png", 1))
+    monkeypatch.setattr(formula_stage, "toolbox_recognize_formula", lambda *_a, **_k: [])
 
 
 @pytest.mark.asyncio
@@ -184,18 +180,6 @@ async def test_the_orchestrator_gives_every_agent_stage_the_run_models(
     await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=run_config, model_calls=current_model_calls(), ports=RunPorts.none())
 
     assert all(seen[name] is MODELS for name in stages), seen
-
-
-def _crop(image: bytes = b"png", artifact_id: str = "sha256:" + "a" * 64):
-    """The crop the stage reads: bytes for the vision fallback and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
-
-    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
-
-
-def _no_reading():
-    """What the seam answers for an image the Toolbox refused."""
-    return None
 
 
 class Built(Exception):

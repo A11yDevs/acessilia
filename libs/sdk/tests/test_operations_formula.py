@@ -1,6 +1,6 @@
-"""The formula chain runs its steps in order and decides nothing (ADR-0017, #1131).
+"""The formula chain runs its steps in order and decides nothing (ADR-0017).
 
-Offline: respx answers ``pdf.render@3``, the PNG download, ``math.recognize@2``,
+Offline: respx answers ``pdf.render``, the PNG download, ``math.recognize``,
 ``math.convert`` and ``math.verbalize`` the way the Toolbox does.
 """
 
@@ -28,8 +28,6 @@ from acessilia_sdk.operations.formula import (
 from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
     ToolboxInvalidInput,
-    ToolboxOperationCancelled,
-    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
 )
 from acessilia_sdk.toolbox.clients.math import ToolboxMathClient
@@ -56,7 +54,7 @@ BOX = Box(100, 200, 300, 240)
 def _render_answer(clip: dict[str, float]) -> dict:
     return {
         "status": "succeeded",
-        "capability": "pdf.render@3",
+        "capability": "pdf.render@2",
         "provider": "pymupdf-pdf",
         "document": {
             "artifact_id": PNG_ID,
@@ -73,12 +71,6 @@ def _render_answer(clip: dict[str, float]) -> dict:
             "height_px": 111,
             "source_media_type": "application/pdf",
             "source_filename": "doc.pdf",
-            "applied": True,
-            "binding": {
-                "request_fingerprint": "sha256:" + "0" * 64,
-                "input_digest": "sha256:" + "1" * 64,
-                "versions": {"composition": "1", "provider": "1.25.0"},
-            },
         },
     }
 
@@ -87,47 +79,16 @@ def _succeeded(capability: str, document: dict) -> dict:
     return {"status": "succeeded", "capability": capability, "provider": "p", "document": document}
 
 
-def _recognition(outcome: str = "recognized", candidates: list | None = None) -> dict:
-    """A published ``artifact/math-recognition-result@2`` document."""
-    return {
-        "contract": "math-recognition@2",
-        "outcome": outcome,
-        "candidates": (
-            candidates
-            if candidates is not None
-            else [
-                {"latex": "E = mc^2", "confidence": 0.9, "text_layer_agreement": None},
-                {"latex": "x^2", "confidence": 0.4, "text_layer_agreement": 0.2},
-            ]
-        ),
-        "equation_number": {"label": "", "stripped_latex": ""},
-        "provenance": {
-            "capability": "math.recognize",
-            "capability_version": 2,
-            "provider": "rapid-latex-ocr",
-            "provider_version": "1.0.4",
-            "docstruct_version": "0.6.2",
-            "cache_hit": False,
-            "recognition_mode": "remote_ocr",
-        },
-    }
-
-
-RECOGNIZED = _succeeded("math.recognize", _recognition())
-
-
-def _raw_clip_origin(request: httpx.Request) -> str:
-    """The origin the request declares inside ``raw_clip``.
-
-    The execute envelope carries ``parameters`` as JSON, so the value is read
-    from the same place ``_parameters`` reads it.
-    """
-    value = _raw_clip(request)
-    return value["coord_origin"]
-
-
-def _raw_clip(request: httpx.Request) -> dict:
-    return _parameters(request)["raw_clip"]
+RECOGNIZED = _succeeded(
+    "math.recognize",
+    {
+        "formulas": [
+            {"latex": "$x^2$", "confidence": 0.4, "page": 1, "bbox": None},
+            {"latex": "E = mc^2", "confidence": 0.9, "page": 1, "bbox": None},
+            {"latex": "  ", "confidence": 1.0},
+        ]
+    },
+)
 
 
 def _parameters(request: httpx.Request) -> dict:
@@ -148,7 +109,6 @@ def math() -> ToolboxMathClient:
     return ToolboxMathClient(
         base_url=BASE,
         provider="pp-formulanet",
-        recognize_v2_provider="rapid-latex-ocr",
         transform_provider="math-speech",
         timeout_seconds=5,
     )
@@ -196,23 +156,16 @@ async def test_crop_renders_the_box_at_200_dpi(respx_mock, pdf) -> None:
     assert crop.image == PNG
     assert crop.clip == (100.0, 200.0, 300.0, 240.0)
     assert crop.reason is None
-    assert crop.artifact_id == PNG_ID
-    # The box travels raw: the Toolbox applies the best-effort crop (#1131).
-    parameters = {
+    assert _parameters(route.calls.last.request) == {
         "page_number": 3,
         "dpi": 200,
-        "raw_clip": {
-            "left": 100.0,
-            "top": 200.0,
-            "right": 300.0,
-            "bottom": 240.0,
-            "coord_origin": "TOPLEFT",
-        },
-        "clip_min_side": 4.0,
-        "clip_policy": "best_effort",
+        "clip": {"left": 100, "top": 200, "right": 300, "bottom": 240, "origin": "TOPLEFT"},
     }
-    assert _parameters(route.calls.last.request) == parameters
-    assert crop.step == Step("pdf.render", "pymupdf-pdf", parameters)
+    assert crop.step == Step(
+        "pdf.render",
+        "pymupdf-pdf",
+        {"page_number": 3, "dpi": 200, "clip": (100.0, 200.0, 300.0, 240.0), "clip_origin": "TOPLEFT"},
+    )
 
 
 @pytest.mark.asyncio
@@ -223,7 +176,7 @@ async def test_crop_keeps_a_bottom_left_box_for_the_toolbox_to_convert(respx_moc
         pdf, None, page_number=3, box=Box(100, 642, 300, 602, "BOTTOMLEFT"), artifact_id=SOURCE_ID
     )
 
-    assert _raw_clip_origin(route.calls.last.request) == "BOTTOMLEFT"
+    assert _parameters(route.calls.last.request)["clip"]["origin"] == "BOTTOMLEFT"
 
 
 @pytest.mark.parametrize(
@@ -272,103 +225,25 @@ async def test_a_render_failure_is_raised_not_turned_into_no_crop(respx_mock, pd
 
 
 @pytest.mark.asyncio
-async def test_recognize_sends_the_artifact_and_reads_the_published_document(
-    respx_mock, math
-) -> None:
+async def test_recognize_uploads_the_crop_and_ranks_the_candidates(respx_mock, math) -> None:
     routes = _mock_math(respx_mock)
 
-    found = await recognize_formula(math, artifact_id=PNG_ID, text_layer_hint="x2")
-
-    request = routes["recognize"].calls.last.request
-    # The rendered region is never downloaded and re-uploaded (#1131).
-    assert b'artifact_id=' in request.content
-    assert b"filename=\"formula" not in request.content
-    assert b"version=2" in request.content
-    assert _parameters(request) == {
-        "separate_equation_number": True,
-        "text_layer_hint": "x2",
-    }
-    [candidate] = found.recognition.candidates[:1]
-    assert candidate.latex == "E = mc^2"
-    assert candidate.confidence == 0.9
-    assert found.recognition.outcome == "recognized"
-    assert found.recognition.provenance.cache_hit is False
-    assert found.step == Step(
-        "math.recognize",
-        "rapid-latex-ocr",
-        {"text_layer_hint": "x2", "separate_equation_number": True},
-    )
-
-
-@pytest.mark.asyncio
-async def test_recognize_uploads_bytes_only_when_it_holds_no_reference(respx_mock, math) -> None:
-    routes = _mock_math(respx_mock)
-
-    found = await recognize_formula(math, image=PNG)
+    found = await recognize_formula(math, PNG)
 
     request = routes["recognize"].calls.last.request
     assert b'filename="formula.png"' in request.content
     assert PNG in request.content
-    assert [c.latex for c in found.recognition.candidates] == ["E = mc^2", "x^2"]
+    assert [c["latex"] for c in found.candidates] == ["E = mc^2", "x^2"]
+    assert found.step == Step("math.recognize", "pp-formulanet", {"language": "pt-BR"})
 
 
 @pytest.mark.asyncio
-async def test_recognize_requires_a_reference_or_bytes(math) -> None:
-    with pytest.raises(ValueError, match="artifact_id or an image"):
-        await recognize_formula(math)
+async def test_an_answer_without_latex_is_no_candidate(respx_mock, math) -> None:
+    _mock_math(respx_mock, _succeeded("math.recognize", {"formulas": []}))
 
+    found = await recognize_formula(math, PNG)
 
-@pytest.mark.asyncio
-async def test_legitimate_absence_is_a_success_with_no_candidate(respx_mock, math) -> None:
-    """The provider stating that the region holds no formula is not an error."""
-    _mock_math(
-        respx_mock,
-        _succeeded("math.recognize", _recognition("legitimate_absence", [])),
-    )
-
-    found = await recognize_formula(math, artifact_id=PNG_ID)
-
-    assert found.recognition.outcome == "legitimate_absence"
-    assert found.recognition.candidates == ()
-    assert found.recognition.equation_number == {"label": "", "stripped_latex": ""}
-
-
-@pytest.mark.parametrize(
-    "document",
-    [
-        {"outcome": "recognized", "candidates": []},
-        {
-            "outcome": "recognized",
-            "candidates": [{"latex": "", "confidence": None, "text_layer_agreement": None}],
-        },
-        {"outcome": "legitimate_absence", "candidates": [{"latex": "x"}]},
-        {"outcome": "unclear", "candidates": []},
-    ],
-    ids=["no-candidate", "empty-latex", "absence-with-candidate", "unknown-outcome"],
-)
-@pytest.mark.asyncio
-async def test_an_answer_outside_the_contract_is_invalid_provider_output(
-    respx_mock, math, document
-) -> None:
-    """An empty LaTeX without the explicit signal is never read as an absence."""
-    answer = _recognition()
-    answer.update(document)
-    _mock_math(respx_mock, _succeeded("math.recognize", answer))
-
-    with pytest.raises(ToolboxProviderOutputInvalid):
-        await recognize_formula(math, artifact_id=PNG_ID)
-
-
-@pytest.mark.asyncio
-async def test_a_cancelled_recognition_is_terminal(respx_mock, math) -> None:
-    respx_mock.post(f"{BASE}/v1/capabilities/math.recognize:execute").mock(
-        return_value=httpx.Response(
-            409, json={"code": "operation_cancelled", "message": "cancelled"}
-        )
-    )
-
-    with pytest.raises(ToolboxOperationCancelled):
-        await recognize_formula(math, artifact_id=PNG_ID)
+    assert found.candidates == []
 
 
 @pytest.mark.asyncio
@@ -378,7 +253,7 @@ async def test_a_refused_crop_raises_invalid_input(respx_mock, math) -> None:
     )
 
     with pytest.raises(ToolboxInvalidInput):
-        await recognize_formula(math, artifact_id=PNG_ID)
+        await recognize_formula(math, PNG)
 
 
 @pytest.mark.asyncio
@@ -393,7 +268,7 @@ async def test_the_temporary_crop_is_removed_even_when_recognition_fails(
     )
 
     with pytest.raises(ToolboxProviderUnavailable):
-        await recognize_formula(math, image=PNG)
+        await recognize_formula(math, PNG)
     assert list(tmp_path.iterdir()) == []
 
 
@@ -569,7 +444,7 @@ async def test_the_chain_stops_without_a_crop_or_a_candidate(respx_mock, pdf, ma
         pdf, math, None, page_number=3, box=BOX, artifact_id=SOURCE_ID, candidate=3
     )
 
-    assert (no_crop.latex, no_crop.recognition, no_crop.speech) == ("", None, None)
+    assert (no_crop.latex, no_crop.candidates, no_crop.speech) == ("", None, None)
     assert no_crop.steps == ()
     assert third.latex == "" and third.speech is None
     assert [s.capability for s in third.steps] == ["pdf.render", "math.recognize"]

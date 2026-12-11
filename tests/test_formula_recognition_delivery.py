@@ -114,65 +114,6 @@ def _run(manifest, ports):
     )
 
 
-RECOGNITION_V2_PAYLOAD = {
-    "contract": "math-recognition@2",
-    "outcome": "recognized",
-    "candidates": [
-        {"latex": "x^2", "confidence": 0.9, "text_layer_agreement": None}
-    ],
-    "equation_number": {"label": "", "stripped_latex": ""},
-    "provenance": {
-        "capability": "math.recognize",
-        "capability_version": 2,
-        "provider": "rapid-latex-ocr",
-        "provider_version": "0.1",
-        "docstruct_version": "0.6.2",
-        "cache_hit": False,
-        "recognition_mode": "remote_ocr",
-    },
-}
-
-
-@pytest.mark.parametrize(
-    ("version", "payload"),
-    [(1, {"latex": "x^2", "confidence": 0.9}), (2, RECOGNITION_V2_PAYLOAD)],
-    ids=["v1-latex", "v2-recognition"],
-)
-def test_the_retained_reader_binds_both_recognition_versions(version, payload):
-    """A journal written before the ``@2`` migration stays readable (#1131)."""
-    from acessilia_core.observations.validation import _validate_result
-
-    original, retained = _retained("result")
-    observation = original.model_copy(
-        update={
-            "call": retained.call.model_copy(update={"capability_version": version}),
-            "outcome": original.outcome.model_copy(update={"payload": payload}),
-        }
-    )
-
-    _validate_result(observation)  # Both versions, each with its own reader.
-
-
-def test_the_retained_reader_refuses_another_recognition_version():
-    from acessilia_core.observations.validation import (
-        ObservationContractError,
-        _validate_result,
-    )
-
-    original, retained = _retained("result")
-    observation = original.model_copy(
-        update={
-            "call": retained.call.model_copy(update={"capability_version": 3}),
-            "outcome": original.outcome.model_copy(
-                update={"payload": RECOGNITION_V2_PAYLOAD}
-            ),
-        }
-    )
-
-    with pytest.raises(ObservationContractError, match="does not bind"):
-        _validate_result(observation)
-
-
 @pytest.mark.parametrize("name", ["result", "reference_result", "failure", "cancelled", "inconclusive"])
 def test_retained_outcome_delivery_does_not_apply_effect_or_progress(name, manifest, monkeypatch):
     original, retained = _retained(name)
@@ -245,13 +186,10 @@ def test_conflicting_results_are_delivered_without_deciding_consumption(manifest
     assert journal.list_task_entries(operations.job_id) == before
 
 
-#: The versions whose retained outcomes this adapter delivers: ``@1`` for the
-#: runs recorded before the migration and ``@2`` after it (#1131). A version
-#: outside the pair is still a foreign binding.
 @pytest.mark.parametrize("field,value", [
     ("request_fingerprint", "changed-command"), ("input_fingerprint", "changed-input"),
     ("context_fingerprint", "changed-context"), ("manifest_revision", 4),
-    ("capability_id", "math.convert"), ("capability_version", 3),
+    ("capability_id", "math.convert"), ("capability_version", 2),
 ])
 def test_conflicting_call_binding_is_refused(field, value, manifest, monkeypatch):
     original, retained = _retained()

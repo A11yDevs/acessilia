@@ -35,22 +35,15 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
     FormulaEvidence,
     refusal_record,
 )
-from acessilia_core.pipeline.enrichment.formula_recording import (
-    _first_agreeing_candidate,
-)
 from acessilia_core.pipeline.enrichment.formulas import (
+    _first_agreeing_candidate,
     _formula_by_vision,
-    _local_agreement,
     _reclassify_formula_picture,
-    _record_reading,
+    _record_formula_recognition,
     _TextLayerGate,
     normalize_latex,
 )
 from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
-from acessilia_sdk.toolbox.clients.math import (
-    RECOGNIZE_LEGITIMATE_ABSENCE,
-    MathRecognition,
-)
 
 #: How a reader's answer was folded into its formula. ``unanswered``: the
 #: reader gave no usable answer (a model failure, an uncertain answer), and
@@ -88,28 +81,17 @@ def record_refusal(element: ManifestElement, reader: str, rejected: dict[str, An
 
 
 def _accept(
-    element: ManifestElement,
-    gate: _TextLayerGate,
-    reading: tuple[str, str, Any, int],
-    page: int,
-    source_sha256: str,
-    recognition: MathRecognition | None = None,
+    element: ManifestElement, gate: _TextLayerGate, reading: tuple[str, str, Any, int], page: int, source_sha256: str
 ) -> None:
     """Fold an accepted reading (latex, method, confidence, rank): the legacy record, the LaTeX evidence,
-    and a new content.
-
-    ``recognition`` is the ``math.recognize@2`` answer the reading came from, so
-    the record keeps the equation number and the provenance the capability
-    reported.
-    """
+    and a new content."""
     latex, method, confidence, rank = reading
     original_text = element.text or ""
     for refusals in reading_refusals(element, source_sha256).values():
         gate.rejected = {**refusals, **gate.rejected}
-    _record_reading(
+    _record_formula_recognition(
         element, latex=latex, method=method, confidence=confidence, rank=rank,
         original_text=original_text, gate=gate, page_number=page,
-        recognition=recognition,
     )
     invalidate_derived_results(element)
     element.metadata["formula_recognition"]["revision"] = content_revision(element)
@@ -125,41 +107,21 @@ def recognize_formula_crop(
     agreement_min: float,
     source_sha256: str,
 ) -> CropReading:
-    """``math.recognize@2`` on a formula's saved crop, folded into ``element``.
+    """``math.recognize`` on a formula's saved crop, folded into ``element``.
 
     ``recognized``: the first ranked candidate the text layer accepts became
-    the formula's LaTeX, with the equation number and provenance the
-    capability reported. ``refused``: no candidate, or none the text layer
+    the formula's LaTeX. ``refused``: no candidate, or none the text layer
     accepts; the refusals are recorded under ``formula_reading_refused``, the
-    crop is kept for another reader, and the formula's text is untouched. The
-    provider's explicit ``legitimate_absence`` is a refusal too -- there is no
-    reading, and none is inferred -- while a cancellation or an answer outside
-    the provider's contract propagates from the seam (ADR-0035, ADR-0040).
+    crop is kept for another reader, and the formula's text is untouched.
     Raises ``MathCapabilityUnavailable`` when the capability could not serve.
     """
     gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
-    recognition = toolbox_recognize_formula(
-        image_bytes,
-        text_layer_hint=gate.text_layer or None,
-        toolbox=toolbox,
-        raise_on_unavailable=True,
-    )
-    if recognition is None or recognition.outcome == RECOGNIZE_LEGITIMATE_ABSENCE:
-        candidates: tuple[Any, ...] = ()
-    else:
-        candidates = recognition.candidates
+    candidates = toolbox_recognize_formula(image_bytes, toolbox=toolbox, raise_on_unavailable=True)
     latex, confidence, rank = _first_agreeing_candidate(candidates, gate, "math.recognize")
     if not latex:
         record_refusal(element, "math.recognize", gate.rejected, source_sha256)
         return "refused"
-    _accept(
-        element,
-        gate,
-        (latex, "math.recognize", confidence, rank),
-        page_number,
-        source_sha256,
-        recognition=recognition,
-    )
+    _accept(element, gate, (latex, "math.recognize", confidence, rank), page_number, source_sha256)
     return "recognized"
 
 
@@ -188,10 +150,7 @@ def fold_vision_formula_reading(
     if output.kind != "formula":
         return "unanswered"
     gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
-    reading = normalize_latex(output.formula_latex or "")
-    latex = gate.accept_local(
-        "vision", reading, _local_agreement(reading, gate.text_layer)
-    )
+    latex = gate.accept("vision", normalize_latex(output.formula_latex or ""))
     if latex:
         _accept(element, gate, (latex, "vision", output.confidence, 1), page_number, manifest.source.sha256)
         return "recognized"

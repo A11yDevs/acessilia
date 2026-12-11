@@ -43,17 +43,6 @@ from tests.pddl_support import (
     install_formula_recognizer,
 )
 
-#: The provenance the shared stand-in reports for ``math.recognize@2``.
-PROVENANCE = {
-    "capability": "math.recognize",
-    "capability_version": 2,
-    "provider": "rapid-latex-ocr",
-    "provider_version": "1.0.4",
-    "docstruct_version": "0.6.2",
-    "cache_hit": False,
-    "recognition_mode": "remote_ocr",
-}
-
 
 def _formula_manifest(*texts: str | None, metadata: dict | None = None):
     if not texts:
@@ -108,20 +97,11 @@ def fake_vision(monkeypatch):
     monkeypatch.setattr(formula_stage, "VisionAgent", FakeVision)
 
 
-def _crop(image: bytes | None = b"png", artifact_id: str | None = "sha256:" + "a" * 64):
-    """A crop for the fake renderer: bytes for the vision fallback and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
-
-    if image is None:
-        return None
-    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
-
-
 @pytest.fixture
 def cropped(monkeypatch):
     """A crop for every formula, so no test needs a real PDF render."""
     monkeypatch.setattr(
-        formula_stage, "_formula_recognition_crop", lambda *args, **kwargs: (_crop(), 1)
+        formula_stage, "_formula_recognition_crop", lambda *args, **kwargs: (b"png", 1)
     )
 
 
@@ -130,8 +110,8 @@ async def test_formula_crop_is_recognized_by_math_recognize(monkeypatch, cropped
     manifest = _formula_manifest()
     calls = []
 
-    def recognize(image, **kwargs):
-        calls.append((image, kwargs.get("raise_on_unavailable")))
+    def recognize(image, *, raise_on_unavailable=False):
+        calls.append((image, raise_on_unavailable))
         return [{"latex": "$E=mc^2$", "confidence": 0.97}]
 
     install_formula_recognizer(monkeypatch, recognize)
@@ -143,7 +123,6 @@ async def test_formula_crop_is_recognized_by_math_recognize(monkeypatch, cropped
     assert element.metadata["formula_recognition"] == {
         "method": "math.recognize",
         "confidence": 0.97,
-        "provenance": PROVENANCE,
     }
     assert calls == [(b"png", True)]
     assert FakeVision.calls == []
@@ -156,7 +135,7 @@ async def test_unavailable_recognizer_falls_back_to_vision(monkeypatch, cropped)
         kind="formula", formula_latex=r"\frac{a}{b}", language="und", confidence=0.8
     )
 
-    def recognize(image, **kwargs):
+    def recognize(image, *, raise_on_unavailable=False):
         raise MathCapabilityUnavailable(
             "math.recognize", ToolboxProviderUnavailable("offline")
         )
@@ -281,16 +260,10 @@ async def test_a_plain_text_label_does_not_mark_the_formula_as_latex():
 
 
 @pytest.mark.asyncio
-async def test_a_refused_image_is_logged_without_reading_as_an_outage(monkeypatch, cropped):
-    """The Toolbox refusing the image is not an outage: each formula that hits
-    it logs a DEBUG line and the document gets one INFO line naming the
-    version-2 provider (#1131).
-
-    ``math.recognize@2`` publishes an explicit outcome, so an answer without a
-    reading is no longer "the provider found nothing": that case is either the
-    provider's own ``legitimate_absence`` (no fallback) or invalid output (502).
-    What remains is the refusal, which the seam reports as no answer.
-    """
+async def test_a_recognizer_answering_without_latex_is_logged(monkeypatch, cropped):
+    """A page-level provider (docling-math) finds nothing in a chip and is not
+    an outage: each fallback is a DEBUG line and the document gets one INFO
+    line that names the provider."""
     from acessilia_core.logger import logger
     from backend.config.settings import settings
 
@@ -298,10 +271,8 @@ async def test_a_refused_image_is_logged_without_reading_as_an_outage(monkeypatc
     FakeVision.output = VisionOutput(
         kind="formula", formula_latex="x^2", language="und", confidence=0.7
     )
-    calls = _refusing_recognizer(monkeypatch)
-    monkeypatch.setattr(
-        settings, "toolbox_math_recognize_v2_provider", "rapid-latex-ocr"
-    )
+    calls = _recognizer_answers(monkeypatch, [])
+    monkeypatch.setattr(settings, "toolbox_math_recognize_provider", "docling-math")
     records, sink = _capture_logs("DEBUG")
     try:
         await formula_stage._enrich_formula_latex(manifest, Path("/tmp/doc.pdf"), mode="medio", document=document_config(), vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
@@ -315,7 +286,7 @@ async def test_a_refused_image_is_logged_without_reading_as_an_outage(monkeypatc
     ] == ["vision", "vision"]
     per_formula = [
         t(LOG_PDDL_FORMULA_RECOGNIZE_EMPTY).format(
-            element_id=element.id, page=1, provider="rapid-latex-ocr"
+            element_id=element.id, page=1, provider="docling-math"
         )
         for element in manifest.elements
     ]
@@ -323,7 +294,7 @@ async def test_a_refused_image_is_logged_without_reading_as_an_outage(monkeypatc
         per_formula
     )
     summary = t(LOG_PDDL_FORMULAS_FELL_BACK_TO_VISION).format(
-        count=2, total=2, provider="rapid-latex-ocr"
+        count=2, total=2, provider="docling-math"
     )
     assert [message for level, message in records if level == "INFO"].count(summary) == 1
 
@@ -335,15 +306,15 @@ async def test_an_empty_provider_setting_logs_the_registry_default(monkeypatch, 
     from backend.config.settings import settings
 
     manifest = _formula_manifest()
-    _refusing_recognizer(monkeypatch)
-    monkeypatch.setattr(settings, "toolbox_math_recognize_v2_provider", "")
+    _recognizer_answers(monkeypatch, [])
+    monkeypatch.setattr(settings, "toolbox_math_recognize_provider", "")
     records, sink = _capture_logs("INFO")
     try:
         await formula_stage._enrich_formula_latex(manifest, Path("/tmp/doc.pdf"), mode="medio", document=document_config(), vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
     finally:
         logger.remove(sink)
 
-    default = provider_default("toolbox_math_recognize_v2_provider")
+    default = provider_default("toolbox_math_recognize_provider")
     assert default
     assert (
         "INFO",
@@ -357,7 +328,7 @@ async def test_an_outage_logs_no_empty_answer_line(monkeypatch, cropped):
 
     manifest = _formula_manifest(None, None)
 
-    def recognize(image, **kwargs):
+    def recognize(image, *, raise_on_unavailable=False):
         raise MathCapabilityUnavailable(
             "math.recognize", ToolboxProviderUnavailable("offline")
         )
@@ -385,7 +356,7 @@ async def test_an_outage_is_paid_once_per_document(monkeypatch, cropped):
         kind="formula", formula_latex="x^2", language="und", confidence=0.7
     )
 
-    def recognize(image, **kwargs):
+    def recognize(image, *, raise_on_unavailable=False):
         calls.append(image)
         raise MathCapabilityUnavailable(
             "math.recognize", ToolboxProviderUnavailable("offline")
@@ -408,7 +379,7 @@ async def test_an_outage_after_the_first_formula_falls_back_to_vision(monkeypatc
     )
     calls = []
 
-    def recognize(image, **kwargs):
+    def recognize(image, *, raise_on_unavailable=False):
         calls.append(image)
         if len(calls) == 1:
             return [{"latex": "x", "confidence": 0.9}]
@@ -433,7 +404,7 @@ async def test_formulas_that_already_have_latex_are_left_alone(monkeypatch, crop
     manifest = _formula_manifest("$x=1$")
     calls = []
 
-    def recognize(image, **kwargs):
+    def recognize(image, *, raise_on_unavailable=False):
         calls.append(image)
         return []
 
@@ -531,7 +502,7 @@ MISREAD = r"x^2 + y^2 = 1"
 def _recognizer(monkeypatch, latex):
     calls = []
 
-    def recognize(image, **kwargs):
+    def recognize(image, *, raise_on_unavailable=False):
         calls.append(image)
         return [{"latex": latex}]
 
@@ -555,7 +526,6 @@ async def test_a_text_layer_formula_is_replaced_by_its_recognition(monkeypatch, 
         "method": "math.recognize",
         "confidence": None,
         "text_agreement": 1.0,
-        "provenance": PROVENANCE,
     }
     assert FakeVision.calls == []
 
@@ -657,22 +627,10 @@ async def test_a_recognition_without_evidence_is_refused(monkeypatch, cropped):
     }
 
 
-def _refusing_recognizer(monkeypatch):
-    """The seam's answer for an image the Toolbox refused: no recognition."""
-    calls = []
-
-    def recognize(image, **kwargs):
-        calls.append(image)
-        return None
-
-    monkeypatch.setattr(formula_stage, "toolbox_recognize_formula", recognize)
-    return calls
-
-
 def _recognizer_answers(monkeypatch, candidates):
     calls = []
 
-    def recognize(image, **kwargs):
+    def recognize(image, *, raise_on_unavailable=False):
         calls.append(image)
         return candidates
 

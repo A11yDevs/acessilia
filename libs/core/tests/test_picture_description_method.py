@@ -190,13 +190,6 @@ def _lone_table() -> ProcessingManifest:
     return build_manifest([build_element("t-1", "table", text="a b")], [linearize])
 
 
-def _crop(image: bytes = b"crop", artifact_id: str = "sha256:" + "a" * 64):
-    """The crop the stage reads: bytes for the vision model and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
-
-    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
-
-
 @pytest.mark.parametrize("table_first", [False, True], ids=["together", "tables-first"])
 def test_a_table_is_left_to_the_table_step(table_first) -> None:
     """#845 review, items 2.1 and 2.2: the descriptions shared the table with
@@ -653,7 +646,7 @@ def test_a_found_formula_is_read_only_when_its_text_has_no_latex(monkeypatch, tm
         return [{"latex": latex}]
 
     install_formula_recognizer(monkeypatch, recognize)
-    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *_a, **_k: (_crop(), 1))
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *_a, **_k: (b"crop", 1))
 
     def mathml(manifest, obligation_id):
         formula = next(element for element in manifest.elements if element.id == "p-1")
@@ -681,7 +674,7 @@ def test_a_formula_read_as_a_picture_is_replanned_end_to_end(monkeypatch, tmp_pa
     from acessilia_core.pipeline.enrichment import formulas as formula_stage
 
     install_formula_recognizer(monkeypatch, lambda _image, **_kwargs: [])
-    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *_a, **_k: (_crop(), 1))
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *_a, **_k: (b"crop", 1))
 
     class Vision:
         def __init__(self, mode, *, region_cache, toolbox, models):

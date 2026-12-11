@@ -25,8 +25,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -50,8 +49,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": false,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 60
       }
     },
     {
@@ -77,8 +75,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": false,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 60
       }
     },
     {
@@ -108,8 +105,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 300,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 300
       }
     },
     {
@@ -137,8 +133,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -167,8 +162,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 300,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 300
       }
     },
     {
@@ -195,8 +189,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -222,8 +215,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": false,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -247,8 +239,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": false,
-        "timeout_hint_seconds": 120,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 120
       }
     },
     {
@@ -274,8 +265,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": false,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -301,8 +291,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": false,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -328,8 +317,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": false,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 60
       }
     },
     {
@@ -355,8 +343,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": false,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -382,8 +369,7 @@
         "deterministic": false,
         "idempotent": false,
         "cacheable": false,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 60
       }
     },
     {
@@ -409,8 +395,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": false,
-        "timeout_hint_seconds": 600,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 600
       }
     },
     {
@@ -438,8 +423,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 300,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 300
       }
     },
     {
@@ -467,8 +451,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 120,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 120
       }
     },
     {
@@ -495,8 +478,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 180,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 180
       }
     },
     {
@@ -523,8 +505,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 180,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 180
       }
     },
     {
@@ -551,8 +532,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": true
+        "timeout_hint_seconds": 60
       }
     },
     {
@@ -579,8 +559,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": true
+        "timeout_hint_seconds": 60
       }
     },
     {
@@ -612,8 +591,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 600,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 600
       }
     },
     {
@@ -644,8 +622,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 600,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 600
       }
     },
     {
@@ -673,8 +650,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 600,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 600
       }
     },
     {
@@ -708,8 +684,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 600,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 600
       }
     },
     {
@@ -736,36 +711,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": true
-      }
-    },
-    {
-      "id": "document.table.normalize",
-      "version": 1,
-      "providers": [
-        "docstruct-tables"
-      ],
-      "input": {
-        "schema": "artifact/table-normalize-request@1",
-        "media_types": [
-          "application/json"
-        ],
-        "by_reference": false
-      },
-      "output": {
-        "schema": "artifact/table-normalize-result@1",
-        "media_types": [
-          "application/json"
-        ],
-        "by_reference": false
-      },
-      "execution": {
-        "deterministic": true,
-        "idempotent": true,
-        "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": true
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -792,8 +738,7 @@
         "deterministic": true,
         "idempotent": false,
         "cacheable": true,
-        "timeout_hint_seconds": 5,
-        "pre_cache_validation": true
+        "timeout_hint_seconds": 5
       }
     },
     {
@@ -820,8 +765,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 5,
-        "pre_cache_validation": true
+        "timeout_hint_seconds": 5
       }
     },
     {
@@ -848,8 +792,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 5,
-        "pre_cache_validation": true
+        "timeout_hint_seconds": 5
       }
     },
     {
@@ -876,36 +819,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": false
-      }
-    },
-    {
-      "id": "document.visual.context",
-      "version": 1,
-      "providers": [
-        "docstruct-visual"
-      ],
-      "input": {
-        "schema": "artifact/visual-context-request@1",
-        "media_types": [
-          "application/json"
-        ],
-        "by_reference": false
-      },
-      "output": {
-        "schema": "artifact/visual-context-result@1",
-        "media_types": [
-          "application/json"
-        ],
-        "by_reference": false
-      },
-      "execution": {
-        "deterministic": true,
-        "idempotent": true,
-        "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": true
+        "timeout_hint_seconds": 60
       }
     },
     {
@@ -935,8 +849,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -964,8 +877,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -993,8 +905,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -1025,40 +936,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 300,
-        "pre_cache_validation": false
-      }
-    },
-    {
-      "id": "math.recognize",
-      "version": 2,
-      "providers": [
-        "docling-math",
-        "pp-formulanet",
-        "rapid-latex-ocr"
-      ],
-      "input": {
-        "schema": "artifact/binary@1",
-        "media_types": [
-          "image/png",
-          "image/jpeg",
-          "image/tiff"
-        ],
-        "by_reference": false
-      },
-      "output": {
-        "schema": "artifact/math-recognition-result@2",
-        "media_types": [
-          "application/json"
-        ],
-        "by_reference": false
-      },
-      "execution": {
-        "deterministic": false,
-        "idempotent": true,
-        "cacheable": true,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 300
       }
     },
     {
@@ -1086,8 +964,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 15,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 15
       }
     },
     {
@@ -1115,8 +992,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 15,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 15
       }
     },
     {
@@ -1149,8 +1025,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 30,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -1181,8 +1056,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 600,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 600
       }
     },
     {
@@ -1209,8 +1083,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 60
       }
     },
     {
@@ -1239,38 +1112,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": false
-      }
-    },
-    {
-      "id": "pdf.render",
-      "version": 3,
-      "providers": [
-        "pymupdf-pdf"
-      ],
-      "input": {
-        "schema": "artifact/binary@1",
-        "media_types": [
-          "application/pdf",
-          "image/png",
-          "image/jpeg"
-        ],
-        "by_reference": false
-      },
-      "output": {
-        "schema": "artifact/image@3",
-        "media_types": [
-          "image/png"
-        ],
-        "by_reference": true
-      },
-      "execution": {
-        "deterministic": true,
-        "idempotent": true,
-        "cacheable": true,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": true
+        "timeout_hint_seconds": 60
       }
     },
     {
@@ -1297,8 +1139,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 120,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 120
       }
     },
     {
@@ -1325,8 +1166,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 300,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 300
       }
     },
     {
@@ -1354,8 +1194,7 @@
         "deterministic": false,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 900,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 900
       }
     },
     {
@@ -1382,8 +1221,7 @@
         "deterministic": true,
         "idempotent": true,
         "cacheable": true,
-        "timeout_hint_seconds": 60,
-        "pre_cache_validation": false
+        "timeout_hint_seconds": 60
       }
     }
   ],
@@ -1470,22 +1308,10 @@
       ]
     },
     {
-      "id": "docstruct-tables",
-      "capabilities": [
-        "document.table.normalize"
-      ]
-    },
-    {
       "id": "docstruct-text",
       "capabilities": [
         "document.text.normalize",
         "document.text.repair_unicode"
-      ]
-    },
-    {
-      "id": "docstruct-visual",
-      "capabilities": [
-        "document.visual.context"
       ]
     },
     {
@@ -1798,18 +1624,6 @@
       "note": null
     },
     {
-      "ref": "artifact/fusion-compare-request@1",
-      "status": "published",
-      "file": "schemas/fusion-compare-request@1.json",
-      "note": null
-    },
-    {
-      "ref": "artifact/fusion-compare-result@1",
-      "status": "published",
-      "file": "schemas/fusion-compare-result@1.json",
-      "note": null
-    },
-    {
       "ref": "artifact/image@1",
       "status": "published",
       "file": "schemas/image@1.json",
@@ -1822,12 +1636,6 @@
       "note": null
     },
     {
-      "ref": "artifact/image@3",
-      "status": "published",
-      "file": "schemas/image@3.json",
-      "note": null
-    },
-    {
       "ref": "artifact/latex@1",
       "status": "published",
       "file": "schemas/latex@1.json",
@@ -1837,12 +1645,6 @@
       "ref": "artifact/layout-analysis@1",
       "status": "published",
       "file": "schemas/layout-analysis@1.json",
-      "note": null
-    },
-    {
-      "ref": "artifact/math-recognition-result@2",
-      "status": "published",
-      "file": "schemas/math-recognition-result@2.json",
       "note": null
     },
     {
@@ -1984,18 +1786,6 @@
       "note": null
     },
     {
-      "ref": "artifact/table-normalize-request@1",
-      "status": "published",
-      "file": "schemas/table-normalize-request@1.json",
-      "note": null
-    },
-    {
-      "ref": "artifact/table-normalize-result@1",
-      "status": "published",
-      "file": "schemas/table-normalize-result@1.json",
-      "note": null
-    },
-    {
       "ref": "artifact/text-normalization-request@1",
       "status": "published",
       "file": "schemas/text-normalization-request@1.json",
@@ -2029,18 +1819,6 @@
       "ref": "artifact/verbalized@1",
       "status": "published",
       "file": "schemas/verbalized@1.json",
-      "note": null
-    },
-    {
-      "ref": "artifact/visual-context-request@1",
-      "status": "published",
-      "file": "schemas/visual-context-request@1.json",
-      "note": null
-    },
-    {
-      "ref": "artifact/visual-context-result@1",
-      "status": "published",
-      "file": "schemas/visual-context-result@1.json",
       "note": null
     }
   ]

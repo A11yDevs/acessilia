@@ -84,13 +84,6 @@ def _record(monkeypatch, stage) -> dict[str, list]:
     return seen
 
 
-def _crop(image: bytes = b"crop", artifact_id: str = "sha256:" + "a" * 64):
-    """The crop the stage reads: bytes for the vision model and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
-
-    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
-
-
 @pytest.mark.asyncio
 async def test_the_picture_stage_reads_its_vision_config(monkeypatch) -> None:
     seen = _record(monkeypatch, picture_stage)
@@ -109,7 +102,7 @@ async def test_the_picture_stage_reads_its_vision_config(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_the_formula_classification_reads_its_vision_config(monkeypatch) -> None:
     seen = _record(monkeypatch, formula_stage)
-    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (_crop(b"png"), 1))
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (b"png", 1))
     manifest = build_manifest([build_element("f-1", "formula", text="x")], [])
 
     await formula_stage._classify_formula_regions(
@@ -125,7 +118,7 @@ async def test_the_formula_classification_reads_its_vision_config(monkeypatch) -
 @pytest.mark.asyncio
 async def test_the_formula_recognition_reads_its_vision_config(monkeypatch) -> None:
     seen = _record(monkeypatch, formula_stage)
-    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (_crop(b"png"), 1))
+    monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (b"png", 1))
     install_formula_recognizer(monkeypatch, lambda _image, **_kwargs: [{"latex": "x^2"}])
     manifest = build_manifest([build_element("f-1", "formula")], [])
 

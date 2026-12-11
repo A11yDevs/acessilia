@@ -18,7 +18,7 @@ from acessilia_sdk.toolbox.authority import (
     check_operation_response_authority,
     require_operation_authority,
 )
-from acessilia_sdk.toolbox.capabilities import ToolboxCapability, selected_capability
+from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES, ToolboxCapability
 from acessilia_sdk.toolbox.errors import (
     ToolboxArtifactNotFound,
     ToolboxAuthenticationError,
@@ -194,25 +194,17 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
     raise ToolboxError(f"Erro HTTP {status} na Toolbox ({context}): {detail}")
 
 
-def require_capability(
-    capability_id: str, version: int | None = None
-) -> ToolboxCapability:
+def require_capability(capability_id: str) -> ToolboxCapability:
     """Return the registry entry for an executable capability.
 
-    ``TOOLBOX_CAPABILITY_VERSIONS`` is the allowlist of contracts a client may
-    call; anything else is refused before it reaches the wire. ``version``
-    names the contract version the call was written against; ``None`` asks for
-    the id's default version, which is what a client that does not choose one
-    calls.
+    ``TOOLBOX_CAPABILITIES`` is the allowlist of contracts a client may call;
+    anything else is refused before it reaches the wire.
     """
-    spec = selected_capability(capability_id, version)
+    spec = TOOLBOX_CAPABILITIES.get(capability_id)
     if spec is None:
-        name = (
-            capability_id
-            if version is None
-            else f"{capability_id}@{version}"
+        raise ToolboxCapabilityError(
+            f"Capacidade não registrada no SDK: {capability_id}"
         )
-        raise ToolboxCapabilityError(f"Capacidade não registrada no SDK: {name}")
     if spec.transport != "execute":
         raise ToolboxCapabilityError(
             f"Capacidade {capability_id} não é executada via :execute"
@@ -231,20 +223,17 @@ async def execute_capability(
     language: str | None = None,
     parameters: dict[str, Any] | None = None,
     no_cache: bool = False,
-    version: int | None = None,
 ) -> dict[str, Any]:
     """POST /v1/capabilities/{capability_id}:execute and validate the envelope.
 
     The input is exactly one of ``artifact_id`` (already stored in the Toolbox),
     ``file_path`` or ``upload`` (``(filename, content, media_type)``); when an
     ``artifact_id`` is given it wins. ``http`` must carry the Toolbox base URL
-    and auth headers. ``version`` selects the contract version the caller was
-    written against (``None``: the id's default). Returns the full response
-    envelope.
+    and auth headers. Returns the full response envelope.
     """
     require_new_execution()
     require_operation_authority(current_operation(), base_url=str(http.base_url))
-    spec = require_capability(capability_id, version)
+    spec = require_capability(capability_id)
     if file_path is None and artifact_id is None and upload is None:
         raise ValueError("Forneça file_path ou artifact_id")
 

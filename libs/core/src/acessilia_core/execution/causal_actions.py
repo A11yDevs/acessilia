@@ -10,11 +10,11 @@ the executor observes the manifest afterwards and confirms it (ADR-0037).
 The production registry has the pilot's readers (#934 PR 3c-2) and its
 conversions (#934 PR 3b):
 
-- ``pdf.render@3`` crops a formula's region and saves the crop as an artifact
+- ``pdf.render@2`` crops a formula's region and saves the crop as an artifact
   of the run's data directory, recorded as ``region_crop_ref``
   (``pipeline.enrichment.formula_evidence``), given where the source is and
   where crops go (:class:`FormulaSource`);
-- ``math.recognize@2`` and ``vision.formula@1`` read a saved crop as LaTeX,
+- ``math.recognize@1`` and ``vision.formula@1`` read a saved crop as LaTeX,
   folded into the formula as the legacy step records it. The vision reader is
   given as a port (:data:`FormulaVisionReader`;
   ``pipeline.enrichment.formula_readers.vision_formula_reader`` adapts the vision
@@ -211,7 +211,7 @@ def _per_formula(
 
 
 def _render_crops(source: FormulaSource, config: CoreConfig) -> CausalActionHandler:
-    """``pdf.render@3``: crop each formula's region, save it as a content-addressed artifact,
+    """``pdf.render@2``: crop each formula's region, save it as a content-addressed artifact,
     and record it: ``region_crop_ref`` (``formula_evidence``) and the legacy ``region_crop``.
 
     No crop of a box (a sliver, a box or source the Toolbox refuses) is
@@ -360,8 +360,8 @@ def formula_action_registry(
 ) -> CausalActionRegistry:
     """The pilot's production handlers, calling the run's Toolbox.
 
-    The crop actions need a ``source``: ``pdf.render@3`` crops from it, and
-    ``math.recognize@2`` and ``vision.formula@1`` read the crops in its data
+    The crop actions need a ``source``: ``pdf.render@2`` crops from it, and
+    ``math.recognize@1`` and ``vision.formula@1`` read the crops in its data
     directory (``vision.formula@1`` also needs a ``vision`` reader). A
     capability without a handler is not offered (``execution.causal_loop``).
     """
@@ -375,8 +375,8 @@ def formula_action_registry(
         ),
     }
     if source is not None:
-        handlers["pdf.render@3"] = _render_crops(source, config)
-        handlers["math.recognize@2"] = _reader(
+        handlers["pdf.render@2"] = _render_crops(source, config)
+        handlers["math.recognize@1"] = _reader(
             lambda manifest, element, image, page: recognize_formula_crop(
                 element, image, page, toolbox=config.toolbox, agreement_min=agreement_min,
                 source_sha256=manifest.source.sha256,

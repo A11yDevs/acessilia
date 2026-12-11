@@ -360,7 +360,8 @@
         "preserve_equation_number"
       ],
       "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py": [
-        "preserve_equation_number"
+        "preserve_equation_number",
+        "split_equation_number"
       ]
     }
   },
@@ -398,15 +399,15 @@
       "libs/core/src/acessilia_core/pipeline/canonical_builder.py": [
         "bare_latex"
       ],
+      "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py": [
+        "bare_latex",
+        "latex_text_agreement"
+      ],
       "libs/core/src/acessilia_core/pipeline/handlers/inspection.py": [
         "bare_latex"
       ],
       "libs/core/src/acessilia_core/pipeline/obligations.py": [
         "bare_latex"
-      ],
-      "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py": [
-        "bare_latex",
-        "latex_text_agreement"
       ]
     }
   },

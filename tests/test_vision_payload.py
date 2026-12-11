@@ -18,21 +18,14 @@ async def test_context_recovery_resizes_raster_images_on_the_toolbox(format_name
     result = await downscale_image(source.getvalue(), toolbox=toolbox_config())
 
     with Image.open(BytesIO(result)) as image:
-        # ``shrink_to`` is a bound in pixels per page unit, not a pixel count:
-        # the Toolbox derives the page of a raster from its own resolution
-        # (400 px at the default 96 dpi is 300 pt), so half of it is 150 px
-        # (#1131, addendum §4.3). The bound is what the core asks for now.
-        assert image.size == (150, 90)
-    assert fake_toolbox_render.parameters == [
-        {"page_number": 1, "dpi": 150, "shrink_to": 0.5}
-    ]
+        assert image.size == (200, 120)
+    assert fake_toolbox_render.parameters == [{"page_number": 1, "dpi": 150, "max_side": 200}]
 
 
 @pytest.mark.asyncio
-async def test_bytes_the_render_would_not_open_do_not_build_a_client(
+async def test_invalid_or_unshrinkable_images_do_not_build_a_client_or_call_the_toolbox(
     fake_toolbox_render, monkeypatch
 ):
-    """A payload that is not a PNG or JPEG is declined before any client (#1131)."""
     from acessilia_core.toolbox import vision_payload
 
     built = []
@@ -40,13 +33,12 @@ async def test_bytes_the_render_would_not_open_do_not_build_a_client(
         vision_payload, "make_toolbox_client", lambda *_a, **_kw: built.append(True)
     )
     source = BytesIO()
-    Image.new("RGB", (1, 1), "white").save(source, format="GIF")
+    Image.new("RGB", (1, 1), "white").save(source, format="PNG")
 
     assert await downscale_image(b"not an image", toolbox=toolbox_config()) is None
     assert await downscale_image(source.getvalue(), toolbox=toolbox_config()) is None
     assert built == []
     assert fake_toolbox_render.requests == []
-
 
 
 @pytest.mark.asyncio

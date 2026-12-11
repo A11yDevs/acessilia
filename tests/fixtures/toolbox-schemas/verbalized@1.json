@@ -15,7 +15,7 @@
     },
     "latex": {
       "type": "string",
-      "description": "LaTeX expression associated with the result: the raw input passthrough under capability @1, or the canonical prepared form normalize_named_operators(bare_latex(expression)) under capability @2, as specified by the invoked capability manifest."
+      "description": "Original LaTeX source expression."
     },
     "language": {
       "type": "string",

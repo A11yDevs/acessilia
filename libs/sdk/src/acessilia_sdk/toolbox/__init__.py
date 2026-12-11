@@ -13,10 +13,8 @@ from acessilia_sdk.toolbox.capabilities import (
     PROVIDER_DEFAULTS,
     ROUTE_PROVIDER_DEFAULTS,
     TOOLBOX_CAPABILITIES,
-    TOOLBOX_CAPABILITY_VERSIONS,
     ToolboxCapability,
     provider_default,
-    selected_capability,
 )
 from acessilia_sdk.toolbox.catalog import (
     CatalogCache,
@@ -25,7 +23,6 @@ from acessilia_sdk.toolbox.catalog import (
     fetch_catalog,
     missing_requirements,
     read_catalog,
-    requirement_reasons,
     snapshot_from_payloads,
 )
 from acessilia_sdk.toolbox.client import FailoverHook, ToolboxCapabilityClient
@@ -102,7 +99,6 @@ __all__ = [
     "ROUTE_PROVIDER_DEFAULTS",
     "TASK_ID_HEADER",
     "TOOLBOX_CAPABILITIES",
-    "TOOLBOX_CAPABILITY_VERSIONS",
     "VLM_GATEWAY_PATH",
     "ArtifactRef",
     "ArtifactReference",
@@ -154,7 +150,6 @@ __all__ = [
     "make_client",
     "media_type_for",
     "missing_requirements",
-    "requirement_reasons",
     "new_attempt_id",
     "new_operation_id",
     "one_artifact_endpoint",
@@ -164,7 +159,6 @@ __all__ = [
     "parse_endpoints",
     "parse_reference",
     "provider_default",
-    "selected_capability",
     "raise_for_error",
     "read_artifact",
     "read_catalog",

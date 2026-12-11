@@ -61,6 +61,7 @@ from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.planning.pddl_processor import CatalogueFacts
 from acessilia_core.toolbox.toolbox_client import endpoints_from
 from acessilia_sdk.toolbox import (
+    TOOLBOX_CAPABILITIES,
     CatalogCache,
     CatalogSnapshot,
     Requirement,
@@ -68,7 +69,6 @@ from acessilia_sdk.toolbox import (
     ToolboxProviderUnavailable,
     missing_requirements,
     read_catalog,
-    selected_capability,
 )
 
 GATE_MODES = ("enforce", "off")
@@ -284,6 +284,21 @@ def _formula_recognizer_calls(
     return [
         Requirement("math.recognize", _provider(config, "toolbox_math_recognize_provider")),
         Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
+    ]
+
+
+def causal_pilot_requirements(config: CoreConfig) -> list[Requirement]:
+    """The causal formula pilot's Toolbox calls, on the providers the run calls them on (#934, #1012).
+
+    The same providers as the 2.4 methods that make these calls: the crop
+    (``pdf.render``), the reading (``math.recognize``) and the conversions.
+    ``causal_catalogue`` evaluates them on the run's catalogue snapshot.
+    """
+    return [
+        Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
+        Requirement("math.recognize", _provider(config, "toolbox_math_recognize_provider")),
+        Requirement("math.convert", _provider(config, "toolbox_math_provider")),
+        Requirement("math.verbalize", _provider(config, "toolbox_math_provider")),
     ]
 
 
@@ -552,15 +567,14 @@ def _restored_evidence(
     }
 
 
-def capability_ref(capability_id: str, version: int | None = None) -> str:
-    """``capability_id@version``: the capability at an exact contract version.
+def capability_ref(capability_id: str) -> str:
+    """``capability_id@version``: the capability at the exact contract version
+    the SDK client calls, the version the catalogue check requires (#640).
 
-    The version is the one the caller binds: a fragment binds it in its actions,
-    a method requirement takes it from the SDK registry's default entry (#640).
     A capability outside the SDK allowlist has no version to bind; it keeps its
     bare id, and the check rules it out anyway.
     """
-    spec = selected_capability(capability_id, version)
+    spec = TOOLBOX_CAPABILITIES.get(capability_id)
     return capability_id if spec is None else f"{capability_id}@{spec.contract_version}"
 
 
@@ -848,6 +862,7 @@ __all__ = [
     "catalog_cache",
     "decide",
     "capability_ref",
+    "causal_pilot_requirements",
     "evaluate",
     "gate_mode",
     "log_decision",

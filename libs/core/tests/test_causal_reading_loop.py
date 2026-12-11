@@ -86,7 +86,7 @@ def test_a_reading_without_markup_is_converted_and_delivered(tmp_path, toolbox, 
         report = _loop(manifest, registry(tmp_path, reader=_never))
     else:
         report = _loop(manifest, registry(tmp_path, reader=lambda image, page: vision(latex=PLAIN)),
-                       offered=READERS - {"math.recognize@2"})
+                       offered=READERS - {"math.recognize@1"})
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
     assert manifest.elements[0].metadata["mathml"] and report.replans == 0
 
@@ -97,7 +97,7 @@ def test_the_planner_turns_to_vision_once_math_recognize_refused_the_formula(tmp
     report = _loop(manifest, registry(tmp_path, reader=lambda image, page: vision()), max_replans=0)
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
     assert report.calls == {
-        "pdf.render@3": 1, "math.recognize@2": 1, "vision.formula@1": 1, "math.convert@2": 1, "math.verbalize@2": 1,
+        "pdf.render@2": 1, "math.recognize@1": 1, "vision.formula@1": 1, "math.convert@2": 1, "math.verbalize@2": 1,
     }
     # One crop for both readers; the refusal spent nothing and no counted replan.
     assert toolbox.calls == ["crop", "recognize"] and report.withdrawn == {}
@@ -107,9 +107,9 @@ def test_the_planner_turns_to_vision_once_math_recognize_refused_the_formula(tmp
 def test_without_math_recognize_the_vision_reader_is_planned_directly(tmp_path, toolbox):
     manifest = build_manifest([formula()], [])
     report = _loop(manifest, registry(tmp_path, reader=lambda image, page: vision()),
-                   offered=READERS - {"math.recognize@2"})
+                   offered=READERS - {"math.recognize@1"})
     assert report.outcome == "completed" and report.replans == 0
-    assert "math.recognize@2" not in report.calls and toolbox.calls == ["crop"]
+    assert "math.recognize@1" not in report.calls and toolbox.calls == ["crop"]
 
 
 def test_local_refusals_do_not_withdraw_a_healthy_reader_from_the_other_formulas(tmp_path, toolbox):
@@ -122,7 +122,7 @@ def test_local_refusals_do_not_withdraw_a_healthy_reader_from_the_other_formulas
     assert report.formulas == {"f1": "needs-review", "f2": "needs-review", "f3": "delivered"}
     assert report.withdrawn == {}
     assert manifest.elements[2].metadata["formula_recognition"]["method"] == "math.recognize"
-    assert report.calls["math.recognize@2"] == 3 and report.calls["vision.formula@1"] == 2
+    assert report.calls["math.recognize@1"] == 3 and report.calls["vision.formula@1"] == 2
 
 
 def test_a_drawing_leaves_the_goals_without_spending_the_vision_budget(tmp_path, toolbox):
@@ -169,8 +169,8 @@ def test_a_crop_lost_every_time_ends_within_the_budget(tmp_path, toolbox, monkey
     report = _loop(manifest, registry(tmp_path), offered=READERS - {"vision.formula@1"}, failure_budget=1,
                    max_replans=10)
     # The first loss is free; the second is a failure, and spends the budget.
-    assert report.withdrawn == {"math.recognize@2": "failures-exhausted"}
-    assert report.outcome == "unsolvable" and report.calls["pdf.render@3"] == 2
+    assert report.withdrawn == {"math.recognize@1": "failures-exhausted"}
+    assert report.outcome == "unsolvable" and report.calls["pdf.render@2"] == 2
 
 
 def test_a_shutdown_interrupts_the_job_instead_of_ending_it_in_error(tmp_path, toolbox):
@@ -198,14 +198,14 @@ def test_a_decline_the_manifest_does_not_show_is_a_failure(tmp_path, toolbox):
     # A handler that says "declined" but leaves its target able to take the
     # action again has made no progress: the executor reads it as a failure.
     handlers = {
-        "pdf.render@3": lambda manifest, ids: ActionOutcome("declined", "says so"),
-        "math.recognize@2": lambda manifest, ids: pytest.fail("not reached"),
+        "pdf.render@2": lambda manifest, ids: ActionOutcome("declined", "says so"),
+        "math.recognize@1": lambda manifest, ids: pytest.fail("not reached"),
     }
     report = _loop(build_manifest([formula()], []), handlers, offered=READERS - {"vision.formula@1"},
                    failure_budget=1)
     step = report.history[0].steps[0]
     assert step.status == "failed" and "still holds" in step.message
-    assert report.withdrawn["pdf.render@3"] == "failures-exhausted"
+    assert report.withdrawn["pdf.render@2"] == "failures-exhausted"
 
 
 # --- readings recorded before the pilot's readers (#1043 review, round 2) ---------------
@@ -226,7 +226,7 @@ def test_a_reading_the_legacy_step_accepted_is_delivered_without_reading_again(t
     manifest = build_manifest([legacy], [])
     report = _loop(manifest, registry(tmp_path, reader=_never))
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
-    assert toolbox.calls == [] and "pdf.render@3" not in report.calls and "math.recognize@2" not in report.calls
+    assert toolbox.calls == [] and "pdf.render@2" not in report.calls and "math.recognize@1" not in report.calls
     assert _actions(report) == ["convert-formula-to-mathml", "verbalize-formula", "deliver-formula"]
 
 
@@ -261,16 +261,16 @@ def test_a_repeated_decline_keeps_its_status_everywhere_and_is_charged_in_the_hi
     manifest = build_manifest([formula()], [])
     report = _loop(manifest, registry(tmp_path), offered=READERS - {"vision.formula@1"}, failure_budget=1,
                    max_replans=10, on_step=journaled.append, checkpoint=store)
-    reads = [step for step in journaled if step.binding == "math.recognize@2"]
-    history = [step for record in report.history for step in record.steps if step.binding == "math.recognize@2"]
+    reads = [step for step in journaled if step.binding == "math.recognize@1"]
+    history = [step for record in report.history for step in record.steps if step.binding == "math.recognize@1"]
     executed = [step for run in report.rounds if run.execution
-                for step in run.execution.steps if step.binding == "math.recognize@2"]
+                for step in run.execution.steps if step.binding == "math.recognize@1"]
     saved = [step for record in store.payload["history"] for step in record["steps"]
-             if step["binding"] == "math.recognize@2"]
+             if step["binding"] == "math.recognize@1"]
     assert [step.status for step in reads] == [step.status for step in executed] == ["declined", "declined"]
     assert [(step.status, step.charged) for step in history] == [("declined", False), ("declined", True)]
     assert [(step["status"], step["charged"]) for step in saved] == [("declined", False), ("declined", True)]
-    assert report.withdrawn == {"math.recognize@2": "failures-exhausted"} and report.outcome == "unsolvable"
+    assert report.withdrawn == {"math.recognize@1": "failures-exhausted"} and report.outcome == "unsolvable"
     # The free decline ended a round max_replans does not count; the charged one did.
     assert report.replans == 2 and "1 rounds" not in report.message
 
@@ -303,8 +303,8 @@ def test_a_resumed_job_still_charges_a_decline_made_before_the_stop(tmp_path, to
                    max_replans=10, checkpoint=store)
     assert report.resume.kind == "resumed"
     assert [step.charged for record in report.history for step in record.steps
-            if step.binding == "math.recognize@2"] == [False, True]
-    assert report.withdrawn == {"math.recognize@2": "failures-exhausted"} and report.outcome == "unsolvable"
+            if step.binding == "math.recognize@1"] == [False, True]
+    assert report.withdrawn == {"math.recognize@1": "failures-exhausted"} and report.outcome == "unsolvable"
 
 
 def test_a_job_resumed_with_another_data_directory_crops_again(tmp_path, toolbox):

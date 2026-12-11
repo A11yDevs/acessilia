@@ -26,8 +26,8 @@ from acessilia_core.planning.causal_formulas import (
 from acessilia_core.planning.fragments import ActionBinding
 from acessilia_core.planning.toolbox_gate import capability_ref
 
-FULL = {"pdf.render@3", "math.recognize@2", "vision.formula@1", "math.convert@2", "math.verbalize@2"}
-PARTIAL = {"pdf.render@3", "math.recognize@2", "math.convert@2"}
+FULL = {"pdf.render@2", "math.recognize@1", "vision.formula@1", "math.convert@2", "math.verbalize@2"}
+PARTIAL = {"pdf.render@2", "math.recognize@1", "math.convert@2"}
 LATEX = r"\frac{a}{b}"
 BOX = BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT")
 
@@ -64,27 +64,14 @@ def _action(problem, name):
 # --- production fragments -------------------------------------------------
 
 
-def test_production_fragments_bind_a_version_the_sdk_selects():
-    """Each fragment binds a contract version the SDK allowlist carries (#1131).
-
-    A capability id may be selected at several versions, so the fragment names
-    its own and the allowlist has to carry exactly that one: the fragment's
-    action binding and the wire version cannot drift apart.
-    """
+def test_production_fragments_bind_the_sdk_contract_versions():
     base, capabilities = production_fragments()
     assert base.owner.kind == "core"
     for fragment in capabilities:
-        if fragment.owner.name in CORE_CAPABILITIES:
-            continue
-        assert fragment.owner.label == capability_ref(
-            fragment.owner.name, fragment.owner.version
-        )
+        if fragment.owner.name not in CORE_CAPABILITIES:
+            assert fragment.owner.label == capability_ref(fragment.owner.name)
     # The vision reader is the core's own model: no Toolbox contract version.
-    assert {fragment.owner.label for fragment in capabilities} >= {
-        "vision.formula@1",
-        "pdf.render@3",
-        "math.recognize@2",
-    }
+    assert {fragment.owner.label for fragment in capabilities} >= {"vision.formula@1", "pdf.render@2"}
 
 
 def test_the_full_route_is_derived_from_what_the_fragments_produce():
@@ -361,7 +348,7 @@ def test_a_restrictive_policy_never_allows_degradation():
 
 
 def test_a_capability_at_another_version_is_not_the_one_the_fragment_binds():
-    problem = _problem(_formula(), offered={"math.recognize@2", "math.convert@2", "math.verbalize@1"})
+    problem = _problem(_formula(), offered={"math.recognize@1", "math.convert@2", "math.verbalize@1"})
     assert "verbalize-formula" not in problem.domain.bindings
     assert "(degradation-allowed f1)" in problem.facts
 
@@ -372,7 +359,7 @@ def test_the_snapshot_is_required_and_identifies_the_problem():
         compile_formula_problem(manifest, offered=None, allow_degraded_delivery=True)  # type: ignore[arg-type]
     full = _problem(_formula())
     assert _problem(_formula(), offered=sorted(FULL)).snapshot_sha256 == full.snapshot_sha256
-    assert _problem(_formula(), offered=FULL - {"math.recognize@2"}).snapshot_sha256 != full.snapshot_sha256
+    assert _problem(_formula(), offered=FULL - {"math.recognize@1"}).snapshot_sha256 != full.snapshot_sha256
     empty = _problem(_formula(), offered=())
     assert [ref.owner for ref in empty.domain.fragments] == ["causal-formulas"]
 

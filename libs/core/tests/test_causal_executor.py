@@ -29,7 +29,7 @@ from acessilia_core.planning.causal_plan import (
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox.errors import ToolboxError
 
-FULL = frozenset({"math.recognize@2", "math.convert@2", "math.verbalize@2"})
+FULL = frozenset({"math.recognize@1", "math.convert@2", "math.verbalize@2"})
 LATEX = r"a(b+c) = \frac{1}{2}"
 
 
@@ -61,7 +61,7 @@ def _registry(**overrides):
     return CausalActionRegistry(handlers)
 
 
-def _planned(manifest, offered=FULL - {"math.recognize@2"}, allow=True):
+def _planned(manifest, offered=FULL - {"math.recognize@1"}, allow=True):
     result = SearchPlanner().plan(manifest, offered=offered, allow_degraded_delivery=allow)
     assert result.plan is not None
     return result.plan, result.problem
@@ -193,7 +193,7 @@ def test_a_content_change_during_a_step_invalidates_the_old_results():
 # --- review of #1030 ---------------------------------------------------------------------
 
 
-def _explicit(manifest, *actions, offered=FULL - {"math.recognize@2"}):
+def _explicit(manifest, *actions, offered=FULL - {"math.recognize@1"}):
     """A plan of ``actions`` in this order, for the formula f1."""
     problem = compile_formula_problem(manifest, offered=offered, allow_degraded_delivery=True)
     lines = "\n".join(f"({action} f1)" for action in actions)

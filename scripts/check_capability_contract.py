@@ -67,13 +67,12 @@ class CoreContract:
 
     #: capability id -> modules that declare it
     capabilities: dict[str, set[str]] = field(default_factory=dict)
-    #: capability id -> the exact contract versions the SDK sends on execute;
-    #: an id may be selected at several of them (#1131)
-    versions: dict[str, set[int]] = field(default_factory=dict)
+    #: capability id -> the exact contract version the SDK sends on execute
+    versions: dict[str, int] = field(default_factory=dict)
     #: provider id -> settings attribute default that points at it
     providers: dict[str, set[str]] = field(default_factory=dict)
-    #: (capability id, version) -> ``idempotent`` in the SDK registry
-    idempotent: dict[tuple[str, int], bool] = field(default_factory=dict)
+    #: capability id -> ``idempotent`` in the SDK registry
+    idempotent: dict[str, bool] = field(default_factory=dict)
     #: (capability id, contract version, default provider id, setting name)
     #: for every capability whose provider comes from ``PROVIDER_DEFAULTS``
     default_bindings: set[tuple[str, int, str, str]] = field(default_factory=set)
@@ -109,16 +108,12 @@ def read_core_contract() -> CoreContract:
     registry = _load_registry()
     contract = CoreContract()
 
-    for capability in registry.TOOLBOX_CAPABILITY_VERSIONS.values():
+    for capability in registry.TOOLBOX_CAPABILITIES.values():
         contract.capabilities.setdefault(capability.id, set()).add(
             REGISTRY_MODULE
         )
-        contract.versions.setdefault(capability.id, set()).add(
-            capability.contract_version
-        )
-        contract.idempotent[(capability.id, capability.contract_version)] = (
-            capability.idempotent
-        )
+        contract.versions[capability.id] = capability.contract_version
+        contract.idempotent[capability.id] = capability.idempotent
 
     defaults = {**registry.PROVIDER_DEFAULTS, **registry.ROUTE_PROVIDER_DEFAULTS}
     for setting, default in defaults.items():
@@ -126,7 +121,7 @@ def read_core_contract() -> CoreContract:
 
     # Route defaults (the VLM gateway) serve an HTTP route, not a capability,
     # so only capability provider keys have a binding to check.
-    for capability in registry.TOOLBOX_CAPABILITY_VERSIONS.values():
+    for capability in registry.TOOLBOX_CAPABILITIES.values():
         if capability.provider_key is None:
             continue
         contract.default_bindings.add(
@@ -211,21 +206,20 @@ def compare(
         )
 
     for capability in sorted(set(core.capabilities) & set(toolbox.capabilities)):
+        expected = core.versions.get(capability, 1)
         published = toolbox.versions.get(capability, {1})
-        for version in sorted(core.versions.get(capability, {1})):
-            if version not in published:
-                failures.append(
-                    f"core sends {capability}@{version} but the Toolbox publishes "
-                    + ", ".join(
-                        f"{capability}@{item}" for item in sorted(published)
-                    )
-                )
+        if expected not in published:
+            failures.append(
+                f"core sends {capability}@{expected} but the Toolbox publishes "
+                + ", ".join(f"{capability}@{version}" for version in sorted(published))
+            )
 
     # At the version the SDK sends: another version's value never stands in.
-    for capability, version in sorted(core.idempotent):
+    for capability in sorted(set(core.capabilities) & set(toolbox.capabilities)):
+        version = core.versions.get(capability, 1)
         if version not in toolbox.versions.get(capability, {1}):
             continue
-        expected = core.idempotent[(capability, version)]
+        expected = core.idempotent[capability]
         published = toolbox.idempotent.get((capability, version), _MISSING)
         if published is _MISSING:
             failures.append(

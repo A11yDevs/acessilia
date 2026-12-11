@@ -5,18 +5,12 @@ stop after any of them, and each reports a :class:`Step` with the capability,
 the provider and the effective parameters:
 
 1. :func:`crop_formula_region` renders the region of a page that holds a
-   formula (``pdf.render@3``). The box travels as ``raw_clip`` and the
-   Toolbox -- never this SDK -- applies the best-effort crop
-   (``docstruct.geometry.boxes.best_effort_clip``, with ``clip_min_side``): it
-   normalizes the corners, converts the origin, intersects the page and
-   expands the region to the minimum side. A box that cannot be used is no
-   crop, never the whole page, since a recognizer would invent a formula from
-   a page of prose; a region the Toolbox cannot use is refused by it as one
-   ``invalid_input``;
-2. :func:`recognize_formula` sends the region to ``math.recognize@2`` by
-   artifact reference and reads its ranked candidates, their text-layer
-   agreement, the outcome and the provenance. The Toolbox ranks and scores
-   them (``docstruct``), so this SDK ranks nothing locally;
+   formula (``pdf.render@2``). The clip comes from the formula's box through
+   ``docstruct.geometry.boxes.best_effort_clip``; a box that cannot be used is
+   no crop, never the whole page, since a recognizer would invent a formula
+   from a page of prose;
+2. :func:`recognize_formula` sends the crop to ``math.recognize`` and ranks the
+   LaTeX candidates with ``docstruct.text.latex.ranked_latex_candidates``;
 3. :func:`convert_formula` turns LaTeX into MathML (``math.convert``), and
    :func:`verbalize_formula` into spoken text (``math.verbalize``);
    :func:`speak_formula` runs both.
@@ -26,17 +20,15 @@ candidate the caller chooses (the first by default).
 
 The steps raise the SDK's typed errors unchanged (``ToolboxInvalidInput`` for
 an input the Toolbox refused, ``ToolboxUnavailable`` and the like for an
-outage, ``ToolboxProviderOutputInvalid`` for an answer outside the contract):
-an operation does not decide that a failure is "no formula". Which formulas to
-read, whether a saved crop is reused, whether a candidate's agreement with the
-text layer is high enough, falling back to a vision model and skipping a
+outage): an operation does not decide that a failure is "no formula". Which
+formulas to read, whether a saved crop is reused, how a recognition is judged
+against the text layer, falling back to a vision model and skipping a
 capability after an outage are the caller's decisions (the core's, for its
 formula enrichment).
 """
 
 from __future__ import annotations
 
-import math
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,25 +38,18 @@ from acessilia_sdk.toolbox.clients.math import (
     CONVERT_CAPABILITY,
     RECOGNIZE_CAPABILITY,
     VERBALIZE_CAPABILITY,
-    MathRecognition,
     ToolboxMathClient,
+    recognized_formulas,
 )
-from acessilia_sdk.toolbox.clients.pdf import (
-    RENDER_CAPABILITY,
-    RENDER_CLIP_POLICY,
-    ClipOrigin,
-    ToolboxPdfClient,
-)
+from acessilia_sdk.toolbox.clients.pdf import RENDER_CAPABILITY, ToolboxPdfClient
 from acessilia_sdk.toolbox.errors import ToolboxContractViolation
-from docstruct.geometry.boxes import PageBox, is_bottom_left
-from docstruct.types import BBox
+from docstruct.geometry.boxes import PageBox, best_effort_clip
+from docstruct.text.latex import ranked_latex_candidates
 
 #: Resolution of a formula crop: chips read small subscripts better at 200 dpi.
 FORMULA_CROP_DPI = 200
 #: Smallest side, in the units of the clip the Toolbox applied, of a usable
-#: crop; a thinner one is a rule or a dot, not a formula. Sent as the crop's
-#: ``clip_min_side``, so the Toolbox expands the region to it rather than this
-#: SDK discarding a crop that came back too thin.
+#: crop; a thinner one is a rule or a dot, not a formula.
 FORMULA_CROP_MIN_SIDE = 4.0
 
 
@@ -81,11 +66,8 @@ class Step:
 class FormulaCrop:
     """A formula's crop, or why there is none (``reason``).
 
-    ``clip`` is the region the Toolbox applied, in its units. ``artifact_id``
-    is the stored PNG, which is what ``math.recognize@2`` takes by reference;
-    ``image`` holds the bytes as well, for a caller that feeds something else
-    with them (the vision fallback). ``step`` is ``None`` when nothing was
-    rendered.
+    ``clip`` is the region the Toolbox applied, in its units. ``step`` is
+    ``None`` when nothing was rendered.
     """
 
     image: bytes | None
@@ -93,20 +75,18 @@ class FormulaCrop:
     clip: tuple[float, float, float, float] | None = None
     reason: str | None = None
     step: Step | None = None
-    artifact_id: str | None = None
 
 
 @dataclass(frozen=True)
-class FormulaRecognition:
-    """``math.recognize@2``'s answer for one region, with the step that made it.
+class FormulaCandidates:
+    """``math.recognize``'s LaTeX candidates for a crop, best first.
 
-    ``recognition`` is the published result document: the explicit outcome
-    (``recognized`` or ``legitimate_absence``), the ranked candidates with
-    their confidence and text-layer agreement, the separated equation number
-    and the provenance. Nothing here is inferred by the SDK.
+    Each is a dict with a non-empty ``latex`` (delimiters stripped) and a
+    ``confidence`` that is a finite number or ``None``, plus what the provider
+    reported (``page``, ``bbox``).
     """
 
-    recognition: MathRecognition
+    candidates: list[dict[str, Any]]
     step: Step
 
 
@@ -146,7 +126,7 @@ class FormulaChain:
     """
 
     crop: FormulaCrop
-    recognition: FormulaRecognition | None
+    candidates: FormulaCandidates | None
     latex: str
     speech: FormulaSpeech | None
 
@@ -156,47 +136,11 @@ class FormulaChain:
         steps: list[Step] = []
         if self.crop.step is not None:
             steps.append(self.crop.step)
-        if self.recognition is not None:
-            steps.append(self.recognition.step)
+        if self.candidates is not None:
+            steps.append(self.candidates.step)
         if self.speech is not None:
             steps.extend(self.speech.steps)
         return tuple(steps)
-
-
-def raw_clip(box: PageBox | None) -> tuple[BBox | None, ClipOrigin]:
-    """The region of ``box`` to send as ``raw_clip``, and its coordinate origin.
-
-    A box that cannot be used -- absent, or with a non-finite coordinate -- is
-    no region at all, which the caller reads as "no usable box": the Toolbox
-    would refuse it as one ``invalid_input``, and sending it anyway would pay a
-    request to learn what is already known. An explicit origin wins; an
-    unknown one is decided by the geometry, as the shared comparison does.
-
-    This is the whole decision: normalizing the corners, converting the
-    origin, intersecting the page, expanding to ``clip_min_side`` and clamping
-    stay in the Toolbox, which owns the page (``pdf.render@3``).
-    """
-    if box is None:
-        return None, "TOPLEFT"
-    left, top, right, bottom = (
-        float(box.left),
-        float(box.top),
-        float(box.right),
-        float(box.bottom),
-    )
-    if not all(_finite(value) for value in (left, top, right, bottom)):
-        return None, "TOPLEFT"
-    origin: ClipOrigin = (
-        "BOTTOMLEFT"
-        if is_bottom_left(box.coord_origin, top, bottom)
-        else "TOPLEFT"
-    )
-    return (left, top, right, bottom), origin
-
-
-def _finite(value: float) -> bool:
-    """Whether ``value`` is a finite coordinate."""
-    return math.isfinite(value)
 
 
 async def crop_formula_region(
@@ -213,120 +157,55 @@ async def crop_formula_region(
     """Render the region of ``page_number`` that ``box`` delimits.
 
     No crop, without a request, for a page below 1 or a box that cannot be
-    used (absent, or with a non-finite coordinate). The box is sent as
-    ``raw_clip`` with ``clip_min_side`` and ``clip_policy`` ``best_effort``, so
-    the Toolbox applies the crop and refuses an unusable one as one
-    ``ToolboxInvalidInput``. A region that comes back thinner than ``min_side``
-    -- which happens only when the page itself is smaller in that dimension --
-    is no crop either. Errors of the render are raised as they are. With
-    ``artifact_id``, whether a source the Toolbox no longer stores is sent
-    again is the client's setting (``resend_file_on_missing_artifact``), not
-    the operation's.
+    used (absent, or with a non-finite coordinate). No crop either when the
+    Toolbox applied a region thinner than ``min_side``. Errors of the render
+    are raised as they are. With ``artifact_id``, whether a source the Toolbox
+    no longer stores is sent again is the client's setting
+    (``resend_file_on_missing_artifact``), not the operation's.
     """
     if page_number < 1:
         return FormulaCrop(None, page_number, reason="no page")
-    clip, origin = raw_clip(box)
+    clip, origin = best_effort_clip(box)
     if clip is None:
         return FormulaCrop(None, page_number, reason="no usable box")
-    left, top, right, bottom = clip
-    parameters: dict[str, Any] = {
-        "page_number": page_number,
-        "dpi": dpi,
-        "raw_clip": {
-            "left": left,
-            "top": top,
-            "right": right,
-            "bottom": bottom,
-            "coord_origin": origin,
-        },
-        "clip_min_side": min_side,
-        "clip_policy": RENDER_CLIP_POLICY,
-    }
+    parameters = {"page_number": page_number, "dpi": dpi, "clip": clip, "clip_origin": origin}
     page = await pdf.render(
         source,
         artifact_id,
         page_number=page_number,
         dpi=dpi,
-        raw_clip=clip,
-        raw_clip_origin=origin,
-        clip_min_side=min_side,
-        clip_policy=RENDER_CLIP_POLICY,
+        clip=clip,
+        clip_origin=origin,
         use_remote_cache=use_remote_cache,
     )
     step = Step(RENDER_CAPABILITY, pdf.provider, parameters)
-    if page.clip is None or page.image is None:
-        # Only ``shrink_to`` answers without a render, and this call sends
-        # none: an answer without an image is outside what the crop can use.
-        return FormulaCrop(None, page_number, reason="no render", step=step)
     left, top, right, bottom = page.clip
     if right - left < min_side or bottom - top < min_side:
         return FormulaCrop(None, page_number, page.clip, reason="crop too small", step=step)
-    return FormulaCrop(
-        page.image,
-        page_number,
-        page.clip,
-        step=step,
-        artifact_id=page.artifact_id,
-    )
+    return FormulaCrop(page.image, page_number, page.clip, step=step)
 
 
 async def recognize_formula(
     math: ToolboxMathClient,
+    image: bytes,
     *,
-    artifact_id: str | None = None,
-    image: bytes | None = None,
-    text_layer_hint: str | None = None,
-    region_target: dict[str, Any] | None = None,
-    separate_equation_number: bool = True,
+    language: str = "pt-BR",
     use_remote_cache: bool | None = None,
-) -> FormulaRecognition:
-    """``math.recognize@2`` on a region, by artifact reference or by upload.
+) -> FormulaCandidates:
+    """``math.recognize`` on ``image``, with its LaTeX candidates ranked.
 
-    ``artifact_id`` is the reference the render returned, which is what the
-    capability takes: the image is never downloaded and re-uploaded. ``image``
-    is the fallback for a caller that only holds bytes (a saved crop read from
-    disk), which the execution envelope resolves for the provider.
-
-    An image the Toolbox refused raises ``ToolboxInvalidInput``; an answer
-    outside the published contract -- an unknown outcome, a ``recognized``
-    result without a candidate, a ``legitimate_absence`` carrying one --
-    raises ``ToolboxProviderOutputInvalid``. Neither is "no formula": only the
-    explicit ``legitimate_absence`` outcome is, and it is a successful answer
-    with no candidate.
+    An answer without LaTeX is an empty list; an image the Toolbox refused
+    raises ``ToolboxInvalidInput``.
     """
-    parameters: dict[str, Any] = {
-        "text_layer_hint": text_layer_hint,
-        "region_target": region_target,
-        "separate_equation_number": separate_equation_number,
-    }
-    if artifact_id is not None:
-        recognition = await math.recognize_v2_result(
-            artifact_id=artifact_id,
-            text_layer_hint=text_layer_hint,
-            region_target=region_target,
-            separate_equation_number=separate_equation_number,
-            use_remote_cache=use_remote_cache,
+    with tempfile.TemporaryDirectory(prefix="acessilia-formula-") as directory:
+        path = Path(directory) / "formula.png"
+        path.write_bytes(image)
+        envelope = await math.recognize(
+            file_path=path, language=language, use_remote_cache=use_remote_cache
         )
-    elif image is not None:
-        with tempfile.TemporaryDirectory(prefix="acessilia-formula-") as directory:
-            path = Path(directory) / "formula.png"
-            path.write_bytes(image)
-            recognition = await math.recognize_v2_result(
-                file_path=path,
-                text_layer_hint=text_layer_hint,
-                region_target=region_target,
-                separate_equation_number=separate_equation_number,
-                use_remote_cache=use_remote_cache,
-            )
-    else:
-        raise ValueError("recognize_formula needs an artifact_id or an image")
-    return FormulaRecognition(
-        recognition,
-        Step(
-            RECOGNIZE_CAPABILITY,
-            math.recognize_v2_provider,
-            {key: value for key, value in parameters.items() if value is not None},
-        ),
+    candidates = ranked_latex_candidates(recognized_formulas(envelope.get("document")))
+    return FormulaCandidates(
+        candidates, Step(RECOGNIZE_CAPABILITY, math.provider, {"language": language})
     )
 
 
@@ -428,14 +307,12 @@ async def formula_chain(
     dpi: int = FORMULA_CROP_DPI,
     min_side: float = FORMULA_CROP_MIN_SIDE,
     language: str = "pt-BR",
-    text_layer_hint: str | None = None,
     use_remote_cache: bool | None = None,
 ) -> FormulaChain:
     """Crop, recognize, then convert and verbalize the ``candidate``-th candidate (1-based).
 
     Stops after the crop when there is none, and after recognition when there
-    is no candidate of that rank (``legitimate_absence`` included). Errors are
-    raised as the steps raise them.
+    is no candidate of that rank. Errors are raised as the steps raise them.
     """
     if candidate < 1:
         raise ValueError("candidate is 1-based")
@@ -452,16 +329,11 @@ async def formula_chain(
     if crop.image is None:
         return FormulaChain(crop, None, "", None)
     found = await recognize_formula(
-        math,
-        artifact_id=crop.artifact_id,
-        image=crop.image,
-        text_layer_hint=text_layer_hint,
-        use_remote_cache=use_remote_cache,
+        math, crop.image, language=language, use_remote_cache=use_remote_cache
     )
-    candidates = found.recognition.candidates
-    if len(candidates) < candidate:
+    if len(found.candidates) < candidate:
         return FormulaChain(crop, found, "", None)
-    latex = candidates[candidate - 1].latex
+    latex = found.candidates[candidate - 1]["latex"]
     speech = await speak_formula(
         math, latex, language=language, use_remote_cache=use_remote_cache
     )
@@ -471,16 +343,15 @@ async def formula_chain(
 __all__ = [
     "FORMULA_CROP_DPI",
     "FORMULA_CROP_MIN_SIDE",
+    "FormulaCandidates",
     "FormulaChain",
     "FormulaCrop",
-    "FormulaRecognition",
     "FormulaSpeech",
     "FormulaText",
     "Step",
     "convert_formula",
     "crop_formula_region",
     "formula_chain",
-    "raw_clip",
     "recognize_formula",
     "speak_formula",
     "verbalize_formula",
