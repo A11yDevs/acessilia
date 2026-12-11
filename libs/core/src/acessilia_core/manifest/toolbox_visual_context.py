@@ -33,8 +33,7 @@ counts (RC-1). The Core computes the record's ``input_digest`` before the call
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
@@ -51,8 +50,10 @@ from acessilia_core.manifest.models import MediaFacts, ProcessingManifest
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     PROPAGATING_ERRORS,
     UNKNOWN_OUTCOME_ERRORS,
+    OutcomeMixin,
     VerifiedBinding,
     journal_identity,
+    open_client,
     request_digest,
     retryable,
     terminal_state,
@@ -63,6 +64,7 @@ from acessilia_core.manifest.visual_context_wire import (
     CAPABILITY,
     COMPOSITION,
     CONTRACT,
+    UPLOAD_NAME,
     DeduplicateAnswer,
     OwnershipAnswer,
     OwnershipDecision,
@@ -74,7 +76,6 @@ from acessilia_core.manifest.visual_context_wire import (
     parse_ownership,
 )
 from acessilia_core.ports import RunPorts, remote_operation
-from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
 from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
 
@@ -118,7 +119,7 @@ AnswerT = TypeVar("AnswerT", OwnershipAnswer, DeduplicateAnswer)
 
 
 @dataclass(frozen=True)
-class VisualContextOutcome(Generic[AnswerT]):
+class VisualContextOutcome(OutcomeMixin, Generic[AnswerT]):
     """One logical operation: its batches, its typed answer and its failure.
 
     A failed batch leaves the whole operation without an answer, so the caller
@@ -131,10 +132,6 @@ class VisualContextOutcome(Generic[AnswerT]):
     failure: VisualContextFailure | None = None
     answer: AnswerT | None = None
     target_ids: tuple[str, ...] = ()
-
-    @property
-    def ok(self) -> bool:
-        return self.failure is None and self.answer is not None
 
     def _targets(self, batches: Iterable[VisualContextBatch]) -> tuple[str, ...]:
         identifiers: list[str] = []
@@ -267,24 +264,21 @@ class _BatchFailure(Exception):
 # ── The call ─────────────────────────────────────────────────────────────────
 
 
-@asynccontextmanager
-async def _client(toolbox: ToolboxConfig) -> AsyncIterator[ToolboxVisualContextClient]:
-    """One capability client for one logical operation, closed afterwards."""
-    client = make_toolbox_client(ToolboxVisualContextClient, toolbox)
-    try:
-        yield client
-    finally:
-        await client.close()
+def _field(
+    request: Mapping[str, Any], key: str, field: str, cast: Any
+) -> tuple[Any, ...]:
+    """One list of values a request carries, keyed by its own property."""
+    return tuple(cast(item[field]) for item in request.get(key) or ())
 
 
 def _pages(request: Mapping[str, Any]) -> tuple[int, ...]:
     """The page numbers a request names (a deduplication request names none)."""
-    return tuple(int(page["page_number"]) for page in request.get("pages") or ())
+    return _field(request, "pages", "page_number", int)
 
 
 def _elements(request: Mapping[str, Any]) -> tuple[str, ...]:
     """The element ids an ownership request covers."""
-    return tuple(str(item["id"]) for item in request.get("elements") or ())
+    return _field(request, "elements", "id", str)
 
 
 async def _answer(
@@ -316,8 +310,11 @@ async def _answer(
         # operation context; only a journaled call's id reaches the record.
         fallback_task_id=str(manifest.source.document_id),
     ) as identifier:
-        envelope = await client.analyze(
-            request, use_remote_cache=toolbox.use_remote_cache
+        envelope = await client.execute_json(
+            CAPABILITY,
+            request,
+            name=UPLOAD_NAME,
+            use_remote_cache=toolbox.use_remote_cache,
         )
         operation_id = None if operations is None else identifier
     document = verified_document(
@@ -420,7 +417,7 @@ async def analyze_ownership(
     executed: list[VisualContextBatch] = []
     ownership: dict[str, OwnershipDecision] = {}
     contexts: dict[str, PictureContext] = {}
-    async with _client(toolbox) as client:
+    async with open_client(ToolboxVisualContextClient, toolbox) as client:
         for request in requests:
             try:
                 document, binding, operation_id = await _answer(
@@ -510,7 +507,7 @@ async def deduplicate_description(
             ),
             target_ids=exc.element_ids,
         )
-    async with _client(toolbox) as client:
+    async with open_client(ToolboxVisualContextClient, toolbox) as client:
         try:
             document, binding, operation_id = await _answer(
                 client,

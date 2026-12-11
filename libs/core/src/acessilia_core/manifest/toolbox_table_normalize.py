@@ -37,8 +37,7 @@ deterministic and does not keep the run out of the cache; an outage does.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -55,8 +54,10 @@ from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     PROPAGATING_ERRORS,
     UNKNOWN_OUTCOME_ERRORS,
+    OutcomeMixin,
     VerifiedBinding,
     journal_identity,
+    open_client,
     request_digest,
     retryable,
     terminal_state,
@@ -64,8 +65,8 @@ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     verified_document,
 )
 from acessilia_core.ports import RunPorts, remote_operation
-from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox.clients import ToolboxTableNormalizeClient
+from acessilia_sdk.toolbox.clients.table_normalize import UPLOAD_NAME
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
@@ -319,7 +320,7 @@ class TableNormalizeFailure:
 
 
 @dataclass(frozen=True)
-class NormalizeOutcome:
+class NormalizeOutcome(OutcomeMixin):
     """One ``normalize_structured`` call: its answer, its record and its failure."""
 
     operation: str = "normalize_structured"
@@ -327,10 +328,6 @@ class NormalizeOutcome:
     answer: LinearizabilityAnswer | None = None
     failure: TableNormalizeFailure | None = None
     element_id: str = ""
-
-    @property
-    def ok(self) -> bool:
-        return self.failure is None and self.answer is not None
 
     def decisions(
         self, *, applied: str, reason: str | None
@@ -398,15 +395,6 @@ class NormalizeOutcome:
 # ── The call ─────────────────────────────────────────────────────────────────
 
 
-@asynccontextmanager
-async def _client(toolbox: ToolboxConfig) -> AsyncIterator[ToolboxTableNormalizeClient]:
-    client = make_toolbox_client(ToolboxTableNormalizeClient, toolbox)
-    try:
-        yield client
-    finally:
-        await client.close()
-
-
 async def _answer(
     client: ToolboxTableNormalizeClient,
     request: dict[str, Any],
@@ -434,8 +422,11 @@ async def _answer(
         request_fingerprint=fingerprint,
         fallback_task_id=str(manifest.source.document_id),
     ) as identifier:
-        envelope = await client.normalize(
-            request, use_remote_cache=toolbox.use_remote_cache
+        envelope = await client.execute_json(
+            CAPABILITY,
+            request,
+            name=UPLOAD_NAME,
+            use_remote_cache=toolbox.use_remote_cache,
         )
         operation_id = None if operations is None else identifier
     document = verified_document(
@@ -561,7 +552,7 @@ async def verify_linearizable(
             raise TableRequestTooLarge(element_id, "the request exceeds 8 MiB")
     except TableRequestTooLarge as exc:
         return _refused(element_id, exc)
-    async with _client(toolbox) as client:
+    async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
         try:
             document, binding, operation_id = await _answer(
                 client,

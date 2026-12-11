@@ -289,8 +289,13 @@ class VisualContextRecorder:
     def install(self, monkeypatch: pytest.MonkeyPatch) -> "VisualContextRecorder":
         recorder = self
 
-        async def analyze(
-            self: Any, request: dict[str, Any], *, use_remote_cache: bool = True
+        async def execute_json(
+            self: Any,
+            capability_id: str,
+            request: dict[str, Any],
+            *,
+            name: str,
+            use_remote_cache: bool = True,
         ) -> dict[str, Any]:
             recorder.requests.append(request)
             if recorder.fail_with is not None and (
@@ -303,7 +308,7 @@ class VisualContextRecorder:
                 recorder.mutate(envelope["document"])
             return envelope
 
-        monkeypatch.setattr(ToolboxVisualContextClient, "analyze", analyze)
+        monkeypatch.setattr(ToolboxVisualContextClient, "execute_json", execute_json)
         return recorder
 
     def operations(self, operation: str) -> list[dict[str, Any]]:

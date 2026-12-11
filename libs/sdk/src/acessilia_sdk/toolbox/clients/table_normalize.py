@@ -13,8 +13,6 @@ client only moves the request/response bytes.
 
 from __future__ import annotations
 
-from typing import Any
-
 from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
 
 CAPABILITY = "document.table.normalize"
@@ -25,19 +23,6 @@ UPLOAD_NAME = "table-normalize-request.json"
 
 class ToolboxTableNormalizeClient(ToolboxCapabilityClient):
     provider_key = "toolbox_table_normalize_provider"
-
-    async def normalize(
-        self, request: dict[str, Any], *, use_remote_cache: bool = True
-    ) -> dict[str, Any]:
-        """Send one ``table-normalize-request@1`` object, return the full envelope.
-
-        The Toolbox response envelope nests the ``table-normalize-result@1``
-        payload under ``document``; the caller unwraps and verifies it (this
-        client performs no contract validation of its own).
-        """
-        return await self.execute_json(
-            CAPABILITY, request, name=UPLOAD_NAME, use_remote_cache=use_remote_cache
-        )
 
 
 __all__ = ["CAPABILITY", "UPLOAD_NAME", "ToolboxTableNormalizeClient"]

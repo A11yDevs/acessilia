@@ -46,6 +46,9 @@ CAPABILITY = "document.visual.context@1"
 CONTRACT = "visual-context@1"
 COMPOSITION = "visual-context/1.0.0"
 
+#: The request file name the capability receives, as ``:execute`` reads it.
+UPLOAD_NAME = "visual-context-request.json"
+
 #: The published request bounds (``schemas/visual-context-request@1.json``).
 MAX_PAGES = 2_000
 MAX_ELEMENTS = 20_000
@@ -96,21 +99,6 @@ class OwnershipDecision:
     owner_picture_id: str | None
     confidence: float
     reason: str
-
-    def to_metadata(self) -> dict[str, Any]:
-        """The ``metadata["visual_text_ownership"]`` payload the payload reads.
-
-        ``owner_id`` appears only when a picture owns the element, as the
-        in-process decision wrote it (#653).
-        """
-        payload: dict[str, Any] = {
-            "role": self.role,
-            "confidence": self.confidence,
-            "reason": self.reason,
-        }
-        if self.owner_picture_id is not None:
-            payload["owner_id"] = self.owner_picture_id
-        return payload
 
 
 @dataclass(frozen=True)

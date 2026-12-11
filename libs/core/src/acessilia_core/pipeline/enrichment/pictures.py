@@ -118,11 +118,6 @@ class VisualContextUnavailable(Exception):
     unit whose annotation is missing, not a cause to re-record.
     """
 
-    def __init__(self, detail: str) -> None:
-        super().__init__(detail)
-        self.detail = detail
-
-
 #: The fields a completed fold writes with the answer it accepted. A manifest
 #: can lose only the completion flag (an older version, a hand edit); the
 #: fields and the text still say the picture was answered (#681).
@@ -680,7 +675,16 @@ def _apply_ownership(manifest: ProcessingManifest, answer: OwnershipAnswer) -> N
     for element in manifest.elements:
         decision = answer.ownership.get(element.id)
         if decision is not None and decision.role != "document_text":
-            element.metadata["visual_text_ownership"] = decision.to_metadata()
+            element.metadata["visual_text_ownership"] = {
+                "role": decision.role,
+                "confidence": decision.confidence,
+                "reason": decision.reason,
+                **(
+                    {"owner_id": decision.owner_picture_id}
+                    if decision.owner_picture_id is not None
+                    else {}
+                ),
+            }
         else:
             element.metadata.pop("visual_text_ownership", None)
     for element in manifest.elements:

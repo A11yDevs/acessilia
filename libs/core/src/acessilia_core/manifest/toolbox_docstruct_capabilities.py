@@ -25,12 +25,12 @@ capabilities replace left the Core with this migration (spec §7 of #1135).
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from acessilia_core.hashing import canonical_json
+from acessilia_core.hashing import json_sha256
 from acessilia_core.ports import CallOperationSlot
 from acessilia_core.remote_call_correlation import (
     call_request_fingerprint,
@@ -88,10 +88,33 @@ DETERMINISTIC_ERRORS: tuple[type[Exception], ...] = (
 VERSION_KEYS: tuple[str, ...] = ("composition", "provider", "docstruct")
 
 
+@asynccontextmanager
+async def open_client(client_cls: type[Any], toolbox: Any) -> AsyncIterator[Any]:
+    """One capability client for one logical operation, closed afterwards."""
+    from acessilia_core.toolbox.toolbox_client import make_toolbox_client
+
+    client = make_toolbox_client(client_cls, toolbox)
+    try:
+        yield client
+    finally:
+        await client.close()
+
+
+class OutcomeMixin:
+    """What both seams' outcomes share: the answer, the failure and ``ok``."""
+
+    failure: Any
+    answer: Any
+
+    @property
+    def ok(self) -> bool:
+        """Whether the operation produced an answer the caller may adopt."""
+        return self.failure is None and self.answer is not None
+
+
 def digest(value: Any) -> str:
     """``sha256:`` over the Core's canonical JSON serialization of ``value``."""
-    encoded = canonical_json(value).encode("utf-8")
-    return "sha256:" + hashlib.sha256(encoded).hexdigest()
+    return "sha256:" + json_sha256(value)
 
 
 def request_digest(request: Mapping[str, Any]) -> str:
@@ -225,6 +248,8 @@ __all__ = [
     "digest",
     "journal_identity",
     "manifest_revision",
+    "open_client",
+    "OutcomeMixin",
     "request_digest",
     "retryable",
     "terminal_state",
