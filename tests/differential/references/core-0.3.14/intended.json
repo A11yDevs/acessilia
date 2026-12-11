@@ -11,50 +11,44 @@
       "path": "/metadata/pddl_toolbox_availability/degraded_methods",
       "expected": {},
       "reason": "core 0.3.16 (#848): the gate reports the methods that may run degraded"
+    },
+    {
+      "kind": "added",
+      "path": "*/metadata/formula_recognition/provenance",
+      "expected": {
+        "capability": "math.recognize",
+        "capability_version": 2,
+        "provider": "rapid-latex-ocr",
+        "provider_version": "0.1",
+        "docstruct_version": "0.6.2",
+        "cache_hit": false,
+        "recognition_mode": "remote_ocr"
+      },
+      "reason": "core 0.3.x (#1131, C-08): the formula recognition records the provenance math.recognize@2 publishes -- cache_hit, provider, provider_version, recognition_mode and docstruct_version -- so a stored reading can be audited and invalidated when the provider changes"
+    },
+    {
+      "kind": "added",
+      "path": "*/metadata/formula_recognition_failure",
+      "expected": "no_formula_in_region",
+      "reason": "core 0.3.x (#1131, C-08): math.recognize@2 publishes an explicit legitimate_absence for a region the provider states holds no formula, and the core records it instead of paying the vision model to read the region again"
+    },
+    {
+      "kind": "removed",
+      "path": "*/metadata/formula_recognition",
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula keeps its text-layer text and records no text-layer refusal"
+    },
+    {
+      "kind": "removed",
+      "path": "*/metadata/formula_text_layer",
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula keeps its text-layer text and records no text-layer refusal"
     }
   ],
   "formulas": [
-    {
-      "kind": "added",
-      "path": "/sections/0/blocks/4/metadata/formula_recognition",
-      "expected": {
-        "confidence": 0.95,
-        "method": "vision",
-        "text_agreement": 1.0
-      },
-      "reason": "core 0.3.15 (M3, #846): a formula the vision model finds while the plan runs gets the formula LaTeX step again, as before 0.3.14; 0.3.14 skipped it",
-      "id": "pic1"
-    },
-    {
-      "kind": "added",
-      "path": "/sections/0/blocks/4/metadata/formula_text_layer",
-      "expected": "E = mc^2",
-      "reason": "core 0.3.15 (M3, #846): a formula the vision model finds while the plan runs gets the formula LaTeX step again, as before 0.3.14; 0.3.14 skipped it",
-      "id": "pic1"
-    },
     {
       "kind": "changed",
       "path": "/sections/0/blocks/4/metadata/surrounding_text/1",
       "expected": "s ( t ) = t 3",
       "reason": "core 0.3.15 (M3): the formula LaTeX runs inside the plan, after the descriptions, so a description's surrounding text has a nearby formula's extracted text again, as before 0.3.14",
-      "id": "pic1"
-    },
-    {
-      "kind": "added",
-      "path": "/metadata/pages/0/blocks/4/metadata/formula_recognition",
-      "expected": {
-        "confidence": 0.95,
-        "method": "vision",
-        "text_agreement": 1.0
-      },
-      "reason": "core 0.3.15 (M3, #846): a formula the vision model finds while the plan runs gets the formula LaTeX step again, as before 0.3.14; 0.3.14 skipped it",
-      "id": "pic1"
-    },
-    {
-      "kind": "added",
-      "path": "/metadata/pages/0/blocks/4/metadata/formula_text_layer",
-      "expected": "E = mc^2",
-      "reason": "core 0.3.15 (M3, #846): a formula the vision model finds while the plan runs gets the formula LaTeX step again, as before 0.3.14; 0.3.14 skipped it",
       "id": "pic1"
     },
     {

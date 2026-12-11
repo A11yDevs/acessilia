@@ -19,7 +19,7 @@ from acessilia_core.pipeline.formula_conversions import (
 )
 from acessilia_core.planning.causal_engine import CausalPlanningResult
 
-FULL = frozenset({"math.recognize@1", "math.convert@2", "math.verbalize@2"})
+FULL = frozenset({"math.recognize@2", "math.convert@2", "math.verbalize@2"})
 LATEX = r"a(b+c) = \frac{1}{2}"
 
 
@@ -72,7 +72,7 @@ def test_a_formula_is_converted_verbalized_and_delivered():
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
     assert report.calls == {"math.convert@2": 1, "math.verbalize@2": 1} and report.replans == 0
     # Recognition has no handler, so it is never offered.
-    assert report.withdrawn == {"math.recognize@1": "no-handler"}
+    assert report.withdrawn == {"math.recognize@2": "no-handler"}
     assert planner.calls == [frozenset({"math.convert@2", "math.verbalize@2"})]
 
 

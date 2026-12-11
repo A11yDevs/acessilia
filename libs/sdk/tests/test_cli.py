@@ -802,7 +802,7 @@ CROP = b"\x89PNG\r\n\x1a\nformula-crop"
 CROP_ID = "sha256:" + hashlib.sha256(CROP).hexdigest()
 RENDERED = {
     "status": "succeeded",
-    "capability": "pdf.render@2",
+    "capability": "pdf.render@3",
     "provider": "pymupdf-pdf",
     "document": {
         "artifact_id": CROP_ID,
@@ -819,6 +819,12 @@ RENDERED = {
         "height_px": 111,
         "source_media_type": "application/pdf",
         "source_filename": "source.pdf",
+        "applied": True,
+        "binding": {
+            "request_fingerprint": "sha256:" + "0" * 64,
+            "input_digest": "sha256:" + "1" * 64,
+            "versions": {"composition": "1", "provider": "1.25.0"},
+        },
     },
 }
 
@@ -835,7 +841,26 @@ def _serve_formula_chain(router: respx.MockRouter) -> dict[str, respx.Route]:
             return_value=httpx.Response(200, json=RENDERED)
         ),
         "recognize": router.post(f"{A}/v1/capabilities/math.recognize:execute").mock(
-            return_value=answer("math.recognize", {"formulas": [{"latex": "x^2", "confidence": 0.9}]})
+            return_value=answer(
+                "math.recognize",
+                {
+                    "contract": "math-recognition@2",
+                    "outcome": "recognized",
+                    "candidates": [
+                        {"latex": "x^2", "confidence": 0.9, "text_layer_agreement": None}
+                    ],
+                    "equation_number": {"label": "", "stripped_latex": ""},
+                    "provenance": {
+                        "capability": "math.recognize",
+                        "capability_version": 2,
+                        "provider": "rapid-latex-ocr",
+                        "provider_version": "1.0.4",
+                        "docstruct_version": "0.6.2",
+                        "cache_hit": False,
+                        "recognition_mode": "remote_ocr",
+                    },
+                },
+            )
         ),
         "convert": router.post(f"{A}/v1/capabilities/math.convert:execute").mock(
             return_value=answer("math.convert", {"mathml": "<math><msup/></math>"})

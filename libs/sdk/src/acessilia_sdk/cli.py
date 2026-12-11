@@ -199,7 +199,7 @@ def _formula_parser(commands) -> None:
     formula.add_argument(
         "--candidate", type=int, default=1, metavar="N", help="candidate to speak (1-based)"
     )
-    formula.add_argument("--language", default="pt-BR", help="recognition and speech language")
+    formula.add_argument("--language", default="pt-BR", help="speech language")
     formula.add_argument("--dpi", type=int, default=FORMULA_CROP_DPI, help="crop resolution")
     formula.add_argument("--recognize-provider", help="math.recognize provider")
     formula.add_argument("--transform-provider", help="math.convert and math.verbalize provider")
@@ -373,7 +373,11 @@ def formula_document(chain: FormulaChain) -> dict[str, Any]:
             "size_bytes": len(crop.image) if crop.image is not None else None,
             "reason": crop.reason,
         },
-        "candidates": chain.candidates.candidates if chain.candidates is not None else None,
+        "candidates": (
+            [asdict(candidate) for candidate in chain.recognition.recognition.candidates]
+            if chain.recognition is not None
+            else None
+        ),
         "latex": chain.latex,
         "mathml": chain.speech.mathml if chain.speech is not None else None,
         "verbalization": chain.speech.verbalization if chain.speech is not None else None,
@@ -593,7 +597,13 @@ async def _dataset(ctx: _Context, args: argparse.Namespace) -> None:
 
 async def _formula(ctx: _Context, args: argparse.Namespace, box: _Box) -> None:
     pdf = ctx.client(ToolboxPdfClient)
-    recognize = {"provider": args.recognize_provider} if args.recognize_provider else {}
+    # ``math.recognize@2`` binds its own provider, on its own key, so the
+    # capability version the formula command calls is the one selected.
+    recognize = (
+        {"recognize_v2_provider": args.recognize_provider}
+        if args.recognize_provider
+        else {}
+    )
     math = ctx.client(
         ToolboxMathClient, transform_provider=args.transform_provider, **recognize
     )

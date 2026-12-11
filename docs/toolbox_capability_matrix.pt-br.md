@@ -85,6 +85,8 @@ Legenda de **Caminho de chamada**: como o core alcança a capacidade.
 | `text.postprocess` | **ausente** | — | `pure-text` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `music.omr` | **ausente** | — | `homr`, `audiveris` | pendente: cliente e obrigação/método/handler acionados por evidência |
 | `document.text.guard_repetition` | **ausente** | — | `docstruct-repetition` | pendente: rastreado separadamente (#992), fora do escopo de #1117/C-01 |
+| `document.visual.context` | **ausente** | — | `docstruct-visual` | pendente: publicado pela Toolbox para C-10 (contexto visual), ainda sem cliente no Core; não consumido por esta fatia (#1131) |
+| `document.table.normalize` | **ausente** | — | `docstruct-tables` | pendente: publicado pela Toolbox para C-10 (normalização de tabela), ainda sem cliente no Core; não consumido por esta fatia (#1131) |
 | `cache.get` / `cache.put` | — (interno) | — | `valkey` | cache interno da Toolbox; não é capacidade pública |
 
 ## Deriva confirmada (no momento da revisão)

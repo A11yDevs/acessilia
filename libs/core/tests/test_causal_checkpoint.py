@@ -27,7 +27,7 @@ from acessilia_core.pipeline.formula_conversions import (
 )
 from acessilia_core.planning import causal_formulas
 
-FULL = frozenset({"math.recognize@1", "math.convert@2", "math.verbalize@2"})
+FULL = frozenset({"math.recognize@2", "math.convert@2", "math.verbalize@2"})
 LATEX = r"a(b+c) = \frac{1}{2}"
 
 
@@ -201,7 +201,7 @@ def test_a_changed_catalogue_migrates_and_offers_an_unavailable_capability_again
         _run(_manifest(), store, _registry(**down), on_step=_crash_after(2))
     assert store.payload["withdrawn"]["math.verbalize@2"] == "unavailable"
     calls = []
-    report = _run(_manifest(), store, _registry(calls), offered=FULL - {"math.recognize@1"})
+    report = _run(_manifest(), store, _registry(calls), offered=FULL - {"math.recognize@2"})
     assert report.resume.kind == "migrated" and "catalogue_sha256" in report.resume.reason
     assert "math.verbalize@2" not in report.withdrawn
     # The MathML accepted before the migration is reused, not converted again.
@@ -213,7 +213,7 @@ def test_a_domain_migration_keeps_exhausted_failures_and_drops_deliveries():
     payload = _saved()
     payload = _reseal(payload, withdrawn={"math.verbalize@2": "failures-exhausted", "math.convert@2": "unavailable"},
                       failures={"math.verbalize@2": 2})
-    decision, kept = decide_resume(payload, _identity(offered=FULL - {"math.recognize@1"}), _manifest())
+    decision, kept = decide_resume(payload, _identity(offered=FULL - {"math.recognize@2"}), _manifest())
     assert decision.kind == "migrated" and "catalogue_sha256" in decision.reason
     assert kept.withdrawn == {"math.verbalize@2": "failures-exhausted"}
     assert kept.failures == {"math.verbalize@2": 2} and kept.deliveries == {}

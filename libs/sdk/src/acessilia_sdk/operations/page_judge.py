@@ -50,6 +50,7 @@ from acessilia_sdk.toolbox.clients.adjudicate import (
     page_judgement_probability,
 )
 from acessilia_sdk.toolbox.clients.pdf import RENDER_CAPABILITY, ToolboxPdfClient
+from acessilia_sdk.toolbox.errors import ToolboxContractViolation
 
 #: Resolution of the page image sent to the judge.
 JUDGE_PAGE_DPI = 144
@@ -153,6 +154,12 @@ async def _render_judge_page(
         use_remote_cache=use_remote_cache,
     )
     parameters = {"page_number": page_number, "dpi": dpi, "max_side": max_side}
+    if page.image is None:
+        # Only ``shrink_to`` answers without a render, and this step sends none.
+        raise ToolboxContractViolation(
+            f"{RENDER_CAPABILITY} answered without an image "
+            f"({page.no_op_reason or 'no reason reported'})"
+        )
     return JudgePage(page.image, page_number, Step(RENDER_CAPABILITY, pdf.provider, parameters))
 
 
