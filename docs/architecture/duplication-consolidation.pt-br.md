@@ -399,13 +399,17 @@ clone de uma instrução falha nele.
 
 ## Reprodução
 
-Os comandos abaixo são a invocação registrada contra o baseline de novembro
-(`develop` em `b00636fc`), então são evidência histórica e não um script para a
-árvore atual: `libs/core/tests/test_fusion_agent.py` foi excluído pela
-[#1145](https://github.com/A11yDevs/acessilia/pull/1145) quando o `FusionAgent`
-foi retirado ([#1137](https://github.com/A11yDevs/acessilia/issues/1137)), e por
-isso a linha do pytest não resolve mais. Para a árvore atual, use
-`make test-all` ou o fluxo descrito em [testing.pt-br.md](../testing.pt-br.md).
+A linha do pytest abaixo é uma invocação histórica do trabalho de
+consolidação; ela ainda era válida antes da retirada do `FusionAgent` e não
+roda mais na árvore atual: `libs/core/tests/test_fusion_agent.py` foi excluído
+pela [#1145](https://github.com/A11yDevs/acessilia/pull/1145) quando o
+`FusionAgent` foi retirado
+([#1137](https://github.com/A11yDevs/acessilia/issues/1137)), e por isso a
+linha do pytest não resolve mais. Os comandos `scripts/` acima continuam
+atuais: a execução `--rev b00636fc` mede o baseline de novembro, e `--rev HEAD`
+com `check_duplication_ratchet.py` reportam esta árvore. Para a árvore atual,
+use `make test-all` ou o fluxo descrito em
+[testing.pt-br.md](../testing.pt-br.md).
 
 ```bash
 python scripts/architecture_quality.py --rev b00636fc   # baseline inicial

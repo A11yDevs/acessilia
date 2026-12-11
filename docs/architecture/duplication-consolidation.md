@@ -393,12 +393,14 @@ one-statement clone fails it.
 
 ## Reproduction
 
-The commands below are the invocation recorded against the November baseline
-(`develop` at `b00636fc`), so they are historical evidence rather than a script
-for the current tree: `libs/core/tests/test_fusion_agent.py` was deleted by
+The pytest line below is a historical invocation from the consolidation work; it
+was still valid before the `FusionAgent` retirement and no longer runs against
+the current tree: `libs/core/tests/test_fusion_agent.py` was deleted by
 [#1145](https://github.com/A11yDevs/acessilia/pull/1145) when `FusionAgent` was
-retired ([#1137](https://github.com/A11yDevs/acessilia/issues/1137)), and that
-pytest line therefore no longer resolves. For the current tree, use
+retired ([#1137](https://github.com/A11yDevs/acessilia/issues/1137)), so that
+line no longer resolves. The `scripts/` commands above remain current: the
+`--rev b00636fc` run measures the November baseline, and `--rev HEAD` with
+`check_duplication_ratchet.py` report this tree. For the current tree, use
 `make test-all` or the workflow in [testing.md](../testing.md).
 
 ```bash
