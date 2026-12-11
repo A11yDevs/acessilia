@@ -189,7 +189,7 @@ def fold_vision_formula_reading(
         return "unanswered"
     gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
     reading = normalize_latex(output.formula_latex or "")
-    latex = gate.accept_local(
+    latex = gate.accept(
         "vision", reading, _local_agreement(reading, gate.text_layer)
     )
     if latex:

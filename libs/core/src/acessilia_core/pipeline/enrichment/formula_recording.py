@@ -54,11 +54,9 @@ class _TextLayerGate:
     run's threshold (``DocumentConfig.formula_text_agreement_min``) to the
     score the capability reported.
 
-    Only the fallback's reading is compared here (``accept_local``): the vision
-    model is not a Toolbox capability, so nothing scores it for this process,
-    and dropping the comparison would let a misread model answer replace the
-    text layer. The shared ``docstruct`` comparison is the same one the
-    capability uses, so both readings are judged by one rule.
+    A reading the Toolbox did not score -- the vision fallback's -- is compared
+    here (``formulas._local_agreement``), with the same shared ``docstruct``
+    comparison the capability uses, so both readings are judged by one rule.
 
     ``None`` is not a score: it means the capability observed nothing to
     compare -- no visible symbol on either side, or no hint sent. With
@@ -78,24 +76,13 @@ class _TextLayerGate:
         self.agreement: float | None = None
 
     def accept(self, method: str, latex: str, score: float | None) -> str:
-        """``latex`` when the capability's ``score`` meets the threshold.
+        """``latex`` when ``score`` meets the threshold, else ``""``.
 
-        ``score`` is ``math.recognize@2``'s own ``text_layer_agreement``; this
-        process applied no comparison of its own to it.
+        ``score`` is the reading's agreement with the text layer:
+        ``math.recognize@2``'s own ``text_layer_agreement`` for its candidates,
+        and the comparison this process runs (``formulas._local_agreement``)
+        for the fallback's reading, which no capability scored for it.
         """
-        return self._judge(method, latex, score)
-
-    def accept_local(self, method: str, latex: str, score: float | None) -> str:
-        """``latex`` when a score this process computed meets the threshold.
-
-        The vision fallback's reading: the model runs in this process, so the
-        caller compares it with the text layer (``_local_agreement``) and hands
-        the score in, exactly as the capability's own score is handed in for
-        its candidates.
-        """
-        return self._judge(method, latex, score)
-
-    def _judge(self, method: str, latex: str, score: float | None) -> str:
         if not latex or not self.text_layer:
             return latex
         if score is None or score < self.agreement_min:

@@ -705,7 +705,7 @@ class _FormulaEnrichment:
             return _VisionReading(latex="", confidence=None, reclassified=True)
         if output.kind == "formula":
             reading = normalize_latex(output.formula_latex or "")
-            latex = gate.accept_local(
+            latex = gate.accept(
                 "vision", reading, _local_agreement(reading, gate.text_layer)
             )
             return _VisionReading(
