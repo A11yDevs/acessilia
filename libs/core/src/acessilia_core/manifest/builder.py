@@ -687,14 +687,14 @@ def _heading_gap_facts_correlate(
 ) -> bool:
     """Whether every fact still names an actual heading at its reported level.
 
-    The reading-order path rejects an id-set mismatch (``_apply_reading_order_facts``);
-    heading-gap facts need the same correlation, and more than an id lookup,
-    because a dangling target here silently seeds an ``Observation``/``Obligation``
-    pair instead of raising -- ``_append_processing_needs`` appends to an
-    already-validated manifest, past the model's own reference checks (#804
-    F1a, RV-02). A fact naming an element this document does not have, or one
-    that is not a title/heading, or whose level no longer matches, no longer
-    describes this document (ADR-0032: correlate beyond the target id).
+    ``_apply_reading_order_facts`` raises on a mismatch; this gate instead lets
+    ``_derive_heading_gap_needs`` fall back silently to ``_local_heading_gaps``.
+    Proportional to blast radius: a wrong order corrupts the whole element
+    sequence, an unapplied gap only forgoes a locally recomputed optimization,
+    so a third correlated fact type raises only when applying it could corrupt
+    the document. Correlation is stricter than an id lookup either way, since a
+    dangling target seeds an ``Observation``/``Obligation`` past the model's own
+    reference checks (#804 F1a, RV-02; ADR-0032: correlate beyond the id).
     """
     by_id = {element.id: element for element in elements}
     for fact in heading_gap_facts:

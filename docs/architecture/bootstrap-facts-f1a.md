@@ -16,7 +16,16 @@ the corrections [RV-01, RV-02, RV-03 and RV-06](#correlation-with-the-final-repr
 PR #1104's reviews required, after Toolbox's own staged producer
 preparation in [Toolbox PR #264](https://github.com/A11yDevs/acessilia-toolbox/pull/264).
 RV-04 and RV-05 were ACP-envelope format findings on a since-superseded PR
-comment, not on this code, and are not this document's concern.
+comment, not on this code, and are not this document's concern. A later
+revision (based on develop `46c168ea11751d93d19922e6c916627672f6a25a`, which
+merged #1152) integrates RV-07 and AR-01 from PR #1105's reviews
+([issue #1107](https://github.com/A11yDevs/acessilia/issues/1107)): the
+dual-routing drop is attributed to `pipeline/fusion.py::apply_page_routes`
+where it happens, the count matches the four sites that actually gate the
+facts, and the
+[correlation section](#correlation-with-the-final-representation-rv-01-rv-02-rv-03-rv-06)
+now states the failure mode and proportionality rule each correlated fact type
+follows.
 
 ## Inventory
 
@@ -57,7 +66,9 @@ itself a published contract and no shipped Toolbox revision emits it.
 
 ### Consumer change
 
-`builder.py` now takes this fork at each of the three sites:
+Four sites gate the facts: `builder.py` takes a consumer fork at three of
+them, and `pipeline/fusion.py` drops the facts at the fourth, upstream of the
+builder:
 
 - `_prepare_manifest_data`: `structural_identity.ids_normalized == True` skips
   the `normalize_element_ids` call entirely (the data is used as-is).
@@ -80,12 +91,19 @@ itself a published contract and no shipped Toolbox revision emits it.
   that correlation falls back to the local computation for the whole block
   instead of projecting a dangling target
   ([RV-02](#correlation-with-the-final-representation-rv-01-rv-02-rv-03-rv-06)).
-- `ToolboxManifestExtractor._fuse_dual_extractions`: when `apply_page_routes`
-  actually replaces an element with one adopted from the secondary provider,
-  any `bootstrap_facts` the primary response carried is dropped from the
-  returned envelope before the builder reads it, since the facts described
-  the pre-routing document
+- `pipeline/fusion.py::apply_page_routes`, called by
+  `ToolboxManifestExtractor._fuse_dual_extractions`: when routing actually
+  replaces an element with one adopted from the secondary provider, the
+  routing wrapper drops any `bootstrap_facts` the primary payload carried
+  before returning, since those facts described the pre-routing document
   ([RV-01](#correlation-with-the-final-representation-rv-01-rv-02-rv-03-rv-06)).
+  The guard lives in `apply_page_routes` and not in `_fuse_dual_extractions`
+  because the routing wrapper is where `replaced` is known -- the rejection
+  belongs where the mutation happens -- and because D4's 900-line module limit
+  ([`pddl-orchestrator-inventory.md`](pddl-orchestrator-inventory.md), enforced
+  by `tests/test_module_size.py`) had `toolbox_extractor.py` at exactly the
+  limit when this guard landed, with an empty grandfather list that may only
+  shrink, so the module could not take the additional lines.
 
 ## Guards (`libs/core/tests/test_manifest_bootstrap_facts_retirement.py`)
 
@@ -144,17 +162,26 @@ default behavior with facts absent.
   (slides)" gap below). Guarded by
   `test_reading_order_facts_are_not_applied_in_a_presentation_layout`.
 - **RV-01 -- dual page routing.** `ToolboxManifestExtractor._fuse_dual_extractions`
-  (`libs/core/src/acessilia_core/manifest/toolbox_extractor.py`) can return
-  `apply_page_routes`'s payload with elements adopted from the secondary
+  (`libs/core/src/acessilia_core/manifest/toolbox_extractor.py`) builds the
+  extraction envelope from the payload `pipeline/fusion.py::apply_page_routes`
+  returns, and that payload can carry elements adopted from the secondary
   provider for some pages; any `bootstrap_facts` the primary response
   carried described the primary-only document, before that adoption. When
-  `apply_page_routes` actually replaces an element (`replaced` non-empty),
-  `_fuse_dual_extractions` now drops `bootstrap_facts` from the returned
-  envelope before the builder ever sees it, falling back to local
-  computation the same way an absent fact already does. No page actually
-  replaced (a route with no matching secondary element, or routing
-  disabled) keeps the facts, since the document they describe did not
-  change. Guarded by `tests/test_toolbox_extractor_bootstrap_facts.py`.
+  `apply_page_routes` actually replaces an element (`replaced` non-empty), the
+  routing wrapper now drops `bootstrap_facts` from the payload it returns, so
+  the envelope `_fuse_dual_extractions` assembles never offers the builder a
+  fact describing a different document, falling back to local computation the
+  same way an absent fact already does. No page actually replaced (a route
+  with no matching secondary element, or routing disabled) keeps the facts,
+  since the document they describe did not change. The drop lives in
+  `apply_page_routes` rather than in `_fuse_dual_extractions` because the
+  routing wrapper is the one place the adoption and its `replaced` map are
+  known, and because D4's 900-line module limit
+  ([`pddl-orchestrator-inventory.md`](pddl-orchestrator-inventory.md),
+  `tests/test_module_size.py`) left `toolbox_extractor.py` at exactly 900
+  lines when this guard landed: re-deriving the rejection in the consumer
+  would buy nothing and would need room the module did not have. Guarded by
+  `tests/test_toolbox_extractor_bootstrap_facts.py`.
 - **RV-02 -- heading-gap target correlation.** Unlike the reading-order path,
   a heading-gap fact's projection into an `Observation`/`Obligation` happens
   after `ProcessingManifest.model_validate` already ran, past the model's
@@ -165,10 +192,22 @@ default behavior with facts absent.
   pass -- and requires more than id membership: the target must still be a
   `title`/`heading` element at the level the fact reports (ADR-0032:
   correlate beyond the target id). Any fact that fails this falls back to
-  the local `find_heading_gaps` computation for the whole block, mirroring
-  `_apply_reading_order_facts`'s rejection of an id-set mismatch. Guarded by
+  the local `find_heading_gaps` computation for the whole block. Guarded by
   `test_heading_gap_facts_naming_an_unknown_element_fall_back_to_local_detection`
   and `test_heading_gap_facts_with_a_level_mismatch_fall_back_to_local_detection`.
+- **Failure mode per fact type (AR-01).** The two correlated facts check the
+  same way and fail differently, in proportion to their blast radius.
+  `_apply_reading_order_facts` raises on an id-set mismatch, because a
+  wrongly applied order would silently corrupt the manifest's whole element
+  sequence: nothing downstream compares the applied order against the
+  document again, so Core has no way to detect it after the fact and must
+  stop. `_derive_heading_gap_needs` falls back silently instead, because an
+  unapplied heading-gap fact only forgoes an optimization that
+  `find_heading_gaps` recomputes safely and cheaply from the same elements,
+  for the whole block and without a partial result. A third correlated fact
+  type added under ADR-0032 follows the same rule: raise when applying a
+  stale fact could corrupt the document, fall back only when the local
+  computation is a safe and complete substitute for the fact itself.
 - **RV-03 -- full-manifest parity.** The nine original guards each prove one
   fact's call is suppressed and one output slice, not that a facts-supplied
   manifest actually equals the locally computed one, which is what MG-01
