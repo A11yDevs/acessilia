@@ -44,15 +44,18 @@ página alinhados.
 ## Resumo
 
 Medido em `develop` no `a1a68a7b`; as contagens estão atualizadas depois da
-[#1138](https://github.com/A11yDevs/acessilia/issues/1138).
+[#1138](https://github.com/A11yDevs/acessilia/issues/1138) e da
+[#1137](https://github.com/A11yDevs/acessilia/issues/1137).
 
-- **4 agentes: 0 estratégicos, 0 gerenciais, 4 operacionais, todos
+- **3 agentes: 0 estratégicos, 0 gerenciais, 3 operacionais, todos
   `legacy`.** O indicador "Agentes do Core classificados" da #735 foi fechado
   com os oito agentes daquela medição (8/8); depois a #1138 aposentou os
-  quatro que não tinham chamador no pipeline. Nenhum dos quatro restantes
-  é um agente operacional no sentido permanente: executam
-  ou encapsulam operações destinadas à Toolbox e não tomam decisões
-  adaptativas próprias (veja [Decomposição antes da migração](#decomposição-antes-da-migração)).
+  quatro que não tinham chamador no pipeline, e a #1137 aposentou o quinto,
+  o `FusionAgent`, quando suas operações já tinham migrado e ele também não
+  tinha chamador. Nenhum dos três restantes é um agente operacional no
+  sentido permanente: executam ou encapsulam operações destinadas à Toolbox
+  e não tomam decisões adaptativas próprias
+  (veja [Decomposição antes da migração](#decomposição-antes-da-migração)).
 - **O escopo é o pacote `acessilia_core.agents`, não todos os agentes do
   Core.** `PlannerAgent` (`planning/`) e `ExecutorAgent` (`execution/`) ficam
   fora dele. Pela função são estratégicos, e estão listados em
@@ -68,10 +71,10 @@ Medido em `develop` no `a1a68a7b`; as contagens estão atualizadas depois da
   `AI_CLIENT=toolbox` (ADR-0012), a chamada em si já passa pela Toolbox; os
   prompts, a validação da resposta, as novas tentativas e o cache de regiões
   ainda rodam no Core.
-- **Os envelopes Agno não rodam em produção.** Dois agentes envolvem métodos
-  determinísticos (`process`, `process_*`) num agente Agno (`build_agent`).
+- **O envelope Agno restante não roda em produção.** Um agente envolve um
+  método determinístico (`process`) num agente Agno (`build_agent`).
   Nenhum código de produção executa esse agente (`.agent.run`); o pipeline
-  chama os métodos diretamente.
+  chama o método diretamente.
 
 ## Agentes
 
@@ -129,7 +132,7 @@ separadas antes:
 | Validação técnica e transformação de resultados | Toolbox |
 | Contratos e transporte | Core SDK e contratos compartilhados |
 
-Nos quatro agentes de hoje, a separação já está limpa. As decisões ficam nos
+Nos três agentes de hoje, a separação já está limpa. As decisões ficam nos
 seus chamadores no Core: quais figuras recebem descrição
 (`pipeline/enrichment/pictures`), os orçamentos do estágio de tabelas
 (`pipeline/enrichment/tables`), a inspeção como método do plano
@@ -163,11 +166,9 @@ compensam é uma questão experimental (#774, #619).
    fórmulas" da ADR-0029. Cada uso vira uma capacidade não agêntica. O Core
    fica com a decisão de quando pedir uma e interpreta o resultado no
    contexto do plano.
-2. **Os métodos `process_*` do `FusionAgent`**, por método do plano, com a
-   migração do inventário do Docstruct.
-3. **`InformationalStructuralAgent`.** Uma capacidade composta de extração
+2. **`InformationalStructuralAgent`.** Uma capacidade composta de extração
    devolve o documento fundido; o Core deriva as obrigações a partir dele.
-4. **Os envelopes Agno.** Saem com seus agentes; nenhum roda em produção.
+3. **Os envelopes Agno.** Saem com seus agentes; nenhum roda em produção.
 
 Cada passo segue os passos do
 [inventário do Docstruct](docstruct-import-inventory.pt-br.md#como-uma-migração-diminui-a-allowlist):

@@ -42,15 +42,17 @@ page in step.
 ## Summary
 
 Measured on `develop` at `a1a68a7b`; the counts are updated after
-[#1138](https://github.com/A11yDevs/acessilia/issues/1138).
+[#1138](https://github.com/A11yDevs/acessilia/issues/1138) and
+[#1137](https://github.com/A11yDevs/acessilia/issues/1137).
 
-- **4 agents: 0 strategic, 0 managerial, 4 operational, all `legacy`.**
+- **3 agents: 0 strategic, 0 managerial, 3 operational, all `legacy`.**
   #735's indicator "Agentes do Core classificados" was closed with the eight
   agents of that measurement (8/8); #1138 then retired the four that had no
-  caller in the pipeline. None of the remaining four
-  is an operational agent in the permanent sense: they run or wrap
-  operations meant for the Toolbox, and take no adaptive decision of their
-  own (see [Decomposition before migration](#decomposition-before-migration)).
+  caller in the pipeline, and #1137 retired the fifth, `FusionAgent`, once
+  its operations had moved and it had no caller either. None of the
+  remaining three is an operational agent in the permanent sense: they run
+  or wrap operations meant for the Toolbox, and take no adaptive decision of
+  their own (see [Decomposition before migration](#decomposition-before-migration)).
 - **The scope is the package `acessilia_core.agents`, not every agent of the
   core.** `PlannerAgent` (`planning/`) and `ExecutorAgent` (`execution/`) are
   outside it. By function they are strategic, and they are listed under
@@ -66,10 +68,10 @@ Measured on `develop` at `a1a68a7b`; the counts are updated after
   `AI_CLIENT=toolbox` (ADR-0012) the call itself already goes through the
   Toolbox; the prompts, the validation of the answer, the retries and the
   region cache still run in the core.
-- **The Agno envelopes do not run in production.** Two agents wrap
-  deterministic methods (`process`, `process_*`) in an Agno agent
-  (`build_agent`). No production code runs that agent (`.agent.run`); the
-  pipeline calls the methods directly.
+- **The remaining Agno envelope does not run in production.** One agent
+  wraps a deterministic method (`process`) in an Agno agent (`build_agent`).
+  No production code runs that agent (`.agent.run`); the pipeline calls the
+  method directly.
 
 ## Agents
 
@@ -126,7 +128,7 @@ separated first:
 | Technical validation and result transformation | Toolbox |
 | Contracts and transport | core SDK and shared contracts |
 
-For the four agents today, the split is already clean. The decisions live
+For the three agents today, the split is already clean. The decisions live
 in their callers in the core: which pictures get a description
 (`pipeline/enrichment/pictures`), the table stage's budgets
 (`pipeline/enrichment/tables`), the inspection as a plan method
@@ -160,11 +162,9 @@ off is an experimental question (#774, #619).
    extraction" run. Each use becomes a non-agentic capability. The core keeps
    the decision of when to ask for one and interprets the result in the
    plan's context.
-2. **`FusionAgent`'s `process_*` methods**, per plan method, with the
-   docstruct inventory's migration.
-3. **`InformationalStructuralAgent`.** A composite extraction capability
+2. **`InformationalStructuralAgent`.** A composite extraction capability
    returns the fused document; the core derives the obligations from it.
-4. **The Agno envelopes.** They go with their agents; none runs in
+3. **The Agno envelopes.** They go with their agents; none runs in
    production.
 
 Each step follows the [docstruct inventory](docstruct-import-inventory.md#how-a-migration-shrinks-the-allowlist)'s
