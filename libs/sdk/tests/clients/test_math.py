@@ -155,6 +155,7 @@ async def test_convert_sends_multipart_form(respx_mock, client):
     request = route.calls.last.request
     assert request.url.query == b""
     assert b"math-speech" in request.content
+    assert b'name="version"\r\n\r\n2' in request.content
     assert b"latex-to-mathml" in request.content
     assert b"formula.tex" in request.content
     assert b"E = mc^2" in request.content
@@ -212,6 +213,7 @@ async def test_verbalize_sends_multipart_form(respx_mock, client):
     request = route.calls.last.request
     assert request.url.query == b""
     assert b"math-speech" in request.content
+    assert b'name="version"\r\n\r\n2' in request.content
     assert b"pt-BR" in request.content
     assert b"formula.tex" in request.content
     assert b"E = mc^2" in request.content
@@ -306,3 +308,15 @@ def test_listed_entries_without_latex_are_left_out() -> None:
     """Both shapes apply the same rule: no LaTeX, no formula."""
     document = {"formulas": [{"latex": "  "}, {"page": 1}, "x", {"latex": "y^2", "page": 2}]}
     assert recognized_formulas(document) == [{"latex": "y^2", "page": 2}]
+
+
+def test_math_registry_pins_v2_for_convert_and_verbalize_and_keeps_recognize_v1() -> None:
+    """#1112: math.convert and math.verbalize require contract v2; math.recognize stays v1."""
+    from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
+
+    assert TOOLBOX_CAPABILITIES["math.convert"].contract_version == 2
+    assert TOOLBOX_CAPABILITIES["math.convert"].output_schema == "mathml@1"
+    assert TOOLBOX_CAPABILITIES["math.verbalize"].contract_version == 2
+    assert TOOLBOX_CAPABILITIES["math.verbalize"].output_schema == "verbalized@1"
+    assert TOOLBOX_CAPABILITIES["math.recognize"].contract_version == 1
+    assert TOOLBOX_CAPABILITIES["pdf.render"].contract_version == 2

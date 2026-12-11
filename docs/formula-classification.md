@@ -22,8 +22,9 @@ data agent remains unchanged.
   location, original type, label and text, and reuse the accessible description.
   The crop the model read becomes the picture (`metadata.src`), so the export
   shows the drawing it describes. Reconcile its processing obligations with
-  `reconcile_reclassified_element_processing_needs`, which also drops the
-  formula-only observations (`normalize-formula-detected`). The picture-enrichment pass skips
+  `reconcile_reclassified_element_processing_needs`, which also drops any
+  legacy formula-only observations (`normalize-formula-detected`) from older
+  manifests. The picture-enrichment pass skips
   this completed description, avoiding another visual request.
 - **Unresolved** (the model sets `classification_uncertain`): retain the source
   content and region, record classification metadata, skip mathematical

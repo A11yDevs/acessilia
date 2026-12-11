@@ -268,18 +268,20 @@ Returns `True` for categories that require a vision/LLM pass:
 
 ### 3.4 `needs_reinfer`
 
-The `FusionAgent.needs_reinfer` tool classifies the region and reports whether
-it needs re-inference (vision or orientation correction). This is the
-deterministic gate that decides whether an LLM pass is required.
+`needs_reinfer` classifies the region and reports whether it needs
+re-inference (vision or orientation correction). This is the deterministic
+gate that decides whether an LLM pass is required.
 
 ---
 
-## 4. The `FusionAgent` (Agno tool envelope)
+## 4. The `FusionAgent` (Agno tool envelope) — retired (#1137)
 
-`libs/core/src/acessilia_core/agents/fusion_agent.py` exposes the algorithms as Agno tools,
-following the `InformationalStructuralAgent` pattern: each capability has a
-pure `process_*` method (unit-testable without Agno) plus a thin JSON tool
-envelope.
+`FusionAgent` used to expose these algorithms as Agno tools, following the
+`InformationalStructuralAgent` pattern: each capability had a pure
+`process_*` method (unit-testable without Agno) plus a thin JSON tool
+envelope. Once the C-04 and C-05 migrations (#1119, #1130) moved its callers
+onto `docstruct` and the toolbox capabilities directly, the wrapper had no
+remaining call site and was retired.
 
 | Tool | Deterministic core | Purpose |
 |---|---|---|
@@ -288,11 +290,12 @@ envelope.
 | `classify_block` | `process_classify_block` → `classify_region` | Classify a region. |
 | `needs_reinfer` | `process_needs_reinfer` → `classify_region` + `region_needs_vision` | Decide if a region needs re-inference. |
 
-**Design note:** the tool envelopes intentionally do **not** serialize
-`image_bytes` — they reconstruct a `Region` with `image_bytes=None`. Binary
-payloads should not cross tool-call boundaries. For future multimodal
-decisions, pass a persistent reference (`artifact_id` / `image_ref` /
-`crop_path` / object-storage URI) instead of raw bytes.
+**Design note (historical):** the tool envelopes intentionally did **not**
+serialize `image_bytes` — they reconstructed a `Region` with
+`image_bytes=None`. Binary payloads should not cross tool-call boundaries.
+For future multimodal decisions over a tool-call boundary, pass a persistent
+reference (`artifact_id` / `image_ref` / `crop_path` / object-storage URI)
+instead of raw bytes.
 
 ---
 
@@ -332,11 +335,11 @@ action is treated as a **failure**, recording `(tried ...)` and allowing
 replanning to a single-provider method. This keeps the planned semantics
 aligned with what actually executed.
 
-### 5.2 Direct tool invocation
+### 5.2 Direct tool invocation (historical)
 
-The `FusionAgent` tools can also be invoked directly (e.g. by an LLM agent or
-by the AgentOS runtime) to fuse, audit, classify, or decide re-inference
-without going through the PDDL planner.
+Before `FusionAgent` was retired (#1137), its tools could also be invoked
+directly (e.g. by an LLM agent or by the AgentOS runtime) to fuse, audit,
+classify, or decide re-inference without going through the PDDL planner.
 
 ---
 

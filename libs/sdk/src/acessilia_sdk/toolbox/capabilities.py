@@ -64,9 +64,13 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_orientation_provider": "rapidocr-orient",
     "toolbox_media_inspect_provider": "pure-media-inspect",
     "toolbox_text_normalize_provider": "docstruct-text",
+    "toolbox_unicode_repair_provider": "docstruct-text",
     "toolbox_pdf_ua_provider": "pandoc-pdf-ua",
     "toolbox_pdf_validate_provider": "verapdf",
     "toolbox_docx_provider": "pandoc-docx",
+    "toolbox_fusion_candidate_provider": "docstruct-fusion",
+    "toolbox_fusion_compare_provider": "docstruct-fusion",
+    "toolbox_structure_repair_provider": "docstruct-structure",
 }
 
 #: Default provider for each provider key of a Toolbox route that is not a
@@ -98,16 +102,20 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('document.adjudicate.region', 1): ('region-transcription@1', True),
     ('document.export.docx', 1): ('docx-export@1', True),
     ('document.export.pdf_ua', 1): ('pdf-export@1', True),
+    ('document.fusion.candidate', 1): ('fusion-candidate-result@1', True),
+    ('document.fusion.compare', 1): ('fusion-compare-result@1', True),
     ('document.layout.analyze', 1): ('layout-analysis@1', True),
     ('document.ocr', 1): ('ocr-result@1', True),
     ('document.ocr.page', 1): ('page-transcription@1', True),
     ('document.structure.extract', 1): ('structured-document@1', True),
+    ('document.structure.repair', 1): ('structure-repair-result@1', True),
     ('document.text.normalize', 1): ('text-normalization-result@1', True),
+    ('document.text.repair_unicode', 1): ('unicode-repair-result@1', True),
     ('document.text.spans', 1): ('text-spans@1', True),
     ('image.page.orient', 1): ('page-orientation@1', True),
-    ('math.convert', 1): ('mathml@1', True),
+    ('math.convert', 2): ('mathml@1', True),
     ('math.recognize', 1): ('latex@1', True),
-    ('math.verbalize', 1): ('verbalized@1', True),
+    ('math.verbalize', 2): ('verbalized@1', True),
     ('media.inspect', 1): ('media-inspection@1', True),
     ('pdf.render', 2): ('image@2', True),
     ('pdf.split', 1): ('page-collection@1', True),
@@ -148,6 +156,13 @@ def _selected(
 #: running scripts/generate_sdk_bindings.py is all the registry needs.
 _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected("document.structure.extract", 1, "Extração", provider_key="toolbox_provider"),
+    # Structural detection/repair over headings, text blocks and page boxes
+    # (#804 F2, C-04, issue #1119). The Core detects and applies; the
+    # capability only computes, so nothing here is adopted by the SDK.
+    _selected(
+        "document.structure.repair", 1, "Reparação estrutural",
+        provider_key="toolbox_structure_repair_provider",
+    ),
     _selected(
         "document.layout.analyze", 1, "Análise de layout", provider_key="toolbox_layout_provider"
     ),
@@ -160,13 +175,22 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
         "document.text.normalize", 1, "Text normalization",
         provider_key="toolbox_text_normalize_provider",
     ),
+    # Legacy-Unicode detection/repair and detached negation-overlay
+    # composition (#804 F2/F3, C-03, issue #1118); never adopted by the SDK
+    # itself, only verified and consumed by an authorized Core caller, same
+    # as document.fusion.candidate.
+    _selected(
+        "document.text.repair_unicode", 1, "Unicode repair",
+        provider_key="toolbox_unicode_repair_provider",
+    ),
     _selected(
         "math.recognize", 1, "Reconhecimento de fórmula",
         provider_key="toolbox_math_recognize_provider",
     ),
-    _selected("math.convert", 1, "Conversão de fórmula", provider_key="toolbox_math_provider"),
+    # Version 2: Toolbox absorbs bare_latex and named_operators (#980, Lot 2a/2b).
+    _selected("math.convert", 2, "Conversão de fórmula", provider_key="toolbox_math_provider"),
     _selected(
-        "math.verbalize", 1, "Verbalização de fórmula", provider_key="toolbox_math_provider"
+        "math.verbalize", 2, "Verbalização de fórmula", provider_key="toolbox_math_provider"
     ),
     _selected("document.ocr", 1, "OCR", provider_key="toolbox_ocr_provider"),
     _selected(
@@ -187,6 +211,20 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     ),
     # The DOCX also comes back as a stored artifact.
     _selected("document.export.docx", 1, "Exportação DOCX", provider_key="toolbox_docx_provider"),
+    # Mono/dual fusion candidate composition (#804 F1b/C-01); never adopted by
+    # the SDK itself, only verified and consumed by an authorized Core caller.
+    _selected(
+        "document.fusion.candidate", 1, "Fusão (candidato)",
+        provider_key="toolbox_fusion_candidate_provider",
+    ),
+    # The dual-source comparisons the Core used to compute locally (#804 F2/F3,
+    # C-05 of the accepted design, #1130): a strict projection in, evidence out.
+    # The Core keeps adoption, splice, ids, renumbering and replanning, so the
+    # capability is never authoritative over the manifest.
+    _selected(
+        "document.fusion.compare", 1, "Comparação de fusão",
+        provider_key="toolbox_fusion_compare_provider",
+    ),
     # Vision-language capabilities (Dr.DocBench, PR #125), served by the
     # Toolbox's OpenAI-compatible VLM provider.
     _selected("document.ocr.page", 1, "OCR de página", provider_key="toolbox_page_ocr_provider"),

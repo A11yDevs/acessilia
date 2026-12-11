@@ -1,15 +1,21 @@
-"""The secondary provider's extraction in ``FUSION_MODE=dual``, and pairing with it.
+"""The secondary provider's extraction in ``FUSION_MODE=dual``, and its texts.
 
 The structure extractor keeps the secondary provider's extraction as a manifest
 artifact. The handlers that compare the providers (``table-smart-fusion``,
-``agreement-rule``, ``skeleton-order``) and the page judge read it through
+``skeleton-order``, ``rescue-omitted``) and the page judge read it through
 ``_secondary_or_failure``: a missing, replaced or unreadable artifact, or a
 provider pair other than the calibrated one, fails the method explicitly
-instead of applying a preference nobody measured. ``_pair_block`` pairs a
-manifest element with a secondary block by position or text, and
-``_page_markdown`` writes a page's text with the markers the page router
-compares; ``agreement-rule`` and the judge both use it. Moved verbatim from the
-PDDL orchestrator (#402, phase 3, step 6).
+instead of applying a preference nobody measured. The extraction travels to the
+Toolbox's ``document.fusion.compare@1`` as a strict projection of these blocks
+(``pipeline/fusion_compare_wire.py``), which is why the local pairing
+(``_pair_block``) is gone since #1130 (C-05, ``D-F2-3``); the recorded page
+geometry (``sizes``) and the replaced primary pages are what the request and
+the guard need.
+
+``_page_markdown`` writes a page's text with the markers the prefilter compares
+and the VLM judge reads; it is no comparison, and it stays because the judge's
+two candidates are built with it. Moved verbatim from the PDDL orchestrator
+(#402, phase 3, step 6).
 """
 
 from __future__ import annotations
@@ -25,8 +31,7 @@ from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.builder import SECONDARY_EXTRACTION_KIND
-from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.pipeline.elements import _element_bbox
+from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.handlers.messages import (
     MSG_PROVIDER_PAIR_UNCALIBRATED,
     MSG_SECONDARY_CHANGED,
@@ -34,21 +39,8 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_SECONDARY_UNAVAILABLE,
     MSG_SECONDARY_UNREADABLE,
 )
-from docstruct.fusion.similarity import ordered_box, pair_block
-from docstruct.geometry import OrientedBox
 
 _CALIBRATED_PAIR = ("docling", "mineru")
-
-
-#: Minimum intersection over union to pair two blocks by position.
-_MIN_BLOCK_IOU = 0.3
-
-
-#: Minimum text similarity to pair two blocks that could not be paired by position.
-_MIN_BLOCK_TEXT_RATIO = 0.8
-
-
-_Box = tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
@@ -60,28 +52,6 @@ class _SecondaryExtraction:
     #: page number -> primary elements of a page the manifest took from the
     #: secondary provider (fusion.apply_page_routes), in reading order.
     replaced_primary: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
-
-    def bbox(self, element: dict[str, Any]) -> _Box | None:
-        """Normalized box of a raw Toolbox element (same frame as _element_bbox)."""
-        for item in element.get("provenance") or []:
-            if not isinstance(item, dict) or not item.get("bbox"):
-                continue
-            box = item["bbox"]
-            page = _page_number(item.get("page_number", element.get("page_number")))
-            width, height = self.sizes.get(page, (0.0, 0.0)) if page else (0.0, 0.0)
-            try:
-                oriented = OrientedBox(
-                    float(box["left"]),
-                    float(box["top"]),
-                    float(box["right"]),
-                    float(box["bottom"]),
-                    box.get("coord_origin"),
-                )
-            except (KeyError, TypeError, ValueError):
-                return None
-            fractions = oriented.page_fractions(width, height)
-            return ordered_box(*fractions) if fractions is not None else None
-        return None
 
 
 def _page_number(value: Any) -> int | None:
@@ -207,34 +177,6 @@ def _secondary_or_failure(
     if problem:
         return None, MethodResult(success=False, validated=False, message=problem)
     return secondary, None
-
-
-def _pair_block(
-    element: ManifestElement,
-    manifest: ProcessingManifest,
-    candidates: list[dict[str, Any]],
-    secondary: _SecondaryExtraction,
-    used: set[int],
-) -> int | None:
-    """Index in ``candidates`` of the block that matches ``element`` (``pair_block``)."""
-    box = _element_bbox(element, manifest)
-    boxes = (
-        []
-        if box is None
-        else [
-            None if index in used else secondary.bbox(candidate)
-            for index, candidate in enumerate(candidates)
-        ]
-    )
-    return pair_block(
-        box,
-        element.text or "",
-        boxes,
-        [candidate.get("text") for candidate in candidates],
-        used,
-        min_iou=_MIN_BLOCK_IOU,
-        min_text_ratio=_MIN_BLOCK_TEXT_RATIO,
-    )
 
 
 def _page_markdown(items: Iterable[tuple[str, str | None]]) -> str:

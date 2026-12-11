@@ -4,13 +4,13 @@
 through the Toolbox (``toolbox_convert_latex`` and ``toolbox_verbalize_latex``,
 which call the SDK's formula steps, ADR-0017); an unavailable capability fails
 the method explicitly so the executor can try another one or replan. Both mark
-implicit products with the variables the whole document uses, as the canonical
-build does, and normalize the few named operators whose printed name a
-recognizer may space out (``\\operatorname{D o m}``), so the speech applies the
-operator instead of reading a product of letters (#546). Moved verbatim from
-the PDDL orchestrator once ADR-0017 was accepted (#402, phase 3, step 6).
-``latex-normalizer`` was retired in Core 0.3.37 (#804): its stripped LaTeX had
-no consumer, and both conversions strip the delimiters from their own input.
+implicit products with the variables the whole document uses (ADR-0036), while
+outer-delimiter stripping and named-operator preparation (``bare_latex``,
+``normalize_named_operators``, and pt-BR ``speak_named_operators``, #546) run
+inside the Toolbox under ``math.convert@2`` and ``math.verbalize@2`` (#980,
+#1112). Moved verbatim from the PDDL orchestrator once ADR-0017 was accepted
+(#402, phase 3, step 6). ``latex-normalizer`` was retired in Core 0.3.37
+(#804): its stripped LaTeX had no consumer.
 """
 
 from __future__ import annotations
@@ -41,7 +41,6 @@ from acessilia_core.toolbox.toolbox_math_tools import (
     toolbox_convert_latex,
     toolbox_verbalize_latex,
 )
-from docstruct.text.named_operators import speak_named_operators
 
 
 def _record(element: ManifestElement, key: str, value: str, variables: frozenset[str]) -> None:
@@ -51,13 +50,13 @@ def _record(element: ManifestElement, key: str, value: str, variables: frozenset
 
 
 def convert_formula(element: ManifestElement, variables: frozenset[str], *, toolbox: ToolboxConfig) -> str:
-    """Convert ``element``'s marked LaTeX to MathML via ``math.convert`` and record it.
+    """Convert ``element``'s marked LaTeX to MathML via ``math.convert@2`` and record it.
 
     Returns the MathML, or ``""`` when the formula has no LaTeX or the
     Toolbox rejected it (nothing is recorded then). Raises
     :class:`MathCapabilityUnavailable` when the capability cannot serve.
     Shared by the ``mathml`` method and the causal profile's
-    ``math.convert@1`` action (#934).
+    ``math.convert@2`` action (#934, #1112).
     """
     latex = marked_latex(element, variables)
     mathml = toolbox_convert_latex(latex, toolbox=toolbox) if latex else ""
@@ -67,15 +66,17 @@ def convert_formula(element: ManifestElement, variables: frozenset[str], *, tool
 
 
 def verbalize_formula(element: ManifestElement, variables: frozenset[str], *, toolbox: ToolboxConfig) -> str:
-    """Speak ``element``'s marked LaTeX (pt-BR) via ``math.verbalize`` and record it.
+    """Speak ``element``'s marked LaTeX (pt-BR) via ``math.verbalize@2`` and record it.
 
     Same contract as :func:`convert_formula`, for ``metadata.verbalization``:
-    shared by the ``latex-verbalizer`` method and the ``math.verbalize@1``
-    action (#934).
+    shared by the ``latex-verbalizer`` method and the ``math.verbalize@2``
+    action (#934, #1112). ``label_spoken_formula`` keeps the core's display
+    formula prefix while ``math.verbalize@2`` handles delimiter stripping and
+    pt-BR named-operator speech on the Toolbox side.
     """
     latex = marked_latex(element, variables)
     spoken = (
-        label_spoken_formula(toolbox_verbalize_latex(speak_named_operators(latex), toolbox=toolbox))
+        label_spoken_formula(toolbox_verbalize_latex(latex, toolbox=toolbox))
         if latex
         else ""
     )

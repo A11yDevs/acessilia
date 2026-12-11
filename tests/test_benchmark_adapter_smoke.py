@@ -97,7 +97,6 @@ else:
     from acessilia_core.config import CoreConfig
 
     assert inspect.signature(core_service.process).parameters["config"].default is None
-    assert isinstance(core_service._resolve_process_config(None), CoreConfig)
 
     class SmokeStateManager:
         def criar_tarefa(self, *_args, **_kwargs):

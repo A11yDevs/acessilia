@@ -278,6 +278,9 @@ from acessilia_core.i18n.log_messages import (
     MSG_OBLIGATION_TABLE_ENRICHMENT,
     MSG_OBLIGATION_UNKNOWN,
     MSG_OBLIGATION_UNSTRUCTURED_PAGE,
+    MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED,
+    MSG_OBSERVATION_LAYOUT_DETECTION_BLOCK_EXCLUDED,
+    MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW,
     MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE,
     MSG_PLANNER_NOT_STARTED,
     MSG_SLIDE_HEADING,
@@ -717,6 +720,9 @@ MESSAGES: tuple[str, ...] = (
     MSG_SLIDE_HEADING,
     MSG_SLIDE_HEADING_WITH_TITLE,
     MSG_OBLIGATION_UNSTRUCTURED_PAGE,
+    MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED,
+    MSG_OBSERVATION_LAYOUT_DETECTION_BLOCK_EXCLUDED,
+    MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW,
     MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE,
     MSG_HEADING_GAP,
     # Nominal-plan executor error and status messages (libs/core/src/acessilia_core/execution/messages.py),
@@ -1086,6 +1092,11 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
     handler_messages.MSG_NORMALIZE_FAILED: "Falha na normalização de texto ({reason}); nenhum alvo foi atualizado",
     handler_messages.MSG_NORMALIZE_STALE: "A resposta da normalização de texto está obsoleta; nenhum alvo foi atualizado",
     handler_messages.MSG_UNICODE_REPAIR_NO_TEXT: "Nenhum texto elegível para reparo Unicode",
+    handler_messages.MSG_UNICODE_REPAIR_FAILED: "Falha no reparo Unicode ({reason}); nenhum alvo foi atualizado",
+    handler_messages.MSG_UNICODE_REPAIR_OVERSIZED: (
+        "Reparo Unicode ignorado: página(s) {pages} excedem o limite da requisição "
+        "({limits}); nenhum alvo foi atualizado"
+    ),
     handler_messages.MSG_LINE_NUMBERS_NONE: "Nenhum número de linha marginal encontrado",
     handler_messages.MSG_VERSE_NONE: "Nenhum bloco de verso elegível para fragmentação",
     handler_messages.MSG_TAILJOIN_NONE: "Nenhum bloco de cauda elegível para união",
@@ -1127,6 +1138,10 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
     ),
     handler_messages.MSG_SECONDARY_UNREADABLE: (
         "Extração do provider secundário ilegível: {path}"
+    ),
+    handler_messages.MSG_COMPARE_FAILED: (
+        "A comparação da Toolbox {operation} não produziu resposta aplicável "
+        "({error_type}: {error}); nada foi aplicado"
     ),
     handler_messages.MSG_TABLE_SOURCE: "Fonte de tabela escolhida: {reasons}",
     handler_messages.MSG_ROUTER_NO_PAGE: "Obrigação sem página identificada para o roteador",
@@ -1211,6 +1226,12 @@ HANDLER_PLURAL_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
     handler_messages.MSG_UNICODE_REPAIR_APPLIED: (
         "Reparo Unicode aplicado em {done}/{total} elemento; {review} para revisão",
         "Reparo Unicode aplicado em {done}/{total} elementos; {review} para revisão",
+    ),
+    handler_messages.MSG_UNICODE_REPAIR_APPLIED_PARTIAL: (
+        "Reparo Unicode aplicado em {done}/{total} elemento; {review} para revisão "
+        "(página(s) sobredimensionada(s) excluída(s): {pages})",
+        "Reparo Unicode aplicado em {done}/{total} elementos; {review} para revisão "
+        "(página(s) sobredimensionada(s) excluída(s): {pages})",
     ),
     handler_messages.MSG_LINE_NUMBERS_EXTRACTED: (
         "{count} número de linha marginal extraído de {blocks}",
@@ -1625,6 +1646,20 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE: (
             "A página {page_number} não tem estrutura extraída; pode estar em branco ou ser "
             "puramente visual."
+        ),
+        MSG_OBSERVATION_LAYOUT_DETECTION_BLOCK_EXCLUDED: (
+            "O bloco {element} foi excluído da detecção de {operations}: ele "
+            "excede o limite de requisição publicado ({payload_bytes} bytes, "
+            "limite {limit})."
+        ),
+        MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED: (
+            "A página {page} sozinha excede o limite de requisição do reparo "
+            "estrutural para {operation} ({items} itens, limite {limit}) e foi "
+            "excluída dessa detecção."
+        ),
+        MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW: (
+            "A página {page} excede o limite de requisição do reparo Unicode legado "
+            "({limit}: {elements} elementos, {payload_bytes} bytes) e foi excluída do lote."
         ),
         # Observation message for heading-level skips found while validating the manifest; {previous}/{level} injected at call time.
         MSG_HEADING_GAP: (

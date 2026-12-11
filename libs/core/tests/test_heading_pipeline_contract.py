@@ -22,7 +22,7 @@ from docstruct.validation import (
 
 @pytest.mark.parametrize("levels", [[1, 4, 5], [1, 3, 4], [1, 4, 5, 6]])
 @pytest.mark.parametrize("reverse", [False, True])
-def test_heading_repairs_do_not_leave_new_gaps(levels, reverse, tmp_path):
+def test_heading_repairs_do_not_leave_new_gaps(levels, reverse, tmp_path, structure_repair):
     elements = [_element(f"heading-{i}", "heading", text=f"Heading {i}", reading_order=i+1) for i in range(len(levels))]
     for element, level in zip(elements, levels):
         element.hierarchy_level = level

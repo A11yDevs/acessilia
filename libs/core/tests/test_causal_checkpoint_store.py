@@ -21,7 +21,7 @@ from acessilia_core.pipeline.formula_conversions import (
 from acessilia_core.ports import CHECKPOINT_PHASES, PHASE_CAUSAL, STORED_PHASES
 
 LATEX = r"a(b+c) = \frac{1}{2}"
-OFFERED = frozenset({"math.convert@1", "math.verbalize@1"})
+OFFERED = frozenset({"math.convert@2", "math.verbalize@2"})
 
 
 class MemoryCheckpoints:
@@ -65,8 +65,8 @@ def _writer(key, value):
 
 def _registry():
     return CausalActionRegistry({
-        "math.convert@1": _writer("mathml", "<math><mi>a</mi></math>"),
-        "math.verbalize@1": _writer("verbalization", "a vezes b"),
+        "math.convert@2": _writer("mathml", "<math><mi>a</mi></math>"),
+        "math.verbalize@2": _writer("verbalization", "a vezes b"),
     })
 
 
@@ -334,7 +334,7 @@ def test_the_loop_resumes_from_the_job_checkpoints_and_writes_only_the_causal_ph
     assert report.formulas == {"f1": "delivered"}
     assert set(checkpoints.saved) == {PHASE_CAUSAL}
     # Each call ran once across the stop: the first step was journaled before it.
-    assert report.calls == {"math.convert@1": 1, "math.verbalize@1": 1}
+    assert report.calls == {"math.convert@2": 1, "math.verbalize@2": 1}
 
 
 def test_an_untrusted_checkpoint_that_stays_after_a_forced_rollback_keeps_its_cause():

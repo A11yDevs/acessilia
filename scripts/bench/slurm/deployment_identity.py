@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import platform
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -18,15 +19,21 @@ def _sha256(value: bytes) -> str:
 
 
 def _git(root: Path, *args: str) -> bytes:
-    result = subprocess.run(
-        ["git", *args], cwd=root, check=False, capture_output=True, timeout=10
-    )
-    return result.stdout if result.returncode == 0 else b""
+    try:
+        result = subprocess.run(
+            ["git", *args], cwd=root, check=True, capture_output=True, timeout=10
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        command = " ".join(args)
+        raise RuntimeError(f"could not verify Toolbox source identity: git {command} failed") from exc
+    return result.stdout
 
 
 def _source_fingerprint(root: Path) -> str:
+    if _git(root, "rev-parse", "--show-prefix").strip():
+        raise RuntimeError("could not verify Toolbox source identity: expected the repository root")
     status = _git(root, "status", "--porcelain", "--untracked-files=all")
-    diff = _git(root, "diff", "--binary", "HEAD")
+    diff = _git(root, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD")
     untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
     untracked_hashes = {}
     for raw_path in untracked.split(b"\0"):
@@ -35,19 +42,21 @@ def _source_fingerprint(root: Path) -> str:
         path = root / os.fsdecode(raw_path)
         relative = path.relative_to(root)
         if (
-            path.is_file()
-            and path.suffix.lower() in _SOURCE_SUFFIXES
+            path.suffix.lower() in _SOURCE_SUFFIXES
             and not any(part == "var" or part == ".venv" or part.startswith(".venv-")
                         for part in relative.parts)
         ):
             try:
-                untracked_hashes[relative.as_posix()] = _sha256(path.read_bytes())
-            except OSError:
-                untracked_hashes[relative.as_posix()] = "unreadable"
+                if stat.S_ISREG(path.stat().st_mode):
+                    untracked_hashes[relative.as_posix()] = _sha256(path.read_bytes())
+            except OSError as exc:
+                raise RuntimeError(
+                    f"could not verify Toolbox source identity: could not inspect {relative}"
+                ) from exc
     return _sha256(
         json.dumps(
             {
-                "revision": _git(root, "rev-parse", "HEAD").decode("ascii", errors="replace"),
+                "revision": _git(root, "rev-parse", "--verify", "HEAD").decode("ascii"),
                 "status": status.decode("utf-8", errors="replace"),
                 "diff_sha256": _sha256(diff),
                 "untracked_sha256": untracked_hashes,
@@ -148,24 +157,6 @@ def _mineru_model_inventory(config_path: Path) -> dict[str, object]:
     return inventories
 
 
-def _hf_model_revisions() -> dict[str, str]:
-    cache = Path(
-        os.environ.get("HF_HUB_CACHE")
-        or (Path(os.environ.get("HF_HOME", "~/.cache/huggingface")) / "hub")
-    ).expanduser()
-    revisions: dict[str, str] = {}
-    if not cache.is_dir():
-        return revisions
-    for reference in sorted(cache.glob("models--*/refs/*")):
-        try:
-            revisions[reference.relative_to(cache).as_posix()] = reference.read_text(
-                encoding="utf-8"
-            ).strip()
-        except OSError:
-            revisions[reference.relative_to(cache).as_posix()] = "unreadable"
-    return revisions
-
-
 def _effective_configuration() -> dict[str, str]:
     excluded_names = (
         "KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH",
@@ -256,8 +247,9 @@ def collect(toolbox_root: Path, provider: str) -> dict[str, object]:
         raise RuntimeError("the Toolbox or provider virtual environment is missing")
 
     docling_model_path = os.environ.get("DOCLING_ARTIFACTS_PATH")
+    # Slurm uses local model paths. A MinerU path may point into a specific
+    # Hugging Face snapshot in the shared cache.
     model_inventory = {
-        "huggingface_revisions": _hf_model_revisions(),
         "mineru_model_dirs": (
             _mineru_model_inventory(config_files["mineru_tools"])
             if provider == "mineru"
@@ -291,7 +283,11 @@ def main() -> int:
     if len(sys.argv) != 3:
         print("usage: deployment_identity.py TOOLBOX_ROOT PROVIDER", file=sys.stderr)
         return 2
-    identity = collect(Path(sys.argv[1]), sys.argv[2])
+    try:
+        identity = collect(Path(sys.argv[1]), sys.argv[2])
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     print(json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
     return 0
 

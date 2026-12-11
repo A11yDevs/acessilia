@@ -58,6 +58,22 @@ EXEMPT_FILES: set[str] = {
     # The #410 tests assert the pt-BR step messages verbatim; the text is the
     # expected user-facing output, not source prose.
     "libs/core/tests/test_pddl_messages_i18n.py",
+    # #1120, same reason as test_pddl_messages_i18n.py above: each file pins
+    # one of catalog.py's/client.py's/cli.py's pt-BR catalog messages
+    # verbatim, as the expected user-facing output of the site under test,
+    # not source prose.
+    # - test_catalog.py: capability_unavailable_reason, missing_requirements,
+    #   snapshot_from_payloads, _manifest_version, fetch_catalog, _get_json.
+    "libs/sdk/tests/test_catalog.py",
+    # - test_cli.py: main()'s argument validation, the unregistered/REST
+    #   capability and malformed --parameters errors, and the failover
+    #   warning line, exercised end to end.
+    "libs/sdk/tests/test_cli.py",
+    # - test_failover.py: ToolboxCapabilityClient.__init__/_normalize_endpoints,
+    #   the ToolboxIncompatibleEndpoint failover path, health(), _execute_on,
+    #   _request_on, _rest_with_failover, _select_targets and
+    #   _missing_artifact_error.
+    "libs/sdk/tests/test_failover.py",
 }
 
 # Local clone of the separate acessilia-dataset repository (git-ignored):
@@ -72,6 +88,22 @@ GLOBAL_EXEMPT_STRINGS = ("português brasileiro",)
 # Tuple of (relative_file_path, substring). Add new entries here when
 # adding intentional detection patterns that match Portuguese words.
 EXEMPT_STRINGS: list[tuple[str, str]] = [
+    # The structural repair provider (#1119) and the fusion comparison provider
+    # (#1130); the file's other variables are documented the same way, in
+    # Portuguese.
+    (".env.example", "Reparos estruturais (#1119, document.structure.repair@1)"),
+    (".env.example", "Comparações entre as duas extrações (#1130"),
+    # Capability label used in the user-facing Toolbox failure message
+    # ("<label> falhou na Toolbox"), as every other label in the registry.
+    (
+        "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py",
+        "Reparação estrutural",
+    ),
+    # The fusion comparison's label (#1130), like every other label there.
+    (
+        "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py",
+        "Comparação de fusão",
+    ),
     # Vision retry instruction — an AI prompt, in the language of the region prompts
     ("libs/core/src/acessilia_core/agents/vision_agent.py", "Responda com um objeto JSON completo e válido"),
     ("libs/core/src/acessilia_core/agents/vision_agent.py", "Não repita tokens nem preencha campos"),

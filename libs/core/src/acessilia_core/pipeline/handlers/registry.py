@@ -36,7 +36,6 @@ from acessilia_core.pipeline.handlers.formula_regions import (
     _handle_formula_region_classifier_method,
 )
 from acessilia_core.pipeline.handlers.fusion import (
-    _handle_agreement_rule_method,
     _handle_dual_provider_fusion_method,
     _handle_single_provider_method,
     _handle_table_smart_fusion_method,
@@ -101,7 +100,6 @@ METHOD_HANDLERS: dict[str, Callable[..., MethodResult]] = {
     "skeleton-order": _handle_skeleton_order_method,
     "rescue-omitted": _handle_rescue_omitted_method,
     "table-smart-fusion": _handle_table_smart_fusion_method,
-    "agreement-rule": _handle_agreement_rule_method,
     "deterministic-heading-repair": _handle_deterministic_heading_repair_method,
     # `human-review` has its own semantics: it is the terminal escalation the
     # pipeline performs when no automated method can satisfy an obligation.

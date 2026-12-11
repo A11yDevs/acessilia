@@ -102,7 +102,7 @@
         "by_reference": true
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
         "cacheable": true,
         "timeout_hint_seconds": 300
@@ -236,7 +236,7 @@
         "by_reference": false
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
         "cacheable": false,
         "timeout_hint_seconds": 120
@@ -262,9 +262,9 @@
         "by_reference": false
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
-        "cacheable": true,
+        "cacheable": false,
         "timeout_hint_seconds": 30
       }
     },
@@ -314,7 +314,7 @@
         "by_reference": false
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
         "cacheable": false,
         "timeout_hint_seconds": 60
@@ -340,7 +340,7 @@
         "by_reference": false
       },
       "execution": {
-        "deterministic": true,
+        "deterministic": false,
         "idempotent": true,
         "cacheable": false,
         "timeout_hint_seconds": 30
@@ -509,6 +509,60 @@
       }
     },
     {
+      "id": "document.fusion.candidate",
+      "version": 1,
+      "providers": [
+        "docstruct-fusion"
+      ],
+      "input": {
+        "schema": "artifact/fusion-candidate-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/fusion-candidate-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 60
+      }
+    },
+    {
+      "id": "document.fusion.compare",
+      "version": 1,
+      "providers": [
+        "docstruct-fusion"
+      ],
+      "input": {
+        "schema": "artifact/fusion-compare-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/fusion-compare-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 60
+      }
+    },
+    {
       "id": "document.layout.analyze",
       "version": 1,
       "providers": [
@@ -634,6 +688,60 @@
       }
     },
     {
+      "id": "document.structure.repair",
+      "version": 1,
+      "providers": [
+        "docstruct-structure"
+      ],
+      "input": {
+        "schema": "artifact/structure-repair-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/structure-repair-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30
+      }
+    },
+    {
+      "id": "document.text.guard_repetition",
+      "version": 1,
+      "providers": [
+        "docstruct-repetition"
+      ],
+      "input": {
+        "schema": "artifact/repetition-guard-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/repetition-guard-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": false,
+        "cacheable": true,
+        "timeout_hint_seconds": 5
+      }
+    },
+    {
       "id": "document.text.normalize",
       "version": 1,
       "providers": [
@@ -648,6 +756,33 @@
       },
       "output": {
         "schema": "artifact/text-normalization-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 5
+      }
+    },
+    {
+      "id": "document.text.repair_unicode",
+      "version": 1,
+      "providers": [
+        "docstruct-text"
+      ],
+      "input": {
+        "schema": "artifact/unicode-repair-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/unicode-repair-result@1",
         "media_types": [
           "application/json"
         ],
@@ -746,6 +881,34 @@
       }
     },
     {
+      "id": "math.convert",
+      "version": 2,
+      "providers": [
+        "math-speech"
+      ],
+      "input": {
+        "schema": "artifact/latex@1",
+        "media_types": [
+          "application/json",
+          "text/plain"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/mathml@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30
+      }
+    },
+    {
       "id": "math.recognize",
       "version": 1,
       "providers": [
@@ -779,6 +942,34 @@
     {
       "id": "math.verbalize",
       "version": 1,
+      "providers": [
+        "math-speech"
+      ],
+      "input": {
+        "schema": "artifact/latex@1",
+        "media_types": [
+          "application/json",
+          "text/plain"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/verbalized@1",
+        "media_types": [
+          "text/plain"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 15
+      }
+    },
+    {
+      "id": "math.verbalize",
+      "version": 2,
       "providers": [
         "math-speech"
       ],
@@ -1098,9 +1289,29 @@
       ]
     },
     {
+      "id": "docstruct-fusion",
+      "capabilities": [
+        "document.fusion.candidate",
+        "document.fusion.compare"
+      ]
+    },
+    {
+      "id": "docstruct-repetition",
+      "capabilities": [
+        "document.text.guard_repetition"
+      ]
+    },
+    {
+      "id": "docstruct-structure",
+      "capabilities": [
+        "document.structure.repair"
+      ]
+    },
+    {
       "id": "docstruct-text",
       "capabilities": [
-        "document.text.normalize"
+        "document.text.normalize",
+        "document.text.repair_unicode"
       ]
     },
     {
@@ -1401,6 +1612,18 @@
       "note": null
     },
     {
+      "ref": "artifact/fusion-candidate-request@1",
+      "status": "published",
+      "file": "schemas/fusion-candidate-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/fusion-candidate-result@1",
+      "status": "published",
+      "file": "schemas/fusion-candidate-result@1.json",
+      "note": null
+    },
+    {
       "ref": "artifact/image@1",
       "status": "published",
       "file": "schemas/image@1.json",
@@ -1527,6 +1750,30 @@
       "note": null
     },
     {
+      "ref": "artifact/repetition-guard-request@1",
+      "status": "published",
+      "file": "schemas/repetition-guard-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/repetition-guard-result@1",
+      "status": "published",
+      "file": "schemas/repetition-guard-result@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/structure-repair-request@1",
+      "status": "published",
+      "file": "schemas/structure-repair-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/structure-repair-result@1",
+      "status": "published",
+      "file": "schemas/structure-repair-result@1.json",
+      "note": null
+    },
+    {
       "ref": "artifact/structured-document@1",
       "status": "published",
       "file": "schemas/structured-document@1.json",
@@ -1554,6 +1801,18 @@
       "ref": "artifact/text-spans@1",
       "status": "published",
       "file": "schemas/text-spans@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/unicode-repair-request@1",
+      "status": "published",
+      "file": "schemas/unicode-repair-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/unicode-repair-result@1",
+      "status": "published",
+      "file": "schemas/unicode-repair-result@1.json",
       "note": null
     },
     {

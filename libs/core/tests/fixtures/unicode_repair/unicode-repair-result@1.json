@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:a11y-devs:schema:unicode-repair-result:1.0.0",
+  "$defs": {
+    "Binding": {
+      "additionalProperties": false,
+      "properties": {
+        "request_fingerprint": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Request Fingerprint",
+          "type": "string"
+        },
+        "versions": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Versions",
+          "type": "object"
+        }
+      },
+      "required": [
+        "request_fingerprint",
+        "versions"
+      ],
+      "title": "Binding",
+      "type": "object"
+    },
+    "DocumentEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "elements_with_signal": {
+          "minimum": 0,
+          "title": "Elements With Signal",
+          "type": "integer"
+        },
+        "combining_runs": {
+          "minimum": 0,
+          "title": "Combining Runs",
+          "type": "integer"
+        },
+        "combining_marks": {
+          "minimum": 0,
+          "title": "Combining Marks",
+          "type": "integer"
+        },
+        "dotless": {
+          "minimum": 0,
+          "title": "Dotless",
+          "type": "integer"
+        },
+        "spacing_diacritics": {
+          "minimum": 0,
+          "title": "Spacing Diacritics",
+          "type": "integer"
+        },
+        "spacing_word_internal": {
+          "minimum": 0,
+          "title": "Spacing Word Internal",
+          "type": "integer"
+        },
+        "replacement_characters": {
+          "minimum": 0,
+          "title": "Replacement Characters",
+          "type": "integer"
+        },
+        "allow_standalone_applied": {
+          "title": "Allow Standalone Applied",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "elements_with_signal",
+        "combining_runs",
+        "combining_marks",
+        "dotless",
+        "spacing_diacritics",
+        "spacing_word_internal",
+        "replacement_characters",
+        "allow_standalone_applied"
+      ],
+      "title": "DocumentEvidence",
+      "type": "object"
+    },
+    "OverlayResolution": {
+      "additionalProperties": false,
+      "properties": {
+        "overlay_id": {
+          "title": "Overlay Id",
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "composed",
+            "host-is-latex",
+            "ambiguous",
+            "no-candidate",
+            "ambiguous-host",
+            "no-host"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "host_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host Id"
+        }
+      },
+      "required": [
+        "overlay_id",
+        "outcome"
+      ],
+      "title": "OverlayResolution",
+      "type": "object"
+    },
+    "UnicodeRepairObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "input_fingerprint": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Input Fingerprint",
+          "type": "string"
+        },
+        "edited": {
+          "title": "Edited",
+          "type": "boolean"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "table_ast": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Ast"
+        },
+        "rules": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Rules",
+          "type": "array"
+        },
+        "edits": {
+          "minimum": 0,
+          "title": "Edits",
+          "type": "integer"
+        },
+        "needs_review": {
+          "title": "Needs Review",
+          "type": "boolean"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "negation_overlays_composed": {
+          "minimum": 0,
+          "title": "Negation Overlays Composed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "input_fingerprint",
+        "edited",
+        "edits",
+        "needs_review",
+        "negation_overlays_composed"
+      ],
+      "title": "UnicodeRepairObservation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "const": "unicode-repair@1",
+      "title": "Contract",
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "detect",
+        "repair"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "binding": {
+      "$ref": "#/$defs/Binding"
+    },
+    "document_evidence": {
+      "$ref": "#/$defs/DocumentEvidence"
+    },
+    "overlays": {
+      "items": {
+        "$ref": "#/$defs/OverlayResolution"
+      },
+      "maxItems": 2000,
+      "title": "Overlays",
+      "type": "array"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/UnicodeRepairObservation"
+      },
+      "maxItems": 2000,
+      "title": "Results",
+      "type": "array"
+    }
+  },
+  "required": [
+    "contract",
+    "mode",
+    "binding",
+    "document_evidence",
+    "overlays",
+    "results"
+  ],
+  "title": "UnicodeRepairResult",
+  "type": "object"
+}

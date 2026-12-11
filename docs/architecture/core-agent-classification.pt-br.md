@@ -43,13 +43,19 @@ página alinhados.
 
 ## Resumo
 
-Medido em `develop` no `a1a68a7b`.
+Medido em `develop` no `a1a68a7b`; as contagens estão atualizadas depois da
+[#1138](https://github.com/A11yDevs/acessilia/issues/1138) e da
+[#1137](https://github.com/A11yDevs/acessilia/issues/1137).
 
-- **8 agentes: 0 estratégicos, 0 gerenciais, 8 operacionais, todos
-  `legacy`.** Isso fecha o indicador "Agentes do Core classificados" da #735
-  (8/8). Nenhum deles é um agente operacional no sentido permanente: executam
-  ou encapsulam operações destinadas à Toolbox e não tomam decisões
-  adaptativas próprias (veja [Decomposição antes da migração](#decomposição-antes-da-migração)).
+- **3 agentes: 0 estratégicos, 0 gerenciais, 3 operacionais, todos
+  `legacy`.** O indicador "Agentes do Core classificados" da #735 foi fechado
+  com os oito agentes daquela medição (8/8); depois a #1138 aposentou os
+  quatro que não tinham chamador no pipeline, e a #1137 aposentou o quinto,
+  o `FusionAgent`, quando suas operações já tinham migrado e ele também não
+  tinha chamador. Nenhum dos três restantes é um agente operacional no
+  sentido permanente: executam ou encapsulam operações destinadas à Toolbox
+  e não tomam decisões adaptativas próprias
+  (veja [Decomposição antes da migração](#decomposição-antes-da-migração)).
 - **O escopo é o pacote `acessilia_core.agents`, não todos os agentes do
   Core.** `PlannerAgent` (`planning/`) e `ExecutorAgent` (`execution/`) ficam
   fora dele. Pela função são estratégicos, e estão listados em
@@ -65,14 +71,10 @@ Medido em `develop` no `a1a68a7b`.
   `AI_CLIENT=toolbox` (ADR-0012), a chamada em si já passa pela Toolbox; os
   prompts, a validação da resposta, as novas tentativas e o cache de regiões
   ainda rodam no Core.
-- **Os envelopes Agno não rodam em produção.** Seis agentes envolvem métodos
-  determinísticos (`process`, `process_*`) num agente Agno (`build_agent`).
+- **O envelope Agno restante não roda em produção.** Um agente envolve um
+  método determinístico (`process`) num agente Agno (`build_agent`).
   Nenhum código de produção executa esse agente (`.agent.run`); o pipeline
-  chama os métodos diretamente.
-- **Quatro agentes não têm chamador no pipeline.** `AdjudicationAgent`,
-  `OrderAdjudicationAgent`, `PageLevelAgent` e `TableSpecialistAgent` vieram
-  com o trabalho do Dr.DocBench (#125). Só seus testes unitários e
-  `tests/test_docs_pr125.py` os usam.
+  chama o método diretamente.
 
 ## Agentes
 
@@ -81,11 +83,6 @@ Medido em `develop` no `a1a68a7b`.
 | `agents/vision_agent` | operacional, legacy | Descrição de imagens e regiões, inspeção de páginas e regiões, leitura de fórmulas | `pipeline/enrichment/pictures`, `pipeline/enrichment/formulas`, `pipeline/handlers/inspection` | sim | Sua inferência vira capacidades não agênticas (descrição de imagem, inspeção de região, leitura de fórmula), com prompts, validação, novas tentativas e cache. As decisões sobre o que descrever ou inspecionar, e se inspecionar de novo, ficam no Core |
 | `agents/data_agent` | operacional, legacy | Extração validada de tabelas e fórmulas de uma região | `pipeline/enrichment/tables` | sim | Sua inferência vira uma capacidade não agêntica de extração de tabelas e fórmulas. Os orçamentos de releitura e de novas tentativas do estágio de tabelas ficam no Core |
 | `agents/informational_structural` | operacional, legacy | Extrai o documento pela Toolbox, funde os provedores e monta o manifesto de processamento | `pipeline/orchestrator` | não (só o envelope Agno) | A extração já é uma chamada à Toolbox. A fusão local e a montagem do manifesto viram uma capacidade composta de extração. Derivar as obrigações fica no Core (veja abaixo) |
-| `agents/fusion_agent` | operacional, legacy | Fusão, auditoria, classificação, verso, junção final, guarda contra repetição, normalização e ordem de leitura determinísticas (`process_*`) | `pipeline/handlers/common`, para os handlers dos métodos do plano | não (só o envelope Agno) | Cada `process_*` vira uma capacidade com o método do plano que o usa, como parte da migração do [inventário do Docstruct](docstruct-import-inventory.pt-br.md). Qual deles roda continua sendo escolha do plano |
-| `agents/adjudication_agent` | operacional, legacy | Roteamento de páginas entre provedores, decisões a partir da transcrição do VLM, o juiz pareado, o oráculo | nenhum | não (só o envelope Agno) | Não migra até um método do plano precisar dele (veja [Ainda em aberto](#ainda-em-aberto)) |
-| `agents/order_adjudication_agent` | operacional, legacy | Interpreta e completa uma ordem de leitura do VLM; tau de Kendall | nenhum | não (só o envelope Agno) | Idem |
-| `agents/page_level_agent` | operacional, legacy | Fusão e seleção de páginas inteiras, concordância de páginas, upscale e orientação | nenhum | não (só o envelope Agno) | Idem |
-| `agents/table_specialist_agent` | operacional, legacy | Gera, compara e adjudica candidatos de tabela | nenhum | não (só o envelope Agno) | Idem |
 
 ## Módulos de apoio
 
@@ -96,7 +93,6 @@ Medido em `develop` no `a1a68a7b`.
 | `agents/output_schemas` | operacional, legacy | Contratos de saída validados dos agentes de visão e de dados | os dois agentes, o enriquecimento e o handler de inspeção | Sai com esses agentes; o contrato do resultado que o Core lê fica como contrato de capacidade |
 | `agents/run_helpers` | operacional, legacy | Lê o resultado de uma execução Agno | `output_schemas` | Sai com `output_schemas` |
 | `agents/failures` | operacional, legacy | Separa falhas de provedor, que degradam, de defeitos no próprio código do agente, que sobem ao chamador; também formata os tracebacks de erro de região | `vision_agent`, `data_agent` | Sai com esses agentes |
-| `agents/_tool_mixins` | operacional, legacy | Corpos compartilhados dos envelopes Agno de seleção de página e junção final | `adjudication_agent`, `page_level_agent`, `fusion_agent` | Sai com esses agentes |
 | `agents/agno_support` | infraestrutura, active | Monta agentes Agno quando a pilha opcional está instalada | os agentes acima, `planning/planner_agent`, `execution/executor` | Fica: o planejador e o executor o usam |
 | `agents/ai_client` | infraestrutura, active | O cliente de modelo de cada `AI_CLIENT` (Ollama, OpenRouter, o gateway da Toolbox) | `vision_agent`, `data_agent`, `backend/api/routes/health` | Fica enquanto o Core fizer chamadas de modelo (ADR-0012); um LLM estratégico (#619) precisa dele |
 | `agents/model_calls` | infraestrutura, active | A porta de execução da aplicação para chamadas de modelo síncronas | `pipeline/orchestrator`, os dois agentes, `backend/services/model_calls` | Fica enquanto o Core fizer chamadas de modelo |
@@ -136,7 +132,7 @@ separadas antes:
 | Validação técnica e transformação de resultados | Toolbox |
 | Contratos e transporte | Core SDK e contratos compartilhados |
 
-Nos oito agentes de hoje, a separação já está limpa. As decisões ficam nos
+Nos três agentes de hoje, a separação já está limpa. As decisões ficam nos
 seus chamadores no Core: quais figuras recebem descrição
 (`pipeline/enrichment/pictures`), os orçamentos do estágio de tabelas
 (`pipeline/enrichment/tables`), a inspeção como método do plano
@@ -170,11 +166,9 @@ compensam é uma questão experimental (#774, #619).
    fórmulas" da ADR-0029. Cada uso vira uma capacidade não agêntica. O Core
    fica com a decisão de quando pedir uma e interpreta o resultado no
    contexto do plano.
-2. **Os métodos `process_*` do `FusionAgent`**, por método do plano, com a
-   migração do inventário do Docstruct.
-3. **`InformationalStructuralAgent`.** Uma capacidade composta de extração
+2. **`InformationalStructuralAgent`.** Uma capacidade composta de extração
    devolve o documento fundido; o Core deriva as obrigações a partir dele.
-4. **Os envelopes Agno.** Saem com seus agentes; nenhum roda em produção.
+3. **Os envelopes Agno.** Saem com seus agentes; nenhum roda em produção.
 
 Cada passo segue os passos do
 [inventário do Docstruct](docstruct-import-inventory.pt-br.md#como-uma-migração-diminui-a-allowlist):
@@ -202,10 +196,6 @@ remoção das fixações obsoletas.
   pesquisa, na [#774](https://github.com/A11yDevs/acessilia/issues/774) e na
   #619.
 
-- **Os quatro agentes sem chamador no pipeline.** Devem ir para as
-  ferramentas de benchmark (Dr.DocBench, #125) fora do Core, ser
-  aposentados, ou virar capacidades quando um método do plano precisar
-  deles?
 - **A infraestrutura depois da migração.** `ai_client` e `model_calls` ficam
   só para um LLM estratégico (#619), ou saem quando o Core não fizer nenhuma
   chamada de modelo própria?

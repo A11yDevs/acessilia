@@ -159,23 +159,40 @@ Manifestos e checkpoints salvos perdem as obrigações aposentadas antes do
 planejamento, e um plano salvo com elas é migrado com seus orçamentos de
 recuperação preservados
 ([`retired_checkpoints.py`](../../libs/core/src/acessilia_core/pipeline/retired_checkpoints.py)).
+Quando `retire_obligations()` remove obrigações de kinds aposentados (inclusive
+obrigações satisfeitas e falhas com suas tentativas registradas), o Core
+registra em `RunOutcome` a versão da política de aposentadoria
+(`retired-obligations@1`), os identificadores removidos e um resumo minimizado
+por obrigação (kind, status, métodos e status das tentativas registradas sem
+mensagens em texto livre, e fase)
+([`retired.py`](../../libs/core/src/acessilia_core/manifest/retired.py)). O
+serviço persiste esse registro na linha da tentativa em `job_attempts` e o
+expõe em `provenance.retired_obligations` nas rotas somente leitura de
+auditoria, distinguindo a limpeza do estado ativo da perda de histórico de
+execução sem manter métodos aposentados no catálogo ativo nem alterar as
+identidades de manifesto, checkpoint, plano ou do snapshot
+`acessilia/effective-configuration@2`.
 
-A política de compatibilidade das obrigações aposentadas (progresso,
-orçamentos, histórico, versionamento da política) é acompanhada na #979, com a #955.
+O reaproveitamento de progresso de execução em andamento após mudança da
+sequência de passos e a consolidação mais ampla da política de compatibilidade
+das obrigações aposentadas (progresso, orçamentos, histórico, versionamento da
+política) continuam como trabalho futuro pendente na #979, com a #955, a #908 e
+a #640.
 
 | Trabalho no Core/SDK | Família de execução e biblioteca adequadas | Estado do contrato e responsabilidade do Core |
 |---|---|---|
 | `norm-fix` | Processo leve existente → nova função do runtime → `docstruct.text.norm_fix`. | Primeira fatia [#929](https://github.com/A11yDevs/acessilia/issues/929). Novo contrato versionado de normalização; Core seleciona alvos e aplica observações validadas. |
-| `unicode-repair`, `line-number-extractor`, `verse-chunker`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | Funções CPU de texto/estrutura da Docstruct, agrupadas somente quando o contrato permitir. | Auditar `code.normalize@1`/`text.postprocess@1` em busca de primitivas reutilizáveis; nenhum contrato equivalente de lote foi demonstrado. Preservar contexto/evidências e manter decisões de elegibilidade/aceite no Core. O `latex-normalizer` foi aposentado no Core 0.3.37 (#804) em vez de migrado: sua saída não tinha consumidor. O `rep-guard` foi aposentado no Core 0.3.39 (#986): sem os textos de referência que o guarda da fusão usa, guardar de novo o texto entregue derrubava o job ou cortava repetição legítima. O `pandoc-code` foi aposentado no Core 0.3.42 (#993): o construtor do payload já normaliza todo bloco de código com a mesma função (idempotente desde a Docstruct 0.6.1, #997), e o método derrubava o job num bloco vazio. |
+| `unicode-repair` | Processo leve existente → função do runtime → `docstruct.text.unicode_repair` e `docstruct.text.negation_overlay`. | Migrado na [#1118](https://github.com/A11yDevs/acessilia/issues/1118) (C-03) para `document.text.repair_unicode@1` / `docstruct-text`. O Core mantém a seleção de modo na detecção, o escopo de alvos e as decisões de observação/obrigação sem fallback local. |
+| `line-number-extractor`, `verse-chunker`, `tailjoin`, `tailjoin-positioned`, `deterministic-heading-repair` | Funções CPU de texto/estrutura da Docstruct, agrupadas somente quando o contrato permitir. | Auditar `code.normalize@1`/`text.postprocess@1` em busca de primitivas reutilizáveis; nenhum contrato equivalente de lote foi demonstrado. Preservar contexto/evidências e manter decisões de elegibilidade/aceite no Core. O `latex-normalizer` foi aposentado no Core 0.3.37 (#804) em vez de migrado: sua saída não tinha consumidor. O `rep-guard` foi aposentado no Core 0.3.39 (#986): sem os textos de referência que o guarda da fusão usa, guardar de novo o texto entregue derrubava o job ou cortava repetição legítima. O `pandoc-code` foi aposentado no Core 0.3.42 (#993): o construtor do payload já normaliza todo bloco de código com a mesma função (idempotente desde a Docstruct 0.6.1, #997), e o método derrubava o job num bloco vazio. |
 | `xycut-order`, `skeleton-order` | Funções CPU de layout (`docstruct.fusion.xycut`, `skeleton`). | Ids estáveis, boxes, ordem de origem e ordem resultante exigem contrato explícito. Core escolhe qual evidência/obrigação atender. |
 | `agreement-rule`, `rescue-omitted`, `table-smart-fusion`; composição de fusão do SDK | Fusão/runtime CPU mais providers de extração existentes. | Reutilizar primitivas estruturais; definir resultados de fusão/roteamento/proveniência e semântica de falhas parciais. Core mantém política de qualidade e seleção de alternativas. |
 | `table-enrichment`, validação `pandoc-table` | Reconhecedores/VLM existentes mais normalização CPU de AST. | Reutilizar o trabalho da capacidade de tabelas, incluindo [Toolbox #170](https://github.com/A11yDevs/acessilia-toolbox/issues/170). Tabela extraída e tabela reconhecida válida não são intercambiáveis sem verificações de contrato. |
 | `picture-description`, `formula-recognizer`, `formula-region-classifier`, validação `vision-description`; composições de fórmulas/julgamento do SDK | Providers existentes de renderização/matemática/VLM mais composição delimitada no runtime. | Reutilizar `pdf.render`, `math.*` e `document.adjudicate.page` quando seus contratos forem adequados. Core mantém seleção de candidatos, limiares, fallback e decisões de reclassificação; agentes não migram para a Toolbox. |
 | `inline-math-marker` | Algoritmos CPU de fontes/spans com o provider existente `document.text.spans`. | Preservar evidência, política efetiva, invalidação e progresso; Core mantém descoberta de alvos e transições das obrigações. |
 
-`human-review` continua simbólico no Core. `table-specialist` não tem handler
-e não é uma implementação disponível. Esta decisão não muda classificações
-nem retira permissões transitórias antes de uma migração funcionar.
+`human-review` continua simbólico no Core. Esta decisão não muda essa
+classificação nem retira permissões transitórias antes de uma migração
+funcionar.
 
 ## Primeira fatia e critérios de aceite
 

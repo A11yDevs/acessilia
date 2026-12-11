@@ -58,7 +58,8 @@ planner interprets domain 2.4 alone. No composed domain is wired into the
 runtime yet (#934 PR 2/3), so the 2.4 pair above stays the default.
 
 The curated production fragments live in `fragments/` (the causal formula
-pilot, #934 PR 2: the core base `core-causal-formulas-1.json` and the
-`math.recognize`, `math.convert` and `math.verbalize` v1 fragments). They
+pilot, #934 PR 2: the core base `core-causal-formulas-1.json`, `pdf.render`
+v2, `math.recognize` and `vision.formula` v1, and `math.convert` and
+`math.verbalize` v2). They
 are curated here until the Toolbox serves them (acessilia-toolbox#221); see
 `docs/architecture/causal-planning-formulas.md`.

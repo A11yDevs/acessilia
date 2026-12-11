@@ -142,7 +142,7 @@ def _heading_levels(payload):
     ]
 
 
-def test_failed_obligation_does_not_stop_independent_ones():
+def test_failed_obligation_does_not_stop_independent_ones(structure_repair):
     manifest = _headings_manifest(_reading_order())
     orchestrator = _orchestrator(max_replans=0)
     plan, _ = orchestrator._build_plan(manifest)
@@ -188,7 +188,7 @@ def test_failed_step_cause_is_logged():
 
 @pytest.mark.asyncio
 async def test_job_finishes_with_warning_when_only_refinements_remain(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, structure_repair
 ):
     payload = await _run(
         _orchestrator(max_replans=2),
@@ -260,7 +260,7 @@ def test_the_job_error_groups_open_obligations_by_kind_and_page():
 
 @pytest.mark.asyncio
 async def test_a_judge_verdict_for_the_secondary_provider_does_not_fail_the_job(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, structure_repair
 ):
     """The page swap is not applied, so the verdict is a warning, not a failure."""
     orchestrator = _orchestrator(max_replans=2)
@@ -339,7 +339,7 @@ def _describes(*described_ids):
 
 @pytest.mark.asyncio
 async def test_an_image_the_model_could_not_describe_does_not_fail_the_job(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, structure_repair
 ):
     """006.pdf: two degenerate vision answers out of 40 failed 42 pages."""
     orchestrator = _orchestrator(max_replans=2)
@@ -502,7 +502,7 @@ async def test_a_formula_with_no_readable_content_still_fails(monkeypatch, tmp_p
 
 @pytest.mark.asyncio
 async def test_replan_skips_exhausted_refinement_and_rescues_another_one(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, structure_repair
 ):
     # One execution exhausts the refinement (human review only) while the image
     # description still has an alternative: the replan must leave the exhausted
@@ -532,7 +532,7 @@ async def test_replan_skips_exhausted_refinement_and_rescues_another_one(
 
 @pytest.mark.asyncio
 async def test_the_first_plan_and_the_replan_go_through_an_injected_engine(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, structure_repair
 ):
     """The planning seam (#632): the coordinator plans and replans only through
     the injected engine, and the run reports that engine's identity."""

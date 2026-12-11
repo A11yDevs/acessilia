@@ -6,22 +6,34 @@ deterministic method that fixes NFD and dotless-i without touching formulas.
 """
 from __future__ import annotations
 
+import pytest
+import unicode_repair_support
+from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_orchestrator
 
 from acessilia_core.manifest.builder import inspect_document_needs
-from acessilia_core.manifest.models import (
-    BoundingBox,
-    Obligation,
-    Observation,
-    Provenance,
-)
+from acessilia_core.manifest.models import BoundingBox, Obligation, Provenance
 from acessilia_core.pipeline import payload as pipeline_payload
 from acessilia_core.pipeline.handlers import text as text_handlers
 from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
+from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
 
 BRASILIA = "Bras\u0131\u0301lia"
 CALCULO = "Ca\u0301lculo"
 SPACING_CALCULO = "C\u00b4 alculo"
+
+#: #1118 C-03: the handler now delegates to ``document.text.repair_unicode@1``
+#: instead of running docstruct locally. Every test in this module monkeypatches
+#: the Toolbox client with ``unicode_repair_support.fake_repair_client``, which
+#: reruns the same docstruct functions the retired local handler used to call
+#: directly (ADR-0032: the real ``docstruct-text`` provider does exactly that,
+#: just as a service) -- so the expected outcomes below are unchanged.
+CONFIG = core_config()
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolbox_unicode_repair(monkeypatch):
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
 
 
 def _element(text: str, element_type: str = "paragraph"):
@@ -55,9 +67,11 @@ class TestManifestEmission:
         assert _kinds(obligations) == {"normalize-text"}
 
     def test_detect_emits_an_observation_without_an_obligation(self, monkeypatch):
+        elements = [_element(BRASILIA)]
         observations, obligations = inspect_document_needs(
-            [_element(BRASILIA)],
+            elements,
             legacy_unicode_repair="detect",
+            unicode_repair_evidence=unicode_repair_support.evidence_for(elements),
         )
 
         assert [item.kind for item in observations] == [
@@ -68,9 +82,11 @@ class TestManifestEmission:
         assert unicode.evidence["dotless"] == 1
 
     def test_repair_emits_the_deterministic_obligation(self, monkeypatch):
+        elements = [_element(BRASILIA)]
         observations, obligations = inspect_document_needs(
-            [_element(BRASILIA)],
+            elements,
             legacy_unicode_repair="repair",
+            unicode_repair_evidence=unicode_repair_support.evidence_for(elements),
         )
 
         assert _kinds(obligations) == {"normalize-text", "repair-legacy-unicode"}
@@ -90,7 +106,11 @@ class TestManifestEmission:
 
     def test_spacing_only_emits_and_repairs(self, monkeypatch):
         element = _element(SPACING_CALCULO)
-        observations, obligations = inspect_document_needs([element], legacy_unicode_repair="repair")
+        observations, obligations = inspect_document_needs(
+            [element],
+            legacy_unicode_repair="repair",
+            unicode_repair_evidence=unicode_repair_support.evidence_for([element]),
+        )
 
         assert "repair-legacy-unicode" in _kinds(obligations)
         unicode = next(item for item in observations if item.kind == "repair-legacy-unicode-detected")
@@ -99,7 +119,9 @@ class TestManifestEmission:
 
         manifest = build_manifest([element], obligations)
         result = text_handlers._handle_unicode_repair_method(
-            manifest, next(item.id for item in obligations if item.kind == "repair-legacy-unicode")
+            manifest,
+            next(item.id for item in obligations if item.kind == "repair-legacy-unicode"),
+            config=CONFIG,
         )
         assert result.success is True
         assert element.text == "C\u00e1lculo"
@@ -122,9 +144,11 @@ class TestManifestEmission:
         assert "repair-legacy-unicode" not in _kinds(obligations)
 
     def test_page_header_is_a_target(self, monkeypatch):
+        elements = [_element(SPACING_CALCULO, "page_header")]
         observations, obligations = inspect_document_needs(
-            [_element(SPACING_CALCULO, "page_header")],
+            elements,
             legacy_unicode_repair="repair",
+            unicode_repair_evidence=unicode_repair_support.evidence_for(elements),
         )
 
         assert "repair-legacy-unicode" in _kinds(obligations)
@@ -137,10 +161,14 @@ class TestManifestEmission:
                 "table_ast": {"body": [{"cells": [{"text": SPACING_CALCULO}]}]}
             },
         )
-        observations, obligations = inspect_document_needs([table], legacy_unicode_repair="repair")
+        observations, obligations = inspect_document_needs(
+            [table],
+            legacy_unicode_repair="repair",
+            unicode_repair_evidence=unicode_repair_support.evidence_for([table]),
+        )
 
         assert "repair-legacy-unicode" in _kinds(obligations)
-        assert observations[0].evidence["spacing_word_internal"] == 1
+        assert observations[-1].evidence["spacing_word_internal"] == 1
 
 
 class TestHandler:
@@ -148,7 +176,7 @@ class TestHandler:
         element = _element(BRASILIA)
         manifest = build_manifest([element], [_obligation()])
 
-        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert result.success is True
         assert element.text == "Bras\u00edlia"
@@ -162,7 +190,7 @@ class TestHandler:
         element = _element("Bras\u00b4 \u0131lia, C\u00b4 alculo e Voc\u02c6 e")
         manifest = build_manifest([element], [_obligation()])
 
-        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert result.success is True
         assert element.text == "Bras\u00edlia, C\u00e1lculo e Voc\u00ea"
@@ -172,7 +200,7 @@ class TestHandler:
         element = _element(SPACING_CALCULO, "page_header")
         manifest = build_manifest([element], [_obligation()])
 
-        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert result.success is True
         assert element.text == "C\u00e1lculo"
@@ -197,7 +225,7 @@ class TestHandler:
         )
         manifest = build_manifest([table], [_obligation("element-table")])
 
-        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert result.success is True
         table_ast = table.metadata["table_ast"]
@@ -213,7 +241,7 @@ class TestHandler:
         element = _element(text)
         manifest = build_manifest([element], [_obligation()])
 
-        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert result.success is True
         assert element.text == text
@@ -228,7 +256,7 @@ class TestHandler:
         element = _element(text)
         manifest = build_manifest([element], [_obligation()])
 
-        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert result.success is True
         assert element.text.endswith("posi\u00e7\u00e3o \u00e9")
@@ -247,7 +275,7 @@ class TestHandler:
             [evidence, plain], [_obligation(["element-1", "element-2"])]
         )
 
-        text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert plain.text == "mais precisa à medida que h fica perto"
         assert set(plain.metadata["unicode_repair"]["rules"]) == {"grave-crase", "split-ligature"}
@@ -257,7 +285,7 @@ class TestHandler:
         element = _element(text)
         manifest = build_manifest([element], [_obligation()])
 
-        text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert element.text.startswith("mais precisa ` a medida")
 
@@ -273,7 +301,7 @@ class TestHandler:
             [first, second], [_obligation(["element-1", "element-2"])]
         )
 
-        text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert second.text == "o sinal \u00e9 usado"
 
@@ -293,7 +321,7 @@ class TestHandler:
                 [first, second], [_obligation(["element-1", "element-2"])]
             )
 
-            text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+            text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
             assert second.text == expected, count
 
@@ -309,11 +337,18 @@ class TestHandler:
             [first, second], [_obligation(["element-1", "element-2"])]
         )
 
-        text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert second.text == "o sinal \u00b4 e usado"
 
     def test_observation_evidence_sets_the_document_threshold(self):
+        """The threshold stays document-wide even when the obligation only
+        targets a subset of the manifest's eligible elements. #1118 C-03
+        moved this from "read the cached detection observation" (the retired
+        local handler's own mechanism, protecting it from a future obligation
+        split) to "send the whole manifest to the capability every call" --
+        the Toolbox call already covers every eligible element, obligation
+        scope or not, so the invariant holds without a cache."""
         first = _element("C\u00b4 alculo")
         second = build_element(
             "element-2",
@@ -321,30 +356,88 @@ class TestHandler:
             text="o sinal \u00b4 e usado",
             reading_order=2,
         )
-        manifest = build_manifest(
-            [first, second], [_obligation(["element-1", "element-2"])]
-        )
-        manifest.observations.append(
-            Observation(
-                id="observation-repair-legacy-unicode",
-                kind="repair-legacy-unicode-detected",
-                severity="warning",
-                message="legacy Unicode",
-                target_ids=["element-1", "element-2"],
-                evidence={"spacing_word_internal": 5},
+        extra = [
+            build_element(
+                f"element-extra-{i}", "paragraph", text="C\u00b4 alculo", reading_order=3 + i
             )
+            for i in range(4)
+        ]
+        manifest = build_manifest(
+            [first, second, *extra], [_obligation(["element-1", "element-2"])]
         )
 
-        text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert second.text == "o sinal \u00e9 usado"
+        for item in extra:
+            assert item.text == "C\u00b4 alculo"
+            assert "unicode_repair" not in item.metadata
+
+    def test_subset_obligation_scopes_repairs_but_applies_composed_overlays(self):
+        target = _element(BRASILIA)
+        non_target_prose = build_element(
+            "element-other-prose",
+            "paragraph",
+            text=SPACING_CALCULO,
+            reading_order=2,
+        )
+        non_target_table = build_element(
+            "element-other-table",
+            "table",
+            metadata={
+                "table_ast": {
+                    "caption": "Tabela C\u00b4 alculo",
+                    "body": [{"cells": [{"text": "n\u00b4 umero"}]}],
+                }
+            },
+            reading_order=3,
+        )
+        non_target_host = _placed(
+            "element-other-host", "paragraph", (100, 112, 200, 100), text="h = 0"
+        )
+        slash = _slash(130, 106, slash_id="slash-non-target")
+        manifest = build_manifest(
+            [target, non_target_prose, non_target_table, non_target_host, slash],
+            [_obligation("element-1")],
+        )
+
+        result = text_handlers._handle_unicode_repair_method(
+            manifest, "o-unicode", config=CONFIG
+        )
+
+        assert result.success is True
+        assert "1/1" in (result.message or "")
+        assert target.text == "Bras\u00edlia"
+        assert target.metadata["unicode_repair"]["edited"] is True
+        assert non_target_prose.text == SPACING_CALCULO
+        assert "unicode_repair" not in non_target_prose.metadata
+        assert non_target_table.metadata["table_ast"] == {
+            "caption": "Tabela C\u00b4 alculo",
+            "body": [{"cells": [{"text": "n\u00b4 umero"}]}],
+        }
+        assert "unicode_repair" not in non_target_table.metadata
+        assert non_target_host.text == "h \u2260 0"
+        assert non_target_host.metadata["negation_overlays"] == 1
+        assert "unicode_repair" not in non_target_host.metadata
+        assert slash.metadata["negation_overlay"] == {
+            "outcome": "composed",
+            "host": "element-other-host",
+        }
+        assert "unicode_repair" not in slash.metadata
+        assert pipeline_payload._is_left_out_of_payload(slash)
+
+        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        blocks_by_id = {block["id"]: block for block in page["blocks"]}
+        assert "slash-non-target" not in blocks_by_id
+        assert blocks_by_id["element-other-prose"]["text"] == SPACING_CALCULO
+        assert blocks_by_id["element-other-host"]["text"] == "h \u2260 0"
 
     def test_idempotent(self):
         element = _element(f"{BRASILIA} e {CALCULO}")
         manifest = build_manifest([element], [_obligation()])
 
-        first = text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
-        second = text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        first = text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
+        second = text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert first.success is True
         assert second.success is True
@@ -355,7 +448,7 @@ class TestHandler:
         element = _element(CALCULO, "formula")
         manifest = build_manifest([element], [_obligation()])
 
-        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        result = text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert result.success is False
         assert element.text == CALCULO
@@ -363,7 +456,7 @@ class TestHandler:
     def test_missing_obligation(self):
         manifest = build_manifest([_element(BRASILIA)], [])
 
-        result = text_handlers._handle_unicode_repair_method(manifest, "o-ausente")
+        result = text_handlers._handle_unicode_repair_method(manifest, "o-ausente", config=CONFIG)
 
         assert result.success is False
         assert "o-ausente" in (result.message or "")
@@ -374,7 +467,12 @@ class TestDetectModeTechnicalWarning:
 
     @staticmethod
     def _payload(tmp_path, monkeypatch, *, mode: str):
-        observations, obligations = inspect_document_needs([_element(BRASILIA)], legacy_unicode_repair=mode)
+        elements = [_element(BRASILIA)]
+        observations, obligations = inspect_document_needs(
+            elements,
+            legacy_unicode_repair=mode,
+            unicode_repair_evidence=unicode_repair_support.evidence_for(elements),
+        )
         manifest = build_manifest([_element(BRASILIA)], obligations)
         manifest.observations = observations
         orchestrator = build_orchestrator()
@@ -427,7 +525,7 @@ def _slash(x, y, *, slash_id="slash-1", page=1):
 
 def _repair(*elements):
     manifest = build_manifest(list(elements), [_obligation([e.id for e in elements])])
-    text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+    text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
     return manifest
 
 
@@ -523,6 +621,55 @@ class TestNegationOverlays:
         assert host.text == "h = 0"
         assert slash.metadata["negation_overlay"] == {"outcome": "no-host", "host": None}
 
+    def test_detached_slash_on_later_page_of_multipage_table_is_no_host(self):
+        """``unicode-repair-request@1`` carries a single ``(page_number, bbox)``
+        per element id (``provenance[0]``), so a detached slash lying inside a
+        multi-page table's second-page box resolves to ``no-host`` (#1118 RV-04)."""
+        from acessilia_core.manifest.toolbox_unicode_repair import build_request
+
+        table = build_element(
+            "element-table",
+            "table",
+            metadata={
+                "table_ast": {
+                    "body": [
+                        {"cells": [{"text": "h = 0"}, {"text": "x = 1"}]},
+                    ]
+                }
+            },
+        )
+        table.provenance = [
+            Provenance(
+                page_number=1,
+                bbox=BoundingBox(
+                    left=100, top=400, right=300, bottom=200, coord_origin="BOTTOMLEFT"
+                ),
+            ),
+            Provenance(
+                page_number=2,
+                bbox=BoundingBox(
+                    left=100, top=400, right=300, bottom=200, coord_origin="BOTTOMLEFT"
+                ),
+            ),
+        ]
+        slash_page_2 = _slash(130, 300, slash_id="slash-p2", page=2)
+
+        wire_request = build_request(
+            [table, slash_page_2], mode="repair", language="pt-BR"
+        )
+        assert wire_request["elements"][0]["page_number"] == 1
+
+        _repair(table, slash_page_2)
+
+        cells = table.metadata["table_ast"]["body"][0]["cells"]
+        assert [cell["text"] for cell in cells] == ["h = 0", "x = 1"]
+        assert "negation_overlays" not in table.metadata
+        assert slash_page_2.metadata["negation_overlay"] == {
+            "outcome": "no-host",
+            "host": None,
+        }
+        assert "unicode_repair" not in slash_page_2.metadata
+
     def test_a_host_without_a_relation_is_no_candidate(self):
         host = _placed("element-1", "paragraph", (100, 112, 200, 100), text="sem relacao aqui")
         slash = _slash(150, 106)
@@ -563,8 +710,8 @@ class TestNegationOverlays:
         slash = _slash(205, 480)
         manifest = build_manifest([host, slash], [_obligation(["element-1", "slash-1"])])
 
-        text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
-        text_handlers._handle_unicode_repair_method(manifest, "o-unicode")
+        text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
+        text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
 
         assert host.text.count("≠") == 1
         assert host.metadata["negation_overlays"] == 1
@@ -604,7 +751,8 @@ class TestNegationOverlayChain:
         manifest, host, slash = self._composed()
         text_after_first_run = host.text
 
-        assert text_handlers._reattach_negation_overlays(manifest) == {}
+        text_handlers._handle_unicode_repair_method(manifest, "o-unicode", config=CONFIG)
+
         assert host.text == text_after_first_run
         assert host.metadata["negation_overlays"] == 1
         assert slash.metadata["negation_overlay"] == {"outcome": "composed", "host": "element-1"}
@@ -616,3 +764,102 @@ class TestNegationOverlayChain:
 
         assert [block["id"] for block in page["blocks"]] == ["element-1"]
         assert page["blocks"][0]["text"].startswith("para cada valor h ≠ 0,")
+
+    def test_non_target_formula_host_delivers_composed_relation_to_payload(self):
+        """A detached slash over a non-target plain formula must apply its
+        composed relation to the formula host and reach the payload without
+        writing ``unicode_repair`` metadata or counting the formula as inspected
+        (#1118 RV-07)."""
+        target = _element(BRASILIA)
+        formula = _placed(
+            "formula-1",
+            "formula",
+            (100, 112, 200, 100),
+            text="h = 0",
+            metadata={"mathml": "<math><mi>h</mi><mo>=</mo><mn>0</mn></math>"},
+        )
+        formula.reading_order = 2
+        slash = _slash(130, 106, slash_id="slash-formula")
+        slash.reading_order = 3
+        manifest = build_manifest(
+            [target, formula, slash], [_obligation("element-1")]
+        )
+
+        first = text_handlers._handle_unicode_repair_method(
+            manifest, "o-unicode", config=CONFIG
+        )
+
+        assert first.success is True
+        assert "1/1" in (first.message or "")
+        assert target.text == "Bras\u00edlia"
+        assert formula.text == "h \u2260 0"
+        assert formula.metadata["negation_overlays"] == 1
+        assert "unicode_repair" not in formula.metadata
+        assert "mathml" not in formula.metadata
+        assert slash.metadata["negation_overlay"] == {
+            "outcome": "composed",
+            "host": "formula-1",
+        }
+        assert pipeline_payload._is_left_out_of_payload(slash)
+
+        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        assert [block["id"] for block in page["blocks"]] == ["element-1", "formula-1"]
+        assert page["blocks"][1]["text"] == "h \u2260 0"
+
+        second = text_handlers._handle_unicode_repair_method(
+            manifest, "o-unicode", config=CONFIG
+        )
+        assert second.success is True
+        assert formula.text == "h \u2260 0"
+        assert formula.metadata["negation_overlays"] == 1
+        assert "unicode_repair" not in formula.metadata
+        assert slash.metadata["negation_overlay"] == {
+            "outcome": "composed",
+            "host": "formula-1",
+        }
+
+    def test_non_target_table_host_delivers_composed_cell_to_payload(self):
+        """A detached slash over a non-target table host must apply the composed
+        ``table_ast`` and drop stale derived metadata without recording
+        ``unicode_repair`` metadata (#1118 RV-07)."""
+        target = _element(BRASILIA)
+        table = _placed(
+            "table-1",
+            "table",
+            (188, 430, 409, 286),
+            metadata={
+                "inline_math_detection": {"spans": []},
+                "table_ast": {
+                    "body": [
+                        {"cells": [{"text": "h = 0"}, {"text": "t = 2"}, {"text": "media"}]},
+                        {"cells": [{"text": "2"}, {"text": "4"}, {"text": "28"}]},
+                    ]
+                },
+            },
+        )
+        table.reading_order = 2
+        slash = _slash(205, 419, slash_id="slash-table")
+        slash.reading_order = 3
+        manifest = build_manifest([target, table, slash], [_obligation("element-1")])
+
+        result = text_handlers._handle_unicode_repair_method(
+            manifest, "o-unicode", config=CONFIG
+        )
+
+        assert result.success is True
+        assert "1/1" in (result.message or "")
+        cells = table.metadata["table_ast"]["body"][0]["cells"]
+        assert [cell["text"] for cell in cells] == ["h \u2260 0", "t = 2", "media"]
+        assert table.metadata["negation_overlays"] == 1
+        assert "unicode_repair" not in table.metadata
+        assert "inline_math_detection" not in table.metadata
+        assert slash.metadata["negation_overlay"] == {
+            "outcome": "composed",
+            "host": "table-1",
+        }
+        assert pipeline_payload._is_left_out_of_payload(slash)
+
+        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        assert [block["id"] for block in page["blocks"]] == ["element-1", "table-1"]
+        assert page["blocks"][1]["table_ast"]["body"][0]["cells"][0]["text"] == "h \u2260 0"
+        assert page["blocks"][1]["rows"][0][0] == "h \u2260 0"

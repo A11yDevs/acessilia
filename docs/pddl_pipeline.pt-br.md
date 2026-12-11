@@ -336,38 +336,37 @@ Regras de compilação:
 - o domínio PDDL em si não muda — `dual-provider-fusion` é apenas outro
   símbolo `method` com seus próprios `supports`/`admissible`/`execution-cost`.
 
-O `FusionAgent` (`libs/core/src/acessilia_core/agents/fusion_agent.py`) expõe as ferramentas
-determinísticas `fuse_providers`, `audit_document`, `classify_block` e
-`needs_reinfer` sobre a biblioteca pura `docstruct`, seguindo o mesmo padrão de
-núcleo determinístico + envelope Agno opcional que o agente
-Informacional-Estrutural. Veja [docstruct_algorithms.pt-br.md](docstruct_algorithms.pt-br.md)
+O `FusionAgent` envolvia as ferramentas determinísticas `fuse_providers`,
+`audit_document`, `classify_block` e `needs_reinfer` sobre a biblioteca pura
+`docstruct` como ferramentas Agno, seguindo o mesmo padrão de núcleo
+determinístico + envelope Agno opcional que o agente Informacional-Estrutural.
+Depois que as migrações C-04 e C-05 (#1119, #1130) moveram seus chamadores
+para `docstruct` e para as capacidades do toolbox diretamente, o envoltório
+ficou sem nenhum call site restante e foi aposentado (#1137); veja
+[docstruct_algorithms.pt-br.md](docstruct_algorithms.pt-br.md)
 para saber como funcionam os algoritmos subjacentes.
 
-### 5.3 Agentes adicionados para o Dr.DocBench (PR #125)
+### 5.3 Ferramentas de pós-processamento adicionadas para o Dr.DocBench (PR #125)
 
-Mais quatro agentes seguem o mesmo padrão (método `process_*` puro + envelope
-JSON), cada um envolvendo uma política determinística do `docstruct`:
-
-| Agente | Ferramentas | Biblioteca |
-|---|---|---|
-| `AdjudicationAgent` | `route_page`, `decide_from_transcription`, `filter_decisions`, `judge_pair`, `should_judge`, `select_page`, `swap_low_agreement`, `oracle_headroom` | `fusion.adjudication`, `fusion.judge`, `fusion.page_select`, `fusion.oracle` |
-| `PageLevelAgent` | `fuse_page`, `select_page`, `swap_low_agreement`, `page_agreement`, `join_tail`, `move_header_footer_to_end`, `upscale_factor`, `decide_orientation` | `fusion.page_select`, `fusion.tailjoin`, `fusion.hf_end`, `imaging.policy` |
-| `OrderAdjudicationAgent` | `parse_order`, `kendall_tau`, `complete_order`, `adjudicate_order`, `refine_reading_order` | `fusion.xycut` |
-| `TableSpecialistAgent` | `extract_table`, `normalize_table`, `is_valid_table`, `build_candidates`, `select_table`, `select_greedy` | `fusion.table_specialist` |
-
-O `FusionAgent` também ganhou as ferramentas de pós-processamento determinístico
+O `FusionAgent` ganhou as ferramentas de pós-processamento determinístico
 (`chunk_verse`, `extract_line_numbers`, `join_tail`, `guard_repetition`,
 `normalize_text`, `normalize_formula`, `refine_reading_order`,
-`move_header_footer_to_end`).
+`move_header_footer_to_end`); C-04 e C-05 (#1119, #1130) depois moveram seus
+chamadores diretamente para `document.structure.repair@1`, e o envoltório
+`FusionAgent`, já sem uso, foi aposentado (#1137).
 
 O domínio v2.3 adiciona as obrigações correspondentes (`adjudicate-page`,
 `fuse-providers`, `refine-reading-order`, `normalize-formula`,
 `rescue-omitted-block`, `guard-repetition`, `join-tail-blocks`,
 `select-table-source`, `chunk-verse`, `extract-line-numbers`,
 `normalize-text`, `repair-legacy-unicode`). Desde o Core 0.3.37 (#804),
-`normalize-formula` é só observação: as conversões de fórmula removem os
-delimitadores, então nenhuma obrigação desse tipo é planejada e manifestos
-antigos descartam as suas antes do planejamento. Desde o Core 0.3.39 (#986),
+nenhuma obrigação do tipo `normalize-formula` é planejada: as conversões de
+fórmula removem os delimitadores logo em seguida. Depois da #1111 (seguindo
+a #804), o detector deixou de emitir a observação
+`normalize-formula-detected` também em manifestos novos, então o tipo só
+aparece hoje em manifestos históricos ou legados — que o
+`ProcessingManifest.model_validate` ainda aceita e que descartam as suas
+antes do planejamento. Desde o Core 0.3.39 (#986),
 `guard-repetition` também é só observação: sua contagem descreve a mesclagem
 intermediária da fusão, guardada contra os próprios textos dos providers, e
 guardar de novo o texto entregue sem referências derrubava o job ou cortava

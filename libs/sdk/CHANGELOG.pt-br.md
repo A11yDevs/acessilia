@@ -7,6 +7,68 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Alterado** O código 413 `payload_too_large` agora levanta
+  `ToolboxUploadTooLarge`, o mesmo tipo do teto de upload `upload_too_large`,
+  de propósito: os dois recusam a extensão da requisição, nenhum sofre retry ou
+  failover, e a mensagem levantada diz qual teto respondeu. O código informa o
+  teto de entrada mais restrito da própria capacidade, publicado pela Toolbox
+  em A11yDevs/acessilia-toolbox#311; classificá-lo mantém a fixture do
+  mapeamento em dia com essa versão. Nenhum erro público novo, nenhuma mudança
+  na semântica existente de `upload_too_large`, e a fixture de contrato do SDK
+  agora fixa o par.
+- **Descontinuado** `acessilia_sdk.operations.page_judge`: `render_judge_page`,
+  `judge_page` e `page_judgement` emitem um `DeprecationWarning` quando
+  aguardadas (`await`) e, no mais, se comportam como antes. Chame
+  `ToolboxPdfClient.render` e `ToolboxAdjudicateClient.judge_page` no lugar;
+  nenhuma capacidade composta as substitui. O comando `judge` não mudou e não
+  avisa. O alias é removido quando não restar nenhum chamador do próprio projeto
+  e pelo menos uma versão minor do SDK tiver sido lançada com a
+  descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro. O
+  README informa os consumidores conhecidos (#1136, D-F3-5).
+- **Alterado** O texto voltado ao chamador levantado ou impresso por
+  `acessilia_sdk.toolbox.catalog`, `acessilia_sdk.toolbox.client` e
+  `acessilia_sdk.cli` agora é resolvido via `acessilia_sdk.i18n` (catálogos
+  pt-BR e en em `acessilia_sdk/toolbox/locales/`) em vez de strings
+  escritas à mão, conforme a decisão do mantenedor sobre a política de
+  idioma para a #1120. Cada módulo mantém seu próprio idioma padrão
+  anterior: as mensagens de `catalog`, antes fixas em português (incluindo o
+  helper compartilhado `capability_unavailable_reason` introduzido pela
+  #1114), continuam padrão `pt_BR` — sem mudança, pois
+  `test_toolbox_availability_gate.py` do Core depende exatamente desse
+  texto; as mensagens de `client` e `cli` continuam padrão `en_US`, o que
+  vale para todas as suas mensagens menos duas: as mensagens de timeout e de
+  falha de conexão do `health()` de `client` eram elas próprias fixas em
+  português antes desta mudança (nenhum chamador dependia desse texto) e
+  agora são em inglês por padrão, com o texto em português anterior movido
+  para a tradução `pt_BR`. Os dois idiomas agora estão disponíveis para cada
+  mensagem convertida, selecionáveis por tarefa com
+  `acessilia_sdk.i18n.context.set_request_locale(...)`. Nenhum tipo de
+  exceção, condição de levantamento ou formato de retorno mudou; apenas o
+  texto das mensagens passa a vir dos catálogos.
+- **Alterado** `TOOLBOX_CAPABILITIES` agora vincula `math.convert` e
+  `math.verbalize` a `contract_version=2` (reutilizando `mathml@1` e
+  `verbalized@1`), consumindo o preparo in-process de `bare_latex` e
+  `named_operators` da Toolbox (Lote 2a/2b). Uma Toolbox que publique apenas
+  `@1` é rejeitada de forma fail-closed pelo gate de disponibilidade `#848` e
+  pelas checagens de failover, enquanto a coexistência `@1` + `@2` é aceita
+  (#1112).
+- **Adicionado** `ToolboxFusionCandidateClient` (`acessilia_sdk.toolbox.clients`)
+  para a capacidade publicada `document.fusion.candidate@1`, junto com o
+  provider padrão `toolbox_fusion_candidate_provider` (`docstruct-fusion`) e o
+  vínculo de resultado (`fusion-candidate-result@1`). O cliente apenas
+  transporta o envelope JSON de requisição/resposta; parsing, verificação e
+  qualquer decisão de adoção permanecem no Core (#1117, #804 F1b).
+- **Alterado** `CatalogSnapshot.capabilities` (`acessilia_sdk.toolbox.catalog`)
+  agora rastreia toda versão publicada pela Toolbox por capacidade como um
+  `frozenset[int]`, em vez de reduzi-las à mais alta. O novo helper público
+  `capability_unavailable_reason` passa a embasar `missing_requirements` e
+  `_require_published` com verificações de pertencimento de versão, de modo
+  que uma Toolbox publicando `@1` e `@2` juntas não rejeita mais um cliente
+  que ainda exige `@1`. O `catalog_document` (comando
+  `python -m acessilia_sdk ... catalog`) agora imprime as versões de cada
+  capacidade como uma lista ordenada em vez de um único inteiro; é uma
+  mudança não versionada de saída de inspeção, não um contrato público
+  (#1114).
 - **Alterado** 409 `operation_cancelled` agora levanta `ToolboxOperationCancelled`,
   um `ToolboxError` direto fora das famílias de indisponibilidade e violação de
   contrato e excluído de `FAILOVER_ERRORS`: nunca sofre retry ou failover.

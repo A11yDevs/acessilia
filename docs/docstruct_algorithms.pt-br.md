@@ -279,17 +279,20 @@ Retorna `True` para as categorias que exigem uma passada de visão/LLM:
 
 ### 3.4 `needs_reinfer`
 
-A ferramenta `FusionAgent.needs_reinfer` classifica a região e informa se ela
-precisa de re-inferência (visão ou correção de orientação). É o portão
-determinístico que decide se uma passada de LLM é necessária.
+`needs_reinfer` classifica a região e informa se ela precisa de
+re-inferência (visão ou correção de orientação). É o portão determinístico
+que decide se uma passada de LLM é necessária.
 
 ---
 
-## 4. O `FusionAgent` (envelope de ferramentas Agno)
+## 4. O `FusionAgent` (envelope de ferramentas Agno) — aposentado (#1137)
 
-`libs/core/src/acessilia_core/agents/fusion_agent.py` expõe os algoritmos como ferramentas
-Agno, seguindo o padrão `InformationalStructuralAgent`: cada capacidade tem
-um método `process_*` puro (testável sem Agno) mais um envelope JSON fino.
+O `FusionAgent` expunha esses algoritmos como ferramentas Agno, seguindo o
+padrão `InformationalStructuralAgent`: cada capacidade tinha um método
+`process_*` puro (testável sem Agno) mais um envelope JSON fino. Depois que
+as migrações C-04 e C-05 (#1119, #1130) moveram seus chamadores para
+`docstruct` e para as capacidades do toolbox diretamente, o envoltório ficou
+sem nenhum call site restante e foi aposentado.
 
 | Ferramenta | Núcleo determinístico | Propósito |
 |---|---|---|
@@ -298,12 +301,12 @@ um método `process_*` puro (testável sem Agno) mais um envelope JSON fino.
 | `classify_block` | `process_classify_block` → `classify_region` | Classificar uma região. |
 | `needs_reinfer` | `process_needs_reinfer` → `classify_region` + `region_needs_vision` | Decidir se uma região precisa de re-inferência. |
 
-**Nota de design:** os envelopes de ferramentas intencionalmente **não**
-serializam `image_bytes` — reconstruem uma `Region` com `image_bytes=None`.
-Payloads binários não devem cruzar os limites das chamadas de ferramentas.
-Para decisões multimodais futuras, passe uma referência persistente
-(`artifact_id` / `image_ref` / `crop_path` / URI de object-storage) em vez de
-bytes crus.
+**Nota de design (histórica):** os envelopes de ferramentas intencionalmente
+**não** serializavam `image_bytes` — reconstruíam uma `Region` com
+`image_bytes=None`. Payloads binários não devem cruzar os limites das
+chamadas de ferramentas. Para decisões multimodais futuras sobre um limite
+de chamada de ferramenta, passe uma referência persistente (`artifact_id` /
+`image_ref` / `crop_path` / URI de object-storage) em vez de bytes crus.
 
 ---
 
@@ -343,11 +346,12 @@ planejada é tratada como **falha**, registrando `(tried ...)` e permitindo
 replanejamento para um método single-provider. Isso mantém a semântica
 planejada alinhada com o que realmente foi executado.
 
-### 5.2 Invocação direta de ferramentas
+### 5.2 Invocação direta de ferramentas (histórica)
 
-As ferramentas do `FusionAgent` também podem ser invocadas diretamente (p. ex.
-por um agente LLM ou pelo runtime AgentOS) para fundir, auditar, classificar
-ou decidir re-inferência sem passar pelo planejador PDDL.
+Antes de o `FusionAgent` ser aposentado (#1137), suas ferramentas também
+podiam ser invocadas diretamente (p. ex. por um agente LLM ou pelo runtime
+AgentOS) para fundir, auditar, classificar ou decidir re-inferência sem
+passar pelo planejador PDDL.
 
 ---
 

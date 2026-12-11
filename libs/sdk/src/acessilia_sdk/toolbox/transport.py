@@ -76,6 +76,8 @@ def media_type_for(path: Path) -> str:
 #: Published Toolbox (status, code) pairs that need the code to pick the type.
 #: Generic status classifications (401, 415, 503, other 504, invalid input)
 #: live in the helpers below; the SDK contract fixture pins both decisions.
+#: The two 413 codes share ``ToolboxUploadTooLarge`` on purpose -- see that
+#: class for why the capability's own ceiling is not a separate error.
 _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
     (409, "authority_mismatch"): (ToolboxAuthorityMismatch, "Authority mismatch"),
     (400, "capability_not_found"): (ToolboxCapabilityNotFound, "Capability not found"),
@@ -90,6 +92,7 @@ _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
     (409, "provider_not_bound"): (ToolboxProviderNotBound, "Provider not bound"),
     (409, "operation_cancelled"): (ToolboxOperationCancelled, "Operation cancelled"),
     (413, "upload_too_large"): (ToolboxUploadTooLarge, "Upload too large"),
+    (413, "payload_too_large"): (ToolboxUploadTooLarge, "Payload too large"),
     (504, "operation_wait_timeout"): (ToolboxOperationWaitTimeout, "Operation wait timed out"),
 }
 
@@ -137,7 +140,7 @@ def _raise_availability_error(status: int, code: str, detail: str, context: str)
 
 def _raise_client_error(status: int, code: str, detail: str, context: str) -> None:
     """Raise for a status/code that has a typed client-side answer."""
-    if status == 413 and code == "upload_too_large":
+    if status == 413 and code in ("upload_too_large", "payload_too_large"):
         _raise_coded_answer(status, code, detail, context)
     if status == 409 and code == "provider_not_bound":
         _raise_coded_answer(status, code, detail, context)

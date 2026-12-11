@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import unicode_repair_support
 from core_config_support import (
     document_config,
     fusion_config,
@@ -26,6 +27,13 @@ from acessilia_core.manifest.builder import build_processing_manifest
 from acessilia_core.manifest.schema import processing_manifest_schema, validate_manifest
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
 from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolbox_unicode_repair(monkeypatch):
+    """#1118 C-03: the legacy-Unicode need now needs one live detect-mode call."""
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
 
 SCHEMA_PATH = (
     Path(__file__).resolve().parents[3]
@@ -251,7 +259,9 @@ def test_the_legacy_unicode_mode_reaches_the_needs(tmp_path, mode, obligation):
     paragraph = next(e for e in response["document"]["elements"] if e["type"] == "paragraph")
     paragraph["text"] = LEGACY_TEXT
 
-    manifest = _build_from_response(tmp_path, response, legacy_unicode_repair=mode)
+    manifest = _build_from_response(
+        tmp_path, response, legacy_unicode_repair=mode, toolbox=toolbox_config()
+    )
 
     kinds = {o.kind for o in manifest.obligations}
     assert ("repair-legacy-unicode" in kinds) is obligation

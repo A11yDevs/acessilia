@@ -297,7 +297,7 @@ def _run(
         try:
             manifest = load_run_manifest(run_dir)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(f"Cannot resume invalid run manifest ({type(exc).__name__})", file=sys.stderr)
+            print(f"Cannot resume invalid run manifest ({exc})", file=sys.stderr)
             return 1
         if manifest is not None:
             if manifest.get("identity_sha256") != expected["identity_sha256"]:

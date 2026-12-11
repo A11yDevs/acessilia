@@ -34,12 +34,16 @@ from tests.core_config_support import core_config
 #: The handlers that take run parameters, by method. Any other handler takes none.
 EXPECTED_RUN_PARAMETERS = {
     "norm-fix": ("config", "ports"),
+    "unicode-repair": ("config",),
     "mathml": ("config",),
     "latex-verbalizer": ("config",),
     "dual-provider-fusion": ("config",),
     "single-provider": ("config",),
-    "vlm-pairwise-judge": ("config",),
-    "rescue-omitted": ("config",),
+    # #1130: the four comparisons journal their call and record their evidence.
+    "vlm-pairwise-judge": ("config", "ports"),
+    "rescue-omitted": ("config", "ports"),
+    "skeleton-order": ("config", "ports"),
+    "table-smart-fusion": ("config", "ports"),
     "pymupdf-region": ("config", "ports"),
     "table-enrichment": ("config", "ports"),
     "picture-description": ("config", "ports"),
@@ -47,6 +51,13 @@ EXPECTED_RUN_PARAMETERS = {
     "formula-region-classifier": ("config", "ports"),
     "inline-math-marker": ("config", "ports"),
     "vision-page-inspection": ("config", "ports"),
+    # #1119: the structural repairs moved to document.structure.repair@1.
+    "deterministic-heading-repair": ("config",),
+    "line-number-extractor": ("config",),
+    "tailjoin": ("config",),
+    "tailjoin-positioned": ("config",),
+    "verse-chunker": ("config",),
+    "xycut-order": ("config",),
 }
 
 

@@ -50,6 +50,14 @@ def _staging_snapshot_without(capability_id):
     return snapshot_from_payloads(capabilities, payload["providers"], fetched_at=0.0)
 
 
+def _staging_snapshot_with_added_version(capability_id, version):
+    """The staging snapshot with an extra, coexisting published version of a capability."""
+    payload = json.loads(CONTRACT_SNAPSHOT.read_text(encoding="utf-8"))
+    base = next(item for item in payload["capabilities"] if item["id"] == capability_id)
+    capabilities = [*payload["capabilities"], {**base, "version": version}]
+    return snapshot_from_payloads(capabilities, payload["providers"], fetched_at=0.0)
+
+
 def _fuse_manifest(methods=FUSE_METHODS):
     obligation = _obligation("fuse-providers", ["el-1"], methods)
     obligation.method_costs = {m: DEFAULT_METHOD_COSTS[m] for m in methods}
@@ -93,6 +101,15 @@ def test_default_providers_pass_against_the_staging_catalogue() -> None:
     assert decision.unavailable_methods == []
 
 
+def test_a_coexisting_newer_version_does_not_block_a_client_requiring_the_published_older_one() -> None:
+    """``document.structure.extract`` needs v1; staging here also publishes v2 alongside it."""
+    snapshot = _staging_snapshot_with_added_version("document.structure.extract", 2)
+    decision = toolbox_gate.evaluate(FUSE_METHODS, snapshot, mode="enforce", config=_config())
+
+    assert decision.blocked == {}
+    assert decision.unavailable_methods == []
+
+
 def test_unregistered_secondary_provider_blocks_only_dual_fusion() -> None:
     decision = toolbox_gate.evaluate(
         FUSE_METHODS, _staging_snapshot(), mode="enforce",
@@ -105,9 +122,85 @@ def test_unregistered_secondary_provider_blocks_only_dual_fusion() -> None:
 
 def test_methods_without_toolbox_requirements_are_never_blocked() -> None:
     decision = toolbox_gate.evaluate(
-        ["pandoc-table", "tailjoin", "human-review"], None, mode="enforce", config=_config()
+        ["pandoc-table", "human-review"],
+        None,
+        mode="enforce",
+        config=_config(),
     )
     assert decision.blocked == {}
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "deterministic-heading-repair",
+        "line-number-extractor",
+        "tailjoin",
+        "tailjoin-positioned",
+        "verse-chunker",
+        "xycut-order",
+    ],
+)
+def test_the_structural_repairs_need_the_structure_repair_capability(method) -> None:
+    """#1119: with no catalogue offering it, the method is ruled out.
+
+    The Core no longer computes any of these repairs itself, so a Toolbox
+    without ``document.structure.repair@1`` leaves nothing to plan instead.
+    """
+    decision = toolbox_gate.evaluate([method], None, mode="enforce", config=_config())
+
+    assert list(decision.blocked) == [method]
+    assert "document.structure.repair" in decision.blocked[method][0]
+    assert decision.requirements[method] == [
+        ("document.structure.repair@1", "docstruct-structure")
+    ]
+
+
+COMPARISON_METHODS = (
+    "skeleton-order",
+    "table-smart-fusion",
+    "rescue-omitted",
+    "vlm-pairwise-judge",
+)
+
+
+@pytest.mark.parametrize("method", COMPARISON_METHODS)
+def test_the_comparisons_need_the_fusion_compare_capability(method) -> None:
+    """#1130: with no catalogue offering it, the method is ruled out.
+
+    The Core no longer compares the two extractions itself, so a Toolbox
+    without ``document.fusion.compare@1`` leaves nothing to plan instead: the
+    obligation escalates to ``human-review`` rather than silently confirming a
+    page or keeping a table nobody ranked.
+    """
+    decision = toolbox_gate.evaluate([method], None, mode="enforce", config=_config())
+
+    assert list(decision.blocked) == [method]
+    # The judge's first requirement is its own capability; the comparison is
+    # declared among the rest of what it calls.
+    assert any(
+        "document.fusion.compare" in reason for reason in decision.blocked[method]
+    )
+    assert ("document.fusion.compare@1", "docstruct-fusion") in decision.requirements[method]
+
+
+def test_a_toolbox_without_the_comparison_leaves_only_review(tmp_path) -> None:
+    """The plan of a document that needs a comparison falls back to review."""
+    from pddl_support import build_element, build_manifest, build_obligation
+
+    element = build_element("t-1", "table")
+    manifest = build_manifest(
+        [element],
+        [build_obligation("select-table-source", ["t-1"], COMPARISON_METHODS)],
+    )
+    decision = toolbox_gate.evaluate(
+        COMPARISON_METHODS, None, mode="enforce", config=_config(), manifest=manifest
+    )
+
+    assert set(decision.blocked) == set(COMPARISON_METHODS)
+    facts = decision.catalogue_facts()
+    assert facts.offered == frozenset()
+    assert "human-review" not in facts.requirements
 
 
 def test_the_removed_observe_mode_uses_the_snapshot() -> None:
@@ -847,10 +940,15 @@ async def test_a_legacy_observe_plan_survives_a_replan_and_the_next_plan_uses_th
 #: cannot come back unreviewed (``latex-normalizer``, #804; ``rep-guard``, #986;
 #: ``pandoc-code``, #993).
 TRANSITIONAL_BASELINE = frozenset({
-    "deterministic-heading-repair", "line-number-extractor",
-    "tailjoin", "tailjoin-positioned", "unicode-repair",
-    "verse-chunker", "xycut-order", "agreement-rule", "rescue-omitted", "skeleton-order",
-    "table-smart-fusion",
+    "unicode-repair",
+    # #1130: skeleton-order, table-smart-fusion and rescue-omitted left this set
+    # when they started declaring document.fusion.compare@1, and agreement-rule
+    # left the catalogue with them; reintroducing any of them as transitional
+    # now needs the review this baseline exists to force.
+    # #1119: deterministic-heading-repair, line-number-extractor, tailjoin,
+    # tailjoin-positioned, verse-chunker and xycut-order left this set when they
+    # started declaring document.structure.repair@1; reintroducing any of them
+    # as transitional now needs the review this baseline exists to force.
     # #640 M2: the table enrichment that ran before planning, now a method of
     # the plan. The same computation, moved, not added.
     "table-enrichment",
@@ -930,9 +1028,44 @@ def test_the_formula_methods_need_the_math_transform_provider(method, capability
     offered = toolbox_gate.evaluate([method], _staging_snapshot(), mode="enforce", config=_config())
     missing = toolbox_gate.evaluate([method], _staging_snapshot(), mode="enforce", config=config)
 
-    assert offered.requirements[method] == [(f"{capability}@1", "math-speech")]
+    assert offered.requirements[method] == [(f"{capability}@2", "math-speech")]
     assert method not in offered.blocked
     assert "not-registered" in " ".join(missing.blocked[method])
+
+
+@pytest.mark.parametrize(
+    ("method", "capability"),
+    [("mathml", "math.convert"), ("latex-verbalizer", "math.verbalize")],
+)
+def test_formula_methods_fail_closed_against_v1_only_toolbox_and_accept_coexistence(
+    method, capability
+) -> None:
+    """#1112: Core requires math.convert@2 and math.verbalize@2; a v1-only
+    Toolbox is blocked fail-closed, while coexisting v1 + v2 is accepted."""
+    from acessilia_sdk.toolbox import CatalogSnapshot
+
+    base = _staging_snapshot()
+    v1_only = CatalogSnapshot(
+        revision="rev-v1-only",
+        capabilities={**base.capabilities, capability: frozenset({1})},
+        bindings=base.bindings,
+        fetched_at=base.fetched_at,
+    )
+    coexisting = CatalogSnapshot(
+        revision="rev-v1-v2",
+        capabilities={**base.capabilities, capability: frozenset({1, 2})},
+        bindings=base.bindings,
+        fetched_at=base.fetched_at,
+    )
+
+    blocked = toolbox_gate.evaluate([method], v1_only, mode="enforce", config=_config())
+    accepted = toolbox_gate.evaluate([method], coexisting, mode="enforce", config=_config())
+
+    assert method in blocked.blocked
+    assert "publica v1, cliente espera v2" in " ".join(blocked.blocked[method])
+    assert (f"{capability}@2", "math-speech") not in blocked.offered
+    assert method not in accepted.blocked
+    assert (f"{capability}@2", "math-speech") in accepted.offered
 
 
 @pytest.mark.parametrize(
@@ -1028,8 +1161,8 @@ def test_versioned_requirements_reach_the_problem() -> None:
 
     compiled = PlannerAgent().compile_problem(manifest, catalogue=decision.catalogue_facts())
 
-    assert "(requires mathml math-convert-1 math-speech)" in compiled.text
-    assert "(offered math-verbalize-1 math-speech)" in compiled.text
+    assert "(requires mathml math-convert-2 math-speech)" in compiled.text
+    assert "(offered math-verbalize-2 math-speech)" in compiled.text
 
 
 def test_a_checkpoint_with_unversioned_requirements_still_restores() -> None:

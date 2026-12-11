@@ -99,7 +99,7 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
 )
 from acessilia_core.manifest.normalization import reconcile_normalization_targets
-from acessilia_core.manifest.retired import retire_obligations
+from acessilia_core.manifest.retired import RetiredAuditCallback, retire_obligations
 from acessilia_core.pipeline.enrichment.formulas import (
     formulas_to_classify,
     formulas_to_recognize,
@@ -327,7 +327,13 @@ def reconcile_document_step(
     return target
 
 
-def reconcile_document_steps(manifest: ProcessingManifest, *, replan: bool = False) -> None:
+def reconcile_document_steps(
+    manifest: ProcessingManifest,
+    *,
+    replan: bool = False,
+    on_retired: RetiredAuditCallback | None = None,
+    phase: str | None = None,
+) -> None:
     """:func:`reconcile_document_step` for every step of ``DOCUMENT_STEPS``.
 
     The edges are reconciled once more after every step's obligations exist:
@@ -337,7 +343,7 @@ def reconcile_document_steps(manifest: ProcessingManifest, *, replan: bool = Fal
     older manifest first loses its obligations of retired kinds (#804).
     """
     _validate_document_steps(DOCUMENT_STEPS)
-    retire_obligations(manifest)
+    retire_obligations(manifest, on_retired=on_retired, phase=phase)
     reconcile_normalization_targets(manifest)
     for step in DOCUMENT_STEPS:
         reconcile_document_step(manifest, step, replan=replan)

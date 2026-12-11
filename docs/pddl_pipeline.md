@@ -322,38 +322,36 @@ Compilation rules:
 - the PDDL domain itself is unchanged — `dual-provider-fusion` is just another
   `method` symbol with its own `supports`/`admissible`/`execution-cost`.
 
-The `FusionAgent` (`libs/core/src/acessilia_core/agents/fusion_agent.py`) exposes the
-deterministic tools `fuse_providers`, `audit_document`, `classify_block` and
-`needs_reinfer` over the pure `docstruct` library, following the same
-deterministic-core + optional-Agno-envelope pattern as the
-Informational-Structural agent. See [docstruct_algorithms.md](docstruct_algorithms.md)
-for how the underlying algorithms work.
+The `FusionAgent` wrapped the deterministic tools `fuse_providers`,
+`audit_document`, `classify_block` and `needs_reinfer` over the pure
+`docstruct` library as Agno tools, following the same deterministic-core +
+optional-Agno-envelope pattern as the Informational-Structural agent. Once
+the C-04 and C-05 migrations (#1119, #1130) moved their callers onto
+`docstruct` and the toolbox capabilities directly, the wrapper had no
+remaining call site and was retired (#1137); see
+[docstruct_algorithms.md](docstruct_algorithms.md) for how the underlying
+algorithms work.
 
-### 5.3 Agents added for Dr.DocBench (PR #125)
+### 5.3 Post-processing tools added for Dr.DocBench (PR #125)
 
-Four more agents follow the same pattern (pure `process_*` method + JSON tool
-envelope), each wrapping a deterministic policy from `docstruct`:
-
-| Agent | Tools | Library |
-|---|---|---|
-| `AdjudicationAgent` | `route_page`, `decide_from_transcription`, `filter_decisions`, `judge_pair`, `should_judge`, `select_page`, `swap_low_agreement`, `oracle_headroom` | `fusion.adjudication`, `fusion.judge`, `fusion.page_select`, `fusion.oracle` |
-| `PageLevelAgent` | `fuse_page`, `select_page`, `swap_low_agreement`, `page_agreement`, `join_tail`, `move_header_footer_to_end`, `upscale_factor`, `decide_orientation` | `fusion.page_select`, `fusion.tailjoin`, `fusion.hf_end`, `imaging.policy` |
-| `OrderAdjudicationAgent` | `parse_order`, `kendall_tau`, `complete_order`, `adjudicate_order`, `refine_reading_order` | `fusion.xycut` |
-| `TableSpecialistAgent` | `extract_table`, `normalize_table`, `is_valid_table`, `build_candidates`, `select_table`, `select_greedy` | `fusion.table_specialist` |
-
-`FusionAgent` also gained the deterministic post-processing tools
+`FusionAgent` gained the deterministic post-processing tools
 (`chunk_verse`, `extract_line_numbers`, `join_tail`, `guard_repetition`,
 `normalize_text`, `normalize_formula`, `refine_reading_order`,
-`move_header_footer_to_end`).
+`move_header_footer_to_end`); C-04 and C-05 (#1119, #1130) later moved
+their callers onto `document.structure.repair@1` directly, and the
+now-unused `FusionAgent` wrapper was retired (#1137).
 
 The domain v2.3 adds the matching obligation kinds (`adjudicate-page`,
 `fuse-providers`, `refine-reading-order`, `normalize-formula`,
 `rescue-omitted-block`, `guard-repetition`, `join-tail-blocks`,
 `select-table-source`, `chunk-verse`, `extract-line-numbers`,
-`normalize-text`, `repair-legacy-unicode`). Since Core 0.3.37 (#804),
-`normalize-formula` is observation-only: the formula conversions strip the
-delimiters, so no obligation of that kind is planned and older manifests drop
-theirs before planning. Since Core 0.3.39 (#986), `guard-repetition` is
+`normalize-text`, `repair-legacy-unicode`). Since Core 0.3.37 (#804), no
+obligation of kind `normalize-formula` is planned: the formula conversions
+strip the delimiters immediately. After #1111 (following #804), the
+detector stopped emitting the `normalize-formula-detected` observation on
+new manifests too, so the kind now appears only in historical or legacy
+manifests — which `ProcessingManifest.model_validate` still accepts and
+which drop theirs before planning. Since Core 0.3.39 (#986), `guard-repetition` is
 observation-only too: its count describes the fusion's intermediate merge,
 guarded against the providers' own texts, and re-guarding the delivered text
 without references failed the job or cut legitimate repetition. The PDDL structure is unchanged: each is an ordinary

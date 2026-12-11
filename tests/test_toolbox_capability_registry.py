@@ -65,12 +65,15 @@ def _transport_of(module_name: str) -> str:
     """``execute`` for clients that call ``_execute``; otherwise ``rest``.
 
     A client that inherits its call from a sibling base module (such as
-    ``pandoc_export``) is judged by that module's source too.
+    ``pandoc_export``) is judged by that module's source too. ``execute_json``
+    is the base client's one path for a capability whose input is a single JSON
+    document; it reaches the wire through ``_execute`` as well (#1130).
     """
     source = (CLIENTS_DIR / module_name).read_text(encoding="utf-8")
     for base in re.findall(r"from acessilia_sdk\.toolbox\.clients\.(\w+) import", source):
         source += (CLIENTS_DIR / f"{base}.py").read_text(encoding="utf-8")
-    return "execute" if "self._execute" in source else "rest"
+    calls_execute = "self._execute" in source or "self.execute_json" in source
+    return "execute" if calls_execute else "rest"
 
 
 def test_client_capability_constants_are_registered() -> None:

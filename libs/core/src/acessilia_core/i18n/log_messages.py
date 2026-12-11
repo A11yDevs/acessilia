@@ -397,6 +397,35 @@ MSG_SLIDE_HEADING: str = "Slide {number} of {total}"
 MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE: str = (
     "Page {page_number} has no extracted structure; it may be blank or purely visual."
 )
+#: Observation message when a single page alone exceeds the legacy-Unicode repair request bounds; {page} identifies the page (or unnumbered group), {limit} is "elements" or "bytes", {elements} is the element count and {payload_bytes} is the serialized UTF-8 byte length.
+MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW: str = (
+    "Page {page} exceeds the legacy-Unicode repair request limit ({limit}: "
+    "{elements} elements, {payload_bytes} bytes) and was excluded from batching."
+)
+#: Observation message when one page alone exceeds the published request bounds of one layout detection; {page} identifies the page, {operation} the capability operation, {items} the blocks/items it carries and {limit} the bound it breaks.
+MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED: str = (
+    "Page {page} alone exceeds the structural repair request limit for "
+    "{operation} ({items} items, limit {limit}) and was excluded from that "
+    "detection."
+)
+#: Observation message when one block alone exceeds the published request bounds of a block-scoped layout detection; {element} is the manifest element, {operations} the detections that skipped it, {payload_bytes} the serialized size and {limit} the bound it breaks.
+MSG_OBSERVATION_LAYOUT_DETECTION_BLOCK_EXCLUDED: str = (
+    "Block {element} was excluded from {operations} detection: it exceeds the "
+    "published request limit ({payload_bytes} bytes, limit {limit})."
+)
+#: Observation message when the four layout detections are skipped because the manifest is being rebuilt from a retained extraction during automatic recovery (#1142): no new Toolbox submission is admitted.
+MSG_OBSERVATION_LAYOUT_DETECTION_RECOVERY_SKIPPED: str = (
+    "The layout detections (xycut_order, join_tail, chunk_verse, "
+    "extract_line_numbers) were skipped: the manifest was rebuilt from a "
+    "retained extraction during automatic recovery, which admits no new "
+    "Toolbox submission."
+)
+#: Observation message when the legacy-Unicode detect probe is skipped because the manifest is being rebuilt from a retained extraction during automatic recovery (#1142): no new Toolbox submission is admitted.
+MSG_OBSERVATION_LEGACY_UNICODE_RECOVERY_SKIPPED: str = (
+    "The legacy-Unicode detect probe was skipped: the manifest was rebuilt "
+    "from a retained extraction during automatic recovery, which admits no "
+    "new Toolbox submission."
+)
 #: Manifest processing-needs rationale for a page without extracted structure.
 MSG_OBLIGATION_UNSTRUCTURED_PAGE: str = (
     "The page must be inspected visually: described when it has content, or accepted as blank."

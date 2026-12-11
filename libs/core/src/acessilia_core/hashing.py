@@ -22,6 +22,15 @@ def canonical_json(payload: Any) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def json_size(payload: Any) -> int:
+    """Exact UTF-8 byte size of the JSON a Toolbox capability receives.
+
+    Byte size, never character count: the published request bounds are in
+    bytes, and an accented document serializes to more of them than characters.
+    """
+    return len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+
 def json_sha256(payload: dict[str, Any]) -> str:
     """SHA-256 of ``payload`` in the core's canonical JSON serialization.
 

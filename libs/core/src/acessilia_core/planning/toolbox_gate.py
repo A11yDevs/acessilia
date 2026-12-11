@@ -91,6 +91,16 @@ def _provider(config: CoreConfig, key: str) -> str:
     return config.toolbox.providers.get(key) or provider_default(key)
 
 
+def _comparison(config: CoreConfig) -> list[Requirement]:
+    """The one capability the dual-source comparisons call."""
+    return [
+        Requirement(
+            "document.fusion.compare",
+            _provider(config, "toolbox_fusion_compare_provider"),
+        )
+    ]
+
+
 #: Method -> Toolbox requirements, resolved from the run's config when
 #: evaluated, so the providers checked are the ones the run calls. Every
 #: method whose handler needs the Toolbox to run is listed (#789); one whose
@@ -100,6 +110,11 @@ def _provider(config: CoreConfig, key: str) -> str:
 METHOD_TOOLBOX_REQUIREMENTS: dict[str, Callable[[CoreConfig], list[Requirement]]] = {
     "norm-fix": lambda config: [
         Requirement("document.text.normalize", _provider(config, "toolbox_text_normalize_provider"))
+    ],
+    "unicode-repair": lambda config: [
+        Requirement(
+            "document.text.repair_unicode", _provider(config, "toolbox_unicode_repair_provider")
+        )
     ],
     "dual-provider-fusion": lambda config: [
         Requirement(_EXTRACT, _provider(config, "toolbox_provider")),
@@ -129,6 +144,57 @@ METHOD_TOOLBOX_REQUIREMENTS: dict[str, Callable[[CoreConfig], list[Requirement]]
             "document.adjudicate.page", _provider(config, "toolbox_adjudicate_provider")
         ),
         Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
+        Requirement(
+            "document.fusion.compare",
+            _provider(config, "toolbox_fusion_compare_provider"),
+        ),
+    ],
+    # The dual-source comparisons moved to one Toolbox capability (#804 F2/F3,
+    # C-05, ``D-F2-3``, #1130): a Toolbox that does not publish
+    # ``document.fusion.compare@1`` rules these out, and no local ``docstruct``
+    # comparison is left to plan instead.
+    "skeleton-order": _comparison,
+    "table-smart-fusion": _comparison,
+    "rescue-omitted": _comparison,
+    # The structural repairs moved to one Toolbox capability (#804 F2, C-04 of
+    # the accepted F2/F3 design, ``D-F2-1`` Option A, #1119): a Toolbox that
+    # does not publish ``document.structure.repair@1`` rules all five out, and
+    # there is no local ``docstruct`` fallback left to plan instead.
+    "line-number-extractor": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "verse-chunker": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "tailjoin": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "tailjoin-positioned": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "xycut-order": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
+    ],
+    "deterministic-heading-repair": lambda config: [
+        Requirement(
+            "document.structure.repair",
+            _provider(config, "toolbox_structure_repair_provider"),
+        )
     ],
 }
 
@@ -305,17 +371,6 @@ LOCAL_ROLES = ("transitional", "validation", "symbolic")
 #: (it may have optional ones), so the catalogue cannot rule it out. An inventory of the current state, kept
 #: complete by ``tests/test_toolbox_availability_gate.py``.
 LOCAL_METHODS: dict[str, tuple[str, str]] = {
-    "deterministic-heading-repair": ("transitional", "docstruct heading repair"),
-    "line-number-extractor": ("transitional", "deterministic text rule"),
-    "tailjoin": ("transitional", "docstruct tailjoin"),
-    "tailjoin-positioned": ("transitional", "docstruct tailjoin"),
-    "unicode-repair": ("transitional", "deterministic text rule"),
-    "verse-chunker": ("transitional", "deterministic text rule"),
-    "xycut-order": ("transitional", "deterministic layout rule"),
-    "agreement-rule": ("transitional", "compares the recorded secondary extraction"),
-    "rescue-omitted": ("transitional", "compares the recorded secondary extraction"),
-    "skeleton-order": ("transitional", "compares the recorded secondary extraction"),
-    "table-smart-fusion": ("transitional", "compares the recorded secondary extraction"),
     # Moved from before planning into the plan (#640, M2); not new work in the
     # core. Its Toolbox calls are optional (METHOD_OPTIONAL_CAPABILITIES).
     "table-enrichment": ("transitional", "reads tables with the DataAgent model; marks cell math"),
@@ -338,9 +393,7 @@ LOCAL_METHODS: dict[str, tuple[str, str]] = {
 }
 
 #: Methods with a cost but no handler: never available, so never planned.
-NEVER_AVAILABLE_METHODS: dict[str, str] = {
-    "table-specialist": "no handler registered (#804)",
-}
+NEVER_AVAILABLE_METHODS: dict[str, str] = {}
 
 
 @dataclass(frozen=True)

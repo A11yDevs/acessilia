@@ -23,15 +23,17 @@ numbers below are re-measured after #636 removed the core's last direct import
 of `docstruct.imaging` (`toolbox/vision_payload` now asks the SDK for the
 downscale plan).
 
-- **49 files** import **56 docstruct modules**.
-- **44 files** import computation (algorithm or operation): ADR-0028's 43,
-  plus `pipeline/judge` and `pipeline/handlers/judge` (which import
-  `docstruct.fusion.judge`, classified here as an algorithm), minus
-  `toolbox/vision_payload`, whose last direct import #636 removed (see
-  [The classification rule](#the-classification-rule)).
-- **5 files** import only contracts, validation or policy:
+- **43 files** import **50 docstruct modules**.
+- **37 files** import computation (algorithm or operation), measured after
+  [#1138](https://github.com/A11yDevs/acessilia/issues/1138) retired the four
+  agents without a pipeline caller, and after
+  [#1119](https://github.com/A11yDevs/acessilia/issues/1119) moved the layout
+  detections and the heading repair into `document.structure.repair@1`
+  (`manifest/detectors/layout` and `pipeline/handlers/text` import no docstruct
+  algorithm now). ADR-0028 counts 43 at its revision.
+- **6 files** import only contracts, validation or policy:
   - contract only: `export/catalog`, `manifest/document_adapter`,
-    `manifest/models`;
+    `manifest/models`, `manifest/toolbox_fusion_candidate`;
   - validation only: `pipeline/validators`;
   - policy only: `manifest/toolbox_extractor`.
 - ADR-0028 counts 46 files at `46f2fe7e`. The same scan finds 50 there, with
@@ -43,8 +45,8 @@ downscale plan).
 | contract | 2 | Interoperability models, messages and schemas | Importable anywhere, until the contracts ADR decides where they live |
 | validation | 1 | Checks of a document against a schema or rules | Transitional, pinned: schema validation stays near the interoperability layer; the document audit becomes a capability |
 | policy | 2 | Decision rules the core uses to coordinate | Transitional, pinned: the strategic part moves into the core (ADR-0029); the algorithms' parameters stay with the Toolbox |
-| operation | 10 | Compositions: canonical assembly, export rendering, payload fusion, the table specialist | A composite Toolbox capability, backing a planned action |
-| algorithm | 41 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
+| operation | 9 | Compositions: canonical assembly, export rendering, payload fusion | A composite Toolbox capability, backing a planned action |
+| algorithm | 36 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
 
 Every class but contract is pinned: each importer and each name it imports
 is listed, and the list only shrinks.
@@ -87,8 +89,7 @@ the test itself, so widening it is a reviewed change to the test.
   - `canonical`, the canonical builder;
   - the eight `export.*` modules except `formats`. ADR-0028 classifies
     export rendering as computation behind a planned action;
-  - `fusion.payload`, multi-provider fusion and page routing;
-  - `fusion.table_specialist`, generation, comparison and adjudication.
+  - `fusion.payload`, multi-provider fusion and page routing.
 - **Algorithm.** Everything else: fusion, reading order, geometry, tables,
   text, math, Unicode repair, images and visual text, and the types internal
   to them. This includes three modules that hold some policy or types, by
@@ -140,9 +141,6 @@ nature; the contracts ADR decides whether those move to a contracts package:
   are vocabulary; the AST builders and the linearization are algorithms.
 - `docstruct.fusion.judge` and `docstruct.regions.classify`: see the
   algorithm class above.
-- `docstruct.imaging.policy` is classified as **algorithm** despite its name:
-  `upscale_factor` and `decide_orientation` set the parameters of the
-  page-level agent's image processing and move with it.
 - `docstruct.fusion.types` is **not** a contract: its docstring says it is
   internal to the fuser and not a stable public API.
 
@@ -153,12 +151,12 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 
 | Part of the core | Files | What moves |
 |---|---|---|
-| Operational agents (`agents/*`) | fusion, page-level, adjudication, order adjudication, table specialist, vision, prompt tools, output schemas | Fusion, reading order, adjudication protocol, repetition guard, table specialist. They move with the agents classified as operational (#735, the agents row) |
+| Operational agents (`agents/*`) | fusion, vision, prompt tools, output schemas | Fusion, reading order, repetition guard. They move with the agents classified as operational (#735, the agents row) |
 | Plan-method handlers (`pipeline/handlers/*`) | text, content, formula, structure, order, rescue, unicode repair, inspection, fusion, judge | One capability per method, the per-method migration of ADR-0028 |
 | Enrichment (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Image clipping, formula and inline math, picture context, table recovery. These are also the semantic stages ADR-0029 plans |
 | Payload and canonical assembly | `pipeline/payload`, `pipeline/canonical_builder`, `pipeline/elements`, `pipeline/obligations` | Canonical assembly and page text: the composite behind accessible export |
 | Accessible export (`export/*`) | renderers, exporters, Pandoc exporter, markers, catalog | Rendering, behind the export capability (`document.export.*`) |
-| Manifest construction (`manifest/*`) | builder, layout and text detectors, slides | Reading order, tail join, verse, normalization while building the manifest |
+| Manifest construction (`manifest/*`) | builder, layout and text detectors, slides | Normalization, ids and heading gaps while building the manifest; the layout detections (XY-cut order, tail join, verse, marginal line numbers) and the heading repair are `document.structure.repair@1` calls since #1119 |
 | Coordination and boundary | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Payload fusion, region clipping and the judge's threshold; the fusion policy is policy |
 | Compatibility shims | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Re-exports kept for old imports (`import docstruct.x`); removed when their callers move |
 | Service (`backend/service.py`) | `backend/service` | `merge_broken_paragraphs` (algorithm) and `verbosity_for_mode` (policy) |
@@ -168,7 +166,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 |---|---|---|---|
 | `docstruct.export.formats` | contract | `FormatSpec` | `export/catalog` |
 | `docstruct.manifest` | contract | `MSG_CHAR_RANGE_REVERSED`, `MSG_DUPLICATE_ELEMENT_IDS`, `MSG_DUPLICATE_PAGE_NUMBERS`, `MSG_ELEMENT_UNKNOWN_PAGE`, `MSG_PAGE_DUPLICATE_ELEMENT_IDS`, `MSG_PAGE_UNKNOWN_ELEMENTS`, `MSG_PARENT_CYCLE`, `MSG_PARENT_REF_MISMATCH`, `MSG_PROVENANCE_UNKNOWN_PAGE`, `MSG_SELF_PARENT`, `MSG_UNKNOWN_PARENT`, `StructuredDocument`, `document_invariant_findings`, `structured_document_from_payload`, `structured_document_to_payload` | `manifest/document_adapter`, `manifest/models` |
-| `docstruct.validation` | validation | module, `FindingTuple`, `audit_canonical_document`, `validate_against_schema` | `agents/fusion_agent`, `export/pandoc_exporter`, `pipeline/validators` |
+| `docstruct.validation` | validation | module, `audit_canonical_document`, `validate_against_schema` | `export/pandoc_exporter`, `pipeline/validators` |
 | `docstruct.policy` | policy | `FusionPolicy` | `manifest/toolbox_extractor`, `pipeline/fusion`, `pipeline/handlers/fusion` |
 | `docstruct.profiles` | policy | `verbosity_for_mode` | `backend/service` |
 | `docstruct.canonical` | operation | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `payload_math_variables`, `sanitize_canonical_document` | `pipeline/canonical_builder`, `pipeline/formula_conversions` |
@@ -180,32 +178,21 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.export.pandoc_ast` | operation | `build_pandoc_ast`, `count_math_nodes`, `degrade_math_to_text`, `unconverted_math_indices` | `export/pandoc_exporter` |
 | `docstruct.export.txt` | operation | `_render_block`, `_render_section`, `document_to_txt_lines` | `export/renderers/txt_renderer` |
 | `docstruct.fusion.payload` | operation | `fuse_extraction_payloads`, `normalize_element_ids`, `route_pages` | `manifest/builder`, `pipeline/fusion` |
-| `docstruct.fusion.table_specialist` | operation | `build_candidates`, `extract_table`, `is_valid_table`, `medoid_index`, `norm_table`, `select_greedy`, `select_table` | `agents/table_specialist_agent` |
 | `docstruct.blocks.callouts` | algorithm | `callout_titles`, `dedupe_callout_titles` | `pipeline/payload` |
 | `docstruct.blocks.lists` | algorithm | `marker_numbering`, `merge_list_blocks`, `recover_empty_lettered_list_items` | `pipeline/elements`, `pipeline/payload` |
 | `docstruct.data_uri` | algorithm | `decode_data_uri` | `pipeline/enrichment/common` |
-| `docstruct.fusion.adjudication` | algorithm | `clean_transcription`, `decide`, `decide_v0`, `decide_v1`, `filter_decision` | `agents/adjudication_agent`, `pipeline/handlers/fusion` |
-| `docstruct.fusion.hf_end` | algorithm | `move_hf_to_end` | `agents/fusion_agent`, `agents/page_level_agent` |
-| `docstruct.fusion.judge` | algorithm | `DEFAULT_NEW_THR`, `decide_pair`, `should_judge` | `agents/adjudication_agent`, `pipeline/handlers/judge`, `pipeline/judge` |
-| `docstruct.fusion.line_numbers` | algorithm | `extract_line_numbers` | `agents/fusion_agent`, `manifest/detectors/layout` |
-| `docstruct.fusion.noise` | algorithm | `PAGE_NUMBER_MARGIN`, `element_role`, `is_bare_page_number`, `is_decorated_page_number`, `is_legitimate_text`, `is_page_number_in_margin`, `select_page_numbers` | `pipeline/handlers/rescue`, `pipeline/handlers/text`, `pipeline/payload` |
-| `docstruct.fusion.oracle` | algorithm | `oracle_page` | `agents/adjudication_agent` |
-| `docstruct.fusion.page_select` | algorithm | `fuse`, `page_agreement`, `page_norm`, `select_by_agreement`, `swap_low_agreement_pages` | `agents/adjudication_agent`, `agents/page_level_agent` |
-| `docstruct.fusion.repetition` | algorithm | `collapse`, `guard_page` | `agents/fusion_agent`, `agents/vision_agent` |
-| `docstruct.fusion.similarity` | algorithm | `area`, `is_duplicate`, `ordered_box`, `pair_block` | `manifest/slides`, `pipeline/handlers/rescue`, `pipeline/secondary` |
-| `docstruct.fusion.skeleton` | algorithm | `DEFAULT_MIN_SKELETON_MATCH`, `skeleton_reading_order` | `pipeline/handlers/order` |
-| `docstruct.fusion.tailjoin` | algorithm | `join_tail`, `page_number_position`, `tailjoin3` | `agents/fusion_agent`, `agents/page_level_agent`, `manifest/detectors/layout`, `pipeline/handlers/text` |
-| `docstruct.fusion.types` | algorithm | `DiffBlock` | `agents/fusion_agent`, `manifest/detectors/layout` |
-| `docstruct.fusion.verse` | algorithm | `split_box_rows`, `verse_blocks` | `agents/fusion_agent`, `manifest/detectors/layout`, `pipeline/handlers/structure` |
-| `docstruct.fusion.xycut` | algorithm | `xycut_order` | `agents/fusion_agent`, `agents/order_adjudication_agent`, `manifest/detectors/layout` |
-| `docstruct.geometry` | algorithm | `OrientedBox`, `ReadingItem`, `is_bottom_left`, `order_reading_items`, `reading_role`, `union` | `manifest/builder`, `manifest/detectors/types`, `manifest/slides`, `pipeline/elements`, `pipeline/payload`, `pipeline/secondary` |
-| `docstruct.geometry.boxes` | algorithm | `PageBox`, `best_effort_clip`, `box_contains_center`, `box_distance`, `boxes_overlap`, `boxes_side_by_side`, `downward_edges`, `expand_box`, `holds_point`, `spans_horizontally`, `union_area` | `manifest/slides`, `pipeline/enrichment/common`, `pipeline/enrichment/inline_math`, `pipeline/handlers/unicode_repair`, `pipeline/toolbox` |
-| `docstruct.imaging.policy` | algorithm | `decide_orientation`, `upscale_factor` | `agents/page_level_agent` |
+| `docstruct.fusion.judge` | algorithm | `DEFAULT_NEW_THR`, `decide_pair`, `should_judge` | `pipeline/judge` (`pipeline/handlers/judge` dropped `should_judge` when the prefilter moved to `document.fusion.compare@1`, #1130) |
+| `docstruct.fusion.noise` | algorithm | `PAGE_NUMBER_MARGIN`, `element_role`, `is_bare_page_number`, `is_decorated_page_number`, `is_legitimate_text`, `is_page_number_in_margin`, `select_page_numbers` | `pipeline/payload` (`pipeline/handlers/text` dropped `element_role` when the tail join moved to `document.structure.repair@1` and the capability began deriving the page-number position, #1119; `pipeline/handlers/rescue` dropped `is_legitimate_text` when `rescue_omitted` moved to `document.fusion.compare@1`, #1130) |
+| `docstruct.fusion.repetition` | algorithm | `collapse` | `agents/vision_agent` |
+| `docstruct.fusion.similarity` | algorithm | `area`, `is_duplicate`, `ordered_box`, `pair_block` | `manifest/slides` (`pipeline/handlers/rescue`, `pipeline/handlers/order` and `pipeline/secondary` dropped the pairing when the comparisons moved to `document.fusion.compare@1`, #1130) |
+| `docstruct.fusion.verse` | algorithm | `split_box_rows` | `pipeline/handlers/structure` (`manifest/detectors/layout` dropped `verse_blocks` when verse detection moved to `document.structure.repair@1`, #1119; `split_box_rows` stays with the Core's own manifest split; `agents/fusion_agent` was the last caller of `verse_blocks` and was retired, #1137) |
+| `docstruct.geometry` | algorithm | `OrientedBox`, `ReadingItem`, `is_bottom_left`, `order_reading_items`, `reading_role`, `union` | `manifest/builder`, `manifest/detectors/types`, `manifest/slides`, `pipeline/elements`, `pipeline/payload` (`pipeline/secondary` dropped `OrientedBox` with its box pairing, #1130) |
+| `docstruct.geometry.boxes` | algorithm | `PageBox`, `best_effort_clip`, `box_contains_center`, `box_distance`, `boxes_overlap`, `boxes_side_by_side`, `expand_box`, `holds_point`, `spans_horizontally`, `union_area` | `manifest/slides`, `pipeline/enrichment/common`, `pipeline/enrichment/inline_math`, `pipeline/toolbox` (`pipeline/handlers/unicode_repair` dropped `downward_edges` when its negation-overlay host-finding moved to `document.text.repair_unicode@1`, #1118) |
 | `docstruct.placeholders` | algorithm | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content`, `pipeline/payload` |
-| `docstruct.regions.classify` | algorithm | `classify_region`, `region_needs_vision`, `region_prompt_key` | `agents/fusion_agent`, `agents/vision_agent` |
+| `docstruct.regions.classify` | algorithm | `region_prompt_key` | `agents/vision_agent` |
 | `docstruct.regions.letterhead` | algorithm | `PlacedItem`, `letterhead_groups` | `pipeline/payload` |
-| `docstruct.sections` | algorithm | `find_heading_gaps`, `repair_heading_levels` | `manifest/builder`, `pipeline/handlers/text` |
-| `docstruct.tables.ast` | algorithm | module, `TABLE_SECTIONS`, `analyze_table_complexity`, `linearize_table_for_text`, `raw_rows_from_table_ast`, `table_ast_column_count`, `table_ast_from_rows` | `manifest/detectors/text`, `pipeline/elements`, `pipeline/enrichment/inline_math`, `pipeline/enrichment/tables`, `pipeline/handlers/content`, `pipeline/handlers/fusion`, `pipeline/handlers/unicode_repair`, `pipeline/table_ast` |
+| `docstruct.sections` | algorithm | `find_heading_gaps` | `manifest/builder` (`pipeline/handlers/text` dropped `repair_heading_levels` when the heading repair moved to `document.structure.repair@1`, #1119; `find_heading_gaps` stays as the F1a facts-correlation fallback, `D-F2-1` Option A) |
+| `docstruct.tables.ast` | algorithm | module, `TABLE_SECTIONS`, `analyze_table_complexity`, `linearize_table_for_text`, `raw_rows_from_table_ast`, `table_ast_column_count`, `table_ast_from_rows` | `manifest/detectors/text`, `pipeline/elements`, `pipeline/enrichment/inline_math`, `pipeline/enrichment/tables`, `pipeline/handlers/content`, `pipeline/table_ast` (`pipeline/handlers/unicode_repair` dropped `TABLE_SECTIONS` when table-cell repair moved to `document.text.repair_unicode@1`, #1118; `pipeline/handlers/fusion` dropped `analyze_table_complexity` when `table_select` moved to `document.fusion.compare@1`, #1130) |
 | `docstruct.tables.garble` | algorithm | `table_garble_reason` | `pipeline/enrichment/tables` |
 | `docstruct.tables.structured` | algorithm | `normalize_strict_table_ast`, `table_ast_from_structured_rows`, `table_ast_has_structured_content` | `agents/output_schemas`, `pipeline/elements` |
 | `docstruct.tables.text_rows` | algorithm | `rows_from_visual_table_text` | `pipeline/enrichment/tables` |
@@ -213,14 +200,10 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.text.equations` | algorithm | `preserve_equation_number`, `split_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` |
 | `docstruct.text.implicit_products` | algorithm | `implicit_product_variables`, `mark_implicit_products` | `pipeline/formula_conversions` |
 | `docstruct.text.inline_math` | algorithm | `Placement`, `assign_runs_to_cells`, `detect_inline_math_by_page`, `splice_inline_math`, `top_left_box` | `pipeline/enrichment/inline_math` |
-| `docstruct.text.latex` | algorithm | module, `bare_latex`, `has_latex_markup`, `latex_text_agreement`, `normalize_latex` | `agents/fusion_agent`, `formula_tools`, `manifest/builder`, `manifest/detectors/text`, `pipeline/canonical_builder`, `pipeline/enrichment/formulas`, `pipeline/formula_conversions`, `pipeline/handlers/inspection`, `pipeline/handlers/unicode_repair`, `pipeline/obligations` |
+| `docstruct.text.latex` | algorithm | module, `bare_latex`, `has_latex_markup`, `latex_text_agreement` | `formula_tools`, `manifest/builder`, `pipeline/canonical_builder`, `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` (`manifest/detectors/text` dropped `normalize_latex` when `normalize-formula-detected` was removed, #1111; `pipeline/formula_conversions` dropped `bare_latex` when `math.convert@2`/`math.verbalize@2` absorbed wire preparation, #1112; `pipeline/handlers/unicode_repair` dropped `has_latex_markup` when its negation-overlay host check moved to `document.text.repair_unicode@1`, #1118; `agents/fusion_agent` was the last caller of `normalize_latex` and was retired, #1137) |
 | `docstruct.text.math_spans` | algorithm | `block_prose`, `inline_math_sources` | `pipeline/formula_conversions` |
-| `docstruct.text.named_operators` | algorithm | `normalize_named_operators`, `speak_named_operators` | `pipeline/formula_conversions`, `pipeline/handlers/formula` |
-| `docstruct.text.negation_overlay` | algorithm | `compose_in_grid`, `compose_in_text`, `is_detached_overlay` | `pipeline/enrichment/inline_math`, `pipeline/handlers/unicode_repair` |
-| `docstruct.text.norm_fix` | algorithm | `norm_fix` | `agents/fusion_agent`; handler execution migrated in #929, detector prediction removed in #948 |
+| `docstruct.text.negation_overlay` | algorithm | `is_detached_overlay` | `pipeline/enrichment/inline_math`; `pipeline/handlers/unicode_repair` dropped `compose_in_grid`/`compose_in_text`/`is_detached_overlay` when negation-overlay resolution moved to `document.text.repair_unicode@1`, #1118 |
 | `docstruct.text.paragraphs` | algorithm | `merge_broken_paragraphs` | `backend/service` |
-| `docstruct.text.unicode_repair` | algorithm | `Detection`, `UnicodeRepairContext`, `detect_legacy_unicode`, `repair_legacy_unicode` | `manifest/detectors/text`, `pipeline/handlers/unicode_repair` |
-| `docstruct.types` | algorithm | `Region` | `agents/fusion_agent` |
 | `docstruct.visual_text` | algorithm | `TextOwnership`, `analyze_visual_text_ownership`, `bound_surrounding_items`, `collect_picture_context`, `deduplicate_picture_description`, `is_confirmed_logo_description`, `is_document_artifact`, `is_scene_artifact`, `scene_text_residue` | `agents/prompt_tools`, `pipeline/enrichment/pictures`, `pipeline/payload` |
 
 ## The SDK, for information

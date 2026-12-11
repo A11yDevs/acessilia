@@ -764,6 +764,34 @@ msgstr ""
 
 #, python-brace-format
 msgid ""
+"Page {page} alone exceeds the structural repair request limit for "
+"{operation} ({items} items, limit {limit}) and was excluded from that "
+"detection."
+msgstr ""
+"A página {page} sozinha excede o limite de requisição do reparo "
+"estrutural para {operation} ({items} itens, limite {limit}) e foi "
+"excluída dessa detecção."
+
+#, python-brace-format
+msgid ""
+"Block {element} was excluded from {operations} detection: it exceeds the "
+"published request limit ({payload_bytes} bytes, limit {limit})."
+msgstr ""
+"O bloco {element} foi excluído da detecção de {operations}: ele excede o "
+"limite de requisição publicado ({payload_bytes} bytes, limite {limit})."
+
+#, python-brace-format
+msgid ""
+"Page {page} exceeds the legacy-Unicode repair request limit ({limit}: "
+"{elements} elements, {payload_bytes} bytes) and was excluded from "
+"batching."
+msgstr ""
+"A página {page} excede o limite de requisição do reparo Unicode legado "
+"({limit}: {elements} elementos, {payload_bytes} bytes) e foi excluída do "
+"lote."
+
+#, python-brace-format
+msgid ""
 "Page {page_number} has no extracted structure; it may be blank or purely "
 "visual."
 msgstr ""
@@ -2369,6 +2397,18 @@ msgstr ""
 msgid "No text eligible for Unicode repair"
 msgstr "Nenhum texto elegível para reparo Unicode"
 
+#, python-brace-format
+msgid "Unicode repair failed ({reason}); no targets were updated"
+msgstr "Falha no reparo Unicode ({reason}); nenhum alvo foi atualizado"
+
+#, python-brace-format
+msgid ""
+"Unicode repair skipped: page(s) {pages} exceed the request limit "
+"({limits}); no targets were updated"
+msgstr ""
+"Reparo Unicode ignorado: página(s) {pages} excedem o limite da requisição"
+" ({limits}); nenhum alvo foi atualizado"
+
 msgid "No marginal line number found"
 msgstr "Nenhum número de linha marginal encontrado"
 
@@ -2557,6 +2597,14 @@ msgstr ""
 "Juiz VLM prefere o outro provider ({routes}); a troca de página não é "
 "aplicada automaticamente"
 
+#, python-brace-format
+msgid ""
+"The Toolbox comparison {operation} produced no applicable answer "
+"({error_type}: {error}); nothing was applied"
+msgstr ""
+"A comparação da Toolbox {operation} não produziu resposta aplicável "
+"({error_type}: {error}); nada foi aplicado"
+
 msgid "agree"
 msgstr "concordam"
 
@@ -2724,6 +2772,20 @@ msgid "Unicode repair applied to {done}/{total} element; {review} for review"
 msgid_plural "Unicode repair applied to {done}/{total} elements; {review} for review"
 msgstr[0] "Reparo Unicode aplicado em {done}/{total} elemento; {review} para revisão"
 msgstr[1] "Reparo Unicode aplicado em {done}/{total} elementos; {review} para revisão"
+
+#, python-brace-format
+msgid ""
+"Unicode repair applied to {done}/{total} element; {review} for review "
+"(excluded oversized page(s): {pages})"
+msgid_plural ""
+"Unicode repair applied to {done}/{total} elements; {review} for review "
+"(excluded oversized page(s): {pages})"
+msgstr[0] ""
+"Reparo Unicode aplicado em {done}/{total} elemento; {review} para revisão"
+" (página(s) sobredimensionada(s) excluída(s): {pages})"
+msgstr[1] ""
+"Reparo Unicode aplicado em {done}/{total} elementos; {review} para "
+"revisão (página(s) sobredimensionada(s) excluída(s): {pages})"
 
 #, python-brace-format
 msgid "{count} marginal line number extracted from {blocks}"

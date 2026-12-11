@@ -30,6 +30,7 @@ from acessilia_core.pipeline.payload import (
     records_visual_failures,
 )
 from acessilia_core.ports import RunOutcome
+from acessilia_core.telemetry import Span, file_bytes
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     is_automatic_recovery,
@@ -59,9 +60,14 @@ def _normalized_engine() -> str:
     )
 
 
-def _resolve_process_config(config: CoreConfig | None) -> CoreConfig:
-    """Keep the legacy benchmark call working while Core callers pass config."""
-    return config if config is not None else core_config_from_settings()
+def _resolve_processing_configuration(
+    config: CoreConfig | None, settings_snapshot: Settings | None,
+) -> tuple[CoreConfig, Settings]:
+    """Resolve the configuration and settings used by the same job."""
+    service_settings = settings_snapshot if settings_snapshot is not None else settings
+    if config is None:
+        config = core_config_from_settings(service_settings)
+    return config, service_settings
 
 
 def _prepare_processed_result(
@@ -228,17 +234,78 @@ def _usable_cache(cached: Any, service_settings: Settings) -> dict[str, Any] | N
     return None if _cache_entry_is_refused(cached, metadata, service_settings) else cached
 
 
+async def _lookup_cache(
+    file_path: Path, cache_variant: str, *, task_id: str, service_settings: Settings
+) -> dict[str, Any] | None:
+    """The usable cached payload of the document, timed as a ``cache_lookup`` stage (#370)."""
+    with Span(
+        "cache_lookup", task_id=task_id, bytes=file_bytes(file_path)
+    ) as lookup:
+        cached = _usable_cache(
+            await get_cached(file_path, cache_variant), service_settings
+        )
+        lookup.annotate(cache_hit=cached is not None)
+    return cached
+
+
+def _canonical_document(
+    payload: Any,
+    *,
+    task_id: str,
+    page_count: int | None,
+    config: CoreConfig,
+    mode: str,
+    shown_name: str,
+    file_path: Path,
+    metadata: dict[str, Any] | None,
+    warnings: list[str] | None,
+) -> dict[str, Any]:
+    """Build the canonical document as the ``canonical`` stage (#370)."""
+    with Span("canonical", task_id=task_id, page_count=page_count):
+        return build_canonical_document(
+            payload,
+            toolbox=config.toolbox,
+            title=Path(shown_name).stem,
+            language="pt-BR",
+            verbosity=verbosity_for_mode(mode),
+            source_name=shown_name,
+            source_path=str(file_path),
+            audience=["reader"],
+            metadata=metadata,
+            technical_warnings=warnings,
+        )
+
+
+def _payload_parts(
+    resultado: str | dict[str, Any],
+) -> tuple[str, dict[str, Any] | None, list[str] | None]:
+    """The pipeline payload's text (paragraphs merged), metadata and warnings."""
+    if not isinstance(resultado, dict):
+        return merge_broken_paragraphs(resultado), None, None
+    warnings = resultado.get("technical_warnings")
+    return (
+        merge_broken_paragraphs(resultado["text"]),
+        record_payload_metadata(resultado.get("canonical_metadata")),
+        [str(item) for item in warnings] if isinstance(warnings, list) else None,
+    )
+
+
 async def _store_processed_result(
-    processed_result: str | dict[str, Any], file_path: Path, cache_variant: str
+    processed_result: str | dict[str, Any],
+    file_path: Path,
+    cache_variant: str,
+    *,
+    task_id: str,
 ) -> None:
-    """Store the canonical payload, or drop a degraded entry (#544)."""
-    if not isinstance(processed_result, dict) or processed_result.get("cacheable", True):
-        await set_cache(file_path, processed_result, cache_variant)
-    else:
-        # An entry refused above would otherwise be read and refused again
-        # on every request while the reruns stay degraded.
-        await drop_cache(file_path, cache_variant)
-        logger.debug("Resultado degradado nao cacheado para {}", file_path.name)
+    """Store the canonical payload, or drop a degraded entry (#544), as a ``cache_store``."""
+    with Span("cache_store", task_id=task_id):
+        if not isinstance(processed_result, dict) or processed_result.get("cacheable", True):
+            await set_cache(file_path, processed_result, cache_variant)
+        else:
+            # An entry refused above would otherwise be read and refused again
+            # on every request while the reruns stay degraded.
+            await drop_cache(file_path, cache_variant)
+            logger.debug("Resultado degradado nao cacheado para {}", file_path.name)
 
 
 async def _serve_cached(
@@ -258,17 +325,16 @@ async def _serve_cached(
     logger.info("Cache hit para {}", file_path.name)
     cached = _payload_for_source(cached, file_path)
     cached_metadata, cached_warnings = _canonical_details(cached)
-    canonical_document = build_canonical_document(
+    canonical_document = _canonical_document(
         cached,
-        toolbox=config.toolbox,
-        title=Path(shown_name).stem,
-        language="pt-BR",
-        verbosity=verbosity_for_mode(mode),
-        source_name=shown_name,
-        source_path=str(file_path),
-        audience=["reader"],
+        task_id=task_id,
+        page_count=cached.get("page_count"),
+        config=config,
+        mode=mode,
+        shown_name=shown_name,
+        file_path=file_path,
         metadata=cached_metadata,
-        technical_warnings=cached_warnings,
+        warnings=cached_warnings,
     )
     if not external_task_id:
         state_manager.finalizar(
@@ -314,31 +380,50 @@ def _cleanup_task_operations(task_id: str) -> None:
 async def _execute_pipeline(
     file_path: Path, status_callback: Callable[[str], Coroutine[Any, Any, None]] | None, mode: str,
     custom_prompt: str | None, thinking_mode: bool, config: CoreConfig,
-    task_id: str, run_outcome: RunOutcome,
+    task_id: str, run_outcome: RunOutcome, attempt_id: str | None = None,
 ) -> str | dict[str, Any]:
-    try:
-        return await agente.execute(
-            file_path,
-            file_path.parent,
-            status_callback,
-            mode=mode,
-            structured_output=True,
-            custom_prompt=custom_prompt,
-            thinking_mode=thinking_mode,
-            config=config,
-            model_calls=get_model_calls(),
-            ports=service_run_ports(task_id, outcome=run_outcome),
+    with Span(
+        "pipeline",
+        task_id=task_id,
+        provider=str(config.models.ai_client),
+        bytes=file_bytes(file_path),
+    ) as pipeline:
+        try:
+            resultado = await agente.execute(
+                file_path,
+                file_path.parent,
+                status_callback,
+                mode=mode,
+                structured_output=True,
+                custom_prompt=custom_prompt,
+                thinking_mode=thinking_mode,
+                config=config,
+                model_calls=get_model_calls(),
+                ports=service_run_ports(
+                    task_id, attempt_id=attempt_id, outcome=run_outcome
+                ),
+            )
+        except Exception as error:
+            # A cancellation that arrives while the extraction thread is
+            # running must win over the timeout/error it produces when it ends.
+            # The phase is then a cancellation, not a failure of it (#370
+            # RV-02); the recorded duration is up to the cancel, as the job
+            # record's is.
+            if isinstance(error, TaskCancelledError) or state_manager.foi_cancelada(task_id):
+                pipeline.finish(outcome="cancelled")
+            state_manager.verificar_cancelamento(task_id)
+            raise
+        finally:
+            if is_automatic_recovery():
+                operation_registry.release_task(task_id)
+            else:
+                _cleanup_task_operations(task_id)
+        pipeline.annotate(
+            page_count=resultado.get("page_count")
+            if isinstance(resultado, dict)
+            else None
         )
-    except Exception:
-        # A cancellation that arrives while the extraction thread is
-        # running must win over the timeout/error it produces when it ends.
-        state_manager.verificar_cancelamento(task_id)
-        raise
-    finally:
-        if is_automatic_recovery():
-            operation_registry.release_task(task_id)
-        else:
-            _cleanup_task_operations(task_id)
+        return resultado
 
 
 async def process(
@@ -354,12 +439,14 @@ async def process(
     config: CoreConfig | None = None,
     settings_snapshot: Settings | None = None,
     outcome: RunOutcome | None = None,
+    attempt_id: str | None = None,
 ) -> dict[str, Any]:
     """Process one document and return its canonical document.
 
     ``config`` is the job's ``CoreConfig``, built once by the caller at the
     job's start (ADR-0016, step 3): the pipeline, the canonical build and,
-    in the worker, the exports and the audit read the same values.
+    in the worker, the exports and the audit read the same values. The legacy
+    external benchmark adapter may omit it and use the settings snapshot.
 
     ``display_filename`` is the name the user uploaded. The API stores the
     upload under a random name (``<uuid>.pdf``), so without it a document
@@ -369,10 +456,6 @@ async def process(
     ``resumed`` says the job continues from a checkpoint after a restart: the
     progress and stage the user already saw are kept instead of being reset to
     the start of the pipeline (#407).
-
-    When config is omitted, settings are snapshotted for the legacy external
-    benchmark adapter during its migration. Core callers should pass the
-    CoreConfig built for their job.
 
     settings_snapshot is the service settings the caller captured at the
     job's start; the global settings are read by default. The cache variant
@@ -384,8 +467,12 @@ async def process(
     origin to cache, a run that reused checkpoints sets resumed and
     the phases, and a fresh run sets produced. A caller that omits it gets
     an object nobody reads.
+
+    ``attempt_id`` is the attempt this execution persisted, when there is one:
+    it reaches the ``CapabilityRecords`` port, so a record is never attached to
+    the job's pointer, which a failed attempt-start leaves stale (#1130 AR-01).
     """
-    config = _resolve_process_config(config)
+    config, service_settings = _resolve_processing_configuration(config, settings_snapshot)
     run_outcome = outcome if outcome is not None else RunOutcome()
     external_task_id = task_id is not None
     # Only the name, never a path the client sent.
@@ -405,13 +492,18 @@ async def process(
         tamanho_bytes=file_path.stat().st_size,
         modo=mode,
     )
+    job = Span(
+        "job",
+        task_id=task_id,
+        provider=str(config.models.ai_client),
+        bytes=file_bytes(file_path),
+    )
 
     try:
-        service_settings = settings_snapshot if settings_snapshot is not None else settings
         cache_variant = _cache_version(
             config, mode, custom_prompt, thinking_mode, settings_snapshot=service_settings
         )
-        cached = _usable_cache(await get_cached(file_path, cache_variant), service_settings)
+        cached = await _lookup_cache(file_path, cache_variant, task_id=task_id, service_settings=service_settings)
         if cached is not None:
             canonical_document = await _serve_cached(
                 cached,
@@ -425,16 +517,14 @@ async def process(
                 service_settings=service_settings,
                 inicio=inicio,
             )
-            run_outcome.result_origin = "cache"
-            run_outcome.reused_phases.clear()
+            # A cache hit neither reuses checkpoints nor retires obligations.
+            run_outcome.mark_cached()
+            job.finish(cache_hit=True, page_count=cached.get("page_count"))
             return canonical_document
 
         if not resumed:
             state_manager.atualizar(
-                task_id,
-                etapa=t(STAGE_PREPARING_FILE),
-                progresso=0.1,
-            )
+                task_id, etapa=t(STAGE_PREPARING_FILE), progresso=0.1)
         state_manager.verificar_cancelamento(task_id)
 
         if status_callback and not resumed:
@@ -442,16 +532,12 @@ async def process(
 
         if not resumed:
             state_manager.atualizar(
-                task_id,
-                etapa=t(STAGE_PROCESSING_WITH_AI),
-                progresso=0.3,
-            )
+                task_id, etapa=t(STAGE_PROCESSING_WITH_AI), progresso=0.3)
         state_manager.verificar_cancelamento(task_id)
 
         resultado = await _execute_pipeline(
             file_path, status_callback, mode, custom_prompt, thinking_mode,
-            config, task_id, run_outcome,
-        )
+            config, task_id, run_outcome, attempt_id)
 
         processed_result, raw_text, canonical_metadata, technical_warnings = (
             _prepare_processed_result(resultado)
@@ -461,24 +547,28 @@ async def process(
         if not raw_text.strip():
             raise RuntimeError(t(LOG_ORCHESTRATOR_EMPTY_AGENT_RESPONSE))
 
-        canonical_document = build_canonical_document(
+        page_count: int | None = (
+            resultado.get("page_count") if isinstance(resultado, dict) else None
+        )
+        canonical_document = _canonical_document(
             processed_result,
-            toolbox=config.toolbox,
-            title=Path(shown_name).stem,
-            language="pt-BR",
-            verbosity=verbosity_for_mode(mode),
-            source_name=shown_name,
-            source_path=str(file_path),
-            audience=["reader"],
+            task_id=task_id,
+            page_count=page_count,
+            config=config,
+            mode=mode,
+            shown_name=shown_name,
+            file_path=file_path,
             metadata=canonical_metadata,
-            technical_warnings=technical_warnings,
+            warnings=technical_warnings,
         )
         if run_outcome.result_origin == "unknown":
             run_outcome.result_origin = (
                 "resumed" if resumed and run_outcome.reused_phases else "produced"
             )
 
-        await _store_processed_result(processed_result, file_path, cache_variant)
+        await _store_processed_result(
+            processed_result, file_path, cache_variant, task_id=task_id
+        )
         _salvar_json_canonico(canonical_document, file_path.name)
 
         if not external_task_id:
@@ -496,14 +586,17 @@ async def process(
 
         if status_callback:
             await status_callback(t(STAGE_PROCESSING_FINISHED))
+        job.finish(cache_hit=False, page_count=page_count)
         return canonical_document
 
     except ToolboxRecoveryRequired:
         # The worker persists suspension; neither failure cleanup nor physical
         # termination can be inferred from missing recovery evidence.
+        job.finish(outcome="error")
         raise
 
     except TaskCancelledError:
+        job.finish(outcome="cancelled")
         logger.info(t(LOG_TASK_CANCELLED_BY_USER).format(task_id=task_id))
         await finalizar_conversao(
             task_id=task_id,
@@ -514,6 +607,7 @@ async def process(
         raise
 
     except Exception as e:
+        job.finish(outcome="error")
         logger.error(t(LOG_PIPELINE_ERROR).format(error_type=type(e).__name__, error=e))
         erro = state_manager.errar(task_id, str(e) or type(e).__name__)
 

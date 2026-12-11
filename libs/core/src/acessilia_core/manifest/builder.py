@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from acessilia_core.config import ToolboxConfig
 from acessilia_core.hashing import file_sha256
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
@@ -21,6 +22,7 @@ from acessilia_core.i18n.log_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.manifest.detectors import (
+    LayoutRepairEvidence,
     inspect_document_needs as _inspect_document_needs,
     normalized_element_bbox as _normalized_element_bbox,
     oriented_bbox as _oriented_bbox,
@@ -49,6 +51,10 @@ from acessilia_core.manifest.toolbox_bootstrap_facts import (
     HeadingGapFact,
     ReadingOrderFacts,
     read_bootstrap_facts,
+)
+from acessilia_core.manifest.toolbox_layout_detection import document_layout_evidence
+from acessilia_core.manifest.toolbox_unicode_repair import (
+    detect_evidence_if_enabled_result,
 )
 from docstruct.fusion.payload import normalize_element_ids
 from docstruct.geometry import ReadingItem, order_reading_items, reading_role
@@ -112,7 +118,6 @@ DEFAULT_METHOD_COSTS = {
     "human-review": 100,
     # --- Capacidades da PR #125 (domínio v2.3) ---
     # Determinísticas: custo baixo, o planner deve preferi-las.
-    "agreement-rule": 5,
     "xycut-order": 10,
     "skeleton-order": 5,
     "tailjoin": 5,
@@ -141,7 +146,6 @@ DEFAULT_METHOD_COSTS = {
     "inline-math-marker": 15,
     # Consomem modelo: custo alto, só admissíveis com a política ativa.
     "vlm-pairwise-judge": 40,
-    "table-specialist": 45,
     "dual-provider-fusion": 60,
 }
 
@@ -155,9 +159,11 @@ TYPE_BOUND_V23_KINDS: dict[str, frozenset[str]] = {
 }
 
 V23_OBLIGATION_BY_KIND = {
+    # ``agreement-rule`` was retired by ``D-F2-3`` (#1130): the router it re-ran
+    # had already decided from the evidence.
     "adjudicate-page": (
         "Página com divergência entre providers exige adjudicação.",
-        ["vlm-pairwise-judge", "agreement-rule", "human-review"],
+        ["vlm-pairwise-judge", "human-review"],
     ),
     "fuse-providers": (
         "Extração fundida de dois providers melhora a fidelidade do texto.",
@@ -194,7 +200,7 @@ V23_OBLIGATION_BY_KIND = {
     ),
     "select-table-source": (
         "Tabela exige escolha da melhor fonte entre os providers.",
-        ["table-smart-fusion", "table-specialist", "human-review"],
+        ["table-smart-fusion", "human-review"],
     ),
     "chunk-verse": (
         "Bloco de verso/registro excede o limite de reagrupamento do avaliador.",
@@ -241,6 +247,7 @@ def build_processing_manifest(
     slide_visual_coverage: float = DEFAULT_VISUAL_COVERAGE,
     slide_fold_figure_labels: bool = DEFAULT_FOLD_FIGURE_LABELS,
     legacy_unicode_repair: str = "off",
+    toolbox: ToolboxConfig | None = None,
     fusion_judge_max_pages: int = 0,
 ) -> ProcessingManifest:
     """Builds the processing manifest from the Toolbox structural extraction.
@@ -250,6 +257,8 @@ def build_processing_manifest(
     table structure. This core adds its own planning policy on top. A
     ``presentation`` is structured slide by slide (``slides.structure_as_slides``)
     before its processing needs are derived.
+
+    ``toolbox``, given and ``legacy_unicode_repair`` not ``"off"``, makes the live detect-mode call #1118 needs, unless this rebuilds the manifest during automatic recovery (#1142); see ``_build_from_toolbox_json``.
 
     Raises:
         TypeError: When the extraction is not a Toolbox JSON response.
@@ -271,6 +280,7 @@ def build_processing_manifest(
         slide_visual_coverage=slide_visual_coverage,
         slide_fold_figure_labels=slide_fold_figure_labels,
         legacy_unicode_repair=legacy_unicode_repair,
+        toolbox=toolbox,
         fusion_judge_max_pages=fusion_judge_max_pages,
     )
 
@@ -467,12 +477,15 @@ def _build_from_toolbox_json(
     slide_visual_coverage: float = DEFAULT_VISUAL_COVERAGE,
     slide_fold_figure_labels: bool = DEFAULT_FOLD_FIGURE_LABELS,
     legacy_unicode_repair: str = "off",
+    toolbox: ToolboxConfig | None = None,
     fusion_judge_max_pages: int = 0,
 ) -> ProcessingManifest:
     """Build a ProcessingManifest from a pre-built Toolbox JSON response.
 
     The Toolbox already returns a complete ProcessingManifest-compatible JSON
     payload inside ``extraction.document["document"]``, so we parse it directly.
+
+    ``toolbox``, given and ``legacy_unicode_repair`` not ``"off"``, makes one live ``document.text.repair_unicode@1`` detect-mode call over this manifest's own final elements, feeding ``inspect_document_needs`` plain evidence (#1118); a refused or unavailable call emits no need, never a local docstruct fallback. During automatic recovery (#1142) that call is skipped instead, and the skip is marked on the manifest rather than treated as an ordinary negative result.
     """
     facts = read_bootstrap_facts(extraction.document)
     data = _prepare_manifest_data(
@@ -483,24 +496,26 @@ def _build_from_toolbox_json(
         separate_equation_number(element)
     secondary = _extract_secondary_info(extraction)
     _apply_layout_passes(
-        manifest,
-        presentation=presentation,
-        refine_reading_order=refine_reading_order,
+        manifest, presentation=presentation, refine_reading_order=refine_reading_order,
         slide_visual_coverage=slide_visual_coverage,
-        slide_fold_figure_labels=slide_fold_figure_labels,
-        facts=facts,
+        slide_fold_figure_labels=slide_fold_figure_labels, facts=facts,
     )
-    observations, obligations = _derive_processing_needs(
-        manifest.elements, heading_gap_facts=facts.heading_gaps
+    observations, obligations = _derive_processing_needs(manifest.elements, heading_gap_facts=facts.heading_gaps)
+    unicode_repair_detection = detect_evidence_if_enabled_result(
+        manifest.elements, legacy_unicode_repair=legacy_unicode_repair, language=language, toolbox=toolbox,
     )
+    observations.extend(unicode_repair_detection.observations)
+    page_sizes = {page.page_number: (page.width, page.height) for page in manifest.pages}
+    detected = document_layout_evidence(manifest, page_sizes=page_sizes, toolbox=toolbox)
+    observations.extend(detected.observations)
     document_observations, document_obligations = inspect_document_needs(
         manifest.elements,
-        page_sizes={
-            page.page_number: (page.width, page.height) for page in manifest.pages
-        },
+        page_sizes=page_sizes,
         fusion_evidence=extraction.document.get("fusion_evidence"),
         fusion_stats=extraction.document.get("fusion_stats"),
         legacy_unicode_repair=legacy_unicode_repair,
+        unicode_repair_evidence=unicode_repair_detection.evidence,
+        layout_evidence=detected.evidence,
         fusion_judge_max_pages=fusion_judge_max_pages,
         secondary_extraction_available=secondary.readable,
     )
@@ -672,14 +687,14 @@ def _heading_gap_facts_correlate(
 ) -> bool:
     """Whether every fact still names an actual heading at its reported level.
 
-    The reading-order path rejects an id-set mismatch (``_apply_reading_order_facts``);
-    heading-gap facts need the same correlation, and more than an id lookup,
-    because a dangling target here silently seeds an ``Observation``/``Obligation``
-    pair instead of raising -- ``_append_processing_needs`` appends to an
-    already-validated manifest, past the model's own reference checks (#804
-    F1a, RV-02). A fact naming an element this document does not have, or one
-    that is not a title/heading, or whose level no longer matches, no longer
-    describes this document (ADR-0032: correlate beyond the target id).
+    ``_apply_reading_order_facts`` raises on a mismatch; this gate instead lets
+    ``_derive_heading_gap_needs`` fall back silently to ``_local_heading_gaps``.
+    Proportional to blast radius: a wrong order corrupts the whole element
+    sequence, an unapplied gap only forgoes a locally recomputed optimization,
+    so a third correlated fact type raises only when applying it could corrupt
+    the document. Correlation is stricter than an id lookup either way, since a
+    dangling target seeds an ``Observation``/``Obligation`` past the model's own
+    reference checks (#804 F1a, RV-02; ADR-0032: correlate beyond the id).
     """
     by_id = {element.id: element for element in elements}
     for fact in heading_gap_facts:
@@ -809,6 +824,8 @@ def inspect_document_needs(
     fusion_stats: Any = None,
     fusion_judge_max_pages: int = 0,
     legacy_unicode_repair: str = "off",
+    unicode_repair_evidence: Any = None,
+    layout_evidence: LayoutRepairEvidence | None = None,
     secondary_extraction_available: bool = False,
 ) -> tuple[list[Observation], list[Obligation]]:
     """Emit document-level needs when deterministic checks or fusion evidence support them.
@@ -817,8 +834,7 @@ def inspect_document_needs(
     (the run's ``FusionConfig``; 0, no judge). ``legacy_unicode_repair`` is
     ``off``/``detect``/``repair``, the run's ``DocumentConfig`` value; only
     ``repair`` emits the obligation, while ``detect`` keeps the observation.
-    ``skeleton-order`` is admissible only when the secondary extraction file
-    the extractor recorded for this document can be read.
+    ``unicode_repair_evidence`` is the caller's pre-computed detect-mode evidence (plain data, like ``fusion_evidence``/``fusion_stats``; #1118); this stays pure, with no Toolbox call of its own. ``skeleton-order`` is admissible only when the secondary extraction file the extractor recorded for this document can be read.
     """
     return _inspect_document_needs(
         elements,
@@ -829,6 +845,8 @@ def inspect_document_needs(
         fusion_stats=fusion_stats,
         fusion_judge_max_pages=fusion_judge_max_pages,
         legacy_unicode_repair=legacy_unicode_repair,
+        unicode_repair_evidence=unicode_repair_evidence,
+        layout_evidence=layout_evidence,
         secondary_extraction_available=secondary_extraction_available,
     )
 

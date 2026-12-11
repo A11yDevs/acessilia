@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 import pytest
+import unicode_repair_support
 from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_obligation
 
@@ -37,9 +38,16 @@ from acessilia_core.pipeline.handlers.rescue import _handle_rescue_omitted_metho
 from acessilia_core.pipeline.handlers.text import (
     _handle_tailjoin_method,
     _handle_unicode_repair_method,
-    _reattach_negation_overlays,
 )
 from acessilia_core.pipeline.secondary import _load_secondary_extraction
+from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolbox_unicode_repair(monkeypatch):
+    """#1118 C-03: the handler now calls ``document.text.repair_unicode@1``."""
+    monkeypatch.setattr(ToolboxUnicodeRepairClient, "repair", unicode_repair_support.fake_repair_client)
 
 
 def _attach_secondary(
@@ -154,7 +162,7 @@ class TestSecondaryExtractionCharacterization:
 
 class TestFusionHandlersCharacterization:
     def test_table_smart_fusion_covers_adoption_spans_empty_and_no_table_reasons(
-        self, tmp_path: Path
+        self, tmp_path: Path, fusion_compare
     ) -> None:
         t_adopt = build_element(
             "t-adopt",
@@ -226,7 +234,9 @@ class TestFusionHandlersCharacterization:
             },
         )
 
-        result = _handle_table_smart_fusion_method(manifest, "ob-tbl")
+        result = _handle_table_smart_fusion_method(
+            manifest, "ob-tbl", config=core_config(), ports=RunPorts.none()
+        )
         assert result.success is True
         assert t_adopt.text == "new mineru table"
         assert "table_stale" not in t_adopt.metadata
@@ -339,6 +349,13 @@ class TestFusionHandlersCharacterization:
         assert manifest.summary.element_types == {"paragraph": 2}
 
 
+#: Body block long enough to stay out of the short-tail window, so a page's
+#: trailing short blocks are the ones the tail join merges.
+_TAILJOIN_BODY = (
+    "Um paragrafo de corpo bem mais longo que o limite de bloco curto usado aqui."
+)
+
+
 class TestTextAndRescueHandlersCharacterization:
     def test_reattach_negation_overlays_handles_composed_latex_ambiguous_and_retry(
         self,
@@ -400,20 +417,25 @@ class TestTextAndRescueHandlersCharacterization:
         slash_no_host = build_element("s-none", "paragraph", text="\u0338", reading_order=5).model_copy(
             update={"page_number": 1}
         )
+        ob = build_obligation(
+            "repair-legacy-unicode", ["h-ok"], ["unicode-repair"]
+        ).model_copy(update={"id": "ob-overlay"})
         manifest = build_manifest(
-            [host_ok, slash_ok, host_latex, slash_tex, slash_no_host], []
+            [host_ok, slash_ok, host_latex, slash_tex, slash_no_host], [ob]
         )
 
-        outcomes = _reattach_negation_overlays(manifest)
-        assert outcomes == {"composed": 1, "host-is-latex": 1, "no-host": 1}
+        result = _handle_unicode_repair_method(manifest, "ob-overlay", config=core_config())
+        assert result.success is True
         assert host_ok.text == "h ≠ 0"
         assert host_ok.metadata["negation_overlays"] == 1
         assert slash_tex.metadata["negation_overlay"] == {
             "outcome": "host-is-latex",
             "host": "h-tex",
         }
-        # Retry skips already-recorded overlays.
-        assert _reattach_negation_overlays(manifest) == {}
+        assert slash_no_host.metadata["negation_overlay"] == {"outcome": "no-host", "host": None}
+        # Retry skips already-recorded overlays (keeps the first outcome).
+        _handle_unicode_repair_method(manifest, "ob-overlay", config=core_config())
+        assert host_ok.metadata["negation_overlays"] == 1
 
     def test_unicode_repair_handler_repairs_prose_and_table_and_handles_no_eligible(
         self,
@@ -449,7 +471,7 @@ class TestTextAndRescueHandlersCharacterization:
         ]
         manifest.summary.observation_count = 1
 
-        res = _handle_unicode_repair_method(manifest, "ob-uni")
+        res = _handle_unicode_repair_method(manifest, "ob-uni", config=core_config())
         assert res.success is True
         assert prose.text == "Bras\u00edlia"
         assert prose.metadata["unicode_repair"]["edited"] is True
@@ -462,42 +484,52 @@ class TestTextAndRescueHandlersCharacterization:
             "repair-legacy-unicode", ["pic-1"], ["unicode-repair"]
         ).model_copy(update={"id": "ob-uni-none"})
         manifest_none = build_manifest([pic], [ob_none])
-        res_none = _handle_unicode_repair_method(manifest_none, "ob-uni-none")
+        res_none = _handle_unicode_repair_method(manifest_none, "ob-uni-none", config=core_config())
         assert res_none.success is False
 
     def test_tailjoin_validates_all_pages_before_mutating_earlier_page(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, structure_repair
     ) -> None:
-        p1_a = build_element("p1-a", "paragraph", text="Body 1", reading_order=1).model_copy(
-            update={"page_number": 1}
-        )
-        p1_b = build_element("p1-b", "paragraph", text="Tail 1", reading_order=2).model_copy(
-            update={"page_number": 1}
-        )
-        p2_a = build_element("p2-a", "paragraph", text="Body 2", reading_order=3).model_copy(
-            update={"page_number": 2}
-        )
-        p2_b = build_element("p2-b", "paragraph", text="Untargeted tail", reading_order=4).model_copy(
-            update={"page_number": 2}
-        )
-        # Note: p2-b is NOT in target_ids -> page 2 triggers mismatch!
+        body_1 = build_element(
+            "p1-a", "paragraph", text=_TAILJOIN_BODY, reading_order=1
+        ).model_copy(update={"page_number": 1})
+        header_1 = build_element(
+            "p1-b", "paragraph", text="Capitulo 1", reading_order=2
+        ).model_copy(update={"page_number": 1})
+        number_1 = build_element(
+            "p1-c", "paragraph", text="42", reading_order=3
+        ).model_copy(update={"page_number": 1})
+        body_2 = build_element(
+            "p2-a", "paragraph", text=_TAILJOIN_BODY, reading_order=4
+        ).model_copy(update={"page_number": 2})
+        header_2 = build_element(
+            "p2-b", "paragraph", text="Capitulo 2", reading_order=5
+        ).model_copy(update={"page_number": 2})
+        number_2 = build_element(
+            "p2-c", "paragraph", text="99", reading_order=6
+        ).model_copy(update={"page_number": 2})
+        # p2-b and p2-c are NOT in target_ids -> page 2 reports the mismatch the
+        # method has always reported, and page 1 must stay untouched.
         ob = build_obligation(
-            "join-tail-blocks", ["p1-a", "p1-b", "p2-a"], ["tailjoin"]
+            "join-tail-blocks", ["p1-b", "p1-c", "p2-a"], ["tailjoin"]
         ).model_copy(update={"id": "ob-tj"})
-        manifest = build_manifest([p1_a, p1_b, p2_a, p2_b], [ob])
-
-        class FakeAgent:
-            def process_join_tail(self, texts: list[str], *, position: str | None) -> list[str]:
-                return [" ".join(texts)]
-
-        monkeypatch.setattr(
-            "acessilia_core.pipeline.handlers.text._fusion_agent", lambda: FakeAgent()
+        manifest = build_manifest(
+            [body_1, header_1, number_1, body_2, header_2, number_2], [ob]
         )
-        result = _handle_tailjoin_method(manifest, "ob-tj")
+
+        result = _handle_tailjoin_method(manifest, "ob-tj", config=core_config())
+
         assert result.success is False
         # Page 1 must remain completely untouched because page 2 failed validation.
-        assert p1_a.text == "Body 1"
-        assert [el.id for el in manifest.elements] == ["p1-a", "p1-b", "p2-a", "p2-b"]
+        assert header_1.text == "Capitulo 1"
+        assert [el.id for el in manifest.elements] == [
+            "p1-a",
+            "p1-b",
+            "p1-c",
+            "p2-a",
+            "p2-b",
+            "p2-c",
+        ]
 
     def test_rescue_rejects_fused_pages_before_reading_secondary(self) -> None:
         el = build_element(
@@ -511,6 +543,8 @@ class TestTextAndRescueHandlersCharacterization:
             update={"id": "ob-res"}
         )
         manifest = build_manifest([el], [ob])
-        result = _handle_rescue_omitted_method(manifest, "ob-res", config=core_config())
+        result = _handle_rescue_omitted_method(
+            manifest, "ob-res", config=core_config(), ports=RunPorts.none()
+        )
         assert result.success is False
         assert "1" in result.message

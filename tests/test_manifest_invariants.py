@@ -100,6 +100,29 @@ def test_historical_manifests_still_validate(name: str) -> None:
     assert validate_structured_document(_document(payload)) == []
 
 
+def test_historical_manifest_with_normalize_formula_detected_still_validates() -> None:
+    sdk_fixture = (
+        Path(__file__).resolve().parents[1]
+        / "libs"
+        / "sdk"
+        / "tests"
+        / "fixtures"
+        / "mineru-layout.json"
+    )
+    payload = json.loads(sdk_fixture.read_text("utf-8"))
+
+    assert any(
+        item.get("kind") == "normalize-formula-detected"
+        for item in payload["observations"]
+    )
+    manifest = ProcessingManifest.model_validate(payload)
+    assert any(
+        item.kind == "normalize-formula-detected"
+        for item in manifest.observations
+    )
+    assert validate_structured_document(_document(payload)) == []
+
+
 def test_an_element_updates_on_another_page_when_pages_are_empty() -> None:
     """pages=[] is an element-only document: page numbers are trusted."""
     payload = _manifest_payload()

@@ -15,8 +15,8 @@ No piloto não há obrigação. A meta é a entrega de cada fórmula, e o planej
 | `crop-formula-region` | `pdf.render@2` | `has-region` | `has-crop`; remove `has-region` | 5 |
 | `recognize-formula` | `math.recognize@1` | `has-crop`, `awaits-math-reading` | `has-latex`; remove `has-crop`, `awaits-math-reading`, `has-mathml`, `has-speech` | 15 (`formula-recognizer`) |
 | `read-formula-by-vision` | `vision.formula@1` | `has-crop` | `has-latex`; remove `has-crop`, `awaits-math-reading`, `has-mathml`, `has-speech` | 20 (`vision-description`) |
-| `convert-formula-to-mathml` | `math.convert@1` | `has-latex` | `has-mathml` | 10 (`mathml`) |
-| `verbalize-formula` | `math.verbalize@1` | `has-latex` | `has-speech` | 20 (`latex-verbalizer`) |
+| `convert-formula-to-mathml` | `math.convert@2` | `has-latex` | `has-mathml` | 10 (`mathml`) |
+| `verbalize-formula` | `math.verbalize@2` | `has-latex` | `has-speech` | 20 (`latex-verbalizer`) |
 | `deliver-formula` | core, simbólica | `has-mathml`, `has-speech` | `formula-delivered` | 0 |
 | `deliver-formula-degraded` | core, simbólica | `has-latex`, `degradation-allowed` | `formula-delivered` | 1000 |
 
@@ -62,7 +62,7 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 - uma fórmula com LaTeX não é reconhecida;
 - uma fórmula com todos os resultados válidos só é entregue;
 - um resultado válido é reaproveitado, e só o desatualizado é refeito;
-- sem `math.verbalize@1` no snapshot, a fórmula é entregue degradada;
+- sem `math.verbalize@2` no snapshot, a fórmula é entregue degradada;
 - um resultado que o reconhecimento substitui é refeito, não reaproveitado;
 - sem a rota plena, uma fórmula sem LaTeX é reconhecida e depois entregue degradada; com uma política restritiva, ela não tem plano;
 - uma fórmula sem LaTeX e sem recorte possível não tem plano;
@@ -101,7 +101,7 @@ O job fixado do Fast Downward resolve problemas compilados de manifestos:
 `execution.causal_loop.run_causal_loop` planeja, executa e observa em rodadas, dentro de limites.
 
 - **Ações por vínculo.** `execution.causal_actions.CausalActionRegistry` é um mapa somente-leitura de um vínculo de capacidade (`capacidade@versão`, versão ≥ 1) para o seu handler, nunca de um nome de ação. O registro de produção (`formula_action_registry`) contém:
-  - `math.convert@1` e `math.verbalize@1`, pelas mesmas funções por fórmula dos métodos do 2.4 (`convert_formula`, `verbalize_formula`);
+  - `math.convert@2` e `math.verbalize@2`, pelas mesmas funções por fórmula dos métodos do 2.4 (`convert_formula`, `verbalize_formula`);
   - com um `FormulaSource`, as ações de recorte: `pdf.render@2`, `math.recognize@1` e, com um leitor de visão, `vision.formula@1` (#934 PR 3c-2, *Reconhecimento como ação*).
 
   Uma capacidade sem handler não é oferecida ao planejador. Um handler declara uma falha esperada como seu resultado: `failed` (sem resultado) ou `unavailable` (ADR-0007).

@@ -22,8 +22,9 @@ pelo agente de dados permanece intacto.
   localização, tipo, rótulo e texto originais e reaproveita a descrição acessível.
   O recorte lido pelo modelo vira a imagem (`metadata.src`), então a exportação
   mostra o desenho descrito. Reconcilia suas obrigações usando
-  `reconcile_reclassified_element_processing_needs`, que também remove as
-  observações exclusivas de fórmula (`normalize-formula-detected`). A etapa de imagens
+  `reconcile_reclassified_element_processing_needs`, que também remove eventuais
+  observações legadas exclusivas de fórmula (`normalize-formula-detected`) de
+  manifestos antigos. A etapa de imagens
   ignora essa descrição já concluída, evitando uma segunda solicitação visual.
 - **Indefinido** (o modelo marca `classification_uncertain`): preserva o
   conteúdo e a região originais, registra metadados, não executa reconhecimento

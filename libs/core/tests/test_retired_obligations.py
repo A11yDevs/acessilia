@@ -1,14 +1,24 @@
 """Retired obligation kinds leave older manifests before planning (#804, #986, #993).
 
 The generic retirement and checkpoint migration are exercised for every
-retired kind; the kind-specific checks follow them.
+retired kind; the kind-specific checks follow them. A method that left the
+catalogue while its kind stayed (``table-specialist``, #1138) is covered at
+the end: the saved manifest stays valid and the method is never planned.
 """
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from core_config_support import default_core_config
-from pddl_support import NOW, build_element, build_manifest, build_obligation
+from pddl_support import (
+    NOW,
+    build_element,
+    build_manifest,
+    build_obligation,
+    build_orchestrator,
+)
 
 from acessilia_core.manifest.builder import (
     DEFAULT_METHOD_COSTS,
@@ -18,8 +28,10 @@ from acessilia_core.manifest.builder import (
     _derive_processing_needs,
     inspect_document_needs,
 )
+from acessilia_core.manifest.detectors import detect_page_fusion_needs
 from acessilia_core.manifest.detectors.types import NeedCandidate, materialize_needs
 from acessilia_core.manifest.models import (
+    ObligationAttempt,
     Observation,
     ProcessingManifest,
     validate_obligation_graph,
@@ -29,7 +41,10 @@ from acessilia_core.manifest.reconciliation import (
     reconcile_reclassified_element,
 )
 from acessilia_core.manifest.retired import (
+    LEGACY_V23_METHODS,
     RETIRED_OBLIGATION_KINDS,
+    RETIREMENT_POLICY_VERSION,
+    RetiredObligationsAudit,
     retire_obligations,
     retired_kinds,
 )
@@ -41,7 +56,9 @@ from acessilia_core.pipeline.retired_checkpoints import (
     resumed_without_retired,
 )
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
+from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.planning.toolbox_gate import LOCAL_METHODS
+from acessilia_core.ports import PHASE_ENRICHED, PHASE_EXECUTION, PHASE_PLAN, RunOutcome
 
 #: Retired kind -> (target type, legacy text, legacy methods, metadata it wrote).
 RETIRED = {
@@ -167,14 +184,21 @@ def test_the_retired_method_is_gone_from_every_catalogue(method, kind) -> None:
     assert specs[kind] == []
 
 
-def test_a_delimited_formula_is_observed_but_not_planned() -> None:
+def test_a_delimited_formula_is_neither_observed_nor_planned() -> None:
     formula = build_element("f1", "formula", text="$ x + y $")
 
     observations, obligations = inspect_document_needs([formula])
 
-    assert [item.kind for item in observations] == ["normalize-formula-detected"]
-    assert observations[0].evidence == {"before": "$ x + y $", "after": "x + y"}
+    assert observations == []
     assert obligations == []
+
+
+def test_a_historical_manifest_with_normalize_formula_detected_still_validates() -> None:
+    payload = _legacy_manifest(kind="normalize-formula").model_dump(mode="json", by_alias=True)
+
+    manifest = ProcessingManifest.model_validate(payload)
+
+    assert [item.kind for item in manifest.observations] == ["normalize-formula-detected"]
 
 
 def test_an_observation_only_kind_refuses_to_plan() -> None:
@@ -220,6 +244,24 @@ def test_the_2_4_readability_gate_counts_mathml_only_when_it_is_mathml(text, mat
     """#1059 review: a non-empty value that is not MathML exports nothing readable, in the 2.4 profile too."""
     formula = build_element("f1", "formula", text=text)
     formula.metadata["mathml"] = mathml
+    verbalize = build_obligation("verbalize-formula", ["f1"], ["mathml", "human-review"])
+    manifest = build_manifest([formula], [verbalize])
+
+    assert _formula_has_readable_content(verbalize, manifest) is readable
+
+
+@pytest.mark.parametrize(
+    ("text", "readable"),
+    [
+        pytest.param(r"\begin{equation}x + y\end{equation}", True, id="equation-env-with-content"),
+        pytest.param(r"\begin{equation}   \end{equation}", False, id="equation-env-whitespace-only"),
+    ],
+)
+def test_the_readability_gate_sees_through_an_equation_environment(text, readable) -> None:
+    """#1121: bare_latex (the gate's normalize_latex) now strips one outer
+    \\begin{equation} wrapper, so a whitespace-only one is no longer mistaken
+    for readable LaTeX just because it still contains the wrapper's text."""
+    formula = build_element("f1", "formula", text=text)
     verbalize = build_obligation("verbalize-formula", ["f1"], ["mathml", "human-review"])
     manifest = build_manifest([formula], [verbalize])
 
@@ -346,3 +388,330 @@ def test_observation_only_kinds_are_exactly_the_retired_ones() -> None:
     v23_kinds = {kind for kind, (_, methods) in V23_OBLIGATION_BY_KIND.items() if not methods}
 
     assert element_kinds | v23_kinds == set(RETIRED_OBLIGATION_KINDS)
+
+
+def _attempt(method: str, status: str, message: str) -> ObligationAttempt:
+    return ObligationAttempt(
+        method=method,
+        status=status,  # type: ignore[arg-type]
+        started_at=NOW,
+        completed_at=NOW,
+        message=message,
+    )
+
+
+def test_retire_records_policy_version_ids_and_attempt_history_without_messages() -> None:
+    """#979: removing satisfied/failed obligations records policy version, ids
+    and attempt outcomes at the audit boundary without leaking free-text messages."""
+    manifest = _legacy_manifest("satisfied", kind="normalize-formula")
+    manifest.obligations[0].attempts = [
+        _attempt("latex-normalizer", "succeeded", "private user formula $x+y$")
+    ]
+    failed_guard = build_obligation(
+        "guard-repetition", ["p1"], RETIRED["guard-repetition"][2]
+    )
+    failed_guard.id = "legacy-p1"
+    failed_guard.status = "failed"
+    failed_guard.attempts = [
+        _attempt("rep-guard", "failed", "sensitive paragraph text"),
+    ]
+    manifest.obligations.append(failed_guard)
+    manifest.summary.obligation_count = len(manifest.obligations)
+
+    baseline = manifest.model_copy(deep=True)
+    retire_obligations(baseline)
+
+    recorded: list[RetiredObligationsAudit] = []
+    removed = retire_obligations(manifest, on_retired=recorded.append, phase=PHASE_PLAN)
+
+    assert removed == ["legacy-t1", "legacy-p1"]
+    assert manifest.model_dump() == baseline.model_dump()
+    assert len(recorded) == 1
+    payload = recorded[0].to_dict()
+    assert payload == {
+        "policy_version": RETIREMENT_POLICY_VERSION,
+        "removed_ids": ["legacy-t1", "legacy-p1"],
+        "obligations": [
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "satisfied",
+                "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                "phase": PHASE_PLAN,
+            },
+            {
+                "id": "legacy-p1",
+                "kind": "guard-repetition",
+                "status": "failed",
+                "attempts": [{"method": "rep-guard", "status": "failed"}],
+                "phase": PHASE_PLAN,
+            },
+        ],
+    }
+    assert "private user formula" not in str(payload)
+    assert "sensitive paragraph text" not in str(payload)
+
+
+def test_retire_does_not_emit_audit_record_when_nothing_is_retired() -> None:
+    manifest = _legacy_manifest(kind="normalize-formula")
+    retire_obligations(manifest)
+    recorded: list[RetiredObligationsAudit] = []
+
+    assert retire_obligations(manifest, on_retired=recorded.append, phase=PHASE_ENRICHED) == []
+    assert recorded == []
+
+
+def test_run_outcome_accumulates_retired_obligations_across_phases() -> None:
+    outcome = RunOutcome()
+    assert outcome.retired_obligations is None
+
+    outcome.record_retired_obligations(
+        policy_version=RETIREMENT_POLICY_VERSION,
+        removed_ids=["legacy-t1"],
+        obligations=[
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "candidate",
+                "attempts": [],
+                "phase": PHASE_ENRICHED,
+            }
+        ],
+    )
+    # Later phase sees the same obligation closed with a recorded attempt.
+    outcome.record_retired_obligations(
+        policy_version=RETIREMENT_POLICY_VERSION,
+        removed_ids=["legacy-t1", "legacy-p1"],
+        obligations=[
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "satisfied",
+                "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                "phase": PHASE_PLAN,
+            },
+            {
+                "id": "legacy-p1",
+                "kind": "guard-repetition",
+                "status": "failed",
+                "attempts": [{"method": "rep-guard", "status": "failed"}],
+                "phase": PHASE_PLAN,
+            },
+        ],
+    )
+    # Replaying the exact same entry is idempotent.
+    outcome.record_retired_obligations(
+        policy_version=RETIREMENT_POLICY_VERSION,
+        removed_ids=["legacy-t1"],
+        obligations=[
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "candidate",
+                "attempts": [],
+                "phase": PHASE_ENRICHED,
+            }
+        ],
+    )
+
+    assert outcome.retired_obligations == {
+        "policy_version": RETIREMENT_POLICY_VERSION,
+        "removed_ids": ["legacy-t1", "legacy-p1"],
+        "obligations": [
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "candidate",
+                "attempts": [],
+                "phase": PHASE_ENRICHED,
+            },
+            {
+                "id": "legacy-t1",
+                "kind": "normalize-formula",
+                "status": "satisfied",
+                "attempts": [{"method": "latex-normalizer", "status": "succeeded"}],
+                "phase": PHASE_PLAN,
+            },
+            {
+                "id": "legacy-p1",
+                "kind": "guard-repetition",
+                "status": "failed",
+                "attempts": [{"method": "rep-guard", "status": "failed"}],
+                "phase": PHASE_PLAN,
+            },
+        ],
+    }
+
+    with pytest.raises(ValueError, match="conflicting retirement policy versions"):
+        outcome.record_retired_obligations(
+            policy_version="retired-obligations@999",
+            removed_ids=["legacy-x"],
+        )
+
+    outcome.mark_cached()
+    assert outcome.result_origin == "cache"
+    assert outcome.reused_phases == []
+    assert outcome.retired_obligations is None
+
+
+def test_checkpoint_retirement_helpers_forward_audit_records() -> None:
+    manifest = _legacy_manifest("satisfied", kind="normalize-formula")
+    manifest.obligations[0].attempts = [
+        _attempt("latex-normalizer", "succeeded", "normalized")
+    ]
+    state = _plan_state(manifest, ["legacy-t1", "tail-p1"])
+    plan_records: list[RetiredObligationsAudit] = []
+
+    seed = migrate_plan_checkpoint(
+        state,
+        ProcessingManifest.model_validate(state["manifest"]),
+        default_core_config().toolbox,
+        on_retired=plan_records.append,
+    )
+
+    assert seed is not None
+    assert len(plan_records) == 1
+    assert plan_records[0].policy_version == RETIREMENT_POLICY_VERSION
+    assert plan_records[0].removed_ids == ("legacy-t1",)
+    assert plan_records[0].obligations[0].phase == PHASE_PLAN
+    assert plan_records[0].obligations[0].status == "satisfied"
+    assert [a.to_dict() for a in plan_records[0].obligations[0].attempts] == [
+        {"method": "latex-normalizer", "status": "succeeded"}
+    ]
+
+    exec_records: list[RetiredObligationsAudit] = []
+    resumed_without_retired(
+        ProcessingManifest.model_validate(state["manifest"]),
+        on_retired=exec_records.append,
+    )
+    assert len(exec_records) == 1
+    assert exec_records[0].policy_version == RETIREMENT_POLICY_VERSION
+    assert exec_records[0].removed_ids == ("legacy-t1",)
+    assert exec_records[0].obligations[0].phase == PHASE_EXECUTION
+
+    replan_records: list[RetiredObligationsAudit] = []
+    reconcile_document_steps(
+        ProcessingManifest.model_validate(state["manifest"]),
+        replan=True,
+        on_retired=replan_records.append,
+        phase="replan",
+    )
+    assert len(replan_records) == 1
+    assert replan_records[0].policy_version == RETIREMENT_POLICY_VERSION
+    assert replan_records[0].removed_ids == ("legacy-t1",)
+    assert replan_records[0].obligations[0].phase == "replan"
+
+
+def _saved_table_manifest(tmp_path, *, smart_fusion_failed: bool) -> ProcessingManifest:
+    """A manifest saved before #1138, written to disk and loaded again."""
+    manifest = build_manifest(
+        [build_element("t1", "table")],
+        [build_obligation("select-table-source", ["t1"], ["human-review"])],
+    )
+    payload = manifest.model_dump(mode="json", by_alias=True)
+    saved = payload["obligations"][0]
+    saved["admissible_methods"] = ["table-smart-fusion", "table-specialist", "human-review"]
+    saved["method_costs"] = {"table-smart-fusion": 20, "table-specialist": 45, "human-review": 100}
+    if smart_fusion_failed:
+        saved["attempts"] = [{
+            "method": "table-smart-fusion", "status": "failed",
+            "started_at": NOW.isoformat(), "completed_at": NOW.isoformat(),
+        }]
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return ProcessingManifest.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("unavailable", [[], ["table-specialist"]])
+@pytest.mark.parametrize(
+    ("smart_fusion_failed", "planned"),
+    # Once the cheaper method failed, the retired one (45) would beat
+    # human review (100) if it were available.
+    [(False, "table-smart-fusion"), (True, "human-review")],
+)
+def test_a_saved_manifest_with_a_retired_method_plans_without_it(
+    tmp_path, smart_fusion_failed, planned, unavailable
+) -> None:
+    manifest = _saved_table_manifest(tmp_path, smart_fusion_failed=smart_fusion_failed)
+
+    compiled, plan = PlannerAgent().plan(manifest, unavailable_methods=unavailable)
+
+    assert "table-specialist" in manifest.obligations[0].admissible_methods
+    assert "table-specialist" not in compiled.projection.available_methods
+    assert "table-specialist" not in compiled.projection.runnable_methods
+    assert [step.method for step in plan.steps if step.obligation_id] == [planned]
+
+
+def test_the_orchestrator_still_reports_the_retired_method_as_unavailable(tmp_path) -> None:
+    manifest = _saved_table_manifest(tmp_path, smart_fusion_failed=False)
+    assert build_orchestrator()._unavailable_methods(manifest) == ["table-specialist"]
+
+
+def test_a_new_manifest_never_proposes_a_retired_method() -> None:
+    for kind, methods in LEGACY_V23_METHODS.items():
+        assert not methods & set(V23_OBLIGATION_BY_KIND[kind][1])
+        assert not methods & set(DEFAULT_METHOD_COSTS)
+        assert not methods & set(METHOD_HANDLERS)
+
+    elements = [build_element("p1", "paragraph", text="Text."), build_element("t1", "table")]
+    candidates = detect_page_fusion_needs(elements, {"table_divergence": True}, 1, judge=False)
+    table = [item for item in candidates if item.kind == "select-table-source"]
+    _, obligations = materialize_needs(
+        table, obligation_specs=V23_OBLIGATION_BY_KIND, method_costs=DEFAULT_METHOD_COSTS
+    )
+
+    assert [item.admissible_methods for item in obligations] == [
+        ["table-smart-fusion", "human-review"]
+    ]
+
+
+def _saved_adjudication_manifest(tmp_path) -> ProcessingManifest:
+    """A checkpoint saved before #1130, written to disk and loaded again.
+
+    Its ``adjudicate-page`` obligation still declares ``agreement-rule``, the
+    router method ``D-F2-3`` retired: the method must stay legal in the saved
+    manifest and never be planned, while the kind and its remaining methods
+    (the VLM judge and review) keep serving it.
+    """
+    manifest = build_manifest(
+        [build_element("p1", "paragraph", text="Text.")],
+        [build_obligation("adjudicate-page", ["p1"], ["human-review"])],
+    )
+    payload = manifest.model_dump(mode="json", by_alias=True)
+    saved = payload["obligations"][0]
+    saved["admissible_methods"] = ["vlm-pairwise-judge", "agreement-rule", "human-review"]
+    saved["method_costs"] = {
+        "vlm-pairwise-judge": 40,
+        "agreement-rule": 5,
+        "human-review": 100,
+    }
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return ProcessingManifest.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def test_a_saved_manifest_with_agreement_rule_stays_valid_and_is_never_planned(
+    tmp_path,
+) -> None:
+    manifest = _saved_adjudication_manifest(tmp_path)
+
+    compiled, plan = PlannerAgent().plan(manifest)
+
+    assert "agreement-rule" in manifest.obligations[0].admissible_methods
+    assert "agreement-rule" not in compiled.projection.available_methods
+    assert "agreement-rule" not in compiled.projection.runnable_methods
+    # The judge is the plan; the retired method never runs, and nothing turns
+    # the obligation into a silent routing decision or a false success.
+    assert [step.method for step in plan.steps if step.obligation_id] == [
+        "vlm-pairwise-judge"
+    ]
+    assert build_orchestrator()._unavailable_methods(manifest) == ["agreement-rule"]
+
+
+def test_the_retired_router_never_becomes_a_routing_decision() -> None:
+    """No ``agreement_route`` replaces it: the retired method writes nothing."""
+    from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
+
+    assert "agreement-rule" not in METHOD_HANDLERS
+    assert "agreement_route" not in METHOD_HANDLERS
+    assert "agreement_route" not in DEFAULT_METHOD_COSTS

@@ -62,8 +62,8 @@ def stage(monkeypatch):
         if state.failing:
             def convert(manifest, element_ids):
                 raise RuntimeError("a handler defect")
-        return CausalActionRegistry({"math.convert@1": convert,
-                                     "math.verbalize@1": _writer("verbalization", "a times b", state.made)})
+        return CausalActionRegistry({"math.convert@2": convert,
+                                     "math.verbalize@2": _writer("verbalization", "a times b", state.made)})
 
     monkeypatch.setattr(causal_runtime.toolbox_gate, "catalog_cache", lambda toolbox: Cache())
     monkeypatch.setattr(causal_runtime, "CausalPlanningEngine", lambda fast_downward: SearchPlanner())

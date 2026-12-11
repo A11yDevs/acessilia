@@ -288,6 +288,23 @@ class Settings:
             in {"1", "true", "yes", "on", "sim"}
         )
     )
+    # Enable the Toolbox's document.fusion.candidate@1 capability (#804
+    # F1b/C-01) as the dual-provider bootstrap's FusionCandidateProvider.
+    # While false (the default), the bootstrap keeps its current local
+    # docstruct fusion as the only producer, exactly as before this capability
+    # existed; the candidate is still never adopted at bootstrap time (MG-02).
+    fusion_candidate_toolbox_enabled: bool = field(
+        default_factory=lambda: (
+            os.getenv("FUSION_CANDIDATE_TOOLBOX_ENABLED", "false").strip().lower()
+            in {"1", "true", "yes", "on", "sim"}
+        )
+    )
+    toolbox_fusion_candidate_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_FUSION_CANDIDATE_PROVIDER",
+            provider_default("toolbox_fusion_candidate_provider"),
+        )
+    )
 
     # Acessilia Toolbox settings
     toolbox_base_url: str = field(
@@ -371,6 +388,27 @@ class Settings:
         default_factory=lambda: os.getenv(
             "TOOLBOX_TEXT_NORMALIZE_PROVIDER",
             provider_default("toolbox_text_normalize_provider"),
+        )
+    )
+    toolbox_unicode_repair_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_UNICODE_REPAIR_PROVIDER",
+            provider_default("toolbox_unicode_repair_provider"),
+        )
+    )
+    # The dual-source comparisons (#1130, document.fusion.compare@1). Its own
+    # key, not the extraction's: the capability compares what the extractors
+    # produced and is never the source of either side.
+    toolbox_fusion_compare_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_FUSION_COMPARE_PROVIDER",
+            provider_default("toolbox_fusion_compare_provider"),
+        )
+    )
+    toolbox_structure_repair_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_STRUCTURE_REPAIR_PROVIDER",
+            provider_default("toolbox_structure_repair_provider"),
         )
     )
     toolbox_pdf_ua_provider: str = field(
