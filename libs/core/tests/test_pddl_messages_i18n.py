@@ -35,6 +35,7 @@ from acessilia_core.pipeline.handlers.text import (
     _handle_extract_line_numbers_method,
 )
 from acessilia_core.pipeline.obligations import _unsatisfied_obligations
+from acessilia_core.ports import RunPorts
 
 LOCALES = ("en_US", "pt_BR")
 
@@ -198,7 +199,9 @@ class TestHandlerMessagesFollowTheLocale:
         elements, obligation = _table_success(2)
         manifest = _manifest(elements, [obligation])
 
-        result = _handle_pandoc_table_method(manifest, "o-1")
+        result = _handle_pandoc_table_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         expected = (
             "Table structures validated for 2 tables"
@@ -213,7 +216,9 @@ class TestHandlerMessagesFollowTheLocale:
             [_obligation("linearize-table", ["el-1"], ["pandoc-table"])],
         )
 
-        result = _handle_pandoc_table_method(manifest, "o-1")
+        result = _handle_pandoc_table_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         expected = (
             "No table found for the obligation"
@@ -230,7 +235,9 @@ class TestHandlerMessagesFollowTheLocale:
             [_obligation("linearize-table", ["el-1", "el-2"], ["pandoc-table"])],
         )
 
-        result = _handle_pandoc_table_method(manifest, "o-1")
+        result = _handle_pandoc_table_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         expected = (
             "Table without tabular structure: el-2"

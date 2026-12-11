@@ -13,6 +13,8 @@ import pytest
 from fusion_compare_support import fusion_compare  # noqa: F401 - a fixture (#1130)
 from reading_support import toolbox  # noqa: F401 - a fixture (#934 PR 3c-2)
 from structure_repair_support import structure_repair  # noqa: F401 - a fixture (#1119)
+from table_normalize_support import TableNormalizeRecorder, table_normalize  # noqa: F401 - a fixture (#1135)
+from visual_context_support import VisualContextRecorder, visual_context  # noqa: F401 - a fixture (#1135)
 
 from acessilia_core.agents.model_calls import (
     ModelCallRunner,
@@ -54,6 +56,21 @@ def model_calls() -> Iterator[TestModelCallRunner]:
             yield runner
     finally:
         runner.close(wait=True)
+
+
+@pytest.fixture(autouse=True)
+def _docstruct_capabilities_are_answered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The two C-10 capabilities answer with their docstruct stand-ins (#1135).
+
+    The picture and table methods ask the Toolbox for the visual-text and table
+    decisions the Core used to compute in process, so every core test that runs
+    them needs an answer. The stand-ins rerun the same docstruct functions, so
+    the existing tests still assert today's behaviour; a test that needs a
+    failure or wants to inspect the wire asks for ``visual_context`` or
+    ``table_normalize`` explicitly, which replaces this answer.
+    """
+    VisualContextRecorder().install(monkeypatch)
+    TableNormalizeRecorder().install(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

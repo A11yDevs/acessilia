@@ -1086,6 +1086,15 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
     handler_messages.MSG_HANDLER_OBLIGATION_NOT_FOUND: "Obrigação não encontrada: {obligation_id}",
     handler_messages.MSG_VISION_NO_PICTURE: "Nenhuma imagem encontrada para a obrigação",
     handler_messages.MSG_VISION_UNDESCRIBED: "Imagem sem descrição textual: {ids}",
+    handler_messages.MSG_VISION_CONTEXT_UNAVAILABLE: (
+        "O contexto de texto visual não pôde ser calculado para este documento"
+    ),
+    handler_messages.MSG_TABLE_LIMITS_EXCEEDED: (
+        "Tabela acima dos limites publicados, então não pode ser validada: {ids}"
+    ),
+    handler_messages.MSG_TABLE_NORMALIZE_UNAVAILABLE: (
+        "A capability de normalização de tabela não pôde validar estas tabelas: {ids}"
+    ),
     handler_messages.MSG_TABLE_NO_TABLE: "Nenhuma tabela encontrada para a obrigação",
     handler_messages.MSG_TABLE_NO_STRUCTURE: "Tabela sem estrutura tabular: {ids}",
     handler_messages.MSG_NORMALIZE_NO_TEXT: "Nenhum texto elegível para normalização",

@@ -121,8 +121,10 @@ def test_unregistered_secondary_provider_blocks_only_dual_fusion() -> None:
 
 
 def test_methods_without_toolbox_requirements_are_never_blocked() -> None:
+    """A validation method with no Toolbox call at all stays plannable (#1135
+    moved ``pandoc-table`` to a requirement, so it is no longer one of these)."""
     decision = toolbox_gate.evaluate(
-        ["pandoc-table", "human-review"],
+        ["vision-description", "human-review"],
         None,
         mode="enforce",
         config=_config(),
@@ -182,6 +184,29 @@ def test_the_comparisons_need_the_fusion_compare_capability(method) -> None:
         "document.fusion.compare" in reason for reason in decision.blocked[method]
     )
     assert ("document.fusion.compare@1", "docstruct-fusion") in decision.requirements[method]
+
+
+@pytest.mark.parametrize(
+    ("method", "capability", "provider"),
+    [
+        ("picture-description", "document.visual.context@1", "docstruct-visual"),
+        ("pandoc-table", "document.table.normalize@1", "docstruct-tables"),
+    ],
+)
+def test_the_c10_methods_need_the_docstruct_capabilities(
+    method, capability, provider
+) -> None:
+    """#1135: the ownership and the table verdict are capability calls now.
+
+    A Toolbox that does not publish them rules the method out: no local
+    ``docstruct`` ownership or linearization is left to plan instead. The
+    picture method's crop stays optional, so it is reported apart.
+    """
+    decision = toolbox_gate.evaluate([method], None, mode="enforce", config=_config())
+
+    assert list(decision.blocked) == [method]
+    assert any(capability.split("@")[0] in reason for reason in decision.blocked[method])
+    assert (capability, provider) in decision.requirements[method]
 
 
 def test_a_toolbox_without_the_comparison_leaves_only_review(tmp_path) -> None:
@@ -311,8 +336,8 @@ async def test_decide_skips_the_catalogue_when_nothing_needs_it(monkeypatch) -> 
     cache = _CountingCache()
     monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: cache)
     manifest = _manifest(
-        [_element("el-1", "table")],
-        [_obligation("linearize-table", ["el-1"], ["pandoc-table", "human-review"])],
+        [_element("el-1", "picture")],
+        [_obligation("describe-image", ["el-1"], ["vision-description", "human-review"])],
     )
 
     decision = await toolbox_gate.decide(manifest, _config(gate="enforce"))

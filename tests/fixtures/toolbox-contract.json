@@ -715,6 +715,33 @@
       }
     },
     {
+      "id": "document.table.normalize",
+      "version": 1,
+      "providers": [
+        "docstruct-tables"
+      ],
+      "input": {
+        "schema": "artifact/table-normalize-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/table-normalize-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30
+      }
+    },
+    {
       "id": "document.text.guard_repetition",
       "version": 1,
       "providers": [
@@ -820,6 +847,33 @@
         "idempotent": true,
         "cacheable": true,
         "timeout_hint_seconds": 60
+      }
+    },
+    {
+      "id": "document.visual.context",
+      "version": 1,
+      "providers": [
+        "docstruct-visual"
+      ],
+      "input": {
+        "schema": "artifact/visual-context-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/visual-context-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30
       }
     },
     {
@@ -1308,10 +1362,22 @@
       ]
     },
     {
+      "id": "docstruct-tables",
+      "capabilities": [
+        "document.table.normalize"
+      ]
+    },
+    {
       "id": "docstruct-text",
       "capabilities": [
         "document.text.normalize",
         "document.text.repair_unicode"
+      ]
+    },
+    {
+      "id": "docstruct-visual",
+      "capabilities": [
+        "document.visual.context"
       ]
     },
     {
@@ -1624,6 +1690,18 @@
       "note": null
     },
     {
+      "ref": "artifact/fusion-compare-request@1",
+      "status": "published",
+      "file": "schemas/fusion-compare-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/fusion-compare-result@1",
+      "status": "published",
+      "file": "schemas/fusion-compare-result@1.json",
+      "note": null
+    },
+    {
       "ref": "artifact/image@1",
       "status": "published",
       "file": "schemas/image@1.json",
@@ -1786,6 +1864,18 @@
       "note": null
     },
     {
+      "ref": "artifact/table-normalize-request@1",
+      "status": "published",
+      "file": "schemas/table-normalize-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/table-normalize-result@1",
+      "status": "published",
+      "file": "schemas/table-normalize-result@1.json",
+      "note": null
+    },
+    {
       "ref": "artifact/text-normalization-request@1",
       "status": "published",
       "file": "schemas/text-normalization-request@1.json",
@@ -1819,6 +1909,18 @@
       "ref": "artifact/verbalized@1",
       "status": "published",
       "file": "schemas/verbalized@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/visual-context-request@1",
+      "status": "published",
+      "file": "schemas/visual-context-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/visual-context-result@1",
+      "status": "published",
+      "file": "schemas/visual-context-result@1.json",
       "note": null
     }
   ]

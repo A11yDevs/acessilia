@@ -492,7 +492,7 @@ class PddlAccessibilityOrchestrator:
             retire_obligations(manifest, on_retired=getattr(ctx.checkpoints, "record_retired", None), phase=PHASE_ENRICHED)
             ctx.checkpoints.accept(PHASE_ENRICHED)
             return manifest
-        await self._enrich_before_planning(manifest, media_inspection, ctx.checkpoints)
+        await self._enrich_before_planning(ctx, manifest, media_inspection)
         record_inline_math_policy(manifest, ctx.config.document.inline_math_detection)
         # The formula regions (#640, M4a), the pictures (M1), the formula
         # LaTeX (M3) and the tables (M2) are enriched inside the plan. A
@@ -669,9 +669,9 @@ class PddlAccessibilityOrchestrator:
 
     async def _enrich_before_planning(
         self,
+        ctx: _RunContext,
         manifest: ProcessingManifest,
         media_inspection: dict[str, Any] | None,
-        checkpoints: RunCheckpoints,
     ) -> None:
         """Prepare the pictures: what derives from the media inspection.
 
@@ -680,8 +680,11 @@ class PddlAccessibilityOrchestrator:
         (M4a), ``picture-description`` (M1), ``inline-math-marker`` (M4b),
         ``formula-recognizer`` (M3) and ``table-enrichment`` (M2).
         """
-        _prepare_pictures(manifest, media_inspection)
-        await checkpoints.save_manifest(manifest, enriching=True)
+        await _prepare_pictures(
+            manifest, media_inspection,
+            toolbox=ctx.config.toolbox, ports=ctx.ports,
+        )
+        await ctx.checkpoints.save_manifest(manifest, enriching=True)
 
     def _replan_kind(
         self,

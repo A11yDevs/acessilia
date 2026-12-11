@@ -81,7 +81,7 @@ def _counting_orchestrator(monkeypatch, counts):
     monkeypatch.setattr(pddl, "_inspect_media", inspect)
     # The one enrichment step left before planning (#640, M1–M4b): the
     # pictures' preparation, which is synchronous.
-    def prepare(*_args, **_kwargs):
+    async def prepare(*_args, **_kwargs):
         counts["enrichment"] += 1
 
     monkeypatch.setattr(pddl, "_prepare_pictures", prepare)
