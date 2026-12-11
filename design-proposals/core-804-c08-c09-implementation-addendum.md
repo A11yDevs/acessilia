@@ -836,8 +836,6 @@ The R3 contract behavior changes are confined to `pdf.render@3` in Sections 2.1�
 
 ### 13.6 R4 factual correction — cancellation status
 
-R4 supersedes the R3 revision from PR #1151 and is based on Core develop integration commit `8ea0b30aac904670cf65994c709f8c92f6245702`. In Sections 3, 4 and 5, `OperationCancelledError` is corrected from HTTP 499 to HTTP 409 `operation_cancelled`, matching the published Toolbox contract and AEP-0001. This factual correction does not change `pdf.render@3` or decisions Q1–Q3.
-
-A separate factual discrepancy remains outside this authorized correction: the design document Section 0 error-taxonomy line still states HTTP 499 for `OperationCancelledError` with reference `#1003`. It was not edited here; correcting that authoritative design statement is a separate material change for maintainer decision.
+R4 supersedes the R3 revision from PR #1151 and is based on Core develop integration commit `8ea0b30aac904670cf65994c709f8c92f6245702`. In Sections 3, 4 and 5, `OperationCancelledError` is corrected from HTTP 499 to HTTP 409 `operation_cancelled`, matching the published Toolbox contract and AEP-0001. The design document Section 0 taxonomy is aligned to the same status and code. Reference `#1003` remains because its acceptance criterion requires the contractual HTTP 409 plus `operation_cancelled` pair. These factual corrections do not change `pdf.render@3` or decisions Q1–Q3.
 
 The exact R4 revision is submitted for maintainer ratification. No code, ADR, AEP or Project was changed.

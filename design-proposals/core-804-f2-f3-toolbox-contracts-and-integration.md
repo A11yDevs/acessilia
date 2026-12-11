@@ -67,7 +67,7 @@ Todos os contratos novos seguem o padrão estrito já estabelecido em `text-norm
 - JSON Schema Draft 2020-12 (`$id: urn:a11y-devs:schema:<nome>:1.0.0`), `additionalProperties: false` em todos os objetos (exceto mapas explícitos de estatísticas/metadados quando declarados), números finitos (`allow_inf_nan=False`), chaves duplicadas recusadas, limites explícitos de bytes/profundidade/itens.
 - **Vínculo de contexto obrigatório:** todo resultado devolve `binding: {request_fingerprint, input_digest, versions: {composition, docstruct, ...}}` e/ou `input_fingerprint` por alvo (`sha256:<64-hex>`), nunca um `ProcessingManifest` completo (`#908`, ADR-0032).
 - **Sem efeito lógico ou adoção:** nenhum contrato altera obrigações, orçamentos ou marca resultados como aceitos (PL-02 permanece exclusivo do Core).
-- **Erros tipados:** reutilizam exclusivamente a taxonomia existente (`InvalidInputError` 400, `UnsupportedMediaTypeError` 415, `ProviderOutputInvalidError` 502 [`#117`], `ProviderUnavailableError` 503, `OperationCancelledError` 499 [`#1003`]) e códigos subtipados apenas quando distinguem modos de recuperação (como `fusion_candidate_*`).
+- **Erros tipados:** reutilizam exclusivamente a taxonomia existente (`InvalidInputError` 400, `UnsupportedMediaTypeError` 415, `ProviderOutputInvalidError` 502 [`#117`], `ProviderUnavailableError` 503, `OperationCancelledError` 409 `operation_cancelled` [`#1003`]) e códigos subtipados apenas quando distinguem modos de recuperação (como `fusion_candidate_*`).
 
 ### 2.1. `document.text.repair_unicode@1` (F2-A)
 - **Entrada (`artifact/unicode-repair-request@1`, `application/json`, limite 8 MiB / 2.000 itens):**
@@ -375,6 +375,4 @@ R3 substitui a revisão R2 do PR #1150. A base Core é o commit integrado `85396
 
 ## 12. Revisão R4 — correção factual de cancelamento
 
-R4 substitui a R3 ratificada do PR #1151, integrada no commit `8ea0b30aac904670cf65994c709f8c92f6245702`. O addendum corrige nas seções 3, 4 e 5 o status de `OperationCancelledError` de HTTP 499 para HTTP 409 `operation_cancelled`, conforme o contrato publicado e AEP-0001. A correção não altera `pdf.render@3` nem as decisões Q1–Q3.
-
-Separadamente, a taxonomia de erros já existente nesta proposta (Seção 0) ainda contém `OperationCancelledError` 499 referenciado a `#1003`; não foi alterada nesta R4, pois exige reconciliação material independente. A revisão exata R4 é submetida à ratificação humana.
+R4 substitui a R3 ratificada do PR #1151, integrada no commit `8ea0b30aac904670cf65994c709f8c92f6245702`. A Seção 0 deste documento e as seções 3, 4 e 5 do addendum alinham `OperationCancelledError` a HTTP 409 `operation_cancelled`, conforme AEP-0001 e a exigência de aceite da issue #1003. A referência `#1003` permanece correta como proveniência do contrato. A correção não altera `pdf.render@3` nem as decisões Q1–Q3. A revisão exata R4 é submetida à ratificação humana.
