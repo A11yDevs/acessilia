@@ -58,8 +58,8 @@ def model_calls() -> Iterator[TestModelCallRunner]:
         runner.close(wait=True)
 
 
-@pytest.fixture(autouse=True)
-def _docstruct_capabilities_are_answered(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture(scope="session", autouse=True)
+def _docstruct_capabilities_are_answered():
     """The two C-10 capabilities answer with their docstruct stand-ins (#1135).
 
     The picture and table methods ask the Toolbox for the visual-text and table
@@ -68,9 +68,15 @@ def _docstruct_capabilities_are_answered(monkeypatch: pytest.MonkeyPatch) -> Non
     the existing tests still assert today's behaviour; a test that needs a
     failure or wants to inspect the wire asks for ``visual_context`` or
     ``table_normalize`` explicitly, which replaces this answer.
+
+    Session-scoped on purpose: a module-scoped fixture is set up before a
+    function-scoped one, and a test that runs the whole stage from one would
+    otherwise meet the unpatched client.
     """
-    VisualContextRecorder().install(monkeypatch)
-    TableNormalizeRecorder().install(monkeypatch)
+    with pytest.MonkeyPatch.context() as patch:
+        VisualContextRecorder().install(patch)
+        TableNormalizeRecorder().install(patch)
+        yield
 
 
 @pytest.fixture(autouse=True)

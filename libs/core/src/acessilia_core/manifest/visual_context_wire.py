@@ -46,8 +46,6 @@ CAPABILITY = "document.visual.context@1"
 CONTRACT = "visual-context@1"
 COMPOSITION = "visual-context/1.0.0"
 
-#: The request file name the capability receives, as ``:execute`` reads it.
-UPLOAD_NAME = "visual-context-request.json"
 
 #: The published request bounds (``schemas/visual-context-request@1.json``).
 MAX_PAGES = 2_000

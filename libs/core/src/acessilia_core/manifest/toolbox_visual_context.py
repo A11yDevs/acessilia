@@ -64,7 +64,6 @@ from acessilia_core.manifest.visual_context_wire import (
     CAPABILITY,
     COMPOSITION,
     CONTRACT,
-    UPLOAD_NAME,
     DeduplicateAnswer,
     OwnershipAnswer,
     OwnershipDecision,
@@ -77,6 +76,10 @@ from acessilia_core.manifest.visual_context_wire import (
 )
 from acessilia_core.ports import RunPorts, remote_operation
 from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
+from acessilia_sdk.toolbox.clients.visual_context import (
+    CAPABILITY as CAPABILITY_ID,
+    UPLOAD_NAME,
+)
 from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
 
 # ── Records, markers and outcomes ────────────────────────────────────────────
@@ -299,7 +302,7 @@ async def _answer(
         fallback_task_id=str(manifest.source.document_id),
     ) as identifier:
         envelope = await client.execute_json(
-            CAPABILITY,
+            CAPABILITY_ID,
             request,
             name=UPLOAD_NAME,
             use_remote_cache=toolbox.use_remote_cache,

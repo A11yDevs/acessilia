@@ -66,7 +66,10 @@ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
 )
 from acessilia_core.ports import RunPorts, remote_operation
 from acessilia_sdk.toolbox.clients import ToolboxTableNormalizeClient
-from acessilia_sdk.toolbox.clients.table_normalize import UPLOAD_NAME
+from acessilia_sdk.toolbox.clients.table_normalize import (
+    CAPABILITY as CAPABILITY_ID,
+    UPLOAD_NAME,
+)
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
@@ -423,7 +426,7 @@ async def _answer(
         fallback_task_id=str(manifest.source.document_id),
     ) as identifier:
         envelope = await client.execute_json(
-            CAPABILITY,
+            CAPABILITY_ID,
             request,
             name=UPLOAD_NAME,
             use_remote_cache=toolbox.use_remote_cache,

@@ -102,8 +102,8 @@ def _differential_fake_answers_table_normalize():
     table_normalize_fake.install()
 
 
-@pytest.fixture(autouse=True)
-def _docstruct_capabilities_are_answered(monkeypatch):
+@pytest.fixture(scope="session", autouse=True)
+def _docstruct_capabilities_are_answered():
     """The two C-10 capabilities answer with their docstruct stand-ins (#1135).
 
     The picture and table methods ask the Toolbox for the visual-text and table
@@ -111,14 +111,19 @@ def _docstruct_capabilities_are_answered(monkeypatch):
     configuration but no Toolbox answers the call here with the same docstruct
     functions, so its assertions keep their meaning; a test that wants a
     failure, or to inspect the wire request, asks for the core's
-    ``visual_context``/``table_normalize`` recorder, or installs the
-    differential fake, which replace this answer.
+    ``visual_context``/``table_normalize`` recorder, which replaces this answer.
+
+    Session-scoped on purpose: the differential suite runs the whole pipeline
+    from a module-scoped fixture, which pytest sets up before any function-scoped
+    one.
     """
     from table_normalize_support import TableNormalizeRecorder
     from visual_context_support import VisualContextRecorder
 
-    VisualContextRecorder().install(monkeypatch)
-    TableNormalizeRecorder().install(monkeypatch)
+    with pytest.MonkeyPatch.context() as patch:
+        VisualContextRecorder().install(patch)
+        TableNormalizeRecorder().install(patch)
+        yield
 
 
 @pytest.fixture(autouse=True)
