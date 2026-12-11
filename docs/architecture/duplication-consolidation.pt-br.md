@@ -301,12 +301,11 @@ Depois, a [#1138](https://github.com/A11yDevs/acessilia/issues/1138)
 aposentou os agentes de adjudicação e de página, e com eles
 `select_page_tool` e `swap_low_agreement_tool`; só `join_tail_tool` permanece.
 
-Por fim, o `FusionAgent`, último importador do módulo, foi aposentado pela
-[#1145](https://github.com/A11yDevs/acessilia/pull/1145)
-([#1137](https://github.com/A11yDevs/acessilia/issues/1137)), e a
-[#1146](https://github.com/A11yDevs/acessilia/issues/1146) removeu em seguida o
-`agents/_tool_mixins.py` que ficou órfão; a exceção do ratchet para os dois
-corpos de protocolo saiu com o módulo.
+Por fim, a [#1146](https://github.com/A11yDevs/acessilia/issues/1146) removeu
+`agents/_tool_mixins.py` depois que o `FusionAgent`, seu último importador, foi
+aposentado pela [#1145](https://github.com/A11yDevs/acessilia/pull/1145) (issue
+[#1137](https://github.com/A11yDevs/acessilia/issues/1137)); a exceção do ratchet
+para os dois corpos de protocolo saiu com o módulo.
 
 **Delta medido contra a base comum dos três PRs paralelos:** 6 grupos / 13
 funções / 201 linhas → **3 grupos / 7 funções / 63 linhas**. Os três grupos de
