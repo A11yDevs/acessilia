@@ -404,11 +404,23 @@ clone de uma instrução falha nele.
 
 ## Reprodução
 
+A linha do pytest abaixo é uma invocação histórica do trabalho de
+consolidação; ela ainda era válida antes da retirada do `FusionAgent` e não
+roda mais na árvore atual: `libs/core/tests/test_fusion_agent.py` foi excluído
+pela [#1145](https://github.com/A11yDevs/acessilia/pull/1145) quando o
+`FusionAgent` foi retirado
+([#1137](https://github.com/A11yDevs/acessilia/issues/1137)), e por isso a
+linha do pytest não resolve mais. Os comandos `scripts/` acima continuam
+atuais: a execução `--rev b00636fc` mede o baseline de novembro, e `--rev HEAD`
+com `check_duplication_ratchet.py` reportam esta árvore. Para a árvore atual,
+use `make test-all` ou o fluxo descrito em
+[testing.pt-br.md](../testing.pt-br.md).
+
 ```bash
 python scripts/architecture_quality.py --rev b00636fc   # baseline inicial
 python scripts/architecture_quality.py --rev HEAD       # números atuais
 python scripts/check_duplication_ratchet.py             # restante da CI
-python -m pytest tests/test_i18n_locales.py libs/core/tests/test_schema_files.py libs/core/tests/test_hashing.py libs/docstruct/tests/test_pandoc_ast_degrade.py tests/test_api_client.py tests/test_frontend_startup.py tests/test_telegram_client.py tests/test_telegram_state.py tests/test_structured_agent_outputs.py tests/test_toolbox_math_tools.py tests/test_sdk_bindings.py tests/test_sdk_dataset_schema.py libs/sdk/tests/test_dataset_readers.py libs/sdk/tests/test_reference.py libs/sdk/tests/test_result_readers.py libs/sdk/tests/test_layout_readers.py libs/core/tests/test_deprecation_shims.py libs/core/tests/test_table_ast.py libs/core/tests/test_pipeline_validation.py libs/core/tests/test_planning_engine.py libs/core/tests/test_orchestration_planning_characterization.py libs/core/tests/test_fusion_agent.py tests/test_core_config.py tests/test_docx_export.py tests/test_pdf_ua_export.py tests/test_architecture_layers.py
+python -m pytest tests/test_i18n_locales.py libs/core/tests/test_schema_files.py libs/core/tests/test_hashing.py libs/docstruct/tests/test_pandoc_ast_degrade.py tests/test_api_client.py tests/test_frontend_startup.py tests/test_telegram_client.py tests/test_telegram_state.py tests/test_structured_agent_outputs.py tests/test_toolbox_math_tools.py tests/test_sdk_bindings.py tests/test_sdk_dataset_schema.py libs/sdk/tests/test_dataset_readers.py libs/sdk/tests/test_reference.py libs/sdk/tests/test_result_readers.py libs/sdk/tests/test_layout_readers.py libs/core/tests/test_deprecation_shims.py libs/core/tests/test_table_ast.py libs/core/tests/test_pipeline_validation.py libs/core/tests/test_planning_engine.py libs/core/tests/test_orchestration_planning_characterization.py libs/core/tests/test_fusion_agent.py tests/test_core_config.py tests/test_docx_export.py tests/test_pdf_ua_export.py tests/test_architecture_layers.py   # histórico: test_fusion_agent.py foi removido na #1145
 ```
 
 O snapshot inicial legível por máquina permanece em [quality-baseline.json](quality-baseline.json). A classificação é intencionalmente sobre candidatos; o PR 5 decidirá quais medidas restantes viram guarda de CI.
