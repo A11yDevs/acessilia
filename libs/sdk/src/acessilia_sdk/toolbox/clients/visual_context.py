@@ -14,7 +14,7 @@ client only moves the request/response bytes.
 
 from __future__ import annotations
 
-from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
+from acessilia_sdk.toolbox.clients.json_document import JsonDocumentCapabilityClient
 
 CAPABILITY = "document.visual.context"
 
@@ -22,8 +22,10 @@ CAPABILITY = "document.visual.context"
 UPLOAD_NAME = "visual-context-request.json"
 
 
-class ToolboxVisualContextClient(ToolboxCapabilityClient):
+class ToolboxVisualContextClient(JsonDocumentCapabilityClient):
     provider_key = "toolbox_visual_context_provider"
+    capability = CAPABILITY
+    upload_name = UPLOAD_NAME
 
 
 __all__ = ["CAPABILITY", "UPLOAD_NAME", "ToolboxVisualContextClient"]

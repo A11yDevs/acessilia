@@ -13,7 +13,7 @@ client only moves the request/response bytes.
 
 from __future__ import annotations
 
-from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
+from acessilia_sdk.toolbox.clients.json_document import JsonDocumentCapabilityClient
 
 CAPABILITY = "document.table.normalize"
 
@@ -21,8 +21,10 @@ CAPABILITY = "document.table.normalize"
 UPLOAD_NAME = "table-normalize-request.json"
 
 
-class ToolboxTableNormalizeClient(ToolboxCapabilityClient):
+class ToolboxTableNormalizeClient(JsonDocumentCapabilityClient):
     provider_key = "toolbox_table_normalize_provider"
+    capability = CAPABILITY
+    upload_name = UPLOAD_NAME
 
 
 __all__ = ["CAPABILITY", "UPLOAD_NAME", "ToolboxTableNormalizeClient"]

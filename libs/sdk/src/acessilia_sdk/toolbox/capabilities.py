@@ -174,14 +174,14 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     # C-10 of the accepted design, #1135): ownership, picture context and the
     # description deduplication. Evidence only; the Core adopts and mutates.
     _selected(
-        "document.visual.context", 1, "Contexto visual",
+        "document.visual.context", 1, "Visual context",
         provider_key="toolbox_visual_context_provider",
     ),
     # The table computations the Core used to run locally (#804 F2/F3, C-10 of
     # the accepted design, #1135): garble, backfill, normalization and the
     # reread comparison. Evidence only; the Core keeps, replaces or reviews.
     _selected(
-        "document.table.normalize", 1, "Normalização de tabela",
+        "document.table.normalize", 1, "Table normalization",
         provider_key="toolbox_table_normalize_provider",
     ),
     _selected("pdf.split", 1, "Divisão de PDF", provider_key="toolbox_pdf_provider"),

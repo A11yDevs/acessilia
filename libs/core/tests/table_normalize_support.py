@@ -157,13 +157,8 @@ class TableNormalizeRecorder:
     def install(self, monkeypatch: pytest.MonkeyPatch) -> "TableNormalizeRecorder":
         recorder = self
 
-        async def execute_json(
-            self: object,
-            capability_id: str,
-            request: dict,
-            *,
-            name: str,
-            use_remote_cache: bool = True,
+        async def execute_document(
+            self: object, request: dict, *, use_remote_cache: bool = True
         ) -> dict:
             recorder.requests.append(request)
             if recorder.fail_with is not None:
@@ -173,7 +168,7 @@ class TableNormalizeRecorder:
                 recorder.mutate(envelope["document"])
             return envelope
 
-        monkeypatch.setattr(ToolboxTableNormalizeClient, "execute_json", execute_json)
+        monkeypatch.setattr(ToolboxTableNormalizeClient, "execute_document", execute_document)
         return recorder
 
 

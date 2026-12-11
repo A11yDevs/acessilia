@@ -66,10 +66,6 @@ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
 )
 from acessilia_core.ports import RunPorts, remote_operation
 from acessilia_sdk.toolbox.clients import ToolboxTableNormalizeClient
-from acessilia_sdk.toolbox.clients.table_normalize import (
-    CAPABILITY as CAPABILITY_ID,
-    UPLOAD_NAME,
-)
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
@@ -117,6 +113,22 @@ class TableRequestTooLarge(ValueError):
 # ── Projection ───────────────────────────────────────────────────────────────
 
 
+@dataclass(frozen=True)
+class ProjectedTable:
+    """One table in the published schema, and whether the projection lost anything.
+
+    ``lossy`` is true when a property the local linearizer reads had to be
+    dropped or converted to satisfy the schema (an out-of-range
+    ``column_index``, a span that is not a positive integer, a ``header`` that
+    is not a boolean, a section that is not a list). The capability would then
+    judge a table that is not the one the Core holds, so the method refuses it
+    as not linearizable instead of asking (spec §5.4 of #1135).
+    """
+
+    table_ast: dict[str, Any]
+    lossy: bool
+
+
 def _text(value: Any, *, limit: int, element_id: str, what: str) -> str:
     text = value if isinstance(value, str) else str(value)
     if len(text) > limit:
@@ -135,10 +147,13 @@ def _notes(value: Any, *, element_id: str, what: str) -> list[str]:
     ]
 
 
-def _cell(raw: Any, *, element_id: str) -> dict[str, Any] | None:
-    """One cell in the closed schema, or ``None`` when it is not an object."""
+def _cell(raw: Any, *, element_id: str) -> tuple[dict[str, Any], bool]:
+    """One cell in the closed schema, and whether a property had to be dropped."""
     if not isinstance(raw, Mapping):
-        return None
+        # The local linearizer skips a cell that is not an object, so dropping
+        # it keeps the same verdict.
+        return {}, False
+    lossy = False
     cell: dict[str, Any] = {
         "text": _text(
             raw.get("text", ""),
@@ -147,64 +162,92 @@ def _cell(raw: Any, *, element_id: str) -> dict[str, Any] | None:
             what="a cell text",
         )
     }
-    if isinstance(raw.get("header"), bool):
-        cell["header"] = raw["header"]
-    if raw.get("scope") in SCOPES:
-        cell["scope"] = raw["scope"]
+    if "header" in raw:
+        if isinstance(raw["header"], bool):
+            cell["header"] = raw["header"]
+        else:
+            lossy = True
+    if "scope" in raw:
+        if raw["scope"] in SCOPES:
+            cell["scope"] = raw["scope"]
+        else:
+            lossy = True
     for name, limit in (("rowspan", MAX_ROWSPAN), ("colspan", MAX_COLSPAN)):
-        value = raw.get(name)
+        if name not in raw:
+            continue
+        value = raw[name]
         if type(value) is int and 1 <= value <= limit:
             cell[name] = value
+        else:
+            lossy = True
     metadata = raw.get("metadata")
-    column_index = metadata.get("column_index") if isinstance(metadata, Mapping) else None
-    if type(column_index) is int and 0 <= column_index <= 999:
-        cell["metadata"] = {"column_index": column_index}
-    return cell
+    if isinstance(metadata, Mapping) and "column_index" in metadata:
+        column_index = metadata["column_index"]
+        if type(column_index) is int and 0 <= column_index <= 999:
+            cell["metadata"] = {"column_index": column_index}
+        else:
+            # The local linearizer refuses an index over its own limit, so the
+            # capability would judge a different table.
+            lossy = True
+    return cell, lossy
 
 
-def _section(raw: Any, *, element_id: str, name: str) -> list[dict[str, Any]] | None:
-    """One table section; non-object rows and their empty cells are dropped."""
+def _section(
+    raw: Any, *, element_id: str, name: str
+) -> tuple[list[dict[str, Any]] | None, bool]:
+    """One table section, its rows, and whether something had to be dropped."""
+    if raw is None:
+        return None, False
     if not isinstance(raw, list):
-        return None
+        return None, True
     if len(raw) > MAX_ROWS:
         raise TableRequestTooLarge(element_id, f"section {name} has {len(raw)} rows")
+    lossy = False
     rows: list[dict[str, Any]] = []
     for row in raw:
         if not isinstance(row, Mapping):
             continue
         cells = row.get("cells")
         if not isinstance(cells, list):
+            lossy = True
             continue
         if len(cells) > MAX_ROW_CELLS:
             raise TableRequestTooLarge(
                 element_id, f"a {name} row carries {len(cells)} cells"
             )
-        projected = [
-            cell for cell in (_cell(item, element_id=element_id) for item in cells) if cell
-        ]
+        projected: list[dict[str, Any]] = []
+        for item in cells:
+            cell, dropped = _cell(item, element_id=element_id)
+            lossy = lossy or dropped
+            if cell:
+                projected.append(cell)
         rows.append({"cells": projected})
-    return rows
+    return rows, lossy
 
 
-def project_table_ast(raw: Any, *, element_id: str) -> dict[str, Any]:
+def project_table_ast(raw: Any, *, element_id: str) -> ProjectedTable:
     """The published ``TableAst`` of a manifest table, or raise.
 
     Only the schema's properties survive: nothing extra, nothing explicit
     ``null``. A table with no row left is refused, because the schema requires
-    a non-empty ``body`` and a raster of dropped rows is not one.
+    a non-empty ``body`` and a raster of dropped rows is not one. Whether the
+    projection had to drop a property the linearizer reads is reported in
+    :attr:`ProjectedTable.lossy`, never hidden.
     """
     if not isinstance(raw, Mapping):
         raise TableRequestTooLarge(
             element_id, "the table_ast is not an object", kind="malformed"
         )
     ast: dict[str, Any] = {}
+    lossy = False
     caption = raw.get("caption")
     if isinstance(caption, str):
         ast["caption"] = _text(
             caption, limit=MAX_NOTE_LENGTH, element_id=element_id, what="the caption"
         )
     for name in SECTIONS:
-        section = _section(raw.get(name), element_id=element_id, name=name)
+        section, dropped = _section(raw.get(name), element_id=element_id, name=name)
+        lossy = lossy or dropped
         if section is not None:
             ast[name] = section
     metadata = raw.get("metadata")
@@ -218,7 +261,7 @@ def project_table_ast(raw: Any, *, element_id: str) -> dict[str, Any]:
         raise TableRequestTooLarge(
             element_id, "the table_ast has no table body", kind="malformed"
         )
-    return ast
+    return ProjectedTable(table_ast=ast, lossy=lossy)
 
 
 def normalize_request(element_id: str, table_ast: Mapping[str, Any]) -> dict[str, Any]:
@@ -425,11 +468,8 @@ async def _answer(
         request_fingerprint=fingerprint,
         fallback_task_id=str(manifest.source.document_id),
     ) as identifier:
-        envelope = await client.execute_json(
-            CAPABILITY_ID,
-            request,
-            name=UPLOAD_NAME,
-            use_remote_cache=toolbox.use_remote_cache,
+        envelope = await client.execute_document(
+            request, use_remote_cache=toolbox.use_remote_cache
         )
         operation_id = None if operations is None else identifier
     document = verified_document(
@@ -548,9 +588,16 @@ async def verify_linearizable(
     a pending recovery propagate with the journal row unresolved.
     """
     try:
-        request = normalize_request(
-            element_id, project_table_ast(table_ast, element_id=element_id)
-        )
+        projected = project_table_ast(table_ast, element_id=element_id)
+        if projected.lossy:
+            # The capability would judge a table the Core does not hold: the
+            # malformed variant is not linearizable, and is not sent (§5.4).
+            raise TableRequestTooLarge(
+                element_id,
+                "the projection would change what the linearizer reads",
+                kind="malformed",
+            )
+        request = normalize_request(element_id, projected.table_ast)
         if json_size(request) > MAX_REQUEST_BYTES:
             raise TableRequestTooLarge(element_id, "the request exceeds 8 MiB")
     except TableRequestTooLarge as exc:

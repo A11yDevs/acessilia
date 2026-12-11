@@ -75,7 +75,7 @@ def _markers(manifest) -> list:
 
 
 def test_the_projection_keeps_only_the_closed_schema() -> None:
-    ast = project_table_ast(
+    projected = project_table_ast(
         {
             "caption": "Tabela 1",
             "header": [{"cells": [{"text": 7, "header": "yes", "scope": "bogus", "extra": 1}]}],
@@ -91,13 +91,16 @@ def test_the_projection_keeps_only_the_closed_schema() -> None:
         element_id="t-1",
     )
 
-    assert ast == {
+    assert projected.table_ast == {
         "caption": "Tabela 1",
         "header": [{"cells": [{"text": "7"}]}],
         "body": [{"cells": [{"text": "Ana", "colspan": 2, "metadata": {"column_index": 3}}]}],
         "footer": [{"cells": [{"text": "f"}]}],
         "metadata": {"warnings": ["w", "3"]},
     }
+    # The header, the scope, the rowspan and the column index were dropped:
+    # the capability would judge a table the Core does not hold.
+    assert projected.lossy is True
 
 
 def test_a_table_without_a_body_is_unusable_and_never_sent() -> None:
@@ -105,6 +108,38 @@ def test_a_table_without_a_body_is_unusable_and_never_sent() -> None:
         project_table_ast({"header": [{"cells": []}]}, element_id="t-1")
 
     assert refused.value.kind == "malformed"
+
+
+def test_a_well_formed_table_is_projected_without_loss() -> None:
+    projected = project_table_ast(TABLE_AST, element_id="t-1")
+
+    assert projected.lossy is False
+
+
+@pytest.mark.asyncio
+async def test_a_lossy_projection_is_not_linearizable_and_is_not_sent(
+    table_normalize: TableNormalizeRecorder,
+) -> None:
+    """§5.4: a value the capability would drop changes the verdict, so the
+    table is refused as not linearizable instead of being sent."""
+    from acessilia_core.manifest.toolbox_table_normalize import verify_linearizable
+
+    manifest, _obligation_id = _manifest()
+    outcome = await verify_linearizable(
+        manifest,
+        element_id="t-1",
+        table_ast={
+            "body": [
+                {"cells": [{"text": "Value", "metadata": {"column_index": 100000}}]}
+            ]
+        },
+        toolbox=core_config().toolbox,
+        ports=_ports(),
+    )
+
+    assert not outcome.ok
+    assert outcome.failure.kind == "malformed"
+    assert table_normalize.requests == []
 
 
 def test_the_request_asks_for_the_linearizability_check_only() -> None:
