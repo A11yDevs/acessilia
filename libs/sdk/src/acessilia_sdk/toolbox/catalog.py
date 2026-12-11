@@ -117,10 +117,15 @@ class CatalogSnapshot:
 
 @dataclass(frozen=True)
 class Requirement:
-    """A capability an operation calls, with the provider it calls it on."""
+    """A capability an operation calls, with the provider it calls it on.
+
+    ``version`` is the contract version the call names; ``None`` asks for the
+    capability id's default one, which is what a version-agnostic call gets.
+    """
 
     capability_id: str
     provider: str
+    version: int | None = None
 
 
 def snapshot_from_payloads(
@@ -302,15 +307,19 @@ def missing_requirements(
     """Why ``requirements`` cannot be met; an empty list means they all can.
 
     Without a snapshot nothing remote can be confirmed, so every requirement is
-    reported (fail closed). A requirement names no version, so it is checked at
-    the capability id's default one; a call written against another published
-    revision checks it with :func:`requirement_reasons`.
+    reported (fail closed). A requirement that names no version is checked at
+    the capability id's default one; one that names a version is checked at
+    that published revision, as a client that calls it must find it serving its
+    provider.
     """
     reasons: list[str] = []
     for requirement in requirements:
         reasons.extend(
             requirement_reasons(
-                snapshot, requirement.capability_id, requirement.provider
+                snapshot,
+                requirement.capability_id,
+                requirement.provider,
+                version=requirement.version,
             )
         )
     return reasons

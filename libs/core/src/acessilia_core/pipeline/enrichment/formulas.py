@@ -88,7 +88,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
-from docstruct.text.equations import preserve_equation_number
+from docstruct.text.equations import preserve_equation_number, split_equation_number
 from docstruct.text.latex import bare_latex as normalize_latex, latex_text_agreement
 
 
@@ -796,10 +796,16 @@ def _local_agreement(latex: str, text_layer: str) -> float | None:
     candidates and reports the score. ``None`` means there was nothing to
     compare (no text layer, or no visible symbol on either side), which the
     gate refuses when it has text-layer text to account for.
+
+    The equation number is separated first, as the gate did while it ran this
+    comparison for every reading: a fallback reading that carries a tag is
+    still a reading of the text layer's expression, and comparing the whole
+    string would lower its score below the threshold (#1131 review).
     """
     if not latex or not text_layer:
         return None
-    return latex_text_agreement(latex, text_layer)
+    expression, _ = split_equation_number(latex)
+    return latex_text_agreement(expression, text_layer)
 
 
 def _record_reading(

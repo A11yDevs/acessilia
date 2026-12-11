@@ -561,3 +561,14 @@ def test_a_failing_admission_observer_does_not_change_the_deferred_result(monkey
     assert result.failure_kind == "admission_rejected"
     assert result.success is False
     assert manifest.elements[-1].metadata["formula_recognition_failure"] == "admission_rejected"
+
+
+def test_the_vision_fallback_agrees_with_the_text_layer_without_the_equation_number() -> None:
+    """RV-04 (#1131): the fallback's reading is compared with the text layer as
+    the gate did before the split moved to ``math.recognize@2``. A tag on the
+    reading must not lower the agreement below the threshold: ``x = 1 (123)``
+    scored 1.0 split and 0.667 unsplit, against a 0.75 default."""
+    agreement = formula_stage._local_agreement("x = 1 (123)", "x = 1")
+
+    assert agreement == formula_stage._local_agreement("x = 1", "x = 1")
+    assert agreement is not None and agreement >= 0.75

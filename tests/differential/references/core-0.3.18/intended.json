@@ -111,16 +111,46 @@
       "path": "*/metadata/formula_recognition_failure",
       "expected": "no_formula_in_region",
       "reason": "core 0.3.x (#1131, C-08): math.recognize@2 publishes an explicit legitimate_absence for a region the provider states holds no formula, and the core records it instead of paying the vision model to read the region again"
-    },
+    }
+  ],
+  "formulas": [
     {
       "kind": "removed",
       "path": "*/metadata/formula_recognition",
-      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula keeps its text-layer text and records no text-layer refusal"
+      "id": "pic1",
+      "was": {
+        "confidence": 0.95,
+        "method": "vision",
+        "text_agreement": 1.0
+      },
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula pic1 keeps its text-layer text and records no text-layer refusal"
     },
     {
       "kind": "removed",
       "path": "*/metadata/formula_text_layer",
-      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula keeps its text-layer text and records no text-layer refusal"
+      "id": "pic1",
+      "was": "E = mc^2",
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula pic1 keeps its text-layer text and records no text-layer refusal"
+    }
+  ],
+  "inline-math": [
+    {
+      "kind": "removed",
+      "path": "*/metadata/formula_recognition",
+      "id": "f1",
+      "was": {
+        "confidence": 0.95,
+        "method": "vision",
+        "text_agreement": 1.0
+      },
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula f1 keeps its text-layer text and records no text-layer refusal"
+    },
+    {
+      "kind": "removed",
+      "path": "*/metadata/formula_text_layer",
+      "id": "f1",
+      "was": "h(12 + h)",
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula f1 keeps its text-layer text and records no text-layer refusal"
     }
   ]
 }

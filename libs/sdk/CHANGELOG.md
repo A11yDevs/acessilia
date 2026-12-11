@@ -31,7 +31,9 @@ can see are recorded here, newest first.
   (`pdf.render@2`/`@3`, `math.recognize@1`/`@2`): every client names the version
   it was written against, the version-agnostic helpers keep the id's default
   entry, and `ToolboxPdfClient`/`ToolboxMathClient` call their version
-  explicitly.
+  explicitly. A `Requirement` names the version it calls too, so
+  `missing_requirements` checks that published revision instead of the id's
+  default one.
 
 - **Changed** 413 `payload_too_large` now raises `ToolboxUploadTooLarge`, the
   same type as the 413 `upload_too_large` deployment cap, deliberately: both

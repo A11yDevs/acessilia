@@ -360,7 +360,8 @@
         "preserve_equation_number"
       ],
       "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py": [
-        "preserve_equation_number"
+        "preserve_equation_number",
+        "split_equation_number"
       ]
     }
   },

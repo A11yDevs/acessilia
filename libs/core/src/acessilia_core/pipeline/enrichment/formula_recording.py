@@ -162,7 +162,9 @@ def _record_formula_recognition(
         # LaTeX: the caller separated it before recording.
         element.text = latex
     else:
-        _record_recognition_provenance(element, record, recognition, latex=latex)
+        _record_recognition_provenance(
+            element, record, recognition, latex=latex, rank=rank
+        )
     element.metadata["formula_recognition"] = record
     invalidate_derived_results(element, before=before)
     return True
@@ -174,6 +176,7 @@ def _record_recognition_provenance(
     recognition: MathRecognition,
     *,
     latex: str,
+    rank: int,
 ) -> None:
     """Keep the ``math.recognize@2`` evidence the reading came with.
 
@@ -182,6 +185,13 @@ def _record_recognition_provenance(
     and ``metadata.equation_number`` records it only when the source did not
     already carry one. A number that is not a safe printable identifier is not
     stored (``docstruct``'s own check), so metadata cannot inject TeX or HTML.
+
+    It describes one candidate, and the provider reports it once per document:
+    it is applied only when it describes the reading the gate accepted -- the
+    top-ranked candidate, or a lower-ranked one whose LaTeX is exactly the
+    stripped reading. The gate accepts a lower rank when the top candidate
+    disagrees with the text layer (``_first_agreeing_candidate``), and that
+    reading must not be replaced by another candidate's text or label.
 
     ``provenance`` keeps what produced the reading -- ``cache_hit``, the
     provider and its version, ``recognition_mode`` and the shared algorithm
@@ -193,9 +203,11 @@ def _record_recognition_provenance(
     number = recognition.equation_number
     stripped = number.get("stripped_latex") or ""
     label = number.get("label") or ""
-    element.text = stripped or latex
+    describes_reading = rank == 1 or stripped == latex
+    element.text = (stripped or latex) if describes_reading else latex
     if (
-        label
+        describes_reading
+        and label
         and element.metadata.get("equation_number") is None
         and _PRINTABLE_EQUATION_NUMBER.fullmatch(label)
     ):

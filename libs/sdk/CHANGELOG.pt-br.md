@@ -31,7 +31,8 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   registro do SDK (`pdf.render@2`/`@3`, `math.recognize@1`/`@2`): cada cliente
   nomeia a versão contra a qual foi escrito, os auxiliares sem versão mantêm a
   entrada padrão do id, e `ToolboxPdfClient`/`ToolboxMathClient` chamam a sua
-  versão explicitamente.
+  versão explicitamente. Um `Requirement` também nomeia a versão que chama, então
+  `missing_requirements` verifica aquela revisão publicada em vez da padrão do id.
 
 - **Alterado** O código 413 `payload_too_large` agora levanta
   `ToolboxUploadTooLarge`, o mesmo tipo do teto de upload `upload_too_large`,
