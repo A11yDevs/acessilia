@@ -44,15 +44,22 @@ def partition(window: str) -> str:
     return "hold" if digest % HOLDOUT_MODULUS == HOLDOUT_REMAINDER else "tune"
 
 
-def score(windows: dict[str, dict], subset: str, metrics: tuple[str, ...] = LOOP_METRICS) -> dict:
+def score(
+    windows: dict[str, dict],
+    subset: str,
+    metrics: tuple[str, ...] = LOOP_METRICS,
+    *,
+    regression_metrics: tuple[str, ...] = (),
+) -> dict:
     """Média por métrica e o ``evalai`` (média das métricas) em um subconjunto.
 
     ``subset`` é ``"tune"``, ``"hold"`` ou ``"all"``. Métricas ausentes
     (``None``) não entram na média; uma métrica sem nenhum valor no subconjunto
     fica ``nan`` e não entra no ``evalai``, que só é ``nan`` sem nenhuma.
+    Additional regression metrics are tracked separately from ``evalai``.
     """
     out: dict[str, float] = {}
-    for metric in metrics:
+    for metric in (*metrics, *regression_metrics):
         values = [
             w[metric]
             for key, w in windows.items()
@@ -82,6 +89,8 @@ def evaluate_candidate(
     min_tune_gain: float = MIN_TUNE_GAIN,
     min_holdout_gain: float = MIN_HOLDOUT_GAIN,
     max_metric_loss: float = MAX_METRIC_LOSS,
+    *,
+    regression_metrics: tuple[str, ...] = (),
 ) -> Verdict:
     """Aplica o critério de aceite a um candidato contra a base.
 
@@ -89,13 +98,18 @@ def evaluate_candidate(
     nenhuma métrica cai mais que ``max_metric_loss`` em nenhum dos dois
     subconjuntos. Uma métrica com valores na base e sem nenhum no candidato
     (no mesmo subconjunto) rejeita o candidato.
+    Additional regression metrics must meet the loss limit in both subsets
+    and are excluded from the Overall.
     """
-    tune_base, tune_cand = score(base, "tune", metrics), score(candidate, "tune", metrics)
-    hold_base, hold_cand = score(base, "hold", metrics), score(candidate, "hold", metrics)
+    tune_base = score(base, "tune", metrics, regression_metrics=regression_metrics)
+    tune_cand = score(candidate, "tune", metrics, regression_metrics=regression_metrics)
+    hold_base = score(base, "hold", metrics, regression_metrics=regression_metrics)
+    hold_cand = score(candidate, "hold", metrics, regression_metrics=regression_metrics)
     tune_delta = tune_cand["evalai"] - tune_base["evalai"]
     hold_delta = hold_cand["evalai"] - hold_base["evalai"]
-    metric_deltas = {f"tune_{m}": tune_cand[m] - tune_base[m] for m in metrics}
-    metric_deltas.update({f"hold_{m}": hold_cand[m] - hold_base[m] for m in metrics})
+    guarded_metrics = (*metrics, *regression_metrics)
+    metric_deltas = {f"tune_{m}": tune_cand[m] - tune_base[m] for m in guarded_metrics}
+    metric_deltas.update({f"hold_{m}": hold_cand[m] - hold_base[m] for m in guarded_metrics})
 
     # nan não perde nem ganha de nada: sem páginas pontuáveis em um dos
     # subconjuntos o critério não tem como ser verificado.
@@ -119,7 +133,7 @@ def evaluate_candidate(
     vanished = [
         f"{name}_{m}"
         for name, b, c in (("tune", tune_base, tune_cand), ("hold", hold_base, hold_cand))
-        for m in metrics
+        for m in guarded_metrics
         if not math.isnan(b[m]) and math.isnan(c[m])
     ]
     if vanished:

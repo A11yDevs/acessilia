@@ -169,6 +169,7 @@ def test_the_tests_check_aggregates_all_component_jobs() -> None:
 
     assert set(job["needs"]) == {
         "quality",
+        "benchmark-adapter",
         "component-tests",
         "planning-backends",
         "app-integration",
@@ -177,6 +178,7 @@ def test_the_tests_check_aggregates_all_component_jobs() -> None:
     steps = {step.get("name"): step for step in job["steps"]}
     verify = steps["Verify provider jobs"]
     assert "needs.quality.result" in verify["env"]["QUALITY"]
+    assert "needs.benchmark-adapter.result" in verify["env"]["BENCHMARK_ADAPTER"]
     assert "needs.component-tests.result" in verify["env"]["COMPONENTS"]
     assert "needs.planning-backends.result" in verify["env"]["BACKENDS"]
     assert "needs.app-integration.result" in verify["env"]["APP_INTEGRATION"]
@@ -302,7 +304,12 @@ def test_component_jobs_keep_the_bounded_app_parallelism() -> None:
 
     # The Fast Downward comparisons run in the planning job; here they are
     # deselected, never collected and skipped (#934 PR 4a).
-    assert 'app) args=(-m "not e2e and not integration and not fast_downward" -n 4 --dist worksteal)' in run
+    # The pinned external adapter runs in its own job.
+    expected_app_args = (
+        'app) args=(-m "not e2e and not integration and not fast_downward '
+        'and not external_adapter" -n 4 --dist worksteal)'
+    )
+    assert expected_app_args in run
     assert "coverage=(backend frontend)" in run
     assert '--junitxml="$GITHUB_WORKSPACE/var/test-results/$COMPONENT.xml"' in run
     assert "Collect complete test suite" not in steps

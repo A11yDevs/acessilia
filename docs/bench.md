@@ -2,10 +2,11 @@
 
 > Brazilian Portuguese version: [versão pt-BR](bench.pt-br.md)
 
-`python -m scripts.bench` runs the core on a document-parsing dataset, scores
-the result and compares runs. It is how the core's structure extraction is
-measured on Dr.DocBench, and how it will be measured on OmniDocBench and later
-datasets.
+`python -m scripts.bench` measures page structure extraction. It calls
+`document.structure.extract` in Toolbox, converts the response to canonical
+form, and writes Markdown. Its scores cover those steps. The 036 and 006
+scorecards cover product outputs. Public campaigns and official evaluators
+belong in `acessilia-benchmark`.
 
 ## Where things live
 
@@ -13,13 +14,18 @@ datasets.
 |---|---|---|
 | Metrics (text edit distance, reading order, TEDS, CDM, overall) | `docstruct.evaluation.metrics` | no |
 | Page scoring (pairs tables and formulas by order) | `docstruct.evaluation.markdown` | no |
-| Tune/holdout acceptance | `docstruct.evaluation.holdout` | no |
+| Local tune/holdout improvement gate | `docstruct.evaluation.holdout` | no |
 | Canonical document → benchmark markdown | `docstruct.export.markdown` | no |
 | Toolbox payload → canonical document | `scripts/bench/core.py` | no |
 | Download, page layout, submission format | `scripts/bench/datasets/<name>.py` | yes |
+| Public campaigns, official evaluators, campaign comparisons and Slurm workflows | `acessilia-benchmark` | yes |
 
-The metrics are local approximations for tracking deltas between runs. For a
-number you report, run the benchmark's official evaluator on the predictions.
+The Core metrics are local approximations for tracking changes between runs.
+For a number to report publicly, use the benchmark's official evaluator. The
+local `scripts.bench compare` is only the Core structure harness's tune/holdout
+improvement gate. It is not a parity check, public campaign comparison, or
+official benchmark verdict; campaign comparisons belong in
+`acessilia-benchmark`.
 
 ### Table headers in benchmark markdown
 
@@ -53,7 +59,7 @@ without importing the core.
 # 1. Materialize a split locally: var/bench/<dataset>/<split>/data
 uv run python -m scripts.bench download --dataset drdocbench --split dev --limit 100
 
-# 2. Run the core: var/bench/<dataset>/<split>/<run>/predictions/<item>.md (+ .blocks.json)
+# 2. Run structure extraction and write predictions plus run-manifest.json
 uv run python -m scripts.bench run --dataset drdocbench --split dev --run baseline
 
 # 3. Score: report.json, pages.jsonl and drilldown.csv (worst pages first) in the run directory
@@ -62,34 +68,128 @@ uv run python -m scripts.bench score --dataset drdocbench --split dev --run base
 # 4. After a change, run and score again under another name and compare
 uv run python -m scripts.bench compare var/bench/drdocbench/dev/baseline var/bench/drdocbench/dev/candidate
 
-# 5. Package a run for the benchmark (Dr.DocBench: EvalAI submission.zip)
-uv run python -m scripts.bench submit --dataset drdocbench --split test --run baseline
+# 5. Run the full test split and package its predictions for EvalAI
+uv run python -m scripts.bench download --dataset drdocbench --split test
+uv run python -m scripts.bench run --dataset drdocbench --split test --run submission
+uv run python -m scripts.bench submit --dataset drdocbench --split test --run submission
 ```
 
 `--root` points at an existing local tree instead of `var/bench/.../data`;
 `run` also takes `--sample N`, `--item <id>`, `--provider` and `--save-raw`.
-`run` replaces the run's previous predictions and records the pages it covered
-in `pages.txt`; `score` scores only those pages, so a `--sample` run is not
-scored against the whole split. `score` exits 1 when no page has ground truth
-(the `test` split, for instance). `--resume` continues an interrupted run
-instead: earlier predictions stay and `pages.txt` keeps covering every page the
-selection included.
+Keep the dataset root separate from the run directory and its predictions.
+Each run writes `run-manifest.json` with selected input and reference hashes,
+Dr.DocBench submission subjects, Core and package identity, effective Toolbox
+configuration, output hashes, per-page status and observed durations. It never
+records the API key or raw
+document contents in that manifest. The optional `.provider.json` payload is
+content and stays with the run artifacts under `BENCH_VAR`.
+
+Predictions and optional raw payloads can contain document content. Restrict
+access to `BENCH_VAR` and apply the dataset's retention policy; this harness
+does not expire or delete saved artifacts automatically. Keep `--save-raw` off
+unless the raw provider response is needed.
+
+For a materialized dataset tree that is not itself the root of a Git checkout,
+pass its pinned source commit with `run --dataset-revision`. The value must be a
+full 40- or 64-character commit SHA; mutable names such as `main` are rejected.
+If no revision is available,
+the manifest records that explicitly and `compare`
+rejects an accepted verdict;
+input hashes still identify the exact local bytes but do not identify their
+upstream dataset release. The structure protocol records image media type and
+size, declares that Core applies no crop or image transform, and marks any
+Toolbox-internal transform as unobserved.
+
+A fresh `run` replaces predictions and records the selection in `pages.txt` for
+compatibility. `score` scores the selection in the run manifest, so a
+`--sample` run is not scored against the whole split. `score` exits 1 when no
+page has ground truth (the `test` split, for instance). `--resume` requires the
+same dataset, input and reference hashes, source identity, software, hardware
+and effective configuration as the saved run. It verifies output hashes before
+reusing a completed page. Endpoint paths are fingerprinted without storing the
+path text. If a new response contradicts the reported capability, provider or
+model versions of completed pages, the page fails before writing predictions.
+Old manifests without endpoint path fingerprints or Dr.DocBench subjects can be
+scored for diagnosis. The gate requires both and consistent reported provenance. A
+Markdown file without a manifest remains `legacy_unverified`. A completed call
+must report its capability and version, provider and version, a `sha256:` hash
+of its parameters, and a `model_versions` mapping. That mapping may be empty
+for providers such as MinerU, whose version is reported as the provider version.
+
+`run`, `score`, and `submit` take an exclusive lock on the run directory. `compare`
+locks both run directories while checking the artifacts and writing the report.
+If another process holds a required lock, the command exits with code 1.
+Retry after that process exits.
+
+The manifest reports caller-observed Toolbox-call duration, the post-call input
+integrity-check duration, and page wall duration (including canonical
+conversion and artifact writes). The Toolbox response does not currently expose
+the waiting time, cache lookup duration, actual provider attempts/retries or
+effective cache policy. When the response includes provenance, each call
+records the reported provider and model versions, reported duration and cache
+hit separately. On a hit, the reported duration belongs to the cached result.
 
 Scoring computes two Levenshtein distances per page. Without `rapidfuzz`
 (installed by the `dev` extra) docstruct falls back to pure Python, which takes
 about 20 s for a 3,000-character page.
 
-`compare` applies the acceptance criterion of `docstruct.evaluation.holdout`:
+`report.json` records expected, executed, failed and scorable coverage for each
+local metric. `compare` applies the improvement gate of
+`docstruct.evaluation.holdout`:
 the split is per document (1/3 held out), and a candidate is accepted only if it
 gains on tune, does not lose on holdout and no metric drops beyond the
 tolerance. It exits 1 when the candidate is rejected, including when one of the
-subsets has no scorable pages (too small a sample) and when a metric scored in
-the base has no value in the candidate (for example, it stopped emitting
-tables): the metric would otherwise leave the mean and count as a gain. Values
-that cannot be computed are printed as `null`.
+subsets has no scorable pages (too small a sample) or when gate-metric coverage
+differs between the runs. Values that cannot be computed are printed as `null`.
 
-A metric that disappears only on some pages still leaves those pages out of
-its mean; in `drilldown.csv` that component is blank on those pages.
+The local evaluator v4 pairs tables and display formulas by appearance.
+TEDS and CDM measure extraction on pages whose references contain the
+corresponding element. Each unmatched element contributes zero, including when
+a page omits only part of the reference. The per-page denominator counts valid
+pairs plus unmatched elements. On pages without a reference table or formula,
+the corresponding specificity metric is 100 if no such element was predicted
+and zero if one or more were predicted. Table specificity uses the gate's
+regression tolerance in both subsets and is excluded from the Overall. CDM
+and formula specificity are diagnostic. Local TEDS ignores cell spans and
+local CDM compares bags of tokens. Rescore both runs offline for evaluator
+v4. The gate requires structure protocol `toolbox-structure@2`, which
+disables remote formula enrichment.
+
+The comparison is written to `comparison.json` and records whether compatibility
+allowed the improvement gate to run. A comparison is rejected when either run
+lacks a completed, artifact-verified manifest, or the dataset revision, selection, references,
+unit, scoring protocol or gate-metric coverage differs. Diagnostic metric
+coverage appears in `metric_coverage_differences`. The report compares observed
+provider and model identity in `environment_differences` alongside software,
+hardware and effective configuration. Each score report binds its page rows
+to the exact prediction and reference hashes read during scoring. If a resume
+regenerates the predictions, rescore the run before comparing. Duplicate
+item/page IDs invalidate a comparison.
+
+`submit` packages verified predictions from a completed run covering the full
+local split and publishes the ZIP atomically. Replacing a run or regenerating
+its predictions removes the previous ZIP.
+
+Run state is checkpointed every 16 pages. Cancellation and producer-identity
+failures checkpoint immediately; a forced process termination can cause up to
+15 recent pages to be retried. Their unverified prediction files are not
+accepted as completed results.
+
+Use an isolated environment for runs. A shared gateway requires an admission
+policy, an execution window and a stop condition.
+
+## Compatibility adapter and migration
+
+The pinned Benchmark adapter (`810c748`) uses a compatibility factory in
+`backend/tools/toolbox_client.py`. For new Core callers, use
+`acessilia_core.toolbox.toolbox_client.make_toolbox_client` with an explicit
+`ToolboxConfig`.
+
+[ADR-0042](adr/0042-benchmark-adapter-compatibility.md) proposes the temporary
+exception and its exit criteria. Migration follows the accepted Core package
+and SDK boundaries in [ADR-0016](adr/0016-core-package.md) and
+[ADR-0018](adr/0018-core-uses-sdk-public-api.md). Benchmark maintainers own
+the external adapter migration.
 
 ## On a Slurm cluster
 
@@ -97,17 +197,45 @@ its mean; in `drilldown.csv` that component is blank on those pages.
 (the workspace that holds `repos/acessilia`, `repos/acessilia-toolbox` and
 `data/`) and keeps every cache and run under it (`BENCH_VAR=$WS/bench`).
 Submit from `$WS` and pass the partition with `-p`.
+These existing jobs are compatibility tooling for isolated local runs; public
+campaign execution and official reporting belong in `acessilia-benchmark`.
 
 | Job | What |
 |---|---|
 | `setup.sbatch` | Toolbox, docling-serve and MinerU venvs and models, this repo's venv; optionally a HuggingFace dataset snapshot (`HF_DATASET`, `HF_PATTERN`, `DATASET_DIR`) |
-| `bench.sbatch` | starts the provider (`PROVIDER=docling\|mineru`) and the Toolbox inside the job, on ports derived from the job id, then `scripts.bench run --resume` and `score`; resubmitting the same `RUN` resumes |
-| `eval_official.sbatch` | builds the official evaluator's one-page tree for each run in `RUNS` and scores it with `$WS/repos/DrDocBench` (`CONFIG` is the evaluator config; `cdm_env.sh` for CDM) |
+| `bench.sbatch` | reserves job-derived ports on the node, starts the provider (`PROVIDER=docling\|mineru`) and the Toolbox, then runs `scripts.bench run --resume` and scores a successful run when `SCORE=1` |
+| `eval_official.sbatch` | validates and snapshots each completed full-split run under lock, then scores it with `$WS/repos/DrDocBench` (`CONFIG` is the evaluator config; `cdm_env.sh` for CDM) |
+
+`bench.sbatch` uses `flock` to reserve ports among jobs in the same workspace
+on the same node. It fails before starting services if the port slot is
+reserved or a required port is already listening. On cancellation, it waits
+for the Python process to save its checkpoint. Score failures fail the job.
+
+Each official evaluation writes raw outputs to its own directory under
+`official/`. Before publishing `official_metric_result.json`, the job
+reacquires the run lock and verifies that the current run and its artifacts
+still match the evaluated snapshot. The result includes the run ID and the
+snapshot and file inventory hashes in `acessilia_snapshot`. Replacing the run
+or regenerating its predictions invalidates the shared result.
+
+The local Toolbox port can change between jobs. Resuming the same `RUN` still
+requires the same Toolbox commit, tracked changes, provider configuration and
+other run identity fields. If Git cannot verify the Core source identity, the
+harness stops before reusing any run artifacts. The manifest also captures
+installed package versions in the Toolbox and provider environments, hashes of
+effective provider configuration after the job sets its environment and before
+services start, local model file inventory metadata for the selected provider
+(`DOCLING_ARTIFACTS_PATH` for Docling or `models-dir` for MinerU), and CPU/GPU
+models and GPU driver versions when available.
+Large model weights are not content-hashed. For a materialized dataset, set
+`DATASET_REVISION` to the full source commit SHA so the job can record it for
+comparison. When the dataset root is a Git checkout, any explicit revision
+must match its current commit.
 
 ```bash
 cd $WS
 sbatch -p <partition> -c 8 --mem 32G --time 04:00:00 --job-name mineru-dev \
-  --export=ALL,WS=$PWD,DATASET=drdocbench,ROOT=$PWD/data/drdocbench/dev,RUN=mineru,PROVIDER=mineru \
+  --export=ALL,WS=$PWD,DATASET=drdocbench,ROOT=$PWD/data/drdocbench/dev,RUN=mineru,PROVIDER=mineru,DATASET_REVISION=$DATASET_REVISION \
   repos/acessilia/scripts/bench/slurm/bench.sbatch
 ```
 
@@ -180,6 +308,9 @@ It compares every formula's LaTeX, MathML, spoken form, recognition method,
 text agreement, text layer and equation number; the text and inline
 expressions of each block, tables included; each table's shape and cells; the
 block structure; and the technical warnings. It exits with 1 on a difference.
+Its JSON and Markdown reports identify the parity gate. The slide-case
+comparison for 006 is diagnostic only and does not automatically accept or
+reject a candidate.
 
 What a vision model wrote may differ between any two runs, so it is listed
 apart and does not fail the comparison:

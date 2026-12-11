@@ -2,10 +2,11 @@
 
 > English version: [English guide](bench.md)
 
-`python -m scripts.bench` roda o core sobre um dataset de parsing de documentos,
-pontua o resultado e compara execuções. É assim que a extração de estrutura do
-core é medida no Dr.DocBench, e é assim que será medida no OmniDocBench e nos
-próximos datasets.
+`python -m scripts.bench` mede a extração de estrutura por página. Chama
+`document.structure.extract` na Toolbox, converte a resposta em canônico e
+grava Markdown. As métricas cobrem essas etapas. Os scorecards 036 e 006
+avaliam saídas do produto. Campanhas públicas e avaliadores oficiais ficam
+no `acessilia-benchmark`.
 
 ## Onde fica cada parte
 
@@ -13,14 +14,18 @@ próximos datasets.
 |---|---|---|
 | Métricas (distância de edição de texto, ordem de leitura, TEDS, CDM, overall) | `docstruct.evaluation.metrics` | não |
 | Pontuação de página (pareia tabelas e fórmulas pela ordem) | `docstruct.evaluation.markdown` | não |
-| Aceite tune/holdout | `docstruct.evaluation.holdout` | não |
+| Gate local de melhoria tune/holdout | `docstruct.evaluation.holdout` | não |
 | Documento canônico → markdown de benchmark | `docstruct.export.markdown` | não |
 | Payload da Toolbox → documento canônico | `scripts/bench/core.py` | não |
 | Download, layout das páginas, formato de submissão | `scripts/bench/datasets/<nome>.py` | sim |
+| Campanhas públicas, avaliadores oficiais, comparações de campanha e workflows Slurm | `acessilia-benchmark` | sim |
 
-As métricas são aproximações locais para acompanhar a diferença entre
-execuções. Para um número que vá ser reportado, rode o avaliador oficial do
-benchmark sobre as predições.
+As métricas do Core são aproximações locais para acompanhar mudanças entre
+execuções. Para reportar um número publicamente, use o avaliador oficial do
+benchmark. O `scripts.bench compare` local serve apenas ao gate de melhoria
+tune/holdout do harness de estrutura do Core. Não é uma checagem de paridade,
+comparação de campanha pública nem veredito oficial; comparações de campanha
+ficam no `acessilia-benchmark`.
 
 ### Cabeçalhos de tabela no markdown de benchmark
 
@@ -55,7 +60,7 @@ mesmos nomes de variáveis e padrões do core: `TOOLBOX_BASE_URLS` (ou então
 # 1. Materializa um split localmente: var/bench/<dataset>/<split>/data
 uv run python -m scripts.bench download --dataset drdocbench --split dev --limit 100
 
-# 2. Roda o core: var/bench/<dataset>/<split>/<run>/predictions/<item>.md (+ .blocks.json)
+# 2. Roda a extração de estrutura e grava predições e run-manifest.json
 uv run python -m scripts.bench run --dataset drdocbench --split dev --run baseline
 
 # 3. Pontua: report.json, pages.jsonl e drilldown.csv (piores páginas primeiro) no diretório da execução
@@ -64,34 +69,130 @@ uv run python -m scripts.bench score --dataset drdocbench --split dev --run base
 # 4. Depois de uma mudança, roda e pontua de novo com outro nome e compara
 uv run python -m scripts.bench compare var/bench/drdocbench/dev/baseline var/bench/drdocbench/dev/candidate
 
-# 5. Empacota uma execução para o benchmark (Dr.DocBench: submission.zip do EvalAI)
-uv run python -m scripts.bench submit --dataset drdocbench --split test --run baseline
+# 5. Roda o split test completo e empacota as predições para o EvalAI
+uv run python -m scripts.bench download --dataset drdocbench --split test
+uv run python -m scripts.bench run --dataset drdocbench --split test --run submission
+uv run python -m scripts.bench submit --dataset drdocbench --split test --run submission
 ```
 
 `--root` aponta para uma árvore local existente em vez de `var/bench/.../data`;
 `run` também aceita `--sample N`, `--item <id>`, `--provider` e `--save-raw`.
-`run` substitui as predições anteriores da run e registra as páginas que cobriu
-em `pages.txt`; `score` pontua só essas páginas, então uma run com `--sample`
-não é pontuada contra o split inteiro. `score` sai com 1 quando nenhuma página
-tem ground truth (o split `test`, por exemplo). Já `--resume` continua uma run
-interrompida: as predições anteriores ficam e o `pages.txt` segue cobrindo todas
-as páginas da seleção.
+Mantenha a raiz do dataset separada do diretório da execução e de suas predições.
+Cada execução grava `run-manifest.json` com hashes das imagens selecionadas e
+referências, categorias de submissão do Dr.DocBench, identidade do Core e dos
+pacotes, configuração efetiva da Toolbox, hashes das saídas, estado por página
+e tempos observados. O manifesto não grava
+a chave de API nem o conteúdo dos documentos. O payload opcional `.provider.json`
+é conteúdo e fica nos artefatos da execução em `BENCH_VAR`.
+
+Predições e payloads brutos opcionais podem conter conteúdo documental. Restrinja
+o acesso a `BENCH_VAR` e aplique a política de retenção do dataset; o harness não
+expira nem exclui artefatos automaticamente. Mantenha `--save-raw` desativado
+salvo quando a resposta bruta do provider for necessária.
+
+Se a árvore materializada não for, ela própria, a raiz de um checkout Git,
+informe o commit fixado de origem com `run --dataset-revision`. O valor deve
+ser um SHA completo de 40 ou 64 caracteres; nomes mutáveis como `main` são
+rejeitados. Se a revisão não estiver disponível, o manifesto registra a ausência
+e `compare` rejeita um veredito aceito; os hashes identificam os bytes locais
+exatos, mas não a release de origem. O protocolo registra o tipo de mídia e o
+tamanho da imagem. Declara que o Core não aplica recorte nem transformação; transformações
+internas da Toolbox ficam marcadas como não observadas.
+
+Uma nova `run` substitui as predições e registra a seleção em `pages.txt` para
+compatibilidade. `score` pontua a seleção do manifesto, então uma execução com
+`--sample` não é pontuada contra o split inteiro. `score` sai com 1 quando
+nenhuma página tem ground truth (o split `test`, por exemplo). `--resume` exige
+os mesmos dataset, hashes de entrada e referência, identidade do código,
+software, hardware e configuração efetiva da execução salva. Ele verifica os
+hashes das saídas antes de reutilizar uma página concluída. O manifesto mantém
+um hash do caminho de cada endpoint. Se a nova resposta trouxer capability,
+provider ou versões de provider/modelo conflitantes com as páginas concluídas,
+a página falha antes de gravar a predição. Manifestos antigos sem os hashes
+dos caminhos ou as categorias do Dr.DocBench ainda podem ser pontuados para
+diagnóstico. O gate exige ambos e consistência da proveniência reportada.
+Arquivos Markdown sem manifesto continuam como `legacy_unverified`. Cada chamada concluída deve
+informar capability e versão, provider e versão, um hash `sha256:` dos
+parâmetros e um mapa `model_versions`. Esse mapa pode estar vazio para
+provedores como MinerU, cuja versão é informada como versão do provider.
+
+`run`, `score` e `submit` usam um bloqueio exclusivo por diretório de rodada. `compare`
+bloqueia os dois diretórios enquanto verifica os artefatos e grava o relatório.
+Se outro processo estiver com um dos bloqueios necessários, o comando sai com
+código 1. Repita após o fim do outro processo.
+
+O manifesto registra a duração observada pelo chamador na chamada à Toolbox,
+o tempo da checagem de integridade da entrada depois da chamada e o tempo de
+parede da página, incluindo conversão canônica e gravação dos artefatos. A
+resposta da Toolbox não expõe tentativas/retries reais, tempo de fila, tempo
+de consulta ou política efetiva de cache. Quando a
+resposta inclui proveniência, cada chamada registra à parte as versões do
+provider e dos modelos, a duração informada e o acerto de cache. Num acerto,
+a duração informada pertence ao resultado armazenado.
 
 A pontuação calcula duas distâncias de Levenshtein por página. Sem o `rapidfuzz`
 (instalado pelo extra `dev`), o docstruct usa Python puro, que leva cerca de
 20 s para uma página de 3.000 caracteres.
 
-`compare` aplica o critério de aceite de `docstruct.evaluation.holdout`: o split
+`report.json` registra cobertura esperada, executada, falha e pontuável para
+cada métrica local. `compare` aplica o gate de melhoria de
+`docstruct.evaluation.holdout`: o split
 é por documento (1/3 no holdout), e um candidato só é aceito se ganhar no tune,
 não perder no holdout e nenhuma métrica cair além da tolerância. Sai com 1
 quando o candidato é rejeitado, inclusive quando um dos subconjuntos não tem
-páginas pontuáveis (amostra pequena demais) e quando uma métrica pontuada na
-base não tem nenhum valor no candidato (por exemplo, ele parou de emitir
-tabelas): sem isso a métrica sairia da média e contaria como ganho. Valores que
-não podem ser calculados saem como `null`.
+páginas pontuáveis (amostra pequena demais) ou quando a cobertura das métricas
+do gate diverge entre as rodadas. Valores que não podem ser calculados saem
+como `null`.
 
-Uma métrica que some só em algumas páginas ainda deixa essas páginas fora da
-sua média; no `drilldown.csv` esse componente fica em branco nessas páginas.
+O avaliador local v4 pareia tabelas e fórmulas display por ordem de aparição.
+TEDS e CDM medem a extração nas páginas cuja referência contém o elemento
+correspondente. Cada elemento sem par vale zero, inclusive quando a previsão
+omite só parte da referência. O denominador da página conta pares válidos e
+elementos sem par. Nas páginas cuja referência não contém tabela ou fórmula,
+a especificidade correspondente vale 100 se a previsão também não contém
+esse elemento e zero se contém um ou mais. A especificidade de tabelas segue
+a tolerância de regressão do gate nos dois subconjuntos e fica fora do Overall.
+CDM e especificidade de fórmulas são diagnósticos. O TEDS local ignora a
+mesclagem de células e o CDM local compara multiconjuntos de tokens. Para usar
+o avaliador v4, repontue as duas rodadas offline. O gate exige o protocolo
+`toolbox-structure@2`, que desativa o enriquecimento remoto de fórmulas.
+
+O resultado fica em `comparison.json` e registra se a compatibilidade
+permitiu aplicar o gate de melhoria. A comparação é rejeitada se faltar
+manifesto concluído e com artefatos verificados, ou se divergirem revisão do dataset, seleção,
+referências, unidade, protocolo de pontuação ou cobertura das métricas do gate.
+A cobertura das métricas diagnósticas aparece em `metric_coverage_differences`.
+O relatório compara a identidade observada de providers e
+modelos em `environment_differences`, junto com software, hardware e
+configuração efetiva. Cada relatório de pontuação vincula as linhas de página
+aos hashes exatos das predições e referências lidas. Se uma retomada regenerar
+as predições, repontue a execução antes de comparar. IDs de item/página
+duplicados invalidam a comparação.
+
+`submit` empacota predições verificadas de uma execução que cobre todo o
+split local e publica o ZIP de forma atômica. Substituir uma execução ou
+regenerar suas predições remove o ZIP anterior.
+
+O estado da execução é salvo a cada 16 páginas. Cancelamentos e falhas de
+identidade do produtor são salvos imediatamente; uma interrupção forçada pode
+fazer até 15 páginas recentes serem reprocessadas. Arquivos de previsão sem
+confirmação no manifesto não são aceitos como resultados concluídos.
+
+Use um ambiente isolado para a execução. Um gateway compartilhado exige
+política de admissão, janela de execução e condição de parada.
+
+## Adaptador de compatibilidade e migração
+
+O adaptador do Benchmark fixado em `810c748` usa a factory de compatibilidade
+em `backend/tools/toolbox_client.py`. Em chamadas novas no Core, use
+`acessilia_core.toolbox.toolbox_client.make_toolbox_client` com um
+`ToolboxConfig` explícito.
+
+A [ADR-0042](adr/0042-benchmark-adapter-compatibility.pt-br.md) propõe a
+exceção temporária e define quando retirá-la. A migração segue as fronteiras
+já aceitas do pacote Core e do SDK na [ADR-0016](adr/0016-core-package.pt-br.md)
+e na [ADR-0018](adr/0018-core-uses-sdk-public-api.pt-br.md). Os mantenedores
+do Benchmark conduzem a migração do adaptador externo.
 
 ## Em um cluster Slurm
 
@@ -99,17 +200,48 @@ sua média; no `drilldown.csv` esse componente fica em branco nessas páginas.
 (o workspace com `repos/acessilia`, `repos/acessilia-toolbox` e `data/`) e mantém
 todos os caches e execuções dentro dele (`BENCH_VAR=$WS/bench`). Submeta a partir
 de `$WS` e passe a partição com `-p`.
+Esses jobs existentes são ferramentas de compatibilidade para execuções locais
+isoladas; execução de campanhas públicas e relatórios oficiais ficam no
+`acessilia-benchmark`.
 
 | Job | O quê |
 |---|---|
 | `setup.sbatch` | venvs e modelos da Toolbox, do docling-serve e do MinerU, venv deste repositório; opcionalmente um snapshot de dataset do HuggingFace (`HF_DATASET`, `HF_PATTERN`, `DATASET_DIR`) |
-| `bench.sbatch` | sobe o provider (`PROVIDER=docling\|mineru`) e a Toolbox dentro do job, em portas derivadas do id do job, e roda `scripts.bench run --resume` e `score`; submeter de novo o mesmo `RUN` retoma de onde parou |
-| `eval_official.sbatch` | monta a árvore de janelas de uma página do avaliador oficial para cada execução em `RUNS` e pontua com `$WS/repos/DrDocBench` (`CONFIG` é a configuração do avaliador; `cdm_env.sh` para o CDM) |
+| `bench.sbatch` | reserva no nó as portas derivadas do ID do job, sobe o provider (`PROVIDER=docling\|mineru`) e a Toolbox, roda `scripts.bench run --resume` e pontua execuções bem-sucedidas com `SCORE=1` |
+| `eval_official.sbatch` | valida e cria o snapshot de cada execução concluída do split inteiro sob lock e o pontua com `$WS/repos/DrDocBench` (`CONFIG` é a configuração do avaliador; `cdm_env.sh` para o CDM) |
+
+`bench.sbatch` usa `flock` para reservar as portas entre jobs do mesmo
+workspace no mesmo nó. Se a faixa estiver reservada ou uma porta necessária
+já estiver em uso, o job falha antes de iniciar os serviços. Ao receber um
+cancelamento, aguarda o processo Python salvar o checkpoint. Falhas de
+pontuação também fazem o job falhar.
+
+Cada avaliação oficial grava as saídas brutas em um diretório próprio sob
+`official/`. Antes de publicar `official_metric_result.json`, o job readquire
+o lock e verifica se a execução atual e seus artefatos ainda correspondem ao
+snapshot avaliado. O resultado inclui o ID da execução e os hashes do snapshot
+e do inventário de arquivos em `acessilia_snapshot`. Substituir a execução ou
+regenerar as previsões invalida o resultado compartilhado.
+
+A porta local da Toolbox pode mudar entre jobs. Retomar o mesmo `RUN` ainda
+exige o mesmo commit da Toolbox, as mesmas alterações rastreadas, a mesma
+configuração do provider e os demais campos de identidade da rodada. Se o Git
+falhar ao verificar a identidade do código-fonte do Core, o harness interrompe
+a execução antes de reutilizar artefatos. O manifesto também registra as
+versões dos pacotes instalados nos ambientes da Toolbox e do provider,
+hashes das configurações efetivas após os exports do
+job e antes de iniciar os serviços, metadados do inventário local de modelos
+do provider selecionado (`DOCLING_ARTIFACTS_PATH` no Docling ou `models-dir` no
+MinerU) e modelos de CPU/GPU e versões do driver quando disponíveis. Os pesos grandes
+dos modelos não são hashados pelo conteúdo. Para um dataset materializado, defina
+`DATASET_REVISION` com o SHA completo do commit de origem para que o job
+registre a revisão usada na comparação. Se a raiz do dataset for um checkout
+Git, qualquer revisão explícita deve corresponder ao commit atual.
 
 ```bash
 cd $WS
 sbatch -p <partition> -c 8 --mem 32G --time 04:00:00 --job-name mineru-dev \
-  --export=ALL,WS=$PWD,DATASET=drdocbench,ROOT=$PWD/data/drdocbench/dev,RUN=mineru,PROVIDER=mineru \
+  --export=ALL,WS=$PWD,DATASET=drdocbench,ROOT=$PWD/data/drdocbench/dev,RUN=mineru,PROVIDER=mineru,DATASET_REVISION=$DATASET_REVISION \
   repos/acessilia/scripts/bench/slurm/bench.sbatch
 ```
 
@@ -187,6 +319,9 @@ reconhecimento, a concordância com a camada de texto, a camada de texto e o
 número da equação; de cada bloco, tabelas incluídas, o texto e as expressões
 inline; de cada tabela, a forma e as células; a estrutura dos blocos; e os
 avisos técnicos. Sai com 1 quando há diferença.
+Os relatórios JSON e Markdown identificam o gate de paridade. A comparação do
+caso de slides 006 é apenas diagnóstica; não aceita nem rejeita candidatos
+automaticamente.
 
 O que um modelo de visão escreveu pode diferir entre duas execuções
 quaisquer, então aparece à parte e não reprova a comparação:

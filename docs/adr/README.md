@@ -56,6 +56,7 @@ ones here instead of restating them.
 | [0038](0038-domain-fragment-contract.md) | Curated domain fragments: the planning/domain-fragment@1 contract | Proposed |
 | [0040](0040-provider-output-validation.md) | Classify invalid provider output before availability recovery | Accepted |
 | [0041](0041-pilot-logical-commitment.md) | Atomic logical commitment for a bounded pilot | Accepted — direction and A01–A05 explicitly ratified; implementation prerequisites remain |
+| [0042](0042-benchmark-adapter-compatibility.md) | Temporary compatibility for the pinned Benchmark adapter | Proposed |
 
 ## Process
 
