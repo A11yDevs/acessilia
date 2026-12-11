@@ -56,6 +56,7 @@ from acessilia_core.i18n.stage_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.ports import RunOutcome
+from acessilia_core.telemetry import Span, file_bytes
 from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
 from backend.agents.state_manager import TaskCancelledError, state_manager, trim_stage
@@ -90,13 +91,6 @@ from backend.services.job_store import (
 )
 
 queued_jobs: dict[str, dict[str, Any]] = {}
-
-
-def _file_size_or_zero(path: Path) -> int:
-    try:
-        return path.stat().st_size
-    except OSError:
-        return 0
 
 
 def build_download_url(token: str) -> str:
@@ -316,6 +310,83 @@ class JobExecutor:
             except Exception:
                 pass
             raise
+
+    async def _run_serial_exports(
+        self,
+        *,
+        task_id: str,
+        job: ApiJob,
+        out_dir: Path,
+        base: str,
+        canonical: dict[str, Any],
+        export: Any,
+        toolbox: Any,
+    ) -> tuple[dict[str, Path | None], list[str], list[str]]:
+        """Write the serial exports, one timed ``export`` stage each (#370).
+
+        Returns the paths, the formats that were completed and the optional
+        errors, so the job keeps the same accounting as before.
+        """
+        paths: dict[str, Path | None] = {}
+        completed_formats: list[str] = []
+        optional_errors: list[str] = []
+        delivered = canonical
+        local_exports = {
+            TXT.spec.id: lambda path: self._run_in_executor(export_txt, delivered, path, job.filename),
+            DRBENCH_MD.spec.id: lambda path: self._run_in_executor(export_drbench_md, canonical, path, job.filename),
+            HTML.spec.id: lambda path: self._run_in_executor(
+                export_accessible_document, delivered, path,
+                format_name=HTML.spec.id, title=base, profile_name=HTML.spec.id,
+            ),
+        }
+        remote_exports: dict[str, tuple[Callable[..., Path], str, str]] = {
+            DOCX.spec.id: (export_docx, LOG_DOCX_GENERATION_FAILED, LOG_DOCX_SKIPPED_DISABLED),
+            PDF_UA.spec.id: (export_pdf_ua, LOG_PDF_UA_GENERATION_FAILED, LOG_PDF_UA_SKIPPED_DISABLED),
+        }
+        # The five serial exports keep their existing order. Audio and
+        # audit still run concurrently afterwards, followed by packaging.
+        for step in SERIAL_EXPORT_STEPS:
+            delivery = CATALOG[step.format_id]
+            path = out_dir / delivery.output_filename(base)
+            if delivery.spec.execution == "remote":
+                requires_flag, stage, progress = _required_export_fields(step)
+                exporter, failed_log, skipped_log = remote_exports[step.format_id]
+                export_kwargs: dict[str, Any] = {"export": export, "toolbox": toolbox}
+                if step.format_id == PDF_UA.spec.id:
+                    export_kwargs["check_cancelled"] = functools.partial(
+                        state_manager.verificar_cancelamento, task_id
+                    )
+                with Span("export", task_id=task_id, format=step.format_id):
+                    paths[step.format_id] = await self._optional_toolbox_export(
+                        task_id, enabled=getattr(export, requires_flag),
+                        stage=stage, progress=progress,
+                        export_fn=functools.partial(exporter, **export_kwargs),
+                        canonical=delivered, path=path, filename=job.filename,
+                        format_name=step.format_id, failed_log=failed_log, skipped_log=skipped_log,
+                        completed_formats=completed_formats, optional_errors=optional_errors,
+                        optional=step.optional,
+                    )
+            else:
+                state_manager.atualizar(task_id, etapa=t(cast(str, step.stage_msgid)), progresso=step.progress)
+                if step.format_id == TXT.spec.id:
+                    # Internal benchmark output and stored result keep the
+                    # original canonical; delivered formats carry markers.
+                    delivered = with_object_markers(canonical, job.object_markers, export)
+                try:
+                    with Span("export", task_id=task_id, format=step.format_id):
+                        await local_exports[step.format_id](path)
+                except Exception as exc:
+                    if not step.optional:
+                        raise
+                    logger.warning("{} export failed: {}", step.format_id, exc)
+                    _remove_partial_output(path)
+                    paths[step.format_id] = None
+                else:
+                    paths[step.format_id] = path
+                    if delivery.downloadable:
+                        completed_formats.append(step.format_id)
+            state_manager.verificar_cancelamento(task_id)
+        return paths, completed_formats, optional_errors
 
     async def _optional_toolbox_export(
         self,
@@ -570,7 +641,7 @@ class JobExecutor:
             task_id=task_id,
             arquivo=job.filename,
             extensao=job.file_path.suffix,
-            tamanho_bytes=_file_size_or_zero(job.file_path),
+            tamanho_bytes=file_bytes(job.file_path) or 0,
             modo=job.mode,
         )
         if not resumed:
@@ -653,74 +724,28 @@ class JobExecutor:
             # the audit read the values the pipeline ran with.
             export, toolbox = job_config.export, job_config.toolbox
 
-            paths: dict[str, Path | None] = {}
-            delivered = canonical
-            local_exports = {
-                TXT.spec.id: lambda path: self._run_in_executor(export_txt, delivered, path, job.filename),
-                DRBENCH_MD.spec.id: lambda path: self._run_in_executor(export_drbench_md, canonical, path, job.filename),
-                HTML.spec.id: lambda path: self._run_in_executor(
-                    export_accessible_document, delivered, path,
-                    format_name=HTML.spec.id, title=base, profile_name=HTML.spec.id,
-                ),
-            }
-            remote_exports: dict[str, tuple[Callable[..., Path], str, str]] = {
-                DOCX.spec.id: (export_docx, LOG_DOCX_GENERATION_FAILED, LOG_DOCX_SKIPPED_DISABLED),
-                PDF_UA.spec.id: (export_pdf_ua, LOG_PDF_UA_GENERATION_FAILED, LOG_PDF_UA_SKIPPED_DISABLED),
-            }
-            # The five serial exports keep their existing order. Audio and
-            # audit still run concurrently afterwards, followed by packaging.
-            for step in SERIAL_EXPORT_STEPS:
-                delivery = CATALOG[step.format_id]
-                path = out_dir / delivery.output_filename(base)
-                if delivery.spec.execution == "remote":
-                    requires_flag, stage, progress = _required_export_fields(step)
-                    exporter, failed_log, skipped_log = remote_exports[step.format_id]
-                    export_kwargs: dict[str, Any] = {"export": export, "toolbox": toolbox}
-                    if step.format_id == PDF_UA.spec.id:
-                        export_kwargs["check_cancelled"] = functools.partial(
-                            state_manager.verificar_cancelamento, task_id
-                        )
-                    paths[step.format_id] = await self._optional_toolbox_export(
-                        task_id, enabled=getattr(export, requires_flag),
-                        stage=stage, progress=progress,
-                        export_fn=functools.partial(exporter, **export_kwargs),
-                        canonical=delivered, path=path, filename=job.filename,
-                        format_name=step.format_id, failed_log=failed_log, skipped_log=skipped_log,
-                        completed_formats=completed_formats, optional_errors=optional_errors,
-                        optional=step.optional,
-                    )
-                else:
-                    state_manager.atualizar(task_id, etapa=t(cast(str, step.stage_msgid)), progresso=step.progress)
-                    if step.format_id == TXT.spec.id:
-                        # Internal benchmark output and stored result keep the
-                        # original canonical; delivered formats carry markers.
-                        delivered = with_object_markers(canonical, job.object_markers, export)
-                    try:
-                        await local_exports[step.format_id](path)
-                    except Exception as exc:
-                        if not step.optional:
-                            raise
-                        logger.warning("{} export failed: {}", step.format_id, exc)
-                        _remove_partial_output(path)
-                        paths[step.format_id] = None
-                    else:
-                        paths[step.format_id] = path
-                        if delivery.downloadable:
-                            completed_formats.append(step.format_id)
-                state_manager.verificar_cancelamento(task_id)
+            paths, completed, optional = await self._run_serial_exports(
+                task_id=task_id, job=job, out_dir=out_dir, base=base,
+                canonical=canonical, export=export, toolbox=toolbox,
+            )
+            completed_formats.extend(completed)
+            optional_errors.extend(optional)
 
             txt_path, pdf_ua_path = cast(Path, paths[TXT.spec.id]), paths[PDF_UA.spec.id]
             audio_step, package_step = AUDIO_STEP, PACKAGE_STEP
             async def audit() -> tuple[list[str], Path | None]:
                 if not isinstance(pdf_ua_path, Path):
+                    Span("audit", task_id=task_id).finish(outcome="skipped")
                     return [], None
-                return await self._audit_pdf_ua(
-                    task_id, pdf_ua_path, out_dir / f"{base}.pdf_ua.verapdf.json", toolbox,
-                    audit_max_rules,
-                )
+                with Span("audit", task_id=task_id):
+                    return await self._audit_pdf_ua(
+                        task_id, pdf_ua_path, out_dir / f"{base}.pdf_ua.verapdf.json", toolbox,
+                        audit_max_rules,
+                    )
 
             async def mp3() -> Path | None:
                 if not txt_path.exists():
+                    Span("audio", task_id=task_id).finish(outcome="skipped")
                     return None
                 mp3_path = out_dir / CATALOG[audio_step.format_id].output_filename(base)
                 clean_text = txt_path.read_text(encoding="utf-8")
@@ -733,12 +758,13 @@ class JobExecutor:
                     )
 
                 try:
-                    await _until_cancelled(
-                        task_id,
-                        export_mp3(
-                            clean_text, mp3_path, export.tts_voice, progress_callback=audio_progress
-                        ),
-                    )
+                    with Span("audio", task_id=task_id):
+                        await _until_cancelled(
+                            task_id,
+                            export_mp3(
+                                clean_text, mp3_path, export.tts_voice, progress_callback=audio_progress
+                            ),
+                        )
                 except TaskCancelledError:
                     raise
                 except Exception as e:
@@ -768,11 +794,12 @@ class JobExecutor:
             if isinstance(audit_path, Path):
                 package_paths.append(audit_path)
 
-            await self._run_in_executor(
-                _build_zip_package,
-                zip_path,
-                package_paths,
-            )
+            with Span("package", task_id=task_id):
+                await self._run_in_executor(
+                    _build_zip_package,
+                    zip_path,
+                    package_paths,
+                )
             completed_formats.append(package_step.format_id)
             state_manager.verificar_cancelamento(task_id)
 
@@ -1145,7 +1172,7 @@ async def _recover_queued(task_id: str, record: dict[str, Any], status: dict[str
                 task_id=task_id,
                 arquivo=job.filename,
                 extensao=job.file_path.suffix,
-                tamanho_bytes=_file_size_or_zero(job.file_path),
+                tamanho_bytes=file_bytes(job.file_path) or 0,
                 modo=job.mode,
             )
         except Exception as exc:  # noqa: BLE001 - history is best-effort

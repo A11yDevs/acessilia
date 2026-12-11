@@ -17,6 +17,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_CACHE_SAVE_FAILED,
 )
 from acessilia_core.logger import logger
+from acessilia_core.telemetry import elapsed_ms, record
 from backend.config.processing_identity import (
     MANIFEST_INVARIANT_REVISION,
     SERVICE_PROCESSING_SETTINGS,
@@ -25,6 +26,11 @@ from backend.config.processing_identity import (
 from backend.services.cache_lock import cache_directory_lock
 
 CACHE_DIR = Path("var/temp/cache")
+#: The cache a lookup belongs to, for the ``cache`` records of #370: the
+#: processed document of a job, or one region image's answer (the core's
+#: ``RegionCache`` port). A baseline tells the layers apart by this field.
+LAYER_PROCESSING = "processing"
+LAYER_REGION = "region"
 # Match the periodic sweep's retention; fresh temporaries may belong to
 # another process. Track this process's writers regardless of file age.
 CACHE_TEMP_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
@@ -59,21 +65,25 @@ def _cache_path(key: str) -> Path:
     return CACHE_DIR / f"{key}.json"
 
 
-async def get_cached(path: Path, extra: str = "", ttl: int = 3600) -> Any:
-    return await _read_cached(_cache_key(path, extra), ttl)
+async def get_cached(
+    path: Path, extra: str = "", ttl: int = 3600, *, layer: str = LAYER_PROCESSING
+) -> Any:
+    return await _read_cached(_cache_key(path, extra), ttl, layer=layer)
 
 
-async def get_cached_bytes(content: bytes, extra: str = "", ttl: int = 3600) -> Any:
+async def get_cached_bytes(
+    content: bytes, extra: str = "", ttl: int = 3600, *, layer: str = LAYER_REGION
+) -> Any:
     """Cached payload for binary content held in memory, keyed on its SHA-256.
 
     Mirrors :func:`get_cached` for callers that never materialize the content
     as a file (a cropped region image), so identical content across pages or
     reruns reuses the stored answer.
     """
-    return await _read_cached(_content_key(content, extra), ttl)
+    return await _read_cached(_content_key(content, extra), ttl, layer=layer)
 
 
-async def _read_cached(key: str, ttl: int) -> Any:
+async def _read_cached(key: str, ttl: int, *, layer: str = LAYER_PROCESSING) -> Any:
     """Read a snapshot; leave removal to the periodic cleanup.
 
     A writer may replace the path after this reader captured its contents.
@@ -82,27 +92,48 @@ async def _read_cached(key: str, ttl: int) -> Any:
     """
     _ensure_cache_dir()
     cp = _cache_path(key)
+    started = time.perf_counter()
     try:
         async with aiofiles.open(str(cp), "r", encoding="utf-8") as f:
             content = await f.read()
     except FileNotFoundError:
+        _record_lookup(layer, "miss", started, 0)
         return None
     except Exception:
+        _record_lookup(layer, "error", started, 0)
         return None
     try:
         data = json.loads(content)
         if time.time() - data["timestamp"] > ttl:
+            _record_lookup(layer, "expired", started, len(content))
             return None
         logger.debug(t(LOG_CACHE_DEBUG_HIT).format(key=key))
+        _record_lookup(layer, "hit", started, len(content))
         if "payload" in data:
             return data["payload"]
         return data.get("text")
     except Exception:
+        _record_lookup(layer, "error", started, len(content))
         return None
 
 
-async def set_cache(path: Path, payload: Any, extra: str = "") -> None:
-    await _write_cached(_cache_key(path, extra), payload)
+def _record_lookup(layer: str, outcome: str, started: float, stored: int) -> None:
+    """The ``cache`` record of one lookup (#370): layer, outcome, time, size."""
+    record(
+        "cache",
+        phase="lookup",
+        layer=layer,
+        outcome=outcome,
+        lookup_ms=elapsed_ms(started),
+        bytes=stored or None,
+        cache_hit=outcome == "hit",
+    )
+
+
+async def set_cache(
+    path: Path, payload: Any, extra: str = "", *, layer: str = LAYER_PROCESSING
+) -> None:
+    await _write_cached(_cache_key(path, extra), payload, layer=layer)
 
 
 async def drop_cache(path: Path, extra: str = "") -> None:
@@ -115,9 +146,11 @@ async def drop_cache(path: Path, extra: str = "") -> None:
         pass
 
 
-async def set_cache_bytes(content: bytes, payload: Any, extra: str = "") -> None:
+async def set_cache_bytes(
+    content: bytes, payload: Any, extra: str = "", *, layer: str = LAYER_REGION
+) -> None:
     """Store a payload for binary content held in memory; see :func:`get_cached_bytes`."""
-    await _write_cached(_content_key(content, extra), payload)
+    await _write_cached(_content_key(content, extra), payload, layer=layer)
 
 
 class ContentCache:
@@ -131,27 +164,33 @@ class ContentCache:
         await set_cache_bytes(content, payload, extra=variant)
 
 
-async def _write_cached(key: str, payload: Any) -> None:
+async def _write_cached(
+    key: str, payload: Any, *, layer: str = LAYER_PROCESSING
+) -> None:
     _ensure_cache_dir()
     cp = _cache_path(key)
     tmp = CACHE_DIR / f".cache-{uuid4().hex}.tmp"
     temporary_created = False
     active_path = tmp.resolve()
+    started = time.perf_counter()
     _active_cache_writes.add(active_path)
     try:
         data = {"timestamp": time.time(), "payload": payload}
         if isinstance(payload, str):
             data["text"] = payload
+        serialized = json.dumps(data, ensure_ascii=False)
         async with aiofiles.open(str(tmp), "x", encoding="utf-8") as f:
             temporary_created = True
-            await f.write(json.dumps(data, ensure_ascii=False))
+            await f.write(serialized)
         # Each writer owns a separate temporary file in the same directory.
         # Replacing the entry publishes one complete JSON even when another
         # writer is saving the same key. A process killed mid-write leaves
         # only its temporary file, which the periodic sweep removes by age.
         await _replace_cached(tmp, cp)
         logger.debug(t(LOG_CACHE_DEBUG_SET).format(key=key))
+        _record_store(layer, started, len(serialized.encode("utf-8")), outcome="stored")
     except Exception as e:
+        _record_store(layer, started, 0, outcome="failed")
         logger.warning(t(LOG_CACHE_SAVE_FAILED).format(error=e))
     finally:
         try:
@@ -164,6 +203,18 @@ async def _write_cached(key: str, payload: Any) -> None:
                     logger.warning(t(LOG_CACHE_SAVE_FAILED).format(error=e))
         finally:
             _active_cache_writes.discard(active_path)
+
+
+def _record_store(layer: str, started: float, stored: int, *, outcome: str) -> None:
+    """The ``cache`` record of one store (#370): layer, outcome, time, bytes."""
+    record(
+        "cache",
+        phase="store",
+        layer=layer,
+        outcome=outcome,
+        store_ms=elapsed_ms(started),
+        bytes=stored or None,
+    )
 
 
 def _publish_cache(source: Path, destination: Path) -> None:
@@ -205,6 +256,8 @@ async def clear_cache() -> int:
 
 
 __all__ = [
+    "LAYER_PROCESSING",
+    "LAYER_REGION",
     "MANIFEST_INVARIANT_REVISION",
     "SERVICE_PROCESSING_SETTINGS",
     "processing_cache_configuration",
