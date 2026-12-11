@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "A11yDevs/acessilia-toolbox",
-    "commit": "47be63e17b362210f15d1ff90801e816a8723891",
+    "commit": "fbc7e411560d8af0cea24a92b3b0a1b72627a676",
     "path": "src/acessilia_toolbox/core/errors.py"
   },
   "entries": [
@@ -22,6 +22,7 @@
     {"status": 409, "code": "provider_not_bound", "expected": "ToolboxProviderNotBound"},
     {"status": 409, "code": "operation_cancelled", "expected": "ToolboxOperationCancelled"},
     {"status": 413, "code": "upload_too_large", "expected": "ToolboxUploadTooLarge"},
+    {"status": 413, "code": "payload_too_large", "expected": "ToolboxUploadTooLarge", "reference": "A11yDevs/acessilia-toolbox#311 (capability input ceiling, deliberately the same type as upload_too_large)"},
     {"status": 415, "code": "unsupported_media_type", "expected": "ToolboxUnsupportedMediaType", "policy": "status"},
     {"status": 502, "code": "provider_execution_failed", "expected": "ToolboxError", "policy": "generic"},
     {"status": 502, "code": "provider_output_invalid", "expected": "ToolboxProviderOutputInvalid", "policy": "code"},

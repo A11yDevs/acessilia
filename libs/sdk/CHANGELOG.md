@@ -7,6 +7,14 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** 413 `payload_too_large` now raises `ToolboxUploadTooLarge`, the
+  same type as the 413 `upload_too_large` deployment cap, deliberately: both
+  refuse the extent of the request, neither is retried or failed over, and the
+  raised message names which ceiling answered. The code reports a capability's
+  own tighter input ceiling, published by the Toolbox in
+  A11yDevs/acessilia-toolbox#311; classifying it keeps the mapping fixture in
+  step with that release. No new public error, no change to the existing
+  `upload_too_large` semantics, and the SDK contract fixture now pins the pair.
 - **Deprecated** `acessilia_sdk.operations.page_judge`: `render_judge_page`,
   `judge_page` and `page_judgement` emit a `DeprecationWarning` when awaited,
   and otherwise behave as before. Call `ToolboxPdfClient.render` and
