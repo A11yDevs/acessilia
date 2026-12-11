@@ -27,9 +27,11 @@ from acessilia_core.manifest.models import BoundingBox, Obligation, Provenance
 from acessilia_core.manifest.toolbox_unicode_repair import (
     build_request,
     detect_document_evidence,
+    detect_evidence_if_enabled_result,
 )
 from acessilia_core.pipeline.handlers import text as text_handlers
 from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
+from acessilia_sdk.toolbox.recovery import automatic_recovery
 
 BASE = "http://toolbox-render.test"
 ENDPOINT = f"{BASE}/v1/capabilities/document.text.repair_unicode:execute"
@@ -216,6 +218,37 @@ def test_envelope_without_document_raises_provider_output_invalid(
             text_handlers._handle_unicode_repair_method(
                 manifest, "o-unicode", config=config
             )
+
+
+def test_automatic_recovery_skips_the_detect_probe_and_marks_the_skip() -> None:
+    """RV-01/RV-02 (#1142 correction): a configured, enabled detect probe is still never called during recovery.
+
+    Removing the ``is_automatic_recovery()`` guard in
+    ``detect_evidence_if_enabled_result`` would let this call reach the
+    Toolbox client, which the asserted zero ``call_count`` below would catch;
+    the guard's own degraded branch must additionally mark the skip so
+    ``payload._is_payload_cacheable`` can keep the result out of the cache.
+    """
+    config = core_config()
+    element = _sample_elements()[0]
+
+    with respx.mock(assert_all_called=False) as router:
+        route = router.post(ENDPOINT).mock(
+            return_value=httpx.Response(200, json={"status": "succeeded"})
+        )
+        with automatic_recovery():
+            detection = detect_evidence_if_enabled_result(
+                [element],
+                legacy_unicode_repair="detect",
+                language="pt-BR",
+                toolbox=config.toolbox,
+            )
+
+    assert route.call_count == 0
+    assert detection.evidence is None
+    assert [observation.kind for observation in detection.observations] == [
+        "legacy-unicode-recovery-skipped"
+    ]
 
 
 def test_real_client_multibatch_detect_and_repair_validate_wire_bounds(

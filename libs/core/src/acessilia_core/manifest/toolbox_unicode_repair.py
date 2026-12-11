@@ -38,10 +38,15 @@ from acessilia_core.hashing import json_size
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     MSG_OBSERVATION_LEGACY_UNICODE_BATCH_OVERFLOW,
+    MSG_OBSERVATION_LEGACY_UNICODE_RECOVERY_SKIPPED,
 )
 from acessilia_core.logger import logger
 from acessilia_core.manifest.detectors.text import normalize_unicode_mode
-from acessilia_core.manifest.models import ManifestElement, Observation
+from acessilia_core.manifest.models import (
+    ManifestElement,
+    Observation,
+    recovery_skipped_observation,
+)
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
@@ -54,19 +59,16 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
 )
+from acessilia_sdk.toolbox.recovery import is_automatic_recovery
 
 CONTRACT = "unicode-repair@1"
 RepairMode = Literal["detect", "repair"]
 LimitKind = Literal["elements", "bytes"]
 
-#: Observation kind emitted when a single page group alone exceeds the
-#: ``document.text.repair_unicode@1`` request bounds (follows the
-#: ``UNSTRUCTURED_PAGE_OBSERVATION_KIND`` module-constant precedent).
+#: Observation kind for a single page group alone exceeding ``document.text.repair_unicode@1`` request bounds (follows the ``UNSTRUCTURED_PAGE_OBSERVATION_KIND`` module-constant precedent).
 UNICODE_REPAIR_BATCH_OVERFLOW_OBSERVATION_KIND = "legacy-unicode-batch-overflow"
 
-#: Published element-count limit from ``unicode-repair-request@1.json``
-#: (``properties.elements.maxItems``, Toolbox commit ``8d77f359``). Hardcoded
-#: in Core because no generated SDK DTO exists for this capability.
+#: Published element-count limit from ``unicode-repair-request@1.json`` (``properties.elements.maxItems``, Toolbox commit ``8d77f359``); hardcoded in Core, no generated SDK DTO exists for this capability.
 MAX_ELEMENTS = 2_000
 
 #: Published serialized UTF-8 byte cap for the complete request payload from
@@ -800,9 +802,15 @@ def detect_evidence_if_enabled_result(
     language: str,
     toolbox: ToolboxConfig | None,
 ) -> UnicodeRepairDetection:
-    """:func:`detect_document_evidence_result`, skipped when there is nothing to call."""
+    """:func:`detect_document_evidence_result`, skipped (marked, under recovery) when nothing calls it (#1142, RV-01)."""
     if toolbox is None or normalize_unicode_mode(legacy_unicode_repair) == "off":
         return UnicodeRepairDetection(evidence=None)
+    if is_automatic_recovery():
+        marker = recovery_skipped_observation(
+            "legacy-unicode-recovery-skipped",
+            t(MSG_OBSERVATION_LEGACY_UNICODE_RECOVERY_SKIPPED),
+        )
+        return UnicodeRepairDetection(evidence=None, observations=(marker,))
     return detect_document_evidence_result(
         elements, language=language, toolbox=toolbox
     )

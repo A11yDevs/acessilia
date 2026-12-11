@@ -45,6 +45,7 @@ from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     MSG_OBSERVATION_LAYOUT_DETECTION_BATCH_EXCLUDED,
     MSG_OBSERVATION_LAYOUT_DETECTION_BLOCK_EXCLUDED,
+    MSG_OBSERVATION_LAYOUT_DETECTION_RECOVERY_SKIPPED,
 )
 from acessilia_core.logger import logger
 from acessilia_core.manifest.detectors.layout import (
@@ -57,7 +58,11 @@ from acessilia_core.manifest.detectors.layout import (
     layout_repair_inputs,
     pages_by_number,
 )
-from acessilia_core.manifest.models import Observation, ProcessingManifest
+from acessilia_core.manifest.models import (
+    Observation,
+    ProcessingManifest,
+    recovery_skipped_observation,
+)
 from acessilia_core.manifest.toolbox_structure_repair import (
     PROPAGATING_ERRORS,
     ExcludedUnit,
@@ -75,11 +80,20 @@ from acessilia_core.manifest.toolbox_structure_repair import (
     xycut_requests,
 )
 from acessilia_sdk.toolbox.errors import ToolboxError
+from acessilia_sdk.toolbox.recovery import is_automatic_recovery
 
 #: Observation kind emitted when a page alone exceeds the published request
 #: bounds of one layout detection (follows the
 #: ``UNICODE_REPAIR_BATCH_OVERFLOW_OBSERVATION_KIND`` precedent, #1118).
 LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND = "layout-detection-batch-excluded"
+
+#: Observation kind emitted when the four layout detections are skipped
+#: because the manifest is being rebuilt from a retained extraction during
+#: automatic recovery (#1142): a new Toolbox submission is forbidden, so the
+#: skip must stay visible instead of looking identical to an absent Toolbox
+#: (payload.py's ``_is_payload_cacheable`` reads this kind to keep the
+#: result out of the cache).
+LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND = "layout-detection-recovery-skipped"
 
 
 @dataclass(frozen=True)
@@ -488,9 +502,25 @@ def document_layout_evidence(
     legacy-Unicode detection does (#1118), so the detectors stay pure and
     consume plain evidence. Without a ``toolbox`` to call there is no evidence
     and no layout need; what the bounds excluded is always reported.
+
+    A resumed run recovering a retained extraction never reaches the capability:
+    the detection is a new, per-page submission, and automatic recovery
+    admits none (#1119, #1142), so this degrades the same way an absent
+    ``toolbox`` does instead of raising ``ToolboxRecoveryRequired`` out of
+    manifest reconstruction. Unlike the absent-``toolbox`` case, the Toolbox
+    here is configured and simply barred by recovery, so the skip is not an
+    ordinary negative result: a ``layout-detection-recovery-skipped``
+    observation marks it, which also keeps the resulting payload out of the
+    cache (#1142 correction, RV-01).
     """
     if toolbox is None:
         return LayoutDetection(evidence=None)
+    if is_automatic_recovery():
+        observation = recovery_skipped_observation(
+            LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND,
+            t(MSG_OBSERVATION_LAYOUT_DETECTION_RECOVERY_SKIPPED),
+        )
+        return LayoutDetection(evidence=None, observations=(observation,))
     return layout_evidence(
         layout_repair_inputs(pages_by_number(manifest.elements), page_sizes=page_sizes),
         toolbox=toolbox,
@@ -499,6 +529,7 @@ def document_layout_evidence(
 
 __all__ = [
     "LAYOUT_DETECTION_BATCH_EXCLUDED_OBSERVATION_KIND",
+    "LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND",
     "LayoutDetection",
     "document_layout_evidence",
     "exclusion_observations",

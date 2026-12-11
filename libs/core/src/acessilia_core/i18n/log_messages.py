@@ -413,6 +413,19 @@ MSG_OBSERVATION_LAYOUT_DETECTION_BLOCK_EXCLUDED: str = (
     "Block {element} was excluded from {operations} detection: it exceeds the "
     "published request limit ({payload_bytes} bytes, limit {limit})."
 )
+#: Observation message when the four layout detections are skipped because the manifest is being rebuilt from a retained extraction during automatic recovery (#1142): no new Toolbox submission is admitted.
+MSG_OBSERVATION_LAYOUT_DETECTION_RECOVERY_SKIPPED: str = (
+    "The layout detections (xycut_order, join_tail, chunk_verse, "
+    "extract_line_numbers) were skipped: the manifest was rebuilt from a "
+    "retained extraction during automatic recovery, which admits no new "
+    "Toolbox submission."
+)
+#: Observation message when the legacy-Unicode detect probe is skipped because the manifest is being rebuilt from a retained extraction during automatic recovery (#1142): no new Toolbox submission is admitted.
+MSG_OBSERVATION_LEGACY_UNICODE_RECOVERY_SKIPPED: str = (
+    "The legacy-Unicode detect probe was skipped: the manifest was rebuilt "
+    "from a retained extraction during automatic recovery, which admits no "
+    "new Toolbox submission."
+)
 #: Manifest processing-needs rationale for a page without extracted structure.
 MSG_OBLIGATION_UNSTRUCTURED_PAGE: str = (
     "The page must be inspected visually: described when it has content, or accepted as blank."

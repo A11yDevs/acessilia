@@ -201,6 +201,19 @@ class Observation(StrictModel):
     evidence: dict[str, Any] = Field(default_factory=dict)
 
 
+def recovery_skipped_observation(kind: str, message: str) -> Observation:
+    """A ``"warning"`` Observation marking a detection automatic recovery skipped (#1142).
+
+    Shared by ``manifest/toolbox_layout_detection.py`` and
+    ``manifest/toolbox_unicode_repair.py``, whose recovery-skip observations
+    are otherwise identical but for ``kind`` and ``message``.
+    """
+    return Observation(
+        id=f"observation-{kind}", kind=kind, severity="warning", message=message,
+        evidence={"reason": "automatic-recovery"},
+    )
+
+
 class ObligationAttempt(StrictModel):
     method: str = Field(min_length=1)
     status: AttemptStatus
