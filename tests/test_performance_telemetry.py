@@ -21,6 +21,7 @@ import pytest
 
 from acessilia_core import telemetry
 from backend import service
+from backend.agents.state_manager import TaskCancelledError
 from backend.services import cache
 from tests.core_config_support import core_config
 from tests.test_pending_fixes import isolated_runtime as runtime_fixture
@@ -257,3 +258,67 @@ async def test_a_failed_pipeline_is_recorded_as_an_error_stage(
     assert stages["pipeline"]["outcome"] == "error"
     assert "page_count" not in stages["pipeline"]
     assert stages["job"]["outcome"] == "error"
+
+
+def _pipeline_under(monkeypatch: pytest.MonkeyPatch, execute) -> None:
+    """The service's phases with the extraction replaced by ``execute``."""
+    async def cached(*args, **kwargs):
+        return None
+
+    async def ignore(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(service, "get_cached", cached)
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute))
+    monkeypatch.setattr(service, "registrar_conversao", ignore)
+    monkeypatch.setattr(service, "finalizar_conversao", ignore)
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_extraction_is_recorded_as_cancelled(
+    sink: Sink, isolated_runtime, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A user's cancel is not a failure of the phase it interrupts (RV-02)."""
+
+    async def execute(*args, **kwargs):
+        raise TaskCancelledError("cancelado pelo usuario")
+
+    _pipeline_under(monkeypatch, execute)
+    source = tmp_path / "document.pdf"
+    source.write_bytes(b"%PDF-1.4 content")
+
+    with pytest.raises(TaskCancelledError):
+        await service.process(
+            source, task_id="cancelled", display_filename="document.pdf", config=core_config()
+        )
+
+    stages = {record["stage"]: record for record in _only(sink.records(), "stage")}
+    assert stages["pipeline"]["outcome"] == "cancelled"
+    assert stages["job"]["outcome"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_that_ends_the_extraction_is_recorded_as_cancelled(
+    sink: Sink, isolated_runtime, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The cancel arrives mid-extraction: the timeout it produces is not the outcome."""
+
+    async def execute(*args, **kwargs):
+        service.state_manager.cancelar("cancelled-inside")
+        raise TimeoutError("the extraction thread timed out")
+
+    _pipeline_under(monkeypatch, execute)
+    source = tmp_path / "document.pdf"
+    source.write_bytes(b"%PDF-1.4 content")
+
+    with pytest.raises(TaskCancelledError):
+        await service.process(
+            source,
+            task_id="cancelled-inside",
+            display_filename="document.pdf",
+            config=core_config(),
+        )
+
+    stages = {record["stage"]: record for record in _only(sink.records(), "stage")}
+    assert stages["pipeline"]["outcome"] == "cancelled"
+    assert stages["job"]["outcome"] == "cancelled"

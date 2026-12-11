@@ -296,10 +296,11 @@ Later, [#1138](https://github.com/A11yDevs/acessilia/issues/1138) retired the
 adjudication and page-level agents, and `select_page_tool` and
 `swap_low_agreement_tool` with them; only `join_tail_tool` remains.
 
-Finally, [#1146](https://github.com/A11yDevs/acessilia/issues/1146) retired
-`FusionAgent`, the module's last importer, and removed
-`agents/_tool_mixins.py` with it; the ratchet's exemption for the two protocol
-bodies went with the module.
+Finally, [#1146](https://github.com/A11yDevs/acessilia/issues/1146) removed
+`agents/_tool_mixins.py` after `FusionAgent`, its last importer, was retired
+by [#1145](https://github.com/A11yDevs/acessilia/pull/1145) (issue
+[#1137](https://github.com/A11yDevs/acessilia/issues/1137)); the ratchet's
+exemption for the two protocol bodies went with the module.
 
 **Measured delta against the common base of the three parallel PRs:**
 6 groups / 13 functions / 201 lines → **3 groups / 7 functions / 63 lines**.
@@ -398,11 +399,21 @@ one-statement clone fails it.
 
 ## Reproduction
 
+The pytest line below is a historical invocation from the consolidation work; it
+was still valid before the `FusionAgent` retirement and no longer runs against
+the current tree: `libs/core/tests/test_fusion_agent.py` was deleted by
+[#1145](https://github.com/A11yDevs/acessilia/pull/1145) when `FusionAgent` was
+retired ([#1137](https://github.com/A11yDevs/acessilia/issues/1137)), so that
+line no longer resolves. The `scripts/` commands above remain current: the
+`--rev b00636fc` run measures the November baseline, and `--rev HEAD` with
+`check_duplication_ratchet.py` report this tree. For the current tree, use
+`make test-all` or the workflow in [testing.md](../testing.md).
+
 ```bash
 python scripts/architecture_quality.py --rev b00636fc   # initial baseline
 python scripts/architecture_quality.py --rev HEAD       # current numbers
 python scripts/check_duplication_ratchet.py             # CI remainder
-python -m pytest tests/test_i18n_locales.py libs/core/tests/test_schema_files.py libs/core/tests/test_hashing.py libs/docstruct/tests/test_pandoc_ast_degrade.py tests/test_api_client.py tests/test_frontend_startup.py tests/test_telegram_client.py tests/test_telegram_state.py tests/test_structured_agent_outputs.py tests/test_toolbox_math_tools.py tests/test_sdk_bindings.py tests/test_sdk_dataset_schema.py libs/sdk/tests/test_dataset_readers.py libs/sdk/tests/test_reference.py libs/sdk/tests/test_result_readers.py libs/sdk/tests/test_layout_readers.py libs/core/tests/test_deprecation_shims.py libs/core/tests/test_table_ast.py libs/core/tests/test_pipeline_validation.py libs/core/tests/test_planning_engine.py libs/core/tests/test_orchestration_planning_characterization.py libs/core/tests/test_fusion_agent.py tests/test_core_config.py tests/test_docx_export.py tests/test_pdf_ua_export.py tests/test_architecture_layers.py
+python -m pytest tests/test_i18n_locales.py libs/core/tests/test_schema_files.py libs/core/tests/test_hashing.py libs/docstruct/tests/test_pandoc_ast_degrade.py tests/test_api_client.py tests/test_frontend_startup.py tests/test_telegram_client.py tests/test_telegram_state.py tests/test_structured_agent_outputs.py tests/test_toolbox_math_tools.py tests/test_sdk_bindings.py tests/test_sdk_dataset_schema.py libs/sdk/tests/test_dataset_readers.py libs/sdk/tests/test_reference.py libs/sdk/tests/test_result_readers.py libs/sdk/tests/test_layout_readers.py libs/core/tests/test_deprecation_shims.py libs/core/tests/test_table_ast.py libs/core/tests/test_pipeline_validation.py libs/core/tests/test_planning_engine.py libs/core/tests/test_orchestration_planning_characterization.py libs/core/tests/test_fusion_agent.py tests/test_core_config.py tests/test_docx_export.py tests/test_pdf_ua_export.py tests/test_architecture_layers.py   # historical: test_fusion_agent.py was removed in #1145
 ```
 
 The machine-readable initial snapshot remains in [quality-baseline.json](quality-baseline.json). The classification is intentionally about candidates; PR 5 will decide which remaining measures become a CI guard.

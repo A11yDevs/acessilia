@@ -1,10 +1,10 @@
 # Core-804 C-08 & C-09 Implementation Addendum
 
-**Status:** R4 In Review — ratification of this exact revision is the maintainer’s decision. Supersedes the R3 merged in PR #1151, the R2 merged in PR #1150, and R1 submitted in PR #1149, closed without merge.
+**Status:** R6 In Review — ratification of this exact revision is the maintainer’s decision. Supersedes R5 merged in PR #1159, R4 merged in PR #1152, R3 merged in PR #1151, R2 merged in PR #1150, and R1 submitted in PR #1149, closed without merge. R6 preserves the R5 C-09 decisions D1–D5 and incorporates the maintainer-selected B input contract.
 **Author:** Acessilia Architect
 **Original authorship:** 2026-12-08
-**R4 base:** Core develop `8ea0b30aac904670cf65994c709f8c92f6245702`; carried-forward Toolbox baseline `a0481dd4d0acad240ae9aa617b694326660a052a`.
-**R4 date:** 2026-12-10.
+**R6 base:** Core develop `f507c3c3dd735449fc1a7826eb1cafefc3e47a2a`; carried-forward Toolbox baseline `a0481dd4d0acad240ae9aa617b694326660a052a` (not revalidated for R6).
+**R6 date:** 2026-12-11.
 **Publication provenance:** authored locally on 2026-12-08; R1 was published in closed, unmerged PR #1149. Original local source: `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-c08-c09-implementation-addendum.md`.
 **Scope:** Implementation-ready specifications for C-08 (`pdf.render@3` + `math.recognize@2`) and C-09 (`document.math.mark_inline@1`) of the accepted F2/F3 design tranche for issue #804.
 
@@ -16,14 +16,14 @@
 
 - **Parent issue:** #804 — "Migrate supported document computation to the Toolbox and retire local paths" (milestone 0.3.0)
 - **Accepted F2/F3 design:** decisions `D-F2-1`…`D-F2-5`, `D-F3-1`…`D-F3-6` ratified; `D-F3-2` (Option A: publish `math.recognize@2`), `D-F3-3` (Option A, applied to deployed state by preserving `pdf.render@2` and adding versioned `pdf.render@3`/`artifact/image@3`), `D-F3-4` (Option A for 0.3.0: migrate Docstruct computation, keep VLM gateway in Core).
-- **Design document:** `core-804-f2-f3-toolbox-contracts-and-integration.md` (accepted revision including updated Section 9), located at `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`. R4 reconciles with **Section 2.6** (`pdf.render`/`math.recognize`) and **Section 2.7** (`document.math.mark_inline@1`) of that document, preserving the deployed `pdf.render@2` surface and adding the ratification-requested operational details for `pdf.render@3`/`artifact/image@3`.
+- **Design document:** `core-804-f2-f3-toolbox-contracts-and-integration.md` (accepted revision including updated Section 9), located at `/Users/akira/.orca/bots/acessilia-architect/design-proposals/core-804-f2-f3-toolbox-contracts-and-integration.md`. R6 retains the R5 alignment with **Sections 2.6** (`pdf.render`/`math.recognize`), **2.7** (`document.math.mark_inline@1`), and **3 point 4** (stale correlation rule), preserving the deployed `pdf.render@2` surface and updating only the C-09 production input channel and related acceptance criteria.
 
 ### 1.2 SHAs and Issues Used as Evidence
 
 | Artifact | Reference | SHA / State |
 |----------|-----------|-------------|
-| Core develop (R4 base) | `A11yDevs/acessilia` | `8ea0b30aac904670cf65994c709f8c92f6245702` (R3 integration commit, PR #1151) |
-| Toolbox develop (R2 revalidation baseline) | `A11yDevs/acessilia-toolbox` | `a0481dd4d0acad240ae9aa617b694326660a052a` |
+| Core develop (R6 base) | `A11yDevs/acessilia` | `f507c3c3dd735449fc1a7826eb1cafefc3e47a2a` (confirmed remote develop at R6 authoring) |
+| Toolbox develop (carried-forward baseline) | `A11yDevs/acessilia-toolbox` | `a0481dd4d0acad240ae9aa617b694326660a052a` (inherited; not revalidated for R6) |
 | Original authorship snapshots | Core / Toolbox | `603b141b` / `6d972c7b`, historical snapshots from 2026-12-08, not current develop state |
 | Design document (authoritative for contracts) | `core-804-f2-f3-toolbox-contracts-and-integration.md` | Accepted revision with Section 9 update (2026-12-08) |
 | C-08 tracking issue (F3-B) | #1131 | Tracking reference supplied for this publication; live issue state is not asserted here |
@@ -48,7 +48,7 @@
 |-------|------------|------------|-----------|
 | **C-08** (F3-B) | `pdf.render@3` (`pymupdf-pdf >=1.25`; `@2` stays unchanged) | `shrink_to` (mutually exclusive with `max_side`/`clip`), `raw_clip` + `clip_min_side` + `clip_policy: "best_effort"` (mutually exclusive with `shrink_to`) | Published `pdf.render@2` and `artifact/image@2` remain intact; new `artifact/image@3` is by-reference and additive |
 | **C-08** (F3-B) | `math.recognize@2` | Single recognition call with ranked candidates, `equation_number` stripping, `region_target` context, provenance with `cache_hit`/`provider`/`recognition_mode` | `math.recognize@1` (legacy), `recognition_evidence.py` (#265/#279) |
-| **C-09** (F3-C) | `document.math.mark_inline@1` | `source_artifact_id` + `pages` **OR** `spans_by_page` (fixtures), `policy: "fonts"`, `elements[]` + `placements[]`, `overlay_candidates[]` | `inline-math-marker` handler, `table-enrichment` cell marking |
+| **C-09** (F3-C) | `document.math.mark_inline@1` | Primary PDF via execute-envelope `artifact_id`; `pages`, `policy`, `elements[]`, `overlay_candidates[]` as operation parameters; `spans_by_page` + `coord_origin` retained only for test fixtures | `inline-math-marker` handler, `table-enrichment` cell marking |
 
 ### 1.4 Dependencies and Sequencing (per MG-05, Section 4/9 of design document)
 
@@ -270,11 +270,13 @@ Keep provider descriptor `rapid-latex-ocr` version `0.1`, transport `http`, endp
 - **Timeout hint:** `30` seconds (pure CPU, spans + font analysis)
 - **Payload limit:** 12 MiB
 
-**Rationale for new provider:** Per ADR-0032, inline math marking uses `docstruct.text.inline_math` + `pymupdf-pdf` (for span extraction from `source_artifact_id`). Distinct provider isolates cache identity and version provenance. Reuses `pymupdf-pdf` internally per ADR-0032 (no new sidecar, no raw spans traffic).
+**Rationale for new provider:** Per ADR-0032, inline math marking uses `docstruct.text.inline_math` + `pymupdf-pdf` for span extraction from the PDF bytes resolved by the standard execute-envelope artifact reference. Distinct provider isolates cache identity and version provenance. Reuses `pymupdf-pdf` internally per ADR-0032 (no new sidecar, no raw spans traffic).
 
-### 5.2 Request Schema: `artifact/inline-math-request@1`
+### 5.2 Request: PDF Artifact by Reference and Operation Parameters
 
-Per the accepted design (Section 2.7). **Exactly one** of `source_artifact_id` + `pages` **OR** `spans_by_page` via `oneOf`.
+Production uses the standard Toolbox execute envelope: Core passes the already-stored PDF as the primary `artifact_id` input by reference. The execute `parameters` map carries `pages`, `policy`, `elements`, and `overlay_candidates`; `source_artifact_id` is not a capability parameter. The Toolbox executor resolves the reference to bytes, filename, and media type before invoking the operation; the provider receives those values and never reads `ArtifactStore` directly.
+
+The parameter schema below cannot express a `oneOf` across the execute envelope and the separate parameters map. Pre-cache validation requires the production combination of a binary `artifact_id` input plus `pages`, and rejects fixture fields on the production route. `spans_by_page` with `coord_origin="TOPLEFT"` remains only as a provider/operation test fixture, with each page value matching the published `text-spans@1` page object minus redundant `page_number`.
 
 ```json
 {
@@ -283,44 +285,58 @@ Per the accepted design (Section 2.7). **Exactly one** of `source_artifact_id` +
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "policy", "elements", "overlay_candidates"],
-  "oneOf": [
-    { "required": ["source_artifact_id", "pages"] },
-    { "required": ["spans_by_page"] }
-  ],
   "properties": {
     "contract": { "const": "inline-math@1", "type": "string" },
-    "source_artifact_id": {
-      "type": "string",
-      "pattern": "^art_[a-zA-Z0-9_-]{16,}$",
-      "description": "Artifact ID from pymupdf-pdf (PDF text extraction). Toolbox reuses pymupdf-pdf internally to extract spans — avoids raw spans traffic (ADR-0032)."
-    },
     "pages": {
       "type": "array",
       "items": { "type": "integer", "minimum": 1 },
-      "description": "Page numbers to process (1-indexed). Required with source_artifact_id."
+      "description": "Execute parameter: 1-indexed page numbers to process. Required when the generic execute envelope supplies the production PDF artifact_id."
     },
+    "coord_origin": { "const": "TOPLEFT", "type": "string" },
     "spans_by_page": {
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
         "^[1-9]\\d*$": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["text", "bbox", "font_name", "font_size", "flags"],
-            "properties": {
-              "text": { "type": "string" },
-              "bbox": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
-              "font_name": { "type": "string" },
-              "font_size": { "type": "number", "exclusiveMinimum": 0 },
-              "flags": { "type": "integer" },
-              "color": { "type": "integer" }
-            }
-          }
-        }
-      },
-      "description": "For fixtures/offline tests only. Maps page_number (string) to list of span dicts. NOT for production use."
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["width", "height", "rotation", "lines"],
+          "properties": {
+            "width": { "type": "number", "minimum": 0 },
+            "height": { "type": "number", "minimum": 0 },
+            "rotation": { "type": "integer", "enum": [0, 90, 180, 270] },
+            "lines": {
+              "type": "array",
+              "items": {
+                 "type": "object",
+                 "additionalProperties": false,
+                 "required": ["bbox", "spans"],
+                 "properties": {
+                   "bbox": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                   "spans": {
+                     "type": "array",
+                     "minItems": 1,
+                     "items": {
+                       "type": "object",
+                       "additionalProperties": false,
+                       "required": ["text", "font", "size", "flags", "bbox", "origin"],
+                       "properties": {
+                         "text": { "type": "string", "minLength": 1 },
+                         "font": { "type": "string" },
+                         "size": { "type": "number", "minimum": 0 },
+                         "flags": { "type": "integer", "minimum": 0 },
+                         "bbox": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                         "origin": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+                       }
+                     }
+                   }
+                 }
+               }
+             }
+           }
+         }
+       },
+       "description": "For fixtures/offline tests only, keyed by page_number (string). Each value is the exact urn:a11y-devs:schema:text-spans:1.0.0 page object (minus the redundant page_number field). NOT for production use."
     },
     "policy": {
       "enum": ["off", "fonts"],
@@ -332,10 +348,11 @@ Per the accepted design (Section 2.7). **Exactly one** of `source_artifact_id` +
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "type", "placements"],
+        "required": ["id", "type", "placements", "input_fingerprint"],
         "properties": {
           "id": { "type": "string", "minLength": 1, "maxLength": 256 },
-          "type": { "enum": ["paragraph", "heading", "table", "list_item", "caption", "other"] },
+          "type": { "enum": ["paragraph", "heading", "table", "list_item", "caption", "footnote", "other"] },
+          "input_fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
           "text": { "type": ["string", "null"] },
           "table_ast": { "type": ["object", "null"] },
           "placements": {
@@ -358,12 +375,13 @@ Per the accepted design (Section 2.7). **Exactly one** of `source_artifact_id` +
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "page_number", "bbox", "text"],
+        "required": ["id", "page_number", "bbox", "text", "input_fingerprint"],
         "properties": {
           "id": { "type": "string" },
           "page_number": { "type": "integer", "minimum": 1 },
           "bbox": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
-          "text": { "type": "string" }
+          "text": { "type": "string" },
+          "input_fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
         }
       },
       "description": "Candidate overlay elements (e.g., from picture-description or formula regions) that may host inline math. Capability claims overlays with outcome='inline-math'."
@@ -388,11 +406,20 @@ Per the accepted design (Section 2.7):
     "binding": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["request_fingerprint", "input_fingerprint", "versions"],
+      "required": ["request_fingerprint", "versions"],
       "properties": {
         "request_fingerprint": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" },
-        "input_fingerprint": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" },
-        "versions": { "type": "object", "additionalProperties": { "type": "string" } }
+        "versions": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "required": ["docstruct", "docstruct_math", "pymupdf", "span_source_digest"],
+          "properties": {
+            "docstruct": { "type": "string" },
+            "docstruct_math": { "type": "string" },
+            "pymupdf": { "type": "string" },
+            "span_source_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+          }
+        }
       }
     },
     "status": { "enum": ["marked", "spans_unavailable"] },
@@ -414,7 +441,7 @@ Per the accepted design (Section 2.7):
         "required": ["id", "input_fingerprint", "changed", "matched_runs", "unmatched_runs"],
         "properties": {
           "id": { "type": "string" },
-          "input_fingerprint": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" },
+          "input_fingerprint": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string", "description": "Core-computed per-element fingerprint echoed verbatim from the request." },
           "changed": { "type": "boolean" },
           "text": { "type": ["string", "null"] },
           "table_ast": { "type": ["object", "null"] },
@@ -428,11 +455,12 @@ Per the accepted design (Section 2.7):
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["overlay_id", "host_id", "outcome"],
+        "required": ["overlay_id", "host_id", "outcome", "input_fingerprint"],
         "properties": {
           "overlay_id": { "type": "string" },
           "host_id": { "type": "string" },
-          "outcome": { "const": "inline-math", "type": "string" }
+          "outcome": { "const": "inline-math", "type": "string" },
+          "input_fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Core-computed per-overlay fingerprint echoed verbatim from the request." }
         }
       },
       "description": "Overlays claimed as inline math hosts. Core uses this to mark overlay elements as resolved."
@@ -441,29 +469,33 @@ Per the accepted design (Section 2.7):
 }
 ```
 
+**Fingerprint canonicalization and stale-result handling (R5):** Core computes each fingerprint before sending the request and the Toolbox echoes it verbatim; the Toolbox does not recompute consumer identity. For an element, hash the canonical JSON serialization `json.dumps({"text": e.text, "table_ast": e.metadata.get("table_ast"), "placements": e.placements}, ensure_ascii=True, sort_keys=True, default=str)`; for an overlay, hash `json.dumps({"text": o.text, "bbox": o.bbox, "page_number": o.page_number, "coord_origin": o.coord_origin}, ensure_ascii=True, sort_keys=True, default=str)`. Encode each as `sha256:<64 lowercase hex digits>`. Core recomputes from the current manifest before applying a result. A stale element or overlay claim is skipped without mutation; fresh sibling results still apply. The element's own `text`, `table_ast`, `matched_runs`, and `unmatched_runs` apply atomically as one unit.
+
+For production requests, `span_source_digest` is the canonical digest of the PDF bytes and therefore equals the generic `artifact_id` digest. Content-addressed identity means the same artifact ID cannot name different bytes. For test fixtures, `span_source_digest` is the digest of the canonical submitted `spans_by_page` payload.
+
 **Key invariants from design (Section 2.7):**
 
 | Invariant | Specification |
 |-----------|---------------|
-| **Source of spans** | Exactly one of `source_artifact_id`+`pages` (production) **OR** `spans_by_page` (fixtures). `oneOf` enforces this. |
+| **Source of spans** | Production PDF is the generic execute-envelope `artifact_id` input by reference, with `pages` in execute parameters. Test-only fixtures use `spans_by_page`+`coord_origin="TOPLEFT"`; the fixture page value uses the published `text-spans@1` page shape minus redundant `page_number`. |
 | **`policy: "off"`** | Returns `status="marked"`, `stats.marked=0`, `results` with `changed=false`, no spans processed. Preserves existing text. |
 | **`policy: "fonts"`** | Detects inline math by font characteristics (italic, symbol fonts, math unicode ranges). Core passes `policy` from document/profile config. |
-| **`spans_unavailable` status** | Returned when `source_artifact_id` not found in artifact store or `pymupdf-pdf` extraction fails. **Not an error** — Core degrades gracefully (no inline math marking for that run). |
+| **`spans_unavailable` status** | Returned only after the source was read successfully and the requested pages contain no usable text spans (e.g., scanned image, vector-only page). An unresolved artifact reference or provider/extraction failure is never `spans_unavailable`; see Error taxonomy. |
 | **`claimed_overlays`** | Overlay candidates that the capability identifies as inline math hosts. Core uses `outcome="inline-math"` to mark them resolved (prevents duplicate claiming by `formula-recognizer`). |
 | **Table cell marking** | `elements` with `type="table"` and `table_ast` receive inline math marks inside cells via `placements` → cell bbox mapping. |
-| **Reuses `pymupdf-pdf` internally** | Toolbox calls `pymupdf-pdf` provider (already registered) to extract spans from `source_artifact_id`. No raw spans cross the boundary (ADR-0032). |
-| **Error taxonomy** | Reuses: `InvalidInputError` (400), `UnsupportedMediaTypeError` (415), `ProviderOutputInvalidError` (502), `ProviderUnavailableError` (503), `OperationCancelledError` (409, `operation_cancelled`). |
-| **Cache identity** | Key: `request_fingerprint` + `docstruct` version + `pymupdf` version + `docstruct_math` version. |
+| **Reuses `pymupdf-pdf` internally** | The execute layer resolves the PDF reference to bytes; Toolbox uses its registered `pymupdf-pdf` provider for span extraction. The inline-math provider does not access the artifact store, and no raw spans cross the boundary (ADR-0032). |
+| **Error taxonomy** | Reuses: `InvalidInputError` (400), `UnsupportedMediaTypeError` (415), `ArtifactNotFoundError` (404, `artifact_not_found`), `ProviderOutputInvalidError` (502), `ProviderUnavailableError` (503), `ProviderTimeoutError` (504), `OperationCancelledError` (409, `operation_cancelled`). |
+| **Cache identity** | Key includes `request_fingerprint`, `docstruct`, `docstruct_math`, `pymupdf`, and `span_source_digest`; version values remain opaque per the shared helper contract. |
 
 ### 5.4 DTO Shapes and Provider Registration
 
 ```python
 # src/acessilia_toolbox/operations/inline_math.py
-class InlineMathRequest(OperationalDTO):
+class InlineMathParameters(OperationalDTO):
     contract: Literal["inline-math@1"]
-    source_artifact_id: Optional[str] = None
     pages: Optional[list[int]] = None
-    spans_by_page: Optional[dict[str, list[Span]]] = None  # fixtures only
+    coord_origin: Optional[Literal["TOPLEFT"]] = None  # required with fixture input
+    spans_by_page: Optional[dict[str, TextSpansPage]] = None  # text-spans@1 page object minus page_number
     policy: Literal["off", "fonts"] = "fonts"
     elements: list[ElementWithPlacements]
     overlay_candidates: list[OverlayCandidate]
@@ -483,14 +515,18 @@ class DocstructMathProvider(ProviderAdapter):
 
     def versions(self) -> dict[str, str]:
         import docstruct
-        import docstruct.text.inline_math
         import fitz  # pymupdf
         return {
             "docstruct": docstruct.__version__,
-            "docstruct_inline_math": docstruct.text.inline_math.__version__,
+            # docstruct.text.inline_math has no independent __version__;
+            # the distribution version (0.6.0 at the R6 baseline) identifies it.
+            "docstruct_math": docstruct.__version__,
             "pymupdf": fitz.__version__,
             "runtime": __version__,
         }
+
+# Each result binding adds `span_source_digest`: the canonical PDF content digest
+# for production, or the digest of the canonical `spans_by_page` fixture payload.
 ```
 
 **Registration updates:**
@@ -506,14 +542,16 @@ class DocstructMathProvider(ProviderAdapter):
 |---------------|-------|-----------|
 | **`policy="fonts"`** | Elements with math-like fonts → `changed=true`, `matched_runs>0`, `claimed_overlays` populated | New |
 | **`policy="off"`** | Any elements → `changed=false`, `stats.marked=0`, no spans processed | New |
-| **`spans_unavailable`** | Invalid `source_artifact_id` → `status="spans_unavailable"`, `stats.marked=0`, HTTP 200 | New |
+| **`spans_unavailable`** | Valid source read and extraction, but requested pages contain no usable text spans → HTTP 200, `stats.marked=0` | New |
 | **Table cell marking** | `type="table"` with `table_ast` + `placements` → inline math marks inside cell bboxes | New |
-| **Overlay claiming** | `overlay_candidates` overlapping math runs → `claimed_overlays` with `outcome="inline-math"` | New |
-| **`source_artifact_id` path** | Valid artifact → spans extracted via `pymupdf-pdf`, marking works | New (ADR-0032) |
-| **`spans_by_page` path** | Fixture spans → identical marking logic, no `pymupdf` call | New (test-only) |
-| **Idempotency** | Same request → same `request_fingerprint`, `binding.versions`, results | PR #277, #284 |
-| **Cache invalidation** | Bump `docstruct`/`pymupdf`/`docstruct_math` version → new cache key | PR #277, #284 |
-| **Error taxonomy** | Invalid input → 400; unsupported media → 415; algorithm panic → 502; cancellation → 409 `operation_cancelled` | PR #284 |
+| **Overlay claiming** | `overlay_candidates` overlapping math runs → `claimed_overlays` with `outcome="inline-math"` and echoed fingerprint | New |
+| **Execute-envelope artifact path** | A canonical `sha256:<64 lowercase hex>` PDF `artifact_id` plus `pages` is resolved by the execute layer to bytes before provider invocation; the provider is called with those bytes and operation parameters. A valid-format missing reference returns HTTP 404 `artifact_not_found` without invoking the provider. | R6 decision |
+| **Content identity and digest** | Identical PDF bytes yield the same content ID and `span_source_digest`; distinct PDF bytes yield distinct IDs and digests and distinct cache identity. Same ID with different content is not a valid case. | R6 decision; D3 |
+| **`spans_by_page` fixture path** | Test-only fixture conforms to the `text-spans@1` page shape with `coord_origin=TOPLEFT`; capture from the real extraction path and byte-for-byte result parity with the artifact-reference path are required for the same PDF. | D1 acceptance; R6 clarified |
+| **Element/overlay fingerprints** | Echo unchanged; stale element or overlay rejected per item while fresh siblings apply | D3 acceptance |
+| **Span-source digest** | Identical PDF bytes and canonical artifact ID yield the same `span_source_digest`; distinct bytes have distinct IDs, digests, and cache identity | R6 decision; D3 |
+| **Footnote** | `elements[].type="footnote"` validates and is accepted | D2 |
+| **Error taxonomy** | Missing artifact → 404 `artifact_not_found`; invalid output → 502; provider unavailable → 503; timeout → 504; cancellation → 409 `operation_cancelled`; none become `spans_unavailable` | D4 acceptance |
 | **DTO round-trip** | Request/result serialize/deserialize with `extra="forbid"` | PR #284 |
 | **Schema freshness** | JSON schemas match `OperationalDTO` models | `test_schema_files.py` |
 
@@ -525,7 +563,7 @@ class DocstructMathProvider(ProviderAdapter):
 
 | File | Change |
 |------|--------|
-| `libs/core/src/acessilia_core/pipeline/handlers/inline_math.py` | Migrate `_handle_inline_math_marker_method` to call `document.math.mark_inline@1`. Pass `source_artifact_id` from `pymupdf-pdf` artifact (created in `bootstrap_facts` or `pdf.render`), `policy` from `inline_math_policy` config (`off`/`fonts`), `elements` with `placements`, `overlay_candidates` from `picture-description`/`formula-recognizer` outputs. Handle `status="spans_unavailable"` gracefully (no marking, no error). |
+| `libs/core/src/acessilia_core/pipeline/handlers/inline_math.py` | Migrate `_handle_inline_math_marker_method` to call `document.math.mark_inline@1`. Pass the source PDF's canonical `artifact_id` through the standard execute envelope; pass `pages`, `policy` from `inline_math_policy` config (`off`/`fonts`), `elements` with `placements`, and `overlay_candidates` from `picture-description`/`formula-recognizer` as execute parameters. Handle `status="spans_unavailable"` gracefully (no marking, no error). |
 | `libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py` | Move the six listed Docstruct operations behind `document.math.mark_inline@1`; table cells are `elements` with `type="table"`, `table_ast` and placements. |
 | `libs/core/src/acessilia_core/manifest/builder.py` | Update `invalidate_derived_results` for `inline_math_renewed` (new key per `#982` alignment). Add `inline_math_stale` cleanup logic when capability returns `changed=true`. |
 | `libs/core/src/acessilia_core/pipeline/payload.py` | Add `inline_math_renewed` to derived-results invalidation map (shared with F4 — **single integration owner**). Preserve `record_derived` call after successful marking. |
@@ -537,7 +575,7 @@ class DocstructMathProvider(ProviderAdapter):
 
 - **Gate:** `ToolboxGate.require_capability("document.math.mark_inline", 1)` before handler executes.
 - **Fail-closed:** If capability unavailable, returns error, times out, or `OperationCancelledError`, handler returns `MethodResult(success=False, validated=False, message=<localized failure>)` and **does not** fall back to local `docstruct.text.inline_math` marking.
-- **`spans_unavailable` handling:** Not an error. Handler logs warning, returns `MethodResult(success=True, validated=True, message="Inline math marking skipped: spans unavailable")` with no mutations.
+- **`spans_unavailable` handling:** Only the genuine no-usable-spans result after a successful source read is a graceful skip: log a warning and return `MethodResult(success=True, validated=True, message="Inline math marking skipped: spans unavailable")` with no mutations. `ArtifactNotFoundError` (404, `artifact_not_found`), `ProviderOutputInvalidError` (502), `ProviderUnavailableError` (503), `ProviderTimeoutError` (504), and `OperationCancelledError` (409, `operation_cancelled`) are operational failures; propagate them as `MethodResult(success=False, ...)` under the fail-closed rule. Never map them to `spans_unavailable`.
 
 ### 6.3 Preservation of Policy, `inline_math_renewed`, Stale Cleanup, ADR-0036 Boundary
 
@@ -545,7 +583,8 @@ class DocstructMathProvider(ProviderAdapter):
 |--------|--------------------------------|
 | **`inline_math_policy`** | Core reads from document/profile config (`off` | `fonts`). Passed verbatim to capability. `off` = no marking, preserves backward compatibility for profiles that disable it. |
 | **`inline_math_renewed`** | New derived-result key (per `#982`). When capability returns `changed=true` for an element, Core calls `invalidate_derived_results(element_ids, keys=["inline_math_renewed"])` then `record_derived(element_ids, "inline_math_renewed", provenance)`. |
-| **Stale cleanup** | Before applying capability results, correlate `input_fingerprint` with `content_revision(element)`. If stale, reject observation. On successful apply, clear any prior `inline_math_stale` flag on the element/table. |
+| **Stale cleanup** | Core computes request `elements[].input_fingerprint` as `sha256(json.dumps({"text": e.text, "table_ast": e.metadata.get("table_ast"), "placements": e.placements}, ensure_ascii=True, sort_keys=True, default=str))` with `sha256:` prefix; it computes `overlay_candidates[].input_fingerprint` from `{"text": o.text, "bbox": o.bbox, "page_number": o.page_number, "coord_origin": o.coord_origin}` using the same canonical JSON serialization. Toolbox echoes each fingerprint unchanged. Core recomputes against current state before applying; validation and application are atomic per element and per overlay claim, not per response. Skip a stale item without mutation while allowing fresh siblings in that response to apply. On successful apply, clear any prior `inline_math_stale` flag on the element/table. |
+| **Durable capability observability** | Record C-09 decisions through the maintainer-ratified Option B `RunPorts.capability_records` helper (table `attempt_capability_records`); use the mapping specified in §6.5. |
 | **`record_derived`** | Called after successful mutation with capability's `binding` (provenance). Matches `handlers/text_normalization.py` pattern. |
 | **ADR-0036 boundary** | `inline_math_renewed` invalidation is **deterministic and outside the plan** (per ADR-0036). The capability does not dictate invalidation; Core owns the invalidation map in `payload.py` / `formula_conversions.py`. F3 publishes the evidence contract; F4 consumes it for canonical assembly. |
 | **No VLM extraction** | Per `D-F3-4` Option A, VLM prompts/schemas remain in Core. This capability is purely Docstruct/font-based. No VLM calls. |
@@ -567,6 +606,20 @@ Following `#1111`/`#977` precedent:
 
 3. **Verify** `test_architecture_layers.py` passes with shrunken allowlist.
 
+### 6.5 Durable capability-decision observability
+
+C-09 is in scope for the ratified Option B helper `RunPorts.capability_records`, which persists durable decisions in `attempt_capability_records`. Use the shared vocabulary `adopted|rejected|not_applied|degraded|failed|cancelled`; do not create a capability-local parallel status vocabulary. Keep `versions` opaque as published. Map C-09 outcomes as follows:
+
+| C-09 observation | `capability_records` status |
+|-----------------|-----------------------------|
+| `status="marked"` and a delta is applied | `adopted` |
+| `status="marked"` with no change (including `policy="off"`), or stale element/overlay work skipped | `not_applied` |
+| Valid source read with genuine `spans_unavailable` | `degraded` |
+| Operational failure in §5.3 (404/502/503/504) | `failed` |
+| `OperationCancelledError` (409, `operation_cancelled`) | `cancelled` |
+
+The consumer computes identity before the capability call; response fingerprints are not identity inputs. Record `span_source_digest` alongside the capability versions in the result binding as required by §5.3.
+
 ---
 
 ## 7. Dependencies and Sequencing (Expanded)
@@ -579,6 +632,7 @@ graph TD
     CANCEL --> C09TB[C-09 Toolbox: document.math.mark_inline@1]
     C08TB --> C08CORE[C-08 Core: formula/table handlers]
     C09TB --> C09CORE[C-09 Core: inline-math-marker + table-enrichment]
+    CAPREC[Option B: RunPorts.capability_records] --> C09CORE
     C07[C-07 / #1112: math @2 MERGED] --> C08CORE
     C03[C-03 / #1118: unicode repair phase 2] -.-> C09TB
     C01[C-01: fusion candidate MERGED] -.-> C09CORE
@@ -619,7 +673,7 @@ graph TD
 | **DQ-1** | #1082 cancellation fix scope | PR #1134 closed #1082; three sites were changed and the fourth already guarded cancellation. | **RESOLVED** — the old four-site claim is corrected in the R1 revalidation record (§13.1); cancellation remains terminal in new handlers. |
 | **DQ-2** | `pdf.render@3` unusable `raw_clip` behavior | Returns `InvalidInputError(400, "invalid_input", reason="unusable_clip")`; never a successful no-op without artifact | **RESOLVED** — Section 2.3 invariant, 2.5 test matrix, 8.2 R4, 10 updated to single behavior |
 | **DQ-3** | `math.recognize@2` provider for 0.3.0 | `rapid-latex-ocr` as default with dedicated per-capability provider key; `recognition_mode` and `provider_version` distinguish real remote from cache/crop-only/fallback | **RESOLVED** — Section 3.1, 3.4, 3.5, 4.4, 8.2 R10 updated; provider key in configs |
-| **DQ-4** | `spans_by_page` fixture format | Captured from real `pymupdf-pdf` extraction output and asserted for parity; not assumed | **RESOLVED** — Section 5.2, 5.5 test matrix, 11 updated; fixture generation documented |
+| **DQ-4** | `spans_by_page` fixture format | The fixture page value uses the published `text-spans@1` page shape minus redundant `page_number`, with `coord_origin="TOPLEFT"`; capture from the real extraction path and byte-for-byte result parity for the same PDF remain required | **R6 clarified; implementation verification pending** |
 | **DQ-5** | F3/F4 single integration owner | Single owner per PR; F3 does not edit `payload.py`, `formula_conversions.py`, `canonical_builder.py` before F4 assumes them | **RESOLVED** — Section 1.4, 6.3, 7.2, 8.1, 8.2 R6 updated with explicit rule |
 | **DQ-6** | `inline_math_renewed` invalidation cascade | `formula_recognition` invalidation does not blanket-cascade to `inline_math_renewed`; only overlapping inline-math hosts invalidated via `#982` map; test proves overlap rule | **RESOLVED** — Section 4.5, 6.3, 7.2, 8.2 R7 updated with overlap-only rule |
 
@@ -647,7 +701,7 @@ graph TD
 | **R2: `math.recognize@2` `legitimate_absence` not distinguished from error in Core** | Medium | **P1** — Formula handler treats empty candidates as failure, triggers fallback | Core handler must check `outcome` field explicitly; `legitimate_absence` → `MethodResult(success=True, validated=True, message="No formula in region")`, no fallback. |
 | **R3: `pdf.render@3` `shrink_to` no-op behavior breaks callers expecting render** | Low | **P2** — Callers that relied on render side-effect (e.g., artifact creation) get original bytes | The v3 no-op branch returns no artifact; Core checks `applied` before retrieval. Use a render-producing request when an image artifact is required. |
 | **R4: `raw_clip` best_effort unusable clip returns wrong error type** | Medium | **P2** — Core handler expects consistent error shape | Capability returns `InvalidInputError(400, "invalid_input", reason="unusable_clip")` as the single behavior; no `applied=false` no-op variant. Document in capability README and test. |
-| **R5: `document.math.mark_inline@1` `spans_unavailable` silently skips marking** | Medium | **P2** — Inline math missing without error signal | Handler logs structured warning with `source_artifact_id`; metrics counter `inline_math_spans_unavailable`; no retry (spans won't appear later). |
+| **R5: `document.math.mark_inline@1` `spans_unavailable` silently skips marking** | Medium | **P2** — Inline math missing without error signal | Handler logs structured warning with the source `artifact_id`; metrics counter `inline_math_spans_unavailable`; no retry (spans won't appear later). |
 | **R6: F3/F4 adapter conflict in `payload.py` / `canonical_builder.py`** | High | **P1** — Dual normalization, semantic conflict, merge conflicts | **Single integration owner per PR.** F3 publishes contracts; F4 consumes. F3 does not edit `payload.py`, `formula_conversions.py`, `canonical_builder.py` before F4 assumes them. Freeze refactors in shared files until agreement. |
 | **R7: `#982` invalidation keys misaligned: blanket cascade to `inline_math_renewed`** | Medium | **P2** — Over-invalidation wastes recomputation | `formula_recognition` invalidation does not blanket-cascade to `inline_math_renewed`; only overlapping inline-math hosts invalidated via `#982` map; integration test proves overlap rule. |
 | **R8: `docstruct` pin divergence (Toolbox 0.6.0 vs Core 0.6.2 via #285)** | Medium | **P2** — Cache serves pre-`bare_latex` fix outputs | Require `docstruct` in `reported_versions()` + cache invalidation test in **every** new provider (precedent: PR #277, #284). Align pin via #285 before C-02. |
@@ -658,14 +712,14 @@ graph TD
 
 ## 9. Maintainer Questions Resolved
 
-All six questions were **RESOLVED** by maintainer on 2026-12-08. Decisions recorded in Section 7.4.
+All six DQ questions were **RESOLVED** by maintainer on 2026-12-08, as recorded in Section 7.4. R6 retains the R5 C-09 decisions D1–D5 (accepted 2026-12-11) and records the maintainer-selected B input contract; DQ-4's production capture and parity requirement remains pending implementation evidence.
 
 | Q | Question | Decision | Status |
 |---|----------|----------|--------|
 | **DQ-1** | #1082 cancellation fix scope | PR #1134 closed #1082; three sites changed and the fourth already guarded cancellation. | **RESOLVED** |
 | **DQ-2** | `pdf.render@3` unusable `raw_clip` behavior | `InvalidInputError(400, "invalid_input", reason="unusable_clip")` only; `unusable_clip` is not a `no_op_reason` value | **RESOLVED** |
 | **DQ-3** | `math.recognize@2` provider for 0.3.0 | `rapid-latex-ocr` default through a separate v2 Core key; `/version` provides provider identity, with descriptor fallback. Mode ownership follows Section 3.3. | **RESOLVED** |
-| **DQ-4** | `spans_by_page` fixture format | Captured from real `pymupdf-pdf` extraction, asserted for parity | **RESOLVED** |
+| **DQ-4** | `spans_by_page` fixture format | Use the published `text-spans@1` page object minus `page_number`, with `coord_origin="TOPLEFT"`; capture through the real extraction path and byte-for-byte parity for the same PDF must be verified | **R6 clarified; implementation verification pending** |
 | **DQ-5** | F3/F4 single integration owner | Single owner per PR; F3 no edits to shared files before F4 assumes them | **RESOLVED** |
 | **DQ-6** | `inline_math_renewed` invalidation cascade | No blanket cascade; overlap-only via `#982` map; test proves rule | **RESOLVED** |
 
@@ -685,7 +739,7 @@ All six questions were **RESOLVED** by maintainer on 2026-12-08. Decisions recor
 | **Equation number stripping** | `equation_number: {label, stripped_latex}` | Included in result schema | ✅ Aligned |
 | **Provenance fields** | `cache_hit`, `provider`, `provider_version`, `recognition_mode`, `docstruct_version` | Toolbox result carries provider/cache-observed values; Core execution evidence carries `crop_only` and `vlm_fallback` | ✅ R2 aligned |
 | **Closes #118** | `legitimate_absence` returns HTTP 200, not 502 | Explicit in invariants and test matrix | ✅ Aligned |
-| **`document.math.mark_inline@1` source** | `source_artifact_id` + `pages` **OR** `spans_by_page` (fixtures) | `oneOf` in request schema | ✅ Aligned |
+| **`document.math.mark_inline@1` source** | §2.7 specifies `source_artifact_id` + `pages` or a `spans_by_page` fixture via `oneOf` | Per the maintainer-selected B option, R6 uses the generic execute-envelope `artifact_id`; `pages` and context remain parameters; fixtures are test-only. This is a material delta from §2.7 and is submitted for exact-revision ratification; the design document is unchanged. | **R6 proposed; ratification pending** |
 | **Policy `off`/`fonts`** | Preserved | Included in request schema and Core migration | ✅ Aligned |
 | **`spans_unavailable` status** | Non-error degradation | Handler returns success with warning, no mutation | ✅ Aligned |
 | **`claimed_overlays`** | `outcome: "inline-math"` | Included in result schema | ✅ Aligned |
@@ -702,10 +756,12 @@ All six questions were **RESOLVED** by maintainer on 2026-12-08. Decisions recor
 
 | Statement | Why Unverified | Status |
 |-----------|----------------|--------|
-| Core develop `ffd41d16c6c64a17fc577ea46f0311cad1a3cb8a` and Toolbox develop `a0481dd4d0acad240ae9aa617b694326660a052a` | Confirmed as R2 revalidation baselines; short SHAs `603b141b` and `6d972c7b` are historical authorship snapshots from 2026-12-08, not current develop state. | **VERIFIED for R2 scope** |
+| Core develop R6 base `f507c3c3dd735449fc1a7826eb1cafefc3e47a2a` | Confirmed as the current remote `develop` at R6 authoring; R5 is integrated in PR #1159. | **VERIFIED for R6 base** |
+| Historical Core R5 base `3fd95991ba734dec00dab1c1c1ca32a1f05936b2` and R5 addendum SHA-256 `1b544c64a5223fd5ed87a45645056795126af3bec115c944629e13a9a1e79d55` | R5 was integrated by PR #1159 at commit `962ad1ad1248c15205579d9025e87f9e4b52b07b`; the byte hash was verified after integration. | **HISTORICAL R5 provenance** |
+| Historical Core R2 baseline `ffd41d16c6c64a17fc577ea46f0311cad1a3cb8a` and carried-forward Toolbox baseline `a0481dd4d0acad240ae9aa617b694326660a052a` | R2 revalidation baselines; authoring snapshots `603b141b` and `6d972c7b` from 2026-12-08 are historical, not current develop. Toolbox baseline is inherited, not revalidated for R6. | **HISTORICAL / carried forward** |
 | C-08 tracking issue is #1131, C-09 is #1132 | Tracking references for this document; live issue state not asserted. | **UNVERIFIED** |
 | `docstruct.text.inline_math` module structure matches capability operations exactly | Assumed from design reference to `holds_point`, `is_detached_overlay`, `assign_runs_to_cells`, `top_left_box`, `splice_inline_math`, `detect_inline_math_by_page`. | **UNVERIFIED** |
-| `pymupdf-pdf` provider span extraction output matches `spans_by_page` fixture schema | Requires cross-referencing `pymupdf-pdf` implementation with `Span` DTO fields. | **RESOLVED per DQ-4** (fixture captured from real output) |
+| `spans_by_page` conforms to the published `text-spans@1` page shape | R6 retains the fixture shape without redundant `page_number` and requires `coord_origin="TOPLEFT"`; actual capture and byte-parity checks remain acceptance criteria for Toolbox implementation. | **Schema aligned; runtime parity pending** |
 | `rapid-latex-ocr` is the provider for `math.recognize@2` in 0.3.0 | Maintainer accepted Rapid as the `@2` default, isolated from `@1` by a separate Core config key; current adapter `/version` is the provider-identity source, with descriptor fallback. | **RESOLVED per DQ-3 and R2 decision** |
 | `docstruct.geometry.boxes.best_effort_clip` exists and has the specified behavior | Assumed from design reference; not verified in codebase. | **UNVERIFIED** |
 | `docstruct` version in `reported_versions()` invalidates cache for all new providers | Pattern established in PR #277, #284; must be verified for `docstruct-math`, `docstruct-structure`, `pymupdf-pdf@1.25`, `rapid-latex-ocr`. | **UNVERIFIED** |
@@ -741,7 +797,7 @@ All six questions were **RESOLVED** by maintainer on 2026-12-08. Decisions recor
    - 4.5 Impact on Formula and Table Handlers (#982 Invalidation Keys)
 5. C-09 Phase 1: `document.math.mark_inline@1` Toolbox Capability
    - 5.1 Manifest Version and Provider (new `docstruct-math`, reuses `pymupdf-pdf`)
-   - 5.2 Request Schema (`source_artifact_id` + `pages` OR `spans_by_page`, `policy`, `elements`, `overlay_candidates`)
+   - 5.2 Request and execute input (primary PDF by reference; operation parameters; test-only `spans_by_page` fixture)
    - 5.3 Result Schema (`status`, `stats`, `results`, `claimed_overlays`)
    - 5.4 DTO Shapes and Provider Registration
    - 5.5 Test Matrix
@@ -750,25 +806,28 @@ All six questions were **RESOLVED** by maintainer on 2026-12-08. Decisions recor
    - 6.2 Gate Requirement and Fail-Closed Behavior
    - 6.3 Preservation of Policy, `inline_math_renewed`, Stale Cleanup, ADR-0036 Boundary
    - 6.4 Allowlist Shrinkage and Import Inventory Updates
+   - 6.5 Durable capability-decision observability (`RunPorts.capability_records`)
 7. Dependencies and Sequencing (Expanded)
    - 7.1 Dependency Graph (Mermaid)
    - 7.2 Sequencing Rules
    - 7.3 Decided Options (D-F3-2, D-F3-3, D-F3-4, D-F3-5 — all ratified)
-   - 7.4 Decided Questions (DQ-1 to DQ-6 — all resolved 2026-12-08)
+   - 7.4 Decided Questions (DQ-1 to DQ-6; DQ-4 implementation verification pending)
 8. PR Split Proposal and Material Risks
    - 8.1 PR Split (5 PRs across 2 repos)
    - 8.2 Material Risks and Mitigations (10 risks, updated per decisions)
 9. Maintainer Questions Resolved (6 decisions recorded)
 10. Reconciliation with Accepted Design Document (exact delta table, updated per decisions)
-11. Remaining Unverified Statements (10 statements, 4 resolved per decisions)
+11. Remaining Unverified Statements (R6 base and schema alignment verified; runtime fixture parity pending)
 12. File Path and Section Summary (this section)
 13. R1/R2 historical revalidation records
 13.5 R3 Contract Additions (Q1, Q2, Q3; historical)
-13.6 R4 Factual Correction (cancellation status)
+13.6 R4 Factual Correction (cancellation status; historical)
+13.7 R5 C-09 Decisions D1–D5 (historical)
+13.8 R6 C-09 execute-envelope input (this revision)
 
 ---
 
-*This addendum is an architectural specification for implementation. It does not authorize code changes or merges. Historical SHA snapshots from authorship are identified as such and are not current state. Ratification of this exact revision is the maintainer’s decision. The six questions in Section 9 are **RESOLVED** per maintainer decisions recorded in Section 7.4.*
+*This addendum is an architectural specification for implementation. It does not authorize code changes or merges. Historical SHA snapshots from authorship are identified as such and are not current state. Ratification of this exact R6 revision is the maintainer’s decision. The six questions in Section 9 are **RESOLVED** per maintainer decisions recorded in Section 7.4; C-09 decisions D1–D5 are retained, and the R6 input-contract delta is submitted for ratification.*
 
 ---
 
@@ -839,3 +898,17 @@ The R3 contract behavior changes are confined to `pdf.render@3` in Sections 2.1�
 R4 supersedes the R3 revision from PR #1151 and is based on Core develop integration commit `8ea0b30aac904670cf65994c709f8c92f6245702`. In Sections 3, 4 and 5, `OperationCancelledError` is corrected from HTTP 499 to HTTP 409 `operation_cancelled`, matching the published Toolbox contract and AEP-0001. The design document Section 0 taxonomy is aligned to the same status and code. Reference `#1003` remains because its acceptance criterion requires the contractual HTTP 409 plus `operation_cancelled` pair. These factual corrections do not change `pdf.render@3` or decisions Q1–Q3.
 
 The exact R4 revision is submitted for maintainer ratification. No code, ADR, AEP or Project was changed.
+
+## 13.7 R5 C-09 Decisions D1–D5
+
+R5 is based on Core `develop` `3fd95991ba734dec00dab1c1c1ca32a1f05936b2` and supersedes the R4 revision merged by PR #1152. It incorporates the maintainer-accepted D1–D5 from `c09-decision-package.md` (2026-12-11), updating the C-09 request/result contract and Core migration guidance in Sections 5.2, 5.3, 6.3, 7.4, 9 and 11. D1 aligns fixture pages with the published `text-spans@1` shape and `coord_origin`; D2 adds `footnote`; D3 defines canonical per-element/per-overlay fingerprints, removes `binding.input_fingerprint`, and adds `span_source_digest`; D4 narrows `spans_unavailable` and records operational error handling; D5 references the ratified `capability_records` helper and status mapping. DQ-4's schema alignment is specified, while actual production fixture capture and parity remain implementation acceptance checks.
+
+The exact R5 revision was merged in PR #1159 and is historical; R6 supersedes it. No code, ADR, AEP or Project was changed by R5.
+
+## 13.8 R6 C-09 Execute-Envelope Input
+
+R6 is based on Core `develop` `f507c3c3dd735449fc1a7826eb1cafefc3e47a2a` and supersedes R5, merged in PR #1159 at `962ad1ad1248c15205579d9025e87f9e4b52b07b` (ratified R5 addendum SHA-256 `1b544c64a5223fd5ed87a45645056795126af3bec115c944629e13a9a1e79d55`). Per the maintainer-selected option B, production sends the PDF as the generic execute-envelope `artifact_id`; `pages`, `policy`, `elements`, and `overlay_candidates` remain execute parameters. `source_artifact_id` and the cross-source `oneOf` are removed; `spans_by_page` remains a TOPLEFT-only fixture for tests. `versions()` reports `docstruct.__version__` for both `docstruct` and `docstruct_math`, without reading a submodule `__version__`.
+
+R6 updates Sections 1.1–1.3, 5.1–5.5, 6.1, 7.4, 9–12, and this revision record: it aligns the production input with the generic reference channel, replaces the impossible same-ID/different-bytes test with content-address identity assertions, requires 404 `artifact_not_found` without provider invocation for missing references, and requires byte-for-byte fixture parity against the real extraction path for the same PDF. The accepted design document's Section 2.7 remains unchanged and still describes the R5 `source_artifact_id`/`oneOf` input; this is a material contract delta submitted for ratification in this exact R6 revision.
+
+The exact R6 revision is submitted for human maintainer ratification. No code, design document, ADR, AEP or Project was changed.
