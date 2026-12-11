@@ -296,6 +296,11 @@ Later, [#1138](https://github.com/A11yDevs/acessilia/issues/1138) retired the
 adjudication and page-level agents, and `select_page_tool` and
 `swap_low_agreement_tool` with them; only `join_tail_tool` remains.
 
+Finally, [#1146](https://github.com/A11yDevs/acessilia/issues/1146) retired
+`FusionAgent`, the module's last importer, and removed
+`agents/_tool_mixins.py` with it; the ratchet's exemption for the two protocol
+bodies went with the module.
+
 **Measured delta against the common base of the three parallel PRs:**
 6 groups / 13 functions / 201 lines → **3 groups / 7 functions / 63 lines**.
 The three agent groups disappear.

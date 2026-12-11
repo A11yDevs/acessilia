@@ -1,9 +1,4 @@
 {
-  "_tool_mixins": {
-    "kind": "support",
-    "class": "operational",
-    "lifecycle": "legacy"
-  },
   "agno_support": {
     "kind": "support",
     "class": "infrastructure",
