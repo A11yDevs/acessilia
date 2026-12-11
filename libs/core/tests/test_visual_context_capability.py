@@ -159,8 +159,55 @@ async def test_the_request_is_split_only_at_a_page_boundary(visual_context, monk
     assert [
         [item["id"] for item in request["elements"]] for request in requests
     ] == [["p1-0", "p1-1"], ["p2-0", "p2-1"]]
-    # Both requests carry every page, so a box keeps the geometry of its page.
-    assert all(len(request["pages"]) == 2 for request in requests)
+    # Each request carries only the pages its elements reference (RV-01).
+    assert [
+        [page["page_number"] for page in request["pages"]] for request in requests
+    ] == [[1], [2]]
+
+
+@pytest.mark.asyncio
+async def test_a_box_on_another_page_keeps_that_page_in_its_request(visual_context):
+    """RV-01: the pages array is the batch's references, not the whole document,
+    so a box keeps the geometry of its own page even when it differs."""
+    element = _element("par-1", "paragraph", text="a", page=1, box=(0.0, 0.0, 10.0, 10.0))
+    element.provenance[0].page_number = 2
+    manifest = _manifest([element])
+
+    outcome = await analyze_ownership(
+        manifest, FACTS, toolbox=TOOLBOX, ports=_ports()
+    )
+
+    assert outcome.ok
+    [request] = visual_context.operations("analyze_ownership")
+    assert [page["page_number"] for page in request["pages"]] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_a_manifest_over_the_page_bound_is_split_into_bounded_requests(
+    visual_context, monkeypatch
+):
+    """RV-01: a document with more pages than the published bound is served,
+    because each request carries only the pages its batch references.
+
+    Before the fix every request carried the whole manifest, so the pages array
+    was over the bound for every request and the operation was refused."""
+    monkeypatch.setattr(visual_context_wire, "MAX_PAGES", 2)
+    manifest = _manifest(
+        [
+            _element(f"p{page}-0", "paragraph", text="a", page=page)
+            for page in range(1, 5)
+        ]
+    )
+
+    outcome = await analyze_ownership(
+        manifest, FACTS, toolbox=TOOLBOX, ports=_ports()
+    )
+
+    assert outcome.ok
+    requests = visual_context.operations("analyze_ownership")
+    assert [
+        [page["page_number"] for page in request["pages"]] for request in requests
+    ] == [[1, 2], [3, 4]]
 
 
 @pytest.mark.asyncio

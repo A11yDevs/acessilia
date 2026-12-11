@@ -10,11 +10,13 @@ record and the retryable marker are
 Requests follow the published limits (2,000 pages, 20,000 elements and 8 MiB
 per request) and are split only at a page boundary -- an element with no page
 belongs to page 1 -- because the capability decides ownership and context per
-page, so the split does not change the answer. Every request carries the
-document's pages, so an element whose box belongs to another page keeps the
-geometry the single-request form would give it. A page that alone does not fit
-raises :class:`VisualContextRequestTooLarge`: the caller degrades it
-explicitly, never by sending a partial page and never by computing it locally.
+page, so the split does not change the answer. Every request carries exactly the
+pages its elements reference (their own page and the page of their box), so an
+element whose box belongs to another page keeps the geometry the single-request
+form would give it, and the pages array stays within the published 2,000-page
+bound even for a larger manifest. A page that alone does not fit raises
+:class:`VisualContextRequestTooLarge`: the caller degrades it explicitly, never
+by sending a partial page and never by computing it locally.
 
 A request carries exactly the closed schema's properties: the element
 projection is the inverse of the capability's own ``_docstruct_element``
@@ -215,10 +217,28 @@ def _page_groups(elements: Sequence[ManifestElement]) -> list[tuple[int, list[Ma
     return [(page, groups[page]) for page in order]
 
 
+def _referenced_pages(elements: Sequence[ManifestElement]) -> set[int]:
+    """The pages ``elements`` reference: their own page and the page of their box."""
+    referenced = {element.page_number or 1 for element in elements}
+    for element in elements:
+        box = element_bbox(element)
+        if box is not None:
+            referenced.add(box["page_number"])
+    return referenced
+
+
 def _request(
     manifest: ProcessingManifest, facts: MediaFacts, elements: Sequence[ManifestElement]
 ) -> dict[str, Any]:
-    """One ``analyze_ownership`` request over ``elements``, with every page."""
+    """One ``analyze_ownership`` request over ``elements``.
+
+    ``pages`` carries exactly the pages the batch references, in manifest order:
+    the capability reads a page's geometry only through an element that points
+    at it, so a page no element references changes no answer -- and sending the
+    whole document made every request invalid on a manifest over the published
+    2,000-page bound (RV-01).
+    """
+    referenced = _referenced_pages(elements)
     return {
         "contract": CONTRACT,
         "operation": "analyze_ownership",
@@ -227,7 +247,11 @@ def _request(
             "scene_artifact": facts.scene_artifact,
             "artifact_nature": facts.artifact_nature,
         },
-        "pages": [_page_payload(page) for page in manifest.pages],
+        "pages": [
+            _page_payload(page)
+            for page in manifest.pages
+            if page.page_number in referenced
+        ],
         "elements": [_element_payload(element) for element in elements],
     }
 
@@ -252,24 +276,25 @@ def ownership_requests(
     base = json_size(_request(manifest, facts, []))
     requests: list[dict[str, Any]] = []
     current: list[ManifestElement] = []
-    pages = 0
+    current_pages: set[int] = set()
     size = base
     for page, group in groups:
         candidate = _request(manifest, facts, group)
         page_bytes = json_size(candidate) - base
-        if _oversized(group, json_size(candidate)):
+        group_pages = _referenced_pages(group)
+        if _oversized(group, json_size(candidate)) or len(group_pages) > MAX_PAGES:
             raise VisualContextRequestTooLarge(
                 f"page {page}", [element.id for element in group]
             )
         if current and (
-            pages + 1 > MAX_PAGES
+            len(current_pages | group_pages) > MAX_PAGES
             or len(current) + len(group) > MAX_ELEMENTS
             or size + page_bytes > MAX_REQUEST_BYTES
         ):
             requests.append(_request(manifest, facts, current))
-            current, pages, size = [], 0, base
+            current, current_pages, size = [], set(), base
         current.extend(group)
-        pages += 1
+        current_pages |= group_pages
         size += page_bytes
     if current:
         requests.append(_request(manifest, facts, current))
