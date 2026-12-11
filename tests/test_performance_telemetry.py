@@ -86,7 +86,7 @@ def test_a_value_with_no_json_form_is_written_as_text(sink: Sink) -> None:
 
 
 def test_a_document_size_that_cannot_be_read_is_left_out() -> None:
-    assert service._source_bytes(Path("/nonexistent/document.pdf")) is None
+    assert telemetry.file_bytes(Path("/nonexistent/document.pdf")) is None
 
 
 def test_a_long_field_is_bounded_and_a_non_finite_float_is_dropped(sink: Sink) -> None:
@@ -101,7 +101,7 @@ def test_a_long_field_is_bounded_and_a_non_finite_float_is_dropped(sink: Sink) -
 
 def test_a_span_records_its_duration_and_does_not_suppress_the_error(sink: Sink) -> None:
     with pytest.raises(ValueError):
-        with telemetry.span("pipeline", task_id="t1", provider="toolbox"):
+        with telemetry.Span("pipeline", task_id="t1", provider="toolbox"):
             raise ValueError("extraction failed")
 
     record = _only(sink.records(), "stage")[0]
@@ -114,14 +114,14 @@ def test_a_span_records_its_duration_and_does_not_suppress_the_error(sink: Sink)
 
 def test_a_cancelled_span_is_recorded_as_cancelled(sink: Sink) -> None:
     with pytest.raises(asyncio.CancelledError):
-        with telemetry.span("export", format="docx"):
+        with telemetry.Span("export", format="docx"):
             raise asyncio.CancelledError
 
     assert _only(sink.records(), "stage")[0]["outcome"] == "cancelled"
 
 
 def test_a_span_records_once_and_keeps_the_fields_annotated_after_it_started(sink: Sink) -> None:
-    span = telemetry.span("pipeline", task_id="t1")
+    span = telemetry.Span("pipeline", task_id="t1")
     time.sleep(0.001)
     first = span.finish(page_count=3)
     second = span.finish()

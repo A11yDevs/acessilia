@@ -14,7 +14,7 @@ The choices the issue left open are decided as follows:
 
 | Decision | Choice | Why |
 |---|---|---|
-| Where the numbers live | Structured log lines for the per-stage and per-cache numbers; `GET /api/v1/metrics` for the queue and model calls | The endpoint already exists and is owned by [ADR-0034](../adr/0034-model-call-admission-metrics.md); stages and cache have no wider surface than their own log |
+| Where the numbers live | Structured log lines for the per-stage and per-cache numbers; `GET /api/v1/metrics` for the queue and model calls | The endpoint already exists and is owned by [ADR-0034](adr/0034-model-call-admission-metrics.md); stages and cache have no wider surface than their own log |
 | Where the corpus lives | Metadata (identifier, hash, page count) in this repository | No user document and no dataset copy is stored here |
 | SLOs | None | A target is set only after a baseline exists, and that is later work (#238) |
 | Optimization, load campaigns, profiling | Out of scope | This slice only makes a measurement repeatable |

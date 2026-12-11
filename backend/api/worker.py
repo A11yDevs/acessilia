@@ -56,7 +56,7 @@ from acessilia_core.i18n.stage_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.ports import RunOutcome
-from acessilia_core.telemetry import span
+from acessilia_core.telemetry import Span, file_bytes
 from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
 from backend.agents.state_manager import TaskCancelledError, state_manager, trim_stage
@@ -91,13 +91,6 @@ from backend.services.job_store import (
 )
 
 queued_jobs: dict[str, dict[str, Any]] = {}
-
-
-def _file_size_or_zero(path: Path) -> int:
-    try:
-        return path.stat().st_size
-    except OSError:
-        return 0
 
 
 def build_download_url(token: str) -> str:
@@ -363,7 +356,7 @@ class JobExecutor:
                     export_kwargs["check_cancelled"] = functools.partial(
                         state_manager.verificar_cancelamento, task_id
                     )
-                with span("export", task_id=task_id, format=step.format_id):
+                with Span("export", task_id=task_id, format=step.format_id):
                     paths[step.format_id] = await self._optional_toolbox_export(
                         task_id, enabled=getattr(export, requires_flag),
                         stage=stage, progress=progress,
@@ -380,7 +373,7 @@ class JobExecutor:
                     # original canonical; delivered formats carry markers.
                     delivered = with_object_markers(canonical, job.object_markers, export)
                 try:
-                    with span("export", task_id=task_id, format=step.format_id):
+                    with Span("export", task_id=task_id, format=step.format_id):
                         await local_exports[step.format_id](path)
                 except Exception as exc:
                     if not step.optional:
@@ -648,7 +641,7 @@ class JobExecutor:
             task_id=task_id,
             arquivo=job.filename,
             extensao=job.file_path.suffix,
-            tamanho_bytes=_file_size_or_zero(job.file_path),
+            tamanho_bytes=file_bytes(job.file_path) or 0,
             modo=job.mode,
         )
         if not resumed:
@@ -742,9 +735,9 @@ class JobExecutor:
             audio_step, package_step = AUDIO_STEP, PACKAGE_STEP
             async def audit() -> tuple[list[str], Path | None]:
                 if not isinstance(pdf_ua_path, Path):
-                    span("audit", task_id=task_id).finish(outcome="skipped")
+                    Span("audit", task_id=task_id).finish(outcome="skipped")
                     return [], None
-                with span("audit", task_id=task_id):
+                with Span("audit", task_id=task_id):
                     return await self._audit_pdf_ua(
                         task_id, pdf_ua_path, out_dir / f"{base}.pdf_ua.verapdf.json", toolbox,
                         audit_max_rules,
@@ -752,7 +745,7 @@ class JobExecutor:
 
             async def mp3() -> Path | None:
                 if not txt_path.exists():
-                    span("audio", task_id=task_id).finish(outcome="skipped")
+                    Span("audio", task_id=task_id).finish(outcome="skipped")
                     return None
                 mp3_path = out_dir / CATALOG[audio_step.format_id].output_filename(base)
                 clean_text = txt_path.read_text(encoding="utf-8")
@@ -765,7 +758,7 @@ class JobExecutor:
                     )
 
                 try:
-                    with span("audio", task_id=task_id):
+                    with Span("audio", task_id=task_id):
                         await _until_cancelled(
                             task_id,
                             export_mp3(
@@ -801,7 +794,7 @@ class JobExecutor:
             if isinstance(audit_path, Path):
                 package_paths.append(audit_path)
 
-            with span("package", task_id=task_id):
+            with Span("package", task_id=task_id):
                 await self._run_in_executor(
                     _build_zip_package,
                     zip_path,
@@ -1179,7 +1172,7 @@ async def _recover_queued(task_id: str, record: dict[str, Any], status: dict[str
                 task_id=task_id,
                 arquivo=job.filename,
                 extensao=job.file_path.suffix,
-                tamanho_bytes=_file_size_or_zero(job.file_path),
+                tamanho_bytes=file_bytes(job.file_path) or 0,
                 modo=job.mode,
             )
         except Exception as exc:  # noqa: BLE001 - history is best-effort

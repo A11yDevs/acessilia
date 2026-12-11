@@ -36,6 +36,7 @@ import asyncio
 import json
 import math
 import time
+from pathlib import Path
 from types import TracebackType
 from typing import Any, Literal
 
@@ -140,9 +141,23 @@ class Span:
         return False
 
 
-def span(stage: str, /, **fields: Any) -> Span:
-    """A phase timed with ``with``, or by :meth:`Span.finish` in a ``finally``."""
-    return Span(stage, **fields)
+def file_bytes(path: Path) -> int | None:
+    """The file's size in bytes, or ``None`` when it cannot be read.
+
+    A record reports ``bytes`` through this: a document that disappeared is a
+    missing field, never a zero that reads like an empty file.
+    """
+    try:
+        return path.stat().st_size
+    except OSError:
+        return None
 
 
-__all__ = ["EVENT_KEY", "MAX_FIELD_CHARS", "Span", "elapsed_ms", "record", "span"]
+__all__ = [
+    "EVENT_KEY",
+    "MAX_FIELD_CHARS",
+    "Span",
+    "elapsed_ms",
+    "file_bytes",
+    "record",
+]

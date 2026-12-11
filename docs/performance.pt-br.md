@@ -13,7 +13,7 @@ As escolhas que a issue deixou abertas ficam assim:
 
 | Decisão | Escolha | Motivo |
 |---|---|---|
-| Onde os números ficam | Linhas de log estruturadas para os números por estágio e de cache; `GET /api/v1/metrics` para fila e chamadas de modelo | O endpoint já existe e pertence ao [ADR-0034](../adr/0034-model-call-admission-metrics.md); estágio e cache não têm superfície maior que o próprio log |
+| Onde os números ficam | Linhas de log estruturadas para os números por estágio e de cache; `GET /api/v1/metrics` para fila e chamadas de modelo | O endpoint já existe e pertence ao [ADR-0034](adr/0034-model-call-admission-metrics.md); estágio e cache não têm superfície maior que o próprio log |
 | Onde o corpus mora | Metadados (identificador, hash, páginas) neste repositório | Nenhum documento de usuário e nenhuma cópia do dataset é armazenada aqui |
 | SLOs | Nenhum | A meta só é definida depois de existir baseline, e isso é trabalho posterior (#238) |
 | Otimização, campanhas de carga, profiling | Fora de escopo | Esta fatia apenas torna a medição repetível |

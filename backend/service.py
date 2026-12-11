@@ -30,7 +30,7 @@ from acessilia_core.pipeline.payload import (
     records_visual_failures,
 )
 from acessilia_core.ports import RunOutcome
-from acessilia_core.telemetry import span
+from acessilia_core.telemetry import Span, file_bytes
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     is_automatic_recovery,
@@ -200,20 +200,12 @@ def _usable_cache(cached: Any, service_settings: Settings) -> dict[str, Any] | N
     return None if _cache_entry_is_refused(cached, metadata, service_settings) else cached
 
 
-def _source_bytes(path: Path) -> int | None:
-    """The document's size in bytes, or ``None`` when it cannot be read."""
-    try:
-        return path.stat().st_size
-    except OSError:
-        return None
-
-
 async def _lookup_cache(
     file_path: Path, cache_variant: str, *, task_id: str, service_settings: Settings
 ) -> dict[str, Any] | None:
     """The usable cached payload of the document, timed as a ``cache_lookup`` stage (#370)."""
-    with span(
-        "cache_lookup", task_id=task_id, bytes=_source_bytes(file_path)
+    with Span(
+        "cache_lookup", task_id=task_id, bytes=file_bytes(file_path)
     ) as lookup:
         cached = _usable_cache(
             await get_cached(file_path, cache_variant), service_settings
@@ -235,7 +227,7 @@ def _canonical_document(
     warnings: list[str] | None,
 ) -> dict[str, Any]:
     """Build the canonical document as the ``canonical`` stage (#370)."""
-    with span("canonical", task_id=task_id, page_count=page_count):
+    with Span("canonical", task_id=task_id, page_count=page_count):
         return build_canonical_document(
             payload,
             toolbox=config.toolbox,
@@ -272,7 +264,7 @@ async def _store_processed_result(
     task_id: str,
 ) -> None:
     """Store the canonical payload, or drop a degraded entry (#544), as a ``cache_store``."""
-    with span("cache_store", task_id=task_id):
+    with Span("cache_store", task_id=task_id):
         if not isinstance(processed_result, dict) or processed_result.get("cacheable", True):
             await set_cache(file_path, processed_result, cache_variant)
         else:
@@ -356,11 +348,11 @@ async def _execute_pipeline(
     custom_prompt: str | None, thinking_mode: bool, config: CoreConfig,
     task_id: str, run_outcome: RunOutcome, attempt_id: str | None = None,
 ) -> str | dict[str, Any]:
-    with span(
+    with Span(
         "pipeline",
         task_id=task_id,
         provider=str(config.models.ai_client),
-        bytes=_source_bytes(file_path),
+        bytes=file_bytes(file_path),
     ) as pipeline:
         try:
             resultado = await agente.execute(
@@ -459,11 +451,11 @@ async def process(
         tamanho_bytes=file_path.stat().st_size,
         modo=mode,
     )
-    job = span(
+    job = Span(
         "job",
         task_id=task_id,
         provider=str(config.models.ai_client),
-        bytes=_source_bytes(file_path),
+        bytes=file_bytes(file_path),
     )
 
     try:
