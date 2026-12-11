@@ -149,8 +149,35 @@ deliberately after retrieval, before downstream models/export/delivery; the
 planned TCP method uses the same extraction capability, while the committed
 regression uses the actual normalization handler.
 
+## Process-crash evidence (#900)
+
+[tests/test_core_process_recovery.py](../tests/test_core_process_recovery.py)
+covers the process-crash boundary this document leaves pending, under the same
+policy. A Core subprocess reaches `document.structure.extract` with the
+journal's operation id and bound authority; the Toolbox answers and retains the
+result; the process is killed with `SIGKILL` where it is about to commit the
+manifest checkpoint, so the answer is available while the Core has confirmed no
+progress.
+
+A second OS process resumes the same task in automatic recovery. It reads the
+retained result at the original authority under the original operation id
+(`X-Acessilia-Expected-Authority-Id`, fresh attempt id), sends no admission and
+executes no provider again. The media checkpoint the killed process committed
+is kept unchanged, the journal keeps its one row, and the rebuilt manifest is
+the one the extraction answered. The run then suspends with a documented
+reason, because the next work has no durable correlation: recovery still never
+invents an identity. The differential fake's request log, headers, executions
+and reads are the transport evidence; the harness and its recorded references
+are unchanged.
+
+This is one fault placement with one killed process. Reboot, power loss,
+concurrent interruption patterns, other operations and the wider campaign
+remain pending, as does qualifying a SQLite build at or above the ratified
+floor in the image: the test assumes a qualified build, exactly as
+`tests/conftest.py` does for the suite's journal tests.
+
 Local scripts, JSON results and logs are in `/tmp/f9-independent-review` and
-are not CI dependencies. This establishes the focal real TCP transport path,
-not process-crash/reboot/power-loss behavior, external provider behavior,
-end-to-end delivery or production storage qualification. Those integrated
-qualifications remain pending.
+are not CI dependencies. The local investigation establishes the focal real TCP
+transport path; #900 adds one abrupt process death to it. Reboot, power loss,
+external provider behavior, end-to-end delivery and production storage
+qualification remain pending.
