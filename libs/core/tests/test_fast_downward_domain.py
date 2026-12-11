@@ -264,7 +264,7 @@ def _composed_plan(problem: str, tmp_path: Path) -> list[str]:
         for name in ("recognize", "convert", "verbalize")
     ]
     # The catalogue snapshot is explicit, as on any production path.
-    snapshot = {"math.recognize@1", "math.convert@1", "math.verbalize@1"}
+    snapshot = {"math.recognize@2", "math.convert@1", "math.verbalize@1"}
     domain_text = compose(base, fragments, offered=snapshot).text
     actions = _solve(domain_text, (_FRAGMENTS / f"problem-{problem}.pddl").read_text(encoding="utf-8"), tmp_path)
     assert actions is not None, f"no plan for {problem}"
@@ -292,8 +292,8 @@ def test_fast_downward_calls_no_capability_when_every_representation_holds(tmp_p
 # Problems compiled from manifests by planning.causal_formulas, over the
 # production fragments: no obligation, no imposed order.
 
-_FULL = frozenset({"pdf.render@2", "math.recognize@1", "math.convert@2", "math.verbalize@2"})
-_PARTIAL = frozenset({"pdf.render@2", "math.recognize@1", "math.convert@2"})
+_FULL = frozenset({"pdf.render@3", "math.recognize@2", "math.convert@2", "math.verbalize@2"})
+_PARTIAL = frozenset({"pdf.render@3", "math.recognize@2", "math.convert@2"})
 _READERS = _FULL | {"vision.formula@1"}
 
 
@@ -402,7 +402,7 @@ def test_fast_downward_pilot_reuses_the_current_result_and_redoes_the_stale_one(
 
 
 def test_fast_downward_pilot_degrades_only_when_the_full_route_is_not_offered(tmp_path):
-    assert _pilot_plan([_pilot_formula()], tmp_path, offered=_PARTIAL - {"math.recognize@1"}) == [
+    assert _pilot_plan([_pilot_formula()], tmp_path, offered=_PARTIAL - {"math.recognize@2"}) == [
         "deliver-formula-degraded"
     ]
 
@@ -543,11 +543,11 @@ def test_fast_downward_loop_reads_by_vision_after_math_recognize_refuses(tmp_pat
         return ActionOutcome("succeeded")
 
     report = _loop(
-        {"pdf.render@2": crop, "math.recognize@1": refuse, "vision.formula@1": read,
+        {"pdf.render@3": crop, "math.recognize@2": refuse, "vision.formula@1": read,
          "math.convert@2": _recording("mathml", "<math/>"), "math.verbalize@2": _recording("verbalization", "a mais b")},
         formula=_pilot_formula(text="a mais b"), offered=_READERS,
     )
     assert report.outcome == "completed" and report.formulas == {"f1": "delivered"}
-    assert report.calls["pdf.render@2"] == 1 and report.calls["vision.formula@1"] == 1
+    assert report.calls["pdf.render@3"] == 1 and report.calls["vision.formula@1"] == 1
     # The refusal is local: nothing is withdrawn, and math.recognize spent no budget.
     assert report.replans == 1 and report.withdrawn == {}
