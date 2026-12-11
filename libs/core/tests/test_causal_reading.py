@@ -62,7 +62,7 @@ def _facts(manifest, element_id="f1"):
 
 
 def test_render_and_vision_are_registered_only_with_what_they_need(tmp_path):
-    assert "pdf.render@2" not in formula_action_registry(default_core_config())
+    assert "pdf.render@3" not in formula_action_registry(default_core_config())
     assert "vision.formula@1" not in formula_action_registry(default_core_config())
     assert registry(tmp_path, reader=lambda image, page: None).refs() == READERS
 
@@ -79,7 +79,7 @@ def test_the_vision_reader_ref_comes_from_its_fragment_not_from_the_sdk():
 def test_rendering_saves_the_crop_the_readers_read(tmp_path, toolbox):
     manifest = build_manifest([formula()], [])
     assert _facts(manifest) == {"has-region", "awaits-math-reading"}
-    assert call(registry(tmp_path), "pdf.render@2", manifest).status == "succeeded"
+    assert call(registry(tmp_path), "pdf.render@3", manifest).status == "succeeded"
     saved = manifest.elements[0].metadata["region_crop"]
     assert saved.startswith(str(tmp_path / "artifacts" / "regions"))
     assert Path(saved).read_bytes() == b"png"
@@ -98,7 +98,7 @@ def test_rendering_saves_the_crop_the_readers_read(tmp_path, toolbox):
 def test_a_box_the_renderer_refuses_is_declined_and_leaves_the_goals(tmp_path, toolbox, answer):
     toolbox.crops = [answer]
     manifest = build_manifest([formula()], [])
-    assert call(registry(tmp_path), "pdf.render@2", manifest).status == "declined"
+    assert call(registry(tmp_path), "pdf.render@3", manifest).status == "declined"
     element = manifest.elements[0]
     assert "region_crop" not in element.metadata and "pdf.render" in element.metadata["formula_reading_refused"]
     assert _facts(manifest) == frozenset() and pilot_formulas(manifest) == []
@@ -107,13 +107,13 @@ def test_a_box_the_renderer_refuses_is_declined_and_leaves_the_goals(tmp_path, t
 def test_a_missing_source_fails_the_crop_instead_of_ending_the_job(tmp_path, toolbox):
     toolbox.crops = [FileNotFoundError("source.pdf")]
     manifest = build_manifest([formula()], [])
-    assert call(registry(tmp_path), "pdf.render@2", manifest).status == "failed"
+    assert call(registry(tmp_path), "pdf.render@3", manifest).status == "failed"
     assert _facts(manifest) == {"has-region", "awaits-math-reading"}
 
 
 def test_a_toolbox_outage_is_unavailable_with_its_detail(tmp_path, toolbox):
     toolbox.crops = [ToolboxTimeout("the render took too long")]
-    outcome = call(registry(tmp_path), "pdf.render@2", build_manifest([formula()], []))
+    outcome = call(registry(tmp_path), "pdf.render@3", build_manifest([formula()], []))
     assert outcome.status == "unavailable" and "the render took too long" in outcome.message
 
 
@@ -123,7 +123,7 @@ def test_a_provider_output_invalid_crop_is_not_unavailable_but_escapes(tmp_path,
     # from the causal catalogue for the rest of the job.
     toolbox.crops = [ToolboxProviderOutputInvalid("bad schema")]
     with pytest.raises(ToolboxProviderOutputInvalid):
-        call(registry(tmp_path), "pdf.render@2", build_manifest([formula()], []))
+        call(registry(tmp_path), "pdf.render@3", build_manifest([formula()], []))
 
 
 def test_a_cancelled_crop_is_not_unavailable_but_escapes(tmp_path, toolbox):
@@ -132,7 +132,7 @@ def test_a_cancelled_crop_is_not_unavailable_but_escapes(tmp_path, toolbox):
     # pdf.render from the causal catalogue instead of letting it propagate.
     toolbox.crops = [ToolboxOperationCancelled("operation_cancelled")]
     with pytest.raises(ToolboxOperationCancelled):
-        call(registry(tmp_path), "pdf.render@2", build_manifest([formula()], []))
+        call(registry(tmp_path), "pdf.render@3", build_manifest([formula()], []))
     # No fallback: math.recognize (and, transitively, any vision call) never ran.
     assert toolbox.calls == ["crop"]
 
@@ -143,7 +143,7 @@ def test_a_cancelled_crop_is_not_unavailable_but_escapes(tmp_path, toolbox):
 def test_math_recognize_reads_the_crop_as_the_legacy_step_records_it(tmp_path, toolbox):
     toolbox.candidates = [[candidate(r"\alpha"), candidate(AGREEING)]]
     manifest = build_manifest([cropped(tmp_path, formula_recognition_failure="model_failed")], [])
-    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "succeeded"
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "succeeded"
     element = manifest.elements[0]
     assert element.text == AGREEING and element.metadata["formula_text_layer"] == TEXT_LAYER
     assert element.metadata["formula_recognition"]["method"] == "math.recognize"
@@ -156,7 +156,7 @@ def test_math_recognize_reads_the_crop_as_the_legacy_step_records_it(tmp_path, t
 def test_an_accepted_reading_without_markup_is_latex(tmp_path, toolbox, text):
     toolbox.candidates = [[candidate(text)]]
     manifest = build_manifest([cropped(tmp_path, text=text)], [])
-    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "succeeded"
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "succeeded"
     recognition = manifest.elements[0].metadata["formula_recognition"]
     assert recognition["revision"] == content_revision(manifest.elements[0])
     assert "latex_markup" not in manifest.elements[0].metadata
@@ -169,7 +169,7 @@ def test_a_reading_is_a_new_content_even_when_its_text_is_the_same(tmp_path, too
     toolbox.candidates = [[candidate(PLAIN)]]
     manifest = build_manifest([cropped(tmp_path, text=PLAIN, mathml="<math>old</math>")], [])
     assert "has-mathml" in _facts(manifest)
-    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "succeeded"
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "succeeded"
     assert manifest.elements[0].text == PLAIN and "mathml" not in manifest.elements[0].metadata
     assert _facts(manifest) == {"has-latex"}
 
@@ -180,7 +180,7 @@ def test_a_reading_is_a_new_content_even_when_its_text_is_the_same(tmp_path, too
 def test_a_refusal_of_math_recognize_is_declined_and_leaves_the_crop_to_another_reader(tmp_path, toolbox, answer):
     toolbox.candidates = [answer]
     manifest = build_manifest([cropped(tmp_path)], [])
-    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "declined"
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "declined"
     element = manifest.elements[0]
     assert element.text == TEXT_LAYER and "formula_recognition" not in element.metadata
     assert "math.recognize" in element.metadata["formula_reading_refused"]
@@ -190,7 +190,7 @@ def test_a_refusal_of_math_recognize_is_declined_and_leaves_the_crop_to_another_
 def test_a_malformed_refusal_record_is_read_as_none(tmp_path, toolbox):
     toolbox.candidates = [[]]
     manifest = build_manifest([cropped(tmp_path, formula_reading_refused="junk")], [])
-    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "declined"
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "declined"
     assert manifest.elements[0].metadata["formula_reading_refused"]["math.recognize"]["rejected"] == {}
     assert set(manifest.elements[0].metadata["formula_reading_refused"]) == {"math.recognize"}
 
@@ -198,7 +198,7 @@ def test_a_malformed_refusal_record_is_read_as_none(tmp_path, toolbox):
 def test_an_outage_of_math_recognize_is_unavailable(tmp_path, toolbox):
     toolbox.candidates = [MathCapabilityUnavailable("math.recognize", ToolboxTimeout("down"))]
     manifest = build_manifest([cropped(tmp_path)], [])
-    assert call(registry(tmp_path), "math.recognize@1", manifest) == ActionOutcome(
+    assert call(registry(tmp_path), "math.recognize@2", manifest) == ActionOutcome(
         "unavailable", "LaTeX: ToolboxTimeout"
     )
     assert "formula_reading_refused" not in manifest.elements[0].metadata
@@ -214,7 +214,7 @@ def test_an_outage_of_math_recognize_is_unavailable(tmp_path, toolbox):
 def test_a_crop_that_is_not_the_recorded_one_is_declined_and_forgotten(tmp_path, toolbox, spoil):
     manifest = build_manifest([cropped(tmp_path)], [])
     spoil(tmp_path / crop_path(manifest.elements[0]))
-    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "declined"
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "declined"
     assert toolbox.calls == []
     assert {"region_crop", "region_crop_ref"}.isdisjoint(manifest.elements[0].metadata)
     assert _facts(manifest) == {"has-region", "awaits-math-reading"}
@@ -230,7 +230,7 @@ def test_a_crop_outside_the_data_directory_is_not_read(tmp_path, toolbox):
     link.parent.mkdir(parents=True)
     link.symlink_to(outside)
     manifest = build_manifest([element], [])
-    assert call(registry(data_dir), "math.recognize@1", manifest).status == "declined"
+    assert call(registry(data_dir), "math.recognize@2", manifest).status == "declined"
     assert toolbox.calls == [] and "region_crop_ref" not in manifest.elements[0].metadata
 
 
@@ -252,7 +252,7 @@ def test_a_crop_path_that_cannot_be_resolved_is_declined_not_an_error(tmp_path, 
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "resolve", resolve)
-    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "declined"
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "declined"
     assert "region_crop_ref" not in manifest.elements[0].metadata
 
 
@@ -262,12 +262,12 @@ def test_a_symlink_loop_is_declined_not_an_error(tmp_path, toolbox):
     link.parent.mkdir(parents=True)
     link.symlink_to(link)
     manifest = build_manifest([element], [])
-    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "declined"
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "declined"
 
 
 def test_rendering_records_a_confined_content_addressed_reference(tmp_path, toolbox):
     manifest = build_manifest([formula()], [])
-    assert call(registry(tmp_path), "pdf.render@2", manifest).status == "succeeded"
+    assert call(registry(tmp_path), "pdf.render@3", manifest).status == "succeeded"
     element = manifest.elements[0]
     ref = element.metadata["region_crop_ref"]
     digest = hashlib.sha256(b"png").hexdigest()
@@ -283,7 +283,7 @@ def test_a_legacy_crop_path_alone_is_declined_so_the_region_is_cropped_again(tmp
     legacy = tmp_path / "legacy.png"
     legacy.write_bytes(b"png")
     manifest = build_manifest([formula(region_crop=str(legacy))], [])
-    assert call(registry(tmp_path), "math.recognize@1", manifest).status == "declined"
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "declined"
     assert toolbox.calls == [] and "region_crop" not in manifest.elements[0].metadata
     assert _facts(manifest) == {"has-region", "awaits-math-reading"}
 

@@ -191,7 +191,7 @@
         "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::formulas_to_recognize",
         "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::_classify_formula_regions",
         "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::_enrich_formula_latex",
-        "libs/core/src/acessilia_core/pipeline/enrichment/formula_recording.py::_first_agreeing_candidate"
+        "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py::_first_agreeing_candidate"
       ],
       "summary": "Recognition/classification, text-layer agreement and vision fallback are composed in Python with observed acceptance.",
       "disposition": "Do not encode model evaluation or document algorithms in PDDL; separate alternatives from acceptance."

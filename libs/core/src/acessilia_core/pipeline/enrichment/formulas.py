@@ -7,10 +7,23 @@ reclassifies or escalates it: inside the plan since core 0.3.19, as the
 ``classify-formula-regions`` obligation (#640, M4). ``_enrich_formula_latex`` then reads
 the LaTeX of the mathematical ones, inside the plan since core 0.3.15, as the
 ``formula-recognizer`` method of the document's ``recognize-formulas``
-obligation (#640, M3, #846): ``math.recognize`` first (through the SDK's
-formula steps, ADR-0017), each candidate gated by its agreement with the text
-layer, then the vision model as the fallback. The crop never falls back to the
-whole page, and an outage of ``math.recognize`` is paid once per document.
+obligation (#640, M3, #846): ``math.recognize@2`` first (through the SDK's
+formula steps, ADR-0017), whose ranked candidates carry the agreement the
+capability itself computed against the text-layer hint, then the vision model
+as the fallback. The crop never falls back to the whole page, and an outage of
+``math.recognize`` is paid once per document.
+
+The recognition is versioned (#1131, C-08): ``math.recognize@2`` answers an
+explicit outcome instead of a bare list, so the core reads what the provider
+stated rather than inferring it. ``legitimate_absence`` is a successful answer
+that the region holds no formula: it records ``no_formula_in_region`` and pays
+no vision fallback. An answer outside the contract -- an empty LaTeX without
+that explicit signal, a ``recognized`` result without a candidate -- is
+``ToolboxProviderOutputInvalid`` and propagates (ADR-0040), and cancellation
+is terminal (ADR-0035): neither is "no formula", and neither may reach the
+vision fallback. The capability also separates the equation number and scores
+the text-layer agreement, so this module no longer ranks candidates, compares
+LaTeX with a text layer or splits an equation number locally.
 Moved verbatim from the PDDL orchestrator once ADR-0017 was accepted (#402,
 phase 3, step 6).
 
@@ -41,8 +54,6 @@ from acessilia_core.config import (
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     LOG_PDDL_FORMULA_RECOGNIZE_EMPTY,
-    LOG_PDDL_FORMULA_RECOGNIZE_UNAVAILABLE,
-    LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES,
     LOG_PDDL_FORMULAS_FELL_BACK_TO_VISION,
     LOG_PDDL_FORMULAS_RECOGNIZED,
 )
@@ -54,22 +65,30 @@ from acessilia_core.manifest.builder import (
     reconcile_reclassified_element_processing_needs,
     separate_equation_number,
 )
-from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import element_crop_page, saved_crop_path
+from acessilia_core.pipeline.enrichment.formula_recording import (
+    _first_agreeing_candidate,
+    _MathReading,
+    _MathRecognizer,
+    _record_formula_recognition,
+    _TextLayerGate,
+)
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
 from acessilia_core.ports import RegionCache
-from acessilia_core.toolbox.toolbox_math_tools import (
-    MathCapabilityUnavailable,
-    toolbox_recognize_formula,
+from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
+from acessilia_sdk.operations.formula import FormulaCrop
+from acessilia_sdk.toolbox.clients.math import (
+    RECOGNIZE_LEGITIMATE_ABSENCE,
+    MathRecognition,
 )
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
-from docstruct.text.equations import preserve_equation_number, split_equation_number
+from docstruct.text.equations import preserve_equation_number
 from docstruct.text.latex import bare_latex as normalize_latex, latex_text_agreement
 
 
@@ -80,7 +99,7 @@ def _formula_recognition_crop(
     artifact_id: str | None = None,
     media_type: str | None = None,
     toolbox: ToolboxConfig,
-) -> tuple[bytes | None, int]:
+) -> tuple[FormulaCrop | None, int]:
     """Crop to feed the formula recognizer, or ``None`` when there is no usable box.
 
     A whole page is deliberately not a fallback: the chip models expect a
@@ -90,6 +109,11 @@ def _formula_recognition_crop(
     after planning, so a formula reaches this function without one (unless
     its text normalizes to empty). Everything else is the SDK's
     ``crop_formula_region`` on the element's provenance box (ADR-0017).
+
+    The crop carries the artifact the Toolbox stored, which is what
+    ``math.recognize@2`` takes by reference, and the bytes as well, which is
+    what the vision fallback reads. A saved crop has no artifact of its own,
+    so the recognition uploads those bytes instead.
     """
     page_number = element_crop_page(element, element.page_number)
     provenance = element.provenance[0] if element.provenance else None
@@ -97,7 +121,7 @@ def _formula_recognition_crop(
     saved = saved_crop_path(element)
     if saved is not None:
         try:
-            return saved.read_bytes(), page_number
+            return FormulaCrop(saved.read_bytes(), page_number), page_number
         except OSError:
             logger.warning("Formula crop unreadable for {}: {}", element.id, saved)
 
@@ -121,7 +145,11 @@ def _formula_recognition_crop(
             "Formula crop failed for {} ({}): {}", element.id, type(exc).__name__, exc
         )
         return None, page_number
-    return crop.image, page_number
+    if crop.image is None:
+        # The operation decided there is no crop (no usable box, a sliver, a
+        # refused region): the caller sees the same absence it always did.
+        return None, page_number
+    return crop, page_number
 
 
 def _reclassify_formula_picture(
@@ -200,15 +228,14 @@ async def _classify_formula_regions(
     Inside the plan since core 0.3.19, as the ``formula-region-classifier``
     method of the document's ``classify-formula-regions`` obligation (#640,
     M4); ``targets`` keeps it to the obligation's formulas (``None``: the
-    whole document). A formula already classified is not asked again.
+    whole document), and a formula already classified is not asked again.
 
-    A drawing is described once and reconciled as a picture.
-    A candidate the model explicitly cannot classify (``classification_uncertain``)
-    keeps its source content and goes to human review. A call that gives no
-    answer (open breaker, no crop, model failure or admission rejection) is no
-    evidence against mathematics: the candidate stays ``unclassified`` and
-    takes the formula path it took before this check, whose vision fallback can
-    still reclassify it.
+    A drawing is described once and reconciled as a picture; a candidate the
+    model explicitly cannot classify (``classification_uncertain``) keeps its
+    content and goes to human review; a call that gives no answer (open
+    breaker, no crop, model failure, admission rejection) is no evidence
+    against mathematics, so the candidate stays ``unclassified`` and takes the
+    formula path it took before this check.
     """
     candidates = [
         element for element in formulas_needing_classification(manifest)
@@ -220,46 +247,48 @@ async def _classify_formula_regions(
     agent = VisionAgent(mode=mode, region_cache=region_cache, toolbox=toolbox, models=models)
     progress_lock = asyncio.Lock()
 
+    async def inspect(element: ManifestElement) -> tuple[VisionOutput | None, bytes | None, str | None, list[str]]:
+        """The model's answer about the region, the region, why, and its errors."""
+        errors: list[str] = []
+        if breaker.open:
+            return None, None, "provider_blocked", errors
+        crop, page = await run_blocking(
+            _formula_recognition_crop, source_file, element,
+            artifact_id=_source_artifact_id(manifest),
+            media_type=manifest.source.media_type,
+            toolbox=toolbox,
+        )
+        image = crop.image if crop is not None else None
+        if not image:
+            return None, None, "crop_unavailable", errors
+        try:
+            output = await agent.describe_region(
+                image_bytes=image, classification="formula_candidate",
+                page_num=page, total_pages=len(manifest.pages), mode=mode,
+                full_budget=True, errors=errors,
+            )
+        except ModelCallRejected as error:
+            if isinstance(error, ModelCallClosed):
+                raise  # shutdown aborts the stage
+            found = str(error) or "model-call admission rejected"
+            return None, None, "admission_rejected", [found]
+        breaker.record(isinstance(output, VisionOutput))
+        return output, image, "model_failed", errors
+
     async def classify(element: ManifestElement) -> None:
         async with slots:
-            output = None
-            errors: list[str] = []
-            reason: str | None = "provider_blocked"
-            if not breaker.open:
-                reason = "crop_unavailable"
-                image, page = await run_blocking(
-                    _formula_recognition_crop, source_file, element,
-                    artifact_id=_source_artifact_id(manifest),
-                    media_type=manifest.source.media_type,
-                    toolbox=toolbox,
-                )
-                if image:
-                    reason = "model_failed"
-                    try:
-                        output = await agent.describe_region(
-                            image_bytes=image, classification="formula_candidate",
-                            page_num=page, total_pages=len(manifest.pages), mode=mode,
-                            full_budget=True, errors=errors,
-                        )
-                    except ModelCallRejected as error:
-                        if isinstance(error, ModelCallClosed):
-                            raise  # shutdown aborts the stage
-                        reason = "admission_rejected"  # local capacity, not provider
-                        errors.append(str(error) or "model-call admission rejected")
-                    else:
-                        breaker.record(isinstance(output, VisionOutput))
+            output, image, reason, errors = await inspect(element)
             status = "unclassified"
             if isinstance(output, VisionOutput):
                 if output.classification_uncertain:
                     status, reason = "unresolved", "classification_uncertain"
                 elif output.kind == "formula":
                     status, reason = "math", None
-                elif output.description:
+                elif output.description and image is not None:
                     _reclassify_formula_picture(
                         manifest, element, output, image, source="candidate_inspection"
                     )
                     return
-                # A validated description has non-whitespace text; no empty_description branch (#896).
             element.metadata["formula_classification"] = {
                 "status": status,
                 "reason": reason,
@@ -281,6 +310,10 @@ async def _classify_formula_regions(
     async with asyncio.TaskGroup() as group:
         for element in candidates:
             group.create_task(classify_and_notify(element))
+
+
+#: The classification statuses that decide a region; ``unclassified`` does not.
+_DECIDED = frozenset({"math", "unresolved"})
 
 
 def formulas_needing_classification(manifest: ProcessingManifest) -> list[ManifestElement]:
@@ -316,8 +349,6 @@ def formulas_needing_classification(manifest: ProcessingManifest) -> list[Manife
     ]
 
 
-#: The classification statuses that decide a region; ``unclassified`` does not.
-_DECIDED = frozenset({"math", "unresolved"})
 
 
 def formulas_to_classify(manifest: ProcessingManifest) -> list[str]:
@@ -402,13 +433,6 @@ def _formulas_needing_latex(manifest: ProcessingManifest) -> list[ManifestElemen
 
 
 @dataclass(frozen=True)
-class _MathReading:
-    latex: str
-    confidence: Any
-    rank: int
-
-
-@dataclass(frozen=True)
 class _VisionReading:
     latex: str
     confidence: Any
@@ -457,9 +481,11 @@ async def _enrich_formula_latex(
 
     # Resolved like ``ToolboxCapabilityClient``: an empty setting means the
     # registry default, which is the provider the request actually asked.
+    # The version-2 key is its own setting, so choosing the ``@2`` provider
+    # cannot move the ``@1`` default (#1131, C-08).
     recognize_provider = toolbox.providers[
-        "toolbox_math_recognize_provider"
-    ] or provider_default("toolbox_math_recognize_provider")
+        "toolbox_math_recognize_v2_provider"
+    ] or provider_default("toolbox_math_recognize_v2_provider")
     enrichment = _FormulaEnrichment(
         manifest=manifest,
         source_file=source_file,
@@ -547,7 +573,7 @@ class _FormulaEnrichment:
         self.total_pages = len(manifest.pages)
         self.artifact_id = _source_artifact_id(manifest)
         self.progress_lock = asyncio.Lock()
-        self.recognizer = _MathRecognizer(toolbox)
+        self.recognizer = _MathRecognizer(toolbox, toolbox_recognize_formula)
         #: Crops ``math.recognize`` answered without LaTeX, outside an outage.
         self.empty_answers = 0
 
@@ -598,30 +624,49 @@ class _FormulaEnrichment:
     async def _recognize_by_math(
         self,
         element: ManifestElement,
-        image_bytes: bytes,
+        crop: FormulaCrop,
         page_number: int,
         gate: _TextLayerGate,
     ) -> _MathReading:
-        candidates = await self.recognizer.recognize(image_bytes)
-        if not candidates and not self.recognizer.available:
-            # No reading from math.recognize because it was down, not
-            # because it answered without LaTeX.
-            element.metadata["formula_recognition_failure"] = "recognizer_unavailable"
-        elif not candidates and self.recognizer.available:
-            # An outage already warned once and skips this. No await separates
-            # ``recognize`` from this check, so the flag and counter cannot race.
-            self.empty_answers += 1
-            logger.debug(
-                t(LOG_PDDL_FORMULA_RECOGNIZE_EMPTY).format(
-                    element_id=element.id,
-                    page=page_number,
-                    provider=self.recognize_provider,
+        """``math.recognize@2``'s answer, read as the capability published it.
+
+        ``legitimate_absence`` is the provider stating that the region holds no
+        formula: a successful answer with no candidate and no fallback. Any
+        other ``recognized`` answer keeps at least one ranked candidate, and
+        the first whose agreement with the text layer the caller accepts is
+        the reading.
+        """
+        recognition = await self.recognizer.recognize(crop, gate.text_layer or None)
+        if recognition is None:
+            if not self.recognizer.available:
+                # No reading from math.recognize because it was down, not
+                # because it answered without LaTeX.
+                element.metadata["formula_recognition_failure"] = (
+                    "recognizer_unavailable"
                 )
+            else:
+                # An outage already warned once and skips this. No await
+                # separates ``recognize`` from this check, so the flag and
+                # counter cannot race. The Toolbox refused the image.
+                self.empty_answers += 1
+                logger.debug(
+                    t(LOG_PDDL_FORMULA_RECOGNIZE_EMPTY).format(
+                        element_id=element.id,
+                        page=page_number,
+                        provider=self.recognize_provider,
+                    )
+                )
+            return _MathReading(latex="", confidence=None, rank=1)
+        if recognition.outcome == RECOGNIZE_LEGITIMATE_ABSENCE:
+            return _MathReading(
+                latex="", confidence=None, rank=1, recognition=recognition, absent=True
             )
         latex, confidence, rank = _first_agreeing_candidate(
-            candidates, gate, "math.recognize"
+            recognition.candidates, gate, "math.recognize"
         )
-        return _MathReading(latex=latex, confidence=confidence, rank=rank)
+        return _MathReading(
+            latex=latex, confidence=confidence, rank=rank, recognition=recognition
+        )
 
     async def _fallback_to_vision(
         self,
@@ -659,7 +704,10 @@ class _FormulaEnrichment:
             )
             return _VisionReading(latex="", confidence=None, reclassified=True)
         if output.kind == "formula":
-            latex = gate.accept("vision", normalize_latex(output.formula_latex or ""))
+            reading = normalize_latex(output.formula_latex or "")
+            latex = gate.accept_local(
+                "vision", reading, _local_agreement(reading, gate.text_layer)
+            )
             return _VisionReading(
                 latex=latex, confidence=output.confidence, reclassified=False
             )
@@ -674,11 +722,18 @@ class _FormulaEnrichment:
         answer, ``provider_blocked`` (an open breaker), ``model_failed``, or
         ``admission_rejected`` (the local model-call runner was full). A run
         that records one is not cached (#544 review), as for pictures.
+
+        ``no_formula_in_region`` is not that kind of record: it is the
+        provider's explicit ``legitimate_absence``, so the formula keeps its
+        text, the step is a success for it, and the vision model is not paid to
+        guess again. ``ToolboxOperationCancelled`` and
+        ``ToolboxProviderOutputInvalid`` propagate from the recognition without
+        any fallback (ADR-0035, ADR-0040).
         """
         element.metadata.pop("formula_recognition_failure", None)
         async with self.slots:
             await self._report_progress(position, element)
-            image_bytes, page_number = await run_blocking(
+            crop, page_number = await run_blocking(
                 _formula_recognition_crop,
                 self.source_file,
                 element,
@@ -686,6 +741,7 @@ class _FormulaEnrichment:
                 media_type=self.manifest.source.media_type,
                 toolbox=self.toolbox,
             )
+            image_bytes = crop.image if crop is not None else None
             if not image_bytes:
                 # Said, as for a picture (#851 review): a box the Toolbox
                 # could not render is retryable; a formula without a page has
@@ -698,16 +754,21 @@ class _FormulaEnrichment:
             original_text = element.text or ""
             gate = _TextLayerGate(normalize_latex(original_text), self.agreement_min)
             method = "math.recognize"
-            reading = await self._recognize_by_math(
-                element, image_bytes, page_number, gate
-            )
+            reading = await self._recognize_by_math(element, crop, page_number, gate)
+            if reading.absent:
+                element.metadata["formula_recognition_failure"] = "no_formula_in_region"
+                return False
             latex, confidence, accepted_rank = (
                 reading.latex,
                 reading.confidence,
                 reading.rank,
             )
+            # Only a reading the capability produced carries its equation
+            # number and provenance; the fallback's reading is this process's.
+            recognition = reading.recognition if method == "math.recognize" else None
             if not latex:
                 method = "vision"
+                recognition = None
                 vision_reading = await self._fallback_to_vision(
                     element, image_bytes, page_number, gate
                 )
@@ -715,7 +776,7 @@ class _FormulaEnrichment:
                     return False
                 latex, confidence = vision_reading.latex, vision_reading.confidence
 
-        return _record_formula_recognition(
+        return _record_reading(
             element,
             latex=latex,
             method=method,
@@ -724,107 +785,54 @@ class _FormulaEnrichment:
             original_text=original_text,
             gate=gate,
             page_number=page_number,
+            recognition=recognition,
         )
 
 
-class _MathRecognizer:
-    """``math.recognize`` for one batch, whose outage is paid once.
+def _local_agreement(latex: str, text_layer: str) -> float | None:
+    """How well ``latex`` matches ``text_layer``: the shared comparison, run here.
 
-    The first call is serialized and every other crop waits for its answer,
-    so a batch that starts with the capability down pays the outage once
-    instead of once per crop; after it succeeds, the remaining calls only read
-    the flag and run concurrently. The first ``MathCapabilityUnavailable``
-    turns ``available`` off for the rest of the batch.
-
-    A batch is one call of the step: one ``recognize-formulas`` obligation
-    (#640, M3). A second obligation, for formulas found while the plan ran,
-    probes again, deliberately: the replan comes after other steps, and the
-    capability may have come back (#851 review).
+    Only the fallback's reading needs it: ``math.recognize@2`` scores its own
+    candidates and reports the score. ``None`` means there was nothing to
+    compare (no text layer, or no visible symbol on either side), which the
+    gate refuses when it has text-layer text to account for.
     """
-
-    def __init__(self, toolbox: ToolboxConfig) -> None:
-        self.toolbox = toolbox
-        self.available = True
-        self._probe = asyncio.Lock()
-        self._ready = asyncio.Event()
-
-    async def _call(self, image_bytes: bytes) -> list[dict[str, Any]]:
-        """One recognition call; an outage turns the flag off and means no LaTeX."""
-        try:
-            return await run_blocking(
-                toolbox_recognize_formula,
-                image_bytes,
-                toolbox=self.toolbox,
-                raise_on_unavailable=True,
-            )
-        except MathCapabilityUnavailable as exc:
-            self.available = False
-            # The full message names the provider and its HTTP status; the
-            # class alone ("ToolboxError") hides a failing sidecar.
-            logger.warning(t(LOG_PDDL_FORMULA_RECOGNIZE_UNAVAILABLE).format(error=exc))
-            return []
-
-    async def recognize(self, image_bytes: bytes) -> list[dict[str, Any]]:
-        """One crop's LaTeX candidates, best first, unless the document found the outage."""
-        if not self._ready.is_set():
-            async with self._probe:
-                if not self._ready.is_set():
-                    try:
-                        return await self._call(image_bytes)
-                    finally:
-                        self._ready.set()
-        if not self.available:
-            return []
-        return await self._call(image_bytes)
+    if not latex or not text_layer:
+        return None
+    return latex_text_agreement(latex, text_layer)
 
 
-class _TextLayerGate:
-    """Whether a recognition agrees with a formula's text layer, and what was refused.
+def _record_reading(
+    element: ManifestElement,
+    *,
+    latex: str,
+    method: str,
+    confidence: Any,
+    rank: int,
+    original_text: str,
+    gate: _TextLayerGate,
+    page_number: int,
+    recognition: MathRecognition | None = None,
+) -> bool:
+    """Record a reading, separating the fallback's own equation label first.
 
-    ``rejected`` maps each refused method (``math.recognize#2``) to its
-    agreement, ``None`` for no evidence; ``agreement`` is the score of the
-    accepted reading.
+    The vision model is in this process, so the label in its LaTeX is separated
+    here, with the shared comparison this module already pins (``docstruct``);
+    ``math.recognize@2`` separates its own and reports it with the reading.
     """
-
-    def __init__(self, text_layer: str, agreement_min: float) -> None:
-        self.text_layer = text_layer
-        self.agreement_min = agreement_min
-        self.rejected: dict[str, float | None] = {}
-        self.agreement: float | None = None
-
-    def accept(self, method: str, latex: str) -> str:
-        """``latex`` when it agrees with the text layer, else ``""``.
-
-        With text-layer text but no visible symbol on either side (``()``),
-        there is no evidence the recognition read the same formula, so it is
-        refused like a disagreement.
-        """
-        if not latex or not self.text_layer:
-            return latex
-        expression, _ = split_equation_number(latex)
-        score = latex_text_agreement(expression, self.text_layer)
-        if score is None or score < self.agreement_min:
-            self.rejected[method] = None if score is None else round(score, 3)
-            return ""
-        self.agreement = round(score, 3)
-        return latex
-
-
-def _first_agreeing_candidate(
-    candidates: list[dict[str, Any]], gate: _TextLayerGate, method: str
-) -> tuple[str, Any, int]:
-    """``(latex, confidence, rank)`` of the first ranked candidate the gate accepts.
-
-    Every candidate gets its turn at the gate before vision is paid: a
-    lower-ranked one that agrees with the text layer is still a recognition of
-    this crop. Refusals are recorded per rank (``math.recognize``,
-    ``math.recognize#2``...). ``("", None, 1)`` when none is accepted.
-    """
-    for rank, candidate in enumerate(candidates, start=1):
-        latex = gate.accept(method if rank == 1 else f"{method}#{rank}", candidate["latex"])
-        if latex:
-            return latex, candidate["confidence"], rank
-    return "", None, 1
+    if recognition is None:
+        latex = preserve_equation_number(latex, element.metadata)
+    return _record_formula_recognition(
+        element,
+        latex=latex,
+        method=method,
+        confidence=confidence,
+        rank=rank,
+        original_text=original_text,
+        gate=gate,
+        page_number=page_number,
+        recognition=recognition,
+    )
 
 
 async def _formula_by_vision(
@@ -857,43 +865,3 @@ async def _formula_by_vision(
     return output
 
 
-def _record_formula_recognition(
-    element: ManifestElement,
-    *,
-    latex: str,
-    method: str,
-    confidence: Any,
-    rank: int,
-    original_text: str,
-    gate: _TextLayerGate,
-    page_number: int,
-) -> bool:
-    """Fold a formula's recognition into it, or record why there is none; True when filled.
-
-    :class:`_FormulaEnrichment` documents ``metadata["formula_recognition"]``.
-    """
-    before = content_revision(element)
-    if gate.rejected:
-        logger.info(t(LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES).format(
-            element_id=element.id, page=page_number, rejected=gate.rejected,
-        ))
-    if not latex:
-        if gate.rejected:
-            element.metadata["formula_recognition"] = {
-                "method": "text-layer",
-                "rejected": gate.rejected,
-            }
-        return False
-    recognition: dict[str, Any] = {"method": method, "confidence": confidence}
-    if method == "math.recognize" and rank > 1:
-        recognition["rank"] = rank
-    if gate.text_layer:
-        # The replaced text exactly as the extractor delivered it.
-        element.metadata["formula_text_layer"] = original_text
-        recognition["text_agreement"] = gate.agreement
-    if gate.rejected:
-        recognition["rejected"] = gate.rejected
-    element.text = preserve_equation_number(latex, element.metadata)
-    element.metadata["formula_recognition"] = recognition
-    invalidate_derived_results(element, before=before)
-    return True

@@ -211,6 +211,42 @@ async def test_render_sends_clip_and_max_side(respx_mock, client):
     }
 
 
+_V3_DOCUMENT = {
+    **SAMPLE_RENDER_RESPONSE["document"],
+    "applied": True,
+    "binding": {
+        "request_fingerprint": "sha256:" + "0" * 64,
+        "input_digest": "sha256:" + "1" * 64,
+        "versions": {"composition": "1", "provider": "1.25.0"},
+    },
+}
+_SAMPLE_V3_RENDER_RESPONSE = {
+    **SAMPLE_RENDER_RESPONSE,
+    "capability": "pdf.render@3",
+    "document": _V3_DOCUMENT,
+}
+_NO_OP_DOCUMENT = {
+    "applied": False,
+    "no_op_reason": "already_within_scale",
+    "binding": {
+        "request_fingerprint": "sha256:" + "0" * 64,
+        "input_digest": "sha256:" + "1" * 64,
+        "versions": {"composition": "1", "provider": "1.25.0"},
+    },
+}
+
+
+def _form_version(route) -> str:
+    from urllib.parse import parse_qs
+
+    request = route.calls.last.request
+    body = request.content
+    if b"Content-Disposition" in body:
+        part = body.split(b'name="version"', 1)[1].split(b"\r\n\r\n", 1)[1]
+        return part.split(b"\r\n", 1)[0].decode()
+    return parse_qs(body.decode())["version"][0]
+
+
 _DOCUMENT = SAMPLE_RENDER_RESPONSE["document"]
 
 

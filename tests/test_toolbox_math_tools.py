@@ -51,6 +51,47 @@ SAMPLE_MATH_VERBALIZE_RESPONSE = {
 }
 
 
+def _recognized(*, outcome: str = "recognized", candidates: list | None = None) -> dict:
+    """A published ``artifact/math-recognition-result@2`` answer envelope."""
+    return {
+        "status": "succeeded",
+        "capability": "math.recognize@2",
+        "provider": "rapid-latex-ocr",
+        "document": {
+            "contract": "math-recognition@2",
+            "outcome": outcome,
+            "candidates": (
+                candidates
+                if candidates is not None
+                else [
+                    {
+                        "latex": "E = mc^2",
+                        "confidence": 0.9,
+                        "text_layer_agreement": 0.0,
+                    }
+                ]
+            ),
+            "equation_number": (
+                {"label": "", "stripped_latex": ""}
+                if outcome == "legitimate_absence"
+                else {"label": "1", "stripped_latex": "E = mc^2"}
+            ),
+            "provenance": {
+                "capability": "math.recognize",
+                "capability_version": 2,
+                "provider": "rapid-latex-ocr",
+                "provider_version": "1.0.4",
+                "docstruct_version": "0.6.2",
+                "cache_hit": False,
+                "recognition_mode": "remote_ocr",
+            },
+        },
+    }
+
+
+RECOGNIZED_V2 = _recognized()
+
+
 class TestMathTools:
     @respx.mock
     def test_convert_success(self):
@@ -146,10 +187,12 @@ class TestMathTools:
 
     @respx.mock
     def test_recognize_fallback(self):
-        """Invalid image → empty list (Toolbox offline)."""
+        """Toolbox offline → no recognition, not an exception (#1131)."""
         respx.route().mock(side_effect=httpx.ConnectError("synthetic offline provider"))
-        result = toolbox_recognize_formula(b"not-a-real-image", toolbox=toolbox_config())
-        assert result == []
+        assert (
+            toolbox_recognize_formula(b"not-a-real-image", toolbox=toolbox_config())
+            is None
+        )
 
     @respx.mock
     def test_recognize_unavailable_can_be_explicit(self):
@@ -161,56 +204,71 @@ class TestMathTools:
         assert excinfo.value.reason == "ToolboxProviderUnavailable"
 
     @respx.mock
-    def test_recognize_reads_a_latex_document(self):
-        """pp-formulanet and rapid-latex-ocr answer with one artifact/latex@1 expression."""
-        respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
-            return_value=httpx.Response(200, json={
-                "status": "succeeded",
-                "capability": "math.recognize@1",
-                "provider": "pp-formulanet",
-                "document": {"latex": r"\frac{1}{2}a t^{2}", "bbox": [0, 0, 438, 78]},
-            })
+    def test_recognize_reads_the_published_document(self):
+        """``math.recognize@2``: the outcome, the ranked candidates and the provenance."""
+        route = respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
+            return_value=httpx.Response(200, json=RECOGNIZED_V2)
         )
-        # The SDK step ranks the candidates: a missing confidence is None.
-        assert toolbox_recognize_formula(b"png", raise_on_unavailable=True, toolbox=toolbox_config()) == [
-            {"latex": r"\frac{1}{2}a t^{2}", "bbox": [0, 0, 438, 78], "confidence": None}
-        ]
+
+        found = toolbox_recognize_formula(
+            b"png", text_layer_hint="x2", raise_on_unavailable=True, toolbox=toolbox_config()
+        )
+
+        assert found is not None
+        assert found.outcome == "recognized"
+        assert [candidate.latex for candidate in found.candidates] == ["E = mc^2"]
+        assert found.candidates[0].confidence == 0.9
+        assert found.candidates[0].text_layer_agreement == 0.0
+        assert found.equation_number == {"label": "1", "stripped_latex": "E = mc^2"}
+        assert found.provenance.provider == "rapid-latex-ocr"
+        assert found.provenance.cache_hit is False
+        assert found.provenance.recognition_mode == "remote_ocr"
+        # The version is the one the capability was written against, and the
+        # text-layer hint travelled with the request (#1131). The upload is a
+        # multipart form, so both are form fields of the body.
+        body = route.calls.last.request.content
+        assert b'name="version"' in body and b"\r\n\r\n2\r\n" in body
+        assert b"text_layer_hint" in body
 
     @respx.mock
-    def test_recognize_reads_a_formula_list(self):
-        """docling-math lists the formulas of a page."""
-        formulas = [{"latex": "x^2", "confidence": 0.9, "page": 1, "bbox": [0, 0, 1, 1]}]
-        respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
-            return_value=httpx.Response(200, json={
-                "status": "succeeded",
-                "capability": "math.recognize@1",
-                "provider": "docling-math",
-                "document": {"formulas": formulas, "formula_count": 1, "raw_text": "x2"},
-            })
+    def test_recognize_sends_the_image_by_artifact_reference(self):
+        """The rendered region is never downloaded and re-uploaded (#1131)."""
+        route = respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
+            return_value=httpx.Response(200, json=RECOGNIZED_V2)
         )
-        assert toolbox_recognize_formula(b"png", toolbox=toolbox_config()) == formulas
+
+        toolbox_recognize_formula(
+            artifact_id="sha256:" + "a" * 64, toolbox=toolbox_config()
+        )
+
+        body = route.calls.last.request.content
+        assert b"artifact_id=sha256%3A" + b"a" * 64 in body
+        assert b"filename=" not in body
 
     @respx.mock
-    def test_recognize_returns_the_candidates_ranked_and_bare(self):
-        """The SDK step ranks: best first, delimiters stripped, empty LaTeX left out."""
+    def test_recognize_reads_legitimate_absence_as_an_answer(self):
+        """No formula in the region is a successful answer with no candidate."""
         respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
-            return_value=httpx.Response(200, json={
-                "status": "succeeded",
-                "capability": "math.recognize@1",
-                "provider": "docling-math",
-                "document": {"formulas": [
-                    {"latex": "$a$", "confidence": 0.4, "page": 1},
-                    {"latex": "  ", "confidence": 1.0},
-                    {"latex": "$$b$$", "confidence": 0.9, "page": 1},
-                    {"latex": "c"},
-                ]},
-            })
+            return_value=httpx.Response(
+                200, json=_recognized(outcome="legitimate_absence", candidates=[])
+            )
         )
-        assert toolbox_recognize_formula(b"png", toolbox=toolbox_config()) == [
-            {"latex": "b", "confidence": 0.9, "page": 1},
-            {"latex": "a", "confidence": 0.4, "page": 1},
-            {"latex": "c", "confidence": None},
-        ]
+
+        found = toolbox_recognize_formula(b"png", toolbox=toolbox_config())
+
+        assert found is not None
+        assert found.outcome == "legitimate_absence"
+        assert found.candidates == ()
+
+    @respx.mock
+    def test_an_answer_without_latex_and_without_an_outcome_is_invalid_output(self):
+        """Empty LaTeX is never read as an inferred absence (#1131)."""
+        respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
+            return_value=httpx.Response(200, json=_recognized(candidates=[]))
+        )
+
+        with pytest.raises(ToolboxProviderOutputInvalid):
+            toolbox_recognize_formula(b"png", toolbox=toolbox_config())
 
 
 class TestProviderOutputInvalid:
@@ -305,7 +363,7 @@ class TestRecognizeUnexpectedErrors:
     def test_a_bug_is_raised(self, monkeypatch, raise_on_unavailable):
         from acessilia_core.toolbox import toolbox_math_tools
 
-        async def broken(image_bytes, toolbox):
+        async def broken(image_bytes, artifact_id, text_layer_hint, toolbox):
             raise TypeError("a bug in the call")
 
         monkeypatch.setattr(toolbox_math_tools, "_recognize_formula_async", broken)
@@ -358,9 +416,9 @@ class TestSharedMathClient:
             created.append(client)
             return client
 
-        async def fake_recognize(client, _image_bytes):
+        async def fake_recognize(client, **_kwargs):
             seen.append(("recognize", client))
-            return SimpleNamespace(candidates=[{"latex": "x"}])
+            return SimpleNamespace(recognition=SimpleNamespace(candidates=()))
 
         async def fake_convert(client, _latex, *, direction):
             seen.append(("convert", client))
@@ -377,9 +435,8 @@ class TestSharedMathClient:
         monkeypatch.setattr(toolbox_math_tools, "convert_formula", fake_convert)
         monkeypatch.setattr(toolbox_math_tools, "verbalize_formula", fake_verbalize)
 
-        assert toolbox_recognize_formula(b"png", toolbox=toolbox_config()) == [
-            {"latex": "x"}
-        ]
+        found = toolbox_recognize_formula(b"png", toolbox=toolbox_config())
+        assert found is not None and found.candidates == ()
         assert toolbox_convert_latex("x", toolbox=toolbox_config()) == "converted"
         assert toolbox_verbalize_latex("x", toolbox=toolbox_config()) == "spoken"
 

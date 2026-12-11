@@ -15,9 +15,11 @@ reconciliation, as it did before planning until 0.3.14 (#846).
 
 The model call of the fallback is the core's ``VisionAgent``, so the method
 is ``transitional`` in ``LOCAL_METHODS`` until that call becomes a Toolbox
-capability (#804, #735). Its Toolbox calls (``math.recognize``, and
-``pdf.render`` for the crop) degrade per formula, so they are not
-requirements that could rule it out (#848).
+capability (#804, #735). Its Toolbox calls (``math.recognize@2``, and
+``pdf.render@3`` for the crop) degrade per formula, so they are not
+requirements that could rule it out (#848): the availability gate keeps
+reporting them as optional calls of ``formula-recognizer``, now at the
+versions this handler calls.
 
 The breaker, the region cache and the progress reporter are the run's
 (``RunPorts``), the ones the steps before planning use. The mode is the one
@@ -36,9 +38,15 @@ step raises, when the local model-call runner rejected a target
 (``failure_kind="admission_rejected"``, #828), and when none of its targets
 is in the manifest any more (``MSG_MATH_NO_FORMULA``).
 
-**Inside the step the strategy stays fixed:** ``math.recognize`` first, the
-vision model as the fallback, each reading gated by the text layer. The plan
-chooses, orders and accounts the step, not that strategy.
+**Inside the step the strategy stays fixed:** ``math.recognize@2`` first, the
+vision model as the fallback, each reading scored against the text layer by
+the capability itself. The plan chooses, orders and accounts the step, not
+that strategy. ``legitimate_absence`` -- the provider stating that a region
+holds no formula -- is a successful answer for that formula: it keeps its
+text, records ``no_formula_in_region`` and is not sent to the vision model.
+Cancellation and an answer outside the provider's contract propagate as they
+are (ADR-0035, ADR-0040): the step fails closed, with no local, secondary or
+vision fallback (#1131, C-08).
 
 **One probe per obligation.** ``math.recognize``'s outage is paid once per
 call of the method; a second obligation, for formulas found while the plan
@@ -141,6 +149,13 @@ def _outcome(element: ManifestElement, before: tuple[Any, Any]) -> str:
     return str(failure) if failure else "unchanged"
 
 
+#: The recognition versions whose retained outcomes this adapter delivers:
+#: ``@1`` for the runs recorded before the ``@2`` migration and ``@2`` after
+#: it, so a journal written on either side stays readable during the
+#: transition (#1131, C-08).
+DELIVERABLE_RECOGNITION_VERSIONS = frozenset({1, 2})
+
+
 def _deliver_formula_observations(
     delivery: FormulaRecognitionDelivery,
     operations: RemoteOperations | None,
@@ -155,8 +170,13 @@ def _deliver_formula_observations(
         raise CallCorrelationUnavailable("formula delivery requires the existing journal read port")
     correlated = cast(CorrelatedOperations, operations)
     for retained in delivery.read(obligation_id):
-        if (retained.call.capability_id, retained.call.capability_version) != ("math.recognize", 1):
-            raise ObservationBindingMismatch("formula delivery requires math.recognize@1")
+        if (
+            retained.call.capability_id != "math.recognize"
+            or retained.call.capability_version not in DELIVERABLE_RECOGNITION_VERSIONS
+        ):
+            raise ObservationBindingMismatch(
+                "formula delivery requires math.recognize@1 or math.recognize@2"
+            )
         delivery.deliver(deliver_operation_outcome(
             correlated, retained.call, retained.outcome,
             attempt_id=retained.attempt_id, plan_binding=retained.plan_binding,

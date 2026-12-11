@@ -99,6 +99,9 @@ def _render_inspection_region(
     )
     if number is None and page.page_count != 1:
         raise ValueError("Region page is missing or out of range")
+    if page.image is None or page.clip is None:
+        # Only ``shrink_to`` answers without a render, and this step sends none.
+        raise ValueError(f"Region render produced no image ({page.no_op_reason})")
     return page.image, number or 1, list(page.clip)
 
 
@@ -372,10 +375,13 @@ def _render_source_page(
     toolbox: ToolboxConfig,
 ) -> bytes:
     """The PNG of page ``number`` of a PDF, PNG or JPEG input, rendered by the Toolbox."""
-    return _toolbox_render(
+    page = _toolbox_render(
         source, number, media_type=media_type, dpi=dpi,
         artifact_id=artifact_id, toolbox=toolbox,
-    ).image
+    )
+    if page.image is None:
+        raise ValueError(f"Page render produced no image ({page.no_op_reason})")
+    return page.image
 
 
 def _inspect_page(

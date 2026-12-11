@@ -137,18 +137,81 @@ def build_orchestrator(*, max_replans: int = 0) -> PddlAccessibilityOrchestrator
     return orchestrator
 
 
-def install_formula_recognizer(monkeypatch, answer) -> None:
+def install_formula_recognizer(monkeypatch, answer, *, outcome=None) -> None:
     """Stand in for ``toolbox_recognize_formula`` with a provider ``answer(image, **kwargs)``.
 
-    The real function returns the SDK's ``recognize_formula`` candidates: the
-    provider's formulas ranked by ``ranked_latex_candidates``. The stand-in
-    applies the same ranking, so a test states what the provider said.
+    The real function reads the published ``artifact/math-recognition-result@2``
+    document: ranked candidates in bare LaTeX with the equation number already
+    separated, each scored against the ``text_layer_hint`` the request sent,
+    and the provenance that produced them. The Toolbox does that work, so the
+    stand-in reproduces it here -- with the same shared ``docstruct`` helpers --
+    and a test only states what the provider said.
+
+    ``answer`` returns the provider's readings, best first, as
+    ``{"latex", "confidence"}``. ``outcome`` states the published outcome
+    explicitly and defaults to ``recognized``; a test that wants the provider
+    to state that the region holds no formula passes
+    ``outcome="legitimate_absence"``.
+
+    A ``recognized`` document with no candidate is outside the published
+    contract -- the Toolbox answers one with a 502 (ADR-0040), which the seam
+    raises as ``ToolboxProviderOutputInvalid`` -- so the double only produces
+    it for a test that reads nothing, and never as an inferred absence.
     """
     from acessilia_core.pipeline.enrichment import formulas as formula_stage
-    from docstruct.text.latex import ranked_latex_candidates
+    from acessilia_sdk.toolbox.clients.math import (
+        MathRecognition,
+        RecognitionCandidate,
+        RecognitionProvenance,
+    )
+    from docstruct.text.equations import split_equation_number
+    from docstruct.text.latex import bare_latex, latex_text_agreement
 
-    def recognize(image, *, toolbox, **kwargs):
+    def describe(said, text_layer_hint):
+        candidates = []
+        number: dict[str, str] = {"label": "", "stripped_latex": ""}
+        for entry in said:
+            reading = str(entry.get("latex") or "")
+            if not reading.strip():
+                continue  # the contract has no empty reading
+            expression, label = split_equation_number(bare_latex(reading))
+            agreement = (
+                None
+                if text_layer_hint is None
+                else latex_text_agreement(expression, text_layer_hint)
+            )
+            candidates.append(
+                RecognitionCandidate(
+                    latex=expression,
+                    confidence=entry.get("confidence"),
+                    text_layer_agreement=agreement,
+                )
+            )
+            if label and not number["label"]:
+                number = {"label": label, "stripped_latex": expression}
+        resolved = outcome or "recognized"
+        if resolved == "legitimate_absence":
+            candidates, number = [], {"label": "", "stripped_latex": ""}
+        return MathRecognition(
+            outcome=resolved,
+            candidates=tuple(candidates),
+            equation_number=number,
+            provenance=RecognitionProvenance(
+                capability="math.recognize",
+                capability_version=2,
+                provider="rapid-latex-ocr",
+                provider_version="1.0.4",
+                docstruct_version="0.6.2",
+                cache_hit=False,
+                recognition_mode="remote_ocr",
+            ),
+        )
+
+    def recognize(image, *, artifact_id=None, text_layer_hint=None, toolbox, **kwargs):
         # The stand-in requires the run's ToolboxConfig, as the real function does.
-        return ranked_latex_candidates(answer(image, **kwargs))
+        said = answer(image, **kwargs)
+        # ``None`` is the seam's answer when the Toolbox refused the image: no
+        # recognition document to read, and no outage either.
+        return None if said is None else describe(said, text_layer_hint)
 
     monkeypatch.setattr(formula_stage, "toolbox_recognize_formula", recognize)

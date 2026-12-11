@@ -16,7 +16,7 @@
     },
     "latex": {
       "type": "string",
-      "description": "Original LaTeX source, when converted from LaTeX."
+      "description": "LaTeX expression associated with the result, when converted from LaTeX: the raw input passthrough under capability @1, or the canonical prepared form normalize_named_operators(bare_latex(expression)) under capability @2, as specified by the invoked capability manifest."
     },
     "direction": {
       "type": "string",
