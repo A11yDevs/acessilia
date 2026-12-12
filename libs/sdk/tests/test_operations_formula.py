@@ -6,14 +6,22 @@ Offline: respx answers ``pdf.render@3``, the PNG download, ``math.recognize@2``,
 
 from __future__ import annotations
 
+import ast
 import hashlib
+import inspect
 import json
+import os
+import subprocess
+import sys
+import warnings
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import parse_qs
 
 import httpx
 import pytest
 
+from acessilia_sdk.operations import formula
 from acessilia_sdk.operations.formula import (
     FormulaChain,
     FormulaText,
@@ -581,3 +589,159 @@ async def test_the_chain_stops_without_a_crop_or_a_candidate(respx_mock, pdf, ma
 async def test_the_candidate_is_one_based(pdf, math) -> None:
     with pytest.raises(ValueError, match="1-based"):
         await formula_chain(pdf, math, None, page_number=3, box=BOX, candidate=0)
+
+
+# --- deprecated alias (#1136) -----------------------------------------------
+
+_ALIAS = "acessilia_sdk.operations.formula"
+
+
+def _alias_warnings(caught) -> list[warnings.WarningMessage]:
+    return [w for w in caught if str(w.message).startswith(_ALIAS)]
+
+
+@pytest.mark.asyncio
+async def test_each_function_of_the_alias_warns_its_caller_once(
+    respx_mock, pdf, math
+) -> None:
+    """One ``DeprecationWarning`` per call, naming the function and the atomic
+    client, attributed to the caller's file; the chain does not add one per step."""
+    _mock_render(respx_mock)
+    _mock_math(respx_mock)
+
+    async def crop() -> None:
+        await crop_formula_region(pdf, None, page_number=3, box=BOX, artifact_id=SOURCE_ID)
+
+    async def recognize() -> None:
+        await recognize_formula(math, artifact_id=SOURCE_ID)
+
+    async def convert() -> None:
+        await convert_formula(math, "E = mc^2")
+
+    async def verbalize() -> None:
+        await verbalize_formula(math, "E = mc^2")
+
+    async def speak() -> None:
+        await speak_formula(math, "E = mc^2")
+
+    async def chain() -> None:
+        await formula_chain(pdf, math, None, page_number=3, box=BOX, artifact_id=SOURCE_ID)
+
+    for name, call, replacement in (
+        ("crop_formula_region", crop, "ToolboxPdfClient.render"),
+        ("recognize_formula", recognize, "ToolboxMathClient.recognize_v2_result"),
+        ("convert_formula", convert, "ToolboxMathClient.convert_result"),
+        ("verbalize_formula", verbalize, "ToolboxMathClient.verbalize_result"),
+        (
+            "speak_formula",
+            speak,
+            "ToolboxMathClient.convert_result, then ToolboxMathClient.verbalize_result",
+        ),
+        (
+            "formula_chain",
+            chain,
+            "ToolboxPdfClient.render, then ToolboxMathClient.recognize_v2_result, "
+            "convert_result and verbalize_result",
+        ),
+    ):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            await call()
+
+        (warning,) = _alias_warnings(caught)
+        assert warning.category is DeprecationWarning, name
+        assert str(warning.message) == f"{_ALIAS}.{name} is deprecated; call {replacement}"
+        assert warning.filename == __file__, name
+
+
+def test_the_public_functions_keep_their_signatures() -> None:
+    functions = {
+        crop_formula_region: (
+            "(pdf, source, *, page_number, box, artifact_id=None, dpi=200, "
+            "min_side=4.0, use_remote_cache=None)"
+        ),
+        recognize_formula: (
+            "(math, *, artifact_id=None, image=None, text_layer_hint=None, "
+            "region_target=None, separate_equation_number=True, use_remote_cache=None)"
+        ),
+        convert_formula: (
+            "(math, expression, *, direction='latex-to-mathml', use_remote_cache=None)"
+        ),
+        verbalize_formula: "(math, latex, *, language='pt-BR', use_remote_cache=None)",
+        speak_formula: "(math, latex, *, language='pt-BR', use_remote_cache=None)",
+        formula_chain: (
+            "(pdf, math, source, *, page_number, box, artifact_id=None, candidate=1, "
+            "dpi=200, min_side=4.0, language='pt-BR', text_layer_hint=None, "
+            "use_remote_cache=None)"
+        ),
+    }
+    for function, expected in functions.items():
+        signature = inspect.signature(function)
+        bare = signature.replace(
+            parameters=[
+                p.replace(annotation=inspect.Parameter.empty)
+                for p in signature.parameters.values()
+            ],
+            return_annotation=inspect.Signature.empty,
+        )
+        assert inspect.iscoroutinefunction(function), function.__name__
+        assert str(bare) == expected, function.__name__
+
+
+def test_the_alias_imports_no_docstruct() -> None:
+    tree = ast.parse(Path(formula.__file__).read_text(encoding="utf-8"))
+    imported = {
+        name
+        for node in ast.walk(tree)
+        for name in (
+            [alias.name for alias in node.names]
+            if isinstance(node, ast.Import)
+            else [node.module or ""]
+            if isinstance(node, ast.ImportFrom)
+            else []
+        )
+    }
+
+    assert imported, "the imports were read"
+    assert not [name for name in imported if name.split(".")[0] == "docstruct"]
+
+
+@pytest.mark.parametrize(
+    ("origin", "top", "bottom"),
+    [
+        ("TOPLEFT", 10.0, 90.0),
+        ("BOTTOMLEFT", 90.0, 10.0),
+        ("UNKNOWN", 90.0, 10.0),
+        ("UNKNOWN", 10.0, 90.0),
+        (None, 5.0, 5.0),
+        ("topleft", 1.0, 2.0),
+    ],
+)
+def test_the_origin_rule_agrees_with_docstruct(origin, top, bottom) -> None:
+    """The alias keeps docstruct's shared comparison without importing it."""
+    from docstruct.geometry.boxes import is_bottom_left
+
+    assert formula._is_bottom_left(origin, top, bottom) == is_bottom_left(
+        origin, top, bottom
+    )
+
+
+def test_importing_the_alias_and_the_command_line_does_not_warn() -> None:
+    """The warning belongs to a call: a script that only imports the module, or
+    runs another command, sees nothing."""
+    probe = (
+        "import warnings\n"
+        "with warnings.catch_warnings(record=True) as caught:\n"
+        "    warnings.simplefilter('always')\n"
+        "    import acessilia_sdk.cli, acessilia_sdk.operations.formula\n"
+        f"print([str(w.message) for w in caught if {_ALIAS!r} in str(w.message)])\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PYTHONPATH": str(Path(formula.__file__).parents[2])},
+    )
+
+    assert result.stdout.strip() == "[]"

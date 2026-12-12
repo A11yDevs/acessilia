@@ -9,8 +9,13 @@ from pathlib import Path
 import httpx
 import pytest
 
-from acessilia_sdk.toolbox import ToolboxTimeout
-from acessilia_sdk.toolbox.clients.math import ToolboxMathClient, recognized_formulas
+from acessilia_sdk.toolbox import ToolboxContractViolation, ToolboxTimeout
+from acessilia_sdk.toolbox.clients.math import (
+    ToolboxMathClient,
+    conversion_text,
+    recognized_formulas,
+    verbalization_text,
+)
 
 FIXTURE_IMAGE = Path(__file__).parent / "fixtures" / "sample.pdf"
 
@@ -320,3 +325,47 @@ def test_math_registry_pins_v2_for_convert_and_verbalize_and_keeps_recognize_v1(
     assert TOOLBOX_CAPABILITIES["math.verbalize"].output_schema == "verbalized@1"
     assert TOOLBOX_CAPABILITIES["math.recognize"].contract_version == 1
     assert TOOLBOX_CAPABILITIES["pdf.render"].contract_version == 2
+
+
+# conversion_text / verbalization_text: the answers the formula alias and the core
+# both read, kept here so neither owns the reading (#1136).
+
+
+@pytest.mark.parametrize(
+    ("document", "direction", "expected"),
+    [
+        ({"mathml": "<math/>", "latex": "x"}, "latex-to-mathml", "<math/>"),
+        ({"mathml": "<math/>", "latex": "x"}, "mathml-to-latex", "x"),
+        ({"mathml": "<math/>"}, "mathml-to-latex", ""),
+        ({}, "latex-to-mathml", ""),
+    ],
+)
+def test_conversion_text_reads_the_side_of_its_direction(document, direction, expected) -> None:
+    assert conversion_text({"document": document}, direction) == expected
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [{}, {"document": None}, {"document": []}, {"document": {"mathml": None}}, {"document": {"mathml": 5}}],
+)
+def test_conversion_text_refuses_an_answer_outside_the_contract(envelope) -> None:
+    """Not a formula without that text: a broken answer is reported as one."""
+    with pytest.raises(ToolboxContractViolation):
+        conversion_text(envelope)
+
+
+def test_conversion_text_refuses_an_unknown_direction() -> None:
+    with pytest.raises(ValueError, match="direction"):
+        conversion_text({"document": {"mathml": "x"}}, "sideways")
+
+
+def test_verbalization_text_reads_the_spoken_text() -> None:
+    assert verbalization_text({"document": {"verbalized": "x ao quadrado"}}) == "x ao quadrado"
+
+
+@pytest.mark.parametrize(
+    "envelope", [{}, {"document": None}, {"document": {"verbalized": None}}, {"document": {"verbalized": ["x"]}}]
+)
+def test_verbalization_text_refuses_an_answer_outside_the_contract(envelope) -> None:
+    with pytest.raises(ToolboxContractViolation):
+        verbalization_text(envelope)

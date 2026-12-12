@@ -15,17 +15,14 @@ and spoken text in the core (ADR-0007): an unavailable capability raises
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import TypeVar
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
-from acessilia_sdk.operations.formula import (
-    convert_formula,
-    recognize_formula,
-    verbalize_formula,
-)
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import (
     ToolboxError,
@@ -39,6 +36,8 @@ from acessilia_sdk.toolbox.clients.math import (
     RECOGNIZE_CAPABILITY,
     VERBALIZE_CAPABILITY,
     MathRecognition,
+    conversion_text,
+    verbalization_text,
 )
 
 T = TypeVar("T")
@@ -62,7 +61,7 @@ def toolbox_recognize_formula(
     toolbox: ToolboxConfig,
     raise_on_unavailable: bool = False,
 ) -> MathRecognition | None:
-    """Recognize the formula of one region: the SDK's ``recognize_formula``.
+    """Recognize the formula of one region through ``math.recognize@2``.
 
     Args:
         image_bytes: PNG/JPEG bytes of the region, for a caller that holds no
@@ -130,17 +129,24 @@ async def _recognize_formula_async(
     text_layer_hint: str | None,
     toolbox: ToolboxConfig,
 ) -> MathRecognition:
-    return (
-        await _with_math_client(
-            toolbox,
-            lambda client: recognize_formula(
-                client,
-                artifact_id=artifact_id,
-                image=image_bytes,
-                text_layer_hint=text_layer_hint,
-            ),
-        )
-    ).recognition
+    async def call(client: ToolboxMathClient) -> MathRecognition:
+        if artifact_id is not None:
+            return await client.recognize_v2_result(
+                artifact_id=artifact_id, text_layer_hint=text_layer_hint
+            )
+        if image_bytes is None:
+            raise ValueError("a formula recognition needs an artifact_id or an image")
+        # The capability takes a stored reference or a file, never inline
+        # bytes: a caller holding only the image uploads it from a temporary
+        # file, as the judge does.
+        with tempfile.TemporaryDirectory(prefix="acessilia-formula-") as directory:
+            path = Path(directory) / "formula.png"
+            path.write_bytes(image_bytes)
+            return await client.recognize_v2_result(
+                file_path=path, text_layer_hint=text_layer_hint
+            )
+
+    return await _with_math_client(toolbox, call)
 
 
 class MathCapabilityUnavailable(RuntimeError):
@@ -180,7 +186,7 @@ MSG_SPEECH_REJECTED: str = (
 def toolbox_convert_latex(
     latex: str, direction: str = "latex-to-mathml", *, toolbox: ToolboxConfig
 ) -> str:
-    """Convert LaTeX to MathML (or MathML to LaTeX): the SDK's ``convert_formula``.
+    """Convert LaTeX to MathML (or MathML to LaTeX) through ``math.convert``.
 
     Args:
         latex: LaTeX expression, or MathML for ``mathml-to-latex``.
@@ -210,18 +216,17 @@ def toolbox_convert_latex(
 
 
 async def _convert_latex_async(latex: str, direction: str, toolbox: ToolboxConfig) -> str:
-    return (
-        await _with_math_client(
-            toolbox,
-            lambda client: convert_formula(client, latex, direction=direction),
-        )
-    ).text
+    async def call(client: ToolboxMathClient) -> str:
+        envelope = await client.convert(latex, direction=direction)
+        return conversion_text(envelope, direction)
+
+    return await _with_math_client(toolbox, call)
 
 
 def toolbox_verbalize_latex(
     latex: str, language: str = "pt-BR", *, toolbox: ToolboxConfig
 ) -> str:
-    """Speak a LaTeX expression (pt-BR): the SDK's ``verbalize_formula``.
+    """Speak a LaTeX expression (pt-BR) through ``math.verbalize``.
 
     Args:
         latex: LaTeX expression.
@@ -249,12 +254,11 @@ def toolbox_verbalize_latex(
 
 
 async def _verbalize_latex_async(latex: str, language: str, toolbox: ToolboxConfig) -> str:
-    return (
-        await _with_math_client(
-            toolbox,
-            lambda client: verbalize_formula(client, latex, language=language),
-        )
-    ).text
+    async def call(client: ToolboxMathClient) -> str:
+        envelope = await client.verbalize(latex, language=language)
+        return verbalization_text(envelope)
+
+    return await _with_math_client(toolbox, call)
 
 
 __all__ = [

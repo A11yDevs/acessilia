@@ -213,14 +213,17 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 
 ## O SDK, para informação
 
-O SDK importa seis módulos do Docstruct. Os cinco computacionais são o "5"
-dos indicadores da #735:
+O SDK importa quatro módulos do Docstruct, três deles computacionais -- o "5"
+dos indicadores da #735, agora em três:
 
 - `docstruct.manifest` (contrato), em `toolbox/results/layout`;
-- `docstruct.geometry.boxes` e `docstruct.text.latex`, em
-  `operations/formula`;
 - `docstruct.fusion.payload` e `docstruct.policy`, em `operations/fusion`;
 - `docstruct.imaging`, em `toolbox/clients/pdf`.
+
+O `operations/formula` importava `docstruct.geometry.boxes` e
+`docstruct.text.latex`; desde a #1136 ele é um alias descontinuado que não
+importa docstruct (a transferência das decisões restantes é trabalho da #735,
+e o core mantém seus próprios usos de `docstruct`).
 
 Suas operações vão com o runtime operacional para a Toolbox (#735 fase 1,
 ADR-0028). O `tests/test_purity.py` do próprio SDK guarda suas dependências,

@@ -21,6 +21,12 @@ from acessilia_core.config import ToolboxConfig
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_sdk.toolbox.clients.pdf import check_renderable
 
+#: Resolution of a formula crop: chips read small subscripts better at 200 dpi.
+_FORMULA_CROP_DPI = 200
+#: Smallest side, in the units of the clip the Toolbox applied, of a usable
+#: formula crop; a thinner one is a rule or a dot, not a formula.
+_FORMULA_CROP_MIN_SIDE = 4.0
+
 if TYPE_CHECKING:
     from acessilia_sdk.operations.formula import FormulaCrop
     from acessilia_sdk.toolbox.clients.pdf import ClipOrigin, RenderedPage
@@ -115,31 +121,57 @@ def _toolbox_formula_crop(
     artifact_id: str | None = None,
     toolbox: ToolboxConfig,
 ) -> FormulaCrop:
-    """The SDK's ``crop_formula_region`` with the run's ``toolbox``.
+    """The formula crop, over ``pdf.render@3``, with the run's ``toolbox``.
 
-    A box that cannot be used is no crop, silently and for any source, as
-    before the operation existed: it is checked before the source. The source
-    is then checked as for ``_toolbox_render`` (``ValueError``), and the
-    operation decides the crop (200 dpi, the box as the clip, a sliver is no
-    crop) and raises the Toolbox's errors as they are. The client resends a
-    source the Toolbox lost (``_render_client``). What to do with a failure is
-    the caller's decision.
+    The box travels as ``raw_clip`` with ``clip_min_side`` and ``clip_policy``,
+    so the Toolbox -- never this core -- applies the best-effort crop and
+    refuses an unusable region as one ``invalid_input`` (#1131). A box that
+    cannot be used is no crop, silently and for any source, as before the
+    operation existed: it is checked before the source. The source is then
+    checked as for ``_toolbox_render`` (``ValueError``), and the crop is
+    :data:`_FORMULA_CROP_DPI` with a sliver (below :data:`_FORMULA_CROP_MIN_SIDE`)
+    counted as no crop. The Toolbox's errors are raised as
+    they are; the client resends a source the Toolbox lost (``_render_client``).
+    What to do with a failure is the caller's decision.
+
+    ``FormulaCrop`` is the result type the enrichment reads (it stays in the
+    deprecated SDK alias until that module is removed); this function calls
+    no deprecated operation.
     """
-    from acessilia_sdk.operations.formula import FormulaCrop, crop_formula_region
+    from acessilia_sdk.operations.formula import FormulaCrop
     from acessilia_sdk.runtime import run_sync
+    from acessilia_sdk.toolbox.clients.pdf import RENDER_CLIP_POLICY
     from docstruct.geometry.boxes import best_effort_clip
 
-    if best_effort_clip(box)[0] is None:
+    clip, origin = best_effort_clip(box)
+    if clip is None:
         return FormulaCrop(None, page_number, reason="no usable box")
     check_renderable(source, media_type)
 
     async def crop() -> FormulaCrop:
         client = _render_client(artifact_id, toolbox)
         try:
-            return await crop_formula_region(
-                client, source, page_number=page_number, box=box, artifact_id=artifact_id
+            page = await client.render(
+                source,
+                artifact_id,
+                page_number=page_number,
+                dpi=_FORMULA_CROP_DPI,
+                raw_clip=clip,
+                raw_clip_origin=origin,
+                clip_min_side=_FORMULA_CROP_MIN_SIDE,
+                clip_policy=RENDER_CLIP_POLICY,
             )
         finally:
             await client.close()
+        if page.image is None or page.clip is None:
+            # Only ``shrink_to`` answers without a render, and this call sends
+            # none: an answer without an image is outside what the crop can use.
+            return FormulaCrop(None, page_number, reason="no render")
+        left, top, right, bottom = page.clip
+        if right - left < _FORMULA_CROP_MIN_SIDE or bottom - top < _FORMULA_CROP_MIN_SIDE:
+            return FormulaCrop(None, page_number, page.clip, reason="crop too small")
+        return FormulaCrop(
+            page.image, page_number, page.clip, artifact_id=page.artifact_id
+        )
 
     return run_sync(crop())

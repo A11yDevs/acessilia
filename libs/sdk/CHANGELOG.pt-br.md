@@ -43,6 +43,23 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   mapeamento em dia com essa versão. Nenhum erro público novo, nenhuma mudança
   na semântica existente de `upload_too_large`, e a fixture de contrato do SDK
   agora fixa o par.
+- **Descontinuado** `acessilia_sdk.operations.formula`: `crop_formula_region`,
+  `recognize_formula`, `convert_formula`, `verbalize_formula`, `speak_formula`
+  e `formula_chain` emitem um `DeprecationWarning` quando aguardadas (`await`)
+  e, no mais, se comportam como antes. Chame `ToolboxPdfClient.render` (a caixa
+  como `raw_clip`), `ToolboxMathClient.recognize_v2_result`, `convert` e
+  `verbalize` no lugar; nenhuma capacidade composta as substitui. O módulo não
+  importa mais docstruct: seu tipo de caixa é estrutural e sua regra de origem
+  é local, fixada contra a comparação do próprio docstruct por um teste. O
+  comando `formula` não mudou e não avisa. O alias é removido quando não restar
+  nenhum chamador do próprio projeto e pelo menos uma versão minor do SDK
+  tiver sido lançada com a descontinuação, ou na próxima versão major do SDK,
+  o que ocorrer primeiro; `FormulaCrop` e `Step` então passam a módulos
+  próprios. O README informa os consumidores conhecidos (#1136, D-F3-5).
+- **Adicionado** `conversion_text` e `verbalization_text` em
+  `acessilia_sdk.toolbox.clients.math`: os leitores de uma resposta de
+  `math.convert` (por direção) e de uma resposta de `math.verbalize`, movidos
+  das operações de fórmula para que o core e o alias os leiam do mesmo jeito.
 - **Descontinuado** `acessilia_sdk.operations.page_judge`: `render_judge_page`,
   `judge_page` e `page_judgement` emitem um `DeprecationWarning` quando
   aguardadas (`await`) e, no mais, se comportam como antes. Chame

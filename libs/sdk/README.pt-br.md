@@ -58,7 +58,7 @@ O `__all__` de cada módulo é a API pública do SDK ([ADR-0018](../../docs/adr/
 | `acessilia_sdk.toolbox.catalog` | `fetch_catalog`, `read_catalog`, `CatalogSnapshot`, `Requirement`, `missing_requirements`, `CatalogCache` — o catálogo publicado, as verificações contra ele (que só restringem) e o cache do último snapshot válido |
 | `acessilia_sdk.toolbox.vlm` | `vlm_gateway_base_url`, `vlm_provider_healthy`, `VLM_GATEWAY_PATH` — o gateway VLM da Toolbox, uma rota de chat compatível com OpenAI que não é capacidade, e a saúde do seu provider ([ADR-0012](../../docs/adr/0012-agents-reach-the-vlm-through-the-toolbox.pt-br.md)) |
 | `acessilia_sdk.toolbox.errors` | `ToolboxError` e subclasses, incluindo `ToolboxUnavailable` (todos os endpoints falharam; `causes` lista cada falha) |
-| `acessilia_sdk.operations.formula` | `formula_chain` — recorta a caixa de uma fórmula (raw_clip do `pdf.render@3` com clip_min_side, nunca a página inteira), reconhece (`math.recognize@2` por referência de artefato, candidatos ordenados pela Toolbox), converte e verbaliza o candidato escolhido; cada passo é uma função própria (`crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula`, e `speak_formula` para os dois) que informa um `Step` (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; `FormulaCrop`, `FormulaRecognition`, `FormulaText`, `FormulaSpeech`, `FormulaChain`, `raw_clip`, `FORMULA_CROP_DPI`, `FORMULA_CROP_MIN_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
+| `acessilia_sdk.operations.formula` | **Alias descontinuado** ([veja abaixo](#alias-descontinuado-da-cadeia-de-fórmulas)). `formula_chain` — recorta a caixa de uma fórmula (raw_clip do `pdf.render@3` com clip_min_side, nunca a página inteira), reconhece (`math.recognize@2` por referência de artefato, candidatos ordenados pela Toolbox), converte e verbaliza o candidato escolhido; cada passo é uma função própria (`crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula`, e `speak_formula` para os dois) que informa um `Step` (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; `FormulaCrop`, `FormulaRecognition`, `FormulaText`, `FormulaSpeech`, `FormulaChain`, `raw_clip`, `FORMULA_CROP_DPI`, `FORMULA_CROP_MIN_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
 | `acessilia_sdk.operations.page_judge` | **Alias descontinuado** ([veja abaixo](#alias-descontinuado-do-juiz-de-página)). `page_judgement` — renderiza uma página inteira para o juiz (`pdf.render`, 144 dpi, lado maior de 1600 px) e pergunta ao `document.adjudicate.page` qual de duas transcrições ela contém, lendo a resposta; cada passo é uma função própria (`render_judge_page`, `judge_page`) que informa um passo (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; uma resposta sem probabilidade válida é um julgamento cujo `p_b` é None, não uma decisão; `JudgePage`, `PageJudgement`, `PageJudgementChain`, `JUDGE_PAGE_DPI`, `JUDGE_PAGE_MAX_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
 | `acessilia_sdk.operations.fusion` | `extract_dual_fused` — executa dois clientes `document.structure.extract` em paralelo (reutilizando id de artefato com fallback para upload quando ausente) e funde ambos os payloads com `docstruct.fusion.payload`; devolve `DualFusionResult` (`payload`, `fused`, `failures`, `artifact_fallbacks`, `steps`) ou levanta `DualFusionUnavailable` com os erros dos dois provedores quando nenhum tem sucesso. Um cancelamento de qualquer provedor nunca degrada nem se combina em `DualFusionUnavailable`: sempre se propaga inalterado, cancelando ou aguardando antes a tarefa da chamada irmã ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md), #1003) |
 | `acessilia_sdk.runtime` | `run_sync` — executa uma coroutine a partir de código síncrono, dentro ou fora de um event loop, preservando contextvars na worker thread |
@@ -90,6 +90,34 @@ as substitui.
   próprio projeto e pelo menos uma versão minor do SDK tiver sido lançada com a
   descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro. A
   remoção é anunciada no [changelog](CHANGELOG.pt-br.md).
+
+### Alias descontinuado da cadeia de fórmulas
+
+`acessilia_sdk.operations.formula` é um alias descontinuado sobre quatro
+capacidades publicadas (#1136, decisão D-F3-5, opção A). As seis funções se
+comportam como antes e emitem um `DeprecationWarning` quando aguardadas
+(`await`). Nenhuma capacidade composta as substitui.
+
+| Descontinuada | Chame no lugar |
+|---|---|
+| `crop_formula_region` | `ToolboxPdfClient.render` (`pdf.render@3`), com a caixa como `raw_clip`, `clip_min_side` e `clip_policy="best_effort"` |
+| `recognize_formula` | `ToolboxMathClient.recognize_v2_result` (`math.recognize@2`) |
+| `convert_formula` | `ToolboxMathClient.convert` (`math.convert`), lida com `conversion_text` |
+| `verbalize_formula` | `ToolboxMathClient.verbalize` (`math.verbalize`), lida com `verbalization_text` |
+| `speak_formula` | `convert_formula` e depois `verbalize_formula` |
+| `formula_chain` | as quatro chamadas acima, nessa ordem |
+
+- **Consumidores conhecidos:** `python -m acessilia_sdk formula`, que roda a
+  mesma composição e não avisa; o harness de benchmark
+  (`scripts/bench/toolbox.py`); e os testes do alias neste repositório. O core
+  chama os clientes e leitores por conta própria, mantendo `FormulaCrop` como o
+  tipo de resultado que o enriquecimento lê. Não se conhecem consumidores fora
+  do repositório.
+- **Critério de saída:** o alias é removido quando não restar nenhum chamador do
+  próprio projeto e pelo menos uma versão minor do SDK tiver sido lançada com a
+  descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro.
+  `FormulaCrop` e `Step` então passam a módulos próprios. A remoção é anunciada
+  no [changelog](CHANGELOG.pt-br.md).
 
 ## Configurar um cliente
 
@@ -239,7 +267,8 @@ python -m acessilia_sdk $TB formula --file doc.pdf --page 3 --box 72,410,310,438
 python -m acessilia_sdk $TB judge --file doc.pdf --page 2 --candidate-a-file a.md --candidate-b-file b.md --page-output page2.png
 ```
 
-**O `formula` roda o `acessilia_sdk.operations.formula.formula_chain`**
+**O `formula` roda a composição do `acessilia_sdk.operations.formula`**
+(`formula_chain`, descontinuada como função; o comando não)
 ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) e
 imprime cada passo em JSON: o recorte (página, recorte aplicado, tamanho, ou
 por que não há recorte), os candidatos ordenados, o LaTeX escolhido

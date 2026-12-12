@@ -44,6 +44,50 @@ def _latex_upload(latex: str) -> tuple[str, bytes, str]:
     return ("formula.tex", latex.encode("utf-8"), "text/plain")
 
 
+#: The key of ``math.convert``'s answer that holds each direction's result.
+DIRECTION_KEYS = {"latex-to-mathml": "mathml", "mathml-to-latex": "latex"}
+
+
+def _answer_text(envelope: Any, key: str, capability: str) -> str:
+    """The ``key`` of the answer's document; ``""`` when absent.
+
+    Anything outside the contract raises :class:`ToolboxContractViolation`
+    rather than passing for a formula without that text (a silent degradation).
+    """
+    document = envelope.get("document") if isinstance(envelope, dict) else None
+    if not isinstance(document, dict):
+        raise ToolboxContractViolation(
+            f"{capability} answered without a document object: {type(document).__name__}"
+        )
+    value = document.get(key, "")
+    if not isinstance(value, str):
+        raise ToolboxContractViolation(
+            f"{capability} answered a {key!r} that is not text: {type(value).__name__}"
+        )
+    return value
+
+
+def conversion_text(envelope: Any, direction: str = "latex-to-mathml") -> str:
+    """The converted text of a ``math.convert`` answer, read by ``direction``.
+
+    ``latex-to-mathml`` reads the answer's ``mathml``, ``mathml-to-latex`` its
+    ``latex``; any other direction is a ``ValueError``, before anything is
+    read. An absent key is ``""``; an answer outside the contract -- no
+    document object, or a value that is not text -- raises
+    :class:`ToolboxContractViolation`, never a silent empty text.
+    """
+    if direction not in DIRECTION_KEYS:
+        raise ValueError(
+            f"direction must be one of {sorted(DIRECTION_KEYS)}, not {direction!r}"
+        )
+    return _answer_text(envelope, DIRECTION_KEYS[direction], CONVERT_CAPABILITY)
+
+
+def verbalization_text(envelope: Any) -> str:
+    """The spoken text of a ``math.verbalize`` answer, read like ``conversion_text``."""
+    return _answer_text(envelope, "verbalized", VERBALIZE_CAPABILITY)
+
+
 def recognized_formulas(document: Any) -> list[dict[str, Any]]:
     """The formulas of a ``math.recognize`` document, as a list.
 
@@ -537,6 +581,7 @@ def recognition_payload(document: Any) -> MathRecognition:
 
 __all__ = [
     "CONVERT_CAPABILITY",
+    "DIRECTION_KEYS",
     "RECOGNIZE_CAPABILITY",
     "RECOGNIZE_LEGITIMATE_ABSENCE",
     "RECOGNIZE_OUTCOMES",
@@ -549,7 +594,9 @@ __all__ = [
     "RecognitionCandidate",
     "RecognitionProvenance",
     "ToolboxMathClient",
+    "conversion_text",
     "recognized_formulas",
     "recognition_document",
     "recognition_payload",
+    "verbalization_text",
 ]

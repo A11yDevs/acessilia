@@ -897,6 +897,22 @@ def test_formula_runs_the_chain_and_prints_every_step(pdf, tmp_path) -> None:
     assert 'filename="source.pdf"' in _form(routes["render"].calls.last.request)
 
 
+def test_formula_does_not_warn_about_the_deprecated_alias(pdf) -> None:
+    """``formula_chain`` is deprecated as a function (#1136); the command that
+    runs the same composition prints what it printed, and nothing else."""
+    with warnings.catch_warnings(), respx.mock() as router:
+        warnings.filterwarnings("error", r"acessilia_sdk\.", DeprecationWarning)
+        _serve_formula_chain(router)
+        status, out, err = _run(
+            "--endpoint", A, "formula", "--file", str(pdf), "--page", "2",
+            "--box", "100,200,300,240", "--origin", "TOPLEFT",
+            "--recognize-provider", "rapid-latex-ocr",
+        )
+
+    assert (status, err) == (0, "")
+    assert json.loads(out)["latex"] == "x^2"
+
+
 def test_formula_without_a_usable_box_prints_no_crop_and_sends_nothing(pdf) -> None:
     with respx.mock(assert_all_called=False) as router:
         routes = _serve_formula_chain(router)
