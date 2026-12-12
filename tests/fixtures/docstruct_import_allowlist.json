@@ -207,9 +207,6 @@
       "libs/core/src/acessilia_core/pipeline/enrichment/common.py": [
         "best_effort_clip"
       ],
-      "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py": [
-        "holds_point"
-      ],
       "libs/core/src/acessilia_core/pipeline/toolbox.py": [
         "PageBox",
         "best_effort_clip"
@@ -296,9 +293,6 @@
         "raw_rows_from_table_ast",
         "table_ast_from_rows"
       ],
-      "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py": [
-        "TABLE_SECTIONS"
-      ],
       "libs/core/src/acessilia_core/pipeline/handlers/content.py": [
         "raw_rows_from_table_ast"
       ],
@@ -349,18 +343,6 @@
       ]
     }
   },
-  "docstruct.text.inline_math": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py": [
-        "Placement",
-        "assign_runs_to_cells",
-        "detect_inline_math_by_page",
-        "splice_inline_math",
-        "top_left_box"
-      ]
-    }
-  },
   "docstruct.text.latex": {
     "class": "algorithm",
     "files": {
@@ -392,14 +374,6 @@
       "libs/core/src/acessilia_core/pipeline/formula_conversions.py": [
         "block_prose",
         "inline_math_sources"
-      ]
-    }
-  },
-  "docstruct.text.negation_overlay": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py": [
-        "is_detached_overlay"
       ]
     }
   },
@@ -444,6 +418,14 @@
         "is_confirmed_logo_description",
         "is_document_artifact",
         "scene_text_residue"
+      ]
+    }
+  },
+  "docstruct.text.negation_overlay": {
+    "class": "algorithm",
+    "files": {
+      "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py": [
+        "is_detached_overlay"
       ]
     }
   }

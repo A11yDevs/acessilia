@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 import unicode_repair_support
 from core_config_support import core_config, document_config, toolbox_config
+from inline_math_support import InlineMathRecorder
 
 from acessilia_core.i18n import reset_request_locale, set_request_locale
 from acessilia_core.manifest.builder import (
@@ -267,24 +268,21 @@ def test_the_restored_block_is_marked_by_the_inline_math_step(tmp_path, monkeypa
             "origin": [x, baseline],
         }
 
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        return {1: {
-            "page_number": 1, "width": W, "height": H, "rotation": 0,
-            "lines": [{"bbox": [0, 0, 0, 0], "spans": [
-                span("The relation ", "CMR12", 40),
-                span("h", "CMMI12", 117.74),
-                span("̸", "CMSY10", 123.72),
-                span(" = 0", "CMR12", 123.72),
-                span(" holds.", "CMR12", 147.64),
-            ]}],
-        }}
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
+    InlineMathRecorder(spans={1: {
+        "page_number": 1, "width": W, "height": H, "rotation": 0,
+        "lines": [{"bbox": [0, 0, 0, 0], "spans": [
+            span("The relation ", "CMR12", 40),
+            span("h", "CMMI12", 117.74),
+            span("̸", "CMSY10", 123.72),
+            span(" = 0", "CMR12", 123.72),
+            span(" holds.", "CMR12", 147.64),
+        ]}],
+    }}).install(monkeypatch)
 
     # The inline math step of the replan (#640, M4b) marks the restored block.
     asyncio.run(inline_math_stage._enrich_inline_math(
         manifest, tmp_path / "doc.pdf", document_config(),
-        inline_math_stage.run_text_spans(RunPorts.none(), manifest, tmp_path / "doc.pdf", toolbox_config()),
+        toolbox=toolbox_config(), ports=RunPorts.none(),
     ))
 
     rescued = next(e for e in manifest.elements if e.text and "relation" in e.text)

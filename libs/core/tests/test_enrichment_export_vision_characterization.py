@@ -28,7 +28,6 @@ from acessilia_core.pipeline.enrichment import formulas as formula_enrichment
 from acessilia_core.pipeline.enrichment.inline_math import (
     _is_prose_inline_math_candidate,
     _is_table_inline_math_candidate,
-    _table_text_cells,
 )
 from acessilia_core.pipeline.handlers.inspection import (
     _resolve_region_page_number,
@@ -167,7 +166,13 @@ class TestInlineMathAndInspectionHelpersCharacterization:
             },
         ).model_copy(update={"provenance": [boxed]})
         assert _is_table_inline_math_candidate(table) is True
-        assert [c["text"] for c in _table_text_cells(table)] == ["H1", "B1"]
+        assert [
+            cell["text"]
+            for section in table.metadata["table_ast"].values() if isinstance(section, list)
+            for row in section if isinstance(row, dict)
+            for cell in row.get("cells") or []
+            if isinstance(cell, dict) and isinstance(cell.get("text"), str)
+        ] == ["H1", "B1"]
 
     def test_region_page_and_clip_validators_reject_invalid_inputs(self) -> None:
         inconsistent = build_element("u1", "unknown", text="").model_copy(

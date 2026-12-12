@@ -44,7 +44,6 @@ from acessilia_core.pipeline.enrichment.common import run_breaker
 from acessilia_core.pipeline.enrichment.inline_math import (
     _mark_table_inline_math,
     inline_math_detection_status,
-    run_text_spans,
 )
 from acessilia_core.pipeline.enrichment.tables import (
     _enrich_table_structures,
@@ -114,7 +113,8 @@ async def _enrich_tables(
         manifest,
         source,
         config.document,
-        run_text_spans(ports, manifest, source, config.toolbox),
+        toolbox=config.toolbox,
+        ports=ports,
         targets=targets,
     )
     return marks["marked"]

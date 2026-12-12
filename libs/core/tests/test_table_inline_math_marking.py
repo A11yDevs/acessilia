@@ -1,4 +1,9 @@
-"""The core writes the inline math of PDF table cells as $…$ from the text layer's fonts (#260)."""
+"""The core writes the inline math of PDF table cells as $…$ (#260, #1132).
+
+Since C-09 the cell assignment and the splice are the Toolbox's
+``document.math.mark_inline@1``, driven here through its docstruct stand-in
+(``inline_math_support``).
+"""
 from __future__ import annotations
 
 import asyncio
@@ -8,12 +13,14 @@ from pathlib import Path
 import pytest
 import unicode_repair_support
 from core_config_support import core_config, document_config, toolbox_config
+from inline_math_support import InlineMathRecorder
 from pddl_support import build_element, build_manifest, build_obligation
 
 from acessilia_core.manifest.models import BoundingBox, PageDescriptor, Provenance
 from acessilia_core.pipeline.enrichment import inline_math as inline_math_stage
 from acessilia_core.pipeline.handlers import text as text_handlers
 from acessilia_core.pipeline.handlers.fusion import _adopt_secondary_table
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
 
 
@@ -95,28 +102,25 @@ def _manifest():
     return manifest
 
 
+def _page(*lines):
+    return {"page_number": 1, "width": 612.0, "height": HEIGHT, "rotation": 0,
+            "lines": [{"bbox": [0, 0, 0, 0], "spans": line} for line in lines]}
+
+
 @pytest.fixture
-def spans(monkeypatch):
-    calls = []
-
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        calls.append(pages)
-        return {1: {"page_number": 1, "width": 612.0, "height": HEIGHT, "rotation": 0,
-                    "lines": [{"bbox": [0, 0, 0, 0], "spans": line} for line in [PARAGRAPH, *LINES]]}}
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
-    return calls
+def recorder(monkeypatch):
+    return InlineMathRecorder(spans={1: _page(PARAGRAPH, *LINES)}).install(monkeypatch)
 
 
-def _run(manifest, text_spans=None, detection="fonts"):
+def _run(manifest, detection="fonts"):
     document = document_config(inline_math_detection=detection)
     return asyncio.run(
         inline_math_stage._mark_table_inline_math(
             manifest,
             Path("/tmp/amostra.pdf"),
             document,
-            text_spans
-            or inline_math_stage._TextSpanReader(manifest, Path("/tmp/amostra.pdf"), toolbox_config()),
+            toolbox=toolbox_config(),
+            ports=RunPorts.none(),
         )
     )
 
@@ -125,7 +129,7 @@ def _texts(table):
     return [cell["text"] for row in table.metadata["table_ast"]["body"] for cell in row["cells"]]
 
 
-def test_each_cell_gets_its_inline_math(spans):
+def test_each_cell_gets_its_inline_math(recorder):
     manifest = _manifest()
 
     counts = _run(manifest)
@@ -137,12 +141,12 @@ def test_each_cell_gets_its_inline_math(spans):
     ]
     assert table.metadata["inline_math_detection"] == {"marked": 4, "unmatched": 0}
     assert counts == {"elements": 1, "marked": 4, "unmatched": 0}
-    assert spans == [[1]]
+    assert recorder.requests[0]["pages"] == [1]
     # The paragraph is the prose step's.
     assert manifest.elements[0].text == "then x"
 
 
-def test_the_composed_slash_is_claimed_by_the_table(spans):
+def test_the_composed_slash_is_claimed_by_the_table(recorder):
     manifest = _manifest()
 
     _run(manifest)
@@ -150,29 +154,23 @@ def test_the_composed_slash_is_claimed_by_the_table(spans):
     assert manifest.elements[2].metadata["negation_overlay"] == {"outcome": "inline-math", "host": "t1"}
 
 
-def test_a_marked_table_is_not_marked_again(spans):
+def test_a_marked_table_is_not_marked_again(recorder):
     manifest = _manifest()
     _run(manifest)
 
     assert _run(manifest)["elements"] == 0
     assert _texts(manifest.elements[1])[0] == r"$h\neq0$"
+    assert len(recorder.requests) == 1, "a marked table is not a candidate any more"
 
 
-def test_a_table_replaced_by_the_secondary_provider_is_marked_again(spans):
+def test_a_table_replaced_by_the_secondary_provider_is_marked_again(recorder):
     """#599: the adopted cells are new, so the old inline-math mark is stale."""
     manifest = _manifest()
     table = manifest.elements[1]
     provenance = table.provenance
     flat_ast = deepcopy(table.metadata["table_ast"])
-    reader = inline_math_stage._TextSpanReader(
-        manifest, Path("/tmp/amostra.pdf"), toolbox_config()
-    )
 
-    asyncio.run(
-        inline_math_stage._mark_table_inline_math(
-            manifest, Path("/tmp/amostra.pdf"), document_config(), reader
-        )
-    )
+    _run(manifest)
     assert _texts(table)[0] == r"$h\neq0$"
     assert table.metadata["inline_math_detection"]["marked"] == 4
 
@@ -184,11 +182,7 @@ def test_a_table_replaced_by_the_secondary_provider_is_marked_again(spans):
     assert table.provenance == provenance
     assert _texts(table)[0] == "h = 0"
 
-    counts = asyncio.run(
-        inline_math_stage._mark_table_inline_math(
-            manifest, Path("/tmp/amostra.pdf"), document_config(), reader
-        )
-    )
+    counts = _run(manifest)
 
     assert counts == {"elements": 1, "marked": 4, "unmatched": 0}
     assert _texts(table)[0] == r"$h\neq0$"
@@ -196,60 +190,51 @@ def test_a_table_replaced_by_the_secondary_provider_is_marked_again(spans):
     assert manifest.elements[2].metadata["negation_overlay"] == {
         "outcome": "inline-math", "host": "t1",
     }
-    assert spans == [[1]], "the adopted cells read the cached page"
+    assert len(recorder.requests) == 2
 
 
-def test_the_prose_and_table_steps_fetch_a_page_once(spans):
+def test_the_prose_step_marks_the_paragraph_and_the_table_step_the_table(recorder):
     manifest = _manifest()
-    reader = inline_math_stage._TextSpanReader(manifest, Path("/tmp/amostra.pdf"), toolbox=toolbox_config())
 
     asyncio.run(
         inline_math_stage._mark_inline_math(
-            manifest, Path("/tmp/amostra.pdf"), document_config(inline_math_detection="fonts"), reader
+            manifest,
+            Path("/tmp/amostra.pdf"),
+            document_config(inline_math_detection="fonts"),
+            toolbox=toolbox_config(),
+            ports=RunPorts.none(),
         )
     )
-    _run(manifest, reader)
+    _run(manifest)
 
     assert manifest.elements[0].text == "then $x$"
     assert _texts(manifest.elements[1])[0] == r"$h\neq0$"
-    assert spans == [[1]]
+    assert [request["pages"] for request in recorder.requests] == [[1], [1]]
 
 
-def test_an_unavailable_capability_is_asked_once(monkeypatch, spans):
-    from acessilia_sdk.toolbox.errors import ToolboxError
+def test_a_failed_capability_fails_the_step_instead_of_marking(recorder):
+    from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
 
-    calls = []
-
-    async def failing(*args, **kwargs):
-        calls.append(args)
-        raise ToolboxError("document.text.spans is not in the catalogue")
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", failing)
+    recorder.error = ToolboxProviderUnavailable("down")
     manifest = _manifest()
-    reader = inline_math_stage._TextSpanReader(manifest, Path("/tmp/amostra.pdf"), toolbox=toolbox_config())
 
-    asyncio.run(
-        inline_math_stage._mark_inline_math(
-            manifest, Path("/tmp/amostra.pdf"), document_config(inline_math_detection="fonts"), reader
-        )
-    )
-    assert _run(manifest, reader)["marked"] == 0
+    with pytest.raises(ToolboxProviderUnavailable):
+        _run(manifest)
 
-    assert len(calls) == 1
     assert _texts(manifest.elements[1])[0] == "h = 0"
-    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
+    assert "inline_math_detection" not in manifest.extractor.configuration
 
 
-def test_off_does_not_call_the_toolbox(monkeypatch, spans):
+def test_off_does_not_call_the_toolbox(recorder):
     manifest = _manifest()
 
     _run(manifest, detection="off")
 
-    assert spans == []
+    assert recorder.requests == []
     assert _texts(manifest.elements[1])[0] == "h = 0"
 
 
-def test_the_unicode_repair_leaves_the_marked_cells_alone(spans):
+def test_the_unicode_repair_leaves_the_marked_cells_alone(recorder):
     from docstruct.text.unicode_repair import UnicodeRepairContext
 
     manifest = _manifest()
@@ -265,7 +250,7 @@ def test_the_unicode_repair_leaves_the_marked_cells_alone(spans):
     assert _texts(table) == before
 
 
-def test_an_unclaimed_slash_is_not_composed_inside_a_marked_cell(spans):
+def test_an_unclaimed_slash_is_not_composed_inside_a_marked_cell(recorder):
     manifest = _manifest()
     _run(manifest)
     # A slash whose box the claim missed reaches the reattachment: the only "="
@@ -282,18 +267,13 @@ def test_an_unclaimed_slash_is_not_composed_inside_a_marked_cell(spans):
     assert slash.metadata["negation_overlay"]["outcome"] == "no-candidate"
 
 
-def test_a_slash_on_a_tables_second_page_is_claimed_there(monkeypatch, spans):
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        # Page 1 holds the table's first rows, set as plain text.
-        first = [_span("rows", "CMR12", 11.96, (180.0, 700.0, 210.0, 712.0), 709.0)]
-        return {
-            page: {"page_number": page, "width": 612.0, "height": HEIGHT, "rotation": 0,
-                   "lines": [{"bbox": [0, 0, 0, 0], "spans": line}
-                             for line in ([first] if page == 1 else LINES)]}
-            for page in pages
-        }
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
+def test_a_slash_on_a_tables_second_page_is_claimed_there(recorder):
+    # Page 1 holds the table's first rows, set as plain text.
+    first = [_span("rows", "CMR12", 11.96, (180.0, 700.0, 210.0, 712.0), 709.0)]
+    recorder.spans = {
+        1: _page(first),
+        2: _page(*LINES),
+    }
     manifest = _manifest()
     table, slash = manifest.elements[1], manifest.elements[2]
     table.provenance = _box(173, 695, 453, 715) + _box(173, 254, 453, 311, page=2)

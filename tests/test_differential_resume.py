@@ -38,6 +38,7 @@ import pytest
 
 from tests.differential import (
     build_cases,
+    inline_math_fake,
     jsonio,
     table_normalize_fake,
     visual_context_fake,
@@ -438,16 +439,17 @@ def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
 
 
 def _install_differential_capabilities() -> None:
-    """The C-10 capabilities answer in a child that bypasses ``conftest``.
+    """The migrated capabilities answer in a child that bypasses ``conftest``.
 
     The worker processes are started with ``python -c``, so the session
-    fixtures that install the differential fakes never run: the ownership and
-    the table validation are required calls now (#1135), and without their
-    answers the picture method refuses instead of running. The stand-ins are
-    the same the parent process installs.
+    fixtures that install the differential fakes never run: the ownership, the
+    table validation (#1135) and the inline math marking (#1132) are calls the
+    Core makes now, and without their answers the methods refuse instead of
+    running. The stand-ins are the same the parent process installs.
     """
     visual_context_fake.install()
     table_normalize_fake.install()
+    inline_math_fake.install()
 
 
 def _subprocess_killed_worker(config_path: str) -> None:
@@ -1006,7 +1008,7 @@ def test_concurrent_out_of_order_interruption_preserves_completed_progress(
 def test_degraded_resume_preserves_warnings_and_non_cacheability(
     tmp_path, job_checkpoints
 ) -> None:
-    """Degraded resume (#882, #900): ``vlm:pic2`` and ``document.text.spans``
+    """Degraded resume (#882, #900): ``vlm:pic2`` and ``document.math.mark_inline``
     fail and commit before the interruption, and ``math.recognize`` fails on
     formula recognition. Resuming must not repeat the earlier failed steps yet
     must preserve warnings, unsatisfied obligations, and ``cacheable=False``."""
@@ -1039,9 +1041,9 @@ def test_degraded_resume_preserves_warnings_and_non_cacheability(
         resumed["canonical"]["metadata"]["pddl_unsatisfied_obligations"]
         == whole["canonical"]["metadata"]["pddl_unsatisfied_obligations"]
     )
-    # Earlier failed capabilities (document.text.spans, vlm:pic2) are not repeated on resume.
+    # Earlier failed capabilities (document.math.mark_inline, vlm:pic2) are not repeated on resume.
     assert set(resumed["refused"]) == {"math.recognize"}
-    assert resumed["calls"].get("document.text.spans") is None
+    assert resumed["calls"].get("document.math.mark_inline") is None
     assert Counter(interrupted.served) + Counter(map(tuple, resumed["served"])) == Counter(
         map(tuple, whole["served"])
     )
@@ -1054,7 +1056,7 @@ def test_invalidation_after_evidence_change_asks_again_on_resume(
     before the interruption. On resume, ``select-table-source`` replaces ``t1``'s
     cells with the secondary provider's table, invalidating the checkpointed
     result so the resumed run legitimately replans and calls
-    ``document.text.spans`` again without repeating unchanged earlier steps."""
+    ``document.math.mark_inline`` again without repeating unchanged earlier steps."""
     data_dir = tmp_path / "data"
     dual = build_cases.CASES["dual-provider"]
 
@@ -1089,7 +1091,10 @@ def test_invalidation_after_evidence_change_asks_again_on_resume(
     }
     case = _case(tmp_path, "invalidation-resume", spec)
     whole = run_case(case)
-    assert whole["calls"].get("document.text.spans") == 1
+    # One call per marking step: the prose, the table's first marks and its
+    # marks after the secondary table was adopted (each is its own capability
+    # call since C-09, where the shared span reader fetched the page once).
+    assert whole["calls"].get("document.math.mark_inline") == 3
     assert whole["converted"] == {"s_0\\in\\mathbb{R}": 1}
     toolbox_store: dict[str, Any] = {}
 
@@ -1114,8 +1119,9 @@ def test_invalidation_after_evidence_change_asks_again_on_resume(
         interrupted = _dies(case, checkpoints=hooked, toolbox_store=toolbox_store)
         interrupted_calls = Counter(captured[-1].calls)
 
-    # Before the crash, mark-inline-math already ran and checkpointed t1's result.
-    assert interrupted_calls["document.text.spans"] == 1
+    # Before the crash, mark-inline-math already ran (prose and table) and
+    # checkpointed t1's result.
+    assert interrupted_calls["document.math.mark_inline"] == 2
     assert interrupted_calls["document.text.normalize"] == 1
     state = job_checkpoints().load("execution")
     assert state is not None and "step_progress" not in state
@@ -1125,7 +1131,7 @@ def test_invalidation_after_evidence_change_asks_again_on_resume(
 
     # On resume, unchanged work (extraction, normalization) is not repeated, while
     # adopting the secondary table invalidates t1 (#840) and legitimately triggers
-    # a replan that calls document.text.spans again for the changed table.
+    # a replan that calls document.math.mark_inline again for the changed table.
     resumed = run_case(case, checkpoints=job_checkpoints(), toolbox_store=toolbox_store)
     assert whole["unhandled"] == resumed["unhandled"] == []
     assert resumed["canonical"] == whole["canonical"]
@@ -1133,7 +1139,7 @@ def test_invalidation_after_evidence_change_asks_again_on_resume(
     assert (resumed["cacheable"], resumed["refused"]) == (True, [])
     assert resumed["calls"].get("document.structure.extract") is None
     assert resumed["calls"].get("document.text.normalize") is None
-    assert resumed["calls"].get("document.text.spans") == 1
+    assert resumed["calls"].get("document.math.mark_inline") == 1
     assert resumed["converted"] == {"s_0\\in\\mathbb{R}": 1}
     assert Counter(interrupted.served) + Counter(map(tuple, resumed["served"])) == Counter(
         map(tuple, whole["served"])

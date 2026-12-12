@@ -434,6 +434,15 @@ class Settings:
             provider_default("toolbox_table_normalize_provider"),
         )
     )
+    # The inline math marking the Core used to run locally (#1132,
+    # document.math.mark_inline@1), served by the docstruct-math composition.
+    # Its own key: it is neither the extraction's nor the formula OCR's.
+    toolbox_inline_math_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_INLINE_MATH_PROVIDER",
+            provider_default("toolbox_inline_math_provider"),
+        )
+    )
     toolbox_pdf_ua_provider: str = field(
         default_factory=lambda: os.getenv(
             "TOOLBOX_PDF_UA_PROVIDER", provider_default("toolbox_pdf_ua_provider")

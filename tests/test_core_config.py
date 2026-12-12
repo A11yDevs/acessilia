@@ -701,16 +701,15 @@ async def test_optional_process_config_uses_the_snapshot_for_processing_and_cach
         ("acessilia_core.pipeline.canonical_builder:verbalize_latex", "toolbox"),
         ("acessilia_core.pipeline.canonical_builder:verbalize_inline_latex", "toolbox"),
         ("acessilia_core.pipeline.canonical_builder:_ToolboxMathEnricher.__init__", "toolbox"),
-        ("acessilia_core.pipeline.enrichment.inline_math:_TextSpanReader.__init__", "toolbox"),
-        ("acessilia_core.pipeline.enrichment.inline_math:_mark_inline_math", "text_spans"),
-        ("acessilia_core.pipeline.enrichment.inline_math:_mark_table_inline_math", "text_spans"),
+        ("acessilia_core.pipeline.enrichment.inline_math:_mark_inline_math", "toolbox"),
+        ("acessilia_core.pipeline.enrichment.inline_math:_mark_table_inline_math", "toolbox"),
     ],
 )
 def test_the_internal_run_parameters_have_no_default(function, parameter) -> None:
     """Positional in these helpers, but never defaulted: the run's
     ``ToolboxConfig`` (the client factory, the endpoints, the render and
     fusion clients, the math enricher), its ``ModelConfig`` (the model
-    factory, ``active_model_name``) and the inline math steps' reader, which
+    factory, ``active_model_name``) and the inline math steps' Toolbox, which
     they no longer build themselves.
     """
     import importlib

@@ -8,6 +8,7 @@ them and the replan takes them as roots, and a checkpoint resume keeps them.
 from __future__ import annotations
 
 import pytest
+from inline_math_support import InlineMathRecorder
 from pddl_support import build_element, build_manifest, build_obligation
 
 from acessilia_core.execution.executor import (
@@ -348,19 +349,16 @@ async def test_a_restored_math_block_is_marked_after_the_replan(
             "origin": [x, baseline],
         }
 
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        return {1: {
-            "page_number": 1, "width": 600.0, "height": 800.0, "rotation": 0,
-            "lines": [{"bbox": [0, 0, 0, 0], "spans": [
-                span("The relation ", "CMR12", 40),
-                span("h", "CMMI12", 117.74),
-                span("̸", "CMSY10", 123.72),
-                span(" = 0", "CMR12", 123.72),
-                span(" holds.", "CMR12", 147.64),
-            ]}],
-        }}
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
+    InlineMathRecorder(spans={1: {
+        "page_number": 1, "width": 600.0, "height": 800.0, "rotation": 0,
+        "lines": [{"bbox": [0, 0, 0, 0], "spans": [
+            span("The relation ", "CMR12", 40),
+            span("h", "CMMI12", 117.74),
+            span("̸", "CMSY10", 123.72),
+            span(" = 0", "CMR12", 123.72),
+            span(" holds.", "CMR12", 147.64),
+        ]}],
+    }}).install(monkeypatch)
 
     async def noop(*args, **kwargs):
         return None

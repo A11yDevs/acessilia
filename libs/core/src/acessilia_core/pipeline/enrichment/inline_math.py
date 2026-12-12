@@ -4,18 +4,22 @@ Runs inside the plan since core 0.3.20, as the ``inline-math-marker`` method
 of the document's ``mark-inline-math`` obligation (#640, M4b): it marks the
 prose, and the tables whose marks went stale; a block the plan adds gets its
 marks on the replan, which replaced the pass after execution of #599. The
-table enrichment marks its tables' cells. It reads the source's text
-spans through the core's per-document reader (``_TextSpanReader``, which binds
-``acessilia_core.toolbox.text_spans``; a step that gets ``None`` records the
-failure in ``configuration["inline_math_detection"]``), finds the math runs of
-each boxed element with ``docstruct.text.inline_math``, splices them into the
-text or the table cells, and claims the negation slashes that overlay a
-relation. Moved verbatim from the PDDL orchestrator (#402, phase 3, step 6).
+table enrichment marks its tables' cells.
+
+Since #1132 (C-09) the detection and the splice are the Toolbox's
+``document.math.mark_inline@1`` (:mod:`acessilia_core.manifest.toolbox_inline_math`):
+this module keeps the Core's own decisions -- which elements are targets, the
+policy, the stale marks, the metadata a result becomes -- and applies the
+capability's per-element answers atomically, correlated by the fingerprints the
+Core computed. A ``spans_unavailable`` answer is the documented degradation:
+the detection is recorded ``unavailable`` in
+``configuration["inline_math_detection"]`` and nothing is mutated. Every other
+failure fails the method; nothing falls back to a local computation.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,100 +32,23 @@ from acessilia_core.manifest.inline_math_policy import (
     INLINE_MATH_POLICY_KEY,
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.pipeline.elements import _OVERLAY_HOST_TOLERANCE, _bbox
+from acessilia_core.manifest.toolbox_inline_math import (
+    element_payload,
+    element_targets,
+    mark_inline_math,
+    overlay_payload,
+    page_heights,
+    parameters,
+)
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
-from docstruct.geometry.boxes import holds_point
-from docstruct.tables.ast import TABLE_SECTIONS
-from docstruct.text.inline_math import (
-    Placement,
-    assign_runs_to_cells,
-    detect_inline_math_by_page,
-    splice_inline_math,
-    top_left_box,
-)
 from docstruct.text.negation_overlay import is_detached_overlay
 
-#: The manifest field that records the run's inline-math detection policy
-#: (#873). The constants live in ``acessilia_core.manifest.inline_math_policy``
-#: so the executor applies the job policy without importing this stage.
 #: Element types whose text the exporters render as prose with inline math.
 _INLINE_MATH_ELEMENT_TYPES = INLINE_MATH_CONTENT_TYPES - {"table"}
 
-
-class _TextSpanReader:
-    """The text layer's spans of one document, each page fetched once (#260).
-
-    The prose and table steps of the inline math detection run as different
-    planned methods (``inline-math-marker`` and ``table-enrichment``, #640
-    M4b and M2); reading through one reader, a page is requested from the
-    Toolbox once, and a capability that failed is not asked again.
-
-    The reader keeps only what identifies the source (its path and artifact
-    id), not the manifest: the plan's executor works on a copy of it. A step
-    that gets ``None`` records the detection as ``unavailable`` on the
-    manifest it is enriching.
-    """
-
-    def __init__(
-        self, manifest: ProcessingManifest, source_path: Path, toolbox: ToolboxConfig
-    ) -> None:
-        self._artifact_id = _source_artifact_id(manifest)
-        self._source_path = source_path
-        self._toolbox = toolbox
-        self._pages: dict[int, dict[str, Any]] = {}
-        self._failed = False
-
-    async def pages(self, wanted: Iterable[int]) -> dict[int, dict[str, Any]] | None:
-        """The spans of every page read so far, ``wanted`` included; ``None`` when
-        the Toolbox cannot read them (recorded as ``unavailable``)."""
-        from acessilia_core.toolbox.text_spans import fetch_text_spans
-        from acessilia_sdk.toolbox.errors import (
-            ToolboxError,
-            ToolboxOperationCancelled,
-            ToolboxProviderOutputInvalid,
-        )
-
-        if self._failed:
-            return None
-        missing = sorted(set(wanted) - set(self._pages))
-        if missing:
-            try:
-                self._pages.update(
-                    await fetch_text_spans(
-                        self._source_path,
-                        missing,
-                        toolbox=self._toolbox,
-                        artifact_id=self._artifact_id,
-                    )
-                )
-            except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
-                # Cancellation is a terminal outcome (ADR-0035), and a
-                # contract violation on the spans' own answer is not a real
-                # outage (ADR-0040): recording either as "unavailable" here
-                # would silently mask it as a mundane detection skip. It
-                # propagates for the obligation to fail outright.
-                raise
-            except ToolboxError as exc:
-                logger.info("Inline math detection skipped: document.text.spans failed ({})", exc)
-                self._failed = True
-                return None
-        return self._pages
-
-
-def run_text_spans(
-    ports: RunPorts, manifest: ProcessingManifest, source_path: Path, toolbox: ToolboxConfig
-) -> _TextSpanReader:
-    """The text-span reader of the run (``ports``), so a page is fetched once
-    for the prose step and the table step, both inside the plan.
-
-    One per run: the first call builds it, from its ``manifest``,
-    ``source_path`` and ``toolbox``, and every later call gets that reader
-    whatever it passes (``RunServices.shared``). A run is one document.
-    """
-    return ports.services.shared(
-        "text-spans", lambda: _TextSpanReader(manifest, source_path, toolbox)
-    )
+#: The recorded status of the detection, on the manifest.
+_INLINE_MATH_STATUS_KEY = "inline_math_detection"
 
 
 def inline_math_policy(manifest: ProcessingManifest) -> str:
@@ -169,27 +96,16 @@ def inline_math_detection_status(manifest: ProcessingManifest, document: Documen
     or ``fonts`` (the marks ran)."""
     if not _inline_math_enabled(manifest, document):
         return "off"
-    if manifest.extractor.configuration.get("inline_math_detection") == "unavailable":
+    if manifest.extractor.configuration.get(_INLINE_MATH_STATUS_KEY) == "unavailable":
         return "unavailable"
     return "fonts"
-
-
-def _boxed_pages(elements: Iterable[ManifestElement]) -> list[int]:
-    return sorted(
-        {
-            provenance.page_number
-            for element in elements
-            for provenance in element.provenance
-            if provenance.bbox is not None
-        }
-    )
 
 
 def _is_prose_inline_math_candidate(element: ManifestElement) -> bool:
     return (
         element.type in _INLINE_MATH_ELEMENT_TYPES
         and bool((element.text or "").strip())
-        and "inline_math_detection" not in element.metadata
+        and _INLINE_MATH_STATUS_KEY not in element.metadata
         and any(provenance.bbox is not None for provenance in element.provenance)
     )
 
@@ -204,18 +120,17 @@ def _is_table_inline_math_candidate(element: ManifestElement) -> bool:
     return (
         _table_has_inline_math_box(element)
         and isinstance(element.metadata.get("table_ast"), dict)
-        and "inline_math_detection" not in element.metadata
+        and _INLINE_MATH_STATUS_KEY not in element.metadata
     )
 
 
-def inline_math_reads_spans(
+def inline_math_calls_capability(
     manifest: ProcessingManifest, document: DocumentConfig
 ) -> bool:
-    """Whether the inline-math step will read ``document.text.spans``.
+    """Whether the inline-math step will call ``document.math.mark_inline``.
 
     Only a PDF with the detection on; then the prose with boxes and no mark
-    yet, or a table whose marks went stale, makes the step read the text layer
-    (#859)."""
+    yet, or a stale mark, makes the step call it (#859)."""
     if not _inline_math_enabled(manifest, document):
         return False
     return any(
@@ -244,154 +159,242 @@ def table_inline_math_candidates(
     ]
 
 
-def table_enrichment_reads_spans(
+def table_enrichment_calls_capability(
     manifest: ProcessingManifest,
     document: DocumentConfig,
     *,
     readable: Iterable[ManifestElement] = (),
 ) -> bool:
-    """Whether the table step will read ``document.text.spans`` for its cells."""
+    """Whether the table step will call ``document.math.mark_inline`` for its cells."""
     if not _inline_math_enabled(manifest, document):
         return False
     return bool(table_inline_math_candidates(manifest, readable=readable))
 
 
-def _claim_run_negations(
-    overlays: list[ManifestElement],
-    host: ManifestElement,
-    marked: Iterable[Any],
-    spans: dict[int, dict[str, Any]],
-    heights: dict[int, float | None],
-) -> None:
-    for run in marked:
-        for slash in run.negations:
-            _claim_negation_overlay(overlays, host, slash, run.page, spans, heights)
+def _overlay_candidates(manifest: ProcessingManifest) -> list[ManifestElement]:
+    """The detached negation slashes of the document, the capability's overlays."""
+    return [
+        element for element in manifest.elements if is_detached_overlay(element.text)
+    ]
 
 
-def _splice_prose_element(
-    element: ManifestElement,
-    *,
-    spans: dict[int, dict[str, Any]],
-    heights: dict[int, float | None],
-    overlays: list[ManifestElement],
-    counts: dict[str, int],
-) -> None:
-    detection = detect_inline_math_by_page(_placements(element), spans, heights)
-    if not detection.runs:
-        return
-    result = splice_inline_math(element.text or "", detection)
-    counts["elements"] += 1
-    counts["marked"] += len(result.marked)
-    counts["unmatched"] += len(result.unmatched)
-    element.metadata["inline_math_detection"] = {
-        "marked": len(result.marked),
-        "unmatched": len(result.unmatched),
-    }
-    if result.marked:
-        element.text = result.text
-        _claim_run_negations(overlays, element, result.marked, spans, heights)
-    record_derived(element, "inline_math_detection")
+def _empty_counts() -> dict[str, int]:
+    return {"elements": 0, "marked": 0, "unmatched": 0}
 
 
-def _table_text_cells(table: ManifestElement) -> list[dict[str, Any]]:
-    cells: list[dict[str, Any]] = []
-    for section in TABLE_SECTIONS:
-        for row in table.metadata["table_ast"].get(section) or []:
-            if not isinstance(row, dict):
-                continue
-            for cell in row.get("cells") or []:
-                if isinstance(cell, dict) and isinstance(cell.get("text"), str):
-                    cells.append(cell)
-    return cells
+def _request_payloads(
+    manifest: ProcessingManifest, elements: Sequence[ManifestElement]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[int, float | None]]:
+    """The elements and overlays a request carries, and the heights it placed them with."""
+    heights = page_heights(manifest)
+    payloads = [
+        payload
+        for element in elements
+        if (payload := element_payload(element, heights)) is not None
+    ]
+    overlays = [
+        payload
+        for element in _overlay_candidates(manifest)
+        if (payload := overlay_payload(element, heights)) is not None
+    ]
+    return payloads, overlays, heights
 
 
-def _splice_table_element(
-    table: ManifestElement,
-    *,
-    spans: dict[int, dict[str, Any]],
-    heights: dict[int, float | None],
-    overlays: list[ManifestElement],
-    counts: dict[str, int],
-) -> None:
-    detection = detect_inline_math_by_page(_placements(table), spans, heights)
-    if not detection.runs:
-        return
-    cells = _table_text_cells(table)
-    detections, left_out = assign_runs_to_cells(
-        detection, [cell["text"] for cell in cells]
-    )
-    marked, unmatched = [], list(left_out)
-    for cell, cell_detection in zip(cells, detections):
-        if not cell_detection.runs:
+def _apply_results(
+    manifest: ProcessingManifest,
+    answer: Any,
+    heights: Mapping[int, float | None],
+) -> tuple[dict[str, int], int]:
+    """Apply each fresh element result atomically; count the stale ones.
+
+    A result whose element changed since the request is skipped without
+    mutation, while its fresh siblings in the same answer still apply. An
+    applied element records its detection metadata and derived result, and
+    loses any stale flag.
+    """
+    counts = _empty_counts()
+    by_id = {element.id: element for element in manifest.elements}
+    stale = 0
+    for result in answer.results:
+        element = by_id.get(str(result.get("id")))
+        if element is None or not _result_is_fresh(element, result, heights):
+            stale += 1
             continue
-        result = splice_inline_math(cell["text"], cell_detection)
-        cell["text"] = result.text
-        marked.extend(result.marked)
-        unmatched.extend(result.unmatched)
-    counts["elements"] += 1
-    counts["marked"] += len(marked)
-    counts["unmatched"] += len(unmatched)
-    table.metadata["inline_math_detection"] = {
-        "marked": len(marked),
-        "unmatched": len(unmatched),
-    }
-    record_derived(table, "inline_math_detection")
-    _claim_run_negations(overlays, table, marked, spans, heights)
+        matched = int(result["matched_runs"])
+        unmatched = int(result["unmatched_runs"])
+        if result.get("changed"):
+            if result.get("text") is not None:
+                element.text = result["text"]
+            if result.get("table_ast") is not None:
+                element.metadata["table_ast"] = result["table_ast"]
+        if result.get("changed") or matched or unmatched:
+            element.metadata[_INLINE_MATH_STATUS_KEY] = {
+                "marked": matched,
+                "unmatched": unmatched,
+            }
+            record_derived(element, _INLINE_MATH_STATUS_KEY)
+            counts["elements"] += 1
+            counts["marked"] += matched
+            counts["unmatched"] += unmatched
+        element.metadata.pop("inline_math_stale", None)
+    return counts, stale
+
+
+def _apply_claims(
+    manifest: ProcessingManifest,
+    answer: Any,
+    heights: Mapping[int, float | None],
+) -> int:
+    """Record each fresh overlay claim; return the stale ones.
+
+    The claim only says which element hosts the run that overlapped the
+    overlay: the ``negation_overlay`` metadata the reattachment reads is the
+    Core's to write, and an overlay another step already claimed keeps it.
+    """
+    by_overlay = {element.id: element for element in manifest.elements}
+    stale = 0
+    for claim in answer.claimed_overlays:
+        overlay = by_overlay.get(str(claim.get("overlay_id")))
+        if overlay is None or not _claim_is_fresh(overlay, claim, heights):
+            stale += 1
+            continue
+        if "negation_overlay" in overlay.metadata:
+            continue
+        overlay.metadata["negation_overlay"] = {
+            "outcome": "inline-math",
+            "host": claim["host_id"],
+        }
+    return stale
+
+
+async def _mark_elements(
+    manifest: ProcessingManifest,
+    source_path: Path,
+    elements: Sequence[ManifestElement],
+    *,
+    toolbox: ToolboxConfig,
+    ports: RunPorts,
+    record_status: bool = True,
+) -> dict[str, int]:
+    """Mark ``elements`` in one capability call, or record why it could not.
+
+    Nothing is mutated before the answer is verified and every item is
+    correlated with the current manifest: a stale element or overlay is
+    skipped while its fresh siblings in the same answer still apply. A
+    ``spans_unavailable`` answer records the detection as ``unavailable`` and
+    returns no counts; an operational failure is recorded and re-raised
+    (fail-closed, never a local fallback).
+    """
+    payloads, overlays, heights = _request_payloads(manifest, elements)
+    if not payloads:
+        return _empty_counts()
+    request = parameters(
+        pages=element_targets(payloads),
+        policy="fonts",
+        elements=payloads,
+        overlays=overlays,
+    )
+    outcome = await mark_inline_math(
+        manifest,
+        request,
+        source_path=source_path,
+        artifact_id=_source_artifact_id(manifest),
+        toolbox=toolbox,
+        ports=ports,
+    )
+    if outcome.answer is None:
+        # An operational failure is not the documented degradation: it keeps
+        # the detection's recorded status untouched and fails the method.
+        outcome.settle(manifest, applied="failed", ports=ports)
+        if outcome.error is not None:
+            raise outcome.error
+        raise InlineMathCapabilityError("inline math marking produced no answer")
+    answer = outcome.answer
+    if answer.status == "spans_unavailable":
+        # A successful read with nothing usable to read: the documented
+        # degradation, never an error and never a mutation.
+        logger.warning("Inline math marking skipped: the text layer has no usable spans")
+        manifest.extractor.configuration[_INLINE_MATH_STATUS_KEY] = "unavailable"
+        outcome.settle(manifest, applied="degraded", reason="spans_unavailable", ports=ports)
+        return _empty_counts()
+    counts, stale = _apply_results(manifest, answer, heights)
+    stale += _apply_claims(manifest, answer, heights)
+    if stale:
+        # A stale item was skipped without mutation; its siblings applied.
+        logger.info("Inline math: {} stale item(s) skipped", stale)
+    if record_status:
+        manifest.extractor.configuration[_INLINE_MATH_STATUS_KEY] = "fonts"
+    outcome.settle(
+        manifest,
+        applied="adopted" if counts["elements"] else "not_applied",
+        ports=ports,
+    )
+    return counts
+
+
+class InlineMathCapabilityError(RuntimeError):
+    """The inline math capability failed; the method must fail closed."""
+
+
+def _result_is_fresh(
+    element: ManifestElement,
+    result: Mapping[str, Any],
+    heights: Mapping[int, float | None],
+) -> bool:
+    """Whether ``result`` still describes ``element`` as the manifest has it."""
+    payload = element_payload(element, heights)
+    return payload is not None and payload["input_fingerprint"] == result.get(
+        "input_fingerprint"
+    )
+
+
+def _claim_is_fresh(
+    overlay: ManifestElement,
+    claim: Mapping[str, Any],
+    heights: Mapping[int, float | None],
+) -> bool:
+    """Whether ``claim`` still describes ``overlay`` as the manifest has it."""
+    payload = overlay_payload(overlay, heights)
+    return payload is not None and payload["input_fingerprint"] == claim.get(
+        "input_fingerprint"
+    )
 
 
 async def _mark_inline_math(
     manifest: ProcessingManifest,
     source_path: Path,
     document: DocumentConfig,
-    text_spans: _TextSpanReader,
     *,
+    toolbox: ToolboxConfig,
+    ports: RunPorts,
     targets: frozenset[str] | None = None,
 ) -> dict[str, int]:
-    """Write the inline math of PDF prose as ``$…$``, from the text layer's fonts (#265).
+    """Write the inline math of PDF prose as ``$…$`` (#265, #1132).
 
-    Docling reports no inline formula region for a typeset PDF, so
-    ``s(t) = t³`` arrives as ``s ( t ) = t 3``. The text layer still has the
-    fonts and baselines (ADR 0011): the Toolbox's ``document.text.spans``
-    returns them, ``docstruct.text.inline_math`` finds each run of math in an
-    element's lines and rebuilds its LaTeX, and splices it into the element's
-    text where both character sequences align. The canonical enrichment then
-    converts each span (MathML, speech).
-
-    A negation slash the run composed into its relation (``h \\neq 0``) is
-    recorded on its detached-slash element (``negation_overlay`` outcome
-    ``inline-math``), so the later reattachment does not compose another
-    ``=`` of the paragraph. Returns ``{elements, marked, unmatched}``; the
-    detection is skipped for other media, with ``INLINE_MATH_DETECTION=off``
-    and when the Toolbox cannot read the spans.
+    The capability finds each run of math in an element's lines from the text
+    layer's fonts and splices it into the element's text where both character
+    sequences align; the canonical enrichment then converts each span (MathML,
+    speech). A negation slash a run composed into its relation (``h \\neq 0``)
+    comes back as a claimed overlay, recorded on the detached-slash element
+    (``negation_overlay`` outcome ``inline-math``), so the later reattachment
+    does not compose another ``=`` of the paragraph. Returns
+    ``{elements, marked, unmatched}``; the detection is skipped for other
+    media, with ``INLINE_MATH_DETECTION=off`` and when the text layer has no
+    usable spans.
     """
-    counts = {"elements": 0, "marked": 0, "unmatched": 0}
     if not _inline_math_enabled(manifest, document):
-        return counts
+        return _empty_counts()
     candidates = [
         element
         for element in manifest.elements
         if _is_prose_inline_math_candidate(element)
         and (targets is None or element.id in targets)
     ]
-    pages = _boxed_pages(candidates)
-    if not pages:
-        return counts
-    spans = await text_spans.pages(pages)
-    if spans is None:
-        # The reader keeps no manifest: the step records it on the one it
-        # enriches, the copy the plan's executor returns included.
-        manifest.extractor.configuration["inline_math_detection"] = "unavailable"
-        return counts
-
-    heights = {page.page_number: page.height for page in manifest.pages}
-    overlays = [
-        element for element in manifest.elements if is_detached_overlay(element.text)
-    ]
-    for element in candidates:
-        _splice_prose_element(
-            element, spans=spans, heights=heights, overlays=overlays, counts=counts
-        )
-    manifest.extractor.configuration["inline_math_detection"] = "fonts"
+    if not candidates:
+        return _empty_counts()
+    counts = await _mark_elements(
+        manifest, source_path, candidates, toolbox=toolbox, ports=ports
+    )
     if counts["elements"]:
         logger.info("Inline math from the text layer's fonts: {}", counts)
     return counts
@@ -401,50 +404,38 @@ async def _mark_table_inline_math(
     manifest: ProcessingManifest,
     source_path: Path,
     document: DocumentConfig,
-    text_spans: _TextSpanReader,
     *,
+    toolbox: ToolboxConfig,
+    ports: RunPorts,
     targets: frozenset[str] | None = None,
 ) -> dict[str, int]:
-    """Write the inline math of PDF table cells as ``$…$`` (#260).
+    """Write the inline math of PDF table cells as ``$…$`` (#260, #1132).
 
-    The prose step's detection over the table's text-layer lines, run after
-    the table enrichment so a table read again keeps its marks. A table's
-    cells carry no boxes: ``assign_runs_to_cells`` gives each run to the cell
-    whose text holds it, and each cell is spliced on its own. A fraction set
-    in a header cell (two stacked script-size lines) becomes ``\\frac``.
-    Returns ``{elements, marked, unmatched}``, skipping as the prose step does.
-    ``targets`` limits the marks to those tables (an obligation's, #832);
-    ``None`` is every table. The overlays stay the whole document's context.
+    Run after the table enrichment so a table read again keeps its marks. The
+    capability gives each run to the cell whose text holds it and splices each
+    cell on its own; a fraction set in a header cell (two stacked script-size
+    lines) becomes ``\\frac``. Returns ``{elements, marked, unmatched}``,
+    skipping as the prose step does. ``targets`` limits the marks to those
+    tables (an obligation's, #832); ``None`` is every table. The overlays stay
+    the whole document's context.
     """
-    counts = {"elements": 0, "marked": 0, "unmatched": 0}
     if not _inline_math_enabled(manifest, document):
-        return counts
+        return _empty_counts()
     tables = [
         element
         for element in manifest.elements
         if _is_table_inline_math_candidate(element)
         and (targets is None or element.id in targets)
     ]
-    pages = _boxed_pages(tables)
-    if not pages:
-        return counts
-    spans = await text_spans.pages(pages)
-    if spans is None:
-        # The reader keeps no manifest: the step records it on the one it
-        # enriches, the copy the plan's executor returns included.
-        manifest.extractor.configuration["inline_math_detection"] = "unavailable"
-        return counts
-
-    heights = {page.page_number: page.height for page in manifest.pages}
-    overlays = [
-        element for element in manifest.elements if is_detached_overlay(element.text)
-    ]
+    if not tables:
+        return _empty_counts()
+    counts = await _mark_elements(
+        manifest, source_path, tables, toolbox=toolbox, ports=ports, record_status=False
+    )
     for table in tables:
-        _splice_table_element(
-            table, spans=spans, heights=heights, overlays=overlays, counts=counts
-        )
-        # The table has just been (re-)marked; a stale flag from the content
-        # change that brought it here no longer applies.
+        # The table has just been attempted; a stale flag from the content
+        # change that brought it here no longer applies (the documented
+        # degradation included: an attempt that cannot mark will not mark it).
         table.metadata.pop("inline_math_stale", None)
     if counts["elements"]:
         logger.info("Inline math of table cells from the text layer's fonts: {}", counts)
@@ -509,62 +500,34 @@ async def _enrich_inline_math(
     manifest: ProcessingManifest,
     source_path: Path,
     document: DocumentConfig,
-    text_spans: _TextSpanReader,
     *,
+    toolbox: ToolboxConfig,
+    ports: RunPorts,
     targets: frozenset[str] | None = None,
 ) -> dict[str, int]:
     """Mark the inline math of ``targets`` (``None``: every candidate): the
     prose, then the stale tables, whose flag is cleared once tried. Returns
     the sum of both steps' ``{elements, marked, unmatched}``.
 
-    The run's text-span reader (``RunPorts.services``) is the one the table
-    enrichment uses, so a page already fetched is not requested again and a
-    capability that failed is not asked again.
-
     With the detection off the two mark functions do nothing, but an admitted
     legacy target still loses its ``inline_math_stale`` flag: it records that
     the attempt cannot mark this element again, not a typographic change. The
     element's content and the results already recorded stay untouched.
     """
-    prose = await _mark_inline_math(manifest, source_path, document, text_spans, targets=targets)
+    prose = await _mark_inline_math(
+        manifest, source_path, document, toolbox=toolbox, ports=ports, targets=targets
+    )
     stale = frozenset(
         element.id for element in manifest.elements
         if element.metadata.get("inline_math_stale") and (targets is None or element.id in targets)
     )
     tables = (
-        await _mark_table_inline_math(manifest, source_path, document, text_spans, targets=stale)
-        if stale else {"elements": 0, "marked": 0, "unmatched": 0}
+        await _mark_table_inline_math(
+            manifest, source_path, document, toolbox=toolbox, ports=ports, targets=stale
+        )
+        if stale else _empty_counts()
     )
     for element in manifest.elements:
         if element.id in stale:
             element.metadata.pop("inline_math_stale", None)
     return {key: prose[key] + tables[key] for key in prose}
-
-
-def _placements(element: ManifestElement) -> list[Placement]:
-    """The element's pages and boxes, as ``docstruct.text.inline_math`` reads them."""
-    return [(provenance.page_number, provenance.bbox) for provenance in element.provenance]
-
-
-def _claim_negation_overlay(
-    overlays: list[ManifestElement],
-    host: ManifestElement,
-    slash: tuple[float, float, float, float],
-    page: int,
-    spans: dict[int, dict[str, Any]],
-    heights: dict[int, float | None],
-) -> None:
-    """Record the detached slash at ``slash`` as composed by the inline math of ``host``."""
-    x, y = (slash[0] + slash[2]) / 2, (slash[1] + slash[3]) / 2
-    for overlay in overlays:
-        if "negation_overlay" in overlay.metadata:
-            continue
-        located = _bbox(overlay, page)
-        if located is None:
-            continue
-        box = top_left_box(located[1], page, spans, heights)
-        if box is None:
-            continue
-        if holds_point(box, x, y, _OVERLAY_HOST_TOLERANCE * 2):
-            overlay.metadata["negation_overlay"] = {"outcome": "inline-math", "host": host.id}
-            return

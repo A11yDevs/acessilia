@@ -15,6 +15,7 @@ from acessilia_sdk.toolbox.clients.dataset import ToolboxDatasetClient
 from acessilia_sdk.toolbox.clients.docx import ToolboxDocxClient
 from acessilia_sdk.toolbox.clients.fusion_candidate import ToolboxFusionCandidateClient
 from acessilia_sdk.toolbox.clients.fusion_compare import ToolboxFusionCompareClient
+from acessilia_sdk.toolbox.clients.inline_math import ToolboxInlineMathClient
 from acessilia_sdk.toolbox.clients.layout import ToolboxLayoutClient
 from acessilia_sdk.toolbox.clients.math import ToolboxMathClient
 from acessilia_sdk.toolbox.clients.media_inspect import ToolboxMediaInspectClient
@@ -40,6 +41,7 @@ __all__ = [
     "ToolboxDocxClient",
     "ToolboxFusionCandidateClient",
     "ToolboxFusionCompareClient",
+    "ToolboxInlineMathClient",
     "ToolboxLayoutClient",
     "ToolboxMathClient",
     "ToolboxMediaInspectClient",

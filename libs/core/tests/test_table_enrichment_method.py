@@ -23,7 +23,7 @@ from pddl_support import (
 )
 from test_table_inline_math_marking import (
     _manifest as _math_manifest,
-    spans,  # noqa: F401  (fixture)
+    recorder,  # noqa: F401  (fixture)
 )
 
 from acessilia_core.agents.model_calls import ModelCallRejected
@@ -37,10 +37,7 @@ from acessilia_core.i18n.stage_messages import (
 from acessilia_core.manifest.models import PageDescriptor
 from acessilia_core.pipeline.enrichment import tables as table_stage
 from acessilia_core.pipeline.enrichment.common import run_breaker
-from acessilia_core.pipeline.enrichment.inline_math import (
-    inline_math_detection_status,
-    run_text_spans,
-)
+from acessilia_core.pipeline.enrichment.inline_math import inline_math_detection_status
 from acessilia_core.pipeline.handlers import tables as table_method
 from acessilia_core.pipeline.handlers.messages import (
     MSG_TABLE_NO_TABLE,
@@ -318,25 +315,20 @@ def test_an_admission_rejection_keeps_its_reason_and_spares_the_breaker(monkeypa
     assert report.status == "replan-required"
 
 
-def test_unavailable_text_spans_reach_the_manifest_the_executor_returns(monkeypatch) -> None:
-    """The span reader was built before planning with another manifest; the
-    executor's copy still records the inline math as unavailable."""
-    from acessilia_sdk.toolbox.errors import ToolboxError
-
-    async def failing(*_args, **_kwargs):
-        raise ToolboxError("document.text.spans is down")
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", failing)
+def test_spans_unavailable_reaches_the_manifest_the_executor_returns(recorder) -> None:  # noqa: F811
+    """The executor works on a copy of the manifest; the documented
+    ``spans_unavailable`` degradation is still recorded on the copy it returns."""
+    recorder.spans = {1: {"page_number": 1, "width": 612.0, "height": 792.0,
+                          "rotation": 0, "lines": []}}
     manifest = _math_manifest()
     ports = RunPorts.none()
-    run_text_spans(ports, deepcopy(manifest), Path(manifest.source.path), FONTS.toolbox)
 
     executed, _ = _in_executor(manifest, FONTS, ports)
 
     assert executed.extractor.configuration["inline_math_detection"] == "unavailable"
 
 
-def test_the_method_marks_the_inline_math_as_the_steps_before_planning_did(spans) -> None:  # noqa: F811
+def test_the_method_marks_the_inline_math_as_the_steps_before_planning_did(recorder) -> None:  # noqa: F811
     """The differential test with the inline math detection on."""
     before = _math_manifest()
     after = deepcopy(before)
@@ -345,7 +337,7 @@ def test_the_method_marks_the_inline_math_as_the_steps_before_planning_did(spans
     async def steps_before_planning():
         ports = RunPorts.none()
         await table_method._mark_table_inline_math(
-            before, source, FONTS.document, run_text_spans(ports, before, source, FONTS.toolbox)
+            before, source, FONTS.document, toolbox=FONTS.toolbox, ports=ports
         )
 
     asyncio.run(steps_before_planning())
@@ -386,8 +378,8 @@ def test_the_method_uses_the_run_breaker_and_span_reader(monkeypatch) -> None:
         seen["read_targets"] = targets
         return 0
 
-    async def mark(manifest, source, document, text_spans, *, targets):
-        seen["text_spans"] = text_spans
+    async def mark(manifest, source, document, toolbox, ports, *, targets):
+        seen["toolbox"] = toolbox
         seen["mark_targets"] = targets
         return {"elements": 0, "marked": 0, "unmatched": 0}
 
@@ -396,12 +388,11 @@ def test_the_method_uses_the_run_breaker_and_span_reader(monkeypatch) -> None:
     manifest = _tables_manifest()
     obligation = add_table_enrichment_obligation(manifest)
     ports = RunPorts.none()
-    source = Path(manifest.source.path)
 
     table_method._handle_table_enrichment_method(manifest, obligation.id, config=CONFIG, ports=ports)
 
     assert seen["breaker"] is run_breaker(ports, CONFIG.vision)
-    assert seen["text_spans"] is run_text_spans(ports, manifest, source, CONFIG.toolbox)
+    assert seen["toolbox"] is CONFIG.toolbox
     assert seen["read_targets"] == seen["mark_targets"] == frozenset(obligation.target_ids)
 
 
@@ -412,7 +403,7 @@ def test_each_run_has_its_own_breaker() -> None:
 # Equivalence with the steps before planning (ADR-0028: a differential test).
 
 
-def test_the_method_leaves_the_tables_as_the_steps_before_planning_did(fake_reader) -> None:
+def test_the_method_leaves_the_tables_as_the_steps_before_planning_did(fake_reader, recorder) -> None:  # noqa: F811
     before = _tables_manifest()
     after = deepcopy(before)
     source = Path(before.source.path)
@@ -425,7 +416,7 @@ def test_the_method_leaves_the_tables_as_the_steps_before_planning_did(fake_read
             breaker=run_breaker(ports, CONFIG.vision),
         )
         await table_method._mark_table_inline_math(
-            before, source, CONFIG.document, run_text_spans(ports, before, source, CONFIG.toolbox)
+            before, source, CONFIG.document, toolbox=CONFIG.toolbox, ports=ports
         )
 
     asyncio.run(steps_before_planning())
@@ -532,7 +523,7 @@ def test_a_second_enrichment_reads_only_its_own_tables(fake_reader) -> None:
     )
 
 
-def test_the_marks_keep_to_the_obligation_tables(spans) -> None:  # noqa: F811
+def test_the_marks_keep_to_the_obligation_tables(recorder) -> None:  # noqa: F811
     """The inline math of a table is marked only by its own enrichment."""
     outside = _math_manifest()
     inside = _math_manifest()
@@ -541,8 +532,8 @@ def test_the_marks_keep_to_the_obligation_tables(spans) -> None:  # noqa: F811
     async def mark(manifest, targets):
         ports = RunPorts.none()
         return await table_method._mark_table_inline_math(
-            manifest, source, FONTS.document,
-            run_text_spans(ports, manifest, source, FONTS.toolbox), targets=targets,
+            manifest, source, FONTS.document, toolbox=FONTS.toolbox, ports=ports,
+            targets=targets,
         )
 
     assert asyncio.run(mark(outside, frozenset({"another-table"})))["marked"] == 0

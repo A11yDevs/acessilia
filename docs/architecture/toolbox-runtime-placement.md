@@ -181,7 +181,7 @@ budgets, history, policy versioning) remain pending later work in #979, with
 | `agreement-rule`, `rescue-omitted`, `table-smart-fusion`; SDK fusion composition | CPU fusion/runtime plus existing extraction providers. | Reuse structural primitives; define fusion/route/provenance results and partial-failure semantics. Core owns quality policy and alternative selection. |
 | `table-enrichment`, `pandoc-table` validation | Existing recognizers/VLM plus CPU AST normalization. | Reuse table capability work, including [Toolbox #170](https://github.com/A11yDevs/acessilia-toolbox/issues/170). An extracted table and a valid recognized table are not interchangeable without contract checks. |
 | `picture-description`, `formula-recognizer`, `formula-region-classifier`, `vision-description` validation; SDK formula/page-judge compositions | Existing render/math/VLM providers plus bounded runtime composition. | Reuse `pdf.render`, `math.*` and `document.adjudicate.page` where their contracts fit. Core keeps candidate selection, thresholds, fallback and reclassification decisions; agents do not move to the Toolbox. |
-| `inline-math-marker` | CPU font/span algorithms with the existing `document.text.spans` provider. | Preserve evidence, effective policy, invalidation and progress; Core owns target discovery and obligation transitions. |
+| `inline-math-marker` | CPU font/span algorithms as `document.math.mark_inline@1` (`docstruct-math`, #1132). | Preserve evidence, effective policy, invalidation and progress; Core owns target discovery, the stale marks and obligation transitions. |
 
 `human-review` remains symbolic in the Core. This decision does not change that
 classification or remove a transitional allowance before a migration works.

@@ -12,6 +12,7 @@ from tests.core_api_support import core_client  # noqa: F401
 # them the way ``tests/differential/build_cases.py`` reaches ``pddl_support``.
 from tests.differential import (  # noqa: F401
     fusion_compare_fake,
+    inline_math_fake,
     render_v3_math_v2_fake,
     structure_repair_fake,
     table_normalize_fake,
@@ -114,6 +115,19 @@ def _differential_fake_answers_table_normalize():
     ``harness_sha256``.
     """
     table_normalize_fake.install()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_inline_math():
+    """The differential Toolbox also serves ``document.math.mark_inline@1``.
+
+    Since #1132 the Core asks the Toolbox for the inline math it used to detect
+    and splice in process, so the differential fake must answer it
+    (``tests/differential/inline_math_fake.py``); it is installed here rather
+    than in ``fake_toolbox.py`` so the recorded references keep their
+    ``harness_sha256``.
+    """
+    inline_math_fake.install()
 
 
 @pytest.fixture(scope="session", autouse=True)

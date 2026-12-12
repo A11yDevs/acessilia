@@ -37,7 +37,6 @@ from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.enrichment.inline_math import (
     _enrich_inline_math,
     inline_math_detection_status,
-    run_text_spans,
 )
 from acessilia_core.pipeline.handlers.common import run_status
 from acessilia_core.pipeline.handlers.messages import (
@@ -55,8 +54,7 @@ async def _mark(
     if status is not None:
         await status(t(STAGE_MARKING_INLINE_MATH))
     return await _enrich_inline_math(
-        manifest, source, config.document, run_text_spans(ports, manifest, source, config.toolbox),
-        targets=targets,
+        manifest, source, config.document, toolbox=config.toolbox, ports=ports, targets=targets
     )
 
 

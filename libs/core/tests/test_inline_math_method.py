@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 from core_config_support import core_config, document_config
+from inline_math_support import InlineMathRecorder
 from pddl_support import build_element, build_manifest, build_obligation
 from test_inline_math_marking import (
     DISPLAY_LINE,
@@ -48,15 +49,8 @@ MARKED = r"inicial ´ e $s_0\in\mathbb{R}$, $h\neq0$"
 
 
 @pytest.fixture
-def spans(monkeypatch):
-    calls = []
-
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        calls.append(pages)
-        return {1: _page(PARAGRAPH_LINE, DISPLAY_LINE)}
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
-    return calls
+def recorder(monkeypatch):
+    return InlineMathRecorder(spans={1: _page(PARAGRAPH_LINE, DISPLAY_LINE)}).install(monkeypatch)
 
 
 def _by_id(manifest, item_id):
@@ -137,7 +131,7 @@ def test_the_formula_conversions_wait_for_the_inline_math() -> None:
 # The method.
 
 
-def test_the_method_marks_its_prose_and_reports_it(spans) -> None:
+def test_the_method_marks_its_prose_and_reports_it(recorder) -> None:
     manifest = _manifest()
     marking = reconcile_document_step(manifest, INLINE_MATH)
 
@@ -147,21 +141,21 @@ def test_the_method_marks_its_prose_and_reports_it(spans) -> None:
     assert result.message == n(*MSG_INLINE_MATH_MARKED, 2).format(
         count=2, marked=2, elements=1, unmatched=0, detection="fonts"
     )
-    assert spans == [[1]]
+    assert recorder.pages_seen == [[1]]
 
 
-def test_with_the_detection_off_the_method_changes_nothing(spans) -> None:
+def test_with_the_detection_off_the_method_changes_nothing(recorder) -> None:
     manifest = _manifest()
     marking = reconcile_document_step(manifest, INLINE_MATH)
     off = replace(CONFIG, document=document_config(inline_math_detection="off"))
 
     result = _mark(manifest, marking.id, config=off)
 
-    assert spans == [] and _by_id(manifest, "p1").text == "inicial ´ e s 0 ∈ R , h = 0"
+    assert recorder.pages_seen == [] and _by_id(manifest, "p1").text == "inicial ´ e s 0 ∈ R , h = 0"
     assert result.success and result.message.endswith("detection: off")
 
 
-def test_a_divergent_recorded_policy_does_not_enable_the_handler(spans) -> None:
+def test_a_divergent_recorded_policy_does_not_enable_the_handler(recorder) -> None:
     """R19: the job config is authoritative; a recovered manifest recording
     `fonts` cannot make an `off` job read the text layer."""
     manifest = _manifest()
@@ -171,11 +165,11 @@ def test_a_divergent_recorded_policy_does_not_enable_the_handler(spans) -> None:
 
     _mark(manifest, marking.id, config=off)
 
-    assert spans == []
+    assert recorder.pages_seen == []
     assert _by_id(manifest, "p1").text == "inicial ´ e s 0 ∈ R , h = 0"
 
 
-def test_a_divergent_recorded_policy_does_not_disable_the_handler(spans) -> None:
+def test_a_divergent_recorded_policy_does_not_disable_the_handler(recorder) -> None:
     """R19: a recovered manifest recording `off` cannot suppress an `fonts`
     job that admitted this marking obligation."""
     manifest = _manifest()
@@ -184,11 +178,11 @@ def test_a_divergent_recorded_policy_does_not_disable_the_handler(spans) -> None
 
     _mark(manifest, marking.id)
 
-    assert spans == [[1]]
+    assert recorder.pages_seen == [[1]]
     assert _by_id(manifest, "p1").text == MARKED
 
 
-def test_marking_leaves_the_conversion_to_the_payload_projection(spans) -> None:
+def test_marking_leaves_the_conversion_to_the_payload_projection(recorder) -> None:
     """ADR-0036: the handler never drops a conversion. The payload projection
     compares the delivered context with each result's provenance and drops
     only the one the final variables change."""
@@ -240,10 +234,7 @@ def test_a_table_whose_marks_went_stale_is_marked_again(monkeypatch) -> None:
     """``select-table-source`` adopted the secondary's cells after the table
     enrichment marked the primary's: the table is flagged, the inline math
     step marks it again, and the flag goes."""
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        return {1: _page(PARAGRAPH_LINE)}
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
+    InlineMathRecorder(spans={1: _page(PARAGRAPH_LINE)}).install(monkeypatch)
     table = _element("t1", "table", "", 210, 232)
     table.metadata["table_ast"] = {"body": [{"cells": [{"text": "inicial ´ e s 0 ∈ R , h = 0"}]}]}
     table.metadata["inline_math_stale"] = True
@@ -365,10 +356,7 @@ def test_a_refinement_found_with_the_budget_spent_is_delivered_as_completed(monk
 
 
 def _stale_table(monkeypatch):
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        return {1: _page(PARAGRAPH_LINE)}
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
+    InlineMathRecorder(spans={1: _page(PARAGRAPH_LINE)}).install(monkeypatch)
     table = _element("t1", "table", "", 210, 232)
     table.metadata["table_ast"] = {"body": [{"cells": [{"text": "inicial ´ e s 0 ∈ R , h = 0"}]}]}
     table.metadata["inline_math_stale"] = True
