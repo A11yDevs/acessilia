@@ -1370,6 +1370,116 @@ def test_a_blocked_secondary_degrades_to_the_complete_primary(
     secondary.close.assert_awaited_once()
 
 
+def _dual_extraction_with_hung_candidate(mock_client, monkeypatch):
+    """A dual extraction whose ``document.fusion.candidate@1`` call hangs.
+
+    The primary and secondary answer at once; the candidate waits
+    ``HANG_SECONDS``, far past the extraction deadline a test sets, and sets
+    the returned event when it starts. Local fusion is forbidden, so a run
+    that fell back after a candidate failure fails the test instead of
+    hiding it (#804 MG-07).
+    """
+    from acessilia_core.manifest import toolbox_extractor as extractor_module
+    from acessilia_core.pipeline import fusion as fusion_module
+    from acessilia_sdk.toolbox.clients import ToolboxFusionCandidateClient
+
+    mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.base_url = "http://secondary.test"
+    secondary.provider = "mineru"
+    secondary.extract_structure = AsyncMock(
+        return_value={**SAMPLE_TOOLBOX_RESPONSE, "provider": "mineru"}
+    )
+    real_make = extractor_module.make_toolbox_client
+
+    def factory(client_type, toolbox, **overrides):
+        if client_type is ToolboxStructureClient:
+            return secondary
+        return real_make(client_type, toolbox, **overrides)
+
+    monkeypatch.setattr(extractor_module, "make_toolbox_client", factory)
+
+    started = asyncio.Event()
+
+    async def hang(self, request, *, use_remote_cache=True):
+        started.set()
+        await asyncio.sleep(HANG_SECONDS)
+
+    monkeypatch.setattr(ToolboxFusionCandidateClient, "candidate", hang)
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("local fusion ran after the candidate deadline")
+
+    monkeypatch.setattr(fusion_module, "fuse_extraction_payloads", forbidden)
+    return started
+
+
+def test_candidate_deadline_bounds_a_blocked_fusion_candidate(mock_client, monkeypatch):
+    """#1123: the candidate call is bounded by the extraction-wide deadline.
+
+    Before the fix the synchronous provider bridged the request with
+    ``run_sync``, blocking the extraction event loop: ``asyncio.wait_for``
+    could not fire until the candidate thread answered, so the run outlived
+    ``extraction_timeout_seconds``. Now the request is awaited on the loop and
+    the deadline interrupts it, terminally (no local fusion).
+    """
+    _dual_extraction_with_hung_candidate(mock_client, monkeypatch)
+
+    started = time.monotonic()
+    with pytest.raises(ToolboxTimeout):
+        ToolboxManifestExtractor(client=mock_client).extract(
+            FIXTURE_PDF,
+            fusion=fusion_config(
+                mode="dual", secondary_provider="mineru", candidate_enabled=True
+            ),
+            toolbox=toolbox_config(
+                use_artifact_store=False, extraction_timeout_seconds=1
+            ),
+            paths=paths_config(),
+            operations=None,
+        )
+
+    assert time.monotonic() - started < 3
+
+
+def test_cancelling_the_extraction_cancels_a_blocked_fusion_candidate(
+    mock_client, monkeypatch
+):
+    """#1123: cancelling the extraction interrupts the candidate wait.
+
+    The wait is awaited on the extraction loop, so a cancellation reaches it
+    at once instead of waiting for the provider thread (``run_sync``'s
+    ``future.result()``) to return, and it propagates without local fusion.
+    """
+    started_candidate = _dual_extraction_with_hung_candidate(mock_client, monkeypatch)
+    fusion = fusion_config(
+        mode="dual", secondary_provider="mineru", candidate_enabled=True
+    )
+    toolbox = toolbox_config(use_artifact_store=False, extraction_timeout_seconds=5)
+    paths = paths_config()
+
+    async def scenario():
+        extractor = ToolboxManifestExtractor(client=mock_client)
+        task = asyncio.create_task(
+            extractor._extract_async(
+                FIXTURE_PDF,
+                fusion_config=fusion,
+                toolbox_config=toolbox,
+                data_dir=paths.data_dir,
+                operations=None,
+            )
+        )
+        await asyncio.wait_for(started_candidate.wait(), timeout=5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    started = time.monotonic()
+    asyncio.run(scenario())
+
+    assert time.monotonic() - started < 3
+
+
 def test_extraction_labels_upload_primary_and_secondary_operations(
     mock_client, mock_artifact_client, monkeypatch
 ):

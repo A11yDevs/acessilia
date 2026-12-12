@@ -37,13 +37,23 @@ transport -- is reported as
 which is just as terminal here: nothing in this seam ever returns ``None``
 after a failed attempt, since ``None`` is reserved for "no provider injected
 with ``FusionConfig.candidate_enabled=False``" (absent/disabled).
+
+Since #1123 the provider has two forms. :meth:`ToolboxFusionCandidateProvider.fetch`
+awaits the request on the caller's loop, so the extraction-wide deadline and a
+cancellation interrupt the HTTP wait instead of being blocked by it;
+:meth:`ToolboxFusionCandidateProvider.__call__` keeps the synchronous
+``FusionCandidateProvider`` protocol for direct callers by bridging through
+:func:`~acessilia_sdk.runtime.run_sync`.
 """
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 from typing import Any
 
 from acessilia_core.config import FusionConfig, ToolboxConfig
+from acessilia_core.deadline import within
 from acessilia_core.manifest.toolbox_fusion_candidate import (
     CONTRACT,
     FusionCandidateError,
@@ -143,6 +153,52 @@ async def _fetch_candidate(
         await client.close()
 
 
+def _exchange(request: dict[str, Any], envelope: Any) -> FusionCandidateExchange:
+    """The verified-shape exchange, or the terminal malformed-envelope error."""
+    document = envelope.get("document") if isinstance(envelope, dict) else None
+    if not isinstance(document, dict):
+        raise FusionCandidateError(
+            "The Toolbox fusion candidate capability answered without a document object"
+        )
+    return FusionCandidateExchange(
+        request=request,
+        result=document,
+        trusted_result_digest=fingerprint_bytes(canonical_json(document).encode("utf-8")),
+    )
+
+
+class ToolboxFusionCandidateProvider:
+    """The production provider bound to one Toolbox config (#1117, #1123).
+
+    It is callable, so it satisfies
+    :data:`~acessilia_core.pipeline.fusion.FusionCandidateProvider` for direct
+    synchronous callers: ``__call__`` bridges the request through
+    :func:`~acessilia_sdk.runtime.run_sync`. :meth:`fetch` is the awaitable
+    form the extractor uses inside its running event loop: it awaits the HTTP
+    request directly, so a deadline or cancellation interrupts it instead of
+    blocking the loop until a worker thread answers.
+    """
+
+    def __init__(
+        self, toolbox: ToolboxConfig, operations: RemoteOperations | None = None
+    ) -> None:
+        self.toolbox = toolbox
+        self.operations = operations
+
+    def __call__(self, invocation: FusionCandidateInvocation) -> FusionCandidateExchange:
+        """The synchronous protocol; blocks the caller's loop, if any, until done."""
+        return run_sync(self.fetch(invocation))
+
+    async def fetch(
+        self, invocation: FusionCandidateInvocation
+    ) -> FusionCandidateExchange:
+        """Await the capability once; every failure keeps its original type."""
+        request = _build_request(invocation)
+        return _exchange(
+            request, await _fetch_candidate(self.toolbox, request, self.operations)
+        )
+
+
 def make_toolbox_fusion_candidate_provider(
     toolbox: ToolboxConfig,
     operations: RemoteOperations | None = None,
@@ -162,24 +218,7 @@ def make_toolbox_fusion_candidate_provider(
     MG-07). ``None`` is only ever produced by the *caller* choosing not to
     build this provider at all (absent/disabled, #1117).
     """
-
-    def provider(invocation: FusionCandidateInvocation) -> FusionCandidateExchange | None:
-        request = _build_request(invocation)
-        envelope = run_sync(_fetch_candidate(toolbox, request, operations))
-        document = envelope.get("document") if isinstance(envelope, dict) else None
-        if not isinstance(document, dict):
-            raise FusionCandidateError(
-                "The Toolbox fusion candidate capability answered without a document object"
-            )
-        return FusionCandidateExchange(
-            request=request,
-            result=document,
-            trusted_result_digest=fingerprint_bytes(
-                canonical_json(document).encode("utf-8")
-            ),
-        )
-
-    return provider
+    return ToolboxFusionCandidateProvider(toolbox, operations)
 
 
 def effective_fusion_candidate_provider(
@@ -206,4 +245,65 @@ def effective_fusion_candidate_provider(
     return make_toolbox_fusion_candidate_provider(toolbox_config, operations)
 
 
-__all__ = ["effective_fusion_candidate_provider", "make_toolbox_fusion_candidate_provider"]
+async def acquire_fusion_candidate(
+    explicit: FusionCandidateProvider | None,
+    primary_result: dict[str, Any],
+    secondary_result: dict[str, Any],
+    primary_provider: str,
+    secondary_provider: str,
+    fusion_config: FusionConfig,
+    toolbox_config: ToolboxConfig,
+    *,
+    budget: float,
+    operations: RemoteOperations | None = None,
+) -> FusionCandidateExchange | None:
+    """Acquire one candidate for an async extraction, bounded by ``budget`` (#1123).
+
+    ``explicit`` is ``ToolboxManifestExtractor.fusion_candidate_provider``;
+    :func:`effective_fusion_candidate_provider` decides whether a candidate is
+    acquired at all: ``None`` (absent or disabled) returns ``None`` without any
+    I/O, the only case that yields no candidate. The production provider awaits
+    its request directly and an injected async provider is awaited, so
+    expiring ``budget`` (or cancelling the extraction) interrupts the wait
+    instead of blocking the event loop; an injected synchronous provider runs
+    on a worker thread, never on the loop (a thread cannot be interrupted, so
+    on expiry it is left to finish while the caller raises ``ToolboxTimeout``).
+    A failure raises: nothing here
+    falls back to the local ``fuse_extraction_payloads`` / ``extract_fused``
+    producer (#804 MG-07), and ``budget`` expiring is a ``ToolboxTimeout``.
+    """
+    provider = effective_fusion_candidate_provider(
+        explicit, fusion_config, toolbox_config, operations
+    )
+    if provider is None:
+        return None
+    invocation = FusionCandidateInvocation(
+        primary_res=primary_result,
+        secondary_res=secondary_result,
+        primary_provider=primary_provider,
+        secondary_provider=secondary_provider,
+    )
+    return await within(
+        budget,
+        _candidate_call(provider, invocation),
+        provider="document.fusion.candidate@1",
+    )
+
+
+def _candidate_call(
+    provider: FusionCandidateProvider, invocation: FusionCandidateInvocation
+) -> Any:
+    """The awaitable acquisition, without ever calling a sync provider on the loop."""
+    if isinstance(provider, ToolboxFusionCandidateProvider):
+        return provider.fetch(invocation)
+    if inspect.iscoroutinefunction(provider):
+        return provider(invocation)
+    return asyncio.to_thread(provider, invocation)
+
+
+__all__ = [
+    "ToolboxFusionCandidateProvider",
+    "acquire_fusion_candidate",
+    "effective_fusion_candidate_provider",
+    "make_toolbox_fusion_candidate_provider",
+]
