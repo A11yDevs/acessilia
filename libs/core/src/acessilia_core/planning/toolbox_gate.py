@@ -254,20 +254,7 @@ def _formula_region_calls(
 
         if not formula_regions_need_render(manifest):
             return []
-    return [_formula_crop(config)]
-
-
-def _formula_crop(config: CoreConfig) -> Requirement:
-    """The formula region's render: ``pdf.render@3``, on the PDF provider.
-
-    The formula crop sends ``raw_clip`` with its companions, which only
-    version 3 takes (``crop_formula_region``), so the gate must check the
-    version the handler calls and not the id's default (#1131, C-08)."""
-    return Requirement(
-        "pdf.render",
-        _provider(config, "toolbox_pdf_provider"),
-        version=RENDER_V3_VERSION,
-    )
+    return [_formula_call(config, "pdf.render", "toolbox_pdf_provider", RENDER_V3_VERSION)]
 
 
 def _formula_recognizer_calls(
@@ -281,7 +268,9 @@ def _formula_recognizer_calls(
     (#859). Both are the versions the handler calls: ``math.recognize@2`` on
     the provider its version binds, and ``pdf.render@3`` for the crop
     (#1131, C-08)."""
-    recognize = _formula_recognize(config)
+    recognize = _formula_call(
+        config, "math.recognize", "toolbox_math_recognize_v2_provider", RECOGNIZE_V2_VERSION
+    )
     if manifest is not None:
         from acessilia_core.pipeline.enrichment.formula_calls import (
             formula_recognition_calls,
@@ -292,22 +281,21 @@ def _formula_recognizer_calls(
         if will_recognize:
             calls.append(recognize)
         if will_render:
-            calls.append(_formula_crop(config))
+            calls.append(
+                _formula_call(config, "pdf.render", "toolbox_pdf_provider", RENDER_V3_VERSION)
+            )
         return calls
-    return [recognize, _formula_crop(config)]
+    return [
+        recognize,
+        _formula_call(config, "pdf.render", "toolbox_pdf_provider", RENDER_V3_VERSION),
+    ]
 
 
-def _formula_recognize(config: CoreConfig) -> Requirement:
-    """The formula recognition: ``math.recognize@2``, on the provider it binds.
-
-    Version 2 binds a single provider and keeps it on its own key, so choosing
-    it cannot move the version-1 default (``ToolboxMathClient.recognize_v2``,
-    #1131)."""
-    return Requirement(
-        "math.recognize",
-        _provider(config, "toolbox_math_recognize_v2_provider"),
-        version=RECOGNIZE_V2_VERSION,
-    )
+def _formula_call(
+    config: CoreConfig, capability: str, provider_key: str, version: int | None
+) -> Requirement:
+    """A Toolbox call at the contract version its handler names (#1131, C-08)."""
+    return Requirement(capability, _provider(config, provider_key), version=version)
 
 
 def _table_enrichment_calls(
