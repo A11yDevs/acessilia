@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from core_config_support import core_config
 from pddl_support import build_manifest, build_obligation
+from structure_repair_support import structure_toolbox
 
 from acessilia_core.agents.output_schemas import DataCell, DataOutput, DataRow
 from acessilia_core.manifest import slides
@@ -161,7 +162,9 @@ def test_heading_gap_detection_and_repair_stay_in_sync(structure_repair) -> None
             page_number=1,
         ),
     ]
-    observations, obligations = _derive_processing_needs(elements)
+    observations, obligations = _derive_processing_needs(
+        elements, toolbox=structure_toolbox()
+    )
     gap_obs = [obs for obs in observations if obs.kind == "heading-hierarchy-gap"]
     assert [obs.evidence for obs in gap_obs] == [
         {"previous_level": 0, "current_level": 2},
@@ -184,7 +187,7 @@ def test_heading_gap_detection_and_repair_stay_in_sync(structure_repair) -> None
         ("heading", 2),
         ("heading", 2),
     ]
-    after_obs, _ = _derive_processing_needs(manifest.elements)
+    after_obs, _ = _derive_processing_needs(manifest.elements, toolbox=structure_toolbox())
     assert [obs for obs in after_obs if obs.kind == "heading-hierarchy-gap"] == []
 
 

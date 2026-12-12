@@ -29,9 +29,9 @@ Three properties shape it:
   all: there is no local ``docstruct`` fallback left (#804 MG-07). Authority,
   cancellation and contract-violation errors propagate unconverted.
 
-``detect_heading_gaps`` is published by the same capability but not collected
-here: ``D-F2-1`` Option A keeps ``manifest/builder._local_heading_gaps`` behind
-the F1a facts correlation guard, unchanged.
+``detect_heading_gaps`` is not collected here: heading-gap evidence is a
+document-global need resolved by :mod:`acessilia_core.manifest.heading_gaps`,
+behind the F1a facts correlation guard (``D-F2-1`` Option A).
 """
 
 from __future__ import annotations

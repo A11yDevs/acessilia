@@ -275,14 +275,6 @@
       ]
     }
   },
-  "docstruct.sections": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/manifest/builder.py": [
-        "find_heading_gaps"
-      ]
-    }
-  },
   "docstruct.tables.ast": {
     "class": "algorithm",
     "files": {

@@ -27,6 +27,7 @@ from acessilia_core.manifest.detectors import (
     normalized_element_bbox as _normalized_element_bbox,
     oriented_bbox as _oriented_bbox,
 )
+from acessilia_core.manifest.heading_gaps import heading_gap_evidence
 from acessilia_core.manifest.models import (
     Artifact,
     ManifestElement,
@@ -63,7 +64,6 @@ from docstruct.placeholders import (
     UNSTRUCTURED_PAGE_LABEL as _UNSTRUCTURED_PAGE_LABEL,
     is_unstructured_page_placeholder as _is_placeholder,
 )
-from docstruct.sections import find_heading_gaps
 from docstruct.text.equations import preserve_equation_number
 from docstruct.text.latex import has_latex_markup
 
@@ -500,7 +500,7 @@ def _build_from_toolbox_json(
         slide_visual_coverage=slide_visual_coverage,
         slide_fold_figure_labels=slide_fold_figure_labels, facts=facts,
     )
-    observations, obligations = _derive_processing_needs(manifest.elements, heading_gap_facts=facts.heading_gaps)
+    observations, obligations = _derive_processing_needs(manifest.elements, heading_gap_facts=facts.heading_gaps, toolbox=toolbox)
     unicode_repair_detection = detect_evidence_if_enabled_result(
         manifest.elements, legacy_unicode_repair=legacy_unicode_repair, language=language, toolbox=toolbox,
     )
@@ -666,73 +666,28 @@ def _is_structural_container(
     )
 
 
-def _local_heading_gaps(elements: list[ManifestElement]) -> list[tuple[str, int, int]]:
-    """Heading-hierarchy gaps computed locally via ``docstruct.sections.find_heading_gaps``.
-
-    Retired for a response whose ``heading_gaps`` facts are present (#804 F1a).
-    """
-    heading_levels = [
-        (element.id, 1 if element.type == "title" else element.hierarchy_level)
-        for element in sorted(elements, key=lambda item: item.reading_order)
-        if element.type in {"title", "heading"}
-    ]
-    return [
-        (heading_levels[gap.index][0], gap.previous_level, gap.current_level)
-        for gap in find_heading_gaps([level for _, level in heading_levels])
-    ]
-
-
-def _heading_gap_facts_correlate(
-    elements: list[ManifestElement], heading_gap_facts: tuple[HeadingGapFact, ...]
-) -> bool:
-    """Whether every fact still names an actual heading at its reported level.
-
-    ``_apply_reading_order_facts`` raises on a mismatch; this gate instead lets
-    ``_derive_heading_gap_needs`` fall back silently to ``_local_heading_gaps``.
-    Proportional to blast radius: a wrong order corrupts the whole element
-    sequence, an unapplied gap only forgoes a locally recomputed optimization,
-    so a third correlated fact type raises only when applying it could corrupt
-    the document. Correlation is stricter than an id lookup either way, since a
-    dangling target seeds an ``Observation``/``Obligation`` past the model's own
-    reference checks (#804 F1a, RV-02; ADR-0032: correlate beyond the id).
-    """
-    by_id = {element.id: element for element in elements}
-    for fact in heading_gap_facts:
-        element = by_id.get(fact.element_id)
-        if element is None or element.type not in {"title", "heading"}:
-            return False
-        effective_level = 1 if element.type == "title" else element.hierarchy_level
-        if effective_level != fact.current_level:
-            return False
-    return True
-
-
 def _derive_heading_gap_needs(
     elements: list[ManifestElement],
     heading_gap_facts: tuple[HeadingGapFact, ...] | None,
+    *,
+    toolbox: ToolboxConfig | None = None,
 ) -> tuple[list[Observation], list[Obligation]]:
     """Projects heading-gap evidence into observations and obligations.
 
-    ``heading_gap_facts``, when the Toolbox supplied it and still correlates
-    with ``elements`` (:func:`_heading_gap_facts_correlate`), replaces the
-    local ``find_heading_gaps`` computation (#804 F1a); projection into
-    logical observations/obligations stays here either way. Facts that no
-    longer correlate -- for example after a presentation split or slide
-    restructuring renamed or dropped their target -- fall back to the local
-    computation instead of projecting a dangling target (RV-02).
+    The evidence comes from ``heading_gap_facts`` while they correlate with
+    ``elements`` (#804 F1a), and from ``document.structure.repair@1``'s
+    ``detect_heading_gaps`` otherwise -- for example after a presentation
+    split or slide restructuring renamed or dropped a fact's target, or after
+    rescue spliced a heading in (RV-02, RV-06). Projection into logical
+    observations/obligations stays here either way.
     """
-    gaps = (
-        [(fact.element_id, fact.previous_level, fact.current_level) for fact in heading_gap_facts]
-        if heading_gap_facts is not None
-        and _heading_gap_facts_correlate(elements, heading_gap_facts)
-        else _local_heading_gaps(elements)
-    )
+    gaps = heading_gap_evidence(elements, heading_gap_facts, toolbox=toolbox)
     observations: list[Observation] = []
     obligations: list[Obligation] = []
-    for element_id, previous_level, current_level in gaps:
-        suffix = element_id.removeprefix("element-")
+    for gap in gaps:
+        suffix = gap.element_id.removeprefix("element-")
         message = t(MSG_HEADING_GAP).format(
-            previous=previous_level, level=current_level
+            previous=gap.previous_level, level=gap.current_level
         )
         observations.append(
             Observation(
@@ -740,10 +695,10 @@ def _derive_heading_gap_needs(
                 kind="heading-hierarchy-gap",
                 severity="error",
                 message=message,
-                target_ids=[element_id],
+                target_ids=[gap.element_id],
                 evidence={
-                    "previous_level": previous_level,
-                    "current_level": current_level,
+                    "previous_level": gap.previous_level,
+                    "current_level": gap.current_level,
                 },
             )
         )
@@ -751,7 +706,7 @@ def _derive_heading_gap_needs(
             Obligation(
                 id=f"obligation-repair-heading-{suffix}",
                 kind="repair-heading-hierarchy",
-                target_ids=[element_id],
+                target_ids=[gap.element_id],
                 admissible_methods=["deterministic-heading-repair", "human-review"],
                 method_costs={
                     "deterministic-heading-repair": DEFAULT_METHOD_COSTS[
@@ -769,6 +724,7 @@ def _derive_processing_needs(
     elements: list[ManifestElement],
     *,
     heading_gap_facts: tuple[HeadingGapFact, ...] | None = None,
+    toolbox: ToolboxConfig | None = None,
 ) -> tuple[list[Observation], list[Obligation]]:
     observations: list[Observation] = []
     obligations: list[Obligation] = []
@@ -809,7 +765,7 @@ def _derive_processing_needs(
         )
 
     heading_observations, heading_obligations = _derive_heading_gap_needs(
-        elements, heading_gap_facts
+        elements, heading_gap_facts, toolbox=toolbox
     )
     observations.extend(heading_observations)
     obligations.extend(heading_obligations)

@@ -1,9 +1,10 @@
 """Retirement guards for #804 F1a: bootstrap facts from the Toolbox.
 
-MG-01 of #804 names three computations the bootstrap builder still runs
+MG-01 of #804 names three computations the bootstrap builder used to run
 locally by importing ``docstruct`` algorithms directly: structural identity
 (``normalize_element_ids``), refined reading order (``order_reading_items``/
-``reading_role``) and heading-hierarchy-gap evidence (``find_heading_gaps``).
+``reading_role``) and heading-hierarchy-gap evidence (``find_heading_gaps``,
+now ``document.structure.repair@1``'s ``detect_heading_gaps``, #1119).
 ``acessilia_core.manifest.toolbox_bootstrap_facts`` documents the minimal
 contract shape Core expects once a Toolbox capability publishes these facts
 under ``bootstrap_facts`` in the extraction envelope.
@@ -33,6 +34,7 @@ from types import SimpleNamespace
 import pytest
 from core_config_support import core_config
 from pddl_support import NOW, build_element, build_manifest, build_orchestrator
+from structure_repair_support import structure_toolbox
 
 from acessilia_core.manifest import builder as builder_module
 from acessilia_core.manifest.builder import build_processing_manifest
@@ -257,38 +259,33 @@ def test_reading_order_facts_are_not_applied_in_a_presentation_layout(
     }
 
 
-# --- Heading-hierarchy gaps (find_heading_gaps) ---
+# --- Heading-hierarchy gaps (find_heading_gaps -> document.structure.repair@1) ---
 
 
-def test_heading_gap_facts_absent_keeps_detecting_locally(tmp_path, monkeypatch) -> None:
-    called = []
-    original = builder_module.find_heading_gaps
-
-    def _spy(levels):
-        called.append(list(levels))
-        return original(levels)
-
-    monkeypatch.setattr(builder_module, "find_heading_gaps", _spy)
-    document = _document(
+def _heading_document() -> dict:
+    return _document(
         [
             _element("element-000001", "title", reading_order=1, hierarchy_level=1),
             # A level-3 heading right after the title (no level 2) is a gap.
             _element("element-000002", "heading", reading_order=2, hierarchy_level=3),
         ]
     )
-    manifest = build_processing_manifest(_source(tmp_path), _extraction(document))
-    assert called, "the default (facts-absent) layout must still call the local pass"
+
+
+def test_heading_gap_facts_absent_asks_the_capability(tmp_path, structure_repair) -> None:
+    """The retired local computation is replaced by ``detect_heading_gaps``."""
+    manifest = build_processing_manifest(
+        _source(tmp_path), _extraction(_heading_document()), toolbox=structure_toolbox()
+    )
+    [request] = structure_repair.operations("detect_heading_gaps")
+    assert request["headings"] == [
+        {"id": "element-000001", "type": "title", "hierarchy_level": 1},
+        {"id": "element-000002", "type": "heading", "hierarchy_level": 3},
+    ]
     assert any(ob.kind == "repair-heading-hierarchy" for ob in manifest.obligations)
 
 
-def test_heading_gap_facts_present_retires_the_local_detection(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(builder_module, "find_heading_gaps", _raise)
-    document = _document(
-        [
-            _element("element-000001", "title", reading_order=1, hierarchy_level=1),
-            _element("element-000002", "heading", reading_order=2, hierarchy_level=3),
-        ]
-    )
+def test_heading_gap_facts_present_retires_the_capability(tmp_path, structure_repair) -> None:
     facts = {
         "version": 1,
         "heading_gaps": [
@@ -296,8 +293,11 @@ def test_heading_gap_facts_present_retires_the_local_detection(tmp_path, monkeyp
         ],
     }
     manifest = build_processing_manifest(
-        _source(tmp_path), _extraction(document, bootstrap_facts=facts)
+        _source(tmp_path),
+        _extraction(_heading_document(), bootstrap_facts=facts),
+        toolbox=structure_toolbox(),
     )
+    assert structure_repair.operations("detect_heading_gaps") == []
     gap_obligations = [ob for ob in manifest.obligations if ob.kind == "repair-heading-hierarchy"]
     assert [ob.target_ids for ob in gap_obligations] == [["element-000002"]]
     gap_observations = [
@@ -306,47 +306,43 @@ def test_heading_gap_facts_present_retires_the_local_detection(tmp_path, monkeyp
     assert gap_observations[0].evidence == {"previous_level": 1, "current_level": 3}
 
 
-def test_heading_gap_facts_present_but_empty_means_no_gap_found(tmp_path, monkeypatch) -> None:
+def test_heading_gap_facts_present_but_empty_means_no_gap_found(tmp_path, structure_repair) -> None:
     """An empty list is a fact (the Toolbox found no gap), not an absent block."""
-    monkeypatch.setattr(builder_module, "find_heading_gaps", _raise)
-    document = _document(
-        [
-            _element("element-000001", "title", reading_order=1, hierarchy_level=1),
-            _element("element-000002", "heading", reading_order=2, hierarchy_level=3),
-        ]
-    )
     facts = {"version": 1, "heading_gaps": []}
     manifest = build_processing_manifest(
-        _source(tmp_path), _extraction(document, bootstrap_facts=facts)
+        _source(tmp_path),
+        _extraction(_heading_document(), bootstrap_facts=facts),
+        toolbox=structure_toolbox(),
+    )
+    assert structure_repair.operations("detect_heading_gaps") == []
+    assert not any(ob.kind == "repair-heading-hierarchy" for ob in manifest.obligations)
+
+
+def test_without_a_toolbox_there_is_no_heading_gap_need(tmp_path) -> None:
+    """No local fallback is left: the capability is the only source (#804 MG-07)."""
+    manifest = build_processing_manifest(_source(tmp_path), _extraction(_heading_document()))
+    assert not any(ob.kind == "repair-heading-hierarchy" for ob in manifest.obligations)
+    assert not any(obs.kind == "heading-hierarchy-gap" for obs in manifest.observations)
+
+
+def test_a_refused_heading_gap_detection_emits_no_need(tmp_path, structure_repair) -> None:
+    from acessilia_sdk.toolbox.errors import ToolboxInvalidInput
+
+    structure_repair.fail_with = ToolboxInvalidInput("the request was refused")
+    manifest = build_processing_manifest(
+        _source(tmp_path), _extraction(_heading_document()), toolbox=structure_toolbox()
     )
     assert not any(ob.kind == "repair-heading-hierarchy" for ob in manifest.obligations)
 
 
-def test_heading_gap_facts_naming_an_unknown_element_fall_back_to_local_detection(
-    tmp_path, monkeypatch
+def test_heading_gap_facts_naming_an_unknown_element_fall_back_to_the_capability(
+    tmp_path, structure_repair
 ) -> None:
     """RV-02: a gap naming an element this document does not have must not
-    seed a dangling ``Observation``/``Obligation`` (#804 F1a). Unlike
-    ``_apply_reading_order_facts``, the reading-order path's model
-    construction never sees these projections -- they are appended after the
-    manifest is already built and validated -- so nothing else catches it;
-    the whole ``heading_gaps`` field is treated as not correlating with this
-    document, and Core falls back to the local computation instead.
+    seed a dangling ``Observation``/``Obligation`` (#804 F1a). The whole
+    ``heading_gaps`` field stops correlating, and the capability is asked
+    instead of the retired local computation.
     """
-    called = []
-    original = builder_module.find_heading_gaps
-
-    def _spy(levels):
-        called.append(list(levels))
-        return original(levels)
-
-    monkeypatch.setattr(builder_module, "find_heading_gaps", _spy)
-    document = _document(
-        [
-            _element("element-000001", "title", reading_order=1, hierarchy_level=1),
-            _element("element-000002", "heading", reading_order=2, hierarchy_level=3),
-        ]
-    )
     facts = {
         "version": 1,
         "heading_gaps": [
@@ -354,9 +350,13 @@ def test_heading_gap_facts_naming_an_unknown_element_fall_back_to_local_detectio
         ],
     }
     manifest = build_processing_manifest(
-        _source(tmp_path), _extraction(document, bootstrap_facts=facts)
+        _source(tmp_path),
+        _extraction(_heading_document(), bootstrap_facts=facts),
+        toolbox=structure_toolbox(),
     )
-    assert called, "an unknown target must fall back to the local computation"
+    assert structure_repair.operations(
+        "detect_heading_gaps"
+    ), "an unknown target must fall back to the capability"
     assert not any(
         "element-nope" in ob.target_ids for ob in manifest.obligations
     ), "the unknown target must never reach an obligation"
@@ -367,29 +367,13 @@ def test_heading_gap_facts_naming_an_unknown_element_fall_back_to_local_detectio
     assert [ob.target_ids for ob in gap_obligations] == [["element-000002"]]
 
 
-def test_heading_gap_facts_with_a_level_mismatch_fall_back_to_local_detection(
-    tmp_path, monkeypatch
+def test_heading_gap_facts_with_a_level_mismatch_fall_back_to_the_capability(
+    tmp_path, structure_repair
 ) -> None:
     """RV-02: a fact's target id can keep existing while slide restructuring
     or a split changes its level, so id membership alone is not enough
-    correlation (#804 F1a; ADR-0032: correlate beyond the target id). A
-    level that no longer matches the named element falls back the same way
-    an unknown id does.
+    correlation (#804 F1a; ADR-0032: correlate beyond the target id).
     """
-    called = []
-    original = builder_module.find_heading_gaps
-
-    def _spy(levels):
-        called.append(list(levels))
-        return original(levels)
-
-    monkeypatch.setattr(builder_module, "find_heading_gaps", _spy)
-    document = _document(
-        [
-            _element("element-000001", "title", reading_order=1, hierarchy_level=1),
-            _element("element-000002", "heading", reading_order=2, hierarchy_level=3),
-        ]
-    )
     facts = {
         "version": 1,
         # The document's element-000002 is at hierarchy_level=3, not 2.
@@ -398,9 +382,11 @@ def test_heading_gap_facts_with_a_level_mismatch_fall_back_to_local_detection(
         ],
     }
     manifest = build_processing_manifest(
-        _source(tmp_path), _extraction(document, bootstrap_facts=facts)
+        _source(tmp_path),
+        _extraction(_heading_document(), bootstrap_facts=facts),
+        toolbox=structure_toolbox(),
     )
-    assert called, "a level mismatch must fall back to the local computation"
+    assert structure_repair.operations("detect_heading_gaps")
     gap_observations = [
         obs for obs in manifest.observations if obs.kind == "heading-hierarchy-gap"
     ]
@@ -411,9 +397,7 @@ def test_heading_gap_facts_with_a_level_mismatch_fall_back_to_local_detection(
 
 
 def _equivalent_facts(document: dict) -> dict:
-    """Facts built from ``document`` that mirror what the local computation
-    would produce, standing in for the still-unpublished Toolbox capability.
-    """
+    """Facts built from ``document`` that mirror what the capability returns."""
     elements = document["elements"]
     # No element here carries a box, so order_reading_items' fallback keeps
     # each element's existing ``reading_order`` rank (builder.py:546-557);
@@ -457,16 +441,16 @@ def _manifest_shape(manifest) -> dict:
 
 
 @pytest.mark.parametrize("refine_reading_order", [False, True])
-def test_facts_present_manifest_matches_the_locally_computed_manifest(
-    tmp_path, refine_reading_order
+def test_facts_present_manifest_matches_the_capability_computed_manifest(
+    tmp_path, refine_reading_order, structure_repair
 ) -> None:
     """RV-03: the nine per-fact guards above each prove one output slice, not
     full parity (#804 F1a MG-01: "verify reported facts, stable identities
     and page scope"). A facts-supplied manifest, built from facts equivalent
-    to what the local computation would have returned, must equal the
-    locally computed one across ids, order, page membership, observations,
-    obligations and the summary -- for both the default layout and the
-    optional ``refine_reading_order`` one.
+    to what the capability returns, must equal the capability-computed one
+    across ids, order, page membership, observations, obligations and the
+    summary -- for both the default layout and the optional
+    ``refine_reading_order`` one.
     """
     document = _document(
         [
@@ -485,11 +469,13 @@ def test_facts_present_manifest_matches_the_locally_computed_manifest(
         local_source,
         _extraction(document),
         refine_reading_order=refine_reading_order,
+        toolbox=structure_toolbox(),
     )
     facts_manifest = build_processing_manifest(
         facts_source,
         _extraction(document, bootstrap_facts=_equivalent_facts(document)),
         refine_reading_order=refine_reading_order,
+        toolbox=structure_toolbox(),
     )
     assert _manifest_shape(facts_manifest) == _manifest_shape(local_manifest)
 
@@ -500,12 +486,13 @@ def test_facts_present_manifest_matches_the_locally_computed_manifest(
 def test_resuming_a_manifest_checkpoint_never_reaches_the_retired_local_computation(
     monkeypatch,
 ) -> None:
+    from acessilia_core.manifest import heading_gaps as heading_gaps_module
     from acessilia_core.pipeline.checkpointing import manifest_payload
 
     monkeypatch.setattr(builder_module, "normalize_element_ids", _raise)
     monkeypatch.setattr(builder_module, "order_reading_items", _raise)
     monkeypatch.setattr(builder_module, "reading_role", _raise)
-    monkeypatch.setattr(builder_module, "find_heading_gaps", _raise)
+    monkeypatch.setattr(heading_gaps_module, "detect_heading_gaps", _raise)
 
     checkpointed = build_manifest(
         [build_element("element-001", "paragraph", text="kept as is")], []

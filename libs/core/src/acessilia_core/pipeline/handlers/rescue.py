@@ -50,7 +50,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from acessilia_core.config import CoreConfig
+from acessilia_core.config import CoreConfig, ToolboxConfig
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
 from acessilia_core.manifest.builder import (
@@ -397,6 +397,7 @@ def _derive_restored_needs(
         legacy_unicode_repair=config.document.legacy_unicode_repair,
         unicode_repair_evidence=unicode_repair_evidence,
         extra_observations=overflow_observations,
+        toolbox=config.toolbox,
     )
 
 
@@ -463,6 +464,7 @@ def _add_restored_needs(
     legacy_unicode_repair: str,
     unicode_repair_evidence: dict[str, Any] | None = None,
     extra_observations: Sequence[Observation] = (),
+    toolbox: ToolboxConfig | None = None,
 ) -> None:
     """Add the processing needs of the restored blocks to the manifest.
 
@@ -481,7 +483,9 @@ def _add_restored_needs(
     def targets_restored(item: Observation | Obligation) -> bool:
         return bool(set(item.target_ids) & ids)
 
-    base_observations, base_obligations = _derive_processing_needs(manifest.elements)
+    base_observations, base_obligations = _derive_processing_needs(
+        manifest.elements, toolbox=toolbox
+    )
     observations = [
         item for item in base_observations
         if targets_restored(item) or item.kind in _SEQUENCE_OBSERVATION_KINDS

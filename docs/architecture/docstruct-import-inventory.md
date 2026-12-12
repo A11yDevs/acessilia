@@ -28,9 +28,11 @@ downscale plan).
   [#1138](https://github.com/A11yDevs/acessilia/issues/1138) retired the four
   agents without a pipeline caller, and after
   [#1119](https://github.com/A11yDevs/acessilia/issues/1119) moved the layout
-  detections and the heading repair into `document.structure.repair@1`
-  (`manifest/detectors/layout` and `pipeline/handlers/text` import no docstruct
-  algorithm now). ADR-0028 counts 43 at its revision.
+  detections and the heading repair into `document.structure.repair@1`, and
+  its follow-on moved the heading-gap detection there too
+  (`manifest/detectors/layout`, `pipeline/handlers/text` and
+  `manifest/builder` import no docstruct algorithm now). ADR-0028 counts 43
+  at its revision.
 - **6 files** import only contracts, validation or policy:
   - contract only: `export/catalog`, `manifest/document_adapter`,
     `manifest/models`, `manifest/toolbox_fusion_candidate`;
@@ -191,7 +193,6 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.placeholders` | algorithm | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content`, `pipeline/payload` |
 | `docstruct.regions.classify` | algorithm | `region_prompt_key` | `agents/vision_agent` |
 | `docstruct.regions.letterhead` | algorithm | `PlacedItem`, `letterhead_groups` | `pipeline/payload` |
-| `docstruct.sections` | algorithm | `find_heading_gaps` | `manifest/builder` (`pipeline/handlers/text` dropped `repair_heading_levels` when the heading repair moved to `document.structure.repair@1`, #1119; `find_heading_gaps` stays as the F1a facts-correlation fallback, `D-F2-1` Option A) |
 | `docstruct.tables.ast` | algorithm | module, `TABLE_SECTIONS`, `analyze_table_complexity`, `linearize_table_for_text`, `raw_rows_from_table_ast`, `table_ast_column_count`, `table_ast_from_rows` | `manifest/detectors/text`, `pipeline/elements`, `pipeline/handlers/content`, `pipeline/table_ast` (`pipeline/enrichment/inline_math` dropped `TABLE_SECTIONS` when inline math marking moved to `document.math.mark_inline@1`, #1132; `pipeline/enrichment/tables` dropped `raw_rows_from_table_ast`, `table_ast_column_count` and `table_ast_from_rows` when the table enrichment moved to `document.table.normalize@1`, #1135; `pipeline/handlers/unicode_repair` dropped `TABLE_SECTIONS` when table-cell repair moved to `document.text.repair_unicode@1`, #1118; `pipeline/handlers/fusion` dropped `analyze_table_complexity` when `table_select` moved to `document.fusion.compare@1`, #1130; `pipeline/handlers/content` dropped `linearize_table_for_text` when the pandoc validation moved to `document.table.normalize@1`, #1135) |
 | `docstruct.tables.structured` | algorithm | `normalize_strict_table_ast`, `table_ast_from_structured_rows`, `table_ast_has_structured_content` | `pipeline/elements` (`agents/output_schemas` dropped `table_ast_from_structured_rows` with `DataOutput.table_ast()` when the reading normalization moved to `document.table.normalize@1`, #1135) |
 | `docstruct.text.code_reflow` | algorithm | `normalize_code_text` | `pipeline/elements` (the payload's code blocks; `pipeline/handlers/content` dropped it when `pandoc-code` was retired, #993) |

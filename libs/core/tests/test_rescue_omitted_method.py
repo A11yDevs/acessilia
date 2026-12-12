@@ -531,7 +531,7 @@ def test_layout_needs_are_not_derived_over_the_restored_blocks(tmp_path):
     assert goal.target_ids == ["element-rescued-p1-d-1", "element-rescued-p1-d-2"]
 
 
-def test_a_restored_heading_that_skips_a_level_gets_its_repair(tmp_path):
+def test_a_restored_heading_that_skips_a_level_gets_its_repair(tmp_path, structure_repair):
     heading = _row("d-2", "heading", "Background", LOWER, 2)
     heading["hierarchy_level"] = 3
     manifest = _single_rescue(tmp_path, heading)
@@ -557,7 +557,7 @@ def test_an_obligation_an_enrichment_removed_does_not_come_back(tmp_path):
     assert goal.target_ids == ["element-rescued-p1-d-2"]
 
 
-def test_an_existing_obligation_and_its_attempts_are_kept(tmp_path):
+def test_an_existing_obligation_and_its_attempts_are_kept(tmp_path, structure_repair):
     """The derivation finds the gap again; the live obligation is not replaced."""
     gap = _adopted("m-h", "heading", "Results", BOTTOM, 2)
     gap.hierarchy_level = 3

@@ -43,6 +43,7 @@ from acessilia_core.manifest.structure_repair_wire import (
     StructureRepairRequestTooLarge,
     block_fingerprint,
     chunk_verse_request,
+    heading_gap_requests,
     heading_requests,
     parse_join_tail,
     serialized_bytes,
@@ -57,6 +58,7 @@ from acessilia_core.manifest.toolbox_layout_detection import (
 from acessilia_core.manifest.toolbox_structure_repair import (
     call_operation,
     chunk_verse,
+    detect_heading_gaps,
     execute_requests,
     extract_line_numbers,
     join_tail,
@@ -422,6 +424,40 @@ class TestTheHeadingSequenceIsAtomic:
             repair_headings(headings, toolbox=structure_toolbox())
         assert structure_repair.requests == []
 
+    def test_the_gap_detection_is_the_same_atomic_sequence_as_a_dry_run(
+        self, structure_repair: StructureRepairRecorder
+    ) -> None:
+        from docstruct.sections import find_heading_gaps
+
+        headings = self._headings(4_000)
+        bounded = heading_gap_requests(headings)
+
+        assert len(bounded.requests) == 1
+        assert bounded.requests[0]["operation"] == "detect_heading_gaps"
+        assert bounded.requests[0]["dry_run"] is True
+        gaps = detect_heading_gaps(headings, toolbox=structure_toolbox())
+
+        effective = [
+            1 if heading.type == "title" else heading.hierarchy_level
+            for heading in headings
+        ]
+        baseline = find_heading_gaps(effective)
+        assert [gap.element_id for gap in gaps] == [
+            headings[gap.index].id for gap in baseline
+        ]
+        assert [(gap.previous_level, gap.current_level) for gap in gaps] == [
+            (gap.previous_level, gap.current_level) for gap in baseline
+        ]
+
+    def test_a_gap_sequence_above_the_cap_is_refused_instead_of_split(
+        self, structure_repair: StructureRepairRecorder
+    ) -> None:
+        headings = self._headings(MAX_ITEMS + 1)
+
+        with pytest.raises(StructureRepairRequestTooLarge):
+            detect_heading_gaps(headings, toolbox=structure_toolbox())
+        assert structure_repair.requests == []
+
     def test_the_handler_reports_the_refusal_with_its_existing_message(
         self, structure_repair: StructureRepairRecorder
     ) -> None:
@@ -618,6 +654,38 @@ class TestTheAnswerIsVerified:
 
         with pytest.raises(ToolboxProviderOutputInvalid):
             extract_line_numbers(_blocks(_BODY, "42"), toolbox=structure_toolbox())
+
+    def test_a_heading_gap_for_an_unsubmitted_id_is_refused(
+        self, structure_repair: StructureRepairRecorder
+    ) -> None:
+        def _mutate(document: dict) -> None:
+            document["heading_gaps"] = [
+                {"element_id": "not-submitted", "previous_level": 1, "current_level": 3}
+            ]
+
+        structure_repair.mutate = _mutate
+        headings = [HeadingInput(id="h0", type="title", hierarchy_level=1)]
+
+        with pytest.raises(ToolboxProviderOutputInvalid):
+            detect_heading_gaps(headings, toolbox=structure_toolbox())
+
+    def test_duplicate_heading_gaps_are_refused(
+        self, structure_repair: StructureRepairRecorder
+    ) -> None:
+        def _mutate(document: dict) -> None:
+            document["heading_gaps"] = [
+                {"element_id": "h1", "previous_level": 1, "current_level": 3},
+                {"element_id": "h1", "previous_level": 1, "current_level": 3},
+            ]
+
+        structure_repair.mutate = _mutate
+        headings = [
+            HeadingInput(id="h0", type="title", hierarchy_level=1),
+            HeadingInput(id="h1", type="heading", hierarchy_level=3),
+        ]
+
+        with pytest.raises(ToolboxProviderOutputInvalid):
+            detect_heading_gaps(headings, toolbox=structure_toolbox())
 
     def test_a_verse_split_for_an_unknown_block_is_refused(
         self, structure_repair: StructureRepairRecorder

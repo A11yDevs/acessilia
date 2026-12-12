@@ -7,6 +7,7 @@ from pddl_support import (
     build_manifest as _manifest,
     build_orchestrator as _orchestrator,
 )
+from structure_repair_support import structure_toolbox
 
 from acessilia_core.manifest.builder import _derive_processing_needs
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
@@ -28,7 +29,7 @@ def test_heading_repairs_do_not_leave_new_gaps(levels, reverse, tmp_path, struct
         element.hierarchy_level = level
     if reverse:
         elements.reverse()
-    observations, obligations = _derive_processing_needs(elements)
+    observations, obligations = _derive_processing_needs(elements, toolbox=structure_toolbox())
     manifest = _manifest(elements, obligations)
     manifest.observations = observations
     orchestrator = _orchestrator()
@@ -37,7 +38,7 @@ def test_heading_repairs_do_not_leave_new_gaps(levels, reverse, tmp_path, struct
     assert report.status == "completed"
     ordered = sorted(updated.elements, key=lambda element: element.reading_order)
     assert [element.hierarchy_level for element in ordered] == list(range(1, len(levels)+1))
-    assert not _derive_processing_needs(updated.elements)[1]
+    assert not _derive_processing_needs(updated.elements, toolbox=structure_toolbox())[1]
     payload = build_pddl_structured_payload(
         file_path=tmp_path / "headings.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
@@ -45,11 +46,13 @@ def test_heading_repairs_do_not_leave_new_gaps(levels, reverse, tmp_path, struct
     assert not validate_canonical_document(build_canonical_document(payload, toolbox=toolbox_config()))
 
 
-def test_title_is_heading_predecessor_when_deriving_repairs():
+def test_title_is_heading_predecessor_when_deriving_repairs(structure_repair):
     title = _element("title", "title", text="Title")
     heading = _element("heading", "heading", text="Section", reading_order=2)
     heading.hierarchy_level = 4
-    _, obligations = _derive_processing_needs([title, heading])
+    _, obligations = _derive_processing_needs(
+        [title, heading], toolbox=structure_toolbox()
+    )
     assert len(obligations) == 1
     assert obligations[0].target_ids == ["heading"]
 
