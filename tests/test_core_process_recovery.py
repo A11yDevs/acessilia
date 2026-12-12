@@ -21,7 +21,9 @@ progress the killed process committed nor duplicate an effect: one provider
 execution, one result read, the same journal row, and the committed media
 checkpoint untouched. Where the next work has no durable correlation the run
 suspends instead of inventing one, which is the documented behaviour, so the
-proof ends there rather than completing the document.
+proof ends there rather than completing the document: the resumed run reaches
+``document.visual.context@1``, a capability the killed run never submitted, so
+the journal holds no row for it and automatic recovery refuses to create one.
 
 Identity and transport are the ones #639 delivers (``X-Acessilia-Operation-Id``,
 ``Task-Id``, ``Attempt-Id`` and ``Expected-Authority-Id``); commitment and
@@ -80,14 +82,15 @@ AUTHORITY_SURFACE = "/v1/operations/authority"
 EXTRACT = "/v1/capabilities/document.structure.extract:execute"
 
 #: Why the recovery run stops: it reaches a capability the killed run never
-#: submitted (``document.text.spans``), which has no journal correlation to
-#: read a result under, so the SDK refuses to invent one
+#: submitted (``document.visual.context@1``, journalized since #1135), which has
+#: no journal correlation to read a result under, so automatic recovery refuses
+#: to create one and the operation registry suspends it
 #: (``docs/f9-automatic-recovery.md``).
-SUSPENSION = "unverified_correlation"
+SUSPENSION = "journal_correlation_unavailable"
 
 #: Prose and one picture: the Toolbox inspects the media and extracts the
 #: structure before the run can plan anything, and the enrichment after the
-#: recovery needs the text spans (#900).
+#: recovery reads the text spans and the picture's visual context (#900).
 CASE = {
     "description": "An abruptly killed Core recovers the extraction it was answered (#900).",
     "environment": {"VISION_CONCURRENCY": "1", "TOOLBOX_VERIFY_AUTHORITY": "true"},
