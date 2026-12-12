@@ -9,15 +9,24 @@ Brazilian Portuguese: [português brasileiro](0042-benchmark-adapter-compatibili
 
 ## Context
 
-The pinned Benchmark adapter (`810c748`) uses three Core internals. Its
-`structure` and `pipeline` modes need those interfaces during migration.
+The pinned Benchmark adapter (`810c748`) uses Core internals that are not
+part of a public contract. Its `structure` and `pipeline` modes need those
+interfaces during migration.
 
 ## Proposed decision
 
 Limit the temporary P3 exception to this pin and the adapter's existing use
-of the settings-based Toolbox factory, service entry point and canonical
-conversion helper. Core callers continue to pass explicit job configuration
-through `acessilia_core`.
+of:
+
+- `backend.config.settings`, and the Toolbox factory configured from it;
+- the service entry point;
+- `scripts.bench.core`, which converts Toolbox payloads into canonical
+  documents;
+- the canonical markdown helper in `docstruct.export.markdown`
+  (`libs/docstruct/src/docstruct/export/markdown.py`).
+
+Core callers continue to pass explicit job configuration through
+`acessilia_core`.
 
 Core maintainers own the bridge and its two-mode CI smoke test. Benchmark
 maintainers migrate `structure` to public SDK clients and `pipeline` to a
