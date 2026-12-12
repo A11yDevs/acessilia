@@ -18,6 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from core_config_support import core_config
 from fusion_candidate_support import (
@@ -125,7 +126,7 @@ class FakeOperations:
     def authority_for(self, operation_id: str) -> str | None:
         return self.authority
 
-    def requires_verification(self, operation_id: str) -> bool:
+    def requires_verification(self, operation_id: str | None = None) -> bool:
         return self.verify_authority
 
 
@@ -242,6 +243,42 @@ def test_normal_run_sends_correlation_headers_and_verifies_authority(
     assert submitted["authority"] == AUTHORITY
     assert submitted["attempt_id"] == request.headers[ATTEMPT_ID_HEADER]
     assert operations.finished == [(OPERATION, "finished", True)]
+
+
+def test_extract_wires_the_job_registry_into_the_candidate_call(tmp_path, respx_mock):
+    """Acceptance criterion 1 through the public entry point: ``_extract_with``
+    hands the job's registry to ``_apply_dual_extraction``, which passes it on
+    to the candidate call, journaled like the primary and secondary."""
+    operations = FakeOperations()
+    config = _config(tmp_path, verify_authority=False)
+    source = tmp_path / "doc.pdf"
+    source.write_bytes(b"%PDF-1.4 fusion candidate")
+
+    def structure(request: httpx.Request) -> httpx.Response:
+        side = "secondary" if b"mineru" in request.content else "primary"
+        return httpx.Response(200, json=extraction_envelope(ITEM, side))
+
+    respx_mock.post(
+        f"{BASE}/v1/capabilities/document.structure.extract:execute"
+    ).mock(side_effect=structure)
+    candidate = respx_mock.post(ENDPOINT).respond(200, json=_envelope())
+
+    extraction = ToolboxManifestExtractor().extract(
+        source,
+        fusion=config.fusion,
+        toolbox=config.toolbox,
+        paths=config.paths,
+        operations=operations,
+    )
+
+    assert [begin["kind"] for begin in operations.begins] == [
+        "primary",
+        "secondary",
+        "fusion_candidate",
+    ]
+    assert operations.begins[-1]["capability"] == CAPABILITY
+    assert candidate.call_count == 1
+    assert extraction.document["fusion_candidate"]["status"] == "fused"
 
 
 def test_fingerprint_is_deterministic_across_runs(tmp_path, respx_mock):

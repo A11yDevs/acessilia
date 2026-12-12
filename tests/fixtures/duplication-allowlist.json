@@ -179,16 +179,12 @@
       "libs/sdk/src/acessilia_sdk/cli.py:_Context.__init__"
     ],
     [
-      "libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate_provider.py:_fetch_candidate",
-      "libs/core/src/acessilia_core/manifest/toolbox_unicode_repair.py:_call"
-    ],
-    [
       "libs/sdk/src/acessilia_sdk/toolbox/clients/fusion_candidate.py:ToolboxFusionCandidateClient.candidate",
       "libs/sdk/src/acessilia_sdk/toolbox/clients/unicode_repair.py:ToolboxUnicodeRepairClient.repair"
     ]
   ],
   "totals": {
-    "groups": 42,
-    "functions_in_groups": 101
+    "groups": 41,
+    "functions_in_groups": 99
   }
 }

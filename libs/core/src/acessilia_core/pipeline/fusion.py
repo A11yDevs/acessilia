@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from acessilia_core.config import ToolboxConfig
@@ -195,6 +195,11 @@ def apply_page_routes(
 #: The one strategy name the published contract supports (PR #266). Core never
 #: chooses or sees an individual ``FusionPolicy`` field.
 DEFAULT_FUSION_CANDIDATE_STRATEGY = "default"
+
+
+def fusion_policy_dict(policy: FusionPolicy | None) -> dict:
+    """The JSON-ready policy the reuse record stores (ADR-0016, #544)."""
+    return asdict(policy or FusionPolicy())
 
 
 @dataclass(frozen=True)

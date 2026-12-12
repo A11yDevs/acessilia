@@ -22,7 +22,6 @@ from acessilia_core.i18n.log_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.manifest.toolbox_fusion_candidate_records import (
-    fusion_policy_dict as _fusion_policy_dict,
     produce_dual_fusion as _produce_dual_fusion_record,
 )
 from acessilia_core.ports import (
@@ -688,7 +687,7 @@ class ToolboxManifestExtractor:
         from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
             effective_fusion_candidate_provider,
         )
-        from acessilia_core.pipeline.fusion import apply_page_routes
+        from acessilia_core.pipeline.fusion import apply_page_routes, fusion_policy_dict
 
         fusion, reuse, candidate, candidate_ref = _produce_dual_fusion_record(
             primary_result,
@@ -700,7 +699,7 @@ class ToolboxManifestExtractor:
             toolbox_config=toolbox_config,
             data_dir=data_dir,
             fusion_policy=self.fusion_policy,
-            fusion_policy_record=_fusion_policy_dict(self.fusion_policy),
+            fusion_policy_record=fusion_policy_dict(self.fusion_policy),
             fusion_candidate_provider=effective_fusion_candidate_provider(
                 self.fusion_candidate_provider,
                 fusion_config,
