@@ -8,6 +8,8 @@ stays in the core and fills the element from the parsed rows.
 from __future__ import annotations
 
 import pytest
+from core_config_support import toolbox_config
+from pddl_support import build_manifest
 
 from acessilia_core.manifest.models import ManifestElement
 from acessilia_core.pipeline.enrichment.tables import _backfill_table_from_existing_text
@@ -59,10 +61,13 @@ def _table(text: str) -> ManifestElement:
     )
 
 
-def test_a_table_is_backfilled_from_its_own_text() -> None:
+@pytest.mark.asyncio
+async def test_a_table_is_backfilled_from_its_own_text(table_normalize) -> None:  # noqa: F811
     element = _table("Nome;Nota\nAna;9\nBeto;8")
 
-    assert _backfill_table_from_existing_text(element) is True
+    assert await _backfill_table_from_existing_text(
+        element, build_manifest([element], []), toolbox=toolbox_config()
+    ) is True
     assert element.text == ""
     assert element.metadata["table_linearization_hint"] == "text-heuristic"
     assert element.metadata["table_row_count"] == 3
@@ -72,9 +77,12 @@ def test_a_table_is_backfilled_from_its_own_text() -> None:
 
 
 @pytest.mark.parametrize("text", ["", "just a sentence"])
-def test_a_table_without_rows_in_its_text_is_left_alone(text) -> None:
+@pytest.mark.asyncio
+async def test_a_table_without_rows_in_its_text_is_left_alone(text, table_normalize) -> None:  # noqa: F811
     element = _table(text)
 
-    assert _backfill_table_from_existing_text(element) is False
+    assert await _backfill_table_from_existing_text(
+        element, build_manifest([element], []), toolbox=toolbox_config()
+    ) is None
     assert element.text == text
     assert "table_ast" not in element.metadata

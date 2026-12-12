@@ -1095,6 +1095,9 @@ HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
     handler_messages.MSG_TABLE_NORMALIZE_UNAVAILABLE: (
         "A capability de normalização de tabela não pôde validar estas tabelas: {ids}"
     ),
+    handler_messages.MSG_TABLE_NOT_ASSESSED: (
+        "As tabelas não puderam ser avaliadas quanto a erro de leitura, então ficaram sem leitura: {ids}"
+    ),
     handler_messages.MSG_TABLE_NO_TABLE: "Nenhuma tabela encontrada para a obrigação",
     handler_messages.MSG_TABLE_NO_STRUCTURE: "Tabela sem estrutura tabular: {ids}",
     handler_messages.MSG_NORMALIZE_NO_TEXT: "Nenhum texto elegível para normalização",

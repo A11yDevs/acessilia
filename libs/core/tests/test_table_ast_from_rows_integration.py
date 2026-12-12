@@ -107,7 +107,8 @@ def test_canonical_and_the_public_function_build_the_same_ast() -> None:
     assert table["rows"] == rows
 
 
-def test_the_backfill_rows_never_meet_the_difference() -> None:
+@pytest.mark.asyncio
+async def test_the_backfill_rows_never_meet_the_difference(table_normalize) -> None:  # noqa: F811
     """The core backfill integrates with the pure builder on its own rows.
 
     ``rows_from_visual_table_text`` never produces a blank row, so the #601
@@ -124,7 +125,11 @@ def test_the_backfill_rows_never_meet_the_difference() -> None:
     for text in texts:
         element = _table(text)
 
-        assert _backfill_table_from_existing_text(element) is True, text
+        assert await _backfill_table_from_existing_text(
+            element,
+            build_manifest([element], []),
+            toolbox=core_config().toolbox,
+        ) is True, text
 
         rows = rows_from_visual_table_text(text)
         assert rows, text

@@ -2392,6 +2392,14 @@ msgstr ""
 "{ids}"
 
 #, python-brace-format
+msgid ""
+"The tables could not be assessed for misreading, so they were left "
+"unread: {ids}"
+msgstr ""
+"As tabelas não puderam ser avaliadas quanto a erro de leitura, então "
+"ficaram sem leitura: {ids}"
+
+#, python-brace-format
 msgid "Table without tabular structure: {ids}"
 msgstr "Tabela sem estrutura tabular: {ids}"
 

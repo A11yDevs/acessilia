@@ -13,6 +13,7 @@ import asyncio
 import json
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,10 +21,38 @@ EXAMPLE = ROOT / "libs" / "core" / "examples" / "table_stage.py"
 FIXTURE = ROOT / "libs" / "core" / "examples" / "fixtures" / "tables_manifest.json"
 
 
+#: The script runs in its own process, where the suite's Toolbox stand-ins are
+#: not installed. Since #1135 the table stage asks ``document.table.normalize@1``
+#: for the text backfill, so the wrapper installs the same stand-in the service
+#: side of the comparison gets from ``tests/conftest.py`` before running the
+#: example: the comparison stays about the script's runner and config, not about
+#: a Toolbox neither side has.
+LAUNCHER = """
+import runpy, sys
+sys.path.insert(0, {core_tests!r})
+from acessilia_sdk.toolbox.clients import ToolboxTableNormalizeClient
+from table_normalize_support import fake_table_normalize_envelope
+
+async def execute_document(self, request, *, use_remote_cache=True):
+    return fake_table_normalize_envelope(request)
+
+ToolboxTableNormalizeClient.execute_document = execute_document
+sys.argv = [{example!r}, {fixture!r}, {pdf!r}, {output!r}]
+runpy.run_path({example!r}, run_name="__main__")
+"""
+
+
 def _by_script(tmp_path: Path) -> dict:
     output = tmp_path / "script.json"
+    launcher = textwrap.dedent(LAUNCHER).format(
+        core_tests=str(ROOT / "libs" / "core" / "tests"),
+        example=str(EXAMPLE),
+        fixture=str(FIXTURE),
+        pdf=str(tmp_path / "tables.pdf"),
+        output=str(output),
+    )
     completed = subprocess.run(
-        [sys.executable, str(EXAMPLE), str(FIXTURE), str(tmp_path / "tables.pdf"), str(output)],
+        [sys.executable, "-c", launcher],
         capture_output=True, text=True, timeout=120, check=False,
     )
     assert completed.returncode == 0, completed.stderr

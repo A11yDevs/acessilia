@@ -14,7 +14,10 @@ Usage::
 It reads a processing manifest, enriches its tables and writes the manifest
 back. A table whose extracted text already holds its rows is read from that
 text; any other is rendered by the Toolbox at ``--toolbox-url`` and read by
-the model the config names, like the service does.
+the model the config names, like the service does. Both the text backfill and
+the reading's normalization are Toolbox capabilities
+(``document.table.normalize@1``, #1135): with no Toolbox reachable the tables
+are left as they are, each with an explicit reason, and the script still runs.
 """
 
 from __future__ import annotations

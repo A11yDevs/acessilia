@@ -14,13 +14,20 @@ from pathlib import Path
 import pytest
 from core_config_support import model_config, toolbox_config, vision_config
 from pddl_support import build_element as _element, build_manifest as _manifest
+from table_normalize_support import TableNormalizeRecorder, fake_table_normalize
 
 from acessilia_core.agents.output_schemas import DataOutput
+from acessilia_core.manifest.table_normalize_wire import (
+    NormalizeAnswer,
+    parse_normalize,
+    structured_normalize_request,
+)
 from acessilia_core.pipeline.enrichment import tables as table_stage
 from acessilia_core.pipeline.enrichment.tables import (
     _enrich_table_structures,
     _fold_table_reading,
 )
+from docstruct.tables.structured import table_ast_from_structured_rows
 
 
 def _ast(rows: list[list[str]]) -> dict:
@@ -47,6 +54,36 @@ PREFIXES = [
     ("mega", "M", "10^6"), ("kilo", "k", "10^3"), ("hecto", "h", "10^2"),
     ("deca", "da", "10^1"),
 ]
+
+
+@pytest.fixture(autouse=True)
+def _capability(monkeypatch) -> TableNormalizeRecorder:
+    """The Toolbox capability's stand-in: the stage no longer computes locally."""
+    return TableNormalizeRecorder().install(monkeypatch)
+
+
+def _local_ast(reading: DataOutput) -> dict:
+    """The AST core 0.3.x built locally: the behaviour the migration preserves."""
+    return table_ast_from_structured_rows(
+        [row.cells for row in reading.rows],
+        caption=reading.caption,
+        notes=reading.notes,
+        warnings=reading.warnings,
+    )
+
+
+def _normalized(reading: DataOutput, element_id: str = "t-1") -> NormalizeAnswer:
+    """The capability's answer for one reading, through its stand-in."""
+    request = structured_normalize_request(
+        element_id,
+        [[cell.model_dump() for cell in row.cells] for row in reading.rows],
+        caption=reading.caption,
+        notes=reading.notes,
+        warnings=reading.warnings,
+    )
+    return parse_normalize(
+        fake_table_normalize(request), request_id=element_id, verify_linearizable=False
+    )
 
 
 def _reading(rows: list[list[str]]) -> DataOutput:
@@ -119,11 +156,11 @@ def test_a_second_replacement_keeps_the_first_replaced_ast_as_evidence():
     first = _reading([["Prefix", "symbol", "power"], *map(list, PREFIXES)])
     second = _reading([["Prefix", "symbol", "power"], ["yotta", "Y", "10^24"]])
 
-    _fold_table_reading(table, first, 1, "collapsed_rows", 1)
-    _fold_table_reading(table, second, 1, "duplicated_cells", 1)
+    _fold_table_reading(table, first, _normalized(first), 1, "collapsed_rows", 1)
+    _fold_table_reading(table, second, _normalized(second), 1, "duplicated_cells", 1)
 
     assert table.metadata["table_ast_replaced"] == _ast(COLLAPSED)
-    assert table.metadata["table_ast"] == second.table_ast()
+    assert table.metadata["table_ast"] == _local_ast(second)
     assert table.metadata["table_review"]["reason"] == "duplicated_cells"
     assert table.metadata["table_review"]["attempts"] == 2
 
@@ -136,10 +173,8 @@ def test_a_corrupt_replaced_ast_is_replaced_by_the_real_evidence():
         metadata={"table_ast": _ast(COLLAPSED), "table_ast_replaced": "not an AST"},
     )
 
-    _fold_table_reading(
-        table, _reading([["Prefix", "symbol", "power"], ["yota", "Y", "10^24"]]),
-        1, "collapsed_rows", 1,
-    )
+    reading = _reading([["Prefix", "symbol", "power"], ["yota", "Y", "10^24"]])
+    _fold_table_reading(table, reading, _normalized(reading), 1, "collapsed_rows", 1)
 
     assert table.metadata["table_ast_replaced"] == _ast(COLLAPSED)
 

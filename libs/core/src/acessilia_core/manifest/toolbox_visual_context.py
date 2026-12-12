@@ -50,15 +50,13 @@ from acessilia_core.manifest.models import MediaFacts, ProcessingManifest
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     PROPAGATING_ERRORS,
     UNKNOWN_OUTCOME_ERRORS,
+    CapabilitySeam,
     OutcomeMixin,
     VerifiedBinding,
-    journal_identity,
     open_client,
     request_digest,
     retryable,
     terminal_state,
-    verified_binding,
-    verified_document,
 )
 from acessilia_core.manifest.visual_context_wire import (
     CAPABILITY,
@@ -74,9 +72,13 @@ from acessilia_core.manifest.visual_context_wire import (
     parse_deduplicate,
     parse_ownership,
 )
-from acessilia_core.ports import RunPorts, remote_operation
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
 from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
+
+#: The capability's identity, and the verified call both C-10 seams share.
+SEAM = CapabilitySeam(CAPABILITY, CONTRACT, COMPOSITION, "visual context")
+
 
 # ── Records, markers and outcomes ────────────────────────────────────────────
 
@@ -268,51 +270,6 @@ def _values(request: Mapping[str, Any], key: str, field: str) -> tuple[Any, ...]
     return tuple(item[field] for item in request.get(key) or ())
 
 
-async def _answer(
-    client: ToolboxVisualContextClient,
-    request: dict[str, Any],
-    *,
-    manifest: ProcessingManifest,
-    toolbox: ToolboxConfig,
-    ports: RunPorts | None,
-    target_id: str,
-) -> tuple[dict[str, Any], VerifiedBinding, str | None]:
-    """One verified answer, with its binding and the journal's operation id."""
-    slot, fingerprint = journal_identity(
-        capability=CAPABILITY,
-        operation=request["operation"],
-        request=request,
-        manifest_id=manifest.source.document_id,
-        revision=manifest.revision,
-        target_id=target_id,
-    )
-    operations = None if ports is None else ports.operations
-    operation_id: str | None = None
-    with remote_operation(
-        operations,
-        slot,
-        capability=CAPABILITY,
-        request_fingerprint=fingerprint,
-        # Outside a job there is no journal, but the call still carries its
-        # operation context; only a journaled call's id reaches the record.
-        fallback_task_id=str(manifest.source.document_id),
-    ) as identifier:
-        envelope = await client.execute_document(
-            request, use_remote_cache=toolbox.use_remote_cache
-        )
-        operation_id = None if operations is None else identifier
-    document = verified_document(
-        envelope,
-        contract=CONTRACT,
-        operation=request["operation"],
-        capability="visual context",
-    )
-    binding = verified_binding(
-        document, request, composition=COMPOSITION, capability="visual context"
-    )
-    return document, binding, operation_id
-
-
 def _batch(
     request: Mapping[str, Any],
     binding: VerifiedBinding,
@@ -404,7 +361,7 @@ async def analyze_ownership(
     async with open_client(ToolboxVisualContextClient, toolbox) as client:
         for request in requests:
             try:
-                document, binding, operation_id = await _answer(
+                document, binding, operation_id = await SEAM.answer(
                     client,
                     request,
                     manifest=manifest,
@@ -509,7 +466,7 @@ async def deduplicate_description(
         )
     async with open_client(ToolboxVisualContextClient, toolbox) as client:
         try:
-            document, binding, operation_id = await _answer(
+            document, binding, operation_id = await SEAM.answer(
                 client,
                 request,
                 manifest=manifest,

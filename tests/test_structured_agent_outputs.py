@@ -16,8 +16,35 @@ from acessilia_core.agents.output_schemas import (
     validate_structured_content,
     validate_structured_run,
 )
+from acessilia_core.manifest.table_normalize_wire import structured_normalize_request
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from docstruct.tables.structured import table_ast_from_structured_rows
 from tests.core_config_support import model_config, toolbox_config
+
+
+def _capability_ast(output: DataOutput) -> dict:
+    """The AST the capability builds from the reading the Core sends.
+
+    ``DataOutput.table_ast()`` left the Core with #1135: the reading is
+    normalized by ``document.table.normalize@1``, so this test drives the
+    request the Core builds and the builder the capability runs on it.
+    """
+    request = structured_normalize_request(
+        "t-1",
+        [[cell.model_dump() for cell in row.cells] for row in output.rows],
+        caption=output.caption,
+        notes=output.notes,
+        warnings=output.warnings,
+    )
+    return table_ast_from_structured_rows(
+        [
+            [SimpleNamespace(**cell) for cell in row["cells"]]
+            for row in request["structured_rows"]
+        ],
+        caption=request["caption"],
+        notes=request["notes"],
+        warnings=request["warnings"],
+    )
 
 
 @pytest.mark.parametrize(
@@ -193,7 +220,7 @@ def test_data_table_preserves_cells_spans_and_warnings_in_canonical_ast() -> Non
         warnings=["Uma célula está ilegível."],
     )
 
-    ast = output.table_ast()
+    ast = _capability_ast(output)
 
     assert ast["header"][0]["cells"][0]["header"] is True
     assert ast["body"][0]["cells"][0]["rowspan"] == 2
@@ -288,7 +315,7 @@ def test_data_table_keeps_row_headers_in_body() -> None:
         confidence=0.9,
     )
 
-    ast = output.table_ast()
+    ast = _capability_ast(output)
 
     assert "header" not in ast
     assert ast["body"][0]["cells"][0] == {
@@ -309,7 +336,7 @@ def test_all_header_table_keeps_final_row_in_body() -> None:
         confidence=0.9,
     )
 
-    ast = output.table_ast()
+    ast = _capability_ast(output)
 
     assert ast["header"] == [
         {"cells": [{"text": "Group", "header": True, "scope": "colgroup"}]}

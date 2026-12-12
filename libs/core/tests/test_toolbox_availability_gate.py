@@ -974,9 +974,9 @@ TRANSITIONAL_BASELINE = frozenset({
     # tailjoin-positioned, verse-chunker and xycut-order left this set when they
     # started declaring document.structure.repair@1; reintroducing any of them
     # as transitional now needs the review this baseline exists to force.
-    # #640 M2: the table enrichment that ran before planning, now a method of
-    # the plan. The same computation, moved, not added.
-    "table-enrichment",
+    # #1135: table-enrichment left this set when it started declaring
+    # document.table.normalize@1; reintroducing it as transitional now needs
+    # the review this baseline exists to force.
     # #640 M1: the picture descriptions, moved the same way.
     "picture-description",
     # #640 M3: the formula LaTeX, moved the same way.

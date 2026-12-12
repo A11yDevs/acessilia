@@ -2353,6 +2353,14 @@ msgid "The table normalization capability could not validate these tables: {ids}
 msgstr "The table normalization capability could not validate these tables: {ids}"
 
 #, python-brace-format
+msgid ""
+"The tables could not be assessed for misreading, so they were left "
+"unread: {ids}"
+msgstr ""
+"The tables could not be assessed for misreading, so they were left "
+"unread: {ids}"
+
+#, python-brace-format
 msgid "Table without tabular structure: {ids}"
 msgstr "Table without tabular structure: {ids}"
 

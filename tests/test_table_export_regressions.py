@@ -5,6 +5,7 @@ from docstruct.export.html import document_to_html
 from docstruct.export.pandoc_ast import build_pandoc_ast
 from docstruct.export.txt import document_to_txt_lines
 from docstruct.tables.ast import effective_section_row_widths, normalize_table_ast
+from docstruct.tables.structured import table_ast_from_structured_rows
 
 
 def _document_with_table(table_ast: dict) -> dict:
@@ -89,7 +90,14 @@ def test_mixed_inferred_header_row_preserves_unmarked_data_cell() -> None:
         language="pt-BR",
         confidence=0.9,
     )
-    document = _document_with_table(output.table_ast())
+    document = _document_with_table(
+        table_ast_from_structured_rows(
+            [row.cells for row in output.rows],
+            caption=output.caption,
+            notes=output.notes,
+            warnings=output.warnings,
+        )
+    )
 
     assert _render_table(document) == (
         '<table id="table-1">'

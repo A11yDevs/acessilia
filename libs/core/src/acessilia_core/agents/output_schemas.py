@@ -8,7 +8,6 @@ from agno.run.base import RunStatus
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from acessilia_core.agents.run_helpers import RunIncompleteError, run_content
-from docstruct.tables.structured import table_ast_from_structured_rows
 
 VISION_SCHEMA_INSTRUCTION = (
     "Retorne somente o objeto estruturado solicitado: use kind='description' e "
@@ -260,22 +259,6 @@ class DataOutput(AgentOutput):
     def table_rows(self) -> list[list[str]]:
         """Return the simple row representation retained for compatibility."""
         return [[cell.text for cell in row.cells] for row in self.rows]
-
-    def table_ast(self) -> dict[str, Any]:
-        """Build the canonical table AST without reparsing model-generated text.
-
-        The canonical contract requires a non-empty body. Consequently, when
-        every row is marked as a column header, the final row remains in the
-        body while retaining its cell-level header semantics.
-        """
-        if self.kind != "table":
-            raise ValueError("table_ast is only available for table output")
-        return table_ast_from_structured_rows(
-            [row.cells for row in self.rows],
-            caption=self.caption,
-            notes=self.notes,
-            warnings=self.warnings,
-        )
 
 
 StructuredOutput = VisionOutput | DataOutput
