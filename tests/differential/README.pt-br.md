@@ -438,11 +438,20 @@ O que ele também cobre (#900, independente do caminho durável da 0.3.0):
   retomada, levando a retomada a replanejar legitimamente e chamar
   `document.text.spans` de novo sem repetir passos anteriores inalterados.
 
-O que segue pendente: as garantias do próprio armazenamento (versão do schema,
-hash do payload, arquivo corrompido) são testadas em `tests/test_job_resume.py`.
-A prova durável da 0.3.0 — recuperar o resultado já disponível de uma operação
-durável por meio da autoridade e identidade originais, sem perda nem duplicação
-— depende das issues #255, #639, #640 e #908 e não integra esta fatia.
+O que segue pendente aqui: as garantias do próprio armazenamento (versão do
+schema, hash do payload, arquivo corrompido) são testadas em
+`tests/test_job_resume.py`.
+
+A prova durável da 0.3.0 vive em `tests/test_core_process_recovery.py` (veja
+`docs/f9-automatic-recovery.md`): um subprocesso do Core é encerrado com
+`SIGKILL` depois que a Toolbox respondeu a extração de estrutura e reteve o
+resultado, mas antes de o Core consolidar o checkpoint do manifesto, e um novo
+processo retoma no escopo de recuperação do worker. Ele lê esse resultado na
+autoridade original sob o id de operação do journal (uma leitura, nenhuma
+admissão, uma execução de provedor em toda a prova), mantém o checkpoint de
+mídia já consolidado e suspende na primeira tarefa sem correlação durável em
+vez de criar uma identidade. Múltiplos pontos de falha, concorrência e perfis
+mais amplos seguem como trabalho posterior.
 
 ## Gravação
 
