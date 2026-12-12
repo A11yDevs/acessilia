@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from dataclasses import dataclass
 from typing import Any
 
 from acessilia_core.config import FusionConfig, ToolboxConfig
@@ -167,6 +168,7 @@ def _exchange(request: dict[str, Any], envelope: Any) -> FusionCandidateExchange
     )
 
 
+@dataclass(frozen=True)
 class ToolboxFusionCandidateProvider:
     """The production provider bound to one Toolbox config (#1117, #1123).
 
@@ -179,11 +181,8 @@ class ToolboxFusionCandidateProvider:
     blocking the loop until a worker thread answers.
     """
 
-    def __init__(
-        self, toolbox: ToolboxConfig, operations: RemoteOperations | None = None
-    ) -> None:
-        self.toolbox = toolbox
-        self.operations = operations
+    toolbox: ToolboxConfig
+    operations: RemoteOperations | None = None
 
     def __call__(self, invocation: FusionCandidateInvocation) -> FusionCandidateExchange:
         """The synchronous protocol; blocks the caller's loop, if any, until done."""

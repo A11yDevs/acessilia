@@ -17,11 +17,14 @@ from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     LOG_ARTIFACT_STORE_DIRECT_INPUT,
     LOG_ARTIFACT_UPLOAD_DEGRADED,
-    LOG_DUAL_FUSION_SKIPPED_IDENTICAL_PROVIDERS,
     LOG_STRUCTURAL_PROVIDER_DEGRADED,
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
 )
 from acessilia_core.logger import logger
+from acessilia_core.manifest.toolbox_extractor_outcomes import (
+    degraded_to_secondary as _degraded_to_secondary,
+    identical_providers_result as _identical_providers_result,
+)
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
     acquire_fusion_candidate,
 )
@@ -781,47 +784,6 @@ class ToolboxManifestExtractor:
         return config
 
 
-def _identical_providers_result(
-    primary_result: dict[str, Any] | None, provider: str
-) -> dict[str, Any]:
-    """The primary alone, fusion skipped: both providers are the same one."""
-    if primary_result is None:
-        raise ToolboxContractViolation(
-            "Identical providers reported no primary extraction"
-        )
-    logger.warning(
-        t(LOG_DUAL_FUSION_SKIPPED_IDENTICAL_PROVIDERS).format(provider=provider)
-    )
-    return {
-        **primary_result,
-        "fusion": {
-            "status": "skipped",
-            "providers": [provider],
-            "failed_providers": [],
-            "reason": "identical-providers",
-        },
-    }
-
-
-def _degraded_to_secondary(
-    secondary_result: dict[str, Any],
-    *,
-    primary_provider: str,
-    primary_error: ToolboxError | None,
-    secondary_provider: str,
-) -> dict[str, Any]:
-    """The secondary alone, fusion degraded: the primary failed as a provider."""
-    return {
-        **secondary_result,
-        "fusion": {
-            "status": "degraded",
-            "providers": [secondary_provider],
-            "failed_providers": [primary_provider],
-            "reason": type(primary_error).__name__,
-        },
-    }
-
-
 #: Time kept back from the extraction-wide deadline, when a later step has a
 #: complete result to fall back on, for the work after that step answers:
 #: fusing the payloads, routing pages and writing the evidence. That work is
@@ -831,12 +793,14 @@ SECONDARY_RESERVE_SECONDS = 60.0
 
 
 def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
-    """Seconds a step that follows the deadline may take (#603, #1123).
+    """Seconds left, now, for a step after the primary extraction (#603, #1123).
 
     The time left before the extraction-wide deadline, which counts from
-    ``started_clock``, minus the reserve for the fusion that follows. Both the
-    secondary extraction and the fusion candidate read it: each must either
-    answer or time out before the extraction-wide deadline, never after it.
+    ``started_clock``, minus the reserve for the fusion that follows. The name
+    predates #1123: the secondary extraction and the fusion candidate both read
+    it, each when it starts, so each must answer or time out before the
+    extraction-wide deadline, never after it. Zero or less means the time is
+    already spent.
     """
     deadline = max(1, toolbox.extraction_timeout_seconds)
     reserve = min(SECONDARY_RESERVE_SECONDS, deadline / 10)

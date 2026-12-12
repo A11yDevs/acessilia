@@ -15,6 +15,7 @@ matters -- the ADR-0019 headers and the recovery GET -- the real
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -30,11 +31,12 @@ from fusion_candidate_support import (
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
     _build_request as _production_request_for,
+    acquire_fusion_candidate,
 )
 from acessilia_core.pipeline import fusion as fusion_module
 from acessilia_core.pipeline.fusion import FusionCandidateInvocation
 from acessilia_core.ports import operation_fingerprint
-from acessilia_sdk.toolbox import PROVIDER_DEFAULTS
+from acessilia_sdk.toolbox import PROVIDER_DEFAULTS, ToolboxTimeout
 from acessilia_sdk.toolbox.operation import (
     ATTEMPT_ID_HEADER,
     AUTHORITY_ID_HEADER,
@@ -57,6 +59,8 @@ OPERATION = "op-fusion-candidate"
 CAPABILITY = "document.fusion.candidate"
 ENDPOINT = f"{BASE}/v1/capabilities/{CAPABILITY}:execute"
 RESULT = f"{BASE}/v1/operations/{OPERATION}/result"
+#: Far past any budget a test sets, so only the deadline ends the wait.
+HANG_SECONDS = 30
 
 
 class FakeOperations:
@@ -373,3 +377,64 @@ def test_automatic_recovery_suspends_when_evidence_is_unusable(
     assert raised.value.reason == reason
     assert read.call_count == 1
     assert execute.call_count == 0
+
+
+def _acquire(tmp_path: Path, *, budget: float, operations: FakeOperations):
+    config = _config(tmp_path, verify_authority=False)
+    invocation = _invocation()
+    return asyncio.run(
+        acquire_fusion_candidate(
+            None,
+            invocation.primary_res,
+            invocation.secondary_res,
+            invocation.primary_provider,
+            invocation.secondary_provider,
+            config.fusion,
+            config.toolbox,
+            budget=budget,
+            operations=operations,
+        )
+    )
+
+
+def test_a_candidate_timeout_after_submission_leaves_the_row_unresolved(
+    tmp_path, respx_mock
+):
+    """#1123 with #1124: the deadline interrupts a submitted candidate call.
+
+    The Toolbox may still commit the admission, so the journal keeps the
+    identity as ``unresolved`` for F9 recovery instead of ``finished`` or a
+    released reservation, and the timeout stays terminal (no local fusion).
+    """
+    operations = FakeOperations()
+    sent: list[httpx.Request] = []
+
+    async def hang(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        await asyncio.sleep(HANG_SECONDS)
+        return httpx.Response(200, json=_envelope())
+
+    respx_mock.post(ENDPOINT).mock(side_effect=hang)
+
+    with pytest.raises(ToolboxTimeout):
+        _acquire(tmp_path, budget=0.5, operations=operations)
+
+    # The request reached the wire (respx counts a call only once it answers).
+    assert len(sent) == 1
+    assert [begin["kind"] for begin in operations.begins] == ["fusion_candidate"]
+    assert len(operations.submitted) == 1
+    assert operations.finished == [(OPERATION, "unresolved", True)]
+
+
+def test_a_spent_budget_fails_the_candidate_before_any_admission(tmp_path, respx_mock):
+    """#1123: no time left when the candidate starts is a ``ToolboxTimeout``
+    at once -- no journal row is reserved and no request reaches the wire."""
+    operations = FakeOperations()
+    execute = respx_mock.post(ENDPOINT)
+
+    with pytest.raises(ToolboxTimeout):
+        _acquire(tmp_path, budget=0.0, operations=operations)
+
+    assert execute.call_count == 0
+    assert operations.begins == []
+    assert operations.finished == []
