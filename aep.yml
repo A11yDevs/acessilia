@@ -1,0 +1,426 @@
+# aep.yml - machine-readable constraints of the G01 gate documents.
+#
+# This file is not an AEP by itself. It carries the checkable rules of the
+# G01 gate documents under AEP-0002 (Core #735) so a test can enforce that
+# the documents and the rules stay in step:
+#
+#   docs/aep/G01-01.md   document normalization strategy
+#   docs/aep/G01-02.md   batch ceiling architecture
+#   docs/aep/G01-03.md   invalidation keys and cascades
+#   docs/aep/G01-04.md   ownership and visibility constraints
+#   docs/aep/G01-05.md   representative measurement protocol
+#
+# `tests/test_aep_constraints.py` parses this file, checks the shape below and
+# checks that every rule id is cited by at least one of the documents. A rule
+# added here without a document, or a document that renames a rule, fails CI.
+#
+# The values restate published facts of the cited sources; this file is not a
+# source of truth for any capability. The capability manifest and schema remain
+# authoritative (Acessilia Toolbox, ADR-0004 / constitution P7).
+#
+# Nothing in this file is a decision: acceptance of G01 and the numeric value of
+# the batch ceiling belong to the maintainer.
+
+schema: aep-constraints@1
+gate: G01
+aep: AEP-0002
+tracking_issue: https://github.com/A11yDevs/acessilia/issues/735
+updated: 2026-12-12
+documents:
+  - docs/aep/G01-01.md
+  - docs/aep/G01-02.md
+  - docs/aep/G01-03.md
+  - docs/aep/G01-04.md
+  - docs/aep/G01-05.md
+provenance_marks:
+  - OBSERVED
+  - REPORTED
+  - INFERRED
+  - OPEN
+
+constraints:
+  # ---------------------------------------------------------------------------
+  # Cell counting: what is a cell, for which limit.
+  # ---------------------------------------------------------------------------
+  cell_counting:
+    materialized_cell:
+      definition: >-
+        One explicit cell object carried in a header, body or footer row of a
+        table_ast. It counts once, whatever its rowspan or colspan.
+      includes:
+        - explicit_cell_object
+      excludes:
+        - span_implied_grid_position
+        - virtual_rows_from_trailing_rowspan
+        - text_only_table
+      aggregate: per_request
+      applies_to:
+        - document.table.normalize@2 assess_garble
+    logical_grid_cell:
+      definition: >-
+        Positions of the normalized grid: rows times columns, columns being the
+        widest row after colspan and carried rowspan. In @2 the extent is
+        complete: virtual rows implied by a trailing rowspan and empty rows
+        covered by a span count, projected per section.
+      includes:
+        - colspan_implied_columns
+        - rowspan_implied_rows
+        - virtual_rows_from_trailing_rowspan
+        - empty_rows_covered_by_span
+      never_counted_as: materialized_cell
+      never_charged_to: execution_budget
+      aggregate: per_table
+    rules:
+      - id: CC-01
+        rule: >-
+          A cell object counts once as a materialized cell, whatever its
+          rowspan or colspan.
+        source: G01-02; Toolbox @2 contract at e59632b
+      - id: CC-02
+        rule: Grid positions implied only by spans are not materialized cells.
+        source: G01-02; Toolbox @2 contract at e59632b
+      - id: CC-03
+        rule: >-
+          Virtual rows implied by a trailing rowspan after the last supplied
+          row of a section are not materialized cells.
+        source: G01-02; Toolbox @2 contract at e59632b
+      - id: CC-04
+        rule: >-
+          A table without a table_ast contributes no materialized cells; it is
+          bounded by the transport limit and the per-table grid limit instead.
+        source: G01-02; batch_materialized_cells docstring at e59632b
+      - id: CC-05
+        rule: >-
+          The logical grid is counted per table on the normalized placement and
+          on the AST as received; in @2 it is the complete span extent.
+        source: G01-02; Toolbox docs/table-normalize.md
+      - id: CC-06
+        rule: >-
+          A logical grid position is never counted as a materialized cell, and
+          a logical grid extent is never charged to the 30 s CPU budget.
+        source: G01-02; maintainer disposition 7629816965
+      - id: CC-07
+        rule: >-
+          The per-table grid check applies to all four operations; the batch
+          ceiling applies to assess_garble only.
+        source: G01-02; Toolbox @2 contract at e59632b
+
+  # ---------------------------------------------------------------------------
+  # Limits: transport bounds what is sent, structural bounds the shape,
+  # processing bounds the work. Only the last measures cost.
+  # ---------------------------------------------------------------------------
+  limits:
+    kinds:
+      - transport
+      - structural
+      - processing
+    rules:
+      - id: TL-01
+        kind: transport
+        dimension: bytes
+        scope: http_upload
+        value: 209715200
+        unit: bytes
+        name: global upload envelope
+        source: Toolbox src/acessilia_toolbox/api/rest.py MAX_UPLOAD_BYTES
+      - id: TL-02
+        kind: transport
+        dimension: bytes
+        scope: capability_request
+        value: 8388608
+        unit: bytes
+        name: execute-envelope request limit
+        source: >-
+          Toolbox operations/docstruct_envelope.py MAX_REQUEST_BYTES; Core
+          pre-check in manifest/toolbox_table_normalize.py
+      - id: TL-03
+        kind: structural
+        name: tables per assess_garble request
+        dimension: table_count
+        scope: assess_garble request
+        value: 500
+        unit: tables
+        source: Toolbox operations/table_normalize.py MAX_TABLES
+      - id: TL-04
+        kind: structural
+        name: logical grid cells per table
+        dimension: logical_grid_cells
+        scope: per table, all four operations
+        value: 100000
+        unit: grid cells
+        source: Toolbox operations/table_normalize.py MAX_GRID_CELLS
+      - id: TL-05
+        kind: structural
+        name: span limits
+        dimension: span
+        scope: per span or per row
+        value: rowspan 10000, colspan 1000, summed colspan per row 1000
+        source: >-
+          Toolbox operations/table_normalize.py MAX_ROWSPAN, MAX_COLSPAN,
+          MAX_ROW_COLSPAN
+      - id: TL-06
+        kind: processing
+        name: batch materialized-cell ceiling
+        dimension: materialized_cells
+        scope: assess_garble batch
+        value: 100000
+        unit: materialized AST cell records
+        provisional: true
+        pending: >-
+          A representative measurement at @2 (G01-05); the host factor is not
+          calibrated. The maintainer decides the final value.
+        source: Toolbox operations/table_normalize.py MAX_BATCH_MATERIALIZED_CELLS at e59632b
+      - id: TL-07
+        kind: processing
+        name: execution budget
+        dimension: seconds
+        scope: capability request
+        value: 30
+        unit: seconds
+        source: Toolbox MAX_EXECUTION_SECONDS; timeout_hint_seconds 30
+      - id: TL-08
+        rule: A byte limit is a transport bound and is never used as a CPU proxy.
+        source: G01-02; maintainer disposition 7629816965
+      - id: TL-09
+        rule: >-
+          A processing limit declares its dimension, scope and measurement; a
+          value without a representative measurement is provisional and is
+          revised only in a new capability version.
+        source: G01-02; Toolbox constitution principle 12
+      - id: TL-10
+        rule: >-
+          A rejection over a processing limit is total and deterministic: it
+          carries the reason and both the limit and the observed count, and
+          returns no partial result.
+        source: G01-02; Toolbox @2 contract at e59632b
+
+  # ---------------------------------------------------------------------------
+  # Cascades: what an invalidation may take with it.
+  # ---------------------------------------------------------------------------
+  cascade:
+    overlap: overlap-only
+    overlap_definition: >-
+      An invalidation of one key invalidates another only for the hosts or
+      regions the two actually share. A blanket cascade is a defect.
+    layers:
+      - id: L-01
+        name: toolbox_operational_cache
+        invalidated_by: request_fingerprint plus version list
+      - id: L-02
+        name: core_logical_manifest
+        invalidated_by: content_revision plus recorded derived-key revisions
+    ownership:
+      formula_recognition:
+        owner: A11yDevs/acessilia#1131
+        presence: manifest metadata in code
+      equation_number:
+        owner: A11yDevs/acessilia#1131
+        presence: manifest metadata in code
+      visual_ownership:
+        owner: A11yDevs/acessilia#1131
+        reassigned_from: A11yDevs/acessilia#1135
+        decision: https://github.com/A11yDevs/acessilia/issues/1135#issuecomment-7652976952
+        presence: no manifest key found
+        status: OPEN
+      inline_math_renewed:
+        owner: null
+        presence: function in pipeline/enrichment/inline_math.py
+        status: OPEN
+    rules:
+      - id: CR-01
+        rule: >-
+          An invalidation cascades to another key only on overlap; it never
+          blanket-cascades, and an integration test proves the overlap rule.
+        source: G01-03; addendum DQ-6
+      - id: CR-02
+        rule: >-
+          A changed content revision drops every content-derived key; an
+          unchanged one drops nothing and makes no new Toolbox or model call.
+        source: G01-03; manifest/derived.py
+      - id: CR-03
+        rule: Dropping an inline-math mark sets inline_math_stale for renewal.
+        source: G01-03; _drop_derived_key
+      - id: CR-04
+        rule: >-
+          A new inline-math mark drops only the variable-dependent conversions
+          (mathml, verbalization), keeping the LaTeX.
+        source: G01-03; ADR-0036
+      - id: CR-05
+        rule: >-
+          A conversion carries the variables and output digest it used; a
+          mismatched digest loses its attribution and unknown origin is
+          preserved, never invented.
+        source: G01-03; ADR-0036
+      - id: CR-06
+        rule: >-
+          A handler invalidates before it records, and the executor safety net
+          drops keys a handler forgot on changed elements.
+        source: G01-03; manifest/derived.py
+      - id: CR-07
+        rule: >-
+          A cascade drops only keys whose dependency the invalidation covers;
+          over-invalidation that forces recomputation is a defect.
+        source: G01-03
+      - id: CR-08
+        rule: >-
+          content_revision covers text and table AST only; geometry, page,
+          language and document math context need an explicit invalidation.
+        source: G01-03; content_revision docstring
+      - id: CR-09
+        rule: >-
+          Operational cache validity and logical result validity are separate
+          checks; a cache hit is never evidence that a logical result is fresh.
+        source: G01-03
+
+  # ---------------------------------------------------------------------------
+  # Visibility: the rules of the published ownership analysis.
+  # ---------------------------------------------------------------------------
+  visibility:
+    rules:
+      - id: VV-01
+        rule: >-
+          The order of elements is significant; a caller sends the manifest
+          order and does not sort it.
+        source: G01-04; Toolbox docs/visual-context.md
+      - id: VV-02
+        rule: >-
+          A box is normalized by its page size; a missing page or a null or zero
+          size leaves the element without a box, and no box is invented.
+        source: G01-04; Toolbox docs/visual-context.md
+      - id: VV-03
+        rule: >-
+          A document-level artifact nature fills a picture's null nature but
+          never overrides the picture's own.
+        source: G01-04; Toolbox docs/visual-context.md
+      - id: VV-04
+        rule: surrounding_text is bounded and deduplicated; scene_text keeps order and repetitions.
+        source: G01-04; Toolbox docs/visual-context.md
+      - id: VV-05
+        rule: Every decision is local to a page, so whole pages may be batched.
+        source: G01-04; Toolbox docs/visual-context.md
+      - id: VV-06
+        rule: >-
+          scene_text_residue follows current Docstruct behavior, including the
+          known defect #658; a fix changes the provider composition, not the
+          contract.
+        source: G01-04; Toolbox docs/visual-context.md
+
+  # ---------------------------------------------------------------------------
+  # Measurement: how a limit value is qualified.
+  # ---------------------------------------------------------------------------
+  measurement:
+    acceptance_rule: >-
+      The slowest measured sample times the largest observed max/median ratio
+      stays below the 30 s budget.
+    rules:
+      - id: MP-01
+        rule: The acceptance rule above is the rule that qualifies a value.
+        source: G01-05; maintainer-approved 2026-12-10
+      - id: MP-02
+        rule: >-
+          A representative run happens on an isolated staging deployment, not
+          on the shared development workstation.
+        source: G01-05; Architect Decision 2
+      - id: MP-03
+        rule: Record the load average with every run.
+        source: G01-05; Architect Decision 2
+      - id: MP-04
+        rule: >-
+          The corpus either reaches 80 percent of the candidate in materialized
+          cells, or the fact that the real corpus cannot is recorded as
+          evidence.
+        source: G01-05; Architect Decision 2
+      - id: MP-05
+        rule: The committed harness is used, never an ad hoc script.
+        source: G01-05; Architect Decision 2
+      - id: MP-06
+        rule: The harness targets the capability version under test.
+        source: G01-05; Toolbox RV-01
+      - id: MP-07
+        rule: >-
+          At least 3 rounds at the candidate value and one contrast point near
+          200,000 are required.
+        source: G01-05; Architect Decision 2
+      - id: MP-08
+        rule: >-
+          Record the capability execution slots; --slots counts concurrent
+          capability executions, not test workers.
+        source: G01-05; harness docstring
+      - id: MP-09
+        rule: >-
+          Every sample is correlated to one build for its whole duration, with
+          health before and after each run.
+        source: G01-05
+      - id: MP-10
+        rule: >-
+          A request that straddled a redeploy, a gateway 502, or any response
+          not attributable to one build is excluded, not averaged in.
+        source: G01-05
+      - id: MP-11
+        rule: >-
+          The run is published as a dated comment with commands, artifacts and
+          the numbers reproduced from them.
+        source: G01-05; Architect Decision 2
+      - id: MP-12
+        rule: >-
+          Every invocation runs through the test-heavy wrapper, one at a time,
+          with an explicit worker limit.
+        source: G01-05; development policy
+      - id: MP-13
+        rule: >-
+          Metric names stay stable across harness revisions so runs remain
+          comparable.
+        source: G01-05
+      - id: MP-14
+        rule: >-
+          The environment record names host class, versions, corpus hash,
+          request hashes, timestamps and full responses.
+        source: G01-05
+
+open_items:
+  - id: OI-01
+    question: The final numeric value of the assess_garble batch ceiling.
+    owner: maintainer
+    source: G01-02 TL-06
+  - id: OI-02
+    question: >-
+      The host factor is not calibrated (1.94x between two reports, about 2.7x
+      between the loaded workstation and staging).
+    owner: observability and evaluation
+    source: G01-02, G01-05
+  - id: OI-03
+    question: >-
+      The real corpus cannot produce a batch near the candidate (the largest
+      possible batch is 36,000 cells).
+    owner: maintainer
+    source: G01-05 MP-04
+  - id: OI-04
+    question: >-
+      The committed harness still targets version 1, so the @2 ceiling is not
+      exercised (Toolbox RV-01).
+    owner: Toolbox
+    source: G01-05 MP-06
+  - id: OI-05
+    question: >-
+      Whether the batch ceiling extends to the other three operations, which
+      are unmeasured.
+    owner: maintainer
+    source: G01-02 CC-07
+  - id: OI-06
+    question: >-
+      The owner of inline_math_renewed and the implementation of the
+      visual-ownership key.
+    owner: architecture and reliability
+    source: G01-03
+  - id: OI-07
+    question: >-
+      The body edits on #1135 and #1131 for the visual-ownership reassignment
+      are pending.
+    owner: maintainer
+    source: G01-03
+  - id: OI-08
+    question: >-
+      The provenance of the 131 s byte-ladder figure conflicts between the
+      harness docstring and the D12 decision package.
+    owner: observability and evaluation
+    source: G01-05
