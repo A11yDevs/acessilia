@@ -99,10 +99,6 @@
       "libs/core/src/acessilia_core/pipeline/validators.py:validate_output_text"
     ],
     [
-      "libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py:_convert_latex_async",
-      "libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py:_verbalize_latex_async"
-    ],
-    [
       "libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py:toolbox_convert_latex",
       "libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py:toolbox_verbalize_latex"
     ],
@@ -181,10 +177,23 @@
     [
       "libs/sdk/src/acessilia_sdk/toolbox/clients/fusion_candidate.py:ToolboxFusionCandidateClient.candidate",
       "libs/sdk/src/acessilia_sdk/toolbox/clients/unicode_repair.py:ToolboxUnicodeRepairClient.repair"
+    ],
+    [
+      "libs/docstruct/src/docstruct/geometry/boxes.py:is_bottom_left",
+      "libs/sdk/src/acessilia_sdk/operations/formula.py:_is_bottom_left"
+    ],
+    [
+      "libs/sdk/src/acessilia_sdk/operations/formula.py:_warn_deprecated",
+      "libs/sdk/src/acessilia_sdk/operations/page_judge.py:_warn_deprecated"
+    ],
+    [
+      "libs/sdk/src/acessilia_sdk/operations/formula.py:convert_formula",
+      "libs/sdk/src/acessilia_sdk/operations/formula.py:speak_formula",
+      "libs/sdk/src/acessilia_sdk/operations/formula.py:verbalize_formula"
     ]
   ],
   "totals": {
-    "groups": 41,
-    "functions_in_groups": 99
+    "groups": 43,
+    "functions_in_groups": 104
   }
 }
