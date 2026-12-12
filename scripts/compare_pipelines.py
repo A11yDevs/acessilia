@@ -1,16 +1,14 @@
 """Compare reference canonical document vs PDDL+Toolbox pipeline output.
 
-Loads a pre-computed reference canonical document (from tests/dataset/)
+Loads a pre-computed reference canonical document (from the Core-owned fixture tree)
 and compares it against the PDDL+Toolbox pipeline output on the same input.
+This is protocol ``historical-heuristic-v1`` over canonical schema 1.0.0; its
+verdict is not a proof of structural or content equivalence.
 
 Usage:
     # Single file with reference
     uv run python scripts/compare_pipelines.py tests/dataset/input/001.pdf \
-        --reference tests/dataset/intermediate/canonical-document/001.json
-
-    # Batch mode (all dataset inputs)
-    uv run python scripts/compare_pipelines.py tests/dataset/input/ --batch \
-        --reference-dir tests/dataset/intermediate/canonical-document/
+        --reference tests/fixtures/pipeline-comparison/canonical/001.json
 
     # With custom output directory
     uv run python scripts/compare_pipelines.py input.pdf -o temp/output/comparison \
@@ -21,8 +19,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
+import platform
+import shutil
+import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +37,92 @@ from backend.config.core_config import core_config_from_settings
 from backend.services.model_calls import get_model_calls
 from backend.services.run_ports import service_run_ports
 from docstruct.profiles import verbosity_for_mode
+
+REPO = Path(__file__).resolve().parents[1]
+if __package__ in (None, ""):
+    sys.path.insert(0, str(REPO))
+
+from scripts.bench.dataset_reference import git_revision  # noqa: E402
+from scripts.bench.run_manifest import (  # noqa: E402
+    atomic_write_json,
+    lock_run_directory,
+    sha256_file,
+)
+
+REPORT_NAME = "comparison_report.json"
+METADATA_NAME = "run-metadata.json"
+TOOLBOX_ARTIFACTS = ("toolbox.structured.json", "toolbox.canonical.json")
+
+COMPARISON_PROTOCOL = "historical-heuristic-v1"
+COMPARISON_LIMITATIONS = [
+    "_extract_formulas recognizes formula blocks, not canonical math blocks",
+    "_extract_text reads table rows but not table_ast cells",
+    "word-set similarity and block-count tolerances do not prove full content or structural equivalence",
+]
+
+
+def _fixture_source_revision(reference_path: Path, reference_sha256: str) -> str | None:
+    """Identify an unchanged reference listed in the historical fixture manifest."""
+    manifest_path = reference_path.parent.parent / "manifest.json"
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        relative = reference_path.resolve().relative_to(manifest_path.parent.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
+
+    cases = manifest.get("cases") if isinstance(manifest, dict) else None
+    if not isinstance(cases, list):
+        return None
+    if any(
+        isinstance(case, dict)
+        and case.get("canonical") == relative
+        and case.get("canonical_sha256") == reference_sha256
+        for case in cases
+    ):
+        revision = manifest.get("source_revision")
+        return revision if isinstance(revision, str) else None
+    return None
+
+
+def _evaluation_identity(
+    reference_path: Path, reference: dict[str, Any], reference_sha256: str,
+) -> dict[str, Any]:
+    return {
+        "protocol": COMPARISON_PROTOCOL,
+        "scope": "whole canonical document",
+        "input_sha256": None,
+        "reference_sha256": reference_sha256,
+        "reference_source_revision": _fixture_source_revision(reference_path, reference_sha256),
+        "canonical_schema_version": reference.get("schema_version"),
+        "output_mode": "canonical-json",
+    }
+
+
+def _write_run_metadata(
+    output_dir: Path,
+    report: dict[str, Any],
+    configuration: dict[str, Any],
+    artifacts: list[str],
+) -> None:
+    engine_failed = any(
+        item.get("status") != "ok" for item in report.get("engines", {}).values()
+    )
+    atomic_write_json(output_dir / METADATA_NAME, {
+        "status": "execution_failure" if engine_failed else "completed",
+        "evaluation_identity": report.get("evaluation_identity"),
+        "configuration": configuration,
+        "runtime": {"python": platform.python_version()},
+        "core_revision": git_revision(REPO),
+        "artifacts": sorted([*artifacts, METADATA_NAME]),
+        "artifact_storage": {
+            "directory": str(output_dir.resolve()),
+            "retention": "operator-managed; artifacts remain until explicitly removed",
+            "observability_export": False,
+        },
+    })
+
 
 # ---------------------------------------------------------------------------
 # Canonical document inspection helpers
@@ -363,6 +452,10 @@ def _compute_verdict(comparison: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
+class ComparisonExecutionError(RuntimeError):
+    """The pipeline failed and its comparison report has been written."""
+
+
 async def run_comparison(
     file_path: Path,
     reference_path: Path,
@@ -372,6 +465,7 @@ async def run_comparison(
     planner_backend: str = "internal",
     execute_plan: bool = False,
     enable_ocr: bool = False,
+    check: bool = False,
 ) -> Path:
     """Run PDDL+Toolbox and compare against a reference canonical document.
 
@@ -383,26 +477,58 @@ async def run_comparison(
         planner_backend: PDDL planner backend.
         execute_plan: Whether to execute the plan.
         enable_ocr: Whether to enable OCR.
+        check: Raise ComparisonExecutionError after writing a failed run report.
     """
-    output_dir.mkdir(parents=True, exist_ok=True)
-    tmpdir = output_dir / "tmp"
-    tmpdir.mkdir(parents=True, exist_ok=True)
+    with lock_run_directory(output_dir):
+        report_path, toolbox_ok = await _run_comparison(
+            file_path, reference_path, output_dir, mode,
+            planner_backend=planner_backend, execute_plan=execute_plan, enable_ocr=enable_ocr,
+        )
+        if check and not toolbox_ok:
+            raise ComparisonExecutionError(f"Toolbox failed; see {report_path}")
+        return report_path
 
-    # Load reference
-    reference = json.loads(reference_path.read_text(encoding="utf-8"))
 
+async def _run_comparison(
+    file_path: Path,
+    reference_path: Path,
+    output_dir: Path,
+    mode: str,
+    *,
+    planner_backend: str,
+    execute_plan: bool,
+    enable_ocr: bool,
+) -> tuple[Path, bool]:
+    outputs = tuple(output_dir / name for name in (REPORT_NAME, METADATA_NAME, *TOOLBOX_ARTIFACTS))
+    sources = {file_path.resolve(), reference_path.resolve()}
+    if any(path.resolve() in sources for path in outputs):
+        raise ValueError("The comparison input and reference must differ from its output files")
+    for path in outputs:
+        path.unlink(missing_ok=True)
+
+    reference_bytes = reference_path.read_bytes()
+    reference = json.loads(reference_bytes.decode("utf-8"))
+    reference_sha256 = hashlib.sha256(reference_bytes).hexdigest()
+
+    identity = _evaluation_identity(reference_path, reference, reference_sha256)
     report: dict[str, Any] = {
         "source_file": str(file_path.resolve()),
         "reference_file": str(reference_path.resolve()),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "mode": mode,
+        "comparison_protocol": COMPARISON_PROTOCOL,
+        "comparison_limitations": COMPARISON_LIMITATIONS,
+        "evaluation_identity": identity,
         "engines": {},
         "comparison": {},
     }
 
     # --- PDDL + Toolbox pipeline ---
+    tmpdir = Path(tempfile.mkdtemp(prefix=".compare-", dir=output_dir))
     toolbox_start = time.perf_counter()
     try:
+        input_sha256 = sha256_file(file_path)
+        identity["input_sha256"] = input_sha256
         toolbox = await _run_toolbox(
             file_path, tmpdir, mode=mode,
             planner_backend=planner_backend,
@@ -410,18 +536,22 @@ async def run_comparison(
             enable_ocr=enable_ocr,
         )
         toolbox_elapsed = time.perf_counter() - toolbox_start
-        _write_artifacts(toolbox, output_dir, "toolbox")
+        if sha256_file(file_path) != input_sha256:
+            raise RuntimeError(f"input changed during comparison: {file_path}")
+        summary = _summarize_document(toolbox["canonical"])
+        for name, key in zip(TOOLBOX_ARTIFACTS, ("structured", "canonical"), strict=True):
+            atomic_write_json(output_dir / name, toolbox[key])
         report["engines"]["toolbox"] = {
             "status": "ok",
             "elapsed_s": round(toolbox_elapsed, 2),
-            "summary": _summarize_document(toolbox["canonical"]),
+            "summary": summary,
         }
-    except NameError:
-        # A missing helper or constant is a bug in this script, not a pipeline
-        # failure: let it fail loudly instead of recording it as an engine
-        # error in the report (#646).
-        raise
     except Exception as exc:
+        for name in TOOLBOX_ARTIFACTS:
+            (output_dir / name).unlink(missing_ok=True)
+        if isinstance(exc, NameError):
+            # Programming errors must surface rather than become engine failures (#646).
+            raise
         toolbox_elapsed = time.perf_counter() - toolbox_start
         report["engines"]["toolbox"] = {
             "status": "error",
@@ -429,6 +559,8 @@ async def run_comparison(
             "error_type": type(exc).__name__,
             "error": str(exc),
         }
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
     # --- Comparison ---
     toolbox_ok = report["engines"].get("toolbox", {}).get("status") == "ok"
@@ -442,41 +574,22 @@ async def run_comparison(
         tb_error = report["engines"]["toolbox"].get("error", "unknown error")
         report["verdict"] = f"\u26a0\ufe0f  Toolbox falhou: {tb_error}"
 
-    # --- Cleanup and save ---
-    import shutil
-    shutil.rmtree(tmpdir, ignore_errors=True)
+    report_path = output_dir / REPORT_NAME
+    atomic_write_json(report_path, report)
+    artifacts = [REPORT_NAME, *TOOLBOX_ARTIFACTS] if toolbox_ok else [REPORT_NAME]
+    _write_run_metadata(output_dir, report, {
+        "mode": mode,
+        "planner_backend": planner_backend,
+        "execute_plan": execute_plan,
+        "enable_ocr": enable_ocr,
+    }, artifacts)
 
-    report_path = output_dir / "comparison_report.json"
-    report_path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    if toolbox_ok:
+        print(_format_comparison_summary(report["comparison"], report["engines"]["toolbox"]["elapsed_s"]))
+    else:
+        print(report["verdict"])
 
-    # Console summary
-    print(_format_comparison_summary(
-        report.get("comparison", {}),
-        report["engines"].get("toolbox", {}).get("elapsed_s", 0),
-    ))
-
-    return report_path
-
-
-def _write_artifacts(
-    result: dict[str, Any],
-    output_dir: Path,
-    engine_name: str,
-) -> None:
-    """Write structured and canonical JSON files to disk."""
-    structured_path = output_dir / f"{engine_name}.structured.json"
-    structured_path.write_text(
-        json.dumps(result["structured"], ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    canonical_path = output_dir / f"{engine_name}.canonical.json"
-    canonical_path.write_text(
-        json.dumps(result["canonical"], ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    return report_path, toolbox_ok
 
 
 # ---------------------------------------------------------------------------
@@ -690,17 +803,21 @@ def main() -> int:
             print("Erro: --reference e obrigatorio no modo single-file")
             return 1
         output_dir = args.output_dir.resolve() / args.input.stem
-        asyncio.run(
-            run_comparison(
-                file_path=args.input.resolve(),
-                reference_path=args.reference,
-                output_dir=output_dir,
-                mode=args.mode,
-                planner_backend=args.planner,
-                execute_plan=args.execute_plan,
-                enable_ocr=args.enable_ocr,
+        try:
+            asyncio.run(
+                run_comparison(
+                    file_path=args.input.resolve(),
+                    reference_path=args.reference,
+                    output_dir=output_dir,
+                    mode=args.mode,
+                    planner_backend=args.planner,
+                    execute_plan=args.execute_plan,
+                    enable_ocr=args.enable_ocr,
+                    check=True,
+                )
             )
-        )
+        except ComparisonExecutionError:
+            return 1
         return 0
 
 

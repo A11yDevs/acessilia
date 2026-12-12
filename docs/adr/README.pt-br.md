@@ -56,6 +56,8 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0038](0038-domain-fragment-contract.pt-br.md) | Fragmentos de domínio curados: o contrato planning/domain-fragment@1 | Proposta |
 | [0040](0040-provider-output-validation.pt-br.md) | Classificar saída inválida antes da recuperação de disponibilidade | Aceito |
 | [0041](0041-pilot-logical-commitment.pt-br.md) | Compromisso lógico atômico para um piloto limitado | Aceita — direção e A01–A05 explicitamente ratificadas; pré-requisitos de implementação permanecem |
+| [0042](0042-benchmark-adapter-compatibility.pt-br.md) | Compatibilidade temporária para o adaptador fixado do Benchmark | Proposta |
+| [0043](0043-dataset-reference-contract.pt-br.md) | Propriedade e migração do contrato de referências do Dataset | Proposta |
 
 ## Processo
 

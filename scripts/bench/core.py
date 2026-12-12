@@ -91,12 +91,17 @@ class _SdkMathEnricher(MathEnricher):
 
 
 def payload_to_canonical(
-    result: dict[str, Any], *, math_enricher: MathEnricher | None = None
+    result: dict[str, Any],
+    *,
+    enrich_math: bool = True,
+    math_enricher: MathEnricher | None = None,
 ) -> dict[str, Any]:
     """Map manifest elements to canonical blocks and build the document.
 
     Block types come from the provider's layout model, not from the heuristic
     line parser (which mis-types prose with inline math as ``math``).
+    The structure-only runner disables remote math enrichment. The default
+    preserves the behavior expected by the pinned external adapter.
     """
     if "sections" in result and result.get("schema_version"):
         return sanitize_canonical_document(result)
@@ -106,7 +111,11 @@ def payload_to_canonical(
         "text": doc.get("text") or "",
         "pages": result.get("pages", []),
     }
-    enricher = _SdkMathEnricher() if math_enricher is None else math_enricher
+    enricher = (
+        None
+        if not enrich_math
+        else (math_enricher if math_enricher is not None else _SdkMathEnricher())
+    )
     document = build_canonical_document(
         payload,
         title=_PLACEHOLDER_TITLE,
@@ -115,7 +124,7 @@ def payload_to_canonical(
         math_enricher=enricher,
         id_factory=lambda: f"doc-{uuid4().hex[:12]}",
     )
-    if isinstance(enricher, _SdkMathEnricher):
+    if enrich_math and isinstance(enricher, _SdkMathEnricher):
         if warnings := enricher.warnings():
             document.setdefault("technical_warnings", []).extend(warnings)
     if document.get("title") == _PLACEHOLDER_TITLE:
