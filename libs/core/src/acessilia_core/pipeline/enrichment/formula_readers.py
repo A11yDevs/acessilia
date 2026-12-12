@@ -28,7 +28,11 @@ from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.config import ToolboxConfig
-from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
+from acessilia_core.manifest.derived import (
+    content_revision,
+    invalidate_derived_results,
+    record_derived,
+)
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
 from acessilia_core.pipeline.enrichment.formula_evidence import (
@@ -104,14 +108,22 @@ def _accept(
     """
     latex, method, confidence, rank = reading
     original_text = element.text or ""
+    source_number = element.metadata.get("equation_number")
     for refusals in reading_refusals(element, source_sha256).values():
         gate.rejected = {**refusals, **gate.rejected}
+    # A reading is a new content: the results of the old one are dropped even
+    # when the text did not change. It happens before the reading is recorded,
+    # so the invalidation cannot take the #982 keys the reading writes.
+    invalidate_derived_results(element)
     _record_reading(
         element, latex=latex, method=method, confidence=confidence, rank=rank,
         original_text=original_text, gate=gate, page_number=page,
         recognition=recognition,
     )
-    invalidate_derived_results(element)
+    if source_number is not None:
+        # preserve_equation_number's rule: the source's label wins.
+        element.metadata["equation_number"] = source_number
+        record_derived(element, "equation_number")
     element.metadata["formula_recognition"]["revision"] = content_revision(element)
     element.metadata.pop("formula_recognition_failure", None)
 

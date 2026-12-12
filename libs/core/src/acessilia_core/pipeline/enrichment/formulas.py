@@ -65,6 +65,7 @@ from acessilia_core.manifest.builder import (
     reconcile_reclassified_element_processing_needs,
     separate_equation_number,
 )
+from acessilia_core.manifest.derived import record_derived, record_visual_ownership
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import element_crop_page, saved_crop_path
 from acessilia_core.pipeline.enrichment.formula_recording import (
@@ -185,6 +186,9 @@ def _reclassify_formula_picture(
         "confidence": output.confidence,
         "warnings": list(output.warnings),
     }
+    # The ownership belongs to the crop just stored (#982): record it so the
+    # step boundary keeps it.
+    record_visual_ownership(element)
     reconcile_reclassified_element_processing_needs(manifest, element, previous_type="formula")
 
 
@@ -368,7 +372,12 @@ def _separate_equation_numbers(
             continue
         before = element.text
         separate_equation_number(element)
-        moved += element.text != before
+        if element.text != before:
+            moved += 1
+            # The number now lives in metadata: record it for the revision this
+            # step leaves, so the step boundary does not drop it as unrecorded
+            # (#982).
+            record_derived(element, "equation_number")
     return moved
 
 
