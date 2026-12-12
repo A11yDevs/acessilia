@@ -367,11 +367,6 @@ def assess_target(
     return AssessTarget(id=element_id, text=sent_text, table_ast=projected.table_ast)
 
 
-def assess_table_payload(target: AssessTarget) -> dict[str, Any]:
-    """The target as the schema declares it: every property present."""
-    return {"id": target.id, "text": target.text, "table_ast": target.table_ast}
-
-
 def assess_request(
     targets: Sequence[AssessTarget], *, placeholder_text: str
 ) -> dict[str, Any]:
@@ -384,7 +379,11 @@ def assess_request(
         "contract": CONTRACT,
         "operation": "assess_garble",
         "placeholder_text": placeholder_text,
-        "tables": [assess_table_payload(target) for target in targets],
+        # Every property is present, as the closed schema declares it.
+        "tables": [
+            {"id": target.id, "text": target.text, "table_ast": target.table_ast}
+            for target in targets
+        ],
     }
 
 
@@ -420,7 +419,9 @@ def assess_batches(
     current: list[AssessTarget] = []
     size = envelope
     for target in targets:
-        cost = json_size(assess_table_payload(target))
+        cost = json_size(
+            {"id": target.id, "text": target.text, "table_ast": target.table_ast}
+        )
         if envelope + cost > max_bytes:
             unsent.append(target)
             continue
@@ -810,7 +811,6 @@ __all__ = [
     "TableRequestTooLarge",
     "assess_batches",
     "assess_request",
-    "assess_table_payload",
     "assess_target",
     "backfill_request",
     "compare_request",

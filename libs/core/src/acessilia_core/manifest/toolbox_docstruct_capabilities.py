@@ -30,8 +30,10 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from acessilia_core.config import ToolboxConfig
 from acessilia_core.hashing import json_sha256
-from acessilia_core.ports import CallOperationSlot
+from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.ports import CallOperationSlot, RunPorts, remote_operation
 from acessilia_core.remote_call_correlation import (
     call_request_fingerprint,
     call_target_slot,
@@ -239,7 +241,69 @@ def terminal_state(error: BaseException) -> str:
     return "failed" if isinstance(error, ToolboxProviderOutputInvalid) else "degraded"
 
 
+@dataclass(frozen=True)
+class CapabilitySeam:
+    """One docstruct capability's identity, and the call both seams share.
+
+    The two seams verify and record their answers the same way, so the call is
+    written once here instead of twice: the id, the contract, the composition
+    and the label differ per capability, the journal correlation and the
+    binding verification do not.
+    """
+
+    capability_id: str
+    contract: str
+    composition: str
+    label: str
+
+    async def answer(
+        self,
+        client: Any,
+        request: dict[str, Any],
+        *,
+        manifest: ProcessingManifest,
+        toolbox: ToolboxConfig,
+        ports: RunPorts | None,
+        target_id: str,
+    ) -> tuple[dict[str, Any], VerifiedBinding, str | None]:
+        """One verified answer, with its binding and the journal's operation id."""
+        slot, fingerprint = journal_identity(
+            capability=self.capability_id,
+            operation=request["operation"],
+            request=request,
+            manifest_id=manifest.source.document_id,
+            revision=manifest.revision,
+            target_id=target_id,
+        )
+        operations = None if ports is None else ports.operations
+        operation_id: str | None = None
+        with remote_operation(
+            operations,
+            slot,
+            capability=self.capability_id,
+            request_fingerprint=fingerprint,
+            # Outside a job there is no journal, but the call still carries its
+            # operation context; only a journaled call's id reaches the record.
+            fallback_task_id=str(manifest.source.document_id),
+        ) as identifier:
+            envelope = await client.execute_document(
+                request, use_remote_cache=toolbox.use_remote_cache
+            )
+            operation_id = None if operations is None else identifier
+        document = verified_document(
+            envelope,
+            contract=self.contract,
+            operation=request["operation"],
+            capability=self.label,
+        )
+        binding = verified_binding(
+            document, request, composition=self.composition, capability=self.label
+        )
+        return document, binding, operation_id
+
+
 __all__ = [
+    "CapabilitySeam",
     "DETERMINISTIC_ERRORS",
     "PROPAGATING_ERRORS",
     "UNKNOWN_OUTCOME_ERRORS",

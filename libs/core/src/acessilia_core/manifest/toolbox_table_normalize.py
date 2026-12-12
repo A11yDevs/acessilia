@@ -65,7 +65,6 @@ from acessilia_core.manifest.table_normalize_wire import (
     TableRequestTooLarge,
     assess_batches,
     assess_request,
-    assess_table_payload,
     assess_target,
     backfill_request,
     compare_request,
@@ -81,19 +80,21 @@ from acessilia_core.manifest.table_normalize_wire import (
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     PROPAGATING_ERRORS,
     UNKNOWN_OUTCOME_ERRORS,
+    CapabilitySeam,
     OutcomeMixin,
     VerifiedBinding,
-    journal_identity,
     open_client,
     request_digest,
     retryable,
     terminal_state,
-    verified_binding,
-    verified_document,
 )
-from acessilia_core.ports import RunPorts, remote_operation
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxTableNormalizeClient
 from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
+
+#: The capability's identity, and the verified call both C-10 seams share.
+SEAM = CapabilitySeam(CAPABILITY, CONTRACT, COMPOSITION, "table normalize")
+
 
 # ── Records, markers and outcomes ───────────────────────────────────────────
 
@@ -368,49 +369,6 @@ def _batch(
     )
 
 
-async def _answer(
-    client: ToolboxTableNormalizeClient,
-    request: dict[str, Any],
-    *,
-    manifest: ProcessingManifest,
-    toolbox: ToolboxConfig,
-    ports: RunPorts | None,
-    target_id: str,
-) -> tuple[dict[str, Any], VerifiedBinding, str | None]:
-    """One verified answer, with its binding and the journal's operation id."""
-    slot, fingerprint = journal_identity(
-        capability=CAPABILITY,
-        operation=request["operation"],
-        request=request,
-        manifest_id=manifest.source.document_id,
-        revision=manifest.revision,
-        target_id=target_id,
-    )
-    operations = None if ports is None else ports.operations
-    operation_id: str | None = None
-    with remote_operation(
-        operations,
-        slot,
-        capability=CAPABILITY,
-        request_fingerprint=fingerprint,
-        fallback_task_id=str(manifest.source.document_id),
-    ) as identifier:
-        envelope = await client.execute_document(
-            request, use_remote_cache=toolbox.use_remote_cache
-        )
-        operation_id = None if operations is None else identifier
-    document = verified_document(
-        envelope,
-        contract=CONTRACT,
-        operation=request["operation"],
-        capability="table normalize",
-    )
-    binding = verified_binding(
-        document, request, composition=COMPOSITION, capability="table normalize"
-    )
-    return document, binding, operation_id
-
-
 def _terminal(error: BaseException) -> tuple[str, bool]:
     """The canonical state and retryability of a terminal error."""
     state = "cancelled" if isinstance(error, ToolboxOperationCancelled) else terminal_state(error)
@@ -520,7 +478,7 @@ async def _assess_one(
     request = assess_request(batch, placeholder_text=placeholder_text)
     element_ids = tuple(target.id for target in batch)
     try:
-        document, binding, operation_id = await _answer(
+        document, binding, operation_id = await SEAM.answer(
             client,
             request,
             manifest=manifest,
@@ -567,7 +525,9 @@ async def assess_tables(
                 reason=f"table {target.id} is over the Core's request bound",
                 error_type="TableRequestTooLarge",
                 element_ids=(target.id,),
-                input_digest=request_digest(assess_table_payload(target)),
+                input_digest=request_digest(
+                    {"id": target.id, "text": target.text, "table_ast": target.table_ast}
+                ),
                 retryable=False,
                 kind="limits",
             )
@@ -642,7 +602,7 @@ async def _call_one(
     """One single-table operation: its verified answer or its degradation."""
     async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
         try:
-            document, binding, operation_id = await _answer(
+            document, binding, operation_id = await SEAM.answer(
                 client,
                 request,
                 manifest=manifest,
@@ -806,7 +766,7 @@ async def verify_linearizable(
         )
     async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
         try:
-            document, binding, operation_id = await _answer(
+            document, binding, operation_id = await SEAM.answer(
                 client,
                 request,
                 manifest=manifest,

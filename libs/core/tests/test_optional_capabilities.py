@@ -103,8 +103,9 @@ def _cache(monkeypatch, *, without=()):
 
 
 def test_an_optional_method_may_also_declare_a_required_capability() -> None:
-    """#1135: ``picture-description`` needs the visual-context capability and its
-    crop stays optional, so the two maps may overlap.
+    """#1135: ``picture-description`` and ``table-enrichment`` need one of the two
+    docstruct capabilities and keep their other calls optional, so the two maps
+    may overlap.
 
     The required call rules the method out when the catalogue lacks it; the
     optional ones only mark it degraded. Both are reported apart.
@@ -112,7 +113,7 @@ def test_an_optional_method_may_also_declare_a_required_capability() -> None:
     assert set(OPTIONAL) <= set(toolbox_gate.METHOD_OPTIONAL_CAPABILITIES)
     assert set(toolbox_gate.METHOD_OPTIONAL_CAPABILITIES) & set(
         toolbox_gate.METHOD_TOOLBOX_REQUIREMENTS
-    ) == {"picture-description"}
+    ) == {"picture-description", "table-enrichment"}
     for method, calls in toolbox_gate.METHOD_OPTIONAL_CAPABILITIES.items():
         assert method in METHOD_HANDLERS, method
         assert all(item.capability_id in TOOLBOX_CAPABILITIES for item in calls(None, core_config())), method
@@ -136,8 +137,11 @@ def test_a_missing_optional_capability_degrades_without_ruling_out() -> None:
     assert set(decision.degraded) == set(RENDERING)
     assert all("pdf.render" in " ".join(reasons) for reasons in decision.degraded.values())
     assert decision.blocked == {}
-    # Only the capability #1135 made a requirement is one; the crop stays optional.
-    assert set(decision.catalogue_facts().requirements) & set(OPTIONAL) == {"picture-description"}
+    # Only the capabilities #1135 made requirements are ones; the crop stays optional.
+    assert set(decision.catalogue_facts().requirements) & set(OPTIONAL) == {
+        "picture-description",
+        "table-enrichment",
+    }
     metadata = decision.to_metadata()
     assert set(metadata["degraded_methods"]) == set(RENDERING)
     assert metadata["applied"] is False
@@ -716,9 +720,11 @@ async def test_a_pdf_table_read_in_the_step_still_reports_the_spans(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_a_table_backfilled_from_text_needs_no_render(monkeypatch) -> None:
-    """#859 review: the step parses the table from its text before the crop, so
-    such a table never calls ``pdf.render``."""
+async def test_a_table_backfilled_from_text_still_reports_a_possible_render(monkeypatch) -> None:
+    """#859 with #1135's D3: the gate cannot ask the Toolbox whether the text
+    will backfill, so it over-approximates and reports the crop as a possible
+    call. The guarantee that such a table never calls ``pdf.render`` is the
+    stage's order (the backfill is asked before the crop), tested there."""
     _cache(monkeypatch, without=("pdf.render",))
     table = _boxed(build_element("t-1", "table", text="| a | b |\n| c | d |"))
     obligation = build_obligation("enrich-tables", ["t-1"], ["table-enrichment", "human-review"])
@@ -727,10 +733,11 @@ async def test_a_table_backfilled_from_text_needs_no_render(monkeypatch) -> None
         _manifest("application/pdf", [table], [obligation]), _config("enforce")
     )
 
-    assert decision.degraded == {}
-    assert [pair[0] for pair in decision.optional["table-enrichment"]] == [
-        toolbox_gate.capability_ref("document.text.spans")
-    ]
+    assert set(decision.degraded) == {"table-enrichment"}
+    assert {pair[0] for pair in decision.optional["table-enrichment"]} == {
+        toolbox_gate.capability_ref("pdf.render"),
+        toolbox_gate.capability_ref("document.text.spans"),
+    }
 
 
 @pytest.mark.asyncio
