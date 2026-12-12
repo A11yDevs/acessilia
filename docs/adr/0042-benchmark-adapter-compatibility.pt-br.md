@@ -9,15 +9,24 @@ Inglês: [English](0042-benchmark-adapter-compatibility.md).
 
 ## Contexto
 
-O adaptador do Benchmark fixado em `810c748` usa três interfaces internas do
-Core. Os modos `structure` e `pipeline` precisam delas durante a migração.
+O adaptador do Benchmark fixado em `810c748` usa interfaces internas do Core
+que não fazem parte de um contrato público. Os modos `structure` e `pipeline`
+precisam delas durante a migração.
 
 ## Decisão proposta
 
-Restringir a exceção temporária a P3 a esse pin e ao uso atual da factory da
-Toolbox baseada em settings, do ponto de entrada do serviço e da função de
-conversão canônica. As chamadas internas do Core continuam passando a
-configuração do job explicitamente por `acessilia_core`.
+Restringir a exceção temporária a P3 a esse pin e ao uso atual de:
+
+- `backend.config.settings`, e da factory da Toolbox configurada a partir
+  dele;
+- do ponto de entrada do serviço;
+- de `scripts.bench.core`, que converte payloads da Toolbox em documentos
+  canônicos;
+- da função canônica de markdown em `docstruct.export.markdown`
+  (`libs/docstruct/src/docstruct/export/markdown.py`).
+
+As chamadas internas do Core continuam passando a configuração do job
+explicitamente por `acessilia_core`.
 
 Os mantenedores do Core cuidam da ponte e do smoke test dos dois modos no
 CI. Os mantenedores do Benchmark migram `structure` para clientes públicos
