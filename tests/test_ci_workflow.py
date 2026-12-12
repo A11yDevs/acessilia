@@ -549,7 +549,11 @@ def test_core_runs_alone_from_its_wheel() -> None:
     assert "skipped" in steps["Reject unexpected skipped tests"]["run"]
     example = steps["Run the table stage from a script"]["run"]
     assert "libs/core/examples/table_stage.py" in example
-    assert "tables_manifest.json" in example and "text-heuristic" in example
+    # Since #1135 the stage's computations are Toolbox capabilities and no
+    # Toolbox runs in this job: the script must still run and degrade each
+    # table explicitly, keeping its text and inventing no structure.
+    assert "tables_manifest.json" in example
+    assert "normalization_failed" in example and '"table_ast" not in metadata' in example
 
 
 def test_ci_installs_the_root_environment_from_the_lock() -> None:

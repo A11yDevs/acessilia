@@ -312,12 +312,32 @@ jobs:
         run: |
           # ADR-0016's proof of concept, where the service is not even
           # installed: an explicit CoreConfig and a runner of its own.
+          # Since #1135 the table computations are Toolbox capabilities and no
+          # Toolbox runs here, so the stage must still run and degrade each
+          # table explicitly -- keeping its text, inventing no structure --
+          # instead of failing the script. The successful path is covered by
+          # tests/test_core_standalone_table_stage.py, which stubs the
+          # capability in process.
           cd "$RUNNER_TEMP/core-smoke"
           uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/core" \
             python "$GITHUB_WORKSPACE/libs/core/examples/table_stage.py" \
             "$GITHUB_WORKSPACE/libs/core/examples/fixtures/tables_manifest.json" \
             "$RUNNER_TEMP/core-smoke/tables.pdf" "$RUNNER_TEMP/core-smoke/tables.json"
-          grep -q '"table_linearization_hint": "text-heuristic"' "$RUNNER_TEMP/core-smoke/tables.json"
+          uv run --locked --extra dev --no-editable --project "$GITHUB_WORKSPACE/libs/core" \
+            python - "$RUNNER_TEMP/core-smoke/tables.json" <<'PY'
+          import json
+          import sys
+
+          manifest = json.load(open(sys.argv[1], encoding="utf-8"))
+          tables = [item for item in manifest["elements"] if item["type"] == "table"]
+          assert len(tables) == 2, tables
+          for table in tables:
+              metadata = table["metadata"]
+              assert metadata["table_read_failure"] == "normalization_failed", metadata
+              assert "table_ast" not in metadata, metadata
+              assert table["text"], table
+          print("No Toolbox: both tables degraded explicitly and kept their text.")
+          PY
 
       - name: Reject unexpected skipped tests
         working-directory: ${{ runner.temp }}/core-smoke
