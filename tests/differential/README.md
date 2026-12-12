@@ -414,12 +414,19 @@ What it also covers (#900, independent of the 0.3.0 durable-operation path):
   so the resumed run legitimately replans and calls `document.text.spans` again
   without repeating unchanged earlier steps.
 
-What remains pending: the store's own integrity guarantees (schema version,
-payload hash, corrupt file) are tested in `tests/test_job_resume.py`. The
-0.3.0 durable-operation proof — recovering an already-available durable
-operation result through the original operational authority and identity
-without loss or duplication — depends on #255, #639, #640 and #908 and is not
-part of this slice.
+What remains pending here: the store's own integrity guarantees (schema version,
+payload hash, corrupt file) are tested in `tests/test_job_resume.py`.
+
+The 0.3.0 durable-operation proof lives in
+`tests/test_core_process_recovery.py` (see `docs/f9-automatic-recovery.md`): a
+Core subprocess is killed with `SIGKILL` after the Toolbox answered the
+structure extraction and retained its result but before the Core committed the
+manifest checkpoint, and a new process resumes in the worker's recovery scope.
+It reads that result at the original authority under the journal's operation id
+(one read, no admission, one provider execution across the whole proof), keeps
+the committed media checkpoint, and suspends at the first work without durable
+correlation instead of minting an identity. Multiple fault placements,
+concurrency and broader profiles remain later work.
 
 ## Recording
 
