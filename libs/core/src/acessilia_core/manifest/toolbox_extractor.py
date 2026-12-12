@@ -478,24 +478,7 @@ class ToolboxManifestExtractor:
     ) -> tuple[dict[str, Any], str, str]:
         secondary_provider = fusion_config.secondary_provider
         if secondary_provider == primary_provider:
-            if primary_result is None:
-                raise ToolboxContractViolation(
-                    "Identical providers reported no primary extraction"
-                )
-            skipped = {
-                **primary_result,
-                "fusion": {
-                    "status": "skipped",
-                    "providers": [primary_provider],
-                    "failed_providers": [],
-                    "reason": "identical-providers",
-                },
-            }
-            logger.warning(
-                t(LOG_DUAL_FUSION_SKIPPED_IDENTICAL_PROVIDERS).format(
-                    provider=secondary_provider
-                )
-            )
+            skipped = _identical_providers_result(primary_result, primary_provider)
             return skipped, primary_provider, structure.base_url
 
         secondary_client = make_toolbox_client(
@@ -530,15 +513,12 @@ class ToolboxManifestExtractor:
             await secondary_client.close()
 
         if primary_result is None:
-            degraded = {
-                **secondary_result,
-                "fusion": {
-                    "status": "degraded",
-                    "providers": [secondary_provider],
-                    "failed_providers": [primary_provider],
-                    "reason": type(primary_error).__name__,
-                },
-            }
+            degraded = _degraded_to_secondary(
+                secondary_result,
+                primary_provider=primary_provider,
+                primary_error=primary_error,
+                secondary_provider=secondary_provider,
+            )
             return degraded, secondary_provider, secondary_client.base_url
 
         fused = self._fuse_dual_extractions(
@@ -799,6 +779,47 @@ class ToolboxManifestExtractor:
         if upload_error:
             config["artifact_upload_error"] = upload_error
         return config
+
+
+def _identical_providers_result(
+    primary_result: dict[str, Any] | None, provider: str
+) -> dict[str, Any]:
+    """The primary alone, fusion skipped: both providers are the same one."""
+    if primary_result is None:
+        raise ToolboxContractViolation(
+            "Identical providers reported no primary extraction"
+        )
+    logger.warning(
+        t(LOG_DUAL_FUSION_SKIPPED_IDENTICAL_PROVIDERS).format(provider=provider)
+    )
+    return {
+        **primary_result,
+        "fusion": {
+            "status": "skipped",
+            "providers": [provider],
+            "failed_providers": [],
+            "reason": "identical-providers",
+        },
+    }
+
+
+def _degraded_to_secondary(
+    secondary_result: dict[str, Any],
+    *,
+    primary_provider: str,
+    primary_error: ToolboxError | None,
+    secondary_provider: str,
+) -> dict[str, Any]:
+    """The secondary alone, fusion degraded: the primary failed as a provider."""
+    return {
+        **secondary_result,
+        "fusion": {
+            "status": "degraded",
+            "providers": [secondary_provider],
+            "failed_providers": [primary_provider],
+            "reason": type(primary_error).__name__,
+        },
+    }
 
 
 #: Time kept back from the extraction-wide deadline, when a later step has a
