@@ -158,9 +158,18 @@
       "libs/sdk/src/acessilia_sdk/toolbox/clients/dataset.py:ToolboxDatasetClient.list_all_items_result"
     ],
     [
+      "libs/sdk/src/acessilia_sdk/toolbox/clients/inline_math.py:ToolboxInlineMathClient.mark_inline_math",
       "libs/sdk/src/acessilia_sdk/toolbox/clients/layout.py:ToolboxLayoutClient.analyze",
       "libs/sdk/src/acessilia_sdk/toolbox/clients/math.py:ToolboxMathClient.recognize",
       "libs/sdk/src/acessilia_sdk/toolbox/clients/structure.py:ToolboxStructureClient.extract_structure"
+    ],
+    [
+      "libs/core/src/acessilia_core/manifest/toolbox_docstruct_capabilities.py:OutcomeMixin.ok",
+      "libs/core/src/acessilia_core/manifest/toolbox_inline_math.py:InlineMathOutcome.ok"
+    ],
+    [
+      "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py:_claim_is_fresh",
+      "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py:_result_is_fresh"
     ],
     [
       "libs/sdk/src/acessilia_sdk/toolbox/clients/layout.py:ToolboxLayoutClient.analyze_result",
@@ -198,7 +207,7 @@
     ]
   ],
   "totals": {
-    "groups": 44,
-    "functions_in_groups": 107
+    "groups": 46,
+    "functions_in_groups": 112
   }
 }
