@@ -545,6 +545,7 @@ class ToolboxManifestExtractor:
             fusion_config=fusion_config,
             toolbox_config=toolbox_config,
             data_dir=data_dir,
+            operations=operations,
         )
         return fused, primary_provider, structure.base_url
 
@@ -681,11 +682,12 @@ class ToolboxManifestExtractor:
         fusion_config: FusionConfig,
         toolbox_config: ToolboxConfig,
         data_dir: Path,
+        operations: RemoteOperations | None = None,
     ) -> dict[str, Any]:
         from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
             effective_fusion_candidate_provider,
         )
-        from acessilia_core.pipeline.fusion import apply_page_routes
+        from acessilia_core.pipeline.fusion import apply_page_routes, fusion_policy_dict
 
         fusion, reuse, candidate, candidate_ref = _produce_dual_fusion_record(
             primary_result,
@@ -697,9 +699,12 @@ class ToolboxManifestExtractor:
             toolbox_config=toolbox_config,
             data_dir=data_dir,
             fusion_policy=self.fusion_policy,
-            fusion_policy_record=_fusion_policy_dict(self.fusion_policy),
+            fusion_policy_record=fusion_policy_dict(self.fusion_policy),
             fusion_candidate_provider=effective_fusion_candidate_provider(
-                self.fusion_candidate_provider, fusion_config, toolbox_config
+                self.fusion_candidate_provider,
+                fusion_config,
+                toolbox_config,
+                operations,
             ),
         )
         replaced: dict[int, list[dict[str, Any]]] = {}
@@ -776,15 +781,6 @@ class ToolboxManifestExtractor:
         if upload_error:
             config["artifact_upload_error"] = upload_error
         return config
-
-
-def _fusion_policy_dict(policy: Any) -> dict:
-    """The JSON-ready policy the reuse record stores (ADR-0016, #544)."""
-    from dataclasses import asdict
-
-    from docstruct.policy import FusionPolicy
-
-    return asdict(policy or FusionPolicy())
 
 
 #: Time kept back from the extraction-wide deadline, when the secondary has a
