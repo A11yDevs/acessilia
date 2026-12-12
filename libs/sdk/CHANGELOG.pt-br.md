@@ -24,7 +24,7 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   (`toolbox_math_recognize_v2_provider`, padrão `rapid-latex-ocr`).
 - **Removido** `plan_downscale` de `acessilia_sdk.toolbox.clients.pdf`: ele lia
   dimensões PNG/JPEG com `docstruct.imaging` para planejar um `max_side`, que a
-  Toolbox agora decide para `shrink_to`. `validate_scale` é a substituição pura
+  Toolbox agora decide para `shrink_to`. `validate_shrink_to` é a substituição pura
   — nenhuma imagem é decodificada e nenhuma biblioteca de imagem é importada — e
   `raster_suffix` rotula o upload pelos primeiros bytes.
 - **Adicionado** Várias versões de contrato de um mesmo id de capacidade no

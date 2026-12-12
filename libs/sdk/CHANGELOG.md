@@ -24,7 +24,7 @@ can see are recorded here, newest first.
   (`toolbox_math_recognize_v2_provider`, default `rapid-latex-ocr`).
 - **Removed** `plan_downscale` from `acessilia_sdk.toolbox.clients.pdf`: it
   read PNG/JPEG dimensions with `docstruct.imaging` to plan a `max_side`, which
-  the Toolbox now decides for `shrink_to`. `validate_scale` is its pure
+  the Toolbox now decides for `shrink_to`. `validate_shrink_to` is its pure
   replacement -- no image is decoded and no imaging library is imported -- and
   `raster_suffix` labels the upload from its first bytes.
 - **Added** Several contract versions of one capability id in the SDK registry

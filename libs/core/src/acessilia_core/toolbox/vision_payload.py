@@ -12,7 +12,7 @@ from acessilia_sdk.toolbox.clients import ToolboxPdfClient
 from acessilia_sdk.toolbox.clients.pdf import (
     downscale_image as _sdk_downscale_image,
     raster_suffix,
-    validate_scale,
+    validate_shrink_to,
 )
 
 
@@ -21,7 +21,7 @@ async def downscale_image(
 ) -> bytes | None:
     """``payload`` rendered by the Toolbox bounded by the ``scale`` shrink.
 
-    Checks the bound with :func:`acessilia_sdk.toolbox.clients.pdf.validate_scale`
+    Checks the bound with :func:`acessilia_sdk.toolbox.clients.pdf.validate_shrink_to`
     and the payload with :func:`acessilia_sdk.toolbox.clients.pdf.raster_suffix`,
     so a scale that asks for no reduction and bytes the render would not open
     return ``None`` before a client is built, and delegates the decision to ``pdf.render@3``'s ``shrink_to``
@@ -31,7 +31,7 @@ async def downscale_image(
     lifecycle for ``ToolboxConfig``, localized logging and best-effort
     ``None`` recovery stay in the core.
     """
-    if not validate_scale(scale):
+    if not validate_shrink_to(scale):
         return None
     if raster_suffix(payload) is None:
         # Not a PNG or JPEG: the render would refuse it, and a client is not

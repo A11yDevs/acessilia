@@ -136,7 +136,7 @@ def test_pdf_png_and_jpeg_are_rendered_and_exported() -> None:
         "check_renderable",
         "downscale_image",
         "raster_suffix",
-        "validate_scale",
+        "validate_shrink_to",
     ):
         assert exported in pdf.__all__
     # The plan that read the payload's dimensions is retired (#1131).
@@ -307,8 +307,8 @@ def test_raster_suffix_reads_the_payload_and_nothing_else(payload, expected) -> 
     [0.5, 0.1, 0.99, 1e-9],
     ids=["half", "tenth", "almost-one", "tiny"],
 )
-def test_validate_scale_admits_a_proportional_bound(scale) -> None:
-    assert pdf.validate_scale(scale) is True
+def test_validate_shrink_to_admits_a_proportional_bound(scale) -> None:
+    assert pdf.validate_shrink_to(scale) is True
 
 
 @pytest.mark.parametrize(
@@ -327,9 +327,9 @@ def test_validate_scale_admits_a_proportional_bound(scale) -> None:
         "huge-int",
     ],
 )
-def test_validate_scale_refuses_what_shrink_to_cannot_mean(scale) -> None:
+def test_validate_shrink_to_refuses_what_shrink_to_cannot_mean(scale) -> None:
     """A bound of 1 (or more) asks for no reduction, so it is not a shrink (#864)."""
-    assert pdf.validate_scale(scale) is False
+    assert pdf.validate_shrink_to(scale) is False
 
 
 @pytest.mark.asyncio

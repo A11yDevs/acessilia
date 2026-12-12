@@ -94,7 +94,7 @@ class RenderedPage:
         return value if isinstance(value, str) and value else None
 
 
-def validate_scale(scale: float) -> bool:
+def validate_shrink_to(scale: float) -> bool:
     """Whether ``scale`` is a usable proportional bound for ``shrink_to``.
 
     ``shrink_to`` bounds the output scale of ``pdf.render@3``: a finite number
@@ -185,10 +185,10 @@ def render_parameters(
     """The contract version a render asks for, and its parameters.
 
     Version 3 only when one of its own parameters is given, so every caller
-    that sends none of them keeps calling version 2; :func:`validate_scale` and
+    that sends none of them keeps calling version 2; :func:`validate_shrink_to` and
     the published policy decide the values before any request.
     """
-    if shrink_to is not None and not validate_scale(shrink_to):
+    if shrink_to is not None and not validate_shrink_to(shrink_to):
         raise ValueError(
             f"shrink_to must be a finite number greater than 0 and less "
             f"than 1, got {shrink_to!r}"
@@ -357,7 +357,7 @@ class ToolboxPdfClient(ToolboxCapabilityClient):
         version and answers an ``artifact/image@3`` result:
 
         - ``shrink_to`` bounds the output scale proportionally (``0 < scale
-          < 1``, checked with :func:`validate_scale`); a render already within
+          < 1``, checked with :func:`validate_shrink_to`); a render already within
           it is answered with ``applied=False`` and no image;
         - ``raw_clip`` is a region in ``raw_clip_origin`` that the Toolbox
           adjusts best-effort against the real page, refusing one it cannot
@@ -582,7 +582,7 @@ async def downscale_image(
     own dimensions whether there is anything to shrink: a render already
     within the bound answers ``applied=False`` and this returns ``None``.
     Returns ``None`` as well for a payload that is not a PNG or JPEG, or for a
-    ``scale`` that asks for no reduction (:func:`validate_scale`); raises
+    ``scale`` that asks for no reduction (:func:`validate_shrink_to`); raises
     :class:`ValueError` if ``scale`` is not a finite positive number. Toolbox
     and filesystem errors propagate unchanged.
     """
@@ -596,7 +596,7 @@ async def downscale_image(
         return None
     if not math.isfinite(scale) or scale <= 0:
         raise ValueError(f"scale must be a finite positive number, got {scale!r}")
-    if not validate_scale(scale):
+    if not validate_shrink_to(scale):
         # A bound of 1 or more asks for no reduction at all.
         return None
     suffix = raster_suffix(payload)
@@ -629,5 +629,5 @@ __all__ = [
     "check_renderable",
     "downscale_image",
     "raster_suffix",
-    "validate_scale",
+    "validate_shrink_to",
 ]
