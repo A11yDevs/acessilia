@@ -8,13 +8,20 @@ reading only when it shares enough words with the old one, records why a table
 was left unread, and retries the failures a second try may fix. Moved verbatim
 from the PDDL orchestrator (#402, phase 3, step 6).
 
+Since #1135 (C-10) the four table computations it needs -- the garble
+assessment, the text backfill, the reread comparison and the normalization of a
+model reading -- run in the Toolbox (``document.table.normalize@1``, provider
+``docstruct-tables``) through :mod:`acessilia_core.manifest.toolbox_table_normalize`.
+This module keeps the policy: which table is read again, which reading replaces
+or keeps the old AST, the reread thresholds and attempts, and every degradation.
+No local ``docstruct`` computation is left on these paths.
+
 The agents it asks (the vision or the data agent) live in the core, in
 ``acessilia_core.agents`` (ADR-0016, step 2).
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import Any, Literal
@@ -35,7 +42,24 @@ from acessilia_core.i18n.stage_messages import STAGE_RECOGNIZING_TABLE
 from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.pipeline.elements import _table_element_has_structured_content
+from acessilia_core.manifest.table_normalize_wire import (
+    BackfillAnswer,
+    CompareAnswer,
+    NormalizeAnswer,
+)
+from acessilia_core.manifest.toolbox_table_normalize import (
+    TableAssessOutcome,
+    TableCallOutcome,
+    TableNormalizeFailure,
+    assess_tables,
+    backfill_table,
+    compare_reread,
+    normalize_reading,
+)
+from acessilia_core.pipeline.elements import (
+    _TABLE_PLACEHOLDER_TEXT,
+    _table_element_has_structured_content,
+)
 from acessilia_core.pipeline.enrichment.common import (
     _extract_picture_bytes,
     _retry_failed,
@@ -45,14 +69,8 @@ from acessilia_core.pipeline.enrichment.common import (
 )
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
-from docstruct.tables.ast import (
-    raw_rows_from_table_ast as _rows_from_table_ast,
-    table_ast_column_count,
-    table_ast_from_rows,
-)
-from docstruct.tables.garble import table_garble_reason
-from docstruct.tables.text_rows import rows_from_visual_table_text
 
 
 class _TableReader:
@@ -70,6 +88,7 @@ class _TableReader:
         total: int,
         status_callback: Callable[[str], Coroutine[Any, Any, None]] | None,
         on_progress: Callable[[], Awaitable[None]] | None,
+        ports: RunPorts | None = None,
     ) -> None:
         self.manifest = manifest
         self.source_file = source_file
@@ -80,6 +99,7 @@ class _TableReader:
         self.total = total
         self.status_callback = status_callback
         self.on_progress = on_progress
+        self.ports = ports
 
     async def read_and_notify(self, position: int, element: ManifestElement) -> bool:
         """Read one table, then let the caller persist its outcome (#407)."""
@@ -88,6 +108,48 @@ class _TableReader:
         finally:
             if self.on_progress is not None:
                 await self.on_progress()
+
+    async def _backfill(self, element: ManifestElement) -> bool | None:
+        """Try the text backfill: True read, False failed, None nothing to do."""
+        return await _backfill_table_from_existing_text(
+            element, self.manifest, toolbox=self.toolbox, ports=self.ports
+        )
+
+    async def _normalize(
+        self, element: ManifestElement, reading: DataOutput
+    ) -> NormalizeAnswer | None:
+        """The normalized AST of one accepted reading, or None when not applied.
+
+        A reading the capability cannot normalize -- an invalid answer or a
+        published limit (spec §5.7, D7) -- is not applied: the table keeps the
+        AST it had and records why.
+        """
+        outcome = await normalize_reading(
+            self.manifest,
+            element_id=element.id,
+            rows=[[cell.model_dump() for cell in row.cells] for row in reading.rows],
+            caption=reading.caption,
+            notes=reading.notes,
+            warnings=reading.warnings,
+            toolbox=self.toolbox,
+            ports=self.ports,
+        )
+        answer = outcome.answer
+        if outcome.failure is not None or answer is None or not answer.valid:
+            outcome.settle(self.manifest, applied="degraded", ports=self.ports)
+            failure = outcome.failure
+            _record_table_read_failure(
+                element,
+                # A valid answer the Core does not apply is a deterministic
+                # rejection of the input; a capability failure is classified by
+                # its retryability (spec §8.2.1, D5.1).
+                "normalization_rejected"
+                if failure is None
+                else _capability_failure_reason(failure),
+            )
+            return None
+        outcome.settle(self.manifest, applied="adopted", ports=self.ports)
+        return answer
 
     async def _report_progress(self, position: int, page_number: int | None) -> None:
         if self.status_callback:
@@ -102,8 +164,10 @@ class _TableReader:
     async def _read_one(self, position: int, element: ManifestElement) -> bool:
         """Read one table from its image, or keep it as it is; True when enriched."""
         reason = self.garbled.get(element.id)
-        if reason is None and _backfill_table_from_existing_text(element):
-            return True
+        if reason is None:
+            backfilled = await self._backfill(element)
+            if backfilled is not None:
+                return backfilled
 
         fallback_page_number = element.page_number
         if fallback_page_number is None and len(self.manifest.pages) == 1:
@@ -144,7 +208,7 @@ class _TableReader:
             return False
 
         table_output, answered, why, attempt, rejected = await _read_table(
-            self.data_agent, self.breaker, element, image_bytes, page_number, reason
+            self, element, image_bytes, page_number, reason
         )
         if table_output is None:
             _record_unread_table(
@@ -152,8 +216,46 @@ class _TableReader:
                 rejected=rejected,
             )
             return False
-        _fold_table_reading(element, table_output, page_number, reason, attempt)
+        normalized = await self._normalize(element, table_output)
+        if normalized is None:
+            return False
+        _fold_table_reading(element, table_output, normalized, page_number, reason, attempt)
         return True
+
+
+async def assess_table_garble(
+    manifest: ProcessingManifest,
+    *,
+    visual_review: bool,
+    targets: frozenset[str] | None,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
+) -> TableAssessOutcome:
+    """Ask the capability which structured tables look misread, once per run.
+
+    Only tables with structured content are sent (spec §5.3): a table without
+    one is read whatever the answer. ``targets`` keeps only the obligation's
+    tables; ``None`` keeps every table. With the review off nothing is asked
+    and nothing is garbled, as before.
+    """
+    if not visual_review:
+        return TableAssessOutcome()
+    tables = [
+        (element.id, element.metadata.get("table_ast"), element.text)
+        for element in manifest.elements
+        if element.type == "table"
+        and (targets is None or element.id in targets)
+        and _table_element_has_structured_content(element)
+    ]
+    if not tables:
+        return TableAssessOutcome()
+    return await assess_tables(
+        manifest,
+        tables,
+        placeholder_text=_TABLE_PLACEHOLDER_TEXT,
+        toolbox=toolbox,
+        ports=ports,
+    )
 
 
 async def _enrich_table_structures(
@@ -167,12 +269,29 @@ async def _enrich_table_structures(
     breaker: ProviderBreaker | None = None,
     on_progress: Callable[[], Awaitable[None]] | None = None,
     targets: frozenset[str] | None = None,
+    assessment: TableAssessOutcome | None = None,
+    ports: RunPorts | None = None,
 ) -> int:
     """Read the tables without a usable structure, or garbled ones, from their
     image; returns how many were enriched. ``targets`` limits the reading to
-    those tables (an obligation's, #832); ``None`` is the whole document."""
+    those tables (an obligation's, #832); ``None`` is the whole document.
+
+    ``assessment`` is the garble answer the method already got, so one run
+    asks the capability once (CA11); a direct call without it asks here.
+    """
+    if assessment is None:
+        assessment = await assess_table_garble(
+            manifest,
+            visual_review=vision.table_visual_review,
+            targets=targets,
+            toolbox=toolbox,
+            ports=ports,
+        )
     table_elements, garbled = _tables_to_read(
-        manifest, visual_review=vision.table_visual_review, targets=targets
+        manifest,
+        visual_review=vision.table_visual_review,
+        targets=targets,
+        assessed=assessment.garbled,
     )
     if not table_elements:
         return 0
@@ -188,6 +307,7 @@ async def _enrich_table_structures(
         total=len(table_elements),
         status_callback=status_callback,
         on_progress=on_progress,
+        ports=ports,
     )
 
     enriched = 0
@@ -211,14 +331,20 @@ async def _enrich_table_structures(
 
 
 def _tables_to_read(
-    manifest: ProcessingManifest, *, visual_review: bool, targets: frozenset[str] | None = None
+    manifest: ProcessingManifest,
+    *,
+    visual_review: bool,
+    targets: frozenset[str] | None = None,
+    assessed: dict[str, str] | None = None,
 ) -> tuple[list[ManifestElement], dict[str, str]]:
     """The tables to read from their image, and why each misread one is read again.
 
     A table without a usable structure is read. With ``visual_review``
-    (``VisionConfig.table_visual_review``), so is a table read in the wrong shape (rows
-    collapsed into one, cells doubled): it has structure but not the right
-    one, and ``garbled`` maps its id to the reason (``table_garble_reason``).
+    (``VisionConfig.table_visual_review``), so is a table read in the wrong shape
+    (rows collapsed into one, cells doubled): it has structure but not the right
+    one, and ``assessed`` maps its id to the reason the capability gave
+    (``assess_garble``). The map comes from the remote assessment, never from a
+    local computation; without one, a structured table is simply left alone.
     ``targets`` keeps only those tables; ``None`` keeps every table (an empty
     set keeps none).
     """
@@ -226,15 +352,7 @@ def _tables_to_read(
         element for element in manifest.elements
         if element.type == "table" and (targets is None or element.id in targets)
     ]
-    garbled: dict[str, str] = {}
-    if visual_review:
-        for element in tables:
-            if _table_element_has_structured_content(element):
-                reason = table_garble_reason(
-                    _rows_from_table_ast(element.metadata["table_ast"])
-                )
-                if reason:
-                    garbled[element.id] = reason
+    garbled = dict(assessed or {}) if visual_review else {}
     table_elements = [
         element
         for element in tables
@@ -249,25 +367,31 @@ def tables_for_enrichment(
     """The tables the step will read, and the ones it will crop.
 
     The first list is what ``_mark_table_inline_math`` may mark once the read
-    writes the AST; the second excludes the tables parsed from their own text
-    (``table_will_backfill``) and the ones with no page to render. A source
-    ``pdf.render`` cannot open (a DOCX or HTML) has no page, so nothing is
-    cropped there (#859)."""
-    tables, garbled = _tables_to_read(manifest, visual_review=visual_review)
-    if manifest.source.media_type not in RENDER_MEDIA_TYPES:
-        return tables, []
-    to_crop = [
+    writes the AST; the second excludes the tables with no page to render. The
+    gate cannot ask the Toolbox (D3), so this is a local over-approximation:
+    with ``visual_review`` every structured table is taken as possibly misread,
+    and every table with a page is taken as possibly cropped, including the
+    ones whose text may backfill. It changes what the gate **reports** as an
+    optional call, never what the run does. A source ``pdf.render`` cannot open
+    (a DOCX or HTML) has no page, so nothing is cropped there (#859)."""
+    tables = [element for element in manifest.elements if element.type == "table"]
+    to_read = [
         element
         for element in tables
-        if element_crop_page(element, fallback_page_number(manifest, element)) >= 1
-        and (element.id in garbled or not table_will_backfill(element))
+        if visual_review or not _table_element_has_structured_content(element)
     ]
-    return tables, to_crop
+    if manifest.source.media_type not in RENDER_MEDIA_TYPES:
+        return to_read, []
+    to_crop = [
+        element
+        for element in to_read
+        if element_crop_page(element, fallback_page_number(manifest, element)) >= 1
+    ]
+    return to_read, to_crop
 
 
 async def _read_table(
-    data_agent: DataAgent,
-    breaker: ProviderBreaker,
+    reader: _TableReader,
     element: ManifestElement,
     image_bytes: bytes,
     page_number: int,
@@ -283,6 +407,8 @@ async def _read_table(
     nothing was kept, ``attempts`` how many readings were made, and
     ``rejected`` that a local admission rejection stopped the reads (#590).
     """
+    data_agent = reader.data_agent
+    breaker = reader.breaker
     attempts = _TABLE_REREAD_ATTEMPTS if reason is not None else 1
     table_output = None
     answered = False
@@ -318,11 +444,13 @@ async def _read_table(
         if not isinstance(candidate, DataOutput) or candidate.kind != "table":
             continue
         if reason is not None:
-            disqualified = _table_reread_disqualified(
-                element.metadata["table_ast"], candidate.table_rows()
+            disqualified, another = await _table_reread_disqualified(
+                reader, element, candidate.table_rows()
             )
             if disqualified:
                 why = disqualified
+                if not another:
+                    break
                 continue
         table_output = candidate
         break
@@ -353,8 +481,10 @@ def _record_unread_table(
         _record_table_read_failure(element, "admission_rejected")
     elif answered:
         # The provider is up and answered; a failure an earlier pass
-        # recorded on this element is no longer true.
-        element.metadata.pop("table_read_failure", None)
+        # recorded on this element is no longer true. A capability failure of
+        # this pass is not the provider's and stays (RC-1, spec §8.2.2).
+        if element.metadata.get("table_read_failure") not in _CAPABILITY_FAILURES:
+            element.metadata.pop("table_read_failure", None)
     else:
         _record_table_read_failure(element, "model_failed")
     if reason is not None:
@@ -366,11 +496,16 @@ def _record_unread_table(
 def _fold_table_reading(
     element: ManifestElement,
     table_output: DataOutput,
+    normalized: NormalizeAnswer,
     page_number: int,
     reason: str | None,
     attempt: int,
 ) -> None:
     """Write a kept table reading into ``element``, keeping the first replaced misread AST.
+
+    The AST and the column count are the capability's (``normalized``): the
+    Core no longer builds them. The row count and the header flag stay local,
+    from the reading's own rows (spec §5.7).
 
     ``table_ast_replaced`` is the first AST a review replaced: once set, later
     replacements keep it instead of overwriting it with the previous accepted
@@ -381,7 +516,7 @@ def _fold_table_reading(
     before = content_revision(element)
     element.metadata.pop("table_read_failure", None)
     rows = table_output.table_rows()
-    table_ast = table_output.table_ast()
+    table_ast = normalized.table_ast
     if reason is not None:
         # A corrupt value from a hand-edited or restored manifest is not
         # evidence; keep only a real replaced AST.
@@ -400,7 +535,7 @@ def _fold_table_reading(
     element.metadata["table_ast"] = table_ast
     element.metadata["table_linearization_hint"] = "data-agent-structured"
     element.metadata["table_row_count"] = len(rows)
-    element.metadata["table_column_count"] = table_ast_column_count(table_ast)
+    element.metadata["table_column_count"] = normalized.column_count
     element.metadata["table_has_header"] = any(
         cell.header or cell.scope != "none"
         for row in table_output.rows
@@ -418,14 +553,35 @@ def _fold_table_reading(
 
 
 #: Why a table was left unread, recorded in metadata["table_read_failure"]: the
-#: crop could not be rendered, the data agent returned no answer at all, or the
-#: local model-call runner had no admission capacity (#590).
-TableReadFailure = Literal["crop_unavailable", "model_failed", "admission_rejected"]
+#: crop could not be rendered, the data agent returned no answer at all, the
+#: local model-call runner had no admission capacity (#590), or the Toolbox
+#: capability failed (transiently, or by rejecting the input: D5.1, #1135).
+TableReadFailure = Literal[
+    "crop_unavailable",
+    "model_failed",
+    "admission_rejected",
+    "normalization_failed",
+    "normalization_rejected",
+]
+
+#: The reasons a capability, not the model provider, left: a rerun may answer
+#: them differently (``normalization_failed``) or would answer the same
+#: (``normalization_rejected``), so only the first keeps the run uncached.
+_CAPABILITY_FAILURES = frozenset({"normalization_failed", "normalization_rejected"})
 
 
 def _record_table_read_failure(element: ManifestElement, reason: TableReadFailure) -> None:
     """Mark ``element`` as a table no reading came back for, and say why."""
     element.metadata["table_read_failure"] = reason
+
+
+def _capability_failure_reason(failure: TableNormalizeFailure) -> TableReadFailure:
+    """The read-failure reason of one capability outcome (spec §8.2.1).
+
+    A transient or capability-side failure may come out differently on a
+    rerun; a deterministic rejection of the input would not.
+    """
+    return "normalization_failed" if failure.retryable else "normalization_rejected"
 
 
 def _table_review_attempts(element: ManifestElement, attempts: int) -> int:
@@ -466,75 +622,109 @@ _TABLE_REREAD_MIN_SHARED = 0.5
 _TABLE_REREAD_ATTEMPTS = 3
 
 
-_TABLE_WORD = re.compile(r"\w{2,}")
+async def _table_reread_disqualified(
+    reader: _TableReader, element: ManifestElement, rows: list[list[str]]
+) -> tuple[str | None, bool]:
+    """Why a new reading of a misread table must not replace it, and whether
+    another reading may be tried.
+
+    The capability computes the metrics (``compare_reread``); the thresholds
+    (``_TABLE_REREAD_MIN_SHARED``), the precedence and the messages below are
+    the Core's, unchanged (spec §5.5). A capability that cannot compare keeps
+    the previous table and stops the rereads of this pass: a new execution may
+    ask again.
+    """
+    outcome = await compare_reread(
+        reader.manifest,
+        element_id=element.id,
+        misread_ast=element.metadata["table_ast"],
+        candidate_rows=rows,
+        toolbox=reader.toolbox,
+        ports=reader.ports,
+    )
+    answer: CompareAnswer | None = outcome.answer
+    if answer is None:
+        outcome.settle(reader.manifest, applied="degraded", ports=reader.ports)
+        failure = outcome.failure
+        return (
+            f"the new reading could not be compared: {failure.reason if failure else 'no answer'}",
+            False,
+        )
+    outcome.settle(reader.manifest, applied="adopted", ports=reader.ports)
+    if answer.candidate_garble_reason:
+        return f"the new reading is misread too: {answer.candidate_garble_reason}", True
+    if answer.candidate_columns < answer.misread_columns:
+        return (
+            f"the new reading has {answer.candidate_columns} column(s), "
+            f"the table {answer.misread_columns}",
+            True,
+        )
+    if not answer.candidate_has_text:
+        return "the new reading has no text", True
+    if answer.shared_word_ratio < _TABLE_REREAD_MIN_SHARED:
+        return (
+            f"only {answer.shared_word_ratio:.0%} of its words are in the table it would replace",
+            True,
+        )
+    if answer.kept_word_ratio < _TABLE_REREAD_MIN_SHARED:
+        return (
+            f"it keeps only {answer.kept_word_ratio:.0%} of the words of the table it would replace",
+            True,
+        )
+    return None, True
 
 
-def _table_reread_disqualified(
-    misread_ast: dict[str, Any], rows: list[list[str]]
-) -> str | None:
-    """Why a new reading of a misread table must not replace it, or None."""
-    reason = table_garble_reason(rows)
-    if reason:
-        return f"the new reading is misread too: {reason}"
-    misread_rows = _rows_from_table_ast(misread_ast)
-    width = max((len(row) for row in rows), default=0)
-    misread_width = max((len(row) for row in misread_rows), default=0)
-    if width < misread_width:
-        return f"the new reading has {width} column(s), the table {misread_width}"
-    words = {word for row in rows for cell in row for word in _TABLE_WORD.findall(cell.casefold())}
-    if not words:
-        return "the new reading has no text"
-    misread = {
-        word for row in misread_rows for cell in row for word in _TABLE_WORD.findall(cell.casefold())
-    }
-    shared = len(words & misread) / len(words)
-    if shared < _TABLE_REREAD_MIN_SHARED:
-        return f"only {shared:.0%} of its words are in the table it would replace"
-    kept = len(words & misread) / len(misread) if misread else 1.0
-    if kept < _TABLE_REREAD_MIN_SHARED:
-        return f"it keeps only {kept:.0%} of the words of the table it would replace"
-    return None
-
-
-def _backfill_content(
+async def _backfill_table_from_existing_text(
     element: ManifestElement,
-) -> tuple[list[list[str]], dict[str, Any]] | None:
-    """The table the element's text parses to, or ``None`` when it does not.
+    manifest: ProcessingManifest,
+    *,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
+) -> bool | None:
+    """Parse a table out of the element's own text through the capability.
 
-    Pure: the gate asks it whether the step will parse a table from its text
-    instead of cropping it (#859), so it must not write the element."""
+    Returns True when a table was read, False when the capability failed (the
+    table is preserved, an explicit reason is recorded, and it is neither
+    cropped nor sent to the model), and None when there is nothing to parse,
+    in which case the caller goes on to the crop (#859: this is asked before
+    any ``pdf.render``).
+    """
     text = (element.text or "").strip()
     if not text:
         return None
-    rows = rows_from_visual_table_text(text)
-    if not rows:
-        return None
-    table_ast = table_ast_from_rows(rows)
-    if table_ast is None:
-        return None
-    return rows, table_ast
-
-
-def table_will_backfill(element: ManifestElement) -> bool:
-    """Whether the step can build this table's AST from its own text.
-
-    ``_read_one`` tries this before the crop, so such a table never calls
-    ``pdf.render`` (#859)."""
-    return _backfill_content(element) is not None
-
-
-def _backfill_table_from_existing_text(element: ManifestElement) -> bool:
-    content = _backfill_content(element)
-    if content is None:
+    outcome: TableCallOutcome[BackfillAnswer] = await backfill_table(
+        manifest,
+        element_id=element.id,
+        text=text,
+        toolbox=toolbox,
+        ports=ports,
+    )
+    answer = outcome.answer
+    if outcome.failure is not None:
+        outcome.settle(manifest, applied="degraded", ports=ports)
+        _record_table_read_failure(element, _capability_failure_reason(outcome.failure))
         return False
+    if answer is None or not answer.backfilled:
+        outcome.settle(manifest, applied="not_applied", ports=ports)
+        return None
+    outcome.settle(manifest, applied="adopted", ports=ports)
+    _apply_backfill(element, answer)
+    return True
 
-    rows, table_ast = content
+
+def _apply_backfill(element: ManifestElement, answer: BackfillAnswer) -> None:
+    """Write the capability's backfilled table into ``element`` (spec §5.6).
+
+    The counts are the answer's, not recomputed here: the Core no longer parses
+    the text. ``table_will_backfill`` and its local parse left with the
+    migration; ``_read_one`` still asks the backfill before any crop, which is
+    what preserves #859.
+    """
     before = content_revision(element)
-    element.metadata["table_ast"] = table_ast
+    element.metadata["table_ast"] = answer.table_ast
     element.metadata["table_linearization_hint"] = "text-heuristic"
-    element.metadata["table_row_count"] = len(rows)
-    element.metadata["table_column_count"] = max((len(row) for row in rows), default=0)
-    element.metadata["table_has_header"] = bool(rows and len(rows[0]) >= 2)
+    element.metadata["table_row_count"] = answer.row_count
+    element.metadata["table_column_count"] = answer.column_count
+    element.metadata["table_has_header"] = answer.has_header
     element.text = ""
     invalidate_derived_results(element, before=before)
-    return True

@@ -38,6 +38,7 @@ from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
 from acessilia_core.i18n.stage_messages import STAGE_ENRICHING_TABLES_OCR
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.manifest.toolbox_table_normalize import TableAssessOutcome
 from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment.common import run_breaker
 from acessilia_core.pipeline.enrichment.inline_math import (
@@ -48,6 +49,7 @@ from acessilia_core.pipeline.enrichment.inline_math import (
 from acessilia_core.pipeline.enrichment.tables import (
     _enrich_table_structures,
     _tables_to_read,
+    assess_table_garble,
 )
 from acessilia_core.pipeline.handlers.common import (
     record_deferred_step,
@@ -56,6 +58,7 @@ from acessilia_core.pipeline.handlers.common import (
 )
 from acessilia_core.pipeline.handlers.messages import (
     MSG_TABLE_NO_TABLE,
+    MSG_TABLE_NOT_ASSESSED,
     MSG_TABLES_ENRICHED,
 )
 from acessilia_core.ports import RunPorts
@@ -69,6 +72,8 @@ async def _enrich_tables(
     ports: RunPorts,
     targets: frozenset[str],
     obligation_id: str,
+    *,
+    assessment: TableAssessOutcome | None = None,
 ) -> int:
     """Read, then mark: the order of the steps before planning, kept (step 6
     runs after step 5, which can replace a table's cells). Returns the runs of
@@ -92,7 +97,19 @@ async def _enrich_tables(
         targets=targets,
         # Each table read is saved into the execution checkpoint (#836).
         on_progress=step_checkpoint(ports, manifest, obligation_id),
+        assessment=assessment,
+        ports=ports,
     )
+    if assessment is not None:
+        # The assessment's own record and marker: a batch that answered is
+        # adopted (its garbled ids are what the stage read), a table the
+        # capability lost keeps its marker, and a transient failure refuses
+        # the method (spec §9).
+        assessment.settle(
+            manifest,
+            applied="failed" if assessment.failure is not None else "adopted",
+            ports=ports,
+        )
     marks = await _mark_table_inline_math(
         manifest,
         source,
@@ -129,11 +146,35 @@ def _handle_table_enrichment_method(
     ]
     if not tables:
         return MethodResult(success=False, validated=False, message=t(MSG_TABLE_NO_TABLE))
+    # One assessment per method execution (CA11): the handler asks, the stage
+    # and the gate's pure selection read the same answer.
+    assessment = run_sync(
+        assess_table_garble(
+            manifest,
+            visual_review=config.vision.table_visual_review,
+            targets=targets,
+            toolbox=config.toolbox,
+            ports=ports,
+        )
+    )
     needing, _ = _tables_to_read(
-        manifest, visual_review=config.vision.table_visual_review, targets=targets
+        manifest,
+        visual_review=config.vision.table_visual_review,
+        targets=targets,
+        assessed=assessment.garbled,
     )
     needing_ids = [element.id for element in needing]
-    marked = run_sync(_enrich_tables(manifest, Path(manifest.source.path), config, ports, targets, obligation_id))
+    marked = run_sync(
+        _enrich_tables(
+            manifest,
+            Path(manifest.source.path),
+            config,
+            ports,
+            targets,
+            obligation_id,
+            assessment=assessment,
+        )
+    )
     by_id = {element.id: element for element in manifest.elements}
     outcomes = Counter(_outcome(by_id[element_id]) for element_id in needing_ids)
     structured = outcomes.pop("read", 0) + outcomes.pop("from_text", 0)
@@ -141,21 +182,32 @@ def _handle_table_enrichment_method(
     record_deferred_step(
         ports, method="table-enrichment", kind="tables", targets=rejected
     )
+    unassessed = assessment.unassessed
+    # The tables no assessment came back for are named: a structured table
+    # left unread is never silently reported as read.
+    message = (
+        t(MSG_TABLE_NOT_ASSESSED).format(ids=", ".join(unassessed))
+        if unassessed
+        else n(*MSG_TABLES_ENRICHED, len(tables)).format(
+            count=len(tables),
+            needing=len(needing_ids),
+            structured=structured,
+            left=", ".join(
+                f"{reason}: {count}" for reason, count in sorted(outcomes.items())
+            )
+            or "-",
+            inline=inline_math_detection_status(manifest, config.document),
+            marked=marked,
+        )
+    )
     return MethodResult(
         # A table the local runner rejected was never read: defer the method
         # so the replan retries it without spending the method or the table
         # on human review (#828).
-        success=not rejected,
-        validated=not rejected,
+        success=not rejected and not unassessed,
+        validated=not rejected and not unassessed,
         failure_kind="admission_rejected" if rejected else None,
-        message=n(*MSG_TABLES_ENRICHED, len(tables)).format(
-            count=len(tables),
-            needing=len(needing_ids),
-            structured=structured,
-            left=", ".join(f"{reason}: {count}" for reason, count in sorted(outcomes.items())) or "-",
-            inline=inline_math_detection_status(manifest, config.document),
-            marked=marked,
-        ),
+        message=message,
     )
 
 

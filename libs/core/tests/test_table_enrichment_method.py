@@ -128,7 +128,7 @@ def _in_executor(manifest, config, ports):
 
 
 @pytest.fixture
-def fake_reader(monkeypatch):
+def fake_reader(monkeypatch, table_normalize):  # noqa: F811 - the capability's stand-in
     """The data agent answers every table it is asked to read with one table."""
     calls: list[str] = []
 
@@ -260,7 +260,9 @@ def _two_unread_tables():
         pytest.param([None, None, None, None], 0, "model_failed: 2", id="all-failed"),
     ],
 )
-def test_the_method_succeeds_and_reports_each_table(monkeypatch, answers, structured, left) -> None:
+def test_the_method_succeeds_and_reports_each_table(
+    monkeypatch, table_normalize, answers, structured, left
+) -> None:  # noqa: F811 - the capability's stand-in
     _answers(monkeypatch, answers)
     manifest = _two_unread_tables()
     obligation = add_table_enrichment_obligation(manifest)
@@ -276,7 +278,7 @@ def test_the_method_succeeds_and_reports_each_table(monkeypatch, answers, struct
     assert failures.count("model_failed") == (2 - structured)
 
 
-def test_nothing_to_read_calls_no_model(monkeypatch) -> None:
+def test_nothing_to_read_calls_no_model(monkeypatch, table_normalize) -> None:  # noqa: F811
     calls = _answers(monkeypatch, [])
     manifest = _tables_manifest()
     manifest.elements[0].metadata["table_ast"] = deepcopy(_STRUCTURED)

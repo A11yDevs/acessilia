@@ -299,11 +299,6 @@
       "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py": [
         "TABLE_SECTIONS"
       ],
-      "libs/core/src/acessilia_core/pipeline/enrichment/tables.py": [
-        "raw_rows_from_table_ast",
-        "table_ast_column_count",
-        "table_ast_from_rows"
-      ],
       "libs/core/src/acessilia_core/pipeline/handlers/content.py": [
         "raw_rows_from_table_ast"
       ],
@@ -316,31 +311,12 @@
       ]
     }
   },
-  "docstruct.tables.garble": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/enrichment/tables.py": [
-        "table_garble_reason"
-      ]
-    }
-  },
   "docstruct.tables.structured": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/agents/output_schemas.py": [
-        "table_ast_from_structured_rows"
-      ],
       "libs/core/src/acessilia_core/pipeline/elements.py": [
         "normalize_strict_table_ast",
         "table_ast_has_structured_content"
-      ]
-    }
-  },
-  "docstruct.tables.text_rows": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/enrichment/tables.py": [
-        "rows_from_visual_table_text"
       ]
     }
   },

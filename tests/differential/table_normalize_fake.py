@@ -5,9 +5,11 @@ historical differential references keep their ``harness_sha256`` untouched --
 the same reason :mod:`tests.differential.visual_context_fake` and
 :mod:`tests.differential.structure_repair_fake` exist (#1112, #1119).
 
-Why the fake has to answer it at all: since #1135 the ``pandoc-table`` method
-no longer asks ``docstruct.tables.ast.linearize_table_for_text`` locally
-whether a table is linearizable; it asks the Toolbox. The capability's
+Why the fake has to answer it at all: since #1135 the Core no longer runs the
+table computations in process -- the ``pandoc-table`` method asks whether a
+table is linearizable, the table enrichment asks which structured tables look
+misread, backfills a table from its text, compares a reread and normalizes a
+model reading -- it asks the Toolbox. The capability's
 ``docstruct-tables`` provider is the very ``docstruct`` code the Core used to
 run in process, so the fake runs it too
 (:func:`table_normalize_support.fake_table_normalize`, shared with the Core's

@@ -23,6 +23,7 @@ from docstruct.geometry.boxes import (
     expand_box,
     spans_horizontally,
 )
+from docstruct.tables.structured import table_ast_from_structured_rows
 
 
 def test_the_legitimacy_rule_left_the_core() -> None:
@@ -102,7 +103,12 @@ def test_data_output_table_ast_delegates_to_docstruct_structured_builder() -> No
         notes=["Note A"],
         warnings=["minor OCR noise"],
     )
-    assert output.table_ast() == {
+    assert table_ast_from_structured_rows(
+        [row.cells for row in output.rows],
+        caption=output.caption,
+        notes=output.notes,
+        warnings=output.warnings,
+    ) == {
         "header": [
             {
                 "cells": [

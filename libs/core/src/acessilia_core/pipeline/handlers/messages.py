@@ -24,6 +24,9 @@ MSG_TABLE_LIMITS_EXCEEDED = "Table over the published limits, so it cannot be va
 MSG_TABLE_NORMALIZE_UNAVAILABLE = (
     "The table normalization capability could not validate these tables: {ids}"
 )
+MSG_TABLE_NOT_ASSESSED = (
+    "The tables could not be assessed for misreading, so they were left unread: {ids}"
+)
 MSG_VISION_VALIDATED = (
     "Picture description validated for {count} picture",
     "Picture descriptions validated for {count} pictures",
@@ -258,6 +261,7 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_TABLE_NO_TABLE,
     MSG_TABLE_LIMITS_EXCEEDED,
     MSG_TABLE_NORMALIZE_UNAVAILABLE,
+    MSG_TABLE_NOT_ASSESSED,
     MSG_TABLE_NO_STRUCTURE,
     MSG_NORMALIZE_NO_TEXT,
     MSG_NORMALIZE_FAILED,

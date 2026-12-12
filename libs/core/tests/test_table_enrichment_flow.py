@@ -20,6 +20,7 @@ from acessilia_core.agents.provider_breaker import ProviderBreaker
 from acessilia_core.manifest.models import PageDescriptor
 from acessilia_core.pipeline import orchestrator as pddl
 from acessilia_core.pipeline.enrichment import tables as table_stage
+from docstruct.tables.structured import table_ast_from_structured_rows
 
 
 def _reading(rows, *, warnings=()):
@@ -32,7 +33,7 @@ def _reading(rows, *, warnings=()):
 
 
 @pytest.fixture
-def run(monkeypatch):
+def run(monkeypatch, table_normalize):  # noqa: F811 - the capability's stand-in
     def go(elements, answers, *, crops=None, pages=1, breaker=None):
         calls = []
 
@@ -122,7 +123,12 @@ def test_a_re_read_replacement_without_warnings_clears_the_previous_ones(run) ->
     _, calls = run([table], {"all": [cleaned]})
     assert calls == [""]
     assert table.metadata["data_warnings"] == []
-    assert table.metadata["table_ast"] == cleaned.table_ast()
+    assert table.metadata["table_ast"] == table_ast_from_structured_rows(
+        [row.cells for row in cleaned.rows],
+        caption=cleaned.caption,
+        notes=cleaned.notes,
+        warnings=cleaned.warnings,
+    )
     assert table.metadata["table_review"]["outcome"] == "replaced"
 
 

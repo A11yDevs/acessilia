@@ -1,45 +1,41 @@
 """The Core's only seam to ``document.table.normalize@1`` (#1135, C-10).
 
-The pandoc validation computes in the Toolbox what the Core used to run in
-process (``docstruct.tables.ast.linearize_table_for_text``, called only to
-reject an AST the exporters cannot linearize). This module projects the table
-into the published closed schema, sends ``normalize_structured`` with
-``verify_linearizable=true`` and parses the answer; adoption -- which table the
-method refuses and with which message -- stays in
-``pipeline/handlers/content.py`` (spec §5.8).
+The projection and the answer verification live in
+:mod:`acessilia_core.manifest.table_normalize_wire`; this module is the call
+itself, the durable record of what the Core did with each answer and the
+content-free retryable marker the payload counts (RC-1).
 
-The other three operations of the capability (``assess_garble``,
-``backfill_from_text``, ``compare_reread``) belong to the table-enrichment
-slice of the same migration and are not consumed here.
+Division of work (ADR-0032, ``D-F2-1``):
 
-Why the projection is strict (spec §5.4): the published ``TableAst`` accepts no
-extra properties and no explicit ``null``, so the seam keeps only what the
-schema declares (``caption``, the three sections and ``metadata.warnings``),
-drops rows and cells that are not objects -- as ``raw_rows_from_table_ast``
-does -- and normalizes each cell's ``text``, ``header``, ``scope``,
-``rowspan``/``colspan`` and ``metadata.column_index``. An AST that still
-violates the schema, or the simple limits the Core pre-checks (rows, cells per
-row, text length, bytes), is an unusable table with a recorded reason and **no
-call**: the table is never sent partially and never validated locally.
+- **The capability computes.** ``assess_garble`` says why a structured table
+  looks misread, ``backfill_from_text`` parses a table out of text,
+  ``normalize_structured`` builds a canonical AST, ``compare_reread`` measures a
+  new reading against the old one. Evidence only: it never mutates an element.
+- **The Core adopts.** Which table is read again, which reading replaces or
+  keeps the old AST, the reread constants and precedence
+  (``_TABLE_REREAD_MIN_SHARED``, ``_TABLE_REREAD_ATTEMPTS``) and every failure
+  policy stay in ``pipeline/enrichment/tables.py`` and
+  ``pipeline/handlers/tables.py`` (spec §5.3-§5.7, §8).
+- **Nothing local replaces it.** A refused or unavailable capability degrades
+  the table explicitly, never through a local ``docstruct`` call; authority,
+  cancellation, wait-timeout, recovery and contract-violation errors propagate
+  unconverted (ADR-0040).
 
-The answer is read as the specification requires: ``linearizable`` **and**
-``error_reason``, ignoring ``valid`` and ``table_ast``. A table over the
-published grid limit comes back ``linearizable=false`` with
-``error_reason="table_limits_exceeded"``; reading only the first field would
-report a limit as "not linearizable" (review of Toolbox PR #292, §4 item 4).
-
-Observability follows the shared helper (:mod:`acessilia_core.capability_records`)
-and the journal (:func:`acessilia_core.ports.remote_operation`), like the C-05
-seam: one durable record in the canonical six states for the element, and the
-content-free retryable marker the payload counts (RC-1). A limit rejection is
-deterministic and does not keep the run out of the cache; an outage does.
+Observability (maintainer decision of 2026-12-10, option B) uses the shared
+helper of :mod:`acessilia_core.capability_records` and the existing journal
+through :func:`acessilia_core.ports.remote_operation`, like the C-05 seam
+(``pipeline/toolbox_fusion_compare.py``): one durable record per decision in
+the canonical six states, and the content-free retryable-failure marker the
+payload counts (RC-1). The Core computes the record's ``input_digest`` before
+the call (H1), puts the ids in the scope (H3) and stores the binding's versions
+opaquely (H4).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Generic, TypeVar
 
 from acessilia_core.capability_records import (
     CapabilityDecision,
@@ -51,6 +47,37 @@ from acessilia_core.config import ToolboxConfig
 from acessilia_core.hashing import json_size
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.table_normalize_wire import (
+    CAPABILITY,
+    COMPOSITION,
+    CONTRACT,
+    LIMITS_EXCEEDED,
+    MAX_ASSESS_REQUEST_BYTES,
+    MAX_REQUEST_BYTES,
+    SCOPES,
+    AssessAnswer,
+    AssessTarget,
+    BackfillAnswer,
+    CompareAnswer,
+    GarbleAssessment,
+    LinearizabilityAnswer,
+    NormalizeAnswer,
+    TableRequestTooLarge,
+    assess_batches,
+    assess_request,
+    assess_table_payload,
+    assess_target,
+    backfill_request,
+    compare_request,
+    normalize_request,
+    parse_assess,
+    parse_backfill,
+    parse_compare,
+    parse_linearizable,
+    parse_normalize,
+    project_table_ast,
+    structured_normalize_request,
+)
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     PROPAGATING_ERRORS,
     UNKNOWN_OUTCOME_ERRORS,
@@ -66,290 +93,31 @@ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
 )
 from acessilia_core.ports import RunPorts, remote_operation
 from acessilia_sdk.toolbox.clients import ToolboxTableNormalizeClient
-from acessilia_sdk.toolbox.errors import (
-    ToolboxOperationCancelled,
-    ToolboxProviderOutputInvalid,
-)
+from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
 
-#: The capability id, at the version the SDK allowlist binds.
-CAPABILITY = "document.table.normalize@1"
-CONTRACT = "table-normalize@1"
-COMPOSITION = "table-normalize/1.0.0"
-
-#: The published limits the Core pre-checks (``table-normalize-request@1``).
-MAX_ROWS = 10_000
-MAX_ROW_CELLS = 1_000
-MAX_CELL_TEXT = 100_000
-MAX_NOTE_LENGTH = 10_000
-MAX_NOTES = 1_000
-MAX_REQUEST_BYTES = 8 * 1024 * 1024
-MAX_ROWSPAN = 10_000
-MAX_COLSPAN = 1_000
-
-#: The published cell scopes and the section names the schema declares.
-SCOPES = frozenset({"none", "row", "col", "rowgroup", "colgroup"})
-SECTIONS = ("header", "body", "footer")
-
-#: Why the capability refused the table, as the answer names it.
-LIMITS_EXCEEDED = "table_limits_exceeded"
-
-
-class TableRequestTooLarge(ValueError):
-    """A table the published request bounds cannot carry, or a malformed AST.
-
-    The caller refuses the method with its own message and records the reason;
-    the table is never sent partially and never validated locally.
-    """
-
-    def __init__(self, element_id: str, detail: str, *, kind: str = "limits") -> None:
-        super().__init__(f"table {element_id} cannot be normalized: {detail}")
-        self.element_id = element_id
-        self.detail = detail
-        #: ``"limits"`` when a published bound rejects the table, ``"malformed"``
-        #: when its AST cannot be projected at all. The method's message differs.
-        self.kind = kind
-
-
-# ── Projection ───────────────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class ProjectedTable:
-    """One table in the published schema, and whether the projection lost anything.
-
-    ``lossy`` is true when a property the local linearizer reads had to be
-    dropped or converted to satisfy the schema (an out-of-range
-    ``column_index``, a span that is not a positive integer, a ``header`` that
-    is not a boolean, a section that is not a list). The capability would then
-    judge a table that is not the one the Core holds, so the method refuses it
-    as not linearizable instead of asking (spec §5.4 of #1135).
-    """
-
-    table_ast: dict[str, Any]
-    lossy: bool
-
-
-def _text(value: Any, *, limit: int, element_id: str, what: str) -> str:
-    text = value if isinstance(value, str) else str(value)
-    if len(text) > limit:
-        raise TableRequestTooLarge(element_id, f"{what} has {len(text)} characters")
-    return text
-
-
-def _notes(value: Any, *, element_id: str, what: str) -> list[str]:
-    if not isinstance(value, list):
-        return []
-    if len(value) > MAX_NOTES:
-        raise TableRequestTooLarge(element_id, f"{what} carries {len(value)} notes")
-    return [
-        _text(item, limit=MAX_NOTE_LENGTH, element_id=element_id, what=what)
-        for item in value
-    ]
-
-
-def _cell(raw: Any, *, element_id: str) -> tuple[dict[str, Any], bool]:
-    """One cell in the closed schema, and whether a property had to be dropped."""
-    if not isinstance(raw, Mapping):
-        # The local linearizer skips a cell that is not an object, so dropping
-        # it keeps the same verdict.
-        return {}, False
-    lossy = False
-    cell: dict[str, Any] = {
-        "text": _text(
-            raw.get("text", ""),
-            limit=MAX_CELL_TEXT,
-            element_id=element_id,
-            what="a cell text",
-        )
-    }
-    if "header" in raw:
-        if isinstance(raw["header"], bool):
-            cell["header"] = raw["header"]
-        else:
-            lossy = True
-    if "scope" in raw:
-        if raw["scope"] in SCOPES:
-            cell["scope"] = raw["scope"]
-        else:
-            lossy = True
-    for name, limit in (("rowspan", MAX_ROWSPAN), ("colspan", MAX_COLSPAN)):
-        if name not in raw:
-            continue
-        value = raw[name]
-        if type(value) is int and 1 <= value <= limit:
-            cell[name] = value
-        else:
-            lossy = True
-    metadata = raw.get("metadata")
-    if isinstance(metadata, Mapping) and "column_index" in metadata:
-        column_index = metadata["column_index"]
-        if type(column_index) is int and 0 <= column_index <= 999:
-            cell["metadata"] = {"column_index": column_index}
-        else:
-            # The local linearizer refuses an index over its own limit, so the
-            # capability would judge a different table.
-            lossy = True
-    return cell, lossy
-
-
-def _section(
-    raw: Any, *, element_id: str, name: str
-) -> tuple[list[dict[str, Any]] | None, bool]:
-    """One table section, its rows, and whether something had to be dropped."""
-    if raw is None:
-        return None, False
-    if not isinstance(raw, list):
-        return None, True
-    if len(raw) > MAX_ROWS:
-        raise TableRequestTooLarge(element_id, f"section {name} has {len(raw)} rows")
-    lossy = False
-    rows: list[dict[str, Any]] = []
-    for row in raw:
-        if not isinstance(row, Mapping):
-            continue
-        cells = row.get("cells")
-        if not isinstance(cells, list):
-            lossy = True
-            continue
-        if len(cells) > MAX_ROW_CELLS:
-            raise TableRequestTooLarge(
-                element_id, f"a {name} row carries {len(cells)} cells"
-            )
-        projected: list[dict[str, Any]] = []
-        for item in cells:
-            cell, dropped = _cell(item, element_id=element_id)
-            lossy = lossy or dropped
-            if cell:
-                projected.append(cell)
-        rows.append({"cells": projected})
-    return rows, lossy
-
-
-def project_table_ast(raw: Any, *, element_id: str) -> ProjectedTable:
-    """The published ``TableAst`` of a manifest table, or raise.
-
-    Only the schema's properties survive: nothing extra, nothing explicit
-    ``null``. A table with no row left is refused, because the schema requires
-    a non-empty ``body`` and a raster of dropped rows is not one. Whether the
-    projection had to drop a property the linearizer reads is reported in
-    :attr:`ProjectedTable.lossy`, never hidden.
-    """
-    if not isinstance(raw, Mapping):
-        raise TableRequestTooLarge(
-            element_id, "the table_ast is not an object", kind="malformed"
-        )
-    ast: dict[str, Any] = {}
-    lossy = False
-    caption = raw.get("caption")
-    if isinstance(caption, str):
-        ast["caption"] = _text(
-            caption, limit=MAX_NOTE_LENGTH, element_id=element_id, what="the caption"
-        )
-    for name in SECTIONS:
-        section, dropped = _section(raw.get(name), element_id=element_id, name=name)
-        lossy = lossy or dropped
-        if section is not None:
-            ast[name] = section
-    metadata = raw.get("metadata")
-    if isinstance(metadata, Mapping):
-        warnings = _notes(
-            metadata.get("warnings"), element_id=element_id, what="the table metadata"
-        )
-        if warnings:
-            ast["metadata"] = {"warnings": warnings}
-    if not ast.get("body"):
-        raise TableRequestTooLarge(
-            element_id, "the table_ast has no table body", kind="malformed"
-        )
-    return ProjectedTable(table_ast=ast, lossy=lossy)
-
-
-def normalize_request(element_id: str, table_ast: Mapping[str, Any]) -> dict[str, Any]:
-    """One ``normalize_structured`` request, validating linearizability only.
-
-    The ``table_ast`` source carries its own caption, notes and warnings, so
-    the request's are empty (the published validator refuses anything else).
-    """
-    return {
-        "contract": CONTRACT,
-        "operation": "normalize_structured",
-        "id": element_id,
-        "table_ast": dict(table_ast),
-        "caption": None,
-        "notes": [],
-        "warnings": [],
-        "verify_linearizable": True,
-    }
-
-
-# ── Answer ───────────────────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class LinearizabilityAnswer:
-    """What the capability says about one table's linearizability.
-
-    ``error_reason`` distinguishes a table over the published limits from one
-    the exporters cannot linearize; the two are different refusals (spec §5.8).
-    """
-
-    linearizable: bool
-    error_reason: str | None
-
-    @property
-    def limits_exceeded(self) -> bool:
-        return self.error_reason == LIMITS_EXCEEDED
-
-    @property
-    def valid(self) -> bool:
-        """Whether the table may be linearized: the reading was ``true``."""
-        return self.linearizable
-
-
-def parse_linearizable(document: Mapping[str, Any]) -> LinearizabilityAnswer:
-    """The answer's ``linearizable`` and ``error_reason``, verified.
-
-    ``valid`` and ``table_ast`` are deliberately ignored: this seam runs the
-    operation only to validate. A missing ``linearizable`` on a request that
-    asked for it is a contract violation, never a silent "not linearizable".
-    """
-    linearizable = document.get("linearizable")
-    if not isinstance(linearizable, bool):
-        raise ToolboxProviderOutputInvalid(
-            "The Toolbox table normalize capability answered a linearizability "
-            f"check without a boolean linearizable ({linearizable!r})"
-        )
-    reason = document.get("error_reason")
-    if reason is not None and not isinstance(reason, str):
-        raise ToolboxProviderOutputInvalid(
-            f"The Toolbox table normalize capability answered error_reason {reason!r}"
-        )
-    if linearizable and reason is not None:
-        raise ToolboxProviderOutputInvalid(
-            "The Toolbox table normalize capability answered a linearizable table "
-            f"with error_reason {reason!r}"
-        )
-    return LinearizabilityAnswer(linearizable=linearizable, error_reason=reason)
-
-
-# ── Records, markers and outcome ─────────────────────────────────────────────
+# ── Records, markers and outcomes ───────────────────────────────────────────
 
 
 @dataclass(frozen=True)
 class TableNormalizeBatch:
-    """One validated request: which element answered it, and under which binding."""
+    """One validated request: which elements answered it, under which binding."""
 
-    element_id: str
-    bytes: int
+    element_ids: tuple[str, ...]
     request_fingerprint: str
     input_digest: str
     versions: dict[str, str]
+    bytes: int = 0
     operation_id: str | None = None
+
+    @property
+    def element_id(self) -> str:
+        """The first element: the unit of the single-table operations."""
+        return self.element_ids[0] if self.element_ids else ""
 
 
 @dataclass(frozen=True)
 class TableNormalizeFailure:
-    """Why the element has no usable answer.
+    """Why the elements have no usable answer.
 
     ``kind`` separates a published limit (:data:`LIMITS_EXCEEDED` locally or in
     the answer) from a malformed AST and from a capability that could not
@@ -358,34 +126,41 @@ class TableNormalizeFailure:
 
     reason: str
     error_type: str
-    element_id: str
+    element_ids: tuple[str, ...] = ()
     input_digest: str = ""
-    applied: str = "failed"
     retryable: bool = True
     kind: str | None = None
 
+    @property
+    def element_id(self) -> str:
+        return self.element_ids[0] if self.element_ids else ""
+
+
+#: The typed answer of one logical call.
+AnswerT = TypeVar("AnswerT")
+
 
 @dataclass(frozen=True)
-class NormalizeOutcome(OutcomeMixin):
-    """One ``normalize_structured`` call: its answer, its record and its failure."""
+class TableCallOutcome(OutcomeMixin, Generic[AnswerT]):
+    """One logical call: its batch, its typed answer and its failure."""
 
-    operation: str = "normalize_structured"
+    operation: str
+    target_ids: tuple[str, ...] = ()
     batch: TableNormalizeBatch | None = None
-    answer: LinearizabilityAnswer | None = None
+    answer: AnswerT | None = None
     failure: TableNormalizeFailure | None = None
-    element_id: str = ""
 
     def decisions(
         self, *, applied: str, reason: str | None
     ) -> tuple[CapabilityDecision, ...]:
-        """The durable record of the element's decision (spec §9)."""
+        """The durable record of this call (spec §9)."""
         if self.batch is not None:
             return (
                 CapabilityDecision(
                     capability=CAPABILITY,
                     operation=self.operation,
                     input_digest=self.batch.input_digest,
-                    target_ids=(self.batch.element_id,),
+                    target_ids=self.batch.element_ids or (f"operation:{self.operation}",),
                     applied=applied,
                     reason=reason,
                     response_fingerprint=self.batch.request_fingerprint or None,
@@ -400,9 +175,9 @@ class NormalizeOutcome(OutcomeMixin):
                 capability=CAPABILITY,
                 operation=self.operation,
                 input_digest=failure.input_digest
-                or request_digest({"operation": self.operation, "id": failure.element_id}),
-                target_ids=(failure.element_id,),
-                applied=failure.applied,
+                or request_digest({"operation": self.operation, "id": failure.element_ids}),
+                target_ids=failure.element_ids or (f"operation:{self.operation}",),
+                applied=applied,
                 reason=failure.error_type or failure.reason,
             ),
         )
@@ -415,7 +190,7 @@ class NormalizeOutcome(OutcomeMixin):
         reason: str | None = None,
         ports: RunPorts | None = None,
     ) -> None:
-        """Store the decision and keep the RC-1 marker in step for the element."""
+        """Store the decision and keep the RC-1 marker in step for the elements."""
         record_decisions(
             None if ports is None else ports.capability_records,
             self.decisions(applied=applied, reason=reason),
@@ -425,20 +200,172 @@ class NormalizeOutcome(OutcomeMixin):
                 manifest,
                 capability=CAPABILITY,
                 operation=self.operation,
-                target_ids=(self.batch.element_id,),
+                target_ids=self.batch.element_ids,
             )
-        elif self.failure is not None and self.failure.element_id:
+        elif self.failure is not None and self.failure.element_ids:
             mark_capability_failure(
                 manifest,
                 capability=CAPABILITY,
                 operation=self.operation,
-                target_ids=(self.failure.element_id,),
+                target_ids=self.failure.element_ids,
                 reason=self.failure.error_type or "capability_failed",
                 retryable=self.failure.retryable,
             )
 
 
-# ── The call ─────────────────────────────────────────────────────────────────
+#: The pandoc validation's outcome: the same class, typed by its answer.
+NormalizeOutcome = TableCallOutcome[LinearizabilityAnswer]
+
+
+@dataclass(frozen=True)
+class TableAssessOutcome(OutcomeMixin):
+    """The batched ``assess_garble`` call: its assessments and what it lost.
+
+    ``rejected`` are the tables the capability deterministically refused (a
+    published limit, a malformed AST): they are not assessed, the method says
+    so, and they do not keep the run out of the cache. ``failure`` is a
+    transient or capability-side failure: no table of that batch was assessed.
+    """
+
+    operation: str = "assess_garble"
+    target_ids: tuple[str, ...] = ()
+    batches: tuple[TableNormalizeBatch, ...] = ()
+    answer: AssessAnswer | None = None
+    failure: TableNormalizeFailure | None = None
+    rejected: tuple[TableNormalizeFailure, ...] = ()
+
+    @property
+    def garbled(self) -> dict[str, str]:
+        """The misread tables and why, the map the enrichment stage reads.
+
+        A failed operation applies nothing: the batches that had answered are
+        recorded ``not_applied``, and the stage reads no structured table from
+        a partial answer (spec §9).
+        """
+        if self.answer is None or self.failure is not None:
+            return {}
+        return self.answer.garbled
+
+    @property
+    def unassessed(self) -> tuple[str, ...]:
+        """The ids no assessment came back for, in the order they were lost.
+
+        A failed operation stops the batches: every target without an
+        assessment is lost, not only the batch that failed, because none of
+        them may be read as if its garble were known.
+        """
+        assessed = (
+            set() if self.answer is None else {table.id for table in self.answer.tables}
+        )
+        if self.failure is not None:
+            return tuple(
+                identifier
+                for identifier in self.target_ids
+                if identifier not in assessed
+            )
+        return tuple(
+            dict.fromkeys(
+                identifier
+                for failure in self.rejected
+                for identifier in failure.element_ids
+            )
+        )
+
+    def decisions(
+        self, *, applied: str, reason: str | None
+    ) -> tuple[CapabilityDecision, ...]:
+        """One record per batch, one per rejected table and one per failure."""
+        answered = tuple(
+            CapabilityDecision(
+                capability=CAPABILITY,
+                operation=self.operation,
+                input_digest=batch.input_digest,
+                target_ids=batch.element_ids,
+                applied="not_applied" if self.failure is not None else applied,
+                reason="atomic_unit_not_applied" if self.failure is not None else reason,
+                response_fingerprint=batch.request_fingerprint or None,
+                versions=batch.versions or None,
+                operation_id=batch.operation_id,
+            )
+            for batch in self.batches
+        )
+        rejected = tuple(
+            CapabilityDecision(
+                capability=CAPABILITY,
+                operation=self.operation,
+                input_digest=failure.input_digest,
+                target_ids=failure.element_ids,
+                # A table the capability deterministically refused was never
+                # assessed: the state is the failure, whatever the rest was.
+                applied="failed",
+                reason=failure.error_type or failure.reason,
+            )
+            for failure in self.rejected
+        )
+        if self.failure is None:
+            return (*answered, *rejected)
+        failure = self.failure
+        return (
+            *answered,
+            *rejected,
+            CapabilityDecision(
+                capability=CAPABILITY,
+                operation=self.operation,
+                input_digest=failure.input_digest,
+                target_ids=failure.element_ids or (f"operation:{self.operation}",),
+                applied=applied,
+                reason=failure.error_type or failure.reason,
+            ),
+        )
+
+    def settle(
+        self,
+        manifest: ProcessingManifest,
+        *,
+        applied: str,
+        reason: str | None = None,
+        ports: RunPorts | None = None,
+    ) -> None:
+        """Store every decision and leave the marker of each lost table."""
+        record_decisions(
+            None if ports is None else ports.capability_records,
+            self.decisions(applied=applied, reason=reason),
+        )
+        for batch in self.batches:
+            clear_capability_failure(
+                manifest,
+                capability=CAPABILITY,
+                operation=self.operation,
+                target_ids=batch.element_ids,
+            )
+        for failure in (*self.rejected, *((self.failure,) if self.failure else ())):
+            mark_capability_failure(
+                manifest,
+                capability=CAPABILITY,
+                operation=self.operation,
+                target_ids=failure.element_ids,
+                reason=failure.error_type or "capability_failed",
+                retryable=failure.retryable,
+            )
+
+
+# ── The call ────────────────────────────────────────────────────────────────
+
+
+def _batch(
+    request: Mapping[str, Any],
+    binding: VerifiedBinding,
+    operation_id: str | None,
+    element_ids: Sequence[str],
+) -> TableNormalizeBatch:
+    return TableNormalizeBatch(
+        element_ids=tuple(element_ids),
+        request_fingerprint=binding.request_fingerprint,
+        input_digest=binding.input_digest,
+        versions=binding.versions,
+        bytes=json_size(request),
+        operation_id=operation_id,
+    )
 
 
 async def _answer(
@@ -448,7 +375,7 @@ async def _answer(
     manifest: ProcessingManifest,
     toolbox: ToolboxConfig,
     ports: RunPorts | None,
-    element_id: str,
+    target_id: str,
 ) -> tuple[dict[str, Any], VerifiedBinding, str | None]:
     """One verified answer, with its binding and the journal's operation id."""
     slot, fingerprint = journal_identity(
@@ -457,7 +384,7 @@ async def _answer(
         request=request,
         manifest_id=manifest.source.document_id,
         revision=manifest.revision,
-        target_id=f"{request['operation']}:{element_id}",
+        target_id=target_id,
     )
     operations = None if ports is None else ports.operations
     operation_id: str | None = None
@@ -490,65 +417,57 @@ def _terminal(error: BaseException) -> tuple[str, bool]:
     return state, retryable(error)
 
 
-def _refused(element_id: str, exc: TableRequestTooLarge) -> NormalizeOutcome:
-    """The outcome of a table the projection refuses, before any call."""
-    return NormalizeOutcome(
-        failure=TableNormalizeFailure(
-            reason=str(exc),
-            error_type=type(exc).__name__,
-            element_id=element_id,
-            input_digest=request_digest(
-                {"operation": "normalize_structured", "id": element_id}
-            ),
-            # Checked before sending: deterministic, like a limit rejection.
-            retryable=False,
-            kind=exc.kind,
-        ),
-        element_id=element_id,
+def _refused(
+    element_id: str, exc: TableRequestTooLarge, *, operation: str = "normalize_structured"
+) -> TableNormalizeFailure:
+    """The failure of a table the projection refuses, before any call."""
+    return TableNormalizeFailure(
+        reason=str(exc),
+        error_type=type(exc).__name__,
+        element_ids=(element_id,),
+        input_digest=request_digest({"operation": operation, "id": element_id}),
+        # Checked before sending: deterministic, like a limit rejection.
+        retryable=False,
+        kind=exc.kind,
     )
 
 
-def _refused_by_capability(element_id: str, request: Mapping[str, Any], exc: BaseException) -> NormalizeOutcome:
-    """The outcome of a capability that refused or could not be reached."""
-    logger.warning("table normalize refused for {}: {}", element_id, exc)
-    return NormalizeOutcome(
-        failure=TableNormalizeFailure(
-            reason=str(exc),
-            error_type=type(exc).__name__,
-            element_id=element_id,
-            input_digest=request_digest(request),
-            # The method refuses, so the state is ``failed`` either way;
-            # retryability is the marker's, and a limit rejection is not worth a
-            # new execution.
-            applied="failed",
-            retryable=retryable(exc),
-        ),
-        element_id=element_id,
+def _capability_failure(
+    element_ids: Sequence[str], request: Mapping[str, Any], exc: BaseException
+) -> TableNormalizeFailure:
+    """The failure of a capability that refused or could not be reached."""
+    logger.warning("table normalize refused for {}: {}", ",".join(element_ids), exc)
+    return TableNormalizeFailure(
+        reason=str(exc),
+        error_type=type(exc).__name__,
+        element_ids=tuple(element_ids),
+        input_digest=request_digest(request),
+        # Retryability is the marker's: the method refuses either way, and a
+        # limit rejection is not worth a new execution.
+        retryable=retryable(exc),
     )
 
 
-def _limits_outcome(element_id: str, input_digest: str) -> NormalizeOutcome:
-    """The outcome of a table over the published grid limit.
+def _limits_failure(element_ids: Sequence[str], input_digest: str) -> TableNormalizeFailure:
+    """The failure of a table over the published grid limit.
 
     A deterministic rejection of the input, refused as a limit and never as
     "not linearizable" (spec §5.8, CA18); it does not keep the run out of the
     cache.
     """
-    return NormalizeOutcome(
-        failure=TableNormalizeFailure(
-            reason=LIMITS_EXCEEDED,
-            error_type=LIMITS_EXCEEDED,
-            element_id=element_id,
-            input_digest=input_digest,
-            retryable=False,
-            kind="limits",
-        ),
-        element_id=element_id,
+    return TableNormalizeFailure(
+        reason=LIMITS_EXCEEDED,
+        error_type=LIMITS_EXCEEDED,
+        element_ids=tuple(element_ids),
+        input_digest=input_digest,
+        retryable=False,
+        kind="limits",
     )
 
 
 def _record_terminal(
-    element_id: str,
+    operation: str,
+    element_ids: Sequence[str],
     request: Mapping[str, Any],
     error: BaseException,
     ports: RunPorts | None,
@@ -557,17 +476,296 @@ def _record_terminal(
     state, can_retry = _terminal(error)
     record_decisions(
         None if ports is None else ports.capability_records,
-        NormalizeOutcome(
+        TableCallOutcome(
+            operation=operation,
             failure=TableNormalizeFailure(
                 reason=str(error),
                 error_type=type(error).__name__,
-                element_id=element_id,
+                element_ids=tuple(element_ids),
                 input_digest=request_digest(request),
-                applied=state,
                 retryable=can_retry,
             ),
-            element_id=element_id,
         ).decisions(applied=state, reason=None),
+    )
+
+
+# ── assess_garble ───────────────────────────────────────────────────────────
+
+
+def assess_targets(
+    tables: Iterable[tuple[str, Any, str | None]],
+) -> tuple[list[AssessTarget], list[TableNormalizeFailure]]:
+    """Project each ``(id, table_ast, text)``: the sendable ones, and the refused."""
+    targets: list[AssessTarget] = []
+    refused: list[TableNormalizeFailure] = []
+    for element_id, table_ast, text in tables:
+        try:
+            targets.append(assess_target(element_id, table_ast, text))
+        except TableRequestTooLarge as exc:
+            logger.warning("assess_garble cannot carry {}: {}", element_id, exc)
+            refused.append(_refused(element_id, exc, operation="assess_garble"))
+    return targets, refused
+
+
+async def _assess_one(
+    client: ToolboxTableNormalizeClient,
+    batch: Sequence[AssessTarget],
+    *,
+    placeholder_text: str,
+    manifest: ProcessingManifest,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None,
+) -> tuple[tuple[GarbleAssessment, ...] | None, TableNormalizeBatch | None, TableNormalizeFailure | None]:
+    """One assess call: its assessments, its batch, or why it answered nothing."""
+    request = assess_request(batch, placeholder_text=placeholder_text)
+    element_ids = tuple(target.id for target in batch)
+    try:
+        document, binding, operation_id = await _answer(
+            client,
+            request,
+            manifest=manifest,
+            toolbox=toolbox,
+            ports=ports,
+            target_id="assess_garble:" + ",".join(element_ids),
+        )
+        parsed = parse_assess(document, request)
+    except PROPAGATING_ERRORS as exc:
+        if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
+            _record_terminal("assess_garble", element_ids, request, exc, ports)
+        raise
+    except Exception as exc:  # noqa: BLE001 - classified by the helpers
+        return None, None, _capability_failure(element_ids, request, exc)
+    return parsed.tables, _batch(request, binding, operation_id, element_ids), None
+
+
+async def assess_tables(
+    manifest: ProcessingManifest,
+    tables: Iterable[tuple[str, Any, str | None]],
+    *,
+    placeholder_text: str,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
+) -> TableAssessOutcome:
+    """Run ``assess_garble`` over ``targets`` in deterministic batches.
+
+    Nothing is assessed locally: a table the request cannot carry, or that the
+    capability refuses, is reported in ``rejected`` with its reason; a
+    transient failure stops the operation in ``failure``. A batch refused as a
+    whole (one table over the published grid limit rejects it, spec §5.3) is
+    re-sent one table per call to isolate the offender, so a single bad table
+    never hides the others.
+    """
+    target_ids = tuple(element_id for element_id, _, _ in tables)
+    targets, refused = assess_targets(tables)
+    if not targets:
+        return TableAssessOutcome(target_ids=target_ids, rejected=tuple(refused))
+    batches, unsent = assess_batches(targets, placeholder_text=placeholder_text)
+    rejected = [
+        *refused,
+        *(
+            TableNormalizeFailure(
+                reason=f"table {target.id} is over the Core's request bound",
+                error_type="TableRequestTooLarge",
+                element_ids=(target.id,),
+                input_digest=request_digest(assess_table_payload(target)),
+                retryable=False,
+                kind="limits",
+            )
+            for target in unsent
+        ),
+    ]
+    executed: list[TableNormalizeBatch] = []
+    assessed: list[GarbleAssessment] = []
+
+    async def run(batch: Sequence[AssessTarget]) -> TableNormalizeFailure | None:
+        tables, done, failure = await _assess_one(
+            client,
+            batch,
+            placeholder_text=placeholder_text,
+            manifest=manifest,
+            toolbox=toolbox,
+            ports=ports,
+        )
+        if done is not None:
+            executed.append(done)
+        if tables is not None:
+            assessed.extend(tables)
+        return failure
+
+    async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
+        for batch in batches:
+            failure = await run(batch)
+            if failure is None:
+                continue
+            if failure.retryable or len(batch) == 1:
+                return TableAssessOutcome(
+                    target_ids=target_ids,
+                    batches=tuple(executed),
+                    answer=AssessAnswer(tables=tuple(assessed)) if assessed else None,
+                    failure=failure,
+                    rejected=tuple(rejected),
+                )
+            for target in batch:
+                isolated = await run((target,))
+                if isolated is None:
+                    continue
+                if isolated.retryable:
+                    return TableAssessOutcome(
+                        target_ids=target_ids,
+                        batches=tuple(executed),
+                        answer=AssessAnswer(tables=tuple(assessed)) if assessed else None,
+                        failure=isolated,
+                        rejected=tuple(rejected),
+                    )
+                rejected.append(isolated)
+    return TableAssessOutcome(
+        target_ids=target_ids,
+        batches=tuple(executed),
+        answer=AssessAnswer(tables=tuple(assessed)) if assessed else None,
+        rejected=tuple(rejected),
+    )
+
+
+# ── backfill_from_text, compare_reread, normalize_structured ───────────────
+
+
+async def _call_one(
+    operation: str,
+    request: dict[str, Any],
+    parse: Any,
+    *,
+    element_id: str,
+    manifest: ProcessingManifest,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None,
+) -> TableCallOutcome[Any]:
+    """One single-table operation: its verified answer or its degradation."""
+    async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
+        try:
+            document, binding, operation_id = await _answer(
+                client,
+                request,
+                manifest=manifest,
+                toolbox=toolbox,
+                ports=ports,
+                target_id=f"{operation}:{element_id}",
+            )
+            answer = parse(document)
+        except PROPAGATING_ERRORS as exc:
+            if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
+                _record_terminal(operation, (element_id,), request, exc, ports)
+            raise
+        except Exception as exc:  # noqa: BLE001 - classified by the helpers
+            return TableCallOutcome(
+                operation=operation,
+                target_ids=(element_id,),
+                failure=_capability_failure((element_id,), request, exc),
+            )
+    return TableCallOutcome(
+        operation=operation,
+        target_ids=(element_id,),
+        batch=_batch(request, binding, operation_id, (element_id,)),
+        answer=answer,
+    )
+
+
+async def backfill_table(
+    manifest: ProcessingManifest,
+    *,
+    element_id: str,
+    text: str,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
+) -> TableCallOutcome[BackfillAnswer]:
+    """Run ``backfill_from_text`` for one table's own text, or report why not."""
+    operation = "backfill_from_text"
+    try:
+        request = backfill_request(element_id, text)
+    except TableRequestTooLarge as exc:
+        return TableCallOutcome(
+            operation=operation,
+            target_ids=(element_id,),
+            failure=_refused(element_id, exc),
+        )
+    return await _call_one(
+        operation,
+        request,
+        lambda document: parse_backfill(document, request),
+        element_id=element_id,
+        manifest=manifest,
+        toolbox=toolbox,
+        ports=ports,
+    )
+
+
+async def compare_reread(
+    manifest: ProcessingManifest,
+    *,
+    element_id: str,
+    misread_ast: Any,
+    candidate_rows: Sequence[Sequence[str]],
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
+) -> TableCallOutcome[CompareAnswer]:
+    """Run ``compare_reread`` for one new reading, or report why it could not."""
+    operation = "compare_reread"
+    try:
+        request = compare_request(element_id, misread_ast, candidate_rows)
+    except TableRequestTooLarge as exc:
+        return TableCallOutcome(
+            operation=operation,
+            target_ids=(element_id,),
+            failure=_refused(element_id, exc),
+        )
+    return await _call_one(
+        operation,
+        request,
+        lambda document: parse_compare(document, request),
+        element_id=element_id,
+        manifest=manifest,
+        toolbox=toolbox,
+        ports=ports,
+    )
+
+
+async def normalize_reading(
+    manifest: ProcessingManifest,
+    *,
+    element_id: str,
+    rows: Sequence[Sequence[Mapping[str, Any]]],
+    caption: str | None,
+    notes: Sequence[str],
+    warnings: Sequence[str],
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
+) -> TableCallOutcome[NormalizeAnswer]:
+    """Run ``normalize_structured`` over a model reading's cells, or report why not.
+
+    The Core adopts the answer's ``table_ast`` and ``column_count`` only; a
+    ``valid=false`` answer or a published limit is a reading the Core does not
+    apply, with an explicit reason (spec §5.7, D5.1).
+    """
+    operation = "normalize_structured"
+    try:
+        request = structured_normalize_request(
+            element_id, rows, caption=caption, notes=notes, warnings=warnings
+        )
+    except TableRequestTooLarge as exc:
+        return TableCallOutcome(
+            operation=operation,
+            target_ids=(element_id,),
+            failure=_refused(element_id, exc),
+        )
+    return await _call_one(
+        operation,
+        request,
+        lambda document: parse_normalize(
+            document, request_id=element_id, verify_linearizable=False
+        ),
+        element_id=element_id,
+        manifest=manifest,
+        toolbox=toolbox,
+        ports=ports,
     )
 
 
@@ -601,7 +799,11 @@ async def verify_linearizable(
         if json_size(request) > MAX_REQUEST_BYTES:
             raise TableRequestTooLarge(element_id, "the request exceeds 8 MiB")
     except TableRequestTooLarge as exc:
-        return _refused(element_id, exc)
+        return TableCallOutcome(
+            operation="normalize_structured",
+            target_ids=(element_id,),
+            failure=_refused(element_id, exc),
+        )
     async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
         try:
             document, binding, operation_id = await _answer(
@@ -610,28 +812,30 @@ async def verify_linearizable(
                 manifest=manifest,
                 toolbox=toolbox,
                 ports=ports,
-                element_id=element_id,
+                target_id=f"normalize_structured:{element_id}",
             )
             answer = parse_linearizable(document)
             if answer.limits_exceeded:
-                return _limits_outcome(element_id, binding.input_digest)
+                return TableCallOutcome(
+                    operation="normalize_structured",
+                    target_ids=(element_id,),
+                    failure=_limits_failure((element_id,), binding.input_digest),
+                )
         except PROPAGATING_ERRORS as exc:
             if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
-                _record_terminal(element_id, request, exc, ports)
+                _record_terminal("normalize_structured", (element_id,), request, exc, ports)
             raise
         except Exception as exc:  # noqa: BLE001 - classified by the helpers
-            return _refused_by_capability(element_id, request, exc)
-    return NormalizeOutcome(
-        batch=TableNormalizeBatch(
-            element_id=element_id,
-            bytes=json_size(request),
-            request_fingerprint=binding.request_fingerprint,
-            input_digest=binding.input_digest,
-            versions=binding.versions,
-            operation_id=operation_id,
-        ),
+            return TableCallOutcome(
+                operation="normalize_structured",
+                target_ids=(element_id,),
+                failure=_capability_failure((element_id,), request, exc),
+            )
+    return TableCallOutcome(
+        operation="normalize_structured",
+        target_ids=(element_id,),
+        batch=_batch(request, binding, operation_id, (element_id,)),
         answer=answer,
-        element_id=element_id,
     )
 
 
@@ -640,13 +844,22 @@ __all__ = [
     "COMPOSITION",
     "CONTRACT",
     "LIMITS_EXCEEDED",
+    "MAX_ASSESS_REQUEST_BYTES",
     "MAX_REQUEST_BYTES",
     "NormalizeOutcome",
     "SCOPES",
+    "TableAssessOutcome",
+    "TableCallOutcome",
     "TableNormalizeBatch",
     "TableNormalizeFailure",
     "TableRequestTooLarge",
     "LinearizabilityAnswer",
+    "assess_tables",
+    "assess_target",
+    "assess_targets",
+    "backfill_table",
+    "compare_reread",
+    "normalize_reading",
     "normalize_request",
     "parse_linearizable",
     "project_table_ast",

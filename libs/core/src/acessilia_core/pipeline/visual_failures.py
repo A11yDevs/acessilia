@@ -32,12 +32,20 @@ from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 #: out differently on a rerun: the model provider or the Toolbox was down, the
 #: extraction embedded no image in a pageless picture (a Toolbox that forwards
 #: it would get the picture described), or the local model-call runner had no
-#: admission capacity (#590). An empty answer is not recorded: the output
-#: contract rejects it before any fold, and a manifest from before #681 may
-#: still carry ``empty_description``, which a rerun would answer the same; it
-#: neither counts nor keeps a run uncached.
+#: admission capacity (#590), or a table capability failed transiently (#1135).
+#: An empty answer is not recorded: the output contract rejects it before any
+#: fold, and a manifest from before #681 may still carry ``empty_description``,
+#: which a rerun would answer the same; it neither counts nor keeps a run
+#: uncached. ``normalization_rejected`` is deliberately absent: a deterministic
+#: rejection of the input would answer the same on a rerun (spec §8.2.1).
 _RETRYABLE_VISUAL_FAILURES = frozenset(
-    {"crop_unavailable", "image_unavailable", "model_failed", "admission_rejected"}
+    {
+        "crop_unavailable",
+        "image_unavailable",
+        "model_failed",
+        "admission_rejected",
+        "normalization_failed",
+    }
 )
 
 #: Why a formula's classification or reading may come out differently on a

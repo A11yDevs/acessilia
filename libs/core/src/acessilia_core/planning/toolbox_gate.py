@@ -122,11 +122,12 @@ _STRUCTURE_REPAIR_REQUIREMENTS = {
 
 
 #: The C-10 (#1135) capabilities: the ownership the picture method cannot run
-#: without and the table verdict ``pandoc-table`` validates. A Toolbox that does
-#: not publish them rules the method out; no local docstruct computation is left
-#: to plan instead.
+#: without and the table evidence ``table-enrichment`` computes and
+#: ``pandoc-table`` validates. A Toolbox that does not publish them rules the
+#: method out; no local docstruct computation is left to plan instead.
 _C10_REQUIREMENTS = {
     "picture-description": _one("document.visual.context", "toolbox_visual_context_provider"),
+    "table-enrichment": _one("document.table.normalize", "toolbox_table_normalize_provider"),
     "pandoc-table": _one("document.table.normalize", "toolbox_table_normalize_provider"),
 }
 
@@ -372,9 +373,9 @@ LOCAL_ROLES = ("transitional", "validation", "symbolic")
 #: (it may have optional ones), so the catalogue cannot rule it out. An inventory of the current state, kept
 #: complete by ``tests/test_toolbox_availability_gate.py``.
 LOCAL_METHODS: dict[str, tuple[str, str]] = {
-    # Moved from before planning into the plan (#640, M2); not new work in the
-    # core. Its Toolbox calls are optional (METHOD_OPTIONAL_CAPABILITIES).
-    "table-enrichment": ("transitional", "reads tables with the DataAgent model; marks cell math"),
+    # ``table-enrichment`` left this map with #1135: its table evidence is now
+    # document.table.normalize@1, required (METHOD_TOOLBOX_REQUIREMENTS), so the
+    # catalogue can rule it out. Its other Toolbox calls stay optional.
     # Moved from before planning into the plan (#640, M3). Its Toolbox calls
     # are optional (METHOD_OPTIONAL_CAPABILITIES).
     "formula-recognizer": ("transitional", "reads formula LaTeX, with the VisionAgent model as fallback"),
