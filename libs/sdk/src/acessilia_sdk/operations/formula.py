@@ -6,13 +6,16 @@ The six functions here (:func:`crop_formula_region`, :func:`recognize_formula`,
 emit :class:`DeprecationWarning` when awaited. Call the atomic clients instead:
 ``ToolboxPdfClient.render`` (``pdf.render@3``, the box as ``raw_clip``),
 ``ToolboxMathClient.recognize_v2_result`` (``math.recognize@2``),
-``ToolboxMathClient.convert_result`` (``math.convert``) and
-``ToolboxMathClient.verbalize_result`` (``math.verbalize``). No composite
-capability replaces them.
+``ToolboxMathClient.convert`` (``math.convert``), read with
+``conversion_text``, and ``ToolboxMathClient.verbalize`` (``math.verbalize``),
+read with ``verbalization_text``. No composite capability replaces them.
 
-Exit criterion: the alias is removed once nothing in this repository calls the
-six functions and the ``formula`` command, which still runs the composition,
-no longer needs this module; the removal is announced in the SDK changelog.
+Exit criterion: the alias is removed when no first-party caller remains and at
+least one SDK minor release has shipped carrying the deprecation, or at the
+next SDK major, whichever comes first. The first-party callers are the
+``formula`` command (``python -m acessilia_sdk formula``), which still runs the
+composition, and the benchmark harness (``scripts/bench/toolbox.py``). The
+removal is announced in the SDK changelog.
 
 ADR-0017's first operation. Each step is a function of its own, so a caller can
 stop after any of them, and each reports a :class:`Step` with the capability,
@@ -451,8 +454,10 @@ async def convert_formula(
     direction: str = "latex-to-mathml",
     use_remote_cache: bool | None = None,
 ) -> FormulaText:
-    """Deprecated: call ``ToolboxMathClient.convert_result``."""
-    _warn_deprecated("convert_formula", "ToolboxMathClient.convert_result")
+    """Deprecated: call ``ToolboxMathClient.convert``, read with ``conversion_text``."""
+    _warn_deprecated(
+        "convert_formula", "ToolboxMathClient.convert, read with conversion_text"
+    )
     return await _convert_formula(
         math, expression, direction=direction, use_remote_cache=use_remote_cache
     )
@@ -492,8 +497,10 @@ async def verbalize_formula(
     language: str = "pt-BR",
     use_remote_cache: bool | None = None,
 ) -> FormulaText:
-    """Deprecated: call ``ToolboxMathClient.verbalize_result``."""
-    _warn_deprecated("verbalize_formula", "ToolboxMathClient.verbalize_result")
+    """Deprecated: call ``ToolboxMathClient.verbalize``, read with ``verbalization_text``."""
+    _warn_deprecated(
+        "verbalize_formula", "ToolboxMathClient.verbalize, read with verbalization_text"
+    )
     return await _verbalize_formula(
         math, latex, language=language, use_remote_cache=use_remote_cache
     )
@@ -521,10 +528,11 @@ async def speak_formula(
     language: str = "pt-BR",
     use_remote_cache: bool | None = None,
 ) -> FormulaSpeech:
-    """Deprecated: call ``ToolboxMathClient.convert_result``, then ``verbalize_result``."""
+    """Deprecated: call ``ToolboxMathClient.convert``, then ``ToolboxMathClient.verbalize``."""
     _warn_deprecated(
         "speak_formula",
-        "ToolboxMathClient.convert_result, then ToolboxMathClient.verbalize_result",
+        "ToolboxMathClient.convert (read with conversion_text), "
+        "then ToolboxMathClient.verbalize (read with verbalization_text)",
     )
     return await _speak_formula(
         math, latex, language=language, use_remote_cache=use_remote_cache
@@ -571,7 +579,7 @@ async def formula_chain(
     _warn_deprecated(
         "formula_chain",
         "ToolboxPdfClient.render, then ToolboxMathClient.recognize_v2_result, "
-        "convert_result and verbalize_result",
+        "convert (read with conversion_text) and verbalize (read with verbalization_text)",
     )
     return await _formula_chain(
         pdf,

@@ -630,18 +630,19 @@ async def test_each_function_of_the_alias_warns_its_caller_once(
     for name, call, replacement in (
         ("crop_formula_region", crop, "ToolboxPdfClient.render"),
         ("recognize_formula", recognize, "ToolboxMathClient.recognize_v2_result"),
-        ("convert_formula", convert, "ToolboxMathClient.convert_result"),
-        ("verbalize_formula", verbalize, "ToolboxMathClient.verbalize_result"),
+        ("convert_formula", convert, "ToolboxMathClient.convert, read with conversion_text"),
+        ("verbalize_formula", verbalize, "ToolboxMathClient.verbalize, read with verbalization_text"),
         (
             "speak_formula",
             speak,
-            "ToolboxMathClient.convert_result, then ToolboxMathClient.verbalize_result",
+            "ToolboxMathClient.convert (read with conversion_text), "
+            "then ToolboxMathClient.verbalize (read with verbalization_text)",
         ),
         (
             "formula_chain",
             chain,
             "ToolboxPdfClient.render, then ToolboxMathClient.recognize_v2_result, "
-            "convert_result and verbalize_result",
+            "convert (read with conversion_text) and verbalize (read with verbalization_text)",
         ),
     ):
         with warnings.catch_warnings(record=True) as caught:
