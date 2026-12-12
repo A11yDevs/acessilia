@@ -7,6 +7,33 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Alterado** A cadeia de fórmulas chama `math.recognize@2` e `pdf.render@3`
+  (#1131, C-08). `recognize_formula` envia a região por referência de artefato
+  — o artefato do próprio render — em vez de subir um recorte temporário, lê o
+  documento publicado `artifact/math-recognition-result@2` (`outcome`,
+  `candidates`, `equation_number`, `provenance`) e não ordena nada localmente:
+  `FormulaCandidates` é substituído por `FormulaRecognition`. `crop_formula_region`
+  envia a caixa como `raw_clip` com `clip_min_side` e `clip_policy`, então a
+  Toolbox aplica o recorte best-effort; `FormulaCrop` guarda o artefato e os
+  bytes. `ToolboxPdfClient.render` ganha os parâmetros do `pdf.render@3`
+  (`shrink_to`, `raw_clip`, `clip_min_side`, `clip_policy`) e chama a versão 3
+  apenas quando um deles vem, então todo chamador existente continua chamando
+  `pdf.render@2`; `RenderedPage` informa `applied`, `no_op_reason` e um `image`
+  que é `None` quando o render não produziu nada. `ToolboxMathClient` ganha
+  `recognize_v2`/`recognize_v2_result` com chave de provider própria
+  (`toolbox_math_recognize_v2_provider`, padrão `rapid-latex-ocr`).
+- **Removido** `plan_downscale` de `acessilia_sdk.toolbox.clients.pdf`: ele lia
+  dimensões PNG/JPEG com `docstruct.imaging` para planejar um `max_side`, que a
+  Toolbox agora decide para `shrink_to`. `validate_shrink_to` é a substituição pura
+  — nenhuma imagem é decodificada e nenhuma biblioteca de imagem é importada — e
+  `raster_suffix` rotula o upload pelos primeiros bytes.
+- **Adicionado** Várias versões de contrato de um mesmo id de capacidade no
+  registro do SDK (`pdf.render@2`/`@3`, `math.recognize@1`/`@2`): cada cliente
+  nomeia a versão contra a qual foi escrito, os auxiliares sem versão mantêm a
+  entrada padrão do id, e `ToolboxPdfClient`/`ToolboxMathClient` chamam a sua
+  versão explicitamente. Um `Requirement` também nomeia a versão que chama, então
+  `missing_requirements` verifica aquela revisão publicada em vez da padrão do id.
+
 - **Alterado** O código 413 `payload_too_large` agora levanta
   `ToolboxUploadTooLarge`, o mesmo tipo do teto de upload `upload_too_large`,
   de propósito: os dois recusam a extensão da requisição, nenhum sofre retry ou

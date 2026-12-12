@@ -61,7 +61,6 @@ from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.planning.pddl_processor import CatalogueFacts
 from acessilia_core.toolbox.toolbox_client import endpoints_from
 from acessilia_sdk.toolbox import (
-    TOOLBOX_CAPABILITIES,
     CatalogCache,
     CatalogSnapshot,
     Requirement,
@@ -69,7 +68,10 @@ from acessilia_sdk.toolbox import (
     ToolboxProviderUnavailable,
     missing_requirements,
     read_catalog,
+    selected_capability,
 )
+from acessilia_sdk.toolbox.clients.math import RECOGNIZE_V2_VERSION
+from acessilia_sdk.toolbox.clients.pdf import RENDER_V3_VERSION
 
 GATE_MODES = ("enforce", "off")
 
@@ -244,7 +246,7 @@ def _formula_region_calls(
 
     Without it the region stays unclassified (``crop_unavailable``) and takes
     the formula path. A readable saved crop or a region with no page needs no
-    render (#859)."""
+    render (#859). The crop is ``pdf.render@3``'s ``raw_clip`` (#1131)."""
     if manifest is not None:
         from acessilia_core.pipeline.enrichment.formula_calls import (
             formula_regions_need_render,
@@ -252,7 +254,7 @@ def _formula_region_calls(
 
         if not formula_regions_need_render(manifest):
             return []
-    return [Requirement("pdf.render", _provider(config, "toolbox_pdf_provider"))]
+    return [_formula_call(config, "pdf.render", "toolbox_pdf_provider", RENDER_V3_VERSION)]
 
 
 def _formula_recognizer_calls(
@@ -263,43 +265,37 @@ def _formula_recognizer_calls(
     A readable saved crop needs no render, and a formula with no page and no
     saved crop makes neither call. ``math.recognize`` degrades to the vision
     fallback, and without a crop the formula records ``crop_unavailable``
-    (#859)."""
+    (#859). Both are the versions the handler calls: ``math.recognize@2`` on
+    the provider its version binds, and ``pdf.render@3`` for the crop
+    (#1131, C-08)."""
+    recognize = _formula_call(
+        config, "math.recognize", "toolbox_math_recognize_v2_provider", RECOGNIZE_V2_VERSION
+    )
     if manifest is not None:
         from acessilia_core.pipeline.enrichment.formula_calls import (
             formula_recognition_calls,
         )
 
-        recognize, render = formula_recognition_calls(manifest)
+        will_recognize, will_render = formula_recognition_calls(manifest)
         calls: list[Requirement] = []
-        if recognize:
+        if will_recognize:
+            calls.append(recognize)
+        if will_render:
             calls.append(
-                Requirement(
-                    "math.recognize",
-                    _provider(config, "toolbox_math_recognize_provider"),
-                )
+                _formula_call(config, "pdf.render", "toolbox_pdf_provider", RENDER_V3_VERSION)
             )
-        if render:
-            calls.append(Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")))
         return calls
     return [
-        Requirement("math.recognize", _provider(config, "toolbox_math_recognize_provider")),
-        Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
+        recognize,
+        _formula_call(config, "pdf.render", "toolbox_pdf_provider", RENDER_V3_VERSION),
     ]
 
 
-def causal_pilot_requirements(config: CoreConfig) -> list[Requirement]:
-    """The causal formula pilot's Toolbox calls, on the providers the run calls them on (#934, #1012).
-
-    The same providers as the 2.4 methods that make these calls: the crop
-    (``pdf.render``), the reading (``math.recognize``) and the conversions.
-    ``causal_catalogue`` evaluates them on the run's catalogue snapshot.
-    """
-    return [
-        Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
-        Requirement("math.recognize", _provider(config, "toolbox_math_recognize_provider")),
-        Requirement("math.convert", _provider(config, "toolbox_math_provider")),
-        Requirement("math.verbalize", _provider(config, "toolbox_math_provider")),
-    ]
+def _formula_call(
+    config: CoreConfig, capability: str, provider_key: str, version: int | None
+) -> Requirement:
+    """A Toolbox call at the contract version its handler names (#1131, C-08)."""
+    return Requirement(capability, _provider(config, provider_key), version=version)
 
 
 def _table_enrichment_calls(
@@ -564,14 +560,15 @@ def _restored_evidence(
     }
 
 
-def capability_ref(capability_id: str) -> str:
-    """``capability_id@version``: the capability at the exact contract version
-    the SDK client calls, the version the catalogue check requires (#640).
+def capability_ref(capability_id: str, version: int | None = None) -> str:
+    """``capability_id@version``: the capability at an exact contract version.
 
+    The version is the one the caller binds: a fragment binds it in its actions,
+    a method requirement takes it from the SDK registry's default entry (#640).
     A capability outside the SDK allowlist has no version to bind; it keeps its
     bare id, and the check rules it out anyway.
     """
-    spec = TOOLBOX_CAPABILITIES.get(capability_id)
+    spec = selected_capability(capability_id, version)
     return capability_id if spec is None else f"{capability_id}@{spec.contract_version}"
 
 
@@ -660,9 +657,9 @@ def evaluate(
         if requirements is None:
             continue
         needed = requirements(config)
-        required[method] = sorted({(capability_ref(item.capability_id), item.provider) for item in needed})
+        required[method] = sorted({(capability_ref(item.capability_id, item.version), item.provider) for item in needed})
         offered.update(
-            (capability_ref(item.capability_id), item.provider)
+            (capability_ref(item.capability_id, item.version), item.provider)
             for item in needed
             if not missing_requirements(snapshot, [item])
         )
@@ -701,7 +698,7 @@ def _optional_calls(
         if calls is None:
             continue
         wanted = calls(manifest, config)
-        optional[method] = sorted({(capability_ref(item.capability_id), item.provider) for item in wanted})
+        optional[method] = sorted({(capability_ref(item.capability_id, item.version), item.provider) for item in wanted})
         if snapshot is not None and (reasons := missing_requirements(snapshot, wanted)):
             degraded[method] = reasons
     return optional, degraded
@@ -722,7 +719,7 @@ def _optional_evidence(
     wanted: dict[tuple[str, str], Requirement] = {}
     for calls in METHOD_OPTIONAL_CAPABILITIES.values():
         for item in calls(None, config):
-            pair = (capability_ref(item.capability_id), item.provider)
+            pair = (capability_ref(item.capability_id, item.version), item.provider)
             wanted.setdefault(pair, item)
     return {
         pair: missing_requirements(snapshot, [item])
@@ -859,7 +856,6 @@ __all__ = [
     "catalog_cache",
     "decide",
     "capability_ref",
-    "causal_pilot_requirements",
     "evaluate",
     "gate_mode",
     "log_decision",

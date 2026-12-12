@@ -7,6 +7,34 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** The formula chain calls `math.recognize@2` and `pdf.render@3`
+  (#1131, C-08). `recognize_formula` sends the region by artifact reference --
+  the render's own artifact -- instead of uploading a temporary crop, reads the
+  published `artifact/math-recognition-result@2` document (`outcome`,
+  `candidates`, `equation_number`, `provenance`) and ranks nothing locally:
+  `FormulaCandidates` is replaced by `FormulaRecognition`. `crop_formula_region`
+  sends the box as `raw_clip` with `clip_min_side` and `clip_policy`, so the
+  Toolbox applies the best-effort crop; `FormulaCrop` keeps the artifact and the
+  bytes. `ToolboxPdfClient.render` gains `pdf.render@3`'s parameters
+  (`shrink_to`, `raw_clip`, `clip_min_side`, `clip_policy`) and calls version 3
+  only when one of them is given, so every existing caller keeps calling
+  `pdf.render@2`; `RenderedPage` reports `applied`, `no_op_reason` and an
+  `image` that is `None` when the render produced nothing. `ToolboxMathClient`
+  gains `recognize_v2`/`recognize_v2_result` on their own provider key
+  (`toolbox_math_recognize_v2_provider`, default `rapid-latex-ocr`).
+- **Removed** `plan_downscale` from `acessilia_sdk.toolbox.clients.pdf`: it
+  read PNG/JPEG dimensions with `docstruct.imaging` to plan a `max_side`, which
+  the Toolbox now decides for `shrink_to`. `validate_shrink_to` is its pure
+  replacement -- no image is decoded and no imaging library is imported -- and
+  `raster_suffix` labels the upload from its first bytes.
+- **Added** Several contract versions of one capability id in the SDK registry
+  (`pdf.render@2`/`@3`, `math.recognize@1`/`@2`): every client names the version
+  it was written against, the version-agnostic helpers keep the id's default
+  entry, and `ToolboxPdfClient`/`ToolboxMathClient` call their version
+  explicitly. A `Requirement` names the version it calls too, so
+  `missing_requirements` checks that published revision instead of the id's
+  default one.
+
 - **Changed** 413 `payload_too_large` now raises `ToolboxUploadTooLarge`, the
   same type as the 413 `upload_too_large` deployment cap, deliberately: both
   refuse the extent of the request, neither is retried or failed over, and the

@@ -90,5 +90,67 @@
       "expected": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mtext>a = \\frac{v}{t}</mtext></math>",
       "reason": "core 0.3.40 (#871): the conversion of the routed page's formula is preserved when the rescued block's inline math changes no implicit product, so the MathML the plan produced reaches the canonical document instead of being dropped and regenerated"
     }
+  ],
+  "*": [
+    {
+      "kind": "added",
+      "path": "*/metadata/formula_recognition/provenance",
+      "expected": {
+        "capability": "math.recognize",
+        "capability_version": 2,
+        "provider": "rapid-latex-ocr",
+        "provider_version": "0.1",
+        "docstruct_version": "0.6.2",
+        "cache_hit": false,
+        "recognition_mode": "remote_ocr"
+      },
+      "reason": "core 0.3.x (#1131, C-08): the formula recognition records the provenance math.recognize@2 publishes -- cache_hit, provider, provider_version, recognition_mode and docstruct_version -- so a stored reading can be audited and invalidated when the provider changes"
+    },
+    {
+      "kind": "added",
+      "path": "*/metadata/formula_recognition_failure",
+      "expected": "no_formula_in_region",
+      "reason": "core 0.3.x (#1131, C-08): math.recognize@2 publishes an explicit legitimate_absence for a region the provider states holds no formula, and the core records it instead of paying the vision model to read the region again"
+    }
+  ],
+  "formulas": [
+    {
+      "kind": "removed",
+      "path": "*/metadata/formula_recognition",
+      "id": "pic1",
+      "was": {
+        "confidence": 0.95,
+        "method": "vision",
+        "text_agreement": 1.0
+      },
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula pic1 keeps its text-layer text and records no text-layer refusal"
+    },
+    {
+      "kind": "removed",
+      "path": "*/metadata/formula_text_layer",
+      "id": "pic1",
+      "was": "E = mc^2",
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula pic1 keeps its text-layer text and records no text-layer refusal"
+    }
+  ],
+  "inline-math": [
+    {
+      "kind": "removed",
+      "path": "*/metadata/formula_recognition",
+      "id": "f1",
+      "was": {
+        "confidence": 0.95,
+        "method": "vision",
+        "text_agreement": 1.0
+      },
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula f1 keeps its text-layer text and records no text-layer refusal"
+    },
+    {
+      "kind": "removed",
+      "path": "*/metadata/formula_text_layer",
+      "id": "f1",
+      "was": "h(12 + h)",
+      "reason": "core 0.3.x (#1131, C-08): with legitimate_absence the core no longer runs the vision fallback for a region the provider stated holds no formula, so the formula f1 keeps its text-layer text and records no text-layer refusal"
+    }
   ]
 }

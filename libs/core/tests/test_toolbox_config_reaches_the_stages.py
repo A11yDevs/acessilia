@@ -54,6 +54,18 @@ def _vision(monkeypatch, *stages, seen):
         monkeypatch.setattr(stage, "VisionAgent", Vision)
 
 
+def _crop(image: bytes = b"png", artifact_id: str = "sha256:" + "a" * 64):
+    """The crop the stage reads: bytes for the vision fallback and an artifact."""
+    from acessilia_sdk.operations.formula import FormulaCrop
+
+    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
+
+
+def _no_reading():
+    """What the seam answers for an image the Toolbox refused."""
+    return None
+
+
 @pytest.mark.asyncio
 async def test_the_picture_stage_gives_its_agent_and_crops_the_run_config(monkeypatch) -> None:
     seen: list = []
@@ -61,7 +73,7 @@ async def test_the_picture_stage_gives_its_agent_and_crops_the_run_config(monkey
 
     def crop(*_args, toolbox):
         seen.append(("crop", toolbox))
-        return b"png", 1
+        return _crop(), 1
 
     monkeypatch.setattr(picture_stage, "_extract_picture_bytes", crop)
     manifest = build_manifest([build_element("pic-1", "picture")], [])
@@ -111,7 +123,7 @@ async def test_the_formula_classification_gives_its_agent_and_crops_the_run_conf
 
     def crop(*_args, toolbox, **_kwargs):
         seen.append(("crop", toolbox))
-        return b"png", 1
+        return _crop(), 1
 
     monkeypatch.setattr(formula_stage, "_formula_recognition_crop", crop)
     manifest = build_manifest([build_element("f-1", "formula", text="x")], [])
@@ -135,11 +147,11 @@ async def test_the_formula_recognition_gives_its_agent_crops_and_recognizer_the_
 
     def crop(*_args, toolbox, **_kwargs):
         seen.append(("crop", toolbox))
-        return b"png", 1
+        return _crop(), 1
 
     def recognize(image, *, toolbox, **_kwargs):
         seen.append(("recognize", toolbox))
-        return []
+        return _no_reading()
 
     monkeypatch.setattr(formula_stage, "_formula_recognition_crop", crop)
     monkeypatch.setattr(formula_stage, "toolbox_recognize_formula", recognize)

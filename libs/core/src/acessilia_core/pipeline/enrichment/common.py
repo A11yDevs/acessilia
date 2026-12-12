@@ -233,6 +233,8 @@ def _extract_picture_bytes(
         except ToolboxCapabilityError:
             # The Toolbox refuses (HTTP 400) a box that does not intersect the page.
             return render().image, page_number
+        if page.clip is None:
+            return render().image, page_number
         left, top, right, bottom = page.clip
         if right - left < 4 or bottom - top < 4:
             return render().image, page_number
