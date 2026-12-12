@@ -9,28 +9,38 @@ from acessilia_core.planning.causal_catalogue import (
     NO_VISION_READER,
     CausalCatalogueUnavailable,
     causal_catalogue,
+    causal_pilot_requirements,
 )
 from acessilia_core.planning.causal_formulas import refs_digest
-from acessilia_core.planning.toolbox_gate import causal_pilot_requirements
-from acessilia_sdk.toolbox import TOOLBOX_CAPABILITIES, CatalogSnapshot
+from acessilia_sdk.toolbox import CatalogSnapshot
 
-REMOTE = {"pdf.render@2", "math.recognize@1", "math.convert@2", "math.verbalize@2"}
+REMOTE = {"pdf.render@3", "math.recognize@2", "math.convert@2", "math.verbalize@2"}
 
 
 def pilot_snapshot(config, *, without=(), version=None, unbound=()):
-    """A catalogue publishing the pilot's capabilities on the providers ``config`` calls."""
+    """A catalogue publishing the pilot's capabilities on the providers ``config`` calls.
+
+    Each capability is published at the version the pilot's own fragments bind,
+    unless ``version`` names another one (#1131).
+    """
     requirements = causal_pilot_requirements(config)
-    capabilities = {
-        item.capability_id: frozenset(
-            {(version or {}).get(item.capability_id, TOOLBOX_CAPABILITIES[item.capability_id].contract_version)}
+    capabilities: dict[str, set[int]] = {}
+    for capability_id, bound, _provider in requirements:
+        if capability_id in without:
+            continue
+        capabilities.setdefault(capability_id, set()).add(
+            (version or {}).get(capability_id, bound)
         )
-        for item in requirements if item.capability_id not in without
-    }
     bindings: dict[str, set[str]] = {}
-    for item in requirements:
-        if item.capability_id not in unbound:
-            bindings.setdefault(item.provider, set()).add(item.capability_id)
-    return CatalogSnapshot(revision="rev-1", capabilities=capabilities,
+    for capability_id, _bound, provider in requirements:
+        if capability_id not in unbound:
+            bindings.setdefault(provider, set()).add(capability_id)
+    return CatalogSnapshot(
+        revision="rev-1",
+        capabilities={
+            capability_id: frozenset(versions)
+            for capability_id, versions in capabilities.items()
+        },
                            bindings={provider: frozenset(ids) for provider, ids in bindings.items()}, fetched_at=0.0)
 
 
@@ -51,8 +61,8 @@ def test_the_core_vision_reader_is_offered_only_with_a_reader():
 @pytest.mark.parametrize(
     ("kwargs", "ref", "reason"),
     [
-        pytest.param({"without": ("math.recognize",)}, "math.recognize@1", "math.recognize:", id="missing"),
-        pytest.param({"version": {"pdf.render": 1}}, "pdf.render@2", "v1", id="other-version"),
+        pytest.param({"without": ("math.recognize",)}, "math.recognize@2", "math.recognize:", id="missing"),
+        pytest.param({"version": {"pdf.render": 1}}, "pdf.render@3", "v1", id="other-version"),
         pytest.param({"version": {"math.convert": 1}}, "math.convert@2", "v1", id="math-convert-v1-only"),
         pytest.param({"version": {"math.verbalize": 1}}, "math.verbalize@2", "v1", id="math-verbalize-v1-only"),
         pytest.param({"unbound": ("math.convert",)}, "math.convert@2", "provider", id="provider-lacks-it"),

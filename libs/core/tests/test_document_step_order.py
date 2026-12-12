@@ -146,9 +146,17 @@ def _provider(monkeypatch, answered: int = 2) -> list[str]:
         "acessilia_core.pipeline.enrichment.pictures._extract_picture_bytes",
     ):
         monkeypatch.setattr(crop_user, lambda *_args, **_kwargs: (b"image-bytes", 1))
+    from acessilia_sdk.operations.formula import FormulaCrop
+
     monkeypatch.setattr(
         "acessilia_core.pipeline.enrichment.formulas._formula_recognition_crop",
-        lambda *_args, **_kwargs: (b"formula-bytes", 1),
+        lambda *_args, **_kwargs: (
+            FormulaCrop(
+                b"formula-bytes", 1, (0.0, 0.0, 100.0, 40.0),
+                artifact_id="sha256:" + "a" * 64,
+            ),
+            1,
+        ),
     )
     install_formula_recognizer(monkeypatch, lambda _image, **_kwargs: [])
     return calls

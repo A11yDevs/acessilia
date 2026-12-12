@@ -96,6 +96,9 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
     "toolbox_layout_provider",
     "toolbox_pdf_provider",
     "toolbox_math_recognize_provider",
+    # #1131: the recognition that fills a formula's LaTeX is ``math.recognize@2``,
+    # so another provider serving it must not reuse a record made by this one.
+    "toolbox_math_recognize_v2_provider",
     "toolbox_math_provider",
     "toolbox_ocr_provider",
     "toolbox_page_ocr_provider",

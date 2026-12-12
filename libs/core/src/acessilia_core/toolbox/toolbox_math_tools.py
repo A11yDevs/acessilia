@@ -1,17 +1,22 @@
 """Toolbox-backed math: recognition, LaTeX/MathML conversion and speech.
 
-``math.recognize`` replaces the local CodeFormula + RapidOCR cascade and
-returns no formulas when nothing is recognized; callers that batch many crops
-can ask for an explicit ``MathCapabilityUnavailable`` instead. ``math.convert``
-and ``math.verbalize`` are the only source of MathML and spoken text in the
-core (ADR-0007): an unavailable capability raises ``MathCapabilityUnavailable``
-instead of falling back to a local converter.
+``math.recognize@2`` replaces the local CodeFormula + RapidOCR cascade and the
+core's own candidate ranking, text-layer comparison and equation splitting
+(#1131, C-08): the capability answers an explicit outcome with ranked
+candidates, each scored against the text-layer hint the caller sent, and an
+``artifact/math-recognition-result@2`` provenance. The image travels by
+artifact reference -- the render's own artifact -- and is uploaded only when
+the caller holds nothing else (a saved crop read from disk). Callers that
+batch many crops can ask for an explicit ``MathCapabilityUnavailable``
+instead. ``math.convert`` and ``math.verbalize`` are the only source of MathML
+and spoken text in the core (ADR-0007): an unavailable capability raises
+``MathCapabilityUnavailable`` instead of falling back to a local converter.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any, TypeVar
+from typing import TypeVar
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
@@ -33,6 +38,7 @@ from acessilia_sdk.toolbox.clients.math import (
     CONVERT_CAPABILITY,
     RECOGNIZE_CAPABILITY,
     VERBALIZE_CAPABILITY,
+    MathRecognition,
 )
 
 T = TypeVar("T")
@@ -49,62 +55,92 @@ async def _with_math_client(
 
 
 def toolbox_recognize_formula(
-    image_bytes: bytes, *, toolbox: ToolboxConfig, raise_on_unavailable: bool = False
-) -> list[dict[str, Any]]:
-    """Recognize mathematical formulas in an image: the SDK's ``recognize_formula``.
+    image_bytes: bytes | None = None,
+    *,
+    artifact_id: str | None = None,
+    text_layer_hint: str | None = None,
+    toolbox: ToolboxConfig,
+    raise_on_unavailable: bool = False,
+) -> MathRecognition | None:
+    """Recognize the formula of one region: the SDK's ``recognize_formula``.
 
     Args:
-        image_bytes: PNG/JPEG image bytes containing a formula.
+        image_bytes: PNG/JPEG bytes of the region, for a caller that holds no
+            artifact reference (a saved crop read from disk).
+        artifact_id: the stored region -- ordinarily the artifact the render
+            returned -- which ``math.recognize@2`` takes by reference, so the
+            image is never downloaded and re-uploaded.
+        text_layer_hint: the formula's text-layer text, when it has one. The
+            capability scores every candidate against it
+            (``text_layer_agreement``) instead of the core comparing them
+            locally (#1131).
         toolbox: The run's Toolbox configuration.
         raise_on_unavailable: Raise ``MathCapabilityUnavailable`` when the
-            capability cannot serve the request, instead of returning an empty
-            list. Callers processing many crops use it to stop after one
+            capability cannot serve the request, instead of returning
+            ``None``. Callers processing many crops use it to stop after one
             outage instead of paying the timeout once per crop.
 
     Returns:
-        The LaTeX candidates, best first (``ranked_latex_candidates``): each
-        with a non-empty ``latex`` without delimiters, a ``confidence`` that
-        is a finite number or ``None``, and the ``page`` and ``bbox`` the
-        provider reported; empty when no formula was recognized or the image
-        was rejected.
+        The published ``math-recognition@2`` result: its outcome
+        (``recognized`` with ranked candidates, or ``legitimate_absence`` with
+        none), the equation number the provider separated, and the provenance.
+        ``None`` when there was no answer to read -- the image was refused, or
+        the capability could not serve it without ``raise_on_unavailable``.
 
     Raises:
         MathCapabilityUnavailable: the capability could not serve the request
             and ``raise_on_unavailable`` is true.
+        ToolboxOperationCancelled: cancellation is terminal (ADR-0035) and
+            never a fallback.
+        ToolboxProviderOutputInvalid: the provider answered outside its own
+            contract (ADR-0040), which is not "no formula".
 
     Only Toolbox errors are handled here. Anything else, such as an unusable
     endpoint configuration or a bug, propagates: turning it into "no formula"
     would hide it (P6).
     """
     try:
-        return run_sync(_recognize_formula_async(image_bytes, toolbox))
+        return run_sync(
+            _recognize_formula_async(
+                image_bytes, artifact_id, text_layer_hint, toolbox
+            )
+        )
     except ToolboxInvalidInput as exc:
         logger.info("{} rejected the image ({})", RECOGNIZE_CAPABILITY, exc)
-        return []
+        return None
     except (ToolboxOperationCancelled, ToolboxProviderOutputInvalid):
         # Cancellation is a terminal outcome (ADR-0035), and a contract
         # violation on the provider's own output is not an outage or
-        # "no formula found" (ADR-0040): returning [] would read as a decline
-        # and send the caller to the vision fallback, and wrapping either as
-        # MathCapabilityUnavailable would mark the capability unavailable --
-        # both implicit recoveries both ADRs forbid. Propagates
+        # "no formula found" (ADR-0040): returning None would read as a
+        # decline and send the caller to the vision fallback, and wrapping
+        # either as MathCapabilityUnavailable would mark the capability
+        # unavailable -- both implicit recoveries both ADRs forbid. Propagates
         # unconditionally, whatever raise_on_unavailable asks for.
         raise
     except ToolboxError as exc:
         if raise_on_unavailable:
             raise MathCapabilityUnavailable(RECOGNIZE_CAPABILITY, exc) from exc
         logger.warning("Toolbox Math recognize failed ({}), returning empty", exc)
-        return []
+        return None
 
 
 async def _recognize_formula_async(
-    image_bytes: bytes, toolbox: ToolboxConfig
-) -> list[dict[str, Any]]:
+    image_bytes: bytes | None,
+    artifact_id: str | None,
+    text_layer_hint: str | None,
+    toolbox: ToolboxConfig,
+) -> MathRecognition:
     return (
         await _with_math_client(
-            toolbox, lambda client: recognize_formula(client, image_bytes)
+            toolbox,
+            lambda client: recognize_formula(
+                client,
+                artifact_id=artifact_id,
+                image=image_bytes,
+                text_layer_hint=text_layer_hint,
+            ),
         )
-    ).candidates
+    ).recognition
 
 
 class MathCapabilityUnavailable(RuntimeError):

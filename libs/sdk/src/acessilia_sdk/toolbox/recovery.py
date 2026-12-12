@@ -16,7 +16,7 @@ from urllib.parse import quote
 import httpx
 
 from acessilia_sdk.toolbox.authority import check_operation_response_authority
-from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
+from acessilia_sdk.toolbox.capabilities import selected_capability
 from acessilia_sdk.toolbox.operation import (
     authority_ids_match,
     current_operation,
@@ -60,7 +60,11 @@ def automatic_recovery(enabled: bool = True) -> Iterator[None]:
 
 
 async def recover_result(
-    http: httpx.AsyncClient, capability_id: str, *, provider: str | None,
+    http: httpx.AsyncClient,
+    capability_id: str,
+    *,
+    provider: str | None,
+    version: int | None = None,
 ) -> dict[str, Any]:
     """GET a retained result at the original authority, with no admission POST.
 
@@ -72,7 +76,10 @@ async def recover_result(
     if operation is None or not operation.verify_authority or not operation.authority_id:
         raise ToolboxRecoveryRequired("unverified_correlation")
     try:
-        version = TOOLBOX_CAPABILITIES[capability_id].contract_version
+        spec = selected_capability(capability_id, version)
+        if spec is None:
+            raise ToolboxRecoveryRequired("unregistered_capability")
+        contract_version = spec.contract_version
         with operation_attempt():
             response = await http.get(
                 f"/v1/operations/{quote(operation.operation_id, safe='')}/result",
@@ -86,9 +93,9 @@ async def recover_result(
             result.get("operation_id") != operation.operation_id,
             not authority_ids_match(operation.authority_id, result.get("authority_id")),
             result.get("contract_version") != "operations.v1-candidate",
-            result.get("capability") != f"{capability_id}@{version}",
+            result.get("capability") != f"{capability_id}@{contract_version}",
             result.get("provider") != provider,
-            result.get("capability_version") != version,
+            result.get("capability_version") != contract_version,
             result.get("task_id", operation.task_id) != operation.task_id,
             result.get("status") != "succeeded",
         )):

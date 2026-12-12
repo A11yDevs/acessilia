@@ -12,6 +12,7 @@ from acessilia_core.observations.models import (
     CorrelatedObservation,
     ResultOutcome,
 )
+from acessilia_sdk.toolbox.clients.math import RECOGNIZE_V2_VERSION, recognition_payload
 from acessilia_sdk.toolbox.errors import ToolboxContractViolation
 from acessilia_sdk.toolbox.reference import ArtifactReference
 from acessilia_sdk.toolbox.results import LatexResult, read_result
@@ -30,10 +31,20 @@ def _validate_result(observation: CorrelatedObservation) -> None:
     if not isinstance(outcome, ResultOutcome):
         return
     call = observation.call
-    if (call.capability_id, call.capability_version) != ("math.recognize", 1):
+    # ``@1`` and ``@2`` are both bindable: a journal written before the
+    # migration keeps its ``artifact/latex@1`` payload, one written after it
+    # carries the published ``artifact/math-recognition-result@2`` document, and
+    # each is read by its own reader (#1131).
+    if call.capability_id != "math.recognize" or call.capability_version not in (
+        1,
+        RECOGNIZE_V2_VERSION,
+    ):
         raise ObservationContractError("the selected result reader does not bind this capability version")
     if outcome.payload is not None:
-        read_result(outcome.payload, LatexResult)
+        if call.capability_version == 1:
+            read_result(outcome.payload, LatexResult)
+        else:
+            recognition_payload(outcome.payload)
     if outcome.reference is not None:
         reference = ArtifactReference.from_dict(outcome.reference)
         if reference.artifact_id != reference.digest:

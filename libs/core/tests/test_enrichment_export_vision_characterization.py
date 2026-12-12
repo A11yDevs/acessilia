@@ -37,6 +37,59 @@ from acessilia_core.pipeline.handlers.inspection import (
 from acessilia_sdk.toolbox.errors import ToolboxInvalidInput
 
 
+def _crop(image: bytes = b"png", artifact_id: str = "sha256:" + "a" * 64):
+    """The crop the stage reads: bytes for the vision fallback and an artifact."""
+    from acessilia_sdk.operations.formula import FormulaCrop
+
+    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
+
+
+def _no_reading():
+    """What the seam answers for an image the Toolbox refused."""
+    return None
+
+
+def _recognizer_of(enrichment):
+    """A ``_MathRecognizer`` that resolves the step's seam on every call."""
+    from acessilia_core.pipeline.enrichment import formulas as formula_enrichment
+
+    return formula_enrichment._MathRecognizer(
+        enrichment.toolbox,
+        lambda *args, **kwargs: formula_enrichment.toolbox_recognize_formula(
+            *args, **kwargs
+        ),
+    )
+
+
+def _recognition(outcome: str = "recognized"):
+    """A published ``math-recognition@2`` answer, read by the seam."""
+    from acessilia_sdk.toolbox.clients.math import (
+        MathRecognition,
+        RecognitionCandidate,
+        RecognitionProvenance,
+    )
+
+    candidates = (
+        ()
+        if outcome == "legitimate_absence"
+        else (RecognitionCandidate("x", 0.9, None),)
+    )
+    return MathRecognition(
+        outcome=outcome,
+        candidates=candidates,
+        equation_number={"label": "", "stripped_latex": ""},
+        provenance=RecognitionProvenance(
+            capability="math.recognize",
+            capability_version=2,
+            provider="rapid-latex-ocr",
+            provider_version="1.0.4",
+            docstruct_version="0.6.2",
+            cache_hit=False,
+            recognition_mode="remote_ocr",
+        ),
+    )
+
+
 class TestPdfUaMathBisectorCharacterization:
     def test_recovers_single_bad_formula_using_suspect_partition(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -176,12 +229,12 @@ class TestFormulaEnrichmentAndVisionRetryCharacterization:
         monkeypatch.setattr(
             formula_enrichment,
             "_formula_recognition_crop",
-            lambda *_a, **_kw: (b"png-bytes", 1),
+            lambda *_a, **_kw: (_crop(), 1),
         )
         monkeypatch.setattr(
             formula_enrichment,
             "toolbox_recognize_formula",
-            lambda *_a, **_kw: [],
+            lambda *_a, **_kw: _no_reading(),
         )
 
         class FakeVision:
@@ -351,13 +404,26 @@ class TestFormulaEnrichmentAndVisionRetryCharacterization:
         )
         gate = formula_enrichment._TextLayerGate("", 0.5)
 
-        # Empty answer while recognizer available increments empty_answers.
+        # An image the Toolbox refused: no answer while the recognizer is up
+        # increments empty_answers (#1131).
         monkeypatch.setattr(
-            formula_enrichment, "toolbox_recognize_formula", lambda *_a, **_kw: []
+            formula_enrichment, "toolbox_recognize_formula", lambda *_a, **_kw: _no_reading()
         )
-        empty_reading = await enrichment._recognize_by_math(f1, b"img", 1, gate)
+        # The recognizer resolves the seam on every call, so a stand-in
+        # installed later in the test is the one it calls.
+        enrichment.recognizer = _recognizer_of(enrichment)
+        empty_reading = await enrichment._recognize_by_math(f1, _crop(), 1, gate)
         assert empty_reading.latex == ""
         assert enrichment.empty_answers == 1
+
+        # The provider's explicit absence is an answer: no candidate, and no
+        # vision fallback offered.
+        absent = _recognition(outcome="legitimate_absence")
+        monkeypatch.setattr(
+            formula_enrichment, "toolbox_recognize_formula", lambda *_a, **_kw: absent
+        )
+        absent_reading = await enrichment._recognize_by_math(f2, _crop(), 1, gate)
+        assert (absent_reading.latex, absent_reading.absent) == ("", True)
 
         # Vision returning None records model_failed and trips breaker (threshold=1).
         vision_fail = await enrichment._fallback_to_vision(f1, b"img", 1, gate)
@@ -373,11 +439,11 @@ class TestFormulaEnrichmentAndVisionRetryCharacterization:
         def raise_unavailable(*_a, **_kw):
             raise MathCapabilityUnavailable("math.recognize", RuntimeError("down"))
 
-        enrichment.recognizer = formula_enrichment._MathRecognizer(toolbox_config())
+        enrichment.recognizer = _recognizer_of(enrichment)
         monkeypatch.setattr(
             formula_enrichment, "toolbox_recognize_formula", raise_unavailable
         )
-        unavail_reading = await enrichment._recognize_by_math(f1, b"img", 1, gate)
+        unavail_reading = await enrichment._recognize_by_math(f1, _crop(), 1, gate)
         assert unavail_reading.latex == ""
         assert enrichment.recognizer.available is False
         assert f1.metadata["formula_recognition_failure"] == "recognizer_unavailable"

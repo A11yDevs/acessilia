@@ -23,6 +23,8 @@ from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
 from acessilia_core.planning import optional_report, toolbox_gate
 from acessilia_sdk.toolbox import TOOLBOX_CAPABILITIES, snapshot_from_payloads
+from acessilia_sdk.toolbox.clients.math import RECOGNIZE_V2_VERSION
+from acessilia_sdk.toolbox.clients.pdf import RENDER_V3_VERSION
 
 CONTRACT_SNAPSHOT = Path(__file__).parent / "fixtures" / "toolbox-contract.json"
 OPTIONAL = (
@@ -46,6 +48,19 @@ def _snapshot(*, without: tuple[str, ...] = ()):
         for item in payload["providers"]
     ]
     return snapshot_from_payloads(capabilities, providers, fetched_at=0.0)
+
+
+def _snapshot_versions(versions: dict[str, tuple[int, ...]]):
+    """The captured staging catalogue with only ``versions`` of each id it names.
+
+    Every other capability keeps all its published versions."""
+    payload = json.loads(CONTRACT_SNAPSHOT.read_text(encoding="utf-8"))
+    capabilities = [
+        item
+        for item in payload["capabilities"]
+        if item["version"] in versions.get(item["id"], (item["version"],))
+    ]
+    return snapshot_from_payloads(capabilities, payload["providers"], fetched_at=0.0)
 
 
 def _config(gate: str, *, detection: str = "fonts"):
@@ -123,7 +138,37 @@ def test_the_staging_catalogue_degrades_nothing() -> None:
 
     assert decision.degraded == {}
     assert set(decision.optional) == set(OPTIONAL)
-    assert decision.optional["formula-recognizer"][0][0] == toolbox_gate.capability_ref("math.recognize")
+    assert decision.optional["formula-recognizer"][0][0] == toolbox_gate.capability_ref(
+        "math.recognize", RECOGNIZE_V2_VERSION
+    )
+
+
+def test_the_formula_gate_checks_the_versions_the_handler_calls() -> None:
+    """RV-01 (#1131): the formula path calls ``math.recognize@2`` on the
+    provider its version binds, and ``pdf.render@3`` for the crop. The gate
+    used to check each id's default version, so a Toolbox publishing only the
+    older revisions was reported fully available and every crop then failed as
+    ``crop_unavailable``, while one publishing only the newer revisions was
+    reported degraded although it could serve."""
+    older = _snapshot_versions({"math.recognize": (1,), "pdf.render": (1, 2)})
+    decision = toolbox_gate.evaluate(
+        ("formula-recognizer",), older, mode="enforce", config=_config("enforce")
+    )
+
+    assert [ref for ref, _ in decision.optional["formula-recognizer"]] == [
+        toolbox_gate.capability_ref("math.recognize", RECOGNIZE_V2_VERSION),
+        toolbox_gate.capability_ref("pdf.render", RENDER_V3_VERSION),
+    ]
+    reasons = " ".join(decision.degraded["formula-recognizer"])
+    assert "math.recognize" in reasons and "v2" in reasons
+    assert "pdf.render" in reasons and "v3" in reasons
+
+    newer = _snapshot_versions({"math.recognize": (2,), "pdf.render": (3,)})
+    decision = toolbox_gate.evaluate(
+        ("formula-recognizer",), newer, mode="enforce", config=_config("enforce")
+    )
+
+    assert decision.degraded == {}
 
 
 def test_a_missing_optional_capability_degrades_without_ruling_out() -> None:

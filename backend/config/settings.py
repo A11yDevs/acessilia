@@ -348,6 +348,14 @@ class Settings:
             provider_default("toolbox_math_recognize_provider"),
         )
     )
+    # ``math.recognize@2`` binds a single provider, so it has its own key: the
+    # ``@1`` default above stays where it was (#1131, C-08).
+    toolbox_math_recognize_v2_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER",
+            provider_default("toolbox_math_recognize_v2_provider"),
+        )
+    )
     toolbox_math_provider: str = field(
         default_factory=lambda: os.getenv(
             "TOOLBOX_MATH_PROVIDER", provider_default("toolbox_math_provider")

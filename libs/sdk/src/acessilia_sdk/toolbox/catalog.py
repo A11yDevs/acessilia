@@ -31,7 +31,7 @@ from acessilia_sdk.i18n.translation import (
     catalog_for as _sdk_catalog_for,
     gettext as _sdk_gettext,
 )
-from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
+from acessilia_sdk.toolbox.capabilities import selected_capability
 from acessilia_sdk.toolbox.endpoints import ToolboxEndpoint
 from acessilia_sdk.toolbox.errors import (
     ToolboxContractViolation,
@@ -117,10 +117,15 @@ class CatalogSnapshot:
 
 @dataclass(frozen=True)
 class Requirement:
-    """A capability an operation calls, with the provider it calls it on."""
+    """A capability an operation calls, with the provider it calls it on.
+
+    ``version`` is the contract version the call names; ``None`` asks for the
+    capability id's default one, which is what a version-agnostic call gets.
+    """
 
     capability_id: str
     provider: str
+    version: int | None = None
 
 
 def snapshot_from_payloads(
@@ -227,13 +232,19 @@ def _format_versions(versions: Iterable[int]) -> str:
 
 
 def capability_unavailable_reason(
-    snapshot: CatalogSnapshot | None, capability_id: str
+    snapshot: CatalogSnapshot | None, capability_id: str, *, version: int | None = None
 ) -> str | None:
-    """Why ``capability_id`` cannot be called on ``snapshot``, ignoring providers."""
-    spec = TOOLBOX_CAPABILITIES.get(capability_id)
+    """Why ``capability_id`` cannot be called on ``snapshot``, ignoring providers.
+
+    ``version`` is the contract version the call names; ``None`` asks for the
+    id's default version, the one the single-version view of the registry
+    holds.
+    """
+    spec = selected_capability(capability_id, version)
     if spec is None:
+        name = capability_id if version is None else f"{capability_id}@{version}"
         return t("{capability_id}: outside the SDK's allowlist").format(
-            capability_id=capability_id
+            capability_id=name
         )
     if snapshot is None:
         return t("{capability_id}: Toolbox catalog unavailable").format(
@@ -256,36 +267,61 @@ def capability_unavailable_reason(
     return None
 
 
+def requirement_reasons(
+    snapshot: CatalogSnapshot | None,
+    capability_id: str,
+    provider: str,
+    *,
+    version: int | None = None,
+) -> list[str]:
+    """Why one ``(capability, provider)`` call cannot be met on ``snapshot``.
+
+    The single-call form of :func:`missing_requirements`, extended with the
+    contract version the call names: a client that calls a published revision
+    must find that revision serving its provider, not the id's default one.
+    """
+    reason = capability_unavailable_reason(snapshot, capability_id, version=version)
+    if reason is not None:
+        return [reason]
+    assert snapshot is not None
+    implemented = snapshot.bindings.get(provider)
+    if implemented is None:
+        return [
+            t("{capability_id}: provider {provider} not registered").format(
+                capability_id=capability_id, provider=provider
+            )
+        ]
+    if capability_id not in implemented:
+        return [
+            t(
+                "{capability_id}: provider {provider} does not implement the "
+                "capability"
+            ).format(capability_id=capability_id, provider=provider)
+        ]
+    return []
+
+
 def missing_requirements(
     snapshot: CatalogSnapshot | None, requirements: Iterable[Requirement]
 ) -> list[str]:
     """Why ``requirements`` cannot be met; an empty list means they all can.
 
     Without a snapshot nothing remote can be confirmed, so every requirement is
-    reported (fail closed).
+    reported (fail closed). A requirement that names no version is checked at
+    the capability id's default one; one that names a version is checked at
+    that published revision, as a client that calls it must find it serving its
+    provider.
     """
     reasons: list[str] = []
     for requirement in requirements:
-        capability_id, provider = requirement.capability_id, requirement.provider
-        reason = capability_unavailable_reason(snapshot, capability_id)
-        if reason is not None:
-            reasons.append(reason)
-            continue
-        assert snapshot is not None
-        implemented = snapshot.bindings.get(provider)
-        if implemented is None:
-            reasons.append(
-                t("{capability_id}: provider {provider} not registered").format(
-                    capability_id=capability_id, provider=provider
-                )
+        reasons.extend(
+            requirement_reasons(
+                snapshot,
+                requirement.capability_id,
+                requirement.provider,
+                version=requirement.version,
             )
-        elif capability_id not in implemented:
-            reasons.append(
-                t(
-                    "{capability_id}: provider {provider} does not implement the "
-                    "capability"
-                ).format(capability_id=capability_id, provider=provider)
-            )
+        )
     return reasons
 
 
@@ -379,5 +415,6 @@ __all__ = [
     "fetch_catalog",
     "missing_requirements",
     "read_catalog",
+    "requirement_reasons",
     "snapshot_from_payloads",
 ]

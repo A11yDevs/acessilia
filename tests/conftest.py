@@ -12,6 +12,7 @@ from tests.core_api_support import core_client  # noqa: F401
 # them the way ``tests/differential/build_cases.py`` reaches ``pddl_support``.
 from tests.differential import (  # noqa: F401
     fusion_compare_fake,
+    render_v3_math_v2_fake,
     structure_repair_fake,
     table_normalize_fake,
     visual_context_fake,
@@ -60,6 +61,19 @@ def _differential_fake_answers_fusion_compare():
     ``harness_sha256``.
     """
     fusion_compare_fake.install()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_the_newer_contracts():
+    """The differential Toolbox serves ``pdf.render@3`` and ``math.recognize@2``.
+
+    Since #1131 the Core asks for the version-3 crop and the version-2
+    recognition, so the differential fake must answer them
+    (``tests/differential/render_v3_math_v2_fake.py``); they are installed here
+    rather than in ``fake_toolbox.py`` so the recorded references keep their
+    ``harness_sha256``.
+    """
+    render_v3_math_v2_fake.install()
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -865,7 +865,10 @@ def test_interruption_during_replan_resumes_from_new_plan_without_repeating_firs
     assert resumed["canonical"]["metadata"]["pddl_unsatisfied_obligations"] == []
     assert (resumed["cacheable"], resumed["refused"]) == (True, [])
     assert resumed["calls"].get("document.structure.extract") is None
-    assert [tuple(item) for item in resumed["served"]] == [("math.recognize", "pic1"), ("vlm", "pic1")]
+    # ``math.recognize@2`` states that the region holds no formula
+    # (``legitimate_absence``), so the vision fallback is not paid for it
+    # (#1131, C-08).
+    assert [tuple(item) for item in resumed["served"]] == [("math.recognize", "pic1")]
     assert resumed["converted"] == {"E = mc^2": 1}
     assert Counter(interrupted.served) + Counter(map(tuple, resumed["served"])) == Counter(
         map(tuple, whole["served"])

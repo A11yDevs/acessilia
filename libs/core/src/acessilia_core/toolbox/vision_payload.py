@@ -11,27 +11,31 @@ from acessilia_sdk.toolbox import ToolboxError
 from acessilia_sdk.toolbox.clients import ToolboxPdfClient
 from acessilia_sdk.toolbox.clients.pdf import (
     downscale_image as _sdk_downscale_image,
-    plan_downscale,
+    raster_suffix,
+    validate_shrink_to,
 )
 
 
 async def downscale_image(
     payload: bytes, scale: float = 0.5, *, toolbox: ToolboxConfig
 ) -> bytes | None:
-    """``payload`` rendered by the Toolbox with its longest side times ``scale``.
+    """``payload`` rendered by the Toolbox bounded by the ``scale`` shrink.
 
-    Plans the render with :func:`acessilia_sdk.toolbox.clients.pdf.plan_downscale`,
-    so an image the render would not shrink returns ``None`` before a client is
-    built, and delegates dimension parsing and ``pdf.render@2`` invocation to
-    :func:`acessilia_sdk.toolbox.clients.pdf.downscale_image`, keeping
-    ``ToolboxConfig`` client lifecycle, localized logging, and best-effort
-    ``None`` recovery in the core.
+    Checks the bound with :func:`acessilia_sdk.toolbox.clients.pdf.validate_shrink_to`
+    and the payload with :func:`acessilia_sdk.toolbox.clients.pdf.raster_suffix`,
+    so a scale that asks for no reduction and bytes the render would not open
+    return ``None`` before a client is built, and delegates the decision to ``pdf.render@3``'s ``shrink_to``
+    through :func:`acessilia_sdk.toolbox.clients.pdf.downscale_image`: the
+    Toolbox, which has the page's dimensions, answers ``applied=false`` for a
+    payload already within the bound, and this returns ``None`` then. Client
+    lifecycle for ``ToolboxConfig``, localized logging and best-effort
+    ``None`` recovery stay in the core.
     """
-    try:
-        plan = plan_downscale(payload, scale)
-    except ValueError:
+    if not validate_shrink_to(scale):
         return None
-    if plan is None:
+    if raster_suffix(payload) is None:
+        # Not a PNG or JPEG: the render would refuse it, and a client is not
+        # built to learn that (issue #636).
         return None
     client = None
     try:

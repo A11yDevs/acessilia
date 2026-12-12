@@ -248,9 +248,13 @@ def test_the_snapshot_publishes_idempotent_for_every_sdk_capability(checker) -> 
     core = checker.read_core_contract()
     toolbox = checker.read_toolbox_snapshot(SNAPSHOT_PATH)
 
-    for capability, version in core.versions.items():
-        assert isinstance(toolbox.idempotent[(capability, version)], bool), capability
-    assert core.idempotent["dataset.sample"] is False
+    for capability, versions in core.versions.items():
+        for version in versions:
+            assert isinstance(toolbox.idempotent[(capability, version)], bool), (
+                capability,
+                version,
+            )
+    assert core.idempotent[("dataset.sample", 1)] is False
     assert toolbox.idempotent[("dataset.sample", 1)] is False
     assert toolbox.idempotent[("dataset.sync", 1)] is True
 
@@ -290,9 +294,9 @@ def test_a_non_boolean_idempotent_is_drift(checker, value) -> None:
 
 
 def test_idempotency_is_compared_at_the_version_the_sdk_sends(checker) -> None:
-    """pdf.render is published as @1 and @2; the SDK sends @2."""
+    """pdf.render is published as @1, @2 and @3; the SDK selects @2 and @3."""
     core = checker.read_core_contract()
-    assert core.versions["pdf.render"] == 2
+    assert core.versions["pdf.render"] == {2, 3}
 
     other_version_differs = _snapshot_with({("pdf.render", 1): False}, checker)
     assert checker.compare(core, other_version_differs)[0] == []

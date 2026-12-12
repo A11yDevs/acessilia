@@ -63,6 +63,13 @@ class MemoryCheckpoints:
         self.phases.pop(phase, None)
 
 
+def _crop(image: bytes = b"crop", artifact_id: str = "sha256:" + "a" * 64):
+    """The crop the stage reads: bytes for the vision model and an artifact."""
+    from acessilia_sdk.operations.formula import FormulaCrop
+
+    return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
+
+
 def _left(checkpoints, prefix: str, done: str) -> list[str]:
     """The elements the saved step progress has not finished, in document order.
 
@@ -242,7 +249,7 @@ def test_a_crash_mid_step_resumes_without_recognizing_the_formulas_again(monkeyp
 
     install_formula_recognizer(monkeypatch, recognize)
     monkeypatch.setattr(
-        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (element.id.encode(), 1)
+        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (_crop(element.id.encode()), 1)
     )
     checkpoints = MemoryCheckpoints()
 
@@ -286,7 +293,7 @@ def test_a_crash_mid_step_resumes_without_classifying_the_regions_again(monkeypa
 
     monkeypatch.setattr(formula_stage, "VisionAgent", Vision)
     monkeypatch.setattr(
-        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (element.id.encode(), 1)
+        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (_crop(element.id.encode()), 1)
     )
     monkeypatch.setattr(formula_method, "_enrich_formula_latex", nothing)
     manifest = _formulas(5)
@@ -357,7 +364,7 @@ def test_a_resume_after_the_classification_changed_obligations_plans_them(monkey
     monkeypatch.setattr(pddl.PddlAccessibilityOrchestrator, "_run_executor", run_executor)
     monkeypatch.setattr(formula_stage, "VisionAgent", Vision)
     monkeypatch.setattr(
-        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (element.id.encode(), 1)
+        formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (_crop(element.id.encode()), 1)
     )
     monkeypatch.setattr(formula_method, "_enrich_formula_latex", nothing)
     ids = ["f-1", "f-2", "f-3", "f-4"]

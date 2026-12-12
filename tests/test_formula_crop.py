@@ -55,45 +55,57 @@ def _formula(
 
 
 def test_the_box_is_rendered_at_200_dpi(fake_toolbox_render, pdf) -> None:
-    image, page_number = formula_stage._formula_recognition_crop(
+    crop, page_number = formula_stage._formula_recognition_crop(
         pdf, _formula(), media_type="application/pdf",
         toolbox=toolbox_config(),
     )
 
     assert page_number == 1
-    assert image is not None and image.startswith(b"\x89PNG")
+    assert crop is not None and crop.image is not None
+    assert crop.image.startswith(b"\x89PNG")
+    assert crop.artifact_id is not None
     assert fake_toolbox_render.parameters == [
         {
             "page_number": 1,
             "dpi": 200,
-            "clip": {"left": 10.0, "top": 20.0, "right": 110.0, "bottom": 70.0, "origin": "TOPLEFT"},
+            "raw_clip": {
+                "left": 10.0,
+                "top": 20.0,
+                "right": 110.0,
+                "bottom": 70.0,
+                "coord_origin": "TOPLEFT",
+            },
+            "clip_min_side": 4.0,
+            "clip_policy": "best_effort",
         }
     ]
     assert fake_toolbox_render.requests[-1]["media_type"] == "application/pdf"
 
 
 def test_a_bottom_left_box_is_sent_with_its_origin(fake_toolbox_render, pdf) -> None:
-    image, _ = formula_stage._formula_recognition_crop(pdf, _formula(box=(10, 822, 110, 772), origin="BOTTOMLEFT"), toolbox=toolbox_config())
+    crop, _ = formula_stage._formula_recognition_crop(pdf, _formula(box=(10, 822, 110, 772), origin="BOTTOMLEFT"), toolbox=toolbox_config())
 
-    assert image is not None
-    assert fake_toolbox_render.parameters[-1]["clip"]["origin"] == "BOTTOMLEFT"
+    assert crop is not None and crop.image is not None
+    assert (
+        fake_toolbox_render.parameters[-1]["raw_clip"]["coord_origin"] == "BOTTOMLEFT"
+    )
 
 
 def test_a_stored_source_is_referenced_instead_of_uploaded(fake_toolbox_render, pdf) -> None:
     stored = "sha256:" + hashlib.sha256(pdf.read_bytes()).hexdigest()
     fake_toolbox_render.sources[stored] = (pdf.read_bytes(), "application/pdf")
 
-    image, _ = formula_stage._formula_recognition_crop(pdf, _formula(), artifact_id=stored, toolbox=toolbox_config())
+    crop, _ = formula_stage._formula_recognition_crop(pdf, _formula(), artifact_id=stored, toolbox=toolbox_config())
 
-    assert image is not None
+    assert crop is not None and crop.image is not None
     assert [request["artifact_id"] for request in fake_toolbox_render.requests] == [stored]
 
 
 def test_a_source_the_toolbox_lost_is_sent_again(fake_toolbox_render, pdf) -> None:
     """The fake records only the requests it serves: the resent file is the one."""
-    image, _ = formula_stage._formula_recognition_crop(pdf, _formula(), artifact_id=UNKNOWN_SOURCE, toolbox=toolbox_config())
+    crop, _ = formula_stage._formula_recognition_crop(pdf, _formula(), artifact_id=UNKNOWN_SOURCE, toolbox=toolbox_config())
 
-    assert image is not None
+    assert crop is not None and crop.image is not None
     assert [request["artifact_id"] for request in fake_toolbox_render.requests] == [None]
 
 
@@ -103,7 +115,8 @@ def test_a_saved_region_crop_is_reused_without_a_render(fake_toolbox_render, pdf
     element = _formula()
     element.metadata["region_crop"] = str(saved)
 
-    assert formula_stage._formula_recognition_crop(pdf, element, toolbox=toolbox_config()) == (b"saved-crop", 1)
+    crop, page = formula_stage._formula_recognition_crop(pdf, element, toolbox=toolbox_config())
+    assert (crop.image, crop.artifact_id, page) == (b"saved-crop", None, 1)
     assert fake_toolbox_render.requests == []
 
 
@@ -111,9 +124,9 @@ def test_an_unreadable_saved_crop_falls_back_to_the_render(fake_toolbox_render, 
     element = _formula()
     element.metadata["region_crop"] = str(tmp_path / "missing.png")
 
-    image, page_number = formula_stage._formula_recognition_crop(pdf, element, toolbox=toolbox_config())
+    crop, page_number = formula_stage._formula_recognition_crop(pdf, element, toolbox=toolbox_config())
 
-    assert image is not None and page_number == 1
+    assert crop is not None and crop.image is not None and page_number == 1
     assert len(fake_toolbox_render.requests) == 1
 
 
@@ -121,7 +134,10 @@ def test_a_formula_without_a_page_is_not_rendered(fake_toolbox_render, pdf) -> N
     element = build_element("formula-0", "formula")
     element.page_number = None
 
-    assert formula_stage._formula_recognition_crop(pdf, element, toolbox=toolbox_config()) == (None, 0)
+    assert formula_stage._formula_recognition_crop(pdf, element, toolbox=toolbox_config()) == (
+        None,
+        0,
+    )
     assert fake_toolbox_render.requests == []
 
 
@@ -154,8 +170,35 @@ def test_an_unusable_box_is_silent_whatever_the_source(
     assert messages == []
 
 
-def test_a_sliver_of_a_region_is_not_a_formula_crop(fake_toolbox_render, pdf) -> None:
-    assert formula_stage._formula_recognition_crop(pdf, _formula(box=(10, 20, 12, 70)), toolbox=toolbox_config()) == (None, 1)
+def test_a_sliver_of_a_region_is_expanded_to_the_minimum_side(
+    fake_toolbox_render, pdf
+) -> None:
+    """``clip_min_side`` is the Toolbox's: it grows the region, it does not drop it (#1131)."""
+    crop, _ = formula_stage._formula_recognition_crop(
+        pdf, _formula(box=(10, 20, 12, 70)), toolbox=toolbox_config()
+    )
+
+    assert crop is not None and crop.clip is not None
+    left, top, right, bottom = crop.clip
+    assert right - left >= 4.0
+    assert len(fake_toolbox_render.requests) == 1
+    assert fake_toolbox_render.parameters[-1]["clip_min_side"] == 4.0
+
+
+def test_a_page_thinner_than_the_minimum_leaves_no_crop(fake_toolbox_render, tmp_path) -> None:
+    """A page the minimum cannot fit is the one region the crop still refuses."""
+    source = tmp_path / "thin.pdf"
+    document = fitz.open()
+    page = document.new_page(width=2, height=842)
+    page.insert_text((0, 50), "|", fontsize=8)
+    document.save(source)
+    document.close()
+
+    crop, page_number = formula_stage._formula_recognition_crop(
+        source, _formula(box=(0, 20, 2, 70)), toolbox=toolbox_config()
+    )
+
+    assert (crop, page_number) == (None, 1)
     assert len(fake_toolbox_render.requests) == 1
 
 

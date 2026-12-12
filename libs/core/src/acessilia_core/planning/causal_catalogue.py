@@ -3,8 +3,8 @@
 The availability decision of a run (``toolbox_gate.decide``) offers the
 capabilities the 2.4 methods require, so it says nothing about the pilot's
 own calls. The pilot evaluates them on the **same** catalogue snapshot, with
-the same check (``missing_requirements``) and the providers the run calls
-(``toolbox_gate.causal_pilot_requirements``):
+the same check (:func:`toolbox_gate.requirement_reasons`) and the providers the
+run calls (:func:`causal_pilot_requirements` below):
 
 - a capability the snapshot publishes at the version the client expects, on
   a provider that implements it, is offered as ``capability@version``;
@@ -28,11 +28,8 @@ from typing import Any
 
 from acessilia_core.config import CoreConfig
 from acessilia_core.planning.causal_formulas import core_capability_refs, refs_digest
-from acessilia_core.planning.toolbox_gate import (
-    capability_ref,
-    causal_pilot_requirements,
-)
-from acessilia_sdk.toolbox import CatalogSnapshot, missing_requirements
+from acessilia_core.planning.toolbox_gate import _provider, capability_ref
+from acessilia_sdk.toolbox import CatalogSnapshot, requirement_reasons
 
 #: Why the core's vision reader is withheld from a run without one.
 NO_VISION_READER = "no vision reader for formulas is configured"
@@ -66,6 +63,47 @@ class CausalCatalogue:
         }
 
 
+#: The setting each causal-pilot capability is called on. A capability whose
+#: version selects the provider resolves it in :func:`_pilot_provider_key`.
+_PILOT_PROVIDER_KEYS = {
+    "pdf.render": "toolbox_pdf_provider",
+    "math.convert": "toolbox_math_provider",
+    "math.verbalize": "toolbox_math_provider",
+}
+
+
+def _pilot_provider_key(capability_id: str, version: int) -> str | None:
+    """The provider setting of one pilot call, ``None`` for a core-served one."""
+    if capability_id == "math.recognize":
+        # ``@2`` binds a single provider on its own key; ``@1`` keeps the
+        # setting it always had (#1131).
+        return (
+            "toolbox_math_recognize_v2_provider"
+            if version >= 2
+            else "toolbox_math_recognize_provider"
+        )
+    return _PILOT_PROVIDER_KEYS.get(capability_id)
+
+
+def causal_pilot_requirements(config: CoreConfig) -> list[tuple[str, int, str]]:
+    """The causal formula pilot's Toolbox calls: capability, version and provider (#934, #1012).
+
+    The version of each call is the one the pilot's own fragments bind
+    (``causal_formulas.pilot_capability_bindings``), so the plan and the
+    catalogue the plan is composed against cannot disagree about it (#1131).
+    The providers are the ones the 2.4 methods that make the same calls use.
+    ``causal_catalogue`` evaluates them on the run's catalogue snapshot.
+    """
+    from acessilia_core.planning.causal_formulas import pilot_capability_bindings
+
+    requirements = []
+    for capability, version in pilot_capability_bindings():
+        key = _pilot_provider_key(capability, version)
+        if key is not None:
+            requirements.append((capability, version, _provider(config, key)))
+    return requirements
+
+
 def causal_catalogue(
     snapshot: CatalogSnapshot | None, config: CoreConfig, *, vision_reader: bool
 ) -> CausalCatalogue:
@@ -77,9 +115,13 @@ def causal_catalogue(
         )
     offered: set[str] = set()
     withheld: dict[str, tuple[str, ...]] = {}
-    for requirement in causal_pilot_requirements(config):
-        ref = capability_ref(requirement.capability_id)
-        reasons = missing_requirements(snapshot, [requirement])
+    for capability_id, version, provider in causal_pilot_requirements(config):
+        # Each call is checked at the exact version its fragment binds, so a
+        # Toolbox publishing a different one withholds that ref (#1131).
+        ref = capability_ref(capability_id, version)
+        reasons = requirement_reasons(
+            snapshot, capability_id, provider, version=version
+        )
         if reasons:
             withheld[ref] = tuple(reasons)
         else:

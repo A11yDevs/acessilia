@@ -74,13 +74,13 @@ def _amend_optional_method(
         return
     wanted = calls(manifest, config)
     pairs = sorted(
-        {(capability_ref(item.capability_id), item.provider) for item in wanted}
+        {(capability_ref(item.capability_id, item.version), item.provider) for item in wanted}
     )
     if pairs:
         optional[method] = sorted({*optional.get(method, []), *pairs})
     reasons: list[str] = []
     for item in wanted:
-        pair = (capability_ref(item.capability_id), item.provider)
+        pair = (capability_ref(item.capability_id, item.version), item.provider)
         if evidence is None or pair not in evidence:
             unknown.append(pair)
             continue
