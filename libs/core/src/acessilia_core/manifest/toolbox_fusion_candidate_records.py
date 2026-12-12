@@ -30,6 +30,15 @@ def candidate_result_bytes(result: bytes | str | dict[str, Any]) -> bytes:
     return canonical_json(result).encode("utf-8")
 
 
+def fusion_policy_dict(policy: Any) -> dict:
+    """The JSON-ready policy the reuse record stores (ADR-0016, #544)."""
+    from dataclasses import asdict
+
+    from docstruct.policy import FusionPolicy
+
+    return asdict(policy or FusionPolicy())
+
+
 def persist_fusion_candidate(
     source_path: Path,
     exchange: Any,

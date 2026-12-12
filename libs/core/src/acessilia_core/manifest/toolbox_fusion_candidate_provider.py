@@ -9,6 +9,13 @@ exchange for :func:`~acessilia_core.pipeline.fusion.consume_fusion_candidate` to
 verify. It never adopts the candidate itself: the caller (``ToolboxManifestExtractor``)
 decides whether and when to retain or adopt it, same as any other injected provider.
 
+The call is a journaled remote operation like the extraction calls (#1124):
+its slot, sealed request fingerprint and authority binding come from
+:func:`acessilia_core.ports.remote_operation`, so the SDK sends the ADR-0019
+correlation headers, F9 automatic recovery reads a retained outcome instead of
+admitting the call again, and ``verify_authority`` (ADR-0041) applies when the
+run enables it.
+
 ``document_id``/``revision`` are opaque, content-addressed strings: this
 preparatory seam has no Core logical identity to offer them (per
 ``FusionCandidateInvocation``'s own docstring), so both are derived from the
@@ -49,6 +56,12 @@ from acessilia_core.pipeline.fusion import (
     FusionCandidateInvocation,
     FusionCandidateProvider,
 )
+from acessilia_core.ports import (
+    CallOperationSlot,
+    RemoteOperations,
+    operation_fingerprint,
+    remote_operation,
+)
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxFusionCandidateClient
@@ -56,6 +69,14 @@ from acessilia_sdk.toolbox.clients import ToolboxFusionCandidateClient
 #: The only revision this preparatory seam requests; it carries no meaning
 #: beyond "stable, non-empty string" (see module docstring).
 _REVISION = "1"
+
+#: The capability id the SDK client and the operation journal name.
+_CAPABILITY = "document.fusion.candidate"
+
+#: The journal slot of the one candidate call per extraction (ADR-0019). Fixed,
+#: not per-request: a retry or a resumed job must find the row the original
+#: attempt reserved, and one extraction makes at most one candidate call.
+_CANDIDATE_OPERATION_SLOT = CallOperationSlot("fusion_candidate")
 
 
 def _source(result: dict[str, Any]) -> dict[str, Any]:
@@ -87,20 +108,54 @@ def _build_request(invocation: FusionCandidateInvocation) -> dict[str, Any]:
     }
 
 
-async def _fetch_candidate(toolbox: ToolboxConfig, request: dict[str, Any]) -> dict[str, Any]:
+async def _fetch_candidate(
+    toolbox: ToolboxConfig,
+    request: dict[str, Any],
+    operations: RemoteOperations | None,
+) -> dict[str, Any]:
     client = make_toolbox_client(ToolboxFusionCandidateClient, toolbox)
     try:
-        return await client.candidate(request, use_remote_cache=toolbox.use_remote_cache)
+        # Sealed before the call from the request's own content digest, so a
+        # retry or a resumed job re-derives the same fingerprint and can only
+        # reuse the journaled row, never admit a different command under it.
+        fingerprint = operation_fingerprint(
+            _CAPABILITY,
+            input_digest=request["context"]["input_digest"],
+            use_remote_cache=toolbox.use_remote_cache,
+        )
+        # The same correlation every other Toolbox call gets (#1124): the
+        # operation id and authority are journaled before submission, the
+        # SDK sends the ADR-0019 headers, F9 recovery reads the retained
+        # outcome instead of admitting the call again, and the AR-02 authority
+        # confirmation runs when the run opted into it.
+        with remote_operation(
+            operations,
+            _CANDIDATE_OPERATION_SLOT,
+            authority=getattr(client, "authority_id", None),
+            capability=_CAPABILITY,
+            request_fingerprint=fingerprint,
+            verify_authority=toolbox.verify_authority,
+        ):
+            return await client.candidate(
+                request, use_remote_cache=toolbox.use_remote_cache
+            )
     finally:
         await client.close()
 
 
-def make_toolbox_fusion_candidate_provider(toolbox: ToolboxConfig) -> FusionCandidateProvider:
+def make_toolbox_fusion_candidate_provider(
+    toolbox: ToolboxConfig,
+    operations: RemoteOperations | None = None,
+) -> FusionCandidateProvider:
     """A :data:`FusionCandidateProvider` bound to ``toolbox`` for one extraction call.
 
     Builds and closes its own Toolbox client per invocation, matching the
     extractor's existing per-call client lifecycle (``extract()``'s primary
-    and secondary structure clients). Never returns ``None`` once called: a
+    and secondary structure clients). ``operations`` is the job's registry of
+    remote calls (ADR-0019): the candidate call is journaled in it like the
+    extraction calls, so F9 automatic recovery can retrieve a retained
+    outcome and the call carries the correlation headers. ``None`` (outside a
+    job) keeps the call journal-free. Never returns ``None`` once called: a
     failing or unavailable capability raises instead, with its original SDK
     exception type for a transport failure, so a provider error stays
     terminal rather than a silent local fallback (module docstring, #804
@@ -110,7 +165,7 @@ def make_toolbox_fusion_candidate_provider(toolbox: ToolboxConfig) -> FusionCand
 
     def provider(invocation: FusionCandidateInvocation) -> FusionCandidateExchange | None:
         request = _build_request(invocation)
-        envelope = run_sync(_fetch_candidate(toolbox, request))
+        envelope = run_sync(_fetch_candidate(toolbox, request, operations))
         document = envelope.get("document") if isinstance(envelope, dict) else None
         if not isinstance(document, dict):
             raise FusionCandidateError(
@@ -131,6 +186,7 @@ def effective_fusion_candidate_provider(
     explicit: FusionCandidateProvider | None,
     fusion_config: FusionConfig,
     toolbox_config: ToolboxConfig,
+    operations: RemoteOperations | None = None,
 ) -> FusionCandidateProvider | None:
     """The seam ``_fuse_dual_extractions`` passes to the candidate producer.
 
@@ -139,14 +195,15 @@ def effective_fusion_candidate_provider(
     construction -- decides: only a dual-provider bootstrap run with
     ``candidate_enabled`` set (#804 F1b/C-01, #1117) gets a real Toolbox-backed
     provider, built fresh from this call's ``toolbox_config`` the same way the
-    primary/secondary structure clients are. ``None`` (the default) keeps
-    today's local fusion as the only producer, unchanged.
+    primary/secondary structure clients are, and bound to the job's
+    ``operations`` registry (#1124). ``None`` (the default) keeps today's
+    local fusion as the only producer, unchanged.
     """
     if explicit is not None:
         return explicit
     if not fusion_config.candidate_enabled:
         return None
-    return make_toolbox_fusion_candidate_provider(toolbox_config)
+    return make_toolbox_fusion_candidate_provider(toolbox_config, operations)
 
 
 __all__ = ["effective_fusion_candidate_provider", "make_toolbox_fusion_candidate_provider"]
