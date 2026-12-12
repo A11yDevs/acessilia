@@ -445,10 +445,11 @@ def test_the_method_annotates_with_the_manifest_media_facts(monkeypatch) -> None
     not the run's services (#847)."""
     _answers(monkeypatch, {"p-1": _description("A chart.")})
     seen: list = []
-    monkeypatch.setattr(
-        picture_stage, "_annotate_visual_text_ownership",
-        lambda manifest, media_facts=None: seen.append(media_facts),
-    )
+    async def annotate(manifest, media_facts=None, **_kwargs):
+        seen.append(media_facts)
+        return True
+
+    monkeypatch.setattr(picture_stage, "_annotate_visual_text_ownership", annotate)
     manifest = _pictures_manifest("p-1")
     manifest.extractor.configuration["media_facts"] = {
         "document_artifact": False,

@@ -80,6 +80,8 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_fusion_candidate_provider": "docstruct-fusion",
     "toolbox_fusion_compare_provider": "docstruct-fusion",
     "toolbox_structure_repair_provider": "docstruct-structure",
+    "toolbox_visual_context_provider": "docstruct-visual",
+    "toolbox_table_normalize_provider": "docstruct-tables",
 }
 
 #: Default provider for each provider key of a Toolbox route that is not a
@@ -118,9 +120,11 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('document.ocr.page', 1): ('page-transcription@1', True),
     ('document.structure.extract', 1): ('structured-document@1', True),
     ('document.structure.repair', 1): ('structure-repair-result@1', True),
+    ('document.table.normalize', 1): ('table-normalize-result@1', True),
     ('document.text.normalize', 1): ('text-normalization-result@1', True),
     ('document.text.repair_unicode', 1): ('unicode-repair-result@1', True),
     ('document.text.spans', 1): ('text-spans@1', True),
+    ('document.visual.context', 1): ('visual-context-result@1', True),
     ('image.page.orient', 1): ('page-orientation@1', True),
     ('math.convert', 2): ('mathml@1', True),
     ('math.recognize', 1): ('latex@1', True),
@@ -176,6 +180,20 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     ),
     _selected(
         "document.layout.analyze", 1, "Análise de layout", provider_key="toolbox_layout_provider"
+    ),
+    # The visual-text analysis the Core used to compute locally (#804 F2/F3,
+    # C-10 of the accepted design, #1135): ownership, picture context and the
+    # description deduplication. Evidence only; the Core adopts and mutates.
+    _selected(
+        "document.visual.context", 1, "Visual context",
+        provider_key="toolbox_visual_context_provider",
+    ),
+    # The table computations the Core used to run locally (#804 F2/F3, C-10 of
+    # the accepted design, #1135): garble, backfill, normalization and the
+    # reread comparison. Evidence only; the Core keeps, replaces or reviews.
+    _selected(
+        "document.table.normalize", 1, "Table normalization",
+        provider_key="toolbox_table_normalize_provider",
     ),
     _selected("pdf.split", 1, "Divisão de PDF", provider_key="toolbox_pdf_provider"),
     # Version 2: clip, size bound, raster inputs, PNG by reference.

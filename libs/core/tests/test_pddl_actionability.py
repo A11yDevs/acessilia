@@ -326,7 +326,9 @@ class TestPandocTableValidates:
             [_obligation("linearize-table", ["el-1"], ["pandoc-table"])],
         )
 
-        result = _handle_pandoc_table_method(manifest, "o-1")
+        result = _handle_pandoc_table_method(
+            manifest, "o-1", config=core_config(), ports=RunPorts.none()
+        )
 
         assert result.success is False
         assert "el-1" in (result.message or "")
@@ -337,7 +339,12 @@ class TestPandocTableValidates:
             [_obligation("linearize-table", ["el-1"], ["pandoc-table"])],
         )
 
-        assert _handle_pandoc_table_method(manifest, "o-1").success is True
+        assert (
+            _handle_pandoc_table_method(
+                manifest, "o-1", config=core_config(), ports=RunPorts.none()
+            ).success
+            is True
+        )
 
 
 class TestHumanReviewIsTerminalEscalation:

@@ -1,0 +1,302 @@
+"""Shared plumbing of the two docstruct Toolbox capabilities (#1135, C-10).
+
+``document.visual.context@1`` and ``document.table.normalize@1`` publish the
+same envelope rules (one flat, closed object per operation, every property
+required unless stated otherwise) and the same binding shape
+(``request_fingerprint``, ``input_digest`` and
+``versions{composition, provider, docstruct}``). This module holds what both
+Core seams
+(:mod:`acessilia_core.manifest.toolbox_visual_context` and
+:mod:`acessilia_core.manifest.toolbox_table_normalize`) verify and classify the
+same way, so the two cannot drift:
+
+- the request digest the capability echoes (``sha256`` of the canonical JSON of
+  the request without ``contract`` and ``operation``), computed by the Core
+  before the call, which is the key the durable record needs (H1, spec §9);
+- the ``ToolboxProviderOutputInvalid`` conditions of the shared envelope;
+- the error classes of spec §8.1 (always propagate) and §8.2.1 (deterministic
+  rejection of the input, which a rerun would answer the same; anything else is
+  transient or the capability's own side and may be retried by a new
+  execution).
+
+Neither seam falls back to a local computation: the docstruct functions these
+capabilities replace left the Core with this migration (spec §7 of #1135).
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any
+
+from acessilia_core.hashing import json_sha256
+from acessilia_core.ports import CallOperationSlot
+from acessilia_core.remote_call_correlation import (
+    call_request_fingerprint,
+    call_target_slot,
+)
+from acessilia_sdk.toolbox.errors import (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
+    ToolboxInvalidInput,
+    ToolboxOperationCancelled,
+    ToolboxOperationWaitTimeout,
+    ToolboxProviderOutputInvalid,
+    ToolboxUnsupportedMediaType,
+    ToolboxUploadTooLarge,
+)
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
+
+#: Errors whose outcome the Core cannot know, plus the ones it never converts
+#: into a method failure (spec §8.1 of #1135; ADR-0040): an authority refusal, a
+#: cancellation, a wait timeout, a pending recovery and an answer that violates
+#: its own published contract all propagate. A cancellation and a contract
+#: violation are decided outcomes, so their record is written before the error
+#: leaves; a wait timeout and a recovery keep it unwritten.
+PROPAGATING_ERRORS: tuple[type[Exception], ...] = (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
+    ToolboxOperationCancelled,
+    ToolboxOperationWaitTimeout,
+    ToolboxProviderOutputInvalid,
+    ToolboxRecoveryRequired,
+)
+
+#: Errors whose outcome the Core cannot know (spec §9): no durable state is
+#: written for them, because the call may still be running or may have answered.
+UNKNOWN_OUTCOME_ERRORS: tuple[type[Exception], ...] = (
+    ToolboxOperationWaitTimeout,
+    ToolboxRecoveryRequired,
+)
+
+#: Re-sending the same input would answer the same (spec §8.2.1): the input was
+#: rejected, not the provider's availability. The order of the ``isinstance``
+#: checks matters -- ``ToolboxInvalidInput`` is a ``ToolboxCapabilityError`` and
+#: ``ToolboxProviderOutputInvalid`` a ``ToolboxContractViolation`` -- so the
+#: contract violation is classified before this tuple is consulted.
+DETERMINISTIC_ERRORS: tuple[type[Exception], ...] = (
+    ToolboxInvalidInput,
+    ToolboxUploadTooLarge,
+    ToolboxUnsupportedMediaType,
+    ValueError,
+)
+
+#: The keys every published ``binding.versions`` of the two capabilities names.
+VERSION_KEYS: tuple[str, ...] = ("composition", "provider", "docstruct")
+
+
+@asynccontextmanager
+async def open_client(client_cls: type[Any], toolbox: Any) -> AsyncIterator[Any]:
+    """One capability client for one logical operation, closed afterwards."""
+    from acessilia_core.toolbox.toolbox_client import make_toolbox_client
+
+    client = make_toolbox_client(client_cls, toolbox)
+    try:
+        yield client
+    finally:
+        await client.close()
+
+
+class OutcomeMixin:
+    """What both seams' outcomes share: the answer, the failure and ``ok``."""
+
+    failure: Any
+    answer: Any
+
+    @property
+    def ok(self) -> bool:
+        """Whether the operation produced an answer the caller may adopt."""
+        return self.failure is None and self.answer is not None
+
+
+def digest(value: Any) -> str:
+    """``sha256:`` over the Core's canonical JSON serialization of ``value``."""
+    return "sha256:" + json_sha256(value)
+
+
+def request_digest(request: Mapping[str, Any]) -> str:
+    """The ``binding.input_digest`` the capability echoes for ``request`` (H1).
+
+    The published rule: the digest of the request content without ``contract``
+    and ``operation``. The Core computes it before the call, so a record of a
+    failed call still has its key.
+    """
+    content = {
+        key: value
+        for key, value in request.items()
+        if key not in ("contract", "operation")
+    }
+    return digest(content)
+
+
+@dataclass(frozen=True)
+class VerifiedBinding:
+    """The evidence of one answer: what produced it (spec §4.1 of #1135)."""
+
+    request_fingerprint: str
+    input_digest: str
+    versions: dict[str, str]
+
+
+def verified_binding(
+    document: Mapping[str, Any],
+    request: Mapping[str, Any],
+    *,
+    composition: str,
+    capability: str,
+) -> VerifiedBinding:
+    """The answer's ``binding``, verified against the request it answers.
+
+    A binding that does not echo the request's digest, that omits a published
+    version, or that was produced by another composition is a contract
+    violation, never a result to apply (ADR-0032 item 6).
+    """
+    binding = document.get("binding")
+    if not isinstance(binding, Mapping):
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox {capability} capability answered without a binding"
+        )
+    versions = binding.get("versions")
+    if not isinstance(versions, Mapping):
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox {capability} capability answered without binding.versions"
+        )
+    checked = {key: versions.get(key) for key in VERSION_KEYS}
+    if not all(isinstance(value, str) and value for value in checked.values()):
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox {capability} capability answered without the published "
+            f"binding.versions ({', '.join(VERSION_KEYS)})"
+        )
+    expected = request_digest(request)
+    if binding.get("input_digest") != expected:
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox {capability} capability answered a binding whose "
+            f"input_digest {binding.get('input_digest')!r} is not the request's {expected!r}"
+        )
+    fingerprint = binding.get("request_fingerprint")
+    if not isinstance(fingerprint, str) or not fingerprint.startswith("sha256:"):
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox {capability} capability answered without a request "
+            f"fingerprint ({fingerprint!r})"
+        )
+    if checked["composition"] != composition:
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox {capability} capability answered composition "
+            f"{checked['composition']!r}, not {composition!r}"
+        )
+    return VerifiedBinding(
+        request_fingerprint=fingerprint,
+        input_digest=expected,
+        versions={key: str(value) for key, value in checked.items()},
+    )
+
+
+def verified_document(
+    envelope: Any, *, contract: str, operation: str, capability: str
+) -> dict[str, Any]:
+    """The payload of one response envelope, verified as the expected answer."""
+    document = envelope.get("document") if isinstance(envelope, Mapping) else None
+    if not isinstance(document, dict):
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox {capability} capability answered without a document object"
+        )
+    if document.get("contract") != contract:
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox {capability} capability answered with contract "
+            f"{document.get('contract')!r}, not {contract!r}"
+        )
+    if document.get("operation") != operation:
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox {capability} capability answered operation "
+            f"{document.get('operation')!r}, not {operation!r}"
+        )
+    return document
+
+
+def retryable(error: BaseException) -> bool:
+    """Whether the same call, sent again by a new execution, may succeed.
+
+    A transient or capability-side failure may be retried; a deterministic
+    rejection of the input, and an answer that violates its own contract, may
+    not (spec §8.2.1 of #1135).
+    """
+    if isinstance(error, ToolboxProviderOutputInvalid):
+        return False
+    return not isinstance(error, DETERMINISTIC_ERRORS)
+
+
+def terminal_state(error: BaseException) -> str:
+    """The canonical record state of a failed call (spec §9 of #1135).
+
+    A contract violation and an authority refusal are the Core's own failure to
+    trust the answer -- ``failed``; a rejection or an outage that the processing
+    continued past is ``degraded``, unless the caller decides the method refuses
+    (then it passes ``failed`` itself).
+    """
+    return "failed" if isinstance(error, ToolboxProviderOutputInvalid) else "degraded"
+
+
+__all__ = [
+    "DETERMINISTIC_ERRORS",
+    "PROPAGATING_ERRORS",
+    "UNKNOWN_OUTCOME_ERRORS",
+    "VERSION_KEYS",
+    "VerifiedBinding",
+    "digest",
+    "journal_identity",
+    "manifest_revision",
+    "open_client",
+    "OutcomeMixin",
+    "request_digest",
+    "retryable",
+    "terminal_state",
+    "verified_binding",
+    "verified_document",
+]
+
+
+def manifest_revision(raw: Any) -> int:
+    """The manifest revision the journal needs: a positive integer."""
+    try:
+        revision = int(raw)
+    except (TypeError, ValueError):
+        return 1
+    return revision if revision >= 1 else 1
+
+
+def journal_identity(
+    *,
+    capability: str,
+    operation: str,
+    request: Mapping[str, Any],
+    manifest_id: str,
+    revision: Any,
+    target_id: str,
+) -> tuple[CallOperationSlot, str]:
+    """The journal slot and the sealed binding of one call, known before it runs.
+
+    The slot is deterministic per (call, request content, target), so a retry or
+    a resume reuses the journal's row; the fingerprint is the Core's own seal of
+    the command it is about to send (spec §9 of #1135). The SDK computes
+    neither.
+    """
+    input_digest = request_digest(request)
+    return (
+        call_target_slot(f"{capability}:{target_id}", f"{operation}:{input_digest}"),
+        call_request_fingerprint(
+            capability=capability,
+            request_fingerprint=digest(
+                {"request": request, "operation": operation}
+            ),
+            input_fingerprint=input_digest,
+            context_fingerprint=digest(
+                {"capability": capability, "operation": operation}
+            ),
+            manifest_id=manifest_id,
+            manifest_revision=manifest_revision(revision),
+            target_id=target_id,
+        ),
+    )

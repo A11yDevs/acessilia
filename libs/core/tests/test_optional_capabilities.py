@@ -117,9 +117,17 @@ def _cache(monkeypatch, *, without=()):
     monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
 
 
-def test_a_method_is_required_or_optional_never_both() -> None:
-    assert not set(toolbox_gate.METHOD_OPTIONAL_CAPABILITIES) & set(toolbox_gate.METHOD_TOOLBOX_REQUIREMENTS)
+def test_an_optional_method_may_also_declare_a_required_capability() -> None:
+    """#1135: ``picture-description`` needs the visual-context capability and its
+    crop stays optional, so the two maps may overlap.
+
+    The required call rules the method out when the catalogue lacks it; the
+    optional ones only mark it degraded. Both are reported apart.
+    """
     assert set(OPTIONAL) <= set(toolbox_gate.METHOD_OPTIONAL_CAPABILITIES)
+    assert set(toolbox_gate.METHOD_OPTIONAL_CAPABILITIES) & set(
+        toolbox_gate.METHOD_TOOLBOX_REQUIREMENTS
+    ) == {"picture-description"}
     for method, calls in toolbox_gate.METHOD_OPTIONAL_CAPABILITIES.items():
         assert method in METHOD_HANDLERS, method
         assert all(item.capability_id in TOOLBOX_CAPABILITIES for item in calls(None, core_config())), method
@@ -173,7 +181,8 @@ def test_a_missing_optional_capability_degrades_without_ruling_out() -> None:
     assert set(decision.degraded) == set(RENDERING)
     assert all("pdf.render" in " ".join(reasons) for reasons in decision.degraded.values())
     assert decision.blocked == {}
-    assert not set(decision.catalogue_facts().requirements) & set(OPTIONAL)
+    # Only the capability #1135 made a requirement is one; the crop stays optional.
+    assert set(decision.catalogue_facts().requirements) & set(OPTIONAL) == {"picture-description"}
     metadata = decision.to_metadata()
     assert set(metadata["degraded_methods"]) == set(RENDERING)
     assert metadata["applied"] is False
@@ -539,7 +548,7 @@ def test_a_missing_evidence_marks_the_report_partial(monkeypatch) -> None:
     initial = _manifest(
         "application/pdf",
         [picture],
-        [build_obligation("tailjoin", ["p-1"], ["pandoc-table", "human-review"])],
+        [build_obligation("describe-image", ["p-1"], ["vision-description", "human-review"])],
     )
     decision = asyncio.run(toolbox_gate.decide(initial, config))
     assert decision.optional_evidence is None

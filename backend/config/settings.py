@@ -419,6 +419,21 @@ class Settings:
             provider_default("toolbox_structure_repair_provider"),
         )
     )
+    # The visual-text analysis and the table computations the Core used to run
+    # locally (#1135, document.visual.context@1 and document.table.normalize@1).
+    # Their own keys: the docstruct compositions are not the extraction's.
+    toolbox_visual_context_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_VISUAL_CONTEXT_PROVIDER",
+            provider_default("toolbox_visual_context_provider"),
+        )
+    )
+    toolbox_table_normalize_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_TABLE_NORMALIZE_PROVIDER",
+            provider_default("toolbox_table_normalize_provider"),
+        )
+    )
     toolbox_pdf_ua_provider: str = field(
         default_factory=lambda: os.getenv(
             "TOOLBOX_PDF_UA_PROVIDER", provider_default("toolbox_pdf_ua_provider")

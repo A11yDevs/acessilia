@@ -37,6 +37,7 @@ from acessilia_core.pipeline.handlers import (
     tables as _table_method,
 )
 from acessilia_core.pipeline.handlers.content import _handle_vision_description_method
+from acessilia_core.planning import toolbox_gate
 from acessilia_core.ports import RunPorts
 from tests.core_config_support import (
     core_config,
@@ -302,7 +303,32 @@ def _undescribed_docx(reason: str):
     return _pageless_manifest([heading, picture], [_describe_obligation("image")])
 
 
+def _staging_catalogue(monkeypatch) -> None:
+    """The service's gate is ``enforce``: give it a catalogue that offers the
+    capability the picture method requires since #1135, so the method stays
+    plannable and the test keeps testing delivery."""
+    import json
+    from pathlib import Path as _Path
+
+    from acessilia_sdk.toolbox import snapshot_from_payloads
+
+    fixture = _Path(__file__).parent.parent / "libs" / "core" / "tests" / "fixtures" / "toolbox-contract.json"
+    payload = json.loads(fixture.read_text(encoding="utf-8"))
+    snapshot = snapshot_from_payloads(
+        payload["capabilities"], payload["providers"], fetched_at=0.0
+    )
+
+    class Cache:
+        last_error = None
+
+        async def get(self):
+            return snapshot
+
+    monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
+
+
 async def _run(manifest, monkeypatch, tmp_path):
+    _staging_catalogue(monkeypatch)
     orchestrator = build_orchestrator(max_replans=2)
     orchestrator.information_structural = SimpleNamespace(
         process=lambda *a, **k: manifest

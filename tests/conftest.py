@@ -14,6 +14,8 @@ from tests.differential import (  # noqa: F401
     fusion_compare_fake,
     render_v3_math_v2_fake,
     structure_repair_fake,
+    table_normalize_fake,
+    visual_context_fake,
 )
 
 # Pages and regions are rendered by the Toolbox (pdf.render@2); this fixture
@@ -85,6 +87,57 @@ def _differential_fake_answers_structure_repair():
     ``harness_sha256``.
     """
     structure_repair_fake.install()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_visual_context():
+    """The differential Toolbox also serves ``document.visual.context@1``.
+
+    Since #1135 the Core asks the Toolbox for the ownership, the picture context
+    and the deduplicated description it used to compute in process, so the
+    differential fake must answer them
+    (``tests/differential/visual_context_fake.py``); it is installed here rather
+    than in ``fake_toolbox.py`` so the recorded references keep their
+    ``harness_sha256``.
+    """
+    visual_context_fake.install()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_table_normalize():
+    """The differential Toolbox also serves ``document.table.normalize@1``.
+
+    Since #1135 the ``pandoc-table`` method validates a table through the
+    capability, so the differential fake must answer it
+    (``tests/differential/table_normalize_fake.py``); it is installed here rather
+    than in ``fake_toolbox.py`` so the recorded references keep their
+    ``harness_sha256``.
+    """
+    table_normalize_fake.install()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _docstruct_capabilities_are_answered():
+    """The two C-10 capabilities answer with their docstruct stand-ins (#1135).
+
+    The picture and table methods ask the Toolbox for the visual-text and table
+    decisions the Core used to compute in process. A test that runs one with a
+    configuration but no Toolbox answers the call here with the same docstruct
+    functions, so its assertions keep their meaning; a test that wants a
+    failure, or to inspect the wire request, asks for the core's
+    ``visual_context``/``table_normalize`` recorder, which replaces this answer.
+
+    Session-scoped on purpose: the differential suite runs the whole pipeline
+    from a module-scoped fixture, which pytest sets up before any function-scoped
+    one.
+    """
+    from table_normalize_support import TableNormalizeRecorder
+    from visual_context_support import VisualContextRecorder
+
+    with pytest.MonkeyPatch.context() as patch:
+        VisualContextRecorder().install(patch)
+        TableNormalizeRecorder().install(patch)
+        yield
 
 
 @pytest.fixture(autouse=True)

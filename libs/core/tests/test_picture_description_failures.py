@@ -17,14 +17,24 @@ from pddl_support import (
 
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
+from acessilia_core.capability_records import CAPABILITY_FAILURE_KIND
 from acessilia_core.i18n import t
 from acessilia_core.pipeline.elements import (
     MSG_UNDESCRIBED_PICTURE_ALT,
     _element_to_block,
     _text_kept_by_picture,
 )
-from acessilia_core.pipeline.enrichment.pictures import _enrich_picture_descriptions
+from acessilia_core.pipeline.enrichment.pictures import (
+    VisualContextUnavailable,
+    _enrich_picture_descriptions,
+    _prepare_pictures,
+)
 from acessilia_core.pipeline.handlers.content import _handle_vision_description_method
+from acessilia_sdk.toolbox.errors import (
+    ToolboxOperationWaitTimeout,
+    ToolboxProviderOutputInvalid,
+    ToolboxProviderUnavailable,
+)
 
 _DESCRIPTION = VisionOutput(
     kind="description",
@@ -65,6 +75,26 @@ def _patch(monkeypatch, answer, *, image=b"image-bytes", error=None, raises=None
 async def _enrich(manifest, tmp_path):
     await _enrich_picture_descriptions(manifest, tmp_path / "doc.pdf", mode="medio", vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
     return manifest.elements[0]
+
+
+def _picture_manifest():
+    """A picture next to a paragraph: the ownership gives it surrounding text,
+    the condition the deduplication step applies to (spec §5.2)."""
+    return _manifest(
+        [
+            _element("par-1", "paragraph", text="Texto ao redor."),
+            _element("pic-1", "picture"),
+        ],
+        [],
+    )
+
+
+def _picture(manifest):
+    return next(element for element in manifest.elements if element.id == "pic-1")
+
+
+def _markers(manifest):
+    return [item for item in manifest.observations if item.kind == CAPABILITY_FAILURE_KIND]
 
 
 @pytest.mark.asyncio
@@ -226,3 +256,90 @@ async def test_a_described_picture_is_not_sent_again(monkeypatch, tmp_path):
 
     assert calls == []
     assert picture.text == "Already described."
+
+
+# ── The D4/CA8 policy at the stage (RV-02) ───────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ToolboxOperationWaitTimeout("operation wait timed out"),
+        ToolboxProviderOutputInvalid("provider output invalid"),
+    ],
+    ids=["wait-timeout", "output-invalid"],
+)
+@pytest.mark.asyncio
+async def test_a_propagating_capability_error_leaves_the_task_group_unconverted(
+    monkeypatch, tmp_path, visual_context, error
+):
+    """CA8: a wait timeout or an invalid answer reaches the executor as itself,
+    never as an ordinary picture failure with a replan."""
+    _patch(monkeypatch, _DESCRIPTION)
+    visual_context.fail_with = error
+    visual_context.fail_operations = frozenset({"deduplicate_description"})
+    manifest = _picture_manifest()
+
+    with pytest.raises(type(error)):
+        await _enrich(manifest, tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_deduplication_folds_the_raw_description_and_marks_it(
+    monkeypatch, tmp_path, visual_context
+):
+    """D4: the capability's refusal keeps the model's text and records the
+    retryable marker instead of failing the picture."""
+    _patch(monkeypatch, _DESCRIPTION)
+    visual_context.fail_with = ToolboxProviderUnavailable("down")
+    visual_context.fail_operations = frozenset({"deduplicate_description"})
+    manifest = _picture_manifest()
+
+    await _enrich(manifest, tmp_path)
+
+    picture = _picture(manifest)
+    assert picture.text == _DESCRIPTION.description
+    assert picture.metadata["vision_description_complete"] is True
+    [marker] = _markers(manifest)
+    assert marker.evidence["operation"] == "deduplicate_description"
+    assert marker.evidence["reason"] == "ToolboxProviderUnavailable"
+    assert marker.evidence["retryable"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_failed_second_ownership_pass_refuses_the_method_after_the_fold(
+    monkeypatch, tmp_path, visual_context
+):
+    """D4: the descriptions are folded and kept, and the method refuses when
+    the ownership after them cannot be computed."""
+    _patch(monkeypatch, _DESCRIPTION)
+
+    def fail_the_second_pass(document):
+        if document["operation"] == "deduplicate_description":
+            visual_context.fail_with = ToolboxProviderUnavailable("down")
+
+    visual_context.mutate = fail_the_second_pass
+    manifest = _picture_manifest()
+
+    with pytest.raises(VisualContextUnavailable):
+        await _enrich(manifest, tmp_path)
+
+    assert _picture(manifest).metadata["vision_description_complete"] is True
+    [marker] = _markers(manifest)
+    assert marker.evidence["operation"] == "analyze_ownership"
+    assert marker.evidence["reason"] == "ToolboxProviderUnavailable"
+
+
+@pytest.mark.asyncio
+async def test_the_bootstrap_continues_degraded_when_ownership_fails(visual_context):
+    """D2: before planning, a failed annotation records the marker and lets
+    the run continue instead of aborting it."""
+    visual_context.fail_with = ToolboxProviderUnavailable("down")
+    manifest = _manifest([_element("par-1", "paragraph", text="Um.")], [])
+
+    await _prepare_pictures(manifest, None, toolbox=toolbox_config())
+
+    [marker] = _markers(manifest)
+    assert marker.evidence["operation"] == "analyze_ownership"
+    assert marker.evidence["reason"] == "ToolboxProviderUnavailable"
+    assert marker.evidence["retryable"] is True

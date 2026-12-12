@@ -49,7 +49,13 @@ from acessilia_core.manifest.models import (
     MediaFacts,
     ProcessingManifest,
 )
-from acessilia_core.pipeline.elements import _element_bbox
+from acessilia_core.manifest.toolbox_docstruct_capabilities import PROPAGATING_ERRORS
+from acessilia_core.manifest.toolbox_visual_context import (
+    OwnershipAnswer,
+    PictureContext,
+    analyze_ownership,
+    deduplicate_description,
+)
 from acessilia_core.pipeline.enrichment.common import (
     _extract_picture_bytes,
     _retry_failed,
@@ -59,17 +65,10 @@ from acessilia_core.pipeline.enrichment.common import (
 )
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
-from acessilia_core.ports import RegionCache
+from acessilia_core.ports import RegionCache, RunPorts
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 from docstruct.placeholders import is_mostly_visual, is_placeholder_visual
-from docstruct.visual_text import (
-    TextOwnership,
-    analyze_visual_text_ownership,
-    collect_picture_context,
-    deduplicate_picture_description,
-    is_document_artifact,
-    is_scene_artifact,
-)
+from docstruct.visual_text import is_document_artifact, is_scene_artifact
 
 
 def media_facts_from_inspection(
@@ -107,6 +106,17 @@ VisionFailureReason = Literal[
     "admission_rejected",
 ]
 
+
+class VisualContextUnavailable(Exception):
+    """The text ownership could not be annotated, so the method must refuse.
+
+    Raised where the step cannot continue without the annotation (spec §8.2, D2
+    and D4): before the descriptions, so the model is not paid for pictures that
+    would be left without ownership, and after them, when the descriptions are
+    already folded and are kept. The failure itself is already recorded -- the
+    durable decision and the retryable marker -- so this exception carries the
+    unit whose annotation is missing, not a cause to re-record.
+    """
 
 #: The fields a completed fold writes with the answer it accepted. A manifest
 #: can lose only the completion flag (an older version, a hand edit); the
@@ -181,6 +191,7 @@ class _PictureEnrichment:
         total: int,
         status_callback: Callable[[str], Coroutine[Any, Any, None]] | None,
         on_progress: Callable[[], Awaitable[None]] | None,
+        ports: RunPorts | None = None,
     ) -> None:
         self.manifest = manifest
         self.source_file = source_file
@@ -193,6 +204,7 @@ class _PictureEnrichment:
         self.total_pages = len(manifest.pages)
         self.status_callback = status_callback
         self.on_progress = on_progress
+        self.ports = ports
         self.progress_lock = asyncio.Lock()
 
     async def describe_one(self, position: int, element: ManifestElement) -> bool:
@@ -276,8 +288,69 @@ class _PictureEnrichment:
         if not isinstance(vision_output, VisionOutput):
             _record_vision_failure(element, "model_failed", errors[-1] if errors else None)
             return False
-        _fold_picture_description(self.manifest, element, vision_output, page_number)
+        resolved = await self._deduplicated(element, vision_output)
+        _fold_picture_description(
+            self.manifest, element, vision_output, page_number, description=resolved
+        )
         return True
+
+    async def _deduplicated(
+        self, element: ManifestElement, vision_output: VisionOutput
+    ) -> str | None:
+        """The description to fold: the capability's text, or the model's own.
+
+        Called between the model's answer and the fold (spec §5.2), only for a
+        description with surrounding text -- the same condition the in-process
+        deduplication had. ``None`` means "fold the model's text as it came":
+        a formula, no surrounding text, or a refused/unavailable capability,
+        which keeps the raw description and records the marker (D4). The fold
+        itself stays synchronous; only this call awaits.
+        """
+        if vision_output.kind == "formula":
+            return None
+        surrounding = element.metadata.get("surrounding_text") or ()
+        if not surrounding:
+            return None
+        outcome = await deduplicate_description(
+            self.manifest,
+            element_id=element.id,
+            description=vision_output.description,
+            scene_text=element.metadata.get("scene_text") or (),
+            surrounding_text=surrounding,
+            mentioned_elements=vision_output.mentioned_elements,
+            classified_as_logo=vision_output.institutional_logo,
+            toolbox=self.toolbox,
+            ports=self.ports,
+        )
+        if outcome.answer is None:
+            outcome.settle(self.manifest, applied="degraded", ports=self.ports)
+            return None
+        outcome.settle(self.manifest, applied="adopted", ports=self.ports)
+        return outcome.answer.text
+
+
+async def _describe_all(
+    enrichment: "_PictureEnrichment", pictures: list[ManifestElement]
+) -> int:
+    """Describe every picture concurrently; returns how many were described.
+
+    The rows of the stage are described in parallel inside ``TaskGroup``, which
+    cancels the siblings when one fails and re-raises an ``ExceptionGroup``.
+    The executor's own policy tests the exception type, so an authority
+    refusal, a cancellation, a wait timeout, a recovery or an invalid answer is
+    unwrapped before it leaves the group, never handled as a common picture
+    failure with a replan (spec §8.1, CA8).
+    """
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [
+                group.create_task(enrichment.describe_one(position, element))
+                for position, element in enumerate(pictures, start=1)
+            ]
+    except ExceptionGroup as failed:
+        _raise_propagating(failed)
+        raise
+    return sum(task.result() for task in tasks)
 
 
 async def _enrich_picture_descriptions(
@@ -296,6 +369,7 @@ async def _enrich_picture_descriptions(
     on_progress: Callable[[], Awaitable[None]] | None = None,
     targets: frozenset[str] | None = None,
     inject: bool = True,
+    ports: RunPorts | None = None,
 ) -> int:
     """Describe the pictures not described yet; returns how many were described.
 
@@ -314,7 +388,13 @@ async def _enrich_picture_descriptions(
     facts = media_facts if media_facts is not None else media_facts_from_inspection(media_inspection)
     if inject:
         _inject_full_page_picture(manifest, media_inspection)
-    _annotate_visual_text_ownership(manifest, facts)
+    # Before any model call: an ownership the capability could not compute
+    # refuses the method instead of paying for descriptions the payload would
+    # have to recompute (D2, spec §8.2).
+    if not await _annotate_visual_text_ownership(
+        manifest, facts, toolbox=toolbox, ports=ports, on_failure="failed"
+    ):
+        raise VisualContextUnavailable("analyze_ownership before the descriptions")
 
     pictures = _pictures_to_describe(manifest, targets=targets)
     if not pictures:
@@ -332,6 +412,7 @@ async def _enrich_picture_descriptions(
         total=len(pictures),
         status_callback=status_callback,
         on_progress=on_progress,
+        ports=ports,
     )
 
     # The fold above touches only its own element and runs without awaits, so
@@ -339,12 +420,7 @@ async def _enrich_picture_descriptions(
     # descriptions when one of them fails and re-raises as an ExceptionGroup,
     # matching the sequential stage this replaced — the first failure aborted
     # the stage — without leaving tasks mutating the manifest after it failed.
-    async with asyncio.TaskGroup() as group:
-        tasks = [
-            group.create_task(enrichment.describe_one(position, element))
-            for position, element in enumerate(pictures, start=1)
-        ]
-    enriched = sum(task.result() for task in tasks)
+    enriched = await _describe_all(enrichment, pictures)
     enriched += await _retry_failed(
         [
             (position, element)
@@ -356,21 +432,40 @@ async def _enrich_picture_descriptions(
         breaker=breaker,
         delay_seconds=vision.retry_pass_delay_seconds,
     )
-    _annotate_visual_text_ownership(manifest, facts)
+    # After the folds, which may retype elements: a second ownership pass. The
+    # descriptions stay as folded; the method refuses (D4).
+    if not await _annotate_visual_text_ownership(
+        manifest, facts, toolbox=toolbox, ports=ports, on_failure="failed"
+    ):
+        raise VisualContextUnavailable("analyze_ownership after the descriptions")
 
     if enriched:
         logger.info(t(LOG_PDDL_IMAGES_ENRICHED).format(count=enriched))
     return enriched
 
 
-def _prepare_pictures(
-    manifest: ProcessingManifest, media_inspection: dict[str, Any] | None
+async def _prepare_pictures(
+    manifest: ProcessingManifest,
+    media_inspection: dict[str, Any] | None,
+    *,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
 ) -> None:
     """What derives from the media inspection, before planning: the injected
-    full-page picture and the text ownership. Idempotent."""
+    full-page picture and the text ownership. Idempotent.
+
+    The ownership is the Toolbox capability now (#1135), so this runs before the
+    gate and the plan with a call that must not block the loop. A failed
+    annotation does not abort the bootstrap: the manifest records the marker and
+    the run continues (D2).
+    """
     _inject_full_page_picture(manifest, media_inspection)
-    _annotate_visual_text_ownership(
-        manifest, media_facts_from_inspection(media_inspection)
+    await _annotate_visual_text_ownership(
+        manifest,
+        media_facts_from_inspection(media_inspection),
+        toolbox=toolbox,
+        ports=ports,
+        on_failure="degraded",
     )
 
 
@@ -458,6 +553,8 @@ def _fold_picture_description(
     element: ManifestElement,
     vision_output: VisionOutput,
     page_number: int,
+    *,
+    description: str | None = None,
 ) -> None:
     """Fold the vision model's answer into ``element``.
 
@@ -465,6 +562,11 @@ def _fold_picture_description(
     picture. ``VisionOutput`` validation guarantees the field ``kind`` asks for
     is non-empty, so every answer that reaches this fold certifies the
     element; an empty answer fails validation before it gets here (#681).
+
+    ``description`` is the text already resolved for the fold: the capability's
+    deduplicated description when it answered, ``None`` when the model's own
+    text is the one to keep. The fold never awaits, so concurrent folds cannot
+    interleave (#1135, CA7).
     """
     logger.debug(
         t(LOG_VISION_ELEMENT_DESCRIPTION).format(
@@ -490,11 +592,8 @@ def _fold_picture_description(
         element.text = vision_output.formula_latex or ""
         _retype_element(manifest, element, "formula")
     else:
-        surrounding = element.metadata.get("surrounding_text") or ()
         element.text = (
-            deduplicate_picture_description(vision_output.description, surrounding)
-            if surrounding
-            else vision_output.description
+            vision_output.description if description is None else description
         )
         _retype_element(manifest, element, "picture")
     if element.page_number is None and page_number >= 1:
@@ -525,10 +624,14 @@ def _retype_element(
     )
 
 
-def _annotate_visual_text_ownership(
+async def _annotate_visual_text_ownership(
     manifest: ProcessingManifest,
     media_facts: MediaFacts | None = None,
-) -> None:
+    *,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
+    on_failure: str,
+) -> bool:
     """Assign semantic visual-text ownership and picture surrounding context (#653).
 
     Only a standalone image (a photo, not a photographed or scanned document
@@ -536,6 +639,15 @@ def _annotate_visual_text_ownership(
     On a document page every picture records that nature, so no picture, and
     no later recomputation in the payload, takes the page's text as its own.
     The facts come from the manifest when the planned method runs (#847).
+
+    Since #1135 the decisions are the Toolbox's
+    (``document.visual.context@1``): this function sends the projection and
+    applies nothing unless the whole operation was validated, then records the
+    adoption; a failed annotation records the marker with ``on_failure`` -- the
+    bootstrap continues degraded (D2), the method refuses (D4). Returns whether
+    the manifest was annotated. The stamping of ``artifact_nature`` and the
+    rule that clears a slide's or an injected picture's surrounding text stay
+    here: the capability returns the raw context and decides neither.
     """
     facts = media_facts if media_facts is not None else MediaFacts()
     if facts.document_artifact and facts.artifact_nature:
@@ -543,36 +655,49 @@ def _annotate_visual_text_ownership(
         for element in manifest.elements:
             if element.type == "picture":
                 element.metadata.setdefault("artifact_nature", nature)
-    standalone = facts.scene_artifact
-    boxes = {
-        element.id: box
-        for element in manifest.elements
-        if (box := _element_bbox(element, manifest)) is not None
-    }
-    ownership = analyze_visual_text_ownership(
-        manifest.elements, page_boxes=boxes, standalone_image=standalone
-    )
-    # The stage annotates twice (before and after the descriptions are folded,
-    # which may retype elements): each pass replaces what the previous one
-    # recorded, so a stale decision never overrides the payload's fresh one.
+    outcome = await analyze_ownership(manifest, facts, toolbox=toolbox, ports=ports)
+    if outcome.answer is None:
+        outcome.settle(manifest, applied=on_failure, ports=ports)
+        return False
+    _apply_ownership(manifest, outcome.answer)
+    outcome.settle(manifest, applied="adopted", ports=ports)
+    return True
+
+
+def _apply_ownership(manifest: ProcessingManifest, answer: OwnershipAnswer) -> None:
+    """Write the verified decisions into the manifest, atomically.
+
+    Called only with a complete answer: the stage annotates twice (before and
+    after the descriptions are folded, which may retype elements), so each pass
+    replaces what the previous one recorded, and a stale decision never
+    overrides the payload's fresh one.
+    """
     for element in manifest.elements:
-        decision = ownership.get(element.id)
+        decision = answer.ownership.get(element.id)
         if decision is not None and decision.role != "document_text":
-            element.metadata["visual_text_ownership"] = decision.to_metadata()
+            element.metadata["visual_text_ownership"] = {
+                "role": decision.role,
+                "confidence": decision.confidence,
+                "reason": decision.reason,
+                **(
+                    {"owner_id": decision.owner_picture_id}
+                    if decision.owner_picture_id is not None
+                    else {}
+                ),
+            }
         else:
             element.metadata.pop("visual_text_ownership", None)
     for element in manifest.elements:
-        if element.type == "picture":
-            _record_picture_context(element, manifest, ownership)
+        context = answer.contexts.get(element.id)
+        if element.type != "picture" or context is None:
+            continue
+        _record_picture_context(element, context)
 
 
 def _record_picture_context(
-    picture: ManifestElement,
-    manifest: ProcessingManifest,
-    ownership: dict[str, TextOwnership],
+    picture: ManifestElement, context: PictureContext
 ) -> None:
     """Record (or clear) the scene text a picture owns and the page text around it."""
-    context = collect_picture_context(picture.id, manifest.elements, ownership)
     _set_or_clear(picture.metadata, "scene_text", context.scene_text)
     keeps_context = not picture.metadata.get("slide_visual") and not picture.metadata.get(
         "injected_picture"
@@ -582,6 +707,24 @@ def _record_picture_context(
         "surrounding_text",
         context.surrounding_text if keeps_context else (),
     )
+
+
+def _raise_propagating(failed: BaseException) -> None:
+    """Re-raise the first error of ``failed`` that must reach the executor.
+
+    ``asyncio.TaskGroup`` wraps every failure in an ``ExceptionGroup``; the
+    executor's own policy tests the exception type, so a cancellation, an
+    authority refusal, a wait timeout, a pending recovery or an invalid answer
+    is unwrapped here instead of being handled as an ordinary picture failure
+    (spec §8.1). The group's other failures keep their own handling.
+    """
+    pending: list[BaseException] = [failed]
+    while pending:
+        current = pending.pop(0)
+        if isinstance(current, PROPAGATING_ERRORS):
+            raise current
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
 
 
 def _set_or_clear(metadata: dict[str, Any], key: str, values: tuple[str, ...]) -> None:

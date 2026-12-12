@@ -17,6 +17,13 @@ MSG_HANDLER_OBLIGATION_NOT_FOUND = "Obligation not found: {obligation_id}"
 
 MSG_VISION_NO_PICTURE = "No picture found for the obligation"
 MSG_VISION_UNDESCRIBED = "Picture without a textual description: {ids}"
+MSG_VISION_CONTEXT_UNAVAILABLE = (
+    "The visual-text context could not be computed for this document"
+)
+MSG_TABLE_LIMITS_EXCEEDED = "Table over the published limits, so it cannot be validated: {ids}"
+MSG_TABLE_NORMALIZE_UNAVAILABLE = (
+    "The table normalization capability could not validate these tables: {ids}"
+)
 MSG_VISION_VALIDATED = (
     "Picture description validated for {count} picture",
     "Picture descriptions validated for {count} pictures",
@@ -245,9 +252,12 @@ MSG_TABLES: tuple[tuple[str, str], ...] = (
 #: Every single-form msgid this module exports, for the catalog generator.
 SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_HANDLER_OBLIGATION_NOT_FOUND,
+    MSG_VISION_CONTEXT_UNAVAILABLE,
     MSG_VISION_NO_PICTURE,
     MSG_VISION_UNDESCRIBED,
     MSG_TABLE_NO_TABLE,
+    MSG_TABLE_LIMITS_EXCEEDED,
+    MSG_TABLE_NORMALIZE_UNAVAILABLE,
     MSG_TABLE_NO_STRUCTURE,
     MSG_NORMALIZE_NO_TEXT,
     MSG_NORMALIZE_FAILED,
