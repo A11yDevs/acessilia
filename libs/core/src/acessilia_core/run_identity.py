@@ -109,6 +109,11 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
     # the document became, so another provider must not reuse its record.
     "toolbox_fusion_compare_provider",
     "toolbox_structure_repair_provider",
+    # #1135: the ownership, the deduplicated description and the table
+    # normalization are part of what the document became, so another provider
+    # must not reuse its record.
+    "toolbox_visual_context_provider",
+    "toolbox_table_normalize_provider",
 })
 
 #: Toolbox providers the processed document does not depend on, with reasons

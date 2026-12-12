@@ -101,12 +101,44 @@ def _comparison(config: CoreConfig) -> list[Requirement]:
     ]
 
 
+def _one(capability: str, provider_key: str) -> Callable[[CoreConfig], list[Requirement]]:
+    """A method that needs exactly one capability, on the provider the run names."""
+    return lambda config: [Requirement(capability, _provider(config, provider_key))]
+
+
+#: The methods C-04 (#1119) moved to ``document.structure.repair@1``: a Toolbox
+#: without it rules all six out, and no local repair is left to plan instead.
+_STRUCTURE_REPAIR_REQUIREMENTS = {
+    method: _one("document.structure.repair", "toolbox_structure_repair_provider")
+    for method in (
+        "line-number-extractor",
+        "verse-chunker",
+        "tailjoin",
+        "tailjoin-positioned",
+        "xycut-order",
+        "deterministic-heading-repair",
+    )
+}
+
+
+#: The C-10 (#1135) capabilities: the ownership the picture method cannot run
+#: without and the table verdict ``pandoc-table`` validates. A Toolbox that does
+#: not publish them rules the method out; no local docstruct computation is left
+#: to plan instead.
+_C10_REQUIREMENTS = {
+    "picture-description": _one("document.visual.context", "toolbox_visual_context_provider"),
+    "pandoc-table": _one("document.table.normalize", "toolbox_table_normalize_provider"),
+}
+
+
 #: Method -> Toolbox requirements, resolved from the run's config when
 #: evaluated, so the providers checked are the ones the run calls. Every
 #: method whose handler needs the Toolbox to run is listed (#789); one whose
 #: calls only degrade it is in ``METHOD_OPTIONAL_CAPABILITIES`` (#848), and
 #: every method without requirements is in ``LOCAL_METHODS`` or
-#: ``NEVER_AVAILABLE_METHODS`` below.
+#: ``NEVER_AVAILABLE_METHODS`` below. A method may be in both maps when one call
+#: is required and another only degrades it (#1135): the required call rules the
+#: method out, the optional ones only mark it degraded.
 METHOD_TOOLBOX_REQUIREMENTS: dict[str, Callable[[CoreConfig], list[Requirement]]] = {
     "norm-fix": lambda config: [
         Requirement("document.text.normalize", _provider(config, "toolbox_text_normalize_provider"))
@@ -160,42 +192,10 @@ METHOD_TOOLBOX_REQUIREMENTS: dict[str, Callable[[CoreConfig], list[Requirement]]
     # the accepted F2/F3 design, ``D-F2-1`` Option A, #1119): a Toolbox that
     # does not publish ``document.structure.repair@1`` rules all five out, and
     # there is no local ``docstruct`` fallback left to plan instead.
-    "line-number-extractor": lambda config: [
-        Requirement(
-            "document.structure.repair",
-            _provider(config, "toolbox_structure_repair_provider"),
-        )
-    ],
-    "verse-chunker": lambda config: [
-        Requirement(
-            "document.structure.repair",
-            _provider(config, "toolbox_structure_repair_provider"),
-        )
-    ],
-    "tailjoin": lambda config: [
-        Requirement(
-            "document.structure.repair",
-            _provider(config, "toolbox_structure_repair_provider"),
-        )
-    ],
-    "tailjoin-positioned": lambda config: [
-        Requirement(
-            "document.structure.repair",
-            _provider(config, "toolbox_structure_repair_provider"),
-        )
-    ],
-    "xycut-order": lambda config: [
-        Requirement(
-            "document.structure.repair",
-            _provider(config, "toolbox_structure_repair_provider"),
-        )
-    ],
-    "deterministic-heading-repair": lambda config: [
-        Requirement(
-            "document.structure.repair",
-            _provider(config, "toolbox_structure_repair_provider"),
-        )
-    ],
+    **_STRUCTURE_REPAIR_REQUIREMENTS,
+    # #1135: the picture ownership (its crop stays optional) and the table
+    # validation the pandoc method asks for.
+    **_C10_REQUIREMENTS,
 }
 
 
@@ -337,8 +337,9 @@ def _table_enrichment_calls(
 #: Method -> the Toolbox calls whose absence only degrades it (#848): the
 #: method still runs, and the elements it could not serve keep their reason.
 #: Resolved from the document and the run's config when evaluated, so the
-#: report names only the calls the document will make (#859). A method is in
-#: this map or in ``METHOD_TOOLBOX_REQUIREMENTS``, never both.
+#: report names only the calls the document will make (#859). A method here may
+#: also declare a required call in ``METHOD_TOOLBOX_REQUIREMENTS`` (#1135):
+#: that one rules it out, these only degrade it.
 METHOD_OPTIONAL_CAPABILITIES: dict[str, OptionalCalls] = {
     # A picture's crop; without it the picture records crop_unavailable.
     "picture-description": _picture_description_calls,
@@ -374,9 +375,6 @@ LOCAL_METHODS: dict[str, tuple[str, str]] = {
     # Moved from before planning into the plan (#640, M2); not new work in the
     # core. Its Toolbox calls are optional (METHOD_OPTIONAL_CAPABILITIES).
     "table-enrichment": ("transitional", "reads tables with the DataAgent model; marks cell math"),
-    # Moved from before planning into the plan (#640, M1); not new work in
-    # the core. Its Toolbox call is optional (METHOD_OPTIONAL_CAPABILITIES).
-    "picture-description": ("transitional", "describes pictures with the VisionAgent model"),
     # Moved from before planning into the plan (#640, M3). Its Toolbox calls
     # are optional (METHOD_OPTIONAL_CAPABILITIES).
     "formula-recognizer": ("transitional", "reads formula LaTeX, with the VisionAgent model as fallback"),
@@ -388,7 +386,6 @@ LOCAL_METHODS: dict[str, tuple[str, str]] = {
     # call is optional (METHOD_OPTIONAL_CAPABILITIES).
     "inline-math-marker": ("transitional", "finds inline math runs from the text layer's fonts"),
     "vision-description": ("validation", "the picture descriptions picture-description made"),
-    "pandoc-table": ("validation", "the table structure table-enrichment produced"),
     "human-review": ("symbolic", "the terminal escalation"),
 }
 

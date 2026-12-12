@@ -305,7 +305,6 @@
         "table_ast_from_rows"
       ],
       "libs/core/src/acessilia_core/pipeline/handlers/content.py": [
-        "linearize_table_for_text",
         "raw_rows_from_table_ast"
       ],
       "libs/core/src/acessilia_core/pipeline/table_ast.py": [
@@ -458,10 +457,6 @@
         "bound_surrounding_items"
       ],
       "libs/core/src/acessilia_core/pipeline/enrichment/pictures.py": [
-        "TextOwnership",
-        "analyze_visual_text_ownership",
-        "collect_picture_context",
-        "deduplicate_picture_description",
         "is_document_artifact",
         "is_scene_artifact"
       ],

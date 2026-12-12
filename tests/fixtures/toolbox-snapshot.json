@@ -1,8 +1,8 @@
 {
   "repository": "A11yDevs/acessilia-toolbox",
-  "commit": "6fb0a5176cfb7c80be3d479b13ad4709c919905b",
+  "commit": "f503499d8c9f967fe322094150022beb7f8c3fb8",
   "sha256": {
-    "toolbox-contract.json": "e753b28cad1bb0b1647ed72f04fbf126fd05bb792a217a78cc797128f1a721b7",
+    "toolbox-contract.json": "f8f48b51fb8b6d871ba7c5259e7368d366c036fbb73c06d0ed282cfb8c399ec3",
     "toolbox-schemas/dataset-artifact@1.json": "3fa307b48f9624d178f1545ed4852534afcb7f4d918ed07daebff673dd580fc7",
     "toolbox-schemas/dataset-info@1.json": "975142318878caf680f3aee366d7d646afe071a9837af2a384af9ed608e17691",
     "toolbox-schemas/dataset-item-list@1.json": "035d534c94f5cfb77fbb68936be6d6a79a2ab52dd86f47ea41582b9d6932198c",
@@ -18,7 +18,7 @@
     "toolbox-schemas/image@2.json": "95b97337289374f6414976c432b5a186e6fff0d835009a114a7e14033bad400f",
     "toolbox-schemas/latex@1.json": "73ebc92731825134389548134bcc39954d398d43d5aa3937bfdf977ebbdb2382",
     "toolbox-schemas/layout-analysis@1.json": "bab5fb37306cd7a64ebda99fa096fbf15b15be6a2f8c03ebfe5be419a7d2ebf9",
-    "toolbox-schemas/mathml@1.json": "ebb0bec0bb6fbc7ec7bcdce74a7e4db95f9485a7caf1ff05a9e90fe0e0e65ca4",
+    "toolbox-schemas/mathml@1.json": "2d2d88dad527c2da87dbf2f07631504f15dccd343138b86f415a32015838ba4b",
     "toolbox-schemas/media-inspection@1.json": "66d723ceac4dfbfaf3ebf482694201cbe5b250b4fe2d573932ea26ea5e3cca18",
     "toolbox-schemas/page-judgement@1.json": "2077ed0ecd8a9b9947b12368f99213f0c3d571bc3c610659c2815f564e6e4195",
     "toolbox-schemas/pdf-validation-report@1.json": "a59f60bfb8713b06702831337dc701e80715435635df8a0c6669410e9a4dfb5c",
@@ -28,6 +28,6 @@
     "toolbox-schemas/text-normalization-request@1.json": "89edd6460fb8984bd731938f20a45a590d54e1b8f6381dbdff2d6da05dc7034a",
     "toolbox-schemas/text-normalization-result@1.json": "d0bba8397e32a6737422a0d9034919397db981426ea16d850ddbeef0ec456c48",
     "toolbox-schemas/text-spans@1.json": "3113fdedef4fbcabc5d0b25531818e1ed28448c0938dabc00282c4e90b09dd97",
-    "toolbox-schemas/verbalized@1.json": "8be5678feea86744a1426dfca2b9b02d72a399cab719cc10cb4dee92862ac2f5"
+    "toolbox-schemas/verbalized@1.json": "4fedd2099b0acc84e08219faf71ad4e18681b2798c929102454af6713047c366"
   }
 }

@@ -68,6 +68,12 @@ from acessilia_core.config import ToolboxConfig
 from acessilia_core.hashing import canonical_json, json_size
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.toolbox_docstruct_capabilities import (
+    DETERMINISTIC_ERRORS as _SHARED_DETERMINISTIC_ERRORS,
+    manifest_revision,
+    retryable as _shared_retryable,
+    terminal_state as _shared_terminal_state,
+)
 from acessilia_core.pipeline.fusion_compare_answers import (
     PARSERS,
     CompareBinding,
@@ -98,11 +104,9 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxAuthorityMismatch,
     ToolboxAuthoritySubstituted,
     ToolboxAuthorityUnconfirmed,
-    ToolboxInvalidInput,
     ToolboxOperationCancelled,
     ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
-    ToolboxUnsupportedMediaType,
     ToolboxUploadTooLarge,
 )
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
@@ -494,11 +498,7 @@ def batches_for(
 
 def _revision(raw: Any) -> int:
     """The manifest revision the journal needs: a positive integer."""
-    try:
-        revision = int(raw)
-    except (TypeError, ValueError):
-        return 1
-    return revision if revision >= 1 else 1
+    return manifest_revision(raw)
 
 
 def _journal_fingerprint(request: dict[str, Any], *, target_id: str) -> str:
@@ -808,29 +808,19 @@ def _failed_outcome(
     )
 
 
-#: Errors that re-send the same input would answer the same: the input was
-#: rejected, not the provider's availability (spec 8.2.1 of #1135). The order
-#: matters -- ``ToolboxInvalidInput`` is a ``ToolboxCapabilityError`` and
-#: ``ToolboxProviderOutputInvalid`` a ``ToolboxContractViolation`` -- so the
-#: contract violation is classified before this tuple is consulted.
-DETERMINISTIC_ERRORS: tuple[type[Exception], ...] = (
-    ToolboxInvalidInput,
-    ToolboxUploadTooLarge,
-    ToolboxUnsupportedMediaType,
-    ValueError,
-)
+#: Errors that re-send the same input would answer the same: shared with the
+#: C-10 seams so one classification covers every docstruct capability (#1135).
+DETERMINISTIC_ERRORS: tuple[type[Exception], ...] = _SHARED_DETERMINISTIC_ERRORS
 
 
 def _terminal_state(error: BaseException) -> str:
     """The canonical state of a failed answer: invalid is ``failed``, else ``degraded``."""
-    return "failed" if isinstance(error, ToolboxProviderOutputInvalid) else "degraded"
+    return _shared_terminal_state(error)
 
 
 def _retryable(error: BaseException) -> bool:
     """Whether the same call, sent again, may succeed (spec 8.2.1 of #1135)."""
-    if isinstance(error, ToolboxProviderOutputInvalid):
-        return False
-    return not isinstance(error, DETERMINISTIC_ERRORS)
+    return _shared_retryable(error)
 
 
 def _record_terminal(

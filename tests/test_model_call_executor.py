@@ -373,7 +373,7 @@ def test_a_run_installs_its_runner_and_restores_the_scope(monkeypatch, tmp_path,
     class Stop(Exception):
         pass
 
-    def stage(*_args, **_kwargs):
+    async def stage(*_args, **_kwargs):
         observed.append(current_model_calls())
         models, toolbox = model_config(), toolbox_config()
         assert DataAgent(models=models, toolbox=toolbox).model_calls is runner

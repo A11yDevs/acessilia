@@ -58,6 +58,8 @@ EXPECTED_RUN_PARAMETERS = {
     "tailjoin-positioned": ("config",),
     "verse-chunker": ("config",),
     "xycut-order": ("config",),
+    # #1135: the pandoc validation is document.table.normalize@1's verdict.
+    "pandoc-table": ("config", "ports"),
 }
 
 

@@ -54,6 +54,7 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.pipeline.enrichment.common import run_breaker
 from acessilia_core.pipeline.enrichment.pictures import (
+    VisualContextUnavailable,
     _enrich_picture_descriptions,
     is_describable,
 )
@@ -64,6 +65,7 @@ from acessilia_core.pipeline.handlers.common import (
 )
 from acessilia_core.pipeline.handlers.messages import (
     MSG_PICTURES_DESCRIBED,
+    MSG_VISION_CONTEXT_UNAVAILABLE,
     MSG_VISION_NO_PICTURE,
 )
 from acessilia_core.ports import RunPorts, region_cache_for
@@ -99,6 +101,7 @@ async def _describe_pictures(
         inject=False,
         # Each finished object is saved into the execution checkpoint (#836).
         on_progress=step_checkpoint(ports, manifest, obligation_id),
+        ports=ports,
     )
 
 
@@ -124,7 +127,19 @@ def _handle_picture_description_method(
     already = {
         element.id for element in pictures if element.metadata.get("vision_description_complete")
     }
-    run_sync(_describe_pictures(manifest, Path(manifest.source.path), config, ports, targets, obligation_id))
+    try:
+        run_sync(
+            _describe_pictures(
+                manifest, Path(manifest.source.path), config, ports, targets, obligation_id
+            )
+        )
+    except VisualContextUnavailable:
+        # The ownership could not be annotated (spec §8.2, D2/D4): the method
+        # refuses instead of leaving pictures the payload cannot place. The
+        # failure is already recorded as the durable decision and the marker.
+        return MethodResult(
+            success=False, validated=False, message=t(MSG_VISION_CONTEXT_UNAVAILABLE)
+        )
     outcomes = Counter(_outcome(element) for element in pictures if element.id not in already)
     described = outcomes.pop("described", 0)
     formulas = outcomes.pop("formula", 0)

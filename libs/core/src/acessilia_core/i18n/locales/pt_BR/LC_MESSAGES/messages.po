@@ -2368,6 +2368,9 @@ msgstr "A extração estrutural da Toolbox excedeu o orçamento de {seconds} seg
 msgid "Obligation not found: {obligation_id}"
 msgstr "Obrigação não encontrada: {obligation_id}"
 
+msgid "The visual-text context could not be computed for this document"
+msgstr "O contexto de texto visual não pôde ser calculado para este documento"
+
 msgid "No picture found for the obligation"
 msgstr "Nenhuma imagem encontrada para a obrigação"
 
@@ -2377,6 +2380,16 @@ msgstr "Imagem sem descrição textual: {ids}"
 
 msgid "No table found for the obligation"
 msgstr "Nenhuma tabela encontrada para a obrigação"
+
+#, python-brace-format
+msgid "Table over the published limits, so it cannot be validated: {ids}"
+msgstr "Tabela acima dos limites publicados, então não pode ser validada: {ids}"
+
+#, python-brace-format
+msgid "The table normalization capability could not validate these tables: {ids}"
+msgstr ""
+"A capability de normalização de tabela não pôde validar estas tabelas: "
+"{ids}"
 
 #, python-brace-format
 msgid "Table without tabular structure: {ids}"

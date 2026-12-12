@@ -28,8 +28,10 @@ from acessilia_sdk.toolbox.clients.pdf_validate import ToolboxPdfValidateClient
 from acessilia_sdk.toolbox.clients.structure import ToolboxStructureClient
 from acessilia_sdk.toolbox.clients.structure_repair import ToolboxStructureRepairClient
 from acessilia_sdk.toolbox.clients.table import ToolboxTableClient
+from acessilia_sdk.toolbox.clients.table_normalize import ToolboxTableNormalizeClient
 from acessilia_sdk.toolbox.clients.text_normalization import ToolboxTextNormalizeClient
 from acessilia_sdk.toolbox.clients.unicode_repair import ToolboxUnicodeRepairClient
+from acessilia_sdk.toolbox.clients.visual_context import ToolboxVisualContextClient
 
 __all__ = [
     "ToolboxAdjudicateClient",
@@ -51,8 +53,10 @@ __all__ = [
     "ToolboxStructureClient",
     "ToolboxStructureRepairClient",
     "ToolboxTableClient",
+    "ToolboxTableNormalizeClient",
     "ToolboxTextNormalizeClient",
     "ToolboxUnicodeRepairClient",
+    "ToolboxVisualContextClient",
     "client_timeout_keys",
 ]
 

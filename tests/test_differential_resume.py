@@ -36,7 +36,12 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from tests.differential import build_cases, jsonio
+from tests.differential import (
+    build_cases,
+    jsonio,
+    table_normalize_fake,
+    visual_context_fake,
+)
 from tests.differential.fake_toolbox import FakeToolbox, Interrupted
 from tests.differential.runner import CASES, run_case
 
@@ -432,6 +437,19 @@ def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+def _install_differential_capabilities() -> None:
+    """The C-10 capabilities answer in a child that bypasses ``conftest``.
+
+    The worker processes are started with ``python -c``, so the session
+    fixtures that install the differential fakes never run: the ownership and
+    the table validation are required calls now (#1135), and without their
+    answers the picture method refuses instead of running. The stand-ins are
+    the same the parent process installs.
+    """
+    visual_context_fake.install()
+    table_normalize_fake.install()
+
+
 def _subprocess_killed_worker(config_path: str) -> None:
     """Child process for the abrupt ``SIGKILL`` test (#900).
 
@@ -439,6 +457,7 @@ def _subprocess_killed_worker(config_path: str) -> None:
     mid-step on the second VLM request, signals readiness on the inherited pipe
     fd, and waits to be terminated by ``SIGKILL`` without running ``finally``.
     """
+    _install_differential_capabilities()
     cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
     from backend.config.settings import settings
     from backend.services.job_checkpoint import FileJobCheckpoints
@@ -497,6 +516,7 @@ def _subprocess_killed_worker(config_path: str) -> None:
 def _subprocess_resumed_worker(config_path: str) -> None:
     """Fresh OS process that resumes strictly from persisted checkpoint files
     and the persisted fake Toolbox store (#900)."""
+    _install_differential_capabilities()
     cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
     from backend.config.settings import settings
     from backend.services.job_checkpoint import FileJobCheckpoints

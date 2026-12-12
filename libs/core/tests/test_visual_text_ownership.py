@@ -1092,13 +1092,17 @@ async def test_enrichment_records_the_document_nature_so_the_payload_keeps_form_
     assert _block_texts(page)[1:4] == ["NOME COMPLETO", "DATE OF BIRTH", "CPF"]
 
 
-def test_a_second_annotation_pass_clears_decisions_that_no_longer_hold() -> None:
+@pytest.mark.asyncio
+async def test_a_second_annotation_pass_clears_decisions_that_no_longer_hold() -> None:
     """Annotations are replaced, not accumulated: a stale scene_text never overrides a fresh decision."""
     manifest, _picture_id = _photo_manifest(["FAVELA VIVE", "PAZ NO MUNDO"])
     standalone = {"is_image": True, "requires_visual_inspection": True}
     picture_stage._inject_full_page_picture(manifest, standalone)
-    picture_stage._annotate_visual_text_ownership(
-        manifest, picture_stage.media_facts_from_inspection(standalone)
+    await picture_stage._annotate_visual_text_ownership(
+        manifest,
+        picture_stage.media_facts_from_inspection(standalone),
+        toolbox=toolbox_config(),
+        on_failure="degraded",
     )
     picture = manifest.elements[-1]
     assert picture.metadata["scene_text"] == ["FAVELA VIVE", "PAZ NO MUNDO"]
@@ -1115,8 +1119,11 @@ def test_a_second_annotation_pass_clears_decisions_that_no_longer_hold() -> None
     manifest.pages[0].element_ids.insert(0, prose.id)
     picture.text = "A colorful art installation photographed at night."
     picture.metadata["vision_description_complete"] = True
-    picture_stage._annotate_visual_text_ownership(
-        manifest, picture_stage.media_facts_from_inspection(standalone)
+    await picture_stage._annotate_visual_text_ownership(
+        manifest,
+        picture_stage.media_facts_from_inspection(standalone),
+        toolbox=toolbox_config(),
+        on_failure="degraded",
     )
 
     assert all("visual_text_ownership" not in el.metadata for el in manifest.elements)

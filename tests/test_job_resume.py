@@ -249,7 +249,7 @@ async def test_the_pipeline_skips_phases_recorded_before_the_restart(
     async def enrich(*_args, **_kwargs):
         return None
 
-    def prepare(*_args, **_kwargs):
+    async def prepare(*_args, **_kwargs):
         # The one step left before planning (#640, M1–M4b).
         counts["enrich"] += 1
         if crash["armed"]:

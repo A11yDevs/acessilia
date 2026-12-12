@@ -27,6 +27,7 @@ import itertools
 from typing import Any
 
 import pytest
+from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_obligation
 
 import docstruct.canonical as canonical
@@ -43,6 +44,7 @@ from acessilia_core.pipeline.enrichment.tables import (
     _tables_to_read,
 )
 from acessilia_core.pipeline.handlers.content import _handle_pandoc_table_method
+from acessilia_core.ports import RunPorts
 from docstruct.canonical import MathEnricher
 from docstruct.export.html import document_to_html
 from docstruct.export.txt import document_to_txt_lines
@@ -162,7 +164,12 @@ def test_enrichment_and_validation_agree_on_blank_cells(
     assert (element in tables) is (not has_content)
     assert garbled == {}
 
-    assert _handle_pandoc_table_method(manifest, obligation.id).success is has_content
+    assert (
+        _handle_pandoc_table_method(
+            manifest, obligation.id, config=core_config(), ports=RunPorts.none()
+        ).success
+        is has_content
+    )
 
 
 def _exported(block: dict) -> tuple[dict, str, str]:
