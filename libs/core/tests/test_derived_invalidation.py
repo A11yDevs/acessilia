@@ -17,11 +17,13 @@ from acessilia_core.execution.executor import ExecutorAgent, MethodRegistry
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.hashing import json_sha256
 from acessilia_core.manifest.derived import (
+    VISUAL_OWNERSHIP_KEYS,
     content_revision,
     derived_write_log,
     invalidate_changed_results,
     invalidate_derived_results,
     record_derived,
+    record_visual_ownership,
     snapshot_derived_results,
 )
 from acessilia_core.manifest.models import Obligation
@@ -403,3 +405,193 @@ def test_executor_keeps_a_result_recorded_for_the_final_revision() -> None:
     )
 
     assert updated.elements[0].metadata["mathml"] == "<math/>"
+
+
+def _picture(text: str = "a drawing", **metadata):
+    base = {
+        "src": "data:image/png;base64,AAAA",
+        "vision_description_complete": True,
+        "vision_language": "en",
+        "vision_confidence": 0.9,
+        "vision_elements": ["a cat"],
+        "vision_warnings": [],
+    }
+    base.update(metadata)
+    return build_element("pic1", "picture", text=text, metadata=base)
+
+
+def test_formula_recognition_and_text_layer_are_dropped_when_content_changes() -> None:
+    formula = build_element(
+        "f1",
+        "formula",
+        text="x=1",
+        metadata={
+            "formula_recognition": {"method": "math.recognize"},
+            "formula_text_layer": "x=1",
+        },
+    )
+    before = content_revision(formula)
+
+    formula.text = r"x=2"
+
+    assert invalidate_derived_results(formula, before=before) is True
+    assert "formula_recognition" not in formula.metadata
+    assert "formula_text_layer" not in formula.metadata
+
+
+def test_formula_recognition_is_kept_for_unchanged_content() -> None:
+    formula = build_element(
+        "f1",
+        "formula",
+        text="x=1",
+        metadata={"formula_recognition": {"method": "math.recognize"}},
+    )
+    before = content_revision(formula)
+
+    assert invalidate_derived_results(formula, before=before) is False
+    assert formula.metadata["formula_recognition"] == {"method": "math.recognize"}
+
+
+def test_a_changed_formula_is_recognized_again() -> None:
+    """#982: a stale recognition record cannot keep a formula out of the step."""
+    from acessilia_core.pipeline.enrichment.formulas import formulas_needing_recognition
+
+    formula = build_element(
+        "f1",
+        "formula",
+        text="plain text",
+        metadata={"formula_recognition": {"method": "vision"}},
+    )
+    manifest = build_manifest([formula], [])
+    assert formulas_needing_recognition(manifest) == []
+    before = snapshot_derived_results(manifest)
+
+    formula.text = "plain text, repaired"
+
+    assert invalidate_changed_results(manifest, before) == {"f1"}
+    assert formulas_needing_recognition(manifest) == [formula]
+
+
+def test_equation_number_is_dropped_when_content_changes() -> None:
+    formula = build_element(
+        "f1", "formula", text="x=1", metadata={"equation_number": "7"}
+    )
+    before = content_revision(formula)
+
+    formula.text = r"x=2"
+
+    assert invalidate_derived_results(formula, before=before) is True
+    assert "equation_number" not in formula.metadata
+
+
+def test_visual_ownership_is_kept_when_only_the_text_changes() -> None:
+    picture = _picture()
+    manifest = build_manifest([picture], [])
+    before = snapshot_derived_results(manifest)
+
+    picture.text = "a drawing, normalized"
+
+    assert invalidate_changed_results(manifest, before) == set()
+    assert picture.metadata["vision_description_complete"] is True
+    assert picture.metadata["vision_language"] == "en"
+
+
+def test_visual_ownership_is_dropped_when_the_source_image_changes() -> None:
+    picture = _picture()
+    manifest = build_manifest([picture], [])
+    before = snapshot_derived_results(manifest)
+
+    picture.metadata["src"] = "data:image/png;base64,BBBB"
+
+    assert invalidate_changed_results(manifest, before) == {"pic1"}
+    assert not VISUAL_OWNERSHIP_KEYS & set(picture.metadata)
+
+
+def test_a_recorded_visual_result_survives_the_image_it_was_read_from() -> None:
+    picture = _picture()
+    manifest = build_manifest([picture], [])
+    before = snapshot_derived_results(manifest)
+
+    with derived_write_log():
+        picture.metadata["src"] = "data:image/png;base64,BBBB"
+        picture.metadata["vision_language"] = "pt-BR"
+        record_visual_ownership(picture)
+
+        assert invalidate_changed_results(manifest, before) == set()
+    assert picture.metadata["vision_language"] == "pt-BR"
+    assert picture.metadata["vision_description_complete"] is True
+
+
+def test_an_explicit_key_request_can_still_drop_visual_ownership() -> None:
+    picture = _picture()
+
+    invalidate_derived_results(picture, keys=["vision_description_complete"])
+
+    assert "vision_description_complete" not in picture.metadata
+    assert picture.metadata["vision_language"] == "en"
+
+
+def _host(element_id: str, cell: str, **metadata):
+    return build_element(
+        element_id,
+        "table",
+        metadata={
+            "table_ast": {"body": [{"cells": [{"text": cell}]}]},
+            "inline_math_detection": {"marked": 1, "unmatched": 0},
+            **metadata,
+        },
+    )
+
+
+def test_a_formula_change_renews_inline_math_only_on_the_overlapping_host() -> None:
+    host = _host("t1", "x=1", formula_recognition={"method": "math.recognize"})
+    other = _host("t2", "y=2")
+    manifest = build_manifest([host, other], [])
+    before = snapshot_derived_results(manifest)
+
+    host.metadata["table_ast"]["body"][0]["cells"][0]["text"] = "x=2"
+
+    assert invalidate_changed_results(manifest, before) == {"t1"}
+    assert "formula_recognition" not in host.metadata
+    assert "inline_math_detection" not in host.metadata
+    assert host.metadata["inline_math_stale"] is True
+    # No overlap: the other host keeps its mark and is not queued again.
+    assert other.metadata["inline_math_detection"] == {"marked": 1, "unmatched": 0}
+    assert "inline_math_stale" not in other.metadata
+
+
+def test_a_formula_change_on_a_host_without_a_mark_renews_nothing() -> None:
+    paragraph = build_element(
+        "p1",
+        "paragraph",
+        text="see x=1",
+        metadata={"formula_recognition": {"method": "math.recognize"}},
+    )
+    before = content_revision(paragraph)
+
+    paragraph.text = "see x=2"
+
+    assert (
+        invalidate_derived_results(
+            paragraph, before=before, keys=["formula_recognition"]
+        )
+        is True
+    )
+    assert "formula_recognition" not in paragraph.metadata
+    assert "inline_math_stale" not in paragraph.metadata
+
+
+def test_a_formula_change_on_a_non_host_renews_nothing() -> None:
+    formula = build_element(
+        "f1",
+        "formula",
+        text="x=1",
+        metadata={"formula_recognition": {"method": "math.recognize"}},
+    )
+    before = content_revision(formula)
+
+    formula.text = r"x=2"
+
+    assert invalidate_derived_results(formula, before=before) is True
+    assert "formula_recognition" not in formula.metadata
+    assert "inline_math_stale" not in formula.metadata

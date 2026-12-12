@@ -30,7 +30,11 @@ from acessilia_core.i18n.log_messages import (
     LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES,
 )
 from acessilia_core.logger import logger
-from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
+from acessilia_core.manifest.derived import (
+    content_revision,
+    invalidate_derived_results,
+    record_derived,
+)
 from acessilia_core.manifest.models import ManifestElement
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.operations.formula import FormulaCrop
@@ -135,8 +139,14 @@ def _record_formula_recognition(
     derives a provider identity of its own. The source label still wins over
     the recognized one (``preserve_equation_number``'s rule): a number the
     extractor already delivered is not overwritten by OCR output.
+
+    The record and the equation number are themselves content-derived (#982):
+    the results of the old reading are invalidated before the new ones are
+    written, so the invalidation cannot take them, and both are recorded for
+    the final revision the step boundary checks.
     """
     before = content_revision(element)
+    source_number = element.metadata.get("equation_number")
     if gate.rejected:
         logger.info(t(LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES).format(
             element_id=element.id, page=page_number, rejected=gate.rejected,
@@ -151,22 +161,31 @@ def _record_formula_recognition(
     record: dict[str, Any] = {"method": method, "confidence": confidence}
     if method == "math.recognize" and rank > 1:
         record["rank"] = rank
-    if gate.text_layer:
-        # The replaced text exactly as the extractor delivered it.
-        element.metadata["formula_text_layer"] = original_text
-        record["text_agreement"] = gate.agreement
     if gate.rejected:
         record["rejected"] = gate.rejected
     if recognition is None:
         # A reading the Toolbox did not produce carries its label in its own
         # LaTeX: the caller separated it before recording.
         element.text = latex
+        recognized_number = None
     else:
-        _record_recognition_provenance(
-            element, record, recognition, latex=latex, rank=rank
+        recognized_number = _record_recognition_provenance(
+            element, record, recognition, latex=latex, rank=rank,
+            source_number=source_number,
         )
-    element.metadata["formula_recognition"] = record
     invalidate_derived_results(element, before=before)
+    if gate.text_layer:
+        # The replaced text exactly as the extractor delivered it.
+        element.metadata["formula_text_layer"] = original_text
+        record["text_agreement"] = gate.agreement
+    if source_number is not None:
+        element.metadata["equation_number"] = source_number
+    elif recognized_number is not None:
+        element.metadata["equation_number"] = recognized_number
+    element.metadata["formula_recognition"] = record
+    record_derived(element, "formula_recognition")
+    if "equation_number" in element.metadata:
+        record_derived(element, "equation_number")
     return True
 
 
@@ -177,14 +196,18 @@ def _record_recognition_provenance(
     *,
     latex: str,
     rank: int,
-) -> None:
-    """Keep the ``math.recognize@2`` evidence the reading came with.
+    source_number: str | None,
+) -> str | None:
+    """Keep the ``math.recognize@2`` evidence the reading came with, and its label.
 
     The equation number the provider separated is applied under the rule the
     local splitting used: the formula's text is the reading without the number,
     and ``metadata.equation_number`` records it only when the source did not
-    already carry one. A number that is not a safe printable identifier is not
-    stored (``docstruct``'s own check), so metadata cannot inject TeX or HTML.
+    already carry one (``source_number``, captured before the old reading's
+    results were invalidated). A number that is not a safe printable identifier
+    is not stored (``docstruct``'s own check), so metadata cannot inject TeX or
+    HTML. The label is returned rather than written here: the caller writes it
+    after the invalidation (#982).
 
     It describes one candidate, and the provider reports it once per document:
     it is applied only when it describes the reading the gate accepted -- the
@@ -205,13 +228,6 @@ def _record_recognition_provenance(
     label = number.get("label") or ""
     describes_reading = rank == 1 or stripped == latex
     element.text = (stripped or latex) if describes_reading else latex
-    if (
-        describes_reading
-        and label
-        and element.metadata.get("equation_number") is None
-        and _PRINTABLE_EQUATION_NUMBER.fullmatch(label)
-    ):
-        element.metadata["equation_number"] = label
     provenance = recognition.provenance
     record["provenance"] = {
         "capability": provenance.capability,
@@ -222,6 +238,14 @@ def _record_recognition_provenance(
         "cache_hit": provenance.cache_hit,
         "recognition_mode": provenance.recognition_mode,
     }
+    if (
+        describes_reading
+        and label
+        and source_number is None
+        and _PRINTABLE_EQUATION_NUMBER.fullmatch(label)
+    ):
+        return label
+    return None
 
 
 @dataclass(frozen=True)
