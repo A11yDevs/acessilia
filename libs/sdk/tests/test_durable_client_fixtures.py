@@ -158,11 +158,9 @@ async def test_conflicting_identity_never_submits_a_new_identity() -> None:
             outcome = await rp.play(index)
             exp = rp.expect_at(index)
             if exp["code"] == "authority_mismatch":
-                # Architect decision: a mismatch answered by another authority is
-                # unresolved (not proof about the original operation), keeping the
-                # contract code and the authority the refusing store named. This
-                # deliberately narrows the fixture's recorded "conflict" expectation.
-                _match(outcome, {**exp, "disposition": "unresolved"})
+                # Architect decision, recorded in the fixture itself.
+                assert exp["disposition"] == "unresolved"
+                _match(outcome, exp)
                 assert outcome.unresolved
                 # Reports the store that refused, not the authority we expected.
                 named = rp.exchanges[index]["response"]["headers"]["X-Acessilia-Authority-Id"]

@@ -124,7 +124,7 @@
     {
       "step": "submit",
       "index": 1,
-      "disposition": "conflict",
+      "disposition": "unresolved",
       "code": "authority_mismatch"
     }
   ]
