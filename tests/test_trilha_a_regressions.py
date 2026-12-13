@@ -12,6 +12,7 @@ import pytest
 
 from acessilia_core.cache_keys import options_cache_key
 from acessilia_core.pipeline.handlers import fusion as fusion_handlers
+from acessilia_core.ports import RunPorts
 from backend.config.settings import settings
 from backend.services.cache import processing_cache_configuration
 from tests.core_config_support import (
@@ -279,7 +280,7 @@ def test_dual_fusion_reuses_verified_inputs(tmp_path, monkeypatch, corrupt):
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", extract)
     # A run whose fusion options differ from the stored record's (#544).
     run = core_config(fusion={"judge_max_pages": 998}) if corrupt == "configuration" else core_config()
-    result = fusion_handlers._handle_dual_provider_fusion_method(manifest, "o-fuse", config=run)
+    result = fusion_handlers._handle_dual_provider_fusion_method(manifest, "o-fuse", config=run, ports=RunPorts.none())
     assert result.success
     assert calls == ([True] if corrupt else [])
 
@@ -448,7 +449,7 @@ def test_reextract_uses_effective_custom_policy(tmp_path, monkeypatch):
         return _dual_payload()
     monkeypatch.setattr(fusion_handlers, '_run_extract_fused', extract)
     monkeypatch.setattr(settings, 'data_dir', tmp_path)
-    assert fusion_handlers._handle_dual_provider_fusion_method(manifest, 'o-fuse', config=core_config()).success
+    assert fusion_handlers._handle_dual_provider_fusion_method(manifest, 'o-fuse', config=core_config(), ports=RunPorts.none()).success
     assert seen == [policy]
 
 
@@ -479,8 +480,8 @@ def test_handler_reuses_matching_policy_and_reextracts_with_changed_policy(tmp_p
         calls.append(policy)
         return payload
     monkeypatch.setattr(fusion_handlers, '_run_extract_fused', extract)
-    assert fusion_handlers._handle_dual_provider_fusion_method(manifest, 'o-fuse', config=core_config()).success
+    assert fusion_handlers._handle_dual_provider_fusion_method(manifest, 'o-fuse', config=core_config(), ports=RunPorts.none()).success
     assert not calls
     manifest.extractor.configuration['fusion_policy'] = asdict(changed)
-    assert fusion_handlers._handle_dual_provider_fusion_method(manifest, 'o-fuse', config=core_config()).success
+    assert fusion_handlers._handle_dual_provider_fusion_method(manifest, 'o-fuse', config=core_config(), ports=RunPorts.none()).success
     assert calls == [changed]
