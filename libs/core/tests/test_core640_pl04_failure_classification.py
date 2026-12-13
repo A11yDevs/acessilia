@@ -249,6 +249,7 @@ def test_an_http_answer_after_the_call_is_an_uncertain_outcome(response) -> None
         _executor(_raising(exc)).execute(_plan(manifest), manifest)
 
     assert raised.value.reason == "uncertain_outcome"
+    assert raised.value.__cause__ is exc
 
 
 def test_a_pre_admission_503_is_transient_and_does_not_mark_the_method_tried() -> None:
