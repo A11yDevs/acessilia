@@ -10,6 +10,8 @@ one long line is not re-flowed.
 
 from __future__ import annotations
 
+import ast
+
 import pytest
 
 from docstruct.text.code_reflow import normalize_code_text
@@ -63,7 +65,7 @@ def test_reflow_keeps_a_string_literal_verbatim() -> None:
 
 
 def test_reflow_keeps_a_line_comment_verbatim() -> None:
-    flat = "public class A { int x = 1; // keeps  two  spaces, a } and a ;"
+    flat = "public class A { int x = 1; } // keeps  two  spaces, a } and a ;"
 
     out = normalize_code_text(flat)
 
@@ -101,3 +103,50 @@ def test_well_formatted_c_is_not_reflowed() -> None:
 
 def test_a_single_line_without_the_marks_of_flattened_java_is_not_reflowed() -> None:
     assert normalize_code_text("total = a + b") == "total = a + b"
+
+
+@pytest.mark.parametrize(("source", "expected"), [
+    ('public\tclass A { String s = "a\tb"; }',
+     'public class A {\n    String s = "a\tb";\n}'),
+    ("public class A { char c = '\t'; /* a\tb\t */ int x; }",
+     "public class A {\n    char c = '\t';\n    /* a\tb\t */ int x;\n}"),
+    ("public class A { int x; } // a\tb\t ",
+     "public class A {\n    int x;\n}\n// a\tb\t "),
+    ('public class A { String s = "a\\\"\tb"; }',
+     'public class A {\n    String s = "a\\\"\tb";\n}'),
+    ('public class A { String s = """a\tb"""; }',
+     'public class A {\n    String s = """a\tb""";\n}'),
+])
+def test_reflow_preserves_literal_and_comment_tabs(source: str, expected: str) -> None:
+    assert normalize_code_text(source) == expected
+    assert normalize_code_text(expected) == expected
+
+
+AMBIGUOUS_PYTHON = [
+    "if True:  # public { ; } " + "x" * 100 + "\n"
+    + "\tprint('inside')  # " + "y" * 108 + "\n",
+    'message = "public class A { int x; } ' + "x" * 150 + '"\n',
+    "# public class A { int x; } " + "x" * 150 + "\n",
+    'message = """public class A { int x; }\n' + "x" * 150 + '"""\n',
+    "class A:\n\tvalue = {'x': ';'}  # public " + "x" * 300 + "\n",
+    'public = {"x": ";"}; private = {}\n',
+]
+
+
+@pytest.mark.parametrize("source", AMBIGUOUS_PYTHON)
+def test_java_markers_in_python_do_not_trigger_reflow(source: str) -> None:
+    expected_tree = ast.dump(ast.parse(source))
+
+    out = normalize_code_text(source)
+
+    assert out == source
+    assert ast.dump(ast.parse(out)) == expected_tree
+
+
+@pytest.mark.parametrize("source", [
+    'public class A { String s = "};" }',
+    "public class A { /* }; */ }",
+    "public class A { // };\n}",
+])
+def test_reflow_requires_structural_marks_outside_protected_spans(source: str) -> None:
+    assert normalize_code_text(source) == source

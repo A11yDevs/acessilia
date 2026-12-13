@@ -298,6 +298,10 @@ def _element_to_block(
         text = normalize_code_text(text)
     callout_fields = _callout_block_fields(metadata, text, callout_titles)
     if callout_fields is not None:
+        if element.type == "code":
+            # Keep the callout presentation while carrying code semantics
+            # through canonical sanitation and the pure exporters (#998).
+            metadata["content_type"] = "code"
         block.update(callout_fields)
         return block
 

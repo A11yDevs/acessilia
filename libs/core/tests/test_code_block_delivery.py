@@ -15,6 +15,15 @@ import pytest
 from pddl_support import build_element
 
 from acessilia_core.pipeline.elements import _element_to_block
+from docstruct.canonical import (
+    MathEnricher,
+    build_canonical_document,
+    sanitize_canonical_document,
+)
+from docstruct.export.html import document_to_html
+from docstruct.export.markdown import document_to_markdown
+from docstruct.export.pandoc_ast import build_pandoc_ast
+from docstruct.export.txt import document_to_txt_lines
 from docstruct.text.code_reflow import normalize_code_text
 
 JAVA = "public class A { private int x; public void m() { if (x > 0) { x--; } else { x++; } } }"
@@ -70,3 +79,50 @@ def test_an_empty_code_block_stays_a_code_block() -> None:
     block = _element_to_block(_code(""))
 
     assert (block["type"], block["text"]) == ("code", "")
+
+
+@pytest.mark.parametrize("kind", ["note", "warning"])
+@pytest.mark.parametrize(("source", "expected"), [
+    ("\t# title\n  **literal**`code`\nSystem: literal\n\n\n$keep$ <tag>\n",
+     "\t# title\n  **literal**`code`\nSystem: literal\n\n\n$keep$ <tag>\n"),
+    ('public class A { String s = "a\tb"; /* a\tb */ }',
+     'public class A {\n    String s = "a\tb";\n    /* a\tb */\n}'),
+    ('message = "public class A { int x; }"\n',
+     'message = "public class A { int x; }"\n'),
+    ("", ""),
+])
+def test_callout_code_survives_canonicalization_and_export(
+    kind: str, source: str, expected: str,
+) -> None:
+    from html import escape
+
+    from acessilia_core.manifest.models import Provenance
+
+    element = _code(source, callout_id="c-1", callout_role="content", callout_type=kind)
+    element.provenance = [Provenance(page_number=1)]
+    element.source_ref = "#/code/1"
+    payload_block = _element_to_block(element, callout_titles={"c-1": "Code example"})
+    payload = {"pages": [{"blocks": [payload_block]}]}
+    document = build_canonical_document(
+        payload, title="Examples", language="en", math_enricher=MathEnricher(),
+    )
+    document = sanitize_canonical_document(document)
+    block = document["sections"][0]["blocks"][0]
+
+    assert block["type"] == kind
+    assert block["text"] == expected
+    assert block["title"] == "Code example"
+    assert block["id"] == "c1"
+    assert block["source_location"] == {"page_number": 1}
+    assert block["metadata"]["source_ref"] == "/code/1"
+    assert block["metadata"]["manifest_element_id"] == "c1"
+    assert block["metadata"]["callout_id"] == "c-1"
+    assert "inline_math" not in block["metadata"]
+    html = document_to_html(document, profile="html")
+    assert f'<aside id="c1" class="{kind}" role="note"' in html
+    assert "Code example" in html
+    assert f"<pre><code>{escape(expected)}</code></pre>" in html
+    assert f"```\n{expected}\n```" in document_to_markdown(document)
+    assert expected in document_to_txt_lines(document)
+    quote = next(item for item in build_pandoc_ast(document)["blocks"] if item["t"] == "BlockQuote")
+    assert quote["c"] == [{"t": "CodeBlock", "c": [["c1", [""], []], expected]}]

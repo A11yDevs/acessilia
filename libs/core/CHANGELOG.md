@@ -14,11 +14,15 @@ long line of structured source and dropped its indentation.
 
 - `normalize_code_text` is now conservative. Line endings are always
   canonicalized; nothing else changes unless the text is flattened beyond
-  doubt: one line (or a wall averaging over 120 characters), Java-like tokens,
-  and paired braces plus a semicolon, the marks the re-flow actually uses.
-- The re-flow expands TABs (it rebuilds the lines anyway) and keeps string
+  doubt: one line (or a wall averaging over 120 characters), a Java-like
+  declaration, and braces plus a semicolon outside literals and comments.
+- The re-flow expands TAB separators only in code context and keeps string
   literals, line comments and block comments verbatim; a mark inside them no
   longer splits a line.
+- Code in note/warning callouts keeps the callout type, title, ID and source
+  metadata. Its `metadata.content_type=code` protects the body from prose
+  sanitation and inline-math interpretation through canonicalization and
+  export; HTML and Pandoc use preformatted code within the callout.
 - A block that already carries line structure is delivered as it came:
   indentation, TABs, alignment, blank lines and a whitespace-only block
   survive. The block itself was already kept by #993.
@@ -27,9 +31,8 @@ long line of structured source and dropped its indentation.
   the page and bbox as evidence). It records that the content may be lost
   rather than empty on purpose, so a later OCR or vision recovery can act on
   it under the quality policy; it never fails the job.
-- `tests/test_code_block_delivery.py` compares the payload with
-  `normalize_code_text` and pins the preserved whitespace, instead of the
-  retired double pass.
+- `tests/test_code_block_delivery.py` pins literal expected code text through
+  payload, canonicalization and pure HTML, Markdown, TXT and Pandoc exporters.
 - docstruct 0.6.4.
 
 ## 0.3.65 — the causal stage's routing keeps the manifest valid for the 2.4 profile (#1065 review)

@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from docstruct.blocks.callouts import is_code_callout
 from docstruct.tables.ast import table_ast_from_block
 
 _INLINE_MATH_RE = re.compile(
@@ -85,7 +86,7 @@ def mask_inline_math(text: str, fill: str = " ") -> str:
 
 def block_prose(block: dict[str, Any]) -> list[str]:
     """The prose strings of a block that can carry inline math."""
-    if block.get("type") not in INLINE_MATH_BLOCK_TYPES:
+    if is_code_callout(block) or block.get("type") not in INLINE_MATH_BLOCK_TYPES:
         return []
     if block.get("type") == "list":
         return [str(item) for item in block.get("items", [])]

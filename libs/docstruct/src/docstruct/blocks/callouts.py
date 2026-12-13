@@ -13,6 +13,18 @@ from typing import Any, Protocol
 CALLOUT_BLOCK_TYPES = frozenset({"note", "warning"})
 
 
+def is_code_callout(block: dict[str, Any]) -> bool:
+    """A note/warning whose body retains source-code semantics (#998)."""
+    kind = block.get("type")
+    metadata = block.get("metadata")
+    return (
+        isinstance(kind, str)
+        and kind in CALLOUT_BLOCK_TYPES
+        and isinstance(metadata, dict)
+        and metadata.get("content_type") == "code"
+    )
+
+
 def dedupe_callout_titles(blocks: list[dict[str, Any]]) -> None:
     """Keep each callout's title on its first block only, in place.
 
@@ -66,4 +78,4 @@ def callout_titles(elements: Iterable[CalloutPart]) -> dict[str, str]:
     }
 
 
-__all__ = ["CALLOUT_BLOCK_TYPES", "CalloutPart", "callout_titles", "dedupe_callout_titles"]
+__all__ = ["CALLOUT_BLOCK_TYPES", "CalloutPart", "callout_titles", "dedupe_callout_titles", "is_code_callout"]

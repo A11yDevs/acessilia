@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from docstruct.blocks.callouts import is_code_callout
 from docstruct.blocks.lists import item_label, list_numbering, list_start
 from docstruct.export.walk import SectionContext, Visitor, walk
 from docstruct.profiles import normalize_profile
@@ -78,6 +79,8 @@ def _heading(block: dict[str, Any]) -> list[str]:
 
 
 def _prose(block: dict[str, Any]) -> list[str]:
+    if is_code_callout(block):
+        return _plain(block)
     return [_prose_text(block.get("text", ""), block)]
 
 

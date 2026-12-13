@@ -10,6 +10,7 @@ import re
 from copy import deepcopy
 from typing import Any, Iterator
 
+from docstruct.blocks.callouts import is_code_callout
 from docstruct.blocks.parser import parse_text_to_blocks
 from docstruct.tables.ast import raw_rows_from_table_ast, table_ast_from_rows
 from docstruct.text.equations import (
@@ -453,7 +454,7 @@ def _sanitize_structured_blocks(
             else:
                 clean["text"] = sanitize_block_text(
                     clean["text"],
-                    block_type=block_type,
+                    block_type="code" if is_code_callout(clean) else block_type,
                 )
 
         if isinstance(clean.get("title"), str):
