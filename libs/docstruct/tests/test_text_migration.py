@@ -129,8 +129,13 @@ class TestCodeReflow:
     def test_vazio(self):
         assert normalize_code_text("") == ""
 
-    def test_tabs_normalizados(self):
-        assert normalize_code_text("a\tb") == "a b"
+    def test_tabs_preservados(self):
+        # #998: a TAB is content (Makefile recipe, TSV row, Python indent)
+        # unless the block is re-flowed, where it only separated tokens.
+        assert normalize_code_text("a\tb") == "a\tb"
+        assert normalize_code_text("public class A {\tint x; }") == (
+            "public class A {\n    int x;\n}"
+        )
 
     def test_reflow_java(self):
         flat = "public class A { public void m() { if (x) { y(); } } }"

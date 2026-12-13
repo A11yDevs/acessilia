@@ -37,8 +37,10 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.manifest.normalization import uncovered_normalization_needs
 from acessilia_core.manifest.reconciliation import (
+    build_code_content_missing_observation,
     build_element_obligation,
     build_element_observation,
+    code_region_without_text,
     reconcile_reclassified_element,
 )
 from acessilia_core.manifest.slides import (
@@ -751,6 +753,10 @@ def _derive_processing_needs(
         observations.append(
             build_element_observation(element, kind=kind, rationale=rationale)
         )
+        if code_region_without_text(element):
+            # A code region with an area but no text may be lost content; the
+            # observation records the evidence without planning anything (#998).
+            observations.append(build_code_content_missing_observation(element))
         if not methods:
             # Observation only: another step does the work (#993).
             continue

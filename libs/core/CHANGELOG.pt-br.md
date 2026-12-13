@@ -2,6 +2,39 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.66 — blocos de código mantêm o significado da fonte, e um bloco vazio fica registrado (#998)
+
+Desde a aposentadoria do `pandoc-code` (#993), `pipeline/elements.py:_element_to_block`
+é o único lugar em que o código é normalizado, com o `normalize_code_text` da
+Docstruct. Essa função colapsava toda sequência de espaços dentro de uma linha,
+transformava toda sequência de TABs num espaço e colapsava sequências de linhas
+em branco, então um literal, um comentário, uma matriz alinhada, uma receita de
+Makefile e um bloco Python perdiam seu espaçamento.
+- A Docstruct 0.6.4 torna a normalização conservadora: ela corrige apenas dano
+  de OCR. Retornos de carro viram quebras de linha, e um bloco que parece
+  achatado numa única linha é refluído; qualquer outro bloco é entregue como
+  extraído, incluindo indentação, TABs, linhas em branco, alinhamento e texto de
+  literais. O re-fluxo agora exige uma única linha de conteúdo e chaves -- os
+  tokens em que ele próprio quebra -- em vez de uma linha longa com qualquer
+  palavra Java-like, então um bloco formatado com uma linha longa não é mais
+  refluído e uma linguagem não-Java que compartilhe esses tokens não é mais
+  confundida com Java achatado.
+- `normalize_code_text` continua idempotente, e um bloco vazio ou só de espaços
+  continua vazio: o job não falha por isso.
+- Um elemento de código com área mas sem texto agora levanta a observação
+  `code-content-missing` (`manifest/reconciliation.py`). A caixa da região é a
+  evidência que separa um bloco de origem vazio de conteúdo que o extrator
+  perdeu; é um aviso, não planeja obrigação e não derruba job, então uma
+  recuperação por OCR ou VLM posterior pode agir sobre ela conforme a política
+  de qualidade do Core.
+- A mensagem de `code-requires-processing` agora descreve o que a exportação
+  faz: preserva o espaçamento da fonte e corrige quebras de linha achatadas.
+- Testes: `tests/test_code_fidelity.py` da Docstruct (literais, comentários,
+  indentação, TABs, YAML, Makefiles, linhas em branco, alinhamento, literal
+  multilinha, blocos vazios e o re-fluxo que ainda deve acontecer) e
+  `libs/core/tests/test_code_fidelity.py` do Core (entrega no payload e a nova
+  observação). Os testes de equivalência de entrega da #993 continuam passando.
+
 ## 0.3.65 — o roteamento do estágio causal mantém o manifesto válido para o perfil 2.4 (revisão da #1065)
 
 Rodar o perfil causal com o Fast Downward (#934 PR 4a) mostrou que

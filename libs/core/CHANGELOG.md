@@ -2,6 +2,36 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.66 — code blocks keep the source's meaning, and an empty one is recorded (#998)
+
+Since `pandoc-code` was retired (#993) `pipeline/elements.py:_element_to_block`
+is the only place code is normalized, with Docstruct `normalize_code_text`.
+That function collapsed every run of whitespace inside a line, turned every run
+of TABs into one space and collapsed blank-line runs, so a literal, a comment,
+an aligned matrix, a Makefile recipe and a Python block lost their spacing.
+- Docstruct 0.6.4 makes the normalization conservative: it repairs OCR damage
+  only. Carriage returns become line feeds, and a block that looks flattened
+  onto one line is re-flowed; every other block is delivered as extracted,
+  indentation, TABs, blank lines, alignment and literal text included. The
+  re-flow now requires a single content line and braces -- the tokens it
+  splits on -- instead of a long line with any Java-like word, so a formatted
+  block with one long line is no longer re-flowed and a non-Java language
+  sharing those tokens is no longer mistaken for flattened Java.
+- `normalize_code_text` stays idempotent, and an empty or whitespace-only block
+  is still empty: the job does not fail on it.
+- A code element with an area but no text now raises the `code-content-missing`
+  observation (`manifest/reconciliation.py`). The region's box is the evidence
+  that separates an empty source block from content the extractor lost; it is a
+  warning, plans no obligation and fails no job, so a later OCR or VLM recovery
+  can act on it under the Core's quality policy.
+- `code-requires-processing`'s message now describes what the export does: it
+  keeps the source's spacing and repairs flattened line breaks.
+- Tests: Docstruct's `tests/test_code_fidelity.py` (literals, comments,
+  indentation, TABs, YAML, Makefiles, blank lines, alignment, a multi-line
+  literal, empty blocks, and the re-flow that must still happen), and the
+  Core's `libs/core/tests/test_code_fidelity.py` (payload delivery and the new
+  observation). The delivery-equivalence tests of #993 still pass.
+
 ## 0.3.65 — the causal stage's routing keeps the manifest valid for the 2.4 profile (#1065 review)
 
 Running the causal profile against Fast Downward (#934 PR 4a) showed that

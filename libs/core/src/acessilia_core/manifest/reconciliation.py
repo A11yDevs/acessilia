@@ -6,11 +6,13 @@ under the module size limit and isolate element-type reclassification rules.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import MSG_CODE_CONTENT_MISSING
 from acessilia_core.manifest.models import (
     ManifestElement,
     Obligation,
@@ -19,6 +21,9 @@ from acessilia_core.manifest.models import (
 )
 
 ObligationSpec = tuple[str, str, list[str]]
+
+#: Kind of the observation that a code region with an area extracted no text (#998).
+CODE_CONTENT_MISSING_KIND = "code-content-missing"
 
 
 @dataclass(frozen=True)
@@ -47,6 +52,49 @@ def build_element_observation(
         evidence={
             "raw_label": element.raw_label,
             "page_number": element.page_number,
+        },
+    )
+
+
+def code_region_without_text(element: ManifestElement) -> bool:
+    """Whether ``element`` is a code block with an area but no extracted text.
+
+    A code-labelled region whose box has an area should hold something. Empty
+    text means either an empty source block or content the extractor lost, and
+    the region's area is the evidence that separates the two (#998): a block
+    with no region of its own is not reported. The observation only records
+    it -- no obligation is planned and the job does not fail, so a later OCR or
+    VLM recovery can use the evidence under the Core's quality policy.
+    """
+    if element.type != "code" or (element.text or "").strip():
+        return False
+    for provenance in element.provenance:
+        bbox = provenance.bbox
+        if bbox is None:
+            continue
+        if not all(
+            math.isfinite(edge)
+            for edge in (bbox.left, bbox.top, bbox.right, bbox.bottom)
+        ):
+            continue
+        if abs(bbox.right - bbox.left) > 0 and abs(bbox.bottom - bbox.top) > 0:
+            return True
+    return False
+
+
+def build_code_content_missing_observation(element: ManifestElement) -> Observation:
+    """The ``code-content-missing`` observation for ``code_region_without_text``."""
+    suffix = element.id.removeprefix("element-")
+    return Observation(
+        id=f"observation-{CODE_CONTENT_MISSING_KIND}-{suffix}",
+        kind=CODE_CONTENT_MISSING_KIND,
+        severity="warning",
+        message=t(MSG_CODE_CONTENT_MISSING),
+        target_ids=[element.id],
+        evidence={
+            "raw_label": element.raw_label,
+            "page_number": element.page_number,
+            "text_length": len(element.text or ""),
         },
     )
 

@@ -386,7 +386,11 @@ MSG_OBLIGATION_FORMULA: str = (
     "The formula must carry an accessible mathematical representation plus verbalization."
 )
 #: Message of the ``code-requires-processing`` observation; code plans no obligation since #993.
-MSG_OBLIGATION_CODE: str = "Code block: the export normalizes its line breaks and indentation."
+MSG_OBLIGATION_CODE: str = "Code block: the export keeps the source's spacing and repairs flattened line breaks."
+#: Message of the ``code-content-missing`` observation: a code region with an area but no extracted text (#998).
+MSG_CODE_CONTENT_MISSING: str = (
+    "Code block with no extracted text although its region has an area: the code may be missing from the extraction."
+)
 #: Manifest processing-needs rationale for unknown/unrecognized elements, used as the LLM prompt obligation text per element type.
 MSG_OBLIGATION_UNKNOWN: str = "Unrecognized elements require structural inspection."
 #: Heading that opens a slide of a presentation that has a title; {number} is the slide, {total} the slides in the deck, {title} the slide title.
