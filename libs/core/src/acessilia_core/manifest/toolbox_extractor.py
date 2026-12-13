@@ -21,6 +21,9 @@ from acessilia_core.i18n.log_messages import (
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
 )
 from acessilia_core.logger import logger
+from acessilia_core.manifest.toolbox_extractor_fallback import (
+    extract_structure as _extract_structure,
+)
 from acessilia_core.manifest.toolbox_extractor_outcomes import (
     degraded_to_secondary as _degraded_to_secondary,
     identical_providers_result as _identical_providers_result,
@@ -39,7 +42,6 @@ from acessilia_core.ports import (
 )
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client, resume_config
 from acessilia_sdk.toolbox import (
-    ToolboxArtifactNotFound,
     ToolboxAuthorityMismatch,
     ToolboxAuthoritySubstituted,
     ToolboxAuthorityUnconfirmed,
@@ -315,11 +317,7 @@ class ToolboxManifestExtractor:
         primary_provider = structure.provider or "primary"
         final_provider = primary_provider
         final_base_url = structure.base_url
-        dual_enabled = (
-            fusion_config.mode == "dual"
-            and dual_fusion
-            and fusion_config.secondary_provider != primary_provider
-        )
+        dual_enabled = _dual_enabled(fusion_config, primary_provider, dual_fusion)
         result, primary_error = await self._extract_primary(
             structure,
             source_path,
@@ -808,6 +806,14 @@ class ToolboxManifestExtractor:
 SECONDARY_RESERVE_SECONDS = 60.0
 
 
+def _dual_enabled(fusion_config: FusionConfig, primary_provider: str, dual_fusion: bool) -> bool:
+    return (
+        fusion_config.mode == "dual"
+        and dual_fusion
+        and fusion_config.secondary_provider != primary_provider
+    )
+
+
 def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
     """Seconds left, now, for a step after the primary extraction (#603, #1123).
 
@@ -821,50 +827,6 @@ def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
     deadline = max(1, toolbox.extraction_timeout_seconds)
     reserve = min(SECONDARY_RESERVE_SECONDS, deadline / 10)
     return deadline - (perf_counter() - started_clock) - reserve
-
-
-async def _extract_structure(
-    client: ToolboxStructureClient,
-    source_path: Path,
-    *,
-    artifact_id: str | None,
-    provider: str,
-    toolbox_config: ToolboxConfig,
-    artifact_fallbacks: list[str] | None,
-) -> dict[str, Any]:
-    """Extract through ``client``, re-sending the source if the artifact is gone.
-
-    The artifact wins over the source on the wire, so a stored artifact is
-    still the input of the first attempt. If the Toolbox answers
-    ``ToolboxArtifactNotFound`` (expired, or stored by another deployment), the
-    source is sent without the id and ``provider`` is recorded in
-    ``artifact_fallbacks``, like the SDK's dual fusion (#902). The verified
-    pilot forbids direct file submission, so there the error propagates. The
-    provider is recorded before the second send, so the entry means the
-    fallback was attempted, not that it succeeded.
-    """
-    try:
-        return await client.extract_structure(
-            file_path=source_path,
-            artifact_id=artifact_id,
-            language="pt-BR",
-            use_remote_cache=toolbox_config.use_remote_cache,
-        )
-    except ToolboxArtifactNotFound:
-        if artifact_id is None or toolbox_config.verify_authority:
-            raise
-    logger.warning(
-        "Toolbox: artifact {} not found for {}; sending the source file",
-        artifact_id,
-        provider,
-    )
-    if artifact_fallbacks is not None:
-        artifact_fallbacks.append(provider)
-    return await client.extract_structure(
-        file_path=source_path,
-        language="pt-BR",
-        use_remote_cache=toolbox_config.use_remote_cache,
-    )
 
 
 def _provider_failure(exc: ToolboxError) -> bool:
