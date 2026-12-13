@@ -13,7 +13,7 @@ from __future__ import annotations
 import warnings
 
 import pytest
-from fusion_candidate_support import load_positive, result_for, request_for
+from fusion_candidate_support import load_positive, request_for, result_for
 
 from acessilia_sdk.operations.fusion import extract_dual_fused
 from docstruct.fusion.payload import fuse_extraction_payloads
