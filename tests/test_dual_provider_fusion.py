@@ -119,7 +119,7 @@ def test_fusion_handler_extracts_with_the_run_toolbox(tmp_path, monkeypatch, wit
 
     monkeypatch.setattr("acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused)
 
-    assert _handle_dual_provider_fusion_method(manifest, "o-fuse", config=run).success
+    assert _handle_dual_provider_fusion_method(manifest, "o-fuse", config=run, ports=RunPorts.none()).success
     assert seen == [run.toolbox] and seen[0] is run.toolbox
 
 
@@ -134,7 +134,7 @@ def test_the_fusion_payload_is_written_under_the_run_data_dir(tmp_path, monkeypa
     monkeypatch.setattr("acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused)
 
     result = _handle_dual_provider_fusion_method(
-        manifest, "o-fuse", config=core_config(paths={"data_dir": run_dir})
+        manifest, "o-fuse", config=core_config(paths={"data_dir": run_dir}), ports=RunPorts.none()
     )
 
     assert result.success, result.message
@@ -150,7 +150,7 @@ def test_fusion_handler_returns_artifact_in_method_result(tmp_path, monkeypatch)
     monkeypatch.setattr(
         "acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused
     )
-    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
 
     assert result.success is True
     assert result.validated is True
@@ -176,7 +176,7 @@ def test_fusion_handler_fails_when_payload_not_succeeded(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused
     )
-    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
 
     assert result.success is False
     assert result.validated is False
@@ -196,7 +196,7 @@ def test_fusion_handler_propagates_cancellation_instead_of_a_method_result(
     monkeypatch.setattr("acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused)
 
     with pytest.raises(ToolboxOperationCancelled):
-        _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+        _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
 
 
 def test_fusion_handler_propagates_provider_output_invalid_instead_of_a_method_result(
@@ -213,7 +213,7 @@ def test_fusion_handler_propagates_provider_output_invalid_instead_of_a_method_r
     monkeypatch.setattr("acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused)
 
     with pytest.raises(ToolboxProviderOutputInvalid):
-        _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+        _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
 
 
 def test_fusion_handler_fails_on_unknown_obligation(tmp_path, monkeypatch):
@@ -225,7 +225,7 @@ def test_fusion_handler_fails_on_unknown_obligation(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused
     )
-    result = _handle_dual_provider_fusion_method(manifest, "o-inexistente", config=core_config())
+    result = _handle_dual_provider_fusion_method(manifest, "o-inexistente", config=core_config(), ports=RunPorts.none())
 
     # The contract: the same failed, unvalidated result without artifacts that
     # every handler returns for an unknown obligation.
@@ -248,7 +248,7 @@ def test_fusion_handler_fails_when_single_provider(tmp_path, monkeypatch):
     )
     token = set_request_locale("en_US")
     try:
-        result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+        result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
     finally:
         reset_request_locale(token)
 
@@ -511,6 +511,6 @@ def test_dual_fusion_reuses_the_extractor_artifact_of_this_source(
         "acessilia_core.pipeline.handlers.fusion._run_extract_fused", fake_run
     )
 
-    _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+    _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
 
     assert seen["artifact_id"] == reused

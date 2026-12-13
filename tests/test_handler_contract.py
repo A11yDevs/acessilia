@@ -37,7 +37,7 @@ EXPECTED_RUN_PARAMETERS = {
     "unicode-repair": ("config",),
     "mathml": ("config",),
     "latex-verbalizer": ("config",),
-    "dual-provider-fusion": ("config",),
+    "dual-provider-fusion": ("config", "ports"),
     "single-provider": ("config",),
     # #1130: the four comparisons journal their call and record their evidence.
     "vlm-pairwise-judge": ("config", "ports"),

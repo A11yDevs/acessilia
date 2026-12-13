@@ -371,13 +371,14 @@ async def test_a_run_executes_its_plan_with_handlers_bound_to_its_config(
     run_config = core_config(fusion={"secondary_provider": "from-the-run"})
     monkeypatch.setattr(orchestrator, "_run_plan", run_plan)
 
+    ports = RunPorts.none()
     with pytest.raises(Stop):
-        await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=run_config, model_calls=current_model_calls(), ports=RunPorts.none())
+        await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=run_config, model_calls=current_model_calls(), ports=ports)
 
     [executor] = received
     handler = executor.registry.get("dual-provider-fusion")
     assert executor is not orchestrator.executor
-    assert handler.keywords == {"config": run_config}
+    assert handler.keywords == {"config": run_config, "ports": ports}
 
 
 def _stub_the_run_before_planning(monkeypatch, orchestrator) -> None:

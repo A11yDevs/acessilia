@@ -14,14 +14,19 @@ import httpx
 import pytest
 import respx
 from core_config_support import fusion_config, paths_config, toolbox_config
+from operations_support import FakeOperations
 
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
+from acessilia_core.manifest.toolbox_extractor_fallback import extract_structure
+from acessilia_core.toolbox.toolbox_client import resume_config
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
 from acessilia_sdk.toolbox.errors import ToolboxArtifactNotFound, ToolboxError
+from acessilia_sdk.toolbox.operation import AUTHORITY_ID_HEADER
 
 BASE = "http://toolbox.test"
 CAPABILITY = "document.structure.extract"
 ARTIFACT_ID = "sha256:" + "ab" * 32
+AUTHORITY = "store-verified"
 PAYLOAD = b"%PDF-source for the fallback"
 URL = BASE + f"/v1/capabilities/{CAPABILITY}:execute"
 
@@ -192,3 +197,112 @@ async def test_failed_source_resend_propagates_without_another_attempt(source: P
     assert isinstance(error, ToolboxError)
     assert not isinstance(error, ToolboxArtifactNotFound)
     assert len(requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_resumed_verified_journal_never_resends_the_source(
+    source: Path, respx_mock
+) -> None:
+    """#1203: resume_config elevates a rolled-back config, so the guard refuses.
+
+    The journal holds a verified operation while the current configuration says
+    ``verify_authority=False``. The guard must still see the verified profile
+    and let the artifact-not-found error propagate instead of re-sending the
+    source.
+    """
+    requests: list[httpx.Request] = []
+    toolbox = toolbox_config(
+        base_url=BASE, base_urls="", use_artifact_store=True, retries=0
+    )
+    assert toolbox.verify_authority is False
+    operations = FakeOperations(verify_authority=True)
+    structure = ToolboxStructureClient(endpoints=[BASE], provider="docling", retries=0)
+    artifacts = ToolboxArtifactClient(endpoints=[BASE], retries=0)
+    try:
+        respx_mock.post(BASE + "/v1/artifacts").respond(
+            200, json={"artifact_id": ARTIFACT_ID}
+        )
+        probe = respx_mock.get(BASE + "/v1/operations/authority").respond(
+            200,
+            headers={AUTHORITY_ID_HEADER: AUTHORITY},
+            json={"authority_id": AUTHORITY},
+        )
+
+        def execute(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            assert PAYLOAD not in request.content, (
+                "the verified pilot must not resend the source"
+            )
+            return httpx.Response(404, json={"code": "artifact_not_found"})
+
+        respx_mock.post(URL).mock(side_effect=execute)
+        extractor = ToolboxManifestExtractor(
+            client=structure, artifact_client=artifacts
+        )
+        with pytest.raises(ToolboxArtifactNotFound):
+            await extractor._extract_async(
+                source,
+                dual_fusion=False,
+                fusion_config=fusion_config(),
+                toolbox_config=toolbox,
+                data_dir=paths_config().data_dir,
+                operations=operations,
+            )
+    finally:
+        await structure.close()
+        await artifacts.close()
+
+    assert probe.called
+    assert len(requests) == 1
+    assert b"artifact_id=" in requests[0].content
+    [begin] = operations.begins
+    assert begin["verify_authority"] is True
+    assert begin["authority"] is None
+    assert operations.finished == [(operations.operation_id, "unresolved", True)]
+    assert toolbox.verify_authority is False
+
+
+@pytest.mark.asyncio
+async def test_resume_config_elevation_is_what_stops_the_resend(source: Path) -> None:
+    """#1203: the guard's decision comes from the elevated config, not the file.
+
+    A smaller companion to the component test: no HTTP, no journal, only the
+    composition ``resume_config`` -> guard.
+    """
+    elevated = resume_config(
+        toolbox_config(verify_authority=False),
+        FakeOperations(verify_authority=True),
+    )
+    assert elevated.verify_authority is True
+
+    class _MissingArtifact:
+        provider = "docling"
+
+        def __init__(self) -> None:
+            self.calls: list[dict] = []
+
+        async def extract_structure(self, file_path=None, **kwargs):
+            self.calls.append({"file_path": file_path, **kwargs})
+            raise ToolboxArtifactNotFound("artifact expired")
+
+    client = _MissingArtifact()
+    fallbacks: list[str] = []
+    with pytest.raises(ToolboxArtifactNotFound):
+        await extract_structure(
+            client,
+            source,
+            artifact_id=ARTIFACT_ID,
+            provider="docling",
+            toolbox_config=elevated,
+            artifact_fallbacks=fallbacks,
+        )
+
+    assert fallbacks == []
+    assert client.calls == [
+        {
+            "file_path": None,
+            "artifact_id": ARTIFACT_ID,
+            "language": "pt-BR",
+            "use_remote_cache": elevated.use_remote_cache,
+        }
+    ]

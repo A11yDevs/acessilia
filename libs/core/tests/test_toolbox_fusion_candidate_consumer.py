@@ -46,6 +46,7 @@ from acessilia_core.pipeline.fusion import (
     FusionCandidateInvocation,
 )
 from acessilia_core.pipeline.handlers import fusion as fusion_handlers
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox import ToolboxTimeout
 from acessilia_sdk.toolbox.clients import ToolboxFusionCandidateClient
 
@@ -210,7 +211,7 @@ def test_handler_adopts_the_verified_candidate_and_records_distinct_evidence(
 
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
     outcome = fusion_handlers._handle_dual_provider_fusion_method(
-        manifest, "o-fuse", config=config
+        manifest, "o-fuse", config=config, ports=RunPorts.none()
     )
 
     assert outcome.success and outcome.validated
@@ -245,7 +246,7 @@ def test_present_but_corrupt_candidate_never_falls_back_locally(
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
     with pytest.raises(fc.FusionCandidateBindingError):
         fusion_handlers._handle_dual_provider_fusion_method(
-            manifest, "o-fuse", config=config
+            manifest, "o-fuse", config=config, ports=RunPorts.none()
         )
 
     assert manifest.elements[0].text == PRIMARY_TEXTS[0]
@@ -265,7 +266,7 @@ def test_missing_reuse_record_with_candidate_evidence_never_falls_back(
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
     with pytest.raises(fc.FusionCandidateBindingError):
         fusion_handlers._handle_dual_provider_fusion_method(
-            manifest, "o-fuse", config=config
+            manifest, "o-fuse", config=config, ports=RunPorts.none()
         )
 
 
@@ -281,7 +282,7 @@ def test_candidate_for_another_source_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
     with pytest.raises(fc.FusionCandidateBindingError):
         fusion_handlers._handle_dual_provider_fusion_method(
-            manifest, "o-fuse", config=config
+            manifest, "o-fuse", config=config, ports=RunPorts.none()
         )
 
 
@@ -581,7 +582,7 @@ def test_retained_candidate_is_still_verified_with_the_toggle_disabled(
 
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
     outcome = fusion_handlers._handle_dual_provider_fusion_method(
-        manifest, "o-fuse", config=config
+        manifest, "o-fuse", config=config, ports=RunPorts.none()
     )
 
     assert outcome.success and outcome.validated
@@ -608,7 +609,7 @@ def test_corrupt_retained_candidate_propagates_with_the_toggle_disabled(
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
     with pytest.raises(fc.FusionCandidateBindingError):
         fusion_handlers._handle_dual_provider_fusion_method(
-            manifest, "o-fuse", config=config
+            manifest, "o-fuse", config=config, ports=RunPorts.none()
         )
 
     assert manifest.elements[0].text == PRIMARY_TEXTS[0]
@@ -669,13 +670,14 @@ def test_production_provider_candidate_is_adopted_end_to_end_without_local_fusio
 
     manifest = _manifest(source, result, config)
     obtained = fusion_handlers._obtain_fusion_payload(
-        manifest, config, source_path=source, artifact_id=None
+        manifest, config, source_path=source, artifact_id=None,
+        toolbox=config.toolbox,
     )
     assert obtained.producer == "toolbox-fusion-candidate"
     assert obtained.candidate is not None
 
     outcome = fusion_handlers._handle_dual_provider_fusion_method(
-        manifest, "o-fuse", config=config
+        manifest, "o-fuse", config=config, ports=RunPorts.none()
     )
     assert outcome.success and outcome.validated
     assert [element.text for element in manifest.elements] == FUSED_TEXTS
@@ -715,7 +717,8 @@ def test_disabled_without_retained_candidate_uses_local_extract_fused(
 
     monkeypatch.setattr(fusion_handlers, "_run_extract_fused", fake_extract_fused)
     obtained = fusion_handlers._obtain_fusion_payload(
-        manifest, config, source_path=source, artifact_id=None
+        manifest, config, source_path=source, artifact_id=None,
+        toolbox=config.toolbox,
     )
 
     assert calls == [source]
@@ -746,7 +749,7 @@ def test_retained_candidate_from_enabled_bootstrap_propagates_when_flag_turned_o
     disabled_config = _config_with_candidate_enabled(tmp_path, enabled=False)
     with pytest.raises(fc.FusionCandidateBindingError):
         fusion_handlers._handle_dual_provider_fusion_method(
-            manifest, "o-fuse", config=disabled_config
+            manifest, "o-fuse", config=disabled_config, ports=RunPorts.none()
         )
 
     assert manifest.elements[0].text == PRIMARY_TEXTS[0]

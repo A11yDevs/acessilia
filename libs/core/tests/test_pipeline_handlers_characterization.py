@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 import unicode_repair_support
 from core_config_support import core_config
+from operations_support import FakeOperations
 from pddl_support import build_element, build_manifest, build_obligation
 
 from acessilia_core.manifest.builder import (
@@ -40,7 +41,7 @@ from acessilia_core.pipeline.handlers.text import (
     _handle_unicode_repair_method,
 )
 from acessilia_core.pipeline.secondary import _load_secondary_extraction
-from acessilia_core.ports import RunPorts
+from acessilia_core.ports import NoRegionCache, RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
 
 
@@ -322,7 +323,9 @@ class TestFusionHandlersCharacterization:
                 "document": {"elements": [{"type": "paragraph", "text": "Single"}]},
             },
         )
-        single_res = _handle_dual_provider_fusion_method(manifest, "ob-fuse", config=cfg)
+        single_res = _handle_dual_provider_fusion_method(
+            manifest, "ob-fuse", config=cfg, ports=RunPorts.none()
+        )
         assert single_res.success is False
         assert manifest.elements[0].text == "Original"
 
@@ -339,7 +342,9 @@ class TestFusionHandlersCharacterization:
                 },
             },
         )
-        dual_res = _handle_dual_provider_fusion_method(manifest, "ob-fuse", config=cfg)
+        dual_res = _handle_dual_provider_fusion_method(
+            manifest, "ob-fuse", config=cfg, ports=RunPorts.none()
+        )
         assert dual_res.success is True
         assert len(dual_res.artifacts) == 1
         assert [el.text for el in manifest.elements] == ["Fused 1", "Fused 2"]
@@ -347,6 +352,57 @@ class TestFusionHandlersCharacterization:
         assert manifest.pages[0].height == 800.0
         assert manifest.summary.element_count == 2
         assert manifest.summary.element_types == {"paragraph": 2}
+
+    def test_dual_provider_fusion_elevates_a_verified_journal(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#1202/#1203: a resumed verified job keeps the guard after a rollback.
+
+        ``resume_config`` must reach the extraction even when the current
+        configuration says ``verify_authority=False``, because the journal of a
+        recovered operation holds the verified profile.
+        """
+        p1 = build_element("e-1", "paragraph", text="Original", reading_order=1).model_copy(
+            update={"page_number": 1}
+        )
+        ob = build_obligation(
+            "fuse-providers", ["e-1"], ["dual-provider-fusion"]
+        ).model_copy(update={"id": "ob-fuse"})
+        manifest = build_manifest([p1], [ob])
+        manifest.pages = [
+            PageDescriptor(page_number=1, width=600.0, height=800.0, element_ids=["e-1"])
+        ]
+        cfg = core_config(paths={"data_dir": tmp_path})
+        assert cfg.toolbox.verify_authority is False
+        captured: dict = {}
+
+        def fake_run(source_path, **kwargs):
+            captured.update(kwargs)
+            return {
+                "status": "succeeded",
+                "provider": "docling+mineru",
+                "document": {
+                    "elements": [
+                        {"type": "paragraph", "text": "Fused", "page_number": 1}
+                    ]
+                },
+            }
+
+        monkeypatch.setattr(
+            "acessilia_core.pipeline.handlers.fusion._run_extract_fused", fake_run
+        )
+        ports = RunPorts(
+            region_cache=NoRegionCache(),
+            checkpoints=None,
+            operations=FakeOperations(verify_authority=True),
+        )
+
+        _handle_dual_provider_fusion_method(
+            manifest, "ob-fuse", config=cfg, ports=ports
+        )
+
+        assert captured["toolbox"].verify_authority is True
+        assert cfg.toolbox.verify_authority is False
 
 
 #: Body block long enough to stay out of the short-tail window, so a page's

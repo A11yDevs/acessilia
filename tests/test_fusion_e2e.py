@@ -136,7 +136,7 @@ def test_handler_returns_artifact_in_method_result(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused
     )
-    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
 
     assert result.success is True
     assert result.validated is True
@@ -163,7 +163,7 @@ def test_handler_fails_when_single_provider(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "acessilia_core.pipeline.fusion.extract_fused", _fake_extract_fused
     )
-    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
 
     assert result.success is False
     assert result.validated is False
@@ -188,7 +188,7 @@ async def test_handler_inside_running_event_loop_without_warning(
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
-        result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+        result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
 
     assert result.success is True
     assert result.validated is True
@@ -305,7 +305,7 @@ async def test_fusion_handler_with_real_toolbox(tmp_path):
     pdf = _get_small_pdf()
     manifest = _make_manifest(tmp_path, source_path=pdf)
 
-    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config())
+    result = _handle_dual_provider_fusion_method(manifest, "o-fuse", config=core_config(), ports=RunPorts.none())
 
     assert result.success is True, result.message
     assert result.validated is True
