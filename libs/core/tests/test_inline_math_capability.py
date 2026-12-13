@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
 from core_config_support import document_config, toolbox_config
 from inline_math_support import InlineMathRecorder
@@ -30,12 +31,20 @@ from acessilia_core.manifest.toolbox_inline_math import (
 from acessilia_core.pipeline.enrichment import inline_math as stage
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.errors import (
+    ToolboxArtifactNotFound,
+    ToolboxAuthenticationError,
+    ToolboxCapabilityError,
     ToolboxCapabilityNotFound,
+    ToolboxError,
+    ToolboxIncompatibleEndpoint,
     ToolboxInvalidInput,
     ToolboxOperationCancelled,
     ToolboxProviderNotBound,
+    ToolboxProviderNotFound,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
+    ToolboxTimeout,
+    ToolboxUnavailable,
 )
 
 TOOLBOX = toolbox_config(use_remote_cache=False)
@@ -380,14 +389,15 @@ def test_spans_unavailable_is_recorded_as_degraded_without_a_marker(monkeypatch)
 @pytest.mark.parametrize(
     "error",
     [
-        ToolboxProviderUnavailable("down"),
         ToolboxCapabilityNotFound("capability_not_found"),
+        ToolboxProviderNotFound("provider_not_found"),
         ToolboxProviderNotBound("provider_not_bound"),
+        ToolboxIncompatibleEndpoint("incompatible_endpoint"),
     ],
 )
 def test_the_capability_absent_degrades_to_unavailable(recorder, error) -> None:
-    """B2 (option a): the capability is an optional call, so its absence
-    degrades the detection instead of failing the method."""
+    """B2 (option a): the capability is an optional call, so its catalogue or
+    binding absence degrades the detection instead of failing the method."""
     recorder.error = error
     records = _Records()
     manifest = _manifest()
@@ -402,6 +412,103 @@ def test_the_capability_absent_degrades_to_unavailable(recorder, error) -> None:
     assert record["reason"] == type(error).__name__
     [marker] = [item for item in manifest.observations if item.kind == CAPABILITY_FAILURE_KIND]
     assert marker.evidence["retryable"] is True
+
+
+def test_an_aggregate_of_only_absences_degrades_to_unavailable(recorder) -> None:
+    """A failover whose every endpoint only lacked the capability is still an
+    absence, not an outage."""
+    recorder.error = ToolboxUnavailable(
+        [
+            ("http://a", ToolboxCapabilityNotFound("capability_not_found")),
+            ("http://b", ToolboxProviderNotBound("provider_not_bound")),
+        ]
+    )
+    manifest = _manifest()
+
+    counts = _run(manifest, ports=_ports())
+
+    assert counts == {"elements": 0, "marked": 0, "unmatched": 0}
+    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(ToolboxArtifactNotFound("artifact_not_found"), id="artifact-not-found"),
+        pytest.param(ToolboxProviderUnavailable("down"), id="provider-unavailable"),
+        pytest.param(ToolboxTimeout("timed out"), id="timeout"),
+        pytest.param(ToolboxError("HTTP 500"), id="generic-toolbox-error"),
+        pytest.param(ToolboxAuthenticationError("unauthorized"), id="authentication"),
+        pytest.param(ToolboxCapabilityError("capability_error"), id="capability-superclass"),
+        pytest.param(ToolboxUnavailable([]), id="empty-aggregate"),
+        pytest.param(
+            ToolboxUnavailable(
+                [
+                    ("http://a", ToolboxCapabilityNotFound("capability_not_found")),
+                    ("http://b", ToolboxProviderUnavailable("down")),
+                ]
+            ),
+            id="mixed-aggregate",
+        ),
+    ],
+)
+def test_an_operational_failure_is_not_an_absence(recorder, error) -> None:
+    """#1162: a missing artifact, an unavailable provider or a timeout is not the
+    optional capability's absence. It escapes unchanged with a failed decision
+    that keeps its typed reason, and the detection is not recorded unavailable."""
+    recorder.error = error
+    records = _Records()
+    manifest = _manifest()
+
+    with pytest.raises(type(error)) as raised:
+        _run(manifest, ports=_ports(records))
+
+    assert raised.value is error
+    assert manifest.elements[0].text == "h = 0"
+    assert "inline_math_detection" not in manifest.extractor.configuration
+    [record] = records.records
+    assert record["applied"] == "failed"
+    assert record["reason"] == type(error).__name__
+
+
+def _caused(error: Exception, cause: BaseException) -> Exception:
+    error.__cause__ = cause
+    return error
+
+
+def test_an_uncertain_outcome_propagates_without_settling_a_decision(recorder) -> None:
+    """A read timeout after the request may have left is an uncertain outcome:
+    the executor suspends for recovery by the operation identity, so the Core
+    must not write a decision claiming a known outcome first (#1162)."""
+    error = _caused(ToolboxTimeout("read timed out"), httpx.ReadTimeout("read"))
+    recorder.error = error
+    records = _Records()
+    manifest = _manifest()
+
+    with pytest.raises(ToolboxTimeout) as raised:
+        _run(manifest, ports=_ports(records))
+
+    assert raised.value is error
+    assert records.records == []
+    assert "inline_math_detection" not in manifest.extractor.configuration
+    assert [item for item in manifest.observations if item.kind == CAPABILITY_FAILURE_KIND] == []
+
+
+def test_a_pre_admission_outage_is_recorded_failed_for_the_deferral(recorder) -> None:
+    """A connect failure is provably before admission: the decision is recorded
+    failed with its typed reason and the executor defers the step under the
+    failure budget (PL-04), so the method is not marked tried."""
+    error = _caused(ToolboxProviderUnavailable("refused"), httpx.ConnectError("refused"))
+    recorder.error = error
+    records = _Records()
+    manifest = _manifest()
+
+    with pytest.raises(ToolboxProviderUnavailable):
+        _run(manifest, ports=_ports(records))
+
+    [record] = records.records
+    assert record["applied"] == "failed"
+    assert record["reason"] == "ToolboxProviderUnavailable"
 
 
 def test_a_refusal_of_the_cores_own_request_fails_closed(recorder) -> None:
@@ -544,6 +651,31 @@ def test_a_document_past_the_bounds_is_marked_request_by_request(recorder, monke
 
 
 def test_a_capability_lost_mid_document_keeps_the_earlier_marks(recorder, monkeypatch) -> None:
+    """An absence on the second request stops the remaining ones; the first
+    request's marks stay and the detection is recorded unavailable."""
+    monkeypatch.setattr(toolbox_inline_math, "MAX_ELEMENTS", 1)
+    first, second = _element("p1"), _element("p2", left=60.0, right=570.0)
+    manifest = _manifest(first, second)
+
+    def lose_it() -> None:
+        if len(recorder.requests) == 2:
+            recorder.error = ToolboxCapabilityNotFound("capability_not_found")
+
+    recorder.on_call = lose_it
+
+    counts = _run(manifest)
+
+    assert first.text == "$h=0$" and second.text == "h = 0"
+    assert counts == {"elements": 1, "marked": 1, "unmatched": 0}
+    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
+
+
+def test_an_outage_mid_document_keeps_the_earlier_marks_and_propagates(
+    recorder, monkeypatch
+) -> None:
+    """#1162: an outage on the second request is no absence, so no later request
+    is sent and the error escapes; the first request's adopted marks stay (the
+    Core does not roll a document back)."""
     monkeypatch.setattr(toolbox_inline_math, "MAX_ELEMENTS", 1)
     first, second = _element("p1"), _element("p2", left=60.0, right=570.0)
     manifest = _manifest(first, second)
@@ -554,8 +686,9 @@ def test_a_capability_lost_mid_document_keeps_the_earlier_marks(recorder, monkey
 
     recorder.on_call = lose_it
 
-    counts = _run(manifest)
+    with pytest.raises(ToolboxProviderUnavailable):
+        _run(manifest)
 
+    assert len(recorder.requests) == 2
     assert first.text == "$h=0$" and second.text == "h = 0"
-    assert counts == {"elements": 1, "marked": 1, "unmatched": 0}
-    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
+    assert "inline_math_detection" not in manifest.extractor.configuration

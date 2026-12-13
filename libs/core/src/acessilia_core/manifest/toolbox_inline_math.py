@@ -18,12 +18,14 @@ Division of work (ADR-0032, ``D-F3-4``):
   whether a result is stale, what metadata a decision becomes, and when a
   derived result is renewed stay in the enrichment module.
 - **Nothing local replaces it.** The capability is an optional call of its
-  methods: its absence (a Toolbox that does not offer or cannot serve it) and
-  the ``spans_unavailable`` status degrade the detection to ``unavailable``,
-  never through a local ``docstruct`` call. Authority, cancellation,
-  wait-timeout, recovery and contract-violation errors propagate unconverted,
-  and a refusal of the Core's own request fails the method (ADR-0035,
-  ADR-0040).
+  methods: its catalogue or binding absence (a Toolbox that does not publish
+  it, or does not know or bind its provider) and the ``spans_unavailable``
+  status degrade the detection to ``unavailable``, never through a local
+  ``docstruct`` call. Authority, cancellation, wait-timeout, recovery and
+  contract-violation errors propagate unconverted, and so do an outage, a
+  timeout or a missing source artifact -- the executor's failure policy
+  decides those (#1162) -- and a refusal of the Core's own request fails the
+  method (ADR-0035, ADR-0040).
 
 Request rules (the published ``inline-math@1`` operation object):
 
