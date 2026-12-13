@@ -13,6 +13,7 @@ from acessilia_sdk.toolbox.clients.adjudicate import ToolboxAdjudicateClient
 from acessilia_sdk.toolbox.clients.artifact import ToolboxArtifactClient
 from acessilia_sdk.toolbox.clients.dataset import ToolboxDatasetClient
 from acessilia_sdk.toolbox.clients.docx import ToolboxDocxClient
+from acessilia_sdk.toolbox.clients.durable import ToolboxDurableClient
 from acessilia_sdk.toolbox.clients.fusion_candidate import ToolboxFusionCandidateClient
 from acessilia_sdk.toolbox.clients.fusion_compare import ToolboxFusionCompareClient
 from acessilia_sdk.toolbox.clients.inline_math import ToolboxInlineMathClient
@@ -39,6 +40,7 @@ __all__ = [
     "ToolboxArtifactClient",
     "ToolboxDatasetClient",
     "ToolboxDocxClient",
+    "ToolboxDurableClient",
     "ToolboxFusionCandidateClient",
     "ToolboxFusionCompareClient",
     "ToolboxInlineMathClient",
