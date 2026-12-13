@@ -440,6 +440,11 @@ def _sanitize_sections(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sanitized_sections
 
 
+def _sanitization_block_type(block: dict[str, Any]) -> Any:
+    """Select text sanitation semantics, preserving code inside callouts."""
+    return "code" if is_code_callout(block) else block.get("type")
+
+
 def _sanitize_structured_blocks(
     blocks: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -454,7 +459,7 @@ def _sanitize_structured_blocks(
             else:
                 clean["text"] = sanitize_block_text(
                     clean["text"],
-                    block_type="code" if is_code_callout(clean) else block_type,
+                    block_type=_sanitization_block_type(clean),
                 )
 
         if isinstance(clean.get("title"), str):
