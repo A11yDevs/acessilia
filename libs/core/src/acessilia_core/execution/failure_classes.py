@@ -14,8 +14,10 @@ incompatibility and a cancellation (#1003). Two Toolbox failures record none:
   nothing retries or replans for it; the run suspends for recovery by the
   operation identity (``ToolboxRecoveryRequired``, PL-03).
 
-A ``ToolboxTimeout`` or ``ToolboxProviderUnavailable`` raised for an HTTP
-answer (502, 503, 504) has no transport cause and keeps its ordinary policy.
+An HTTP answer to an operation call (502, 503 or 504, other than
+``provider_execution_failed`` and the pre-admission 503) is an uncertain
+outcome, classified by the SDK's ``sent_before_failure``; the pre-admission 503
+is transient, and any other HTTP answer keeps its ordinary policy.
 """
 
 from __future__ import annotations

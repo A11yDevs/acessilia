@@ -9,6 +9,7 @@ registry, builds the form, maps transport and HTTP failures to
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NoReturn, cast
 
@@ -114,8 +115,27 @@ def _raise_coded_answer(status: int, code: str, detail: str, context: str) -> No
     )
 
 
-def _raise_availability_error(status: int, code: str, detail: str, context: str) -> None:
-    """Raise for the transport/provider statuses; return for any other status."""
+def pre_admission_refusal(details: Mapping[str, Any]) -> bool:
+    """The Toolbox's explicit refusal before admission (ADR-0044 6.1)."""
+    return details.get("admission_committed") is False and details.get(
+        "refusal_stage"
+    ) == "pre_admission"
+
+
+def _raise_availability_error(
+    status: int,
+    code: str,
+    detail: str,
+    context: str,
+    *,
+    operation: bool,
+    pre_admission: bool,
+) -> None:
+    """Raise for the transport/provider statuses; return for any other status.
+
+    ``operation`` marks an answer to an operation call (``:execute``), the only
+    one whose request may have been admitted; see :func:`raise_for_error`.
+    """
     # 502 is the gateway failing to reach the provider; a 500 may be the
     # provider failing on this input, so it stays a plain ToolboxError. The
     # Toolbox also answers 502 with ``provider_execution_failed`` when the
@@ -125,12 +145,15 @@ def _raise_availability_error(status: int, code: str, detail: str, context: str)
         status == 502 and code != "provider_execution_failed"
     ):
         raise ToolboxProviderUnavailable(
-            f"Provedor indisponível ({context}): {detail}"
+            f"Provedor indisponível ({context}): {detail}",
+            answered=operation,
+            pre_admission=operation and pre_admission,
         )
     if status == 504:
         raise ToolboxTimeout(
             f"Timeout do provedor ({context}): {detail}",
             code="provider_timeout" if code == "provider_timeout" else None,
+            answered=operation,
         )
     if status == 415:
         raise ToolboxUnsupportedMediaType(
@@ -160,17 +183,28 @@ def _raise_client_error(status: int, code: str, detail: str, context: str) -> No
         )
 
 
-def raise_for_error(response: httpx.Response, context: str) -> None:
-    """Converte códigos HTTP em exceções Toolbox específicas."""
+def raise_for_error(
+    response: httpx.Response, context: str, *, operation: bool = False
+) -> None:
+    """Converte códigos HTTP em exceções Toolbox específicas.
+
+    ``operation=True`` marks an answer to an operation call (``:execute``): a
+    502, 503 or 504 there is an uncertain outcome, except the explicit
+    pre-admission 503, because the request left the client (#640 PL-04).
+    Other callers (catalogue, artifacts, cancel, health) keep the plain
+    classification.
+    """
     if response.is_success:
         return
 
     status = response.status_code
     code = ""
+    details: Any = None
     try:
         body = response.json()
         detail = body.get("detail", body.get("message", ""))
         code = str(body.get("code", ""))
+        details = body.get("details")
     except Exception:
         detail = response.text[:500]
 
@@ -189,7 +223,10 @@ def raise_for_error(response: httpx.Response, context: str) -> None:
     if coded is not None:
         error, label = coded
         raise error(f"{label} ({context}): {detail}")
-    _raise_availability_error(status, code, detail, context)
+    pre_admission = isinstance(details, Mapping) and pre_admission_refusal(details)
+    _raise_availability_error(
+        status, code, detail, context, operation=operation, pre_admission=pre_admission
+    )
     _raise_client_error(status, code, detail, context)
     raise ToolboxError(f"Erro HTTP {status} na Toolbox ({context}): {detail}")
 
@@ -286,7 +323,7 @@ async def execute_capability(
     check_operation_response_authority(
         response, current_operation(), base_url=str(http.base_url)
     )
-    raise_for_error(response, capability_id)
+    raise_for_error(response, capability_id, operation=True)
     try:
         result = response.json()
     except ValueError as e:

@@ -7,8 +7,9 @@ whether its method counts as ``tried``:
   timeout or connect error): not ``tried``; the obligation stays ``pending``
   and the step is deferred under the failure budget (``max_replans``), never
   the discovery one;
-- a timeout or transport failure after the request left the client: an
-  uncertain outcome; no attempt, no retry, no replan: the run suspends for
+- a timeout or transport failure after the request left the client, or a
+  502, 503 or 504 answer to an operation call (except the pre-admission 503):
+  an uncertain outcome; no attempt, no retry, no replan: the run suspends for
   recovery by the operation identity (``ToolboxRecoveryRequired``);
 - semantic rejection and invalid provider output (ADR-0040): ``tried``;
 - permanent incompatibility (the Toolbox does not publish, know or bind the
@@ -61,6 +62,7 @@ from acessilia_sdk.toolbox import (
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     ToolboxUnavailable,
+    raise_for_error,
 )
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
@@ -214,13 +216,65 @@ def test_a_read_timeout_on_execute_neither_re_executes_nor_replans(monkeypatch, 
     assert (plan_state["replans"], plan_state["discoveries"]) == (0, 0)
 
 
-def test_a_timeout_reported_by_an_http_status_keeps_its_ordinary_policy() -> None:
-    """A 504 or 503 answer carries no transport cause: it is not provably
-    before admission, so it is not deferred as transient (unchanged)."""
-    updated, report = _execute(ToolboxTimeout("Timeout do provedor", code="provider_timeout"))
+def _sdk_answer(response: httpx.Response) -> Exception:
+    """The error the SDK raises for an answer to an operation call."""
+    try:
+        raise_for_error(response, "vision-description", operation=True)
+    except ToolboxError as exc:
+        return exc
+    raise AssertionError("the answer was not an error")
+
+
+PRE_ADMISSION = {"admission_committed": False, "refusal_stage": "pre_admission"}
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        pytest.param(
+            httpx.Response(504, json={"code": "provider_timeout", "message": "slow"}),
+            id="504-provider-timeout",
+        ),
+        pytest.param(httpx.Response(503, json={"message": "busy"}), id="503-without-marker"),
+        pytest.param(httpx.Response(502, json={"message": "gateway"}), id="502-gateway"),
+    ],
+)
+def test_an_http_answer_after_the_call_is_an_uncertain_outcome(response) -> None:
+    """Regression (#640 PL-04, Architect follow-up): a 502, 503 or 504 answer to
+    an operation call means the request left the client, so the outcome is
+    uncertain and the run suspends for recovery by identity, not replanned."""
+    exc = _sdk_answer(response)
+    manifest = _manifest()
+    with pytest.raises(ToolboxRecoveryRequired) as raised:
+        _executor(_raising(exc)).execute(_plan(manifest), manifest)
+
+    assert raised.value.reason == "uncertain_outcome"
+
+
+def test_a_pre_admission_503_is_transient_and_does_not_mark_the_method_tried() -> None:
+    """The Toolbox's explicit pre-admission refusal: nothing was admitted, so
+    the step is deferred under the failure budget like a connect failure."""
+    exc = _sdk_answer(httpx.Response(
+        503, json={"code": "operation_authority_unavailable", "details": PRE_ADMISSION},
+    ))
+    updated, report = _execute(exc)
+
+    assert _step(report).failure_kind == "provider_unavailable"
+    assert report.status == "replan-required"
+    assert _obligation(updated).attempts == []
+    replanned = next(item for item in _plan(updated).steps if item.obligation_id == "o-1")
+    assert replanned.method == PRIMARY
+
+
+def test_a_provider_execution_failure_on_502_marks_the_method_tried() -> None:
+    """502 ``provider_execution_failed`` is the provider failing on the document
+    (#608): an ordinary method failure, not an uncertain outcome."""
+    exc = _sdk_answer(httpx.Response(502, json={"code": "provider_execution_failed"}))
+    updated, report = _execute(exc)
 
     assert _step(report).failure_kind is None
     assert [(item.method, item.status) for item in _obligation(updated).attempts] == [(PRIMARY, "failed")]
+    assert next(item for item in _plan(updated).steps if item.obligation_id == "o-1").method == ALTERNATIVE
 
 
 def test_an_unavailability_with_a_non_availability_cause_stays_an_ordinary_failure() -> None:

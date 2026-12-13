@@ -10,18 +10,35 @@ class ToolboxError(Exception):
 
 
 class ToolboxProviderUnavailable(ToolboxError):
-    """Provedor da Toolbox está offline ou não respondeu."""
+    """Provedor da Toolbox está offline ou não respondeu.
+
+    ``answered`` is set when the Toolbox answered an operation call with an
+    HTTP status, so the request left the client. ``pre_admission`` is set only
+    for the Toolbox's explicit pre-admission refusal (#640 PL-04).
+    """
+
+    def __init__(
+        self, *args: object, answered: bool = False, pre_admission: bool = False
+    ) -> None:
+        super().__init__(*args)
+        self.answered = answered
+        self.pre_admission = pre_admission
 
 
 class ToolboxTimeout(ToolboxError):
     """A request/provider timed out; ``code`` identifies a known HTTP timeout.
 
     Network timeouts and unrecognized HTTP 504 responses have no code.
+    ``answered`` has the same meaning as on :class:`ToolboxProviderUnavailable`.
     """
 
-    def __init__(self, *args: object, code: str | None = None) -> None:
+    def __init__(
+        self, *args: object, code: str | None = None, answered: bool = False
+    ) -> None:
         super().__init__(*args)
         self.code = code
+        self.answered = answered
+        self.pre_admission = False
 
 
 class ToolboxOperationWaitTimeout(ToolboxError):
@@ -209,19 +226,22 @@ class ToolboxAuthorityUnconfirmed(ToolboxError):
 def sent_before_failure(exc: BaseException) -> bool | None:
     """Whether the request may have left the client before ``exc`` (#640 PL-04).
 
-    ``False`` when a :class:`ToolboxTimeout` or
-    :class:`ToolboxProviderUnavailable` was raised from a connect timeout or
-    connect error: provably before submission. ``True`` for any other
-    transport cause (a read or write timeout, a read or protocol error): the
-    operation may have been admitted, an uncertain outcome. ``None`` when the
-    error carries no transport cause, such as one raised for an HTTP answer.
+    ``False`` when the failure is provably before admission: a connect timeout
+    or connect error, or the Toolbox's explicit pre-admission 503. ``True`` for
+    any other transport cause (a read or write timeout, a read or protocol
+    error) and for an operation call the Toolbox answered with 502 (other than
+    ``provider_execution_failed``), 503 or 504: the operation may have been
+    admitted, an uncertain outcome. ``None`` otherwise, including a local
+    timeout and every other HTTP answer.
     """
     if not isinstance(exc, (ToolboxTimeout, ToolboxProviderUnavailable)):
         return None
     cause = exc.__cause__
-    if not isinstance(cause, httpx.TransportError):
-        return None
-    return not isinstance(cause, (httpx.ConnectTimeout, httpx.ConnectError))
+    if isinstance(cause, httpx.TransportError):
+        return not isinstance(cause, (httpx.ConnectTimeout, httpx.ConnectError))
+    if exc.answered:
+        return not exc.pre_admission
+    return None
 
 
 def _describe(exc: ToolboxError) -> str:
