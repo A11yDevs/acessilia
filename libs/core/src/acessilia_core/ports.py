@@ -21,7 +21,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NewType, Protocol, TypeVar
 
 from acessilia_core.config import VisionConfig
-from acessilia_core.logger import logger
 from acessilia_sdk.toolbox.errors import (
     ToolboxError,
     ToolboxOperationCancelled,
@@ -460,6 +459,23 @@ def _classify_failure_state(exc: BaseException, *, submitted: bool) -> str | Non
     return "unresolved"
 
 
+class OperationFinalizationError(RuntimeError):
+    """Persisting a remote operation's outcome failed (#639 SDK-02).
+
+    Carries the intended ``state`` and the ``operation_id`` so the caller can
+    reconcile. The original failure is chained as ``__cause__``; any in-flight
+    primary error is preserved as ``__context__``. The operation was not
+    recorded as concluded and stays recoverable.
+    """
+
+    def __init__(self, operation_id: str, state: str) -> None:
+        super().__init__(
+            f"Could not persist {state!r} state for operation {operation_id}"
+        )
+        self.operation_id = operation_id
+        self.state = state
+
+
 def _finalize_remote_operation(
     operations: RemoteOperations,
     operation_id: str,
@@ -470,16 +486,11 @@ def _finalize_remote_operation(
         return
     try:
         _finish_operation(operations, operation_id, state=outcome_state, persist=True)
-    except Exception as exc:  # noqa: BLE001 - preserve primary outcome on failure
-        if outcome_state == "finished":
-            raise
-        logger.warning(
-            "Could not persist {} state for job {} operation {}: {}",
-            outcome_state,
-            operations.job_id,
-            operation_id,
-            exc,
-        )
+    except Exception as exc:
+        # Never swallow: a terminal state that could not be persisted must not
+        # look concluded. The journal entry stays as it was (still
+        # submitted/unresolved), so the operation remains recoverable.
+        raise OperationFinalizationError(operation_id, outcome_state) from exc
 
 
 @contextmanager
@@ -602,6 +613,7 @@ __all__ = [
     "NoAdmissionObserver",
     "NoRegionCache",
     "NormalizationOperationSlot",
+    "OperationFinalizationError",
     "OperationKind",
     "RegionCache",
     "RemoteOperations",
