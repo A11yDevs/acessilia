@@ -591,6 +591,15 @@ class ExecutorAgent:
         ):
             state.replan_required = True
             raise _SkipStep(t(EXE_OBLIGATION_CHANGED).format(obligation_id=obligation_id))
+        cls._check_dependencies(state, obligation)
+        if obligation_id in state.planned:
+            _check_context(state, obligation)
+        return obligation
+
+    @staticmethod
+    def _check_dependencies(state: _ExecutionState, obligation: Obligation) -> None:
+        """Fail on a dangling dependency; skip while one is open and not run before."""
+        obligation_id = obligation.id
         by_id = {item.id: item for item in state.manifest.obligations}
         missing = sorted(set(obligation.dependencies) - by_id.keys())
         if missing:
@@ -613,9 +622,6 @@ class ExecutorAgent:
                     obligation_id=obligation_id, waiting=", ".join(waiting)
                 )
             )
-        if obligation_id in state.planned:
-            _check_context(state, obligation)
-        return obligation
 
     def _mark_obligation_failed(
         self,
