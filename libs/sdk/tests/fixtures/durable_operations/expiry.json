@@ -1,0 +1,171 @@
+{
+  "fixture_version": 1,
+  "case": "expiry",
+  "description": "After result_ttl the status stays finished but the result is 410 operation_result_expired; after marker_ttl the operation is unknown (404 operation_not_found). Neither authorizes re-execution or resubmission of the same opaque id.",
+  "contract_profile": "operations.v1-candidate",
+  "source": {
+    "toolbox_repo": "A11yDevs/acessilia-toolbox",
+    "toolbox_pr": 324,
+    "toolbox_merge_commit": "898603e72ee5881bf43d94920457028e57125c27",
+    "openapi": "docs/openapi.json",
+    "tracked_by": "A11yDevs/acessilia#639 SDK-05 item 2",
+    "recording": "hand-recorded from the merged route code, openapi and Toolbox tests; no live HTTP"
+  },
+  "retention_parameters": {
+    "result_ttl_seconds": 86400,
+    "marker_ttl_seconds": 604800,
+    "artifact_grace_seconds": 300,
+    "scope": "Toolbox pilot parameters decided 2026-12-13; Toolbox-local, not Core S2/S4"
+  },
+  "adr_0044_candidate_fields": {
+    "status": "ADR-0044 candidate: not normative until accepted",
+    "response_fields": [
+      "contract_version",
+      "authority_id",
+      "state",
+      "terminal",
+      "cancel_requested",
+      "result_availability",
+      "physical_execution",
+      "attempt",
+      "retention",
+      "deduplicated",
+      "poll_after_ms",
+      "error"
+    ],
+    "request_headers": [
+      "X-Acessilia-Operations-Profile",
+      "X-Acessilia-Expected-Authority-Id"
+    ],
+    "error_codes": [
+      "operation_conflict",
+      "authority_mismatch",
+      "operation_not_ready",
+      "operation_result_expired",
+      "operation_outcome_uncertain",
+      "operation_authority_unavailable"
+    ]
+  },
+  "identity": {
+    "authority_id": "auth-toolbox-primary-01",
+    "operation_id": "op-math-001",
+    "task_id": "job-001",
+    "attempt_id_semantics": "ADR-0019: identifies one HTTP attempt; a transport retry preserves operation_id"
+  },
+  "exchanges": [
+    {
+      "step": "status",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Task-Id": "job-001",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Attempt-Id": "att-get-5"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "json": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-001",
+          "capability": "math.recognize",
+          "capability_version": 2,
+          "provider": "formula-recognizer",
+          "state": "finished",
+          "terminal": true,
+          "cancel_requested": false,
+          "result_availability": "expired",
+          "physical_execution": "possibly_active",
+          "admitted_at": "2026-12-13T00:00:00+00:00",
+          "updated_at": "2026-12-13T00:00:00+00:00",
+          "completed_at": "2026-12-13T00:00:05+00:00",
+          "attempt": {
+            "execution_attempt_id": "exec-1",
+            "execution_attempt_number": 1,
+            "ownership_generation": 1,
+            "lease_expires_at": null
+          },
+          "retention": {
+            "earliest_retained_at": "2026-12-13T00:00:05+00:00",
+            "result_expires_at": "2026-12-14T00:00:05+00:00",
+            "marker_expires_at": "2026-12-20T00:00:05+00:00"
+          },
+          "error": null
+        }
+      }
+    },
+    {
+      "step": "result",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001/result",
+        "headers": {
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Task-Id": "job-001",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Attempt-Id": "att-get-6"
+        }
+      },
+      "response": {
+        "status": 410,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "json": {
+          "code": "operation_result_expired",
+          "message": "retained result expired"
+        }
+      }
+    },
+    {
+      "step": "status",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Task-Id": "job-001",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Attempt-Id": "att-get-7"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "json": {
+          "code": "operation_not_found",
+          "message": "marker expired"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "step": "status",
+      "index": 0,
+      "disposition": "observed",
+      "state": "finished"
+    },
+    {
+      "step": "result",
+      "kind": "outcome",
+      "disposition": "unresolved",
+      "code": "operation_result_expired",
+      "http_status": 410
+    },
+    {
+      "step": "status",
+      "index": 2,
+      "disposition": "unresolved",
+      "code": "operation_not_found"
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+{
+  "fixture_version": 1,
+  "case": "uncertain_admission",
+  "description": "Admission outcome unknown: lost response (transport failure), 5xx, and 503 without pre-admission proof. The client keeps operation_id, never fails over, and reconciles by lookup. A 503 with admission_committed=false and refusal_stage=pre_admission proves only that one attempt wrote nothing. A transport retry preserves operation_id and uses a new attempt_id.",
+  "contract_profile": "operations.v1-candidate",
+  "source": {
+    "toolbox_repo": "A11yDevs/acessilia-toolbox",
+    "toolbox_pr": 324,
+    "toolbox_merge_commit": "898603e72ee5881bf43d94920457028e57125c27",
+    "openapi": "docs/openapi.json",
+    "tracked_by": "A11yDevs/acessilia#639 SDK-05 item 2",
+    "recording": "hand-recorded from the merged route code, openapi and Toolbox tests; no live HTTP"
+  },
+  "retention_parameters": {
+    "result_ttl_seconds": 86400,
+    "marker_ttl_seconds": 604800,
+    "artifact_grace_seconds": 300,
+    "scope": "Toolbox pilot parameters decided 2026-12-13; Toolbox-local, not Core S2/S4"
+  },
+  "adr_0044_candidate_fields": {
+    "status": "ADR-0044 candidate: not normative until accepted",
+    "response_fields": [
+      "contract_version",
+      "authority_id",
+      "state",
+      "terminal",
+      "cancel_requested",
+      "result_availability",
+      "physical_execution",
+      "attempt",
+      "retention",
+      "deduplicated",
+      "poll_after_ms",
+      "error"
+    ],
+    "request_headers": [
+      "X-Acessilia-Operations-Profile",
+      "X-Acessilia-Expected-Authority-Id"
+    ],
+    "error_codes": [
+      "operation_conflict",
+      "authority_mismatch",
+      "operation_not_ready",
+      "operation_result_expired",
+      "operation_outcome_uncertain",
+      "operation_authority_unavailable"
+    ]
+  },
+  "identity": {
+    "authority_id": "auth-toolbox-primary-01",
+    "operation_id": "op-math-001",
+    "task_id": "job-001",
+    "attempt_id_semantics": "ADR-0019: identifies one HTTP attempt; a transport retry preserves operation_id"
+  },
+  "exchanges": [
+    {
+      "step": "submit",
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Task-Id": "job-001",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate",
+          "X-Acessilia-Attempt-Id": "att-1",
+          "Content-Type": "application/json"
+        },
+        "json": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "formula-recognizer",
+          "version": 2
+        }
+      },
+      "transport_failure": "read_timeout"
+    },
+    {
+      "step": "submit",
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Task-Id": "job-001",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate",
+          "X-Acessilia-Attempt-Id": "att-2",
+          "Content-Type": "application/json"
+        },
+        "json": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "formula-recognizer",
+          "version": 2
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "json": {
+          "code": "operation_authority_unavailable",
+          "message": "store unavailable"
+        }
+      }
+    },
+    {
+      "step": "submit",
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Task-Id": "job-001",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate",
+          "X-Acessilia-Attempt-Id": "att-3",
+          "Content-Type": "application/json"
+        },
+        "json": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "formula-recognizer",
+          "version": 2
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "json": {
+          "code": "operation_authority_unavailable",
+          "message": "capacity",
+          "details": {
+            "admission_committed": false,
+            "refusal_stage": "pre_admission"
+          }
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "step": "submit",
+      "index": 0,
+      "disposition": "unresolved"
+    },
+    {
+      "step": "submit",
+      "index": 1,
+      "disposition": "unresolved",
+      "code": "operation_authority_unavailable"
+    },
+    {
+      "step": "submit",
+      "index": 2,
+      "disposition": "attempt_refused"
+    }
+  ]
+}
