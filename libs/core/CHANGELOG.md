@@ -2,6 +2,39 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.66 — code blocks keep their significant whitespace (#998)
+
+The payload builder is the only place code is normalized since #993, with
+Docstruct `normalize_code_text`. That normalization rewrote more than OCR
+artifacts: runs of whitespace inside a line collapsed (`print("a  b")` became
+`print("a b")`, comments lost their alignment), every TAB run became one space
+(Python, YAML and Makefiles lost their indentation), blank lines collapsed, a
+whitespace-only block became empty, and the re-flow heuristic fired on a single
+long line of structured source and dropped its indentation.
+
+- `normalize_code_text` is now conservative. Line endings are always
+  canonicalized; nothing else changes unless the text is flattened beyond
+  doubt: one line (or a wall averaging over 120 characters), a Java-like
+  declaration, and braces plus a semicolon outside literals and comments.
+- The re-flow expands TAB separators only in code context and keeps string
+  literals, line comments and block comments verbatim; a mark inside them no
+  longer splits a line.
+- Code in note/warning callouts keeps the callout type, title, ID and source
+  metadata. Its `metadata.content_type=code` protects the body from prose
+  sanitation and inline-math interpretation through canonicalization and
+  export; HTML and Pandoc use preformatted code within the callout.
+- A block that already carries line structure is delivered as it came:
+  indentation, TABs, alignment, blank lines and a whitespace-only block
+  survive. The block itself was already kept by #993.
+- A `code` element whose region has a positive area but no recovered text now
+  also raises the `code-content-missing` observation (severity warning, with
+  the page and bbox as evidence). It records that the content may be lost
+  rather than empty on purpose, so a later OCR or vision recovery can act on
+  it under the quality policy; it never fails the job.
+- `tests/test_code_block_delivery.py` pins literal expected code text through
+  payload, canonicalization and pure HTML, Markdown, TXT and Pandoc exporters.
+- docstruct 0.6.4.
+
 ## 0.3.65 — the causal stage's routing keeps the manifest valid for the 2.4 profile (#1065 review)
 
 Running the causal profile against Fast Downward (#934 PR 4a) showed that

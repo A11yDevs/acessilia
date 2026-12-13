@@ -11,6 +11,7 @@ from acessilia_core.hashing import file_sha256
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     LOG_MANIFEST_STRUCTURAL_CONTAINER_SKIPPED,
+    MSG_CODE_CONTENT_MISSING,
     MSG_HEADING_GAP,
     MSG_OBLIGATION_CODE,
     MSG_OBLIGATION_FORMULA,
@@ -720,6 +721,39 @@ def _derive_heading_gap_needs(
     return observations, obligations
 
 
+def _code_content_missing_observation(element: ManifestElement) -> Observation | None:
+    """A code region with an area but no text may be content the extractor lost (#998).
+
+    An empty code block is not a failure: the payload still delivers it, so the
+    job continues (#993). This observation records the evidence that the block
+    may be missing content rather than empty on purpose, so a later OCR or
+    vision recovery can act on it under the quality policy. A block with no
+    provenance gives no area evidence and gets no observation.
+    """
+    if element.type != "code" or (element.text or "").strip():
+        return None
+    for provenance in element.provenance:
+        box = provenance.bbox
+        if box is None or not (
+            abs(box.right - box.left) > 0 and abs(box.bottom - box.top) > 0
+        ):
+            continue
+        suffix = element.id.removeprefix("element-")
+        return Observation(
+            id=f"observation-code-content-missing-{suffix}",
+            kind="code-content-missing",
+            severity="warning",
+            message=t(MSG_CODE_CONTENT_MISSING),
+            target_ids=[element.id],
+            evidence={
+                "raw_label": element.raw_label,
+                "page_number": provenance.page_number,
+                "bbox": box.model_dump(mode="json"),
+            },
+        )
+    return None
+
+
 def _derive_processing_needs(
     elements: list[ManifestElement],
     *,
@@ -751,6 +785,9 @@ def _derive_processing_needs(
         observations.append(
             build_element_observation(element, kind=kind, rationale=rationale)
         )
+        missing_content = _code_content_missing_observation(element)
+        if missing_content is not None:
+            observations.append(missing_content)
         if not methods:
             # Observation only: another step does the work (#993).
             continue

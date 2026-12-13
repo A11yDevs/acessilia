@@ -2,6 +2,41 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.66 — blocos de código mantêm o espaço em branco significativo (#998)
+
+O construtor do payload é o único lugar onde código é normalizado desde a
+#993, com o `normalize_code_text` da Docstruct. Essa normalização reescrevia
+mais do que artefatos de OCR: sequências de espaço dentro de uma linha
+colapsavam (`print("a  b")` virava `print("a b")`, comentários perdiam o
+alinhamento), toda sequência de TAB virava um espaço (Python, YAML e Makefiles
+perdiam a indentação), linhas em branco colapsavam, um bloco só com espaço
+virava vazio, e a heurística de reflow disparava numa única linha longa de
+código estruturado e descartava a indentação.
+
+- O `normalize_code_text` agora é conservador. As quebras de linha são sempre
+  canonicalizadas; nada mais muda a menos que o texto esteja achatado sem
+  dúvida: uma linha (ou uma parede com média acima de 120 caracteres), uma
+  declaração de Java, e chaves mais um ponto e vírgula fora de literais e comentários.
+- O reflow expande TABs separadores apenas no contexto de código e mantém
+  literais de string, comentários de linha e de bloco ao pé da letra; uma marca
+  dentro deles não quebra mais a linha.
+- Código em callouts note/warning mantém tipo, título, ID e metadados de
+  origem. `metadata.content_type=code` protege o corpo da sanitização de prosa
+  e da interpretação de matemática inline na canonicalização e exportação;
+  HTML e Pandoc usam código pré-formatado dentro do callout.
+- Um bloco que já tem estrutura de linhas é entregue como veio: indentação,
+  TABs, alinhamento, linhas em branco e um bloco só com espaço sobrevivem. O
+  bloco em si já era mantido pela #993.
+- Um elemento `code` cuja região tem área positiva mas nenhum texto
+  recuperado agora também levanta a observação `code-content-missing`
+  (severidade warning, com a página e a bbox como evidência). Ela registra que
+  o conteúdo pode ter sido perdido em vez de estar vazio de propósito, para uma
+  recuperação por OCR ou modelo de visão agir sob a política de qualidade; ela
+  nunca faz o job falhar.
+- `tests/test_code_block_delivery.py` fixa o texto literal esperado no payload,
+  na canonicalização e nos exportadores puros HTML, Markdown, TXT e Pandoc.
+- docstruct 0.6.4.
+
 ## 0.3.65 — o roteamento do estágio causal mantém o manifesto válido para o perfil 2.4 (revisão da #1065)
 
 Rodar o perfil causal com o Fast Downward (#934 PR 4a) mostrou que

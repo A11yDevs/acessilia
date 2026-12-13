@@ -11,6 +11,7 @@ from html import escape
 from typing import Any
 from xml.etree import ElementTree
 
+from docstruct.blocks.callouts import is_code_callout
 from docstruct.blocks.lists import list_numbering, list_start
 from docstruct.export.filters import apply_output_profile_filter
 from docstruct.export.walk import BlockContext, SectionContext, Visitor, walk
@@ -330,10 +331,14 @@ def _callout(block: dict[str, Any], reserved_ids: set[str] | None) -> str:
     block_type = block.get("type")
     title = block.get("title")
     has_title = isinstance(title, str) and bool(title.strip())
-    content = _prose_html(block.get("text", ""), block)
+    content = (
+        f'<pre><code>{escape(block.get("text", ""))}</code></pre>'
+        if is_code_callout(block)
+        else f'<p>{_prose_html(block.get("text", ""), block)}</p>'
+    )
     if block_type == "quote":
         title_html = f"<p><strong>{escape(str(title))}</strong></p>" if has_title else ""
-        return f'<blockquote id="{block_id}" class="quote">{title_html}<p>{content}</p></blockquote>'
+        return f'<blockquote id="{block_id}" class="quote">{title_html}{content}</blockquote>'
     # role="note": several unnamed complementary landmarks inside <main>
     # would be indistinguishable; a callout is a note, not a landmark.
     title_html, name = "", ""
@@ -343,7 +348,7 @@ def _callout(block: dict[str, Any], reserved_ids: set[str] | None) -> str:
         name = f' aria-labelledby="{title_id}"'
     return (
         f'<aside id="{block_id}" class="{block_type}" role="note"{name}>'
-        f"{title_html}<p>{content}</p></aside>"
+        f"{title_html}{content}</aside>"
     )
 
 

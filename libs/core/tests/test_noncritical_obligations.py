@@ -466,10 +466,17 @@ async def test_a_page_the_fusion_guarded_no_longer_fails_the_job(monkeypatch, tm
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("text", ["", "\t\t"], ids=["empty", "whitespace"])
-async def test_an_empty_code_block_no_longer_fails_the_job(monkeypatch, tmp_path, text):
+@pytest.mark.parametrize(
+    ("text", "delivered"),
+    [("", ""), ("\t\t", "\t\t")],
+    ids=["empty", "whitespace"],
+)
+async def test_an_empty_code_block_no_longer_fails_the_job(
+    monkeypatch, tmp_path, text, delivered
+):
     """#993: a saved ``preserve-code-semantics`` on an empty code block is
-    retired; ``pandoc-code`` used to fail on it and fail the whole job."""
+    retired; ``pandoc-code`` used to fail on it and fail the whole job.
+    #998: the block keeps its own whitespace instead of being emptied."""
     code = build_element("c1", "code", text=text, reading_order=1)
     java = build_element("c2", "code", text="public class A { int x; }\n", reading_order=2)
     preserve = []
@@ -485,9 +492,9 @@ async def test_an_empty_code_block_no_longer_fails_the_job(monkeypatch, tmp_path
     assert _open_ids(payload) == []
     assert not any("preserve-code-semantics" in item for item in payload["technical_warnings"])
     blocks = {block["id"]: block for page in payload["pages"] for block in page["blocks"]}
-    # The empty block stays a (empty) code block; the other one is delivered
-    # normalized, as the old double pass did (#997 review).
-    assert (blocks["c1"]["type"], blocks["c1"]["text"]) == ("code", "")
+    # The empty block stays a code block with the text it had; the other one is
+    # delivered normalized, as it was read.
+    assert (blocks["c1"]["type"], blocks["c1"]["text"]) == ("code", delivered)
     assert (blocks["c2"]["type"], blocks["c2"]["text"]) == ("code", "public class A {\n    int x;\n}")
 
 

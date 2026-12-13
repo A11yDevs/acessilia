@@ -257,6 +257,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_WORKER_TASK_ERROR,
     LOG_WORKER_TASK_STARTING,
     MSG_CAUSAL_FORMULAS_FELL_BACK,
+    MSG_CODE_CONTENT_MISSING,
     MSG_HEADING_GAP,
     MSG_MANIFEST_ATTEMPT_METHOD_NOT_ADMISSIBLE,
     MSG_MANIFEST_ATTEMPT_UNKNOWN_ARTIFACTS,
@@ -716,6 +717,7 @@ MESSAGES: tuple[str, ...] = (
     MSG_OBLIGATION_TABLE_ENRICHMENT,
     MSG_OBLIGATION_FORMULA,
     MSG_OBLIGATION_CODE,
+    MSG_CODE_CONTENT_MISSING,
     MSG_OBLIGATION_UNKNOWN,
     MSG_SLIDE_HEADING,
     MSG_SLIDE_HEADING_WITH_TITLE,
@@ -1646,7 +1648,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "A fórmula deve possuir representação matemática acessível e verbalização."
         ),
         MSG_OBLIGATION_CODE: (
-            "Bloco de código: a exportação normaliza suas quebras de linha e indentação."
+            "Bloco de código: a exportação mantém o texto e só reflui código achatado pelo OCR."
+        ),
+        MSG_CODE_CONTENT_MISSING: (
+            "Bloco de código: a região tem área, mas nenhum texto recuperado; o conteúdo pode ter sido perdido."
         ),
         MSG_OBLIGATION_UNKNOWN: ("O elemento não classificado requer inspeção estrutural."),
         MSG_SLIDE_HEADING: "Slide {number} de {total}",

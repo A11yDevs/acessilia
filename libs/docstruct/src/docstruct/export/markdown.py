@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from docstruct.blocks.callouts import is_code_callout
 from docstruct.blocks.lists import list_start
 from docstruct.export.walk import BlockContext, SectionContext, Visitor, walk
 from docstruct.tables.ast import table_ast_from_block
@@ -111,6 +112,8 @@ def _image(block: dict[str, Any]) -> str:
 
 
 def _text(block: dict[str, Any]) -> str:
+    if is_code_callout(block):
+        return _code(block)
     return (block.get("text") or "").strip()
 
 

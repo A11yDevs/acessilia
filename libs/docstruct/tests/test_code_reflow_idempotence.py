@@ -1,11 +1,16 @@
-"""``normalize_code_text`` is idempotent, and equals the old double pass (Core #993).
+"""``normalize_code_text`` is idempotent and leaves structured source alone (#998).
 
-Before the Core retired ``pandoc-code``, a code block was normalized twice:
-by the planned method, then by the payload builder. One pass was not
-idempotent (a leading or trailing line break hid a flattened block from the
-first pass), so the delivered text was the double pass. The function now
-repeats its pass until the text is stable; these tests pin that it is a
-fixed point and that it reproduces the double pass the Core delivered.
+Before #998 every code block went through an aggressive cleanup: runs of
+whitespace inside a line collapsed, TABs became one space, blank lines
+collapsed and a whitespace-only block became empty. That changed code
+semantics -- spacing inside string literals and comments, Python or Makefile
+indentation, table alignment -- and the re-flow heuristic could fire on a
+single long line of otherwise structured source and drop its indentation.
+
+The normalization is now conservative: line endings are canonicalized, and
+only a block flattened beyond doubt is re-flowed (``_looks_flattened``). The
+function stays idempotent (Core #993): repeating the pass until the text is
+stable is what makes it a fixed point.
 """
 
 from __future__ import annotations
@@ -42,8 +47,9 @@ def test_normalization_is_a_fixed_point(text: str) -> None:
 
 
 @pytest.mark.parametrize("text", list(CORPUS.values()), ids=list(CORPUS))
-def test_normalization_equals_the_double_pass_the_core_delivered(text: str) -> None:
-    assert normalize_code_text(text) == _normalize_once(_normalize_once(text))
+def test_one_more_pass_changes_nothing(text: str) -> None:
+    normalized = normalize_code_text(text)
+    assert _normalize_once(normalized) == normalized
 
 
 def test_the_review_counterexample_is_reflowed_in_one_call() -> None:

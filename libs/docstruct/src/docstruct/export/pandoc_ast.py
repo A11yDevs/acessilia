@@ -9,6 +9,7 @@ import re
 from collections.abc import Collection, Iterator
 from typing import Any
 
+from docstruct.blocks.callouts import is_code_callout
 from docstruct.blocks.lists import list_numbering, list_start
 from docstruct.export.walk import SectionContext, Visitor, walk
 from docstruct.tables.ast import (
@@ -283,6 +284,8 @@ def _math(
 def _quote(
     block: dict[str, Any], *, tracker: _MathStatusTracker | None = None
 ) -> list[dict[str, Any]]:
+    if is_code_callout(block):
+        return [{"t": "BlockQuote", "c": _code(block)}]
     return [
         {
             "t": "BlockQuote",
