@@ -15,8 +15,10 @@ fusion and verifies nothing of the candidate's binding: the Core owns that
 verification (``acessilia_core.manifest.toolbox_fusion_candidate``) and a caller
 that adopts the candidate must run it. Call the candidate client instead.
 
-Exit criterion: the alias is removed once nothing in this repository calls
-``extract_dual_fused``; the removal is announced in the SDK changelog.
+Exit criterion: the alias is removed when no first-party caller remains and at
+least one SDK minor release has shipped carrying the deprecation, or at the
+next SDK major, whichever comes first; the removal is announced in the SDK
+changelog.
 
 Neither function logs, reads settings, or closes caller-owned clients: they
 report any single-provider failure, any artifact fallback, and the capability

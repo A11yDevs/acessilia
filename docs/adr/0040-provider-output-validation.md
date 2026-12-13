@@ -42,7 +42,7 @@ The SDK does not include arbitrary response details in this exception's message.
 Every dual-provider path in the SDK and the Core excludes this exception from its
 generic per-provider-failure classification, so it never gains an implicit retry,
 failover, resend, degraded result or alternative-method replan merely by matching
-a broader isinstance check: the SDK's `extract_dual_fused`
+a broader isinstance check: the SDK's `extract_dual_payloads`
 (`_extract_with_fallback`, `_collect_outcomes`, `DualFusionUnavailable`), the
 Core's `ToolboxManifestExtractor` (`_provider_failure`, `_handle_secondary_failure`),
 its `dual-provider-fusion` method handler and the obligation executor

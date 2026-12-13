@@ -643,7 +643,7 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 > validation (an answer that is not an object, one whose `status` is not
 > `succeeded`, one without a `document` object, or one with a non-object
 > `provenance`). This is the same classification the SDK's
-> `extract_dual_fused` applies. The degraded document carries a technical
+> `extract_dual_payloads` applies. The degraded document carries a technical
 > warning (`extraction_degraded`, `extraction_failures`) and is not cached. A
 > rejection of the document itself that no provider would solve (for example
 > unsupported media, invalid input or authentication) is permanent: from the
