@@ -133,7 +133,7 @@ NOT_PROCESSING_PROVIDERS: dict[str, str] = {
 
 #: Bumped when the fused extraction a reuse record holds is built differently,
 #: so records written under the old strategy are not reused.
-FUSION_REUSE_VERSION = "2026-12-13"
+FUSION_REUSE_VERSION = "2026-12-13.1"
 
 
 def config_fields(config: CoreConfig) -> dict[str, Any]:

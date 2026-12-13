@@ -8,7 +8,12 @@ from __future__ import annotations
 
 import re
 
-from docstruct.fusion.payload import fuse_extraction_payloads
+from docstruct.fusion.payload import (
+    _canonical_to_diff,
+    _guard_merged_blocks,
+    _guard_references,
+    fuse_extraction_payloads,
+)
 
 LOOP = " ".join(["5"] * 10)
 LEGIT = " ".join(["ha"] * 7)  # a repetition one provider legitimately shows
@@ -39,7 +44,7 @@ def _longest_run(text: str, token: str) -> int:
 
 
 def test_loop_only_in_secondary_is_cut() -> None:
-    text, stats = _fuse(_payload("Total 5 items"), _payload(f"Total {LOOP} items"))
+    text, _ = _fuse(_payload("Total 5 items"), _payload(f"Total {LOOP} items"))
     assert _longest_run(text, "5") < 5
     assert "Total" in text and "items" in text
 
@@ -65,3 +70,47 @@ def test_loop_is_cut_without_cutting_the_other_providers_legitimate_repetition()
     text, _ = _fuse(primary, secondary)
     assert _longest_run(text, "5") < 5
     assert _longest_run(text, "ha") == 7
+
+
+def _diff(text: str):
+    return _canonical_to_diff({"type": "paragraph", "text": text, "page_index": 0})
+
+
+def _guard(block: str, primary: str, secondary: str) -> tuple[str, int]:
+    blocks, cut = _guard_merged_blocks([block], [_diff(primary)], [_diff(secondary)], primary, secondary)
+    return blocks[0], cut
+
+
+def test_normalised_block_takes_the_ambiguous_branch_on_purpose() -> None:
+    merged = f"Total {LOOP} items"  # not equal to either provider's block.md
+    primary, secondary = "Total 5 5 5 items", "Total 5 items"
+    refs = _guard_references(merged, [_diff(primary)], [_diff(secondary)], primary, secondary)
+    assert refs == [primary, secondary]
+
+
+def test_ambiguous_block_keeps_the_shortest_run_not_a_chained_one() -> None:
+    """Regression: chaining passes left 3 "5" (primary run) instead of 1."""
+    merged = f"Total {LOOP} items"
+    text, cut = _guard(merged, "Total 5 5 5 items", "Total 5 items")
+    assert _longest_run(text, "5") == 1
+    assert cut == 9
+
+
+def test_run_equal_to_the_reference_is_not_cut() -> None:
+    merged = f"Total {LOOP} items"
+    text, cut = _guard(merged, f"Total {LOOP} items", f"Total {LOOP} items")
+    assert _longest_run(text, "5") == 10
+    assert cut == 0
+
+
+def test_empty_reference_keeps_one() -> None:
+    merged = f"Total {LOOP} items"
+    text, _ = _guard(merged, "Total 5 5 5 items", "")
+    assert _longest_run(text, "5") == 1
+
+
+def test_one_provider_block_is_cut_when_the_other_omitted_it() -> None:
+    """Characterization (Decision 5b, deferred to #1185): a legitimate repetition
+    of 5 or more is cut when the other provider did not extract the block."""
+    text, _ = _fuse(_payload("Score: 0 0 0 0 0 0"), _payload("Other block"))
+    assert _longest_run(text, "0") < 5

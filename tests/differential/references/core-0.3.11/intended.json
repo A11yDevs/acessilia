@@ -20,7 +20,7 @@
         "capability_version": 2,
         "provider": "rapid-latex-ocr",
         "provider_version": "0.1",
-        "docstruct_version": "0.6.2",
+        "docstruct_version": "0.6.3",
         "cache_hit": false,
         "recognition_mode": "remote_ocr"
       },
