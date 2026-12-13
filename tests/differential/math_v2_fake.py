@@ -28,7 +28,6 @@ import contextlib
 import hashlib
 import json
 from collections.abc import Iterator
-from importlib.metadata import version as package_version
 from typing import Any
 from unittest.mock import patch
 
@@ -49,7 +48,10 @@ from tests.differential.fake_toolbox import (
     _latex,
 )
 
-DOCSTRUCT_VERSION = package_version("acessilia-docstruct")
+#: The fake provider's declared docstruct version, deliberately independent of
+#: the installed docstruct (#1188): the goldens hold this value, so a package
+#: version bump must not change the fake's output.
+DOCSTRUCT_VERSION = "0.6.3"
 MATHML_TO_LATEX_VERSION = "1.0.0"
 
 
