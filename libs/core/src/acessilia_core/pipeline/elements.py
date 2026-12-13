@@ -292,7 +292,9 @@ def _element_to_block(
     if element.type == "code":
         # Every code block, a callout's content included: the payload is the
         # only place code is normalized since ``pandoc-code`` was retired
-        # (#993), and ``normalize_code_text`` is idempotent (Docstruct 0.6.1).
+        # (#993). The normalization is conservative (#998): it re-flows only
+        # code flattened by OCR, so indentation, TABs, literals and comments
+        # keep their whitespace.
         text = normalize_code_text(text)
     callout_fields = _callout_block_fields(metadata, text, callout_titles)
     if callout_fields is not None:

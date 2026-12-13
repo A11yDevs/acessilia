@@ -1,6 +1,9 @@
 """Code re-flow for OCR-flattened source code.
 
-Ported from backend/tools/code_tools.py (behavior-preserving).
+Ported from backend/tools/code_tools.py, then made conservative (#998): a
+block that already carries line structure is delivered as it came, because
+its whitespace may be significant. Only a block flattened beyond doubt is
+re-flowed, and the re-flow keeps string literals and comments verbatim.
 """
 from __future__ import annotations
 
@@ -9,20 +12,28 @@ import re
 #: More passes than a block needs: the second one settles every case seen.
 _MAX_PASSES = 4
 
+#: Inline whitespace the re-flow collapses to one separator outside literals
+#: and comments.
+_INLINE_SPACE = " \t"
+
 
 def normalize_code_text(text: str) -> str:
-    """Normalize a code block's text, idempotently.
+    """Normalize a code block's text, idempotently and conservatively.
 
-    One pass decides whether the code looks flattened before the cleanup
-    drops a leading or trailing line break, so a second pass could re-flow
-    what the first left on one line (``"public class A { int x; }\n"``).
-    The pass is repeated until the text is stable, which is what the
-    pipeline delivered when both the planned ``pandoc-code`` and the payload
-    builder normalized a block (the Core's #993).
+    Line endings are always canonicalized. Nothing else is touched unless the
+    text is flattened beyond doubt (``_looks_flattened``): OCR output that lost
+    its line breaks. A block that already carries line structure is returned as
+    it came, so leading indentation, TABs, the spacing inside string literals
+    and comments, blank lines and a whitespace-only block survive (#998).
+
+    The pass repeats until the text is stable: one pass decides whether the
+    code looks flattened before the re-flow changes the line breaks, so a
+    second pass could re-flow what the first left on one line. That is what
+    keeps the function idempotent (the Core's #993).
     """
     if not text:
         return ""
-    current = text
+    current = _normalize_line_endings(text)
     for _ in range(_MAX_PASSES):
         following = _normalize_once(current)
         if following == current:
@@ -31,114 +42,165 @@ def normalize_code_text(text: str) -> str:
     return current
 
 
+def _normalize_line_endings(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _normalize_once(text: str) -> str:
+    """One pass: re-flow only a block flattened beyond doubt."""
     if not text:
         return ""
-
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    # Docling usually returns linearized code with TABs between tokens.
-    normalized = re.sub(r"\t+", " ", normalized)
-
-    if _looks_flattened(normalized):
-        normalized = _reflow_flat_code(normalized)
-
-    return _cleanup_lines(normalized)
+    normalized = _normalize_line_endings(text)
+    if not _looks_flattened(normalized):
+        return normalized
+    # The re-flow rebuilds each line from its tokens, so the TABs Docling
+    # leaves between them are expanded here; indentation is recomputed anyway.
+    return _reflow_flat_code(normalized.replace("\t", " "))
 
 
 def _looks_flattened(text: str) -> bool:
-    single_line = "\n" not in text
-    long_line = max((len(line) for line in text.splitlines() or [text]), default=0) > 140
-    javaish = any(token in text for token in (" class ", "public ", "private ", " if ", " else "))
-    has_code_marks = any(token in text for token in ("{", "}", ";", "("))
-    return (single_line or long_line) and javaish and has_code_marks
+    """Whether the text is a wall of Java-like code, not structured source.
+
+    The evidence has to be strong (#998). The text must look like one line, or
+    like a wall whose lines average more than 120 characters; it must carry
+    Java-like tokens; and it must have paired braces and a semicolon, the marks
+    the re-flow actually uses. One long line in otherwise structured source --
+    a Python ``if`` with a long condition, say -- is not a flattened block, and
+    re-flowing it would drop every indentation.
+    """
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return False
+    javaish = any(
+        token in text for token in (" class ", "public ", "private ", " if ", " else ")
+    )
+    has_code_marks = "{" in text and "}" in text and ";" in text
+    wall = len(lines) == 1 or sum(len(line) for line in lines) / len(lines) > 120
+    return wall and javaish and has_code_marks
+
+
+class _ReflowState:
+    """One pass over flattened code, rebuilt line by line.
+
+    The state tracks the brace and parenthesis depth that drive the
+    indentation, and the lexical context -- string, line comment, block
+    comment -- whose characters are appended verbatim: the spacing inside a
+    literal or a comment is content, and the marks inside them (``{``,
+    ``;``) are not structure (#998).
+    """
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.buffer: list[str] = []
+        self.brace_depth = 0
+        self.paren_depth = 0
+        self.in_string = False
+        self.quote = ""
+        self.escape = False
+        self.in_line_comment = False
+        self.in_block_comment = False
+        self.pending_slash = False
+        self.comment_prev = ""
+
+    def emit(self) -> None:
+        content = "".join(self.buffer).strip()
+        if content:
+            self.lines.append((" " * (self.brace_depth * 4)) + content)
+        self.buffer.clear()
+
+    def feed(self, ch: str) -> None:
+        if self.in_line_comment:
+            self._line_comment(ch)
+        elif self.in_block_comment:
+            self._block_comment(ch)
+        elif self.in_string:
+            self._string(ch)
+        else:
+            self._code(ch)
+
+    def _line_comment(self, ch: str) -> None:
+        if ch == "\n":
+            self.in_line_comment = False
+            self.emit()
+        else:
+            self.buffer.append(ch)
+
+    def _block_comment(self, ch: str) -> None:
+        self.buffer.append(ch)
+        if self.comment_prev == "*" and ch == "/":
+            self.in_block_comment = False
+        self.comment_prev = ch
+
+    def _string(self, ch: str) -> None:
+        self.buffer.append(ch)
+        if self.escape:
+            self.escape = False
+        elif ch == "\\":
+            self.escape = True
+        elif ch == self.quote:
+            self.in_string = False
+
+    def _code(self, ch: str) -> None:
+        if self.pending_slash:
+            self.pending_slash = False
+            if self._comment_start(ch):
+                return
+            # A division: the slash is already in the buffer, and ``ch`` is
+            # handled below like any other character.
+        if ch == "/":
+            self.buffer.append(ch)
+            self.pending_slash = True
+        elif ch in {'"', "'"}:
+            self.in_string = True
+            self.quote = ch
+            self.buffer.append(ch)
+        elif ch in _INLINE_SPACE:
+            self._space()
+        elif ch == "(":
+            self.paren_depth += 1
+            self.buffer.append(ch)
+        elif ch == ")":
+            self.paren_depth = max(0, self.paren_depth - 1)
+            self.buffer.append(ch)
+        elif ch == "{":
+            self.buffer.append(ch)
+            self.emit()
+            self.brace_depth += 1
+        elif ch == "}":
+            self.emit()
+            self.brace_depth = max(0, self.brace_depth - 1)
+            self.lines.append((" " * (self.brace_depth * 4)) + "}")
+        elif ch == ";" and self.paren_depth == 0:
+            self.buffer.append(ch)
+            self.emit()
+        elif ch == "\n":
+            self.emit()
+        else:
+            self.buffer.append(ch)
+
+    def _comment_start(self, ch: str) -> bool:
+        if ch == "/":
+            self.in_line_comment = True
+            self.buffer.append(ch)
+            return True
+        if ch == "*":
+            self.in_block_comment = True
+            self.comment_prev = ""
+            self.buffer.append(ch)
+            return True
+        return False
+
+    def _space(self) -> None:
+        if self.buffer and self.buffer[-1] != " ":
+            self.buffer.append(" ")
 
 
 def _reflow_flat_code(text: str) -> str:
-    lines: list[str] = []
-    buf: list[str] = []
-    brace_depth = 0
-    paren_depth = 0
-    in_string = False
-    quote_char = ""
-    escape = False
-
-    def emit_current() -> None:
-        content = "".join(buf).strip()
-        if content:
-            lines.append((" " * (brace_depth * 4)) + content)
-        buf.clear()
-
+    state = _ReflowState()
     for ch in text:
-        if in_string:
-            buf.append(ch)
-            if escape:
-                escape = False
-            elif ch == "\\":
-                escape = True
-            elif ch == quote_char:
-                in_string = False
-            continue
+        state.feed(ch)
+    state.emit()
 
-        if ch in {'"', "'"}:
-            in_string = True
-            quote_char = ch
-            buf.append(ch)
-            continue
-
-        if ch == "(":
-            paren_depth += 1
-            buf.append(ch)
-            continue
-        if ch == ")":
-            paren_depth = max(0, paren_depth - 1)
-            buf.append(ch)
-            continue
-
-        if ch == "{":
-            buf.append(ch)
-            emit_current()
-            brace_depth += 1
-            continue
-
-        if ch == "}":
-            emit_current()
-            brace_depth = max(0, brace_depth - 1)
-            lines.append((" " * (brace_depth * 4)) + "}")
-            continue
-
-        if ch == ";" and paren_depth == 0:
-            buf.append(ch)
-            emit_current()
-            continue
-
-        if ch == "\n":
-            emit_current()
-            continue
-
-        buf.append(ch)
-
-    emit_current()
-
-    reflowed = "\n".join(lines)
+    reflowed = "\n".join(state.lines)
     # Frequent Java style: "} else {".
-    reflowed = re.sub(r"\n(\s*)else\s*\{", r"\n\1else {", reflowed)
-    return reflowed
-
-
-def _cleanup_lines(text: str) -> str:
-    cleaned_lines: list[str] = []
-    for line in text.splitlines():
-        if not line.strip():
-            if cleaned_lines and cleaned_lines[-1] != "":
-                cleaned_lines.append("")
-            continue
-        # Preserves the leading indentation but normalizes the internal spacing.
-        match = re.match(r"^\s*", line)
-        leading = match.group(0) if match else ""
-        body = line[len(leading):]
-        body = re.sub(r"\s+", " ", body).strip()
-        cleaned_lines.append(f"{leading}{body}".rstrip())
-
-    while cleaned_lines and cleaned_lines[-1] == "":
-        cleaned_lines.pop()
-    return "\n".join(cleaned_lines)
+    return re.sub(r"\n(\s*)else\s*\{", r"\n\1else {", reflowed)
