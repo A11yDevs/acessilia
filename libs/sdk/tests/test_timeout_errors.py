@@ -56,6 +56,30 @@ def test_a_local_timeout_has_no_sent_classification() -> None:
     assert sent_before_failure(ToolboxTimeout("local")) is None
 
 
+def test_a_pre_admission_marker_on_a_502_is_not_a_refusal() -> None:
+    """The pre-admission refusal is a 503 (ADR-0044 6.1); a 502 that carries
+    the marker is still an uncertain answer."""
+    response = httpx.Response(502, json={"details": PRE_ADMISSION})
+    assert _sent_before(response) is True
+
+
+@pytest.mark.asyncio
+async def test_artifact_store_answers_keep_the_plain_classification():
+    """Artifact storage shares the REST path with :execute but is not an
+    operation: a 503 there is not an uncertain outcome."""
+    client = OcrClient(base_url="http://primary.test", retries=0, retry_backoff_seconds=0)
+    try:
+        with respx.mock() as router:
+            router.post("http://primary.test/v1/artifacts").mock(
+                return_value=httpx.Response(503, json={"message": "busy"}),
+            )
+            with pytest.raises(ToolboxError) as caught:
+                await client._request_on("POST", "/v1/artifacts", capability_id="artifact.store")
+            assert sent_before_failure(caught.value) is None
+    finally:
+        await client.close()
+
+
 @pytest.mark.parametrize(
     ("code", "error"),
     [

@@ -147,7 +147,7 @@ def _raise_availability_error(
         raise ToolboxProviderUnavailable(
             f"Provedor indisponível ({context}): {detail}",
             answered=operation,
-            pre_admission=operation and pre_admission,
+            pre_admission=operation and pre_admission and status == 503,
         )
     if status == 504:
         raise ToolboxTimeout(
