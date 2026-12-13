@@ -111,11 +111,32 @@ checks run in this order, and the first one that fails is the one reported:
   executor refuses a plan built under another domain, so after a domain
   change (2.3 → 2.4) a resumed job plans again instead of failing.
 - A resumed run reproduces the plan checkpoint's catalogue decision: it does
-  not read the catalogue again, so its replans see the Toolbox the plan was
-  built under, even if the catalogue changed meanwhile. A capability that
-  disappeared is found when its call fails at execution, and the attempt then
-  counts as `tried` (see below). Revalidating the catalogue on resume belongs
-  to #640, PR 3.
+  not read the catalogue again. A capability that disappeared is found when
+  its call fails at execution, and the attempt then counts as `tried` (see
+  below).
+- Catalogue refresh policy (#940, `planning/catalogue_refresh.py`). Only a
+  failure replan that follows an ordinary failure of a Toolbox method under
+  `enforce` takes a new catalogue observation (the obligation left `pending`
+  with alternatives). An admission refusal (`admission_rejected`), a
+  cancellation, an authority refusal or invalid provider output (the
+  obligation `failed`), an uncertain outcome (the run suspends), a discovery
+  replan and a resume keep the plan's decision. The observation goes through
+  the shared cache, so it is at most `TOOLBOX_CATALOG_REFRESH_SECONDS` old;
+  refreshes are bounded by `max_replans`, and nothing polls per action. It
+  replaces the decision only when the catalogue facts or blocked methods
+  change; an unreadable catalogue is an unknown state and keeps the previous
+  decision. A replaced decision is kept in `superseded_decisions` with the
+  `plan_id` it explained, its `catalog_revision`, `offered_source`,
+  `blocked_methods`, `assumed_runnable_methods` and the `refresh_trigger`.
+- Context changes during an execution (#640 PL-01,
+  `execution/plan_context.py`). The executor records which obligation's step
+  changed each element's content revision (text, table AST) or visual
+  revision (source image). A planned step whose target a step outside its
+  dependency closure changed under the same id and type is skipped and the
+  run asks for a replan; a predecessor's expected effect does not invalidate
+  it, and independent steps keep running. The record (`context_changes`) is
+  part of the execution checkpoint; a checkpoint from before it leaves the
+  earlier changes unattributed and continues as before.
 - The two are different identities. Two manifests that differ only outside
   the projection (an element's text, an observation) produce the same
   problem, so `problem_sha256` is the identity of the planning state, never
