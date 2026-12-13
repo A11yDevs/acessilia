@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -35,6 +36,8 @@ from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     is_automatic_recovery,
 )
+
+_log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from acessilia_core.observations import (
@@ -574,7 +577,6 @@ def remote_operation(
             )
         submitted = True
 
-    outcome_state: str | None = None
     try:
         with operation_context(
             operations.job_id,
@@ -584,12 +586,33 @@ def remote_operation(
             on_before_attempt=_before_attempt,
         ):
             yield operation_id
-        outcome_state = "finished"
     except BaseException as exc:
+        # The primary error always propagates unchanged (typed Toolbox errors,
+        # CancelledError, KeyboardInterrupt, ...). A failed terminal write is
+        # recorded as a note and a warning; the journal keeps no terminal
+        # state, so the operation stays recoverable.
         outcome_state = _classify_failure_state(exc, submitted=submitted)
+        try:
+            _finalize_remote_operation(operations, operation_id, outcome_state)
+        except Exception as finalization_error:
+            _log.warning(
+                "Could not persist terminal state for operation_id=%s "
+                "state=%s job_id=%s",
+                operation_id,
+                outcome_state,
+                operations.job_id,
+                exc_info=finalization_error,
+            )
+            exc.add_note(
+                f"Terminal state {outcome_state!r} for operation {operation_id} "
+                f"(job {operations.job_id}) could not be persisted: "
+                f"{(finalization_error.__cause__ or finalization_error)!r}"
+            )
         raise
-    finally:
-        _finalize_remote_operation(operations, operation_id, outcome_state)
+    else:
+        # Success path is fail-closed: an unpersisted "finished" must not
+        # look concluded.
+        _finalize_remote_operation(operations, operation_id, "finished")
 
 
 def region_cache_for(ports: RunPorts, vision: VisionConfig) -> RegionCache | None:
