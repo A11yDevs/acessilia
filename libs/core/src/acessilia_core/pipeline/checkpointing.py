@@ -19,6 +19,8 @@ from typing import Any
 
 from acessilia_core.blocking import run_blocking
 from acessilia_core.config import CoreConfig
+from acessilia_core.execution.executor import ExecutionResume
+from acessilia_core.execution.models import ExecutionStepResult
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.manifest.retired import RetiredObligationsAudit
@@ -303,6 +305,20 @@ def load_execution_state(
     # Matching the plan is only a precondition: _run_plan validates the manifest
     # and results and accepts this payload after constructing ExecutionResume.
     return execution_state
+
+
+def execution_resume(
+    execution_state: dict[str, Any], manifest: ProcessingManifest
+) -> ExecutionResume:
+    """What the executor resumes from an execution checkpoint, on ``manifest``."""
+    return ExecutionResume(
+        manifest=manifest,
+        results=[ExecutionStepResult.model_validate(item) for item in execution_state.get("results") or []],
+        replan_required=bool(execution_state.get("replan_required")),
+        remaps=list(execution_state.get("remaps") or []),
+        # Absent from a checkpoint before PL-01: its changes stay unattributed.
+        context_changes=execution_state.get("context_changes"),
+    )
 
 
 def resumed_manifest(execution_state: dict[str, Any], plan: NominalPlan) -> dict[str, Any]:

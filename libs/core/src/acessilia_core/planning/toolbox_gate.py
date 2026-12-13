@@ -58,6 +58,11 @@ from typing import Any
 from acessilia_core.config import CoreConfig, ToolboxConfig
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.planning.availability_restore import (
+    restored_evidence,
+    restored_pairs,
+    restored_reasons,
+)
 from acessilia_core.planning.pddl_processor import CatalogueFacts
 from acessilia_core.toolbox.toolbox_client import endpoints_from
 from acessilia_sdk.toolbox import (
@@ -535,45 +540,20 @@ class AvailabilityDecision:
         return cls(
             mode=str(metadata.get("mode") or gate_mode(toolbox)),
             catalog_revision=metadata.get("catalog_revision"),
-            blocked=_restored_reasons(metadata.get("blocked_methods")),
+            blocked=restored_reasons(metadata.get("blocked_methods")),
             catalog_error=metadata.get("catalog_error"),
-            requirements=_restored_pairs(metadata.get("requirements")),
+            requirements=restored_pairs(metadata.get("requirements")),
             offered=None if offered is None else [(str(c), str(p)) for c, p in offered],
             # A checkpoint from before #848 has neither: nothing degraded on record.
-            optional=_restored_pairs(metadata.get("optional")),
-            degraded=_restored_reasons(metadata.get("degraded_methods")),
+            optional=restored_pairs(metadata.get("optional")),
+            degraded=restored_reasons(metadata.get("degraded_methods")),
             # A checkpoint from before #859 has no flag: its report was per
             # method, so "may run degraded" is the accurate wording for it.
             document_filtered=bool(metadata.get("document_filtered", False)),
-            optional_evidence=_restored_evidence(metadata.get("optional_evidence")),
+            optional_evidence=restored_evidence(metadata.get("optional_evidence")),
             report_partial_reason=metadata.get("report_partial_reason"),
             superseded=tuple(dict(item) for item in metadata.get("superseded_decisions") or ()),
         )
-
-
-def _restored_pairs(raw: dict[str, Any] | None) -> dict[str, list[tuple[str, str]]]:
-    """Method -> ``(capability, provider)`` pairs, from a checkpoint's JSON."""
-    return {
-        str(method): [(str(capability), str(provider)) for capability, provider in pairs]
-        for method, pairs in (raw or {}).items()
-    }
-
-
-def _restored_reasons(raw: dict[str, Any] | None) -> dict[str, list[str]]:
-    """Method -> reasons, from a checkpoint's JSON."""
-    return {str(method): [str(reason) for reason in reasons] for method, reasons in (raw or {}).items()}
-
-
-def _restored_evidence(
-    raw: list[list[Any]] | None,
-) -> dict[tuple[str, str], list[str]] | None:
-    """Optional pair -> missing reasons, from a checkpoint's JSON."""
-    if raw is None:
-        return None
-    return {
-        (str(capability), str(provider)): [str(reason) for reason in reasons]
-        for capability, provider, reasons in raw
-    }
 
 
 def capability_ref(capability_id: str, version: int | None = None) -> str:

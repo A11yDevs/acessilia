@@ -30,8 +30,8 @@ from acessilia_core.config import (
     PathsConfig,
     ToolboxConfig,
 )
-from acessilia_core.execution.executor import ExecutionResume, ExecutorAgent
-from acessilia_core.execution.models import ExecutionReport, ExecutionStepResult
+from acessilia_core.execution.executor import ExecutorAgent
+from acessilia_core.execution.models import ExecutionReport
 from acessilia_core.i18n import t
 from acessilia_core.i18n.stage_messages import (
     STAGE_ANALYZING_STRUCTURAL,
@@ -52,6 +52,7 @@ from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_core.pipeline import causal_runtime
 from acessilia_core.pipeline.checkpointing import (
     RunCheckpoints,
+    execution_resume,
     load_execution_state,
     manifest_payload,
     restored_admission_deferred_ids,
@@ -605,16 +606,7 @@ class PddlAccessibilityOrchestrator:
             # A checkpoint from before #847 gets the facts the plan's manifest records.
             if (facts := planning_manifest.extractor.configuration.get("media_facts")) is not None:
                 resumed.extractor.configuration["media_facts"] = dict(facts)
-            resume = ExecutionResume(
-                manifest=resumed,
-                results=[
-                    ExecutionStepResult.model_validate(item)
-                    for item in execution_state.get("results") or []
-                ],
-                replan_required=bool(execution_state.get("replan_required")),
-                remaps=list(execution_state.get("remaps") or []),
-                context_changes=execution_state.get("context_changes"),
-            )
+            resume = execution_resume(execution_state, resumed)
             # Reuse the executor's existing sequence/count guards before
             # recording provenance; direct executor callers are checked too.
             ExecutorAgent._initial_working_state(plan, planning_manifest, resume)
