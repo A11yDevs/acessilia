@@ -46,12 +46,12 @@ from docstruct.manifest import document_invariant_findings
 
 #: Wire contract name and revision this reader accepts.
 CONTRACT = "fusion-candidate@1"
-REVISION = "fusion-candidate/1.0.0"
+REVISION = "fusion-candidate/1.0.1"
 
 #: Docstruct version the published composition is pinned to. A result naming
 #: another version is an unsupported combination, not a cache miss; the
 #: composition itself refuses a stale runtime the same way (PR #266).
-DOCSTRUCT_VERSION = "0.6.0"
+DOCSTRUCT_VERSION = "0.6.3"
 
 #: Named presets the contract currently supports. Core never chooses or sees
 #: an individual ``FusionPolicy`` field; ``"default"`` is an opaque name.

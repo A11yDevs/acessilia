@@ -46,7 +46,7 @@ Todo caminho dual-provider do SDK e do Core exclui essa exceção da sua
 classificação genérica de falha por provedor, para que ela nunca ganhe
 repetição, failover, reenvio, resultado degradado ou replanejamento para
 método alternativo apenas por bater em uma verificação isinstance mais
-abrangente: o `extract_dual_fused` do SDK (`_extract_with_fallback`,
+abrangente: o `extract_dual_payloads` do SDK (`_extract_with_fallback`,
 `_collect_outcomes`, `DualFusionUnavailable`), o `ToolboxManifestExtractor` do
 Core (`_provider_failure`, `_handle_secondary_failure`), seu handler do método
 `dual-provider-fusion` e o executor de obrigações

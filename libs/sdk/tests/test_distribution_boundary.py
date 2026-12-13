@@ -28,8 +28,9 @@ TRANSITIONAL_OPERATIONAL = {
 #: The only module that may import ``acessilia_sdk.operations`` besides the
 #: operations package itself: the transitional command line.
 OPERATIONS_CONSUMERS = {"acessilia_sdk/cli.py"}
-#: The only modules that may import Docstruct *algorithms* (``docstruct.fusion``).
-DOCSTRUCT_ALGORITHM_USERS = {"acessilia_sdk/operations/fusion.py"}
+#: The only modules that may import Docstruct *algorithms* (``docstruct.fusion``):
+#: none since the fusion operation became an alias over the candidate (#1136).
+DOCSTRUCT_ALGORITHM_USERS: set[str] = set()
 #: Docstruct contract/vocabulary dependencies the transport bindings keep.
 DOCSTRUCT_CONTRACT_USERS = {"acessilia_sdk/toolbox/results/layout.py"}
 
@@ -70,7 +71,7 @@ def test_docstruct_algorithms_and_contract_imports_are_inventoried() -> None:
             if name == "docstruct" or name.startswith("docstruct."):
                 (algorithms if name.startswith("docstruct.fusion") else contracts).add(_rel(path))
     assert algorithms == DOCSTRUCT_ALGORITHM_USERS
-    # fusion.py also uses contract vocabulary (policy); the bindings are the retained contract users.
+    # The bindings are the retained contract users.
     assert contracts - DOCSTRUCT_ALGORITHM_USERS == DOCSTRUCT_CONTRACT_USERS
 
 

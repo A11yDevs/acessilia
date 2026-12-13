@@ -206,12 +206,17 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 
 ## The SDK, for information
 
-The SDK imports four docstruct modules, three of them computational -- the
-"5" in #735's indicators, now at three:
+The SDK imports two docstruct modules, one of them computational -- the "5" in
+#735's indicators, now at one:
 
 - `docstruct.manifest` (contract), in `toolbox/results/layout`;
-- `docstruct.fusion.payload` and `docstruct.policy`, in `operations/fusion`;
 - `docstruct.imaging`, in `toolbox/clients/pdf`.
+
+`operations/fusion` imported `docstruct.fusion.payload` and `docstruct.policy`;
+since #1136 `extract_dual_fused` is a deprecated alias over
+`document.fusion.candidate@1` and the module imports no docstruct. The core's
+`extract_fused` keeps the local fusion through `extract_dual_payloads` as the
+transitional producer.
 
 `operations/formula` imported `docstruct.geometry.boxes` and
 `docstruct.text.latex`; since #1136 it is a deprecated alias that imports no
