@@ -100,6 +100,36 @@ def test_bootstrap_extraction_neither_generates_nor_requires_a_plan(tmp_path):
     assert extracted.obligations == []
 
 
+def test_bootstrap_enrichment_does_not_generate_or_require_a_plan(tmp_path, monkeypatch):
+    from acessilia_core.pipeline import orchestrator as orchestrator_module
+    from acessilia_core.ports import PHASE_ENRICHED
+
+    prepared = []
+
+    async def prepare(manifest, inspection, **_kwargs):
+        prepared.append(manifest)
+
+    monkeypatch.setattr(orchestrator_module, "_prepare_pictures", prepare)
+    source = tmp_path / "doc.pdf"
+    source.write_bytes(b"%PDF-1.7")
+    manifest = build_manifest([build_element("p1", "paragraph", text="Texto.")], [])
+    orchestrator = build_orchestrator()
+    orchestrator._planner = _PlannerMustNotRun()
+    port = _RecordingCheckpoints()
+    config = core_config()
+    ctx = _RunContext(
+        file_path=source, source_path=source, effective_mode="medio", status_callback=None,
+        config=config, ports=RunPorts.none(),
+        checkpoints=RunCheckpoints(port, config),
+    )
+
+    asyncio.run(orchestrator._load_or_enrich_manifest(ctx, manifest, None, {}))
+
+    assert prepared == [manifest]
+    assert PHASE_ENRICHED in port.saved
+    assert PHASE_PLAN not in port.saved
+
+
 def test_document_structure_extract_is_not_a_plan_method():
     registry = build_orchestrator().executor.registry
     assert registry.names(), "the real registry must not be empty"
@@ -187,7 +217,7 @@ def test_human_review_is_unreachable_without_a_valid_plan():
     calls = []
     executor.registry.register("human-review", lambda *_: calls.append("ran"))
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=re.escape("domain.pddl was changed after planning")):
         executor.execute(invalid, manifest)
 
     assert calls == []
