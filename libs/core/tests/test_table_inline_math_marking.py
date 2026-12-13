@@ -212,16 +212,33 @@ def test_the_prose_step_marks_the_paragraph_and_the_table_step_the_table(recorde
     assert [request["pages"] for request in recorder.requests] == [[1], [1]]
 
 
-def test_an_unavailable_capability_degrades_the_step_without_marking(recorder):
-    from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
+def test_an_absent_capability_degrades_the_step_without_marking(recorder):
+    from acessilia_sdk.toolbox.errors import ToolboxProviderNotBound
 
-    recorder.error = ToolboxProviderUnavailable("down")
+    recorder.error = ToolboxProviderNotBound("provider_not_bound")
     manifest = _manifest()
 
     _run(manifest)
 
     assert _texts(manifest.elements[1])[0] == "h = 0"
     assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
+
+
+def test_an_unavailable_provider_escapes_and_keeps_the_cells(recorder):
+    """#1162: the outage is not an absence, so it propagates; the table AST the
+    capability never answered for is left untouched."""
+    from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
+
+    recorder.error = ToolboxProviderUnavailable("down")
+    manifest = _manifest()
+    before = deepcopy(manifest.elements[1].metadata["table_ast"])
+
+    with pytest.raises(ToolboxProviderUnavailable):
+        _run(manifest)
+
+    assert _texts(manifest.elements[1])[0] == "h = 0"
+    assert manifest.elements[1].metadata["table_ast"] == before
+    assert "inline_math_detection" not in manifest.extractor.configuration
 
 
 def test_off_does_not_call_the_toolbox(recorder):

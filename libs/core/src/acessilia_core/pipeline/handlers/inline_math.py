@@ -19,13 +19,15 @@ knows the final variables (#871, ADR-0036).
 
 The detection and the splice are the Toolbox's ``document.math.mark_inline@1``
 (#1132), an optional call (``METHOD_OPTIONAL_CAPABILITIES``, #848): a Toolbox
-that does not offer or cannot serve it, or a text layer with no usable spans,
-records the detection ``unavailable`` and the method still succeeds. The Core
-keeps the targets, the policy and the adoption, and the capability is not
+whose catalogue does not offer it (or does not know or bind its provider), or a
+text layer with no usable spans, records the detection ``unavailable`` and the
+method still succeeds. An outage of the service or a missing source artifact is
+not an absence: it propagates and the executor's policy decides (#1162). The
+Core keeps the targets, the policy and the adoption, and the capability is not
 required yet, so the method stays ``transitional``. With the detection off,
-or for another medium, the step changes nothing. The method fails only when
-the step raises (a contract violation, an authority mismatch or a
-cancellation), or when none of its targets is in the manifest any more.
+or for another medium, the step changes nothing. The method fails when the
+step raises (a contract violation, an authority mismatch, a cancellation or an
+operational failure), or when none of its targets is in the manifest any more.
 """
 
 from __future__ import annotations

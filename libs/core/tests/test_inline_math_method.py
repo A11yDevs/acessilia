@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from core_config_support import core_config, document_config
 from inline_math_support import InlineMathRecorder
@@ -44,11 +45,15 @@ from acessilia_core.pipeline.obligations import _document_work_found, _reopen
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.errors import (
+    ToolboxArtifactNotFound,
     ToolboxAuthorityMismatch,
     ToolboxCapabilityNotFound,
     ToolboxInvalidInput,
     ToolboxOperationCancelled,
+    ToolboxProviderUnavailable,
+    ToolboxTimeout,
 )
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 CONFIG = replace(core_config(), toolbox=RUN_TOOLBOX)
 MARKED = r"inicial ´ e $s_0\in\mathbb{R}$, $h\neq0$"
@@ -183,9 +188,15 @@ def test_without_the_capability_the_method_succeeds_unavailable(recorder) -> Non
         ToolboxInvalidInput("invalid_input"),
         ToolboxAuthorityMismatch("authority"),
         ToolboxOperationCancelled("operation_cancelled"),
+        # #1162: an outage or a missing artifact is not the optional call's absence.
+        ToolboxProviderUnavailable("down"),
+        ToolboxArtifactNotFound("artifact_not_found"),
+        ToolboxTimeout("timed out"),
     ],
 )
-def test_a_contract_authority_or_cancellation_error_fails_the_method(recorder, error) -> None:
+def test_a_contract_authority_cancellation_or_operational_error_fails_the_method(
+    recorder, error
+) -> None:
     recorder.error = error
     manifest = _manifest()
     marking = reconcile_document_step(manifest, INLINE_MATH)
@@ -194,6 +205,87 @@ def test_a_contract_authority_or_cancellation_error_fails_the_method(recorder, e
         _mark(manifest, marking.id)
 
     assert _by_id(manifest, "p1").text == "inicial ´ e s 0 ∈ R , h = 0"
+    assert "inline_math_detection" not in manifest.extractor.configuration
+
+
+def _marking_plan(manifest):
+    """The plan of a manifest whose only obligation is the inline math."""
+    obligation = build_obligation(
+        "mark-inline-math", ["p1", "slash"], ["inline-math-marker", "human-review"]
+    )
+    obligation.id = "obligation-mark-inline-math"
+    obligation.method_costs = {"inline-math-marker": 1, "human-review": 100}
+    manifest.obligations.append(obligation)
+    manifest.summary.obligation_count = len(manifest.obligations)
+    _, plan = PlannerAgent().plan(manifest)
+    return obligation, plan
+
+
+def test_a_pre_admission_outage_defers_the_step_instead_of_degrading(monkeypatch) -> None:
+    """#1162 through the real executor: a connect failure is provably before
+    admission, so PL-04 defers the step (no failed attempt, no "unavailable"
+    detection) instead of the step skipping gracefully."""
+    from pddl_support import build_orchestrator
+
+    error = ToolboxProviderUnavailable("refused")
+    error.__cause__ = httpx.ConnectError("refused")
+    InlineMathRecorder(spans={1: _page(PARAGRAPH_LINE)}).install(monkeypatch).error = error
+    manifest = _manifest()
+    obligation, plan = _marking_plan(manifest)
+
+    updated, report = build_orchestrator().executor.execute(
+        plan, manifest, inline_math_policy="fonts"
+    )
+
+    step = next(item for item in report.steps if item.obligation_id == obligation.id)
+    assert step.failure_kind == "provider_unavailable"
+    marking = next(item for item in updated.obligations if item.id == obligation.id)
+    assert marking.attempts == []
+    assert updated.extractor.configuration.get("inline_math_detection") != "unavailable"
+
+
+def test_a_missing_artifact_consumes_a_failed_attempt(monkeypatch) -> None:
+    """#1162 through the real executor: a missing source artifact is an
+    operational failure, so the method counts as tried and the alternative
+    stays eligible -- never a graceful skip."""
+    from pddl_support import build_orchestrator
+
+    InlineMathRecorder(spans={1: _page(PARAGRAPH_LINE)}).install(monkeypatch).error = (
+        ToolboxArtifactNotFound("artifact_not_found")
+    )
+    manifest = _manifest()
+    obligation, plan = _marking_plan(manifest)
+
+    updated, report = build_orchestrator().executor.execute(
+        plan, manifest, inline_math_policy="fonts"
+    )
+
+    marking = next(item for item in updated.obligations if item.id == obligation.id)
+    assert [(item.method, item.status) for item in marking.attempts] == [
+        ("inline-math-marker", "failed")
+    ]
+    assert marking.status == "pending"  # ``human-review`` stays eligible
+    assert report.replan_required
+    assert updated.extractor.configuration.get("inline_math_detection") != "unavailable"
+
+
+def test_an_uncertain_outage_suspends_for_recovery(monkeypatch) -> None:
+    """#1162 through the real executor: a read timeout may hide an admitted
+    operation, so the run suspends for recovery by identity instead of
+    recording an attempt or a degraded detection."""
+    from pddl_support import build_orchestrator
+
+    error = ToolboxTimeout("read timed out")
+    error.__cause__ = httpx.ReadTimeout("read")
+    InlineMathRecorder(spans={1: _page(PARAGRAPH_LINE)}).install(monkeypatch).error = error
+    manifest = _manifest()
+    _, plan = _marking_plan(manifest)
+
+    with pytest.raises(ToolboxRecoveryRequired) as raised:
+        build_orchestrator().executor.execute(plan, manifest, inline_math_policy="fonts")
+
+    assert raised.value.reason == "uncertain_outcome"
+    assert raised.value.__cause__ is error
 
 
 def _long_document(page_count: int):

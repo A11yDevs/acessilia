@@ -9,7 +9,9 @@ accounts them (``docs/architecture/workflow-actions.md``):
   without a usable structure and the garbled ones, with its single retry pass;
 - ``_mark_table_inline_math`` then marks the inline math of every table's
   cells through ``document.math.mark_inline@1`` (#1132), an optional call:
-  without it the cells' math is recorded ``unavailable`` and the step goes on.
+  when its catalogue does not offer it, the cells' math is recorded
+  ``unavailable`` and the step goes on; an outage or a missing artifact
+  propagates instead (#1162).
 
 The breaker and the progress reporter are the run's (``RunPorts.services``),
 the ones the enrichment before planning used, so a provider outage and a
@@ -24,9 +26,9 @@ table that could not be read keeps its reason (``table_read_failure``:
 one table would block the tables that are usable. The message reports what
 happened to each table, so the execution report never reads as if every table
 were enriched. The method fails when a step raises (for the inline math, a
-contract violation, an authority mismatch or a cancellation, never the
-capability's absence), or when the local model-call runner rejected a target
-(``failure_kind="admission_rejected"``, #828).
+contract violation, an authority mismatch, a cancellation or an operational
+failure, never the capability's absence), or when the local model-call runner
+rejected a target (``failure_kind="admission_rejected"``, #828).
 """
 
 from __future__ import annotations

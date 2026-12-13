@@ -12,11 +12,16 @@ this module keeps the Core's own decisions -- which elements are targets, the
 policy, the stale marks, the metadata a result becomes -- and applies the
 capability's per-element answers atomically, correlated by the fingerprints the
 Core computed. The capability is an optional call: a ``spans_unavailable``
-answer, or a Toolbox that does not offer or cannot serve the capability, is
-the documented degradation -- the detection is recorded ``unavailable`` in
-``configuration["inline_math_detection"]`` and nothing is mutated. A contract
-violation (of the answer or of the Core's own request), an authority mismatch
-and a cancellation fail the method; nothing falls back to a local computation.
+answer, or a Toolbox whose catalogue does not offer it (or does not know or
+bind its provider), is the documented degradation -- the detection is recorded
+``unavailable`` in ``configuration["inline_math_detection"]`` and nothing is
+mutated. That degradation is the capability's *absence*, not a service outage:
+a missing source artifact, an unavailable provider or a timeout propagate as
+the operational failures they are, so the executor's existing policy decides
+between a failed attempt, a bounded deferral and a recovery suspension
+(:mod:`acessilia_core.execution.failure_classes`). A contract violation (of
+the answer or of the Core's own request), an authority mismatch and a
+cancellation fail the method; nothing falls back to a local computation.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from acessilia_core.config import DocumentConfig, ToolboxConfig
+from acessilia_core.execution.failure_classes import uncertain_outcome
 from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import INLINE_MATH_CONTENT_TYPES, record_derived
 from acessilia_core.manifest.inline_math_policy import (
@@ -45,9 +51,11 @@ from acessilia_core.manifest.toolbox_inline_math import (
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.errors import (
-    ToolboxContractViolation,
-    ToolboxError,
-    ToolboxInvalidInput,
+    ToolboxCapabilityNotFound,
+    ToolboxIncompatibleEndpoint,
+    ToolboxProviderNotBound,
+    ToolboxProviderNotFound,
+    ToolboxUnavailable,
 )
 from docstruct.text.negation_overlay import is_detached_overlay
 
@@ -56,6 +64,19 @@ _INLINE_MATH_ELEMENT_TYPES = INLINE_MATH_CONTENT_TYPES - {"table"}
 
 #: The recorded status of the detection, on the manifest.
 _INLINE_MATH_STATUS_KEY = "inline_math_detection"
+
+#: The failures that prove the optional capability is absent, not down: the
+#: Toolbox does not publish it, does not know the provider, does not bind it to
+#: the capability, or the endpoint does not publish it as the SDK expects. Their
+#: broad superclass (``ToolboxCapabilityError``) is deliberately not included,
+#: and neither is the generic ``ToolboxError``: an unknown failure is not
+#: evidence of absence.
+_ABSENCE_ERRORS: tuple[type[BaseException], ...] = (
+    ToolboxCapabilityNotFound,
+    ToolboxProviderNotFound,
+    ToolboxProviderNotBound,
+    ToolboxIncompatibleEndpoint,
+)
 
 
 def inline_math_policy(manifest: ProcessingManifest) -> str:
@@ -292,7 +313,9 @@ async def _mark_elements(
     skipped while its fresh siblings still apply. The detection is recorded
     ``unavailable`` when no request found usable spans, or when the capability
     is absent (:func:`_capability_absent`), which stops the remaining requests;
-    the elements an earlier request marked keep their marks.
+    an operational failure (a missing artifact, an unavailable provider, a
+    timeout) is not an absence: it propagates and the executor's policy decides
+    what it means. The elements an earlier request marked keep their marks.
     """
     payloads, overlays, heights = _request_payloads(manifest, elements)
     if not payloads:
@@ -316,20 +339,35 @@ async def _mark_elements(
     return counts
 
 
+def _absence_leaves(error: BaseException) -> list[BaseException]:
+    """The failures an aggregate carries, one per endpoint or provider, opened
+    recursively: a failover's causes, or the failure itself."""
+    if isinstance(error, ToolboxUnavailable):
+        return [leaf for _, cause in error.causes for leaf in _absence_leaves(cause)]
+    return [error]
+
+
 def _capability_absent(error: BaseException | None) -> bool:
-    """Whether a failed call is the optional capability's absence.
+    """Whether a failed call proves the optional capability's absence.
 
     ``document.math.mark_inline`` is an optional call of its methods
-    (``METHOD_OPTIONAL_CAPABILITIES``): a Toolbox that does not offer it, or
-    cannot serve it now, degrades the detection to ``unavailable`` as the
-    text layer's spans used to. Authority, cancellation, wait-timeout and
-    recovery errors and an invalid answer never get here (they propagate from
-    :func:`mark_inline_math`); a contract violation, a refusal of the Core's
-    own request and any non-Toolbox error are defects, never an absence.
+    (``METHOD_OPTIONAL_CAPABILITIES``): a Toolbox whose catalogue does not
+    publish it, or that does not know or bind its provider, degrades the
+    detection to ``unavailable``. That is the absence of functionality, not an
+    outage: a missing source artifact, an unavailable provider, a timeout and
+    every other transport failure are operational failures, and so is an
+    unknown ``ToolboxError`` -- they propagate, and the executor's policy
+    (:mod:`acessilia_core.execution.failure_classes`) decides between a failed
+    attempt, a bounded deferral and a recovery suspension. A ``ToolboxUnavailable``
+    aggregate counts as absence only when it carries at least one cause and
+    every leaf is one of :data:`_ABSENCE_ERRORS`; a mixed or empty aggregate is
+    an outage. Authority, cancellation, wait-timeout and recovery errors and an
+    invalid answer never get here (they propagate from :func:`mark_inline_math`).
     """
-    return isinstance(error, ToolboxError) and not isinstance(
-        error, (ToolboxContractViolation, ToolboxInvalidInput)
-    )
+    if error is None:
+        return False
+    leaves = _absence_leaves(error)
+    return bool(leaves) and all(isinstance(leaf, _ABSENCE_ERRORS) for leaf in leaves)
 
 
 async def _mark_request(
@@ -344,9 +382,13 @@ async def _mark_request(
     """Run one bounded request: ``read`` with its counts, ``no_spans`` or ``absent``.
 
     A ``spans_unavailable`` answer (a successful read with nothing usable) and
-    the capability's absence are recorded ``degraded`` and mutate nothing; any
-    other failure is recorded and re-raised (fail-closed, never a local
-    fallback).
+    the capability's absence are recorded ``degraded`` and mutate nothing. Any
+    other failure propagates (fail-closed, never a local fallback): an
+    uncertain outcome (a timeout or transport failure after the request may
+    have left) is re-raised without settling a decision, since the Core cannot
+    claim a known outcome for an operation that may still be running; a known
+    operational failure is recorded ``failed`` with its typed reason and
+    re-raised unchanged.
     """
     outcome = await mark_inline_math(
         manifest,
@@ -357,14 +399,20 @@ async def _mark_request(
         ports=ports,
     )
     if outcome.answer is None:
-        if _capability_absent(outcome.error):
-            logger.info("Inline math detection skipped: {} unavailable ({})", CAPABILITY, outcome.error)
-            reason = type(outcome.error).__name__
+        error = outcome.error
+        if _capability_absent(error):
+            logger.info("Inline math detection skipped: {} unavailable ({})", CAPABILITY, error)
+            reason = type(error).__name__
             outcome.settle(manifest, applied="degraded", reason=reason, ports=ports)
             return "absent", _empty_counts()
-        outcome.settle(manifest, applied="failed", ports=ports)
-        if outcome.error is not None:
-            raise outcome.error
+        if error is not None and uncertain_outcome(error):
+            # The operation may be admitted: the executor suspends for recovery
+            # by its identity, so no decision may claim a known outcome first.
+            raise error
+        failed_reason = None if error is None else type(error).__name__
+        outcome.settle(manifest, applied="failed", reason=failed_reason, ports=ports)
+        if error is not None:
+            raise error
         raise InlineMathCapabilityError("inline math marking produced no answer")
     answer = outcome.answer
     if answer.status == "spans_unavailable":
