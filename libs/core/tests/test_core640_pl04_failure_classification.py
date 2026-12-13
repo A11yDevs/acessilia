@@ -3,9 +3,13 @@
 The executor classifies the failure of an obligation step before deciding
 whether its method counts as ``tried``:
 
-- transient unavailability (a Toolbox timeout or an unavailable provider):
-  not ``tried``; the obligation stays ``pending`` and the step is deferred
-  under the failure budget (``max_replans``), never the discovery one;
+- transient unavailability, only when provably before admission (a connect
+  timeout or connect error): not ``tried``; the obligation stays ``pending``
+  and the step is deferred under the failure budget (``max_replans``), never
+  the discovery one;
+- a timeout or transport failure after the request left the client: an
+  uncertain outcome; no attempt, no retry, no replan: the run suspends for
+  recovery by the operation identity (``ToolboxRecoveryRequired``);
 - semantic rejection and invalid provider output (ADR-0040): ``tried``;
 - permanent incompatibility (the Toolbox does not publish, know or bind the
   capability): ``tried``, so the binding is excluded for the obligation;
@@ -21,6 +25,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from core_config_support import core_config
 from pddl_support import (
@@ -57,6 +62,7 @@ from acessilia_sdk.toolbox import (
     ToolboxTimeout,
     ToolboxUnavailable,
 )
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 PRIMARY = "vision-description"
 ALTERNATIVE = "human-review"
@@ -100,15 +106,45 @@ def _execute(exc: Exception):
     return _executor(_raising(exc)).execute(_plan(manifest), manifest)
 
 
+def _caused(exc: Exception, cause: BaseException) -> Exception:
+    """``exc`` as the SDK raises it: ``raise exc from cause``."""
+    exc.__cause__ = cause
+    return exc
+
+
+def _connect_timeout() -> Exception:
+    return _caused(ToolboxTimeout("connect timed out"), httpx.ConnectTimeout("connect"))
+
+
+def _connect_error() -> Exception:
+    return _caused(ToolboxProviderUnavailable("refused"), httpx.ConnectError("refused"))
+
+
+#: Provably before admission: the connection was never established.
 TRANSIENT = [
-    pytest.param(ToolboxTimeout("provider timed out"), id="timeout"),
-    pytest.param(ToolboxProviderUnavailable("provider offline"), id="provider-unavailable"),
+    pytest.param(_connect_timeout(), id="connect-timeout"),
+    pytest.param(_connect_error(), id="connect-error"),
+    pytest.param(
+        ToolboxUnavailable([("http://a", _connect_timeout()), ("http://b", _connect_error())]),
+        id="every-endpoint-unreachable",
+    ),
+]
+
+#: After the request left the client: the outcome is uncertain.
+UNCERTAIN = [
+    pytest.param(_caused(ToolboxTimeout("read timed out"), httpx.ReadTimeout("read")), id="read-timeout"),
+    pytest.param(_caused(ToolboxTimeout("write timed out"), httpx.WriteTimeout("write")), id="write-timeout"),
+    pytest.param(_caused(ToolboxProviderUnavailable("reset"), httpx.ReadError("reset")), id="read-error"),
+    pytest.param(
+        _caused(ToolboxProviderUnavailable("protocol"), httpx.RemoteProtocolError("eof")),
+        id="remote-protocol-error",
+    ),
     pytest.param(
         ToolboxUnavailable([
-            ("http://a", ToolboxTimeout("slow")),
-            ("http://b", ToolboxProviderUnavailable("down")),
+            ("http://a", _connect_timeout()),
+            ("http://b", _caused(ToolboxTimeout("read"), httpx.ReadTimeout("read"))),
         ]),
-        id="every-endpoint-unavailable",
+        id="one-endpoint-after-submission",
     ),
 ]
 
@@ -136,11 +172,62 @@ def test_transient_unavailability_does_not_mark_the_method_tried(exc) -> None:
     assert replanned.method == PRIMARY
 
 
+@pytest.mark.parametrize("exc", UNCERTAIN)
+def test_a_failure_after_submission_suspends_without_marking_the_method_tried(exc) -> None:
+    """Regression: a read timeout or a transport failure after the request
+    left the client may hide an admitted operation; it is not retried, not
+    replanned and not a method failure."""
+    manifest = _manifest()
+    with pytest.raises(ToolboxRecoveryRequired) as raised:
+        _executor(_raising(exc)).execute(_plan(manifest), manifest)
+
+    assert raised.value.reason == "uncertain_outcome"
+    assert raised.value.__cause__ is exc
+
+
+def test_a_read_timeout_on_execute_neither_re_executes_nor_replans(monkeypatch, tmp_path) -> None:
+    calls: list[str] = []
+    alternative: list[str] = []
+    orchestrator = build_orchestrator(max_replans=2)
+
+    def read_timeout(_manifest: ProcessingManifest, obligation_id: str) -> MethodResult:
+        calls.append(obligation_id)
+        raise _caused(
+            ToolboxTimeout("Timeout ao executar math.recognize via Toolbox"),
+            httpx.ReadTimeout("read"),
+        )
+
+    orchestrator.executor.registry.register(PRIMARY, read_timeout)
+    orchestrator.executor.registry.register(
+        ALTERNATIVE,
+        lambda _m, o: alternative.append(o) or MethodResult(success=True, validated=True),
+    )
+    store = _Store()
+    ports = RunPorts(region_cache=NoRegionCache(), checkpoints=store, operations=None)
+
+    with pytest.raises(ToolboxRecoveryRequired):
+        _run(orchestrator, _manifest(), tmp_path, monkeypatch, ports=ports)
+
+    assert calls == ["o-1"]
+    assert alternative == []
+    plan_state = store.payloads[PHASE_PLAN]
+    assert (plan_state["replans"], plan_state["discoveries"]) == (0, 0)
+
+
+def test_a_timeout_reported_by_an_http_status_keeps_its_ordinary_policy() -> None:
+    """A 504 or 503 answer carries no transport cause: it is not provably
+    before admission, so it is not deferred as transient (unchanged)."""
+    updated, report = _execute(ToolboxTimeout("Timeout do provedor", code="provider_timeout"))
+
+    assert _step(report).failure_kind is None
+    assert [(item.method, item.status) for item in _obligation(updated).attempts] == [(PRIMARY, "failed")]
+
+
 def test_an_unavailability_with_a_non_availability_cause_stays_an_ordinary_failure() -> None:
     """No provider completed the request, but not only for lack of one: the
     SDK does not assert unavailability, so neither does the executor."""
     exc = ToolboxUnavailable([
-        ("http://a", ToolboxTimeout("slow")),
+        ("http://a", _connect_timeout()),
         ("http://b", ToolboxError("HTTP 500")),
     ])
     updated, report = _execute(exc)
@@ -229,12 +316,14 @@ def test_a_cancellation_never_replans_in_the_orchestrator(monkeypatch, tmp_path)
 
 
 def test_transient_unavailability_still_asks_for_a_catalogue_observation() -> None:
-    """The deferral keeps the #940 refresh point an ordinary Toolbox failure
-    had: the provider may have left the catalogue."""
-    updated, report = _execute(ToolboxTimeout("slow"))
+    """A pre-submission deferral keeps the #940 refresh point an ordinary
+    Toolbox failure had; a cancellation never asks for one."""
+    updated, report = _execute(_connect_timeout())
     availability = SimpleNamespace(enforced=True, requirements={PRIMARY: ("cap", "prov")})
 
     assert refresh_trigger(report.steps, updated, availability) == [PRIMARY]
+    cancelled, cancelled_report = _execute(ToolboxOperationCancelled("operation_cancelled"))
+    assert refresh_trigger(cancelled_report.steps, cancelled, availability) == []
 
 
 # Budgets: separate, finite, persisted.
@@ -253,7 +342,7 @@ def test_a_recovered_provider_is_retried_with_the_same_method(monkeypatch, tmp_p
     def flaky(_manifest: ProcessingManifest, obligation_id: str) -> MethodResult:
         calls.append(obligation_id)
         if len(calls) == 1:
-            raise ToolboxTimeout("slow")
+            raise _connect_timeout()
         return MethodResult(success=True, validated=True)
 
     orchestrator.executor.registry.register(PRIMARY, flaky)
@@ -264,7 +353,7 @@ def test_a_recovered_provider_is_retried_with_the_same_method(monkeypatch, tmp_p
 
 
 @pytest.mark.parametrize(("max_replans", "executions"), [(0, 1), (2, 3)])
-def test_a_persistent_unavailability_is_bounded_by_the_failure_budget(
+def test_a_connect_timeout_consumes_the_failure_budget_without_marking_tried(
     monkeypatch, tmp_path, max_replans: int, executions: int
 ) -> None:
     """The failure budget bounds the retries; the discovery budget does not
@@ -274,7 +363,7 @@ def test_a_persistent_unavailability_is_bounded_by_the_failure_budget(
 
     def down(_manifest: ProcessingManifest, obligation_id: str) -> MethodResult:
         calls.append(obligation_id)
-        raise ToolboxProviderUnavailable("provider offline")
+        raise _connect_timeout()
 
     orchestrator.executor.registry.register(PRIMARY, down)
     store = _Store()
@@ -300,7 +389,7 @@ def test_failure_and_discovery_budgets_alternate_and_are_persisted(monkeypatch, 
     def handler(manifest: ProcessingManifest, obligation_id: str) -> MethodResult:
         calls.append(obligation_id)
         if obligation_id == "o-1" and calls.count("o-1") == 1:
-            raise ToolboxTimeout("slow")
+            raise _connect_error()
         if obligation_id == "o-1":
             found = build_obligation("review-structure", ["a"], [PRIMARY, ALTERNATIVE])
             found.id = "o-found"
@@ -341,7 +430,7 @@ def test_a_discovery_after_the_failure_budget_does_not_retry_a_deferred_goal(
 
     def down(_manifest: ProcessingManifest, obligation_id: str) -> MethodResult:
         calls.append(f"{obligation_id}:{PRIMARY}")
-        raise ToolboxTimeout("slow")
+        raise _connect_timeout()
 
     def finding(current: ProcessingManifest, obligation_id: str) -> MethodResult:
         calls.append(f"{obligation_id}:{ALTERNATIVE}")

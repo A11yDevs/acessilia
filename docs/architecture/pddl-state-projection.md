@@ -153,7 +153,9 @@ the failure of a step before it records one:
 | Semantic failure or rejection (the method ran; the result is insufficient or not validated) | recorded, `tried` | `pending` while an untried alternative exists, else `failed` | failure replan, within `max_replans` |
 | Invalid provider output (`ToolboxProviderOutputInvalid`, ADR-0040) | recorded, `tried` | `failed` | none implied |
 | Permanent incompatibility (`ToolboxCapabilityNotFound`, `ToolboxProviderNotFound`, `ToolboxProviderNotBound`, `ToolboxIncompatibleEndpoint`) | recorded, `tried`: the binding is excluded for the obligation | as a semantic failure | failure replan to an alternative, within `max_replans` |
-| Transient unavailability (`ToolboxTimeout`, `ToolboxProviderUnavailable`, a `ToolboxUnavailable` whose causes are only these) | none: the method stays eligible | `pending`; the step has `failure_kind="provider_unavailable"` | failure replan of the same method, within `max_replans` only |
+| Transient unavailability, provably before admission (a `ToolboxTimeout` or `ToolboxProviderUnavailable` raised from `httpx.ConnectTimeout` or `httpx.ConnectError`, on every endpoint of a `ToolboxUnavailable`) | none: the method stays eligible | `pending`; the step has `failure_kind="provider_unavailable"` | failure replan of the same method, within `max_replans` only; a #940 catalogue observation |
+| Transport failure after submission (read or write timeout, `ReadError`, `RemoteProtocolError`, on any endpoint) | none | unchanged | none: an uncertain outcome; the run suspends (`ToolboxRecoveryRequired("uncertain_outcome")`) for recovery by the operation identity |
+| Timeout or unavailability answered by HTTP (502, 503, 504: no transport cause) | recorded, `tried` | as a semantic failure | unchanged policy |
 | Local admission refusal (`admission_rejected`, #828) | none | `pending` | as a transient unavailability |
 | Cancellation (`ToolboxOperationCancelled`, #1003) | recorded | `failed` | none: no retry, fallback or replan |
 | Uncertain outcome (`ToolboxRecoveryRequired`) | none | unchanged | none: the run suspends |

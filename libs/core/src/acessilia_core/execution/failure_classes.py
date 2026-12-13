@@ -2,34 +2,46 @@
 
 The executor records a ``failed`` attempt, projected as ``(tried o m)``, for
 a semantic failure, invalid provider output (ADR-0040), a permanent
-incompatibility and a cancellation (#1003). A transient unavailability is not
-evidence about the method: it records no attempt, and the failure budget
-bounds its retries (``failure_kind="provider_unavailable"``).
+incompatibility and a cancellation (#1003). Two Toolbox failures record none:
+
+- **transient**, provably before admission: the connection was never
+  established (a connect timeout or connect error, the SDK's
+  ``sent_before_failure``). It says
+  nothing of the method, and the failure budget bounds its retries
+  (``failure_kind="provider_unavailable"``);
+- **uncertain**, after the request left the client: a read or write timeout,
+  a read error, a protocol error. The operation may have been admitted, so
+  nothing retries or replans for it; the run suspends for recovery by the
+  operation identity (``ToolboxRecoveryRequired``, PL-03).
+
+A ``ToolboxTimeout`` or ``ToolboxProviderUnavailable`` raised for an HTTP
+answer (502, 503, 504) has no transport cause and keeps its ordinary policy.
 """
 
 from __future__ import annotations
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.execution.models import MethodFailureKind
-from acessilia_sdk.toolbox import (
-    ToolboxProviderUnavailable,
-    ToolboxTimeout,
-    ToolboxUnavailable,
-)
+from acessilia_sdk.toolbox import ToolboxUnavailable
+from acessilia_sdk.toolbox.errors import sent_before_failure
+
+
+def _causes(exc: BaseException) -> list[BaseException]:
+    """One failure per endpoint: a failover's causes, or the failure itself."""
+    if isinstance(exc, ToolboxUnavailable):
+        return [cause for _, cause in exc.causes]
+    return [exc]
 
 
 def transiently_unavailable(exc: BaseException) -> bool:
-    """A Toolbox timeout or unavailable provider, and nothing else.
+    """Every endpoint failed before the request was sent."""
+    causes = _causes(exc)
+    return bool(causes) and all(sent_before_failure(cause) is False for cause in causes)
 
-    ``ToolboxUnavailable`` qualifies only when every cause is itself one: with
-    any other cause (a contract violation, an unmapped server error) the SDK
-    does not assert unavailability, and neither does the executor. A
-    cancellation, an operation-wait timeout or an authority refusal is none of
-    these types (#1003, ADR-0035, #639).
-    """
-    if isinstance(exc, ToolboxUnavailable):
-        return bool(exc.causes) and all(transiently_unavailable(cause) for _, cause in exc.causes)
-    return isinstance(exc, (ToolboxTimeout, ToolboxProviderUnavailable))
+
+def uncertain_outcome(exc: BaseException) -> bool:
+    """Some endpoint failed in transport after the request may have left."""
+    return any(sent_before_failure(cause) is True for cause in _causes(exc))
 
 
 def deferred_failure_kind(exc: BaseException) -> MethodFailureKind | None:

@@ -29,9 +29,9 @@ StepStatus = Literal["succeeded", "failed", "simulated", "skipped"]
 #: Why a method did not produce a usable result when the caller must not treat
 #: it as a genuine method failure (#828, #640 PL-04). ``admission_rejected``
 #: means the local model-call runner was full: capacity, not provider health
-#: or a semantic result. ``provider_unavailable`` means a Toolbox timeout or
-#: an unavailable provider, with no other cause: the method did not run to a
-#: result, so it proves nothing about the method. For both the executor keeps
+#: or a semantic result. ``provider_unavailable`` means the Toolbox was not
+#: reached, provably before admission (connect timeout or error): it proves
+#: nothing about the method (``failure_classes``). For both the executor keeps
 #: the obligation and the method available, and the replan retries the same
 #: action within the failure budget (``max_replans``) only. An insufficient
 #: answer, invalid provider output (ADR-0040) and a permanent incompatibility

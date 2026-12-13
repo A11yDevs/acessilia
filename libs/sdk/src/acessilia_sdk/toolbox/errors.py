@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import httpx
+
 
 class ToolboxError(Exception):
     """Erro base para falhas de comunicação com a Acessilia Toolbox."""
@@ -204,6 +206,24 @@ class ToolboxAuthorityUnconfirmed(ToolboxError):
     """
 
 
+def sent_before_failure(exc: BaseException) -> bool | None:
+    """Whether the request may have left the client before ``exc`` (#640 PL-04).
+
+    ``False`` when a :class:`ToolboxTimeout` or
+    :class:`ToolboxProviderUnavailable` was raised from a connect timeout or
+    connect error: provably before submission. ``True`` for any other
+    transport cause (a read or write timeout, a read or protocol error): the
+    operation may have been admitted, an uncertain outcome. ``None`` when the
+    error carries no transport cause, such as one raised for an HTTP answer.
+    """
+    if not isinstance(exc, (ToolboxTimeout, ToolboxProviderUnavailable)):
+        return None
+    cause = exc.__cause__
+    if not isinstance(cause, httpx.TransportError):
+        return None
+    return not isinstance(cause, (httpx.ConnectTimeout, httpx.ConnectError))
+
+
 def _describe(exc: ToolboxError) -> str:
     return f"{type(exc).__name__}: {exc}"
 
@@ -235,4 +255,5 @@ __all__ = [
     "ToolboxUnavailable",
     "ToolboxUnsupportedMediaType",
     "ToolboxUploadTooLarge",
+    "sent_before_failure",
 ]

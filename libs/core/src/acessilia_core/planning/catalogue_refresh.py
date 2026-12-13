@@ -13,9 +13,10 @@ rewritten. The policy for a later planning decision:
 2. **What is catalogue-relevant.** A failed step whose method calls the
    Toolbox under the plan's ``enforce`` decision, with an ordinary method
    failure: the executor left its obligation ``pending`` with alternatives.
-   A transient provider unavailability (``failure_kind="provider_unavailable"``,
-   #640 PL-04) is one too: it keeps its method eligible, and the provider may
-   have left the catalogue. Excluded, each under its own policy:
+   A pre-submission provider unavailability
+   (``failure_kind="provider_unavailable"``, #640 PL-04) is one too: it keeps
+   its method eligible, and the provider may have left the catalogue. A
+   failure after submission suspends the run instead (uncertain outcome). Excluded, each under its own policy:
 
    - a transient admission refusal (``failure_kind="admission_rejected"``,
      #828): retried under the failure budget, never proof of unavailability;
