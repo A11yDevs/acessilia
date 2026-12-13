@@ -7,6 +7,15 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Alterado** `acessilia_sdk.operations.fusion.extract_dual_fused` é um alias
+  descontinuado sobre `document.fusion.candidate@1` (#1136): exige o argumento
+  nomeado `candidate` (`ToolboxFusionCandidateClient`), perde `policy` (o
+  candidato roda a estratégia `default`), emite `DeprecationWarning` ao ser
+  aguardado, mapeia o candidato em `DualFusionResult` (com um passo final
+  `document.fusion.candidate`) e não importa docstruct. Confere só o formato da
+  resposta; a verificação do vínculo fica com o Core. A metade de extração é a
+  nova `extract_dual_payloads`, que devolve os dois payloads sem fusão
+  (`DualExtraction`).
 - **Alterado** A cadeia de fórmulas chama `math.recognize@2` e `pdf.render@3`
   (#1131, C-08). `recognize_formula` envia a região por referência de artefato
   — o artefato do próprio render — em vez de subir um recorte temporário, lê o

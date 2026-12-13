@@ -7,6 +7,15 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** `acessilia_sdk.operations.fusion.extract_dual_fused` is a
+  deprecated alias over `document.fusion.candidate@1` (#1136): it requires a
+  keyword-only `candidate` (`ToolboxFusionCandidateClient`), drops `policy`
+  (the candidate runs the `default` strategy), emits `DeprecationWarning` when
+  awaited, maps the candidate onto `DualFusionResult` (a final
+  `document.fusion.candidate` step) and imports no docstruct. It checks the
+  answer's shape and leaves the binding verification to the Core. The extraction
+  half is the new `extract_dual_payloads`, which returns both payloads unfused
+  (`DualExtraction`).
 - **Changed** The formula chain calls `math.recognize@2` and `pdf.render@3`
   (#1131, C-08). `recognize_formula` sends the region by artifact reference --
   the render's own artifact -- instead of uploading a temporary crop, reads the

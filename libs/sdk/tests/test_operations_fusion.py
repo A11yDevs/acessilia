@@ -14,7 +14,8 @@ from acessilia_sdk.operations.formula import Step
 from acessilia_sdk.operations.fusion import (
     DualFusionResult,
     DualFusionUnavailable,
-    extract_dual_fused,
+    extract_dual_fused as _extract_dual_fused,
+    extract_dual_payloads,
 )
 from acessilia_sdk.toolbox import (
     ToolboxArtifactNotFound,
@@ -26,7 +27,6 @@ from acessilia_sdk.toolbox import (
     ToolboxProviderUnavailable,
 )
 from acessilia_sdk.toolbox.clients.structure import ToolboxStructureClient
-from docstruct.policy import FusionPolicy
 
 BASE = "http://toolbox.test"
 SOURCE_ID = "sha256:" + "a" * 64
@@ -80,8 +80,45 @@ def _clients() -> tuple[ToolboxStructureClient, ToolboxStructureClient]:
     return primary, secondary
 
 
+def _payload(text: str) -> dict:
+    return _envelope([{"type": "paragraph", "text": text, "page_number": 1}])
+
+
 def _envelope(elements: list[dict]) -> dict:
     return {"status": "succeeded", "document": {"elements": elements}}
+
+
+pytestmark = pytest.mark.filterwarnings("ignore:.*is deprecated:DeprecationWarning")
+
+
+class _FakeCandidateClient:
+    """A ``document.fusion.candidate@1`` client answering one canned dual result."""
+
+    provider = None
+
+    def __init__(self, result: Any = None) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.use_remote_cache: list[bool] = []
+        self._result = result if result is not None else {
+            "contract": "fusion-candidate@1",
+            "mode": "dual",
+            "candidate": {
+                "status": "fused",
+                "document": {"elements": [{"type": "paragraph", "text": "fused"}]},
+                "fusion_stats": {"pair-text-auto->mineru": 1},
+                "fusion_evidence": {"pages": []},
+            },
+        }
+
+    async def candidate(self, request: dict[str, Any], *, use_remote_cache: bool = True) -> Any:
+        self.requests.append(request)
+        self.use_remote_cache.append(use_remote_cache)
+        return {"status": "succeeded", "document": self._result}
+
+
+async def extract_dual_fused(*args: Any, **kwargs: Any) -> DualFusionResult:
+    kwargs.setdefault("candidate", _FakeCandidateClient())
+    return await _extract_dual_fused(*args, **kwargs)
 
 
 class _FakeStructureClient:
@@ -151,6 +188,7 @@ async def test_fuses_both_providers_and_reports_steps(respx_mock, tmp_path) -> N
     )
 
     primary, secondary = _clients()
+    candidate = _FakeCandidateClient()
     try:
         result = await extract_dual_fused(
             primary,
@@ -158,7 +196,7 @@ async def test_fuses_both_providers_and_reports_steps(respx_mock, tmp_path) -> N
             doc,
             language="en-US",
             use_remote_cache=False,
-            policy=FusionPolicy(),
+            candidate=candidate,
         )
     finally:
         await primary.close()
@@ -171,13 +209,25 @@ async def test_fuses_both_providers_and_reports_steps(respx_mock, tmp_path) -> N
     assert result.failures == {}
     assert result.artifact_fallbacks == ()
     assert result.payload["provider"] == "docling+mineru"
-    texts = [el["text"] for el in result.payload["document"]["elements"]]
-    assert "Shared paragraph across both providers." in texts
-    assert "Docling only sentence preserved by fusion." in texts
+    assert result.payload["status"] == "succeeded"
+    assert result.payload["document"]["elements"] == [{"type": "paragraph", "text": "fused"}]
+    assert result.payload["fusion_stats"] == {"pair-text-auto->mineru": 1}
+    assert result.payload["fusion_evidence"] == {"pages": []}
     assert result.steps == (
         Step("document.structure.extract", "docling", {"language": "en-US", "source": "file"}),
         Step("document.structure.extract", "mineru", {"language": "en-US", "source": "file"}),
+        Step("document.fusion.candidate", None, {"strategy": "default", "mode": "dual"}),
     )
+    (request,) = candidate.requests
+    assert request["contract"] == "fusion-candidate@1"
+    assert request["context"]["mode"] == "dual"
+    assert request["context"]["strategy"] == "default"
+    assert [p["provider"] for p in (request["primary"], request["secondary"])] == [
+        "docling",
+        "mineru",
+    ]
+    assert len(request["primary"]["structure"]["elements"]) == 2
+    assert candidate.use_remote_cache == [False]
     assert len(route.calls) == 2
     assert all(_no_cache(call.request) and _language(call.request) == "en-US" for call in route.calls)
 
@@ -220,6 +270,7 @@ async def test_reuses_artifact_id_and_falls_back_to_upload_when_missing(respx_mo
     assert result.steps == (
         Step("document.structure.extract", "docling", {"language": "pt-BR", "source": "artifact"}),
         Step("document.structure.extract", "mineru", {"language": "pt-BR", "source": "file"}),
+        Step("document.fusion.candidate", None, {"strategy": "default", "mode": "dual"}),
     )
 
 
@@ -773,3 +824,42 @@ async def test_requires_file_path_or_artifact_id() -> None:
     finally:
         await primary.close()
         await secondary.close()
+
+
+@pytest.mark.asyncio
+async def test_the_alias_warns_and_a_survivor_makes_no_candidate_call() -> None:
+    primary = _FakeStructureClient("docling", _payload("a"))
+    secondary = _FakeStructureClient("mineru", ToolboxProviderUnavailable("down"))
+    candidate = _FakeCandidateClient()
+    with pytest.warns(DeprecationWarning, match="extract_dual_fused is deprecated"):
+        result = await _extract_dual_fused(primary, secondary, "doc.pdf", candidate=candidate)
+    assert result.fused is False
+    assert candidate.requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        {"contract": "other@1", "mode": "dual", "candidate": {}},
+        {"contract": "fusion-candidate@1", "mode": "mono", "candidate": {}},
+        {"contract": "fusion-candidate@1", "mode": "dual", "candidate": {"document": {}}},
+    ],
+)
+async def test_a_candidate_answer_outside_the_contract_is_refused(answer: Any) -> None:
+    primary = _FakeStructureClient("docling", _payload("a"))
+    secondary = _FakeStructureClient("mineru", _payload("b"))
+    candidate = _FakeCandidateClient(answer if answer is not None else 5)
+    with pytest.raises(ToolboxContractViolation):
+        await _extract_dual_fused(primary, secondary, "doc.pdf", candidate=candidate)
+
+
+@pytest.mark.asyncio
+async def test_extract_dual_payloads_returns_both_payloads_unfused() -> None:
+    primary = _FakeStructureClient("docling", _payload("a"))
+    secondary = _FakeStructureClient("mineru", _payload("b"))
+    extraction = await extract_dual_payloads(primary, secondary, "doc.pdf")
+    assert extraction.primary == _payload("a")
+    assert extraction.secondary == _payload("b")
+    assert extraction.failures == {}

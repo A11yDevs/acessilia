@@ -212,12 +212,17 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 
 ## O SDK, para informação
 
-O SDK importa quatro módulos do Docstruct, três deles computacionais -- o "5"
-dos indicadores da #735, agora em três:
+O SDK importa dois módulos do Docstruct, um deles computacional -- o "5" dos
+indicadores da #735, agora em um:
 
 - `docstruct.manifest` (contrato), em `toolbox/results/layout`;
-- `docstruct.fusion.payload` e `docstruct.policy`, em `operations/fusion`;
 - `docstruct.imaging`, em `toolbox/clients/pdf`.
+
+O `operations/fusion` importava `docstruct.fusion.payload` e
+`docstruct.policy`; desde a #1136 o `extract_dual_fused` é um alias
+descontinuado sobre `document.fusion.candidate@1` e o módulo não importa
+docstruct. O `extract_fused` do core mantém a fusão local por meio de
+`extract_dual_payloads`, como produtor transitório.
 
 O `operations/formula` importava `docstruct.geometry.boxes` e
 `docstruct.text.latex`; desde a #1136 ele é um alias descontinuado que não

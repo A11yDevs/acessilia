@@ -1,7 +1,7 @@
 """Multi-provider fusion adapter binding ``ToolboxConfig`` and logging to SDK/docstruct.
 
 Dual-provider structure extraction runs through
-:func:`acessilia_sdk.operations.fusion.extract_dual_fused` and pure payload
+:func:`acessilia_sdk.operations.fusion.extract_dual_payloads` and pure payload
 fusion / page routing through :mod:`docstruct.fusion.payload` (#612, ADR-0002,
 ADR-0017). The core owns ``ToolboxConfig`` client lifecycle and operational
 logging.
@@ -25,7 +25,7 @@ from acessilia_core.manifest.toolbox_fusion_candidate import (
     verify_fusion_candidate,
 )
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
-from acessilia_sdk.operations.fusion import DualFusionUnavailable, extract_dual_fused
+from acessilia_sdk.operations.fusion import DualFusionUnavailable, extract_dual_payloads
 from acessilia_sdk.toolbox.clients import ToolboxStructureClient
 from docstruct.fusion.payload import (
     fuse_extraction_payloads as _docstruct_fuse_extraction_payloads,
@@ -67,8 +67,11 @@ async def extract_fused(
 ) -> dict[str, Any]:
     """Extract with the primary + secondary providers and merge the results.
 
-    Delegates the dual-provider extraction and pure payload fusion to
-    :func:`acessilia_sdk.operations.fusion.extract_dual_fused`, keeping
+    Delegates the dual-provider extraction to
+    :func:`acessilia_sdk.operations.fusion.extract_dual_payloads` and fuses the
+    two payloads locally with :func:`fuse_extraction_payloads` (the SDK's
+    ``extract_dual_fused`` is a deprecated alias over the Toolbox candidate and
+    cannot take a local ``FusionPolicy``, #1136), keeping
     ``ToolboxConfig`` client construction/teardown and operational logs in the
     core.
 
@@ -86,14 +89,13 @@ async def extract_fused(
         secondary_client = _structure_client(secondary, toolbox)
         stack.push_async_callback(secondary_client.close)
         try:
-            result = await extract_dual_fused(
+            extraction = await extract_dual_payloads(
                 primary_client,
                 secondary_client,
                 file_path,
                 artifact_id=artifact_id,
                 language=language,
                 use_remote_cache=toolbox.use_remote_cache,
-                policy=policy,
             )
         except DualFusionUnavailable as exc:
             _log_fusion_events(
@@ -105,17 +107,20 @@ async def extract_fused(
 
     _log_fusion_events(
         artifact_id=artifact_id,
-        artifact_fallbacks=result.artifact_fallbacks,
-        failures=result.failures,
+        artifact_fallbacks=extraction.artifact_fallbacks,
+        failures=extraction.failures,
     )
-    if result.fused:
-        elements = (result.payload.get("document") or {}).get("elements") or []
-        logger.info(
-            "Fusion done: {} final blocks, decisions: {}",
-            len(elements),
-            result.payload.get("fusion_stats") or {},
-        )
-    return result.payload
+    if extraction.primary is None or extraction.secondary is None:
+        surviving = extraction.secondary if extraction.primary is None else extraction.primary
+        assert surviving is not None
+        return surviving
+    return fuse_extraction_payloads(
+        extraction.primary,
+        extraction.secondary,
+        primary_provider=extraction.primary_provider,
+        secondary_provider=extraction.secondary_provider,
+        policy=policy,
+    )
 
 
 def fuse_extraction_payloads(
