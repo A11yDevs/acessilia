@@ -196,6 +196,41 @@ def test_a_contract_authority_or_cancellation_error_fails_the_method(recorder, e
     assert _by_id(manifest, "p1").text == "inicial ´ e s 0 ∈ R , h = 0"
 
 
+def _long_document(page_count: int):
+    """One paragraph on each of ``page_count`` pages, all with inline math."""
+    from acessilia_core.manifest.models import PageDescriptor
+
+    paragraphs = []
+    for page in range(1, page_count + 1):
+        paragraph = _element(f"p{page}", "paragraph", "inicial ´ e s 0 ∈ R , h = 0", 210, 232)
+        paragraph.provenance[0].page_number = page
+        paragraphs.append(paragraph)
+    manifest = build_manifest(paragraphs, [])
+    manifest.pages = [
+        PageDescriptor(page_number=page, height=792.0, width=612.0, element_ids=[f"p{page}"])
+        for page in range(1, page_count + 1)
+    ]
+    return manifest
+
+
+def test_a_document_past_the_page_bound_is_marked_in_bounded_calls(monkeypatch) -> None:
+    """B1 regression: ``inline-math-request@1`` takes at most 200 pages, so a
+    250-page document is sent in two calls (200 + 50 pages) and every page's
+    prose is marked, instead of one call the Toolbox would refuse."""
+    spans = {page: _page(PARAGRAPH_LINE) for page in range(1, 251)}
+    recorder = InlineMathRecorder(spans=spans).install(monkeypatch)
+    manifest = _long_document(250)
+    marking = reconcile_document_step(manifest, INLINE_MATH)
+
+    result = _mark(manifest, marking.id)
+
+    assert result.success
+    assert [len(pages) for pages in recorder.pages_seen] == [200, 50]
+    assert [page for pages in recorder.pages_seen for page in pages] == list(range(1, 251))
+    assert all(_by_id(manifest, f"p{page}").text == MARKED for page in (1, 200, 201, 250))
+    assert manifest.extractor.configuration["inline_math_detection"] == "fonts"
+
+
 def test_a_divergent_recorded_policy_does_not_enable_the_handler(recorder) -> None:
     """R19: the job config is authoritative; a recovered manifest recording
     `fonts` cannot make an `off` job read the text layer."""

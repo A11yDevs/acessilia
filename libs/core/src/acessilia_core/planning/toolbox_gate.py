@@ -346,8 +346,9 @@ def _table_enrichment_calls(
 METHOD_OPTIONAL_CAPABILITIES: dict[str, OptionalCalls] = {
     # A picture's crop; without it the picture records crop_unavailable.
     "picture-description": _picture_description_calls,
-    # The marking capability; without it the detection records
-    # `unavailable` and the prose keeps its text.
+    # The marking capability: optional, it degrades gracefully on an outage.
+    # Without it the detection records `unavailable` and the prose keeps its
+    # text; only contract, authority and cancellation errors fail the method.
     "inline-math-marker": _inline_math_marker_calls,
     # A formula region's crop; without it the region stays unclassified
     # (crop_unavailable) and takes the formula path.
