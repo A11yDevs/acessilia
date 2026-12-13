@@ -8,12 +8,12 @@ accounts them (``docs/architecture/workflow-actions.md``):
 - ``_enrich_table_structures`` reads, with the ``DataAgent``, the tables
   without a usable structure and the garbled ones, with its single retry pass;
 - ``_mark_table_inline_math`` then marks the inline math of every table's
-  cells from the text layer.
+  cells through ``document.math.mark_inline@1`` (#1132), an optional call:
+  without it the cells' math is recorded ``unavailable`` and the step goes on.
 
-The breaker, the text-span reader and the progress reporter are the run's
-(``RunPorts.services``), the ones the enrichment before planning used, so a
-provider outage, a fetched page and a progress message count for the whole
-document.
+The breaker and the progress reporter are the run's (``RunPorts.services``),
+the ones the enrichment before planning used, so a provider outage and a
+progress message count for the whole document.
 
 **What the result means.** ``success`` and ``validated`` say that the
 collective attempt ran: both steps completed for every table. They do not say
@@ -23,9 +23,10 @@ table that could not be read keeps its reason (``table_read_failure``:
 ``linearize-table`` obligation validates it. Failing the whole obligation for
 one table would block the tables that are usable. The message reports what
 happened to each table, so the execution report never reads as if every table
-were enriched. The method fails when a step raises, or when the local
-model-call runner rejected a target (``failure_kind="admission_rejected"``,
-#828).
+were enriched. The method fails when a step raises (for the inline math, a
+contract violation, an authority mismatch or a cancellation, never the
+capability's absence), or when the local model-call runner rejected a target
+(``failure_kind="admission_rejected"``, #828).
 """
 
 from __future__ import annotations
@@ -44,7 +45,6 @@ from acessilia_core.pipeline.enrichment.common import run_breaker
 from acessilia_core.pipeline.enrichment.inline_math import (
     _mark_table_inline_math,
     inline_math_detection_status,
-    run_text_spans,
 )
 from acessilia_core.pipeline.enrichment.tables import (
     _enrich_table_structures,
@@ -114,7 +114,8 @@ async def _enrich_tables(
         manifest,
         source,
         config.document,
-        run_text_spans(ports, manifest, source, config.toolbox),
+        toolbox=config.toolbox,
+        ports=ports,
         targets=targets,
     )
     return marks["marked"]

@@ -32,7 +32,7 @@ OPTIONAL = (
     "inline-math-marker",
 )
 #: The ones whose optional calls include ``pdf.render``: the inline math only
-#: reads the text layer (``document.text.spans``).
+#: calls the marking capability (``document.math.mark_inline``).
 RENDERING = tuple(method for method in OPTIONAL if method != "inline-math-marker")
 #: The methods the #859 acceptance names for a source that cannot be rendered.
 RENDERING_METHODS = ("picture-description", "formula-recognizer", "table-enrichment")
@@ -193,10 +193,11 @@ def test_a_missing_optional_capability_degrades_without_ruling_out() -> None:
 
 
 def test_without_the_text_layer_the_inline_math_and_the_tables_degrade() -> None:
-    """``document.text.spans`` is optional for the inline math (M4b) and for
-    the tables' cell marks."""
+    """``document.math.mark_inline`` is optional for the inline math (M4b) and
+    for the tables' cell marks."""
     decision = toolbox_gate.evaluate(
-        OPTIONAL, _snapshot(without=("document.text.spans",)), mode="enforce", config=_config("enforce")
+        OPTIONAL, _snapshot(without=("document.math.mark_inline",)), mode="enforce",
+        config=_config("enforce"),
     )
 
     assert set(decision.degraded) == {"inline-math-marker", "table-enrichment"}
@@ -713,7 +714,7 @@ async def test_the_text_layer_report_follows_the_detection_and_the_media(monkeyp
         last_error = None
 
         async def get(self):
-            return _snapshot(without=("document.text.spans",))
+            return _snapshot(without=("document.math.mark_inline",))
 
     monkeypatch.setattr(toolbox_gate, "catalog_cache", lambda _toolbox: Cache())
     prose = _boxed(build_element("prose", "paragraph", text="A sentence with s(t) = t³."))
@@ -749,10 +750,10 @@ async def test_the_text_layer_report_follows_the_detection_and_the_media(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_a_pdf_table_read_in_the_step_still_reports_the_spans(monkeypatch) -> None:
+async def test_a_pdf_table_read_in_the_step_still_reports_the_marking(monkeypatch) -> None:
     """#859 review: the step reads a table before it marks its cells, so a
-    table with no AST yet still makes the spans call."""
-    _cache(monkeypatch, without=("document.text.spans",))
+    table with no AST yet still makes the marking call."""
+    _cache(monkeypatch, without=("document.math.mark_inline",))
     table = _boxed(build_element("t-1", "table", text="a b"))
     obligation = build_obligation("enrich-tables", ["t-1"], ["table-enrichment", "human-review"])
 
@@ -761,7 +762,7 @@ async def test_a_pdf_table_read_in_the_step_still_reports_the_spans(monkeypatch)
     )
 
     assert list(decision.degraded) == ["table-enrichment"]
-    assert "document.text.spans" in " ".join(decision.degraded["table-enrichment"])
+    assert "document.math.mark_inline" in " ".join(decision.degraded["table-enrichment"])
 
 
 @pytest.mark.asyncio
@@ -781,7 +782,7 @@ async def test_a_table_backfilled_from_text_still_reports_a_possible_render(monk
     assert set(decision.degraded) == {"table-enrichment"}
     assert {pair[0] for pair in decision.optional["table-enrichment"]} == {
         toolbox_gate.capability_ref("pdf.render"),
-        toolbox_gate.capability_ref("document.text.spans"),
+        toolbox_gate.capability_ref("document.math.mark_inline"),
     }
 
 
@@ -910,10 +911,10 @@ async def test_an_already_described_picture_needs_no_render(monkeypatch) -> None
 
 
 @pytest.mark.asyncio
-async def test_inline_math_needs_a_candidate_to_read_the_spans(monkeypatch) -> None:
+async def test_inline_math_needs_a_candidate_to_call_the_capability(monkeypatch) -> None:
     """#859 review: a prose element without a box is not a candidate for the
-    detection, so it reads no spans."""
-    _cache(monkeypatch, without=("document.text.spans",))
+    detection, so it makes no call."""
+    _cache(monkeypatch, without=("document.math.mark_inline",))
     prose = build_element("prose", "paragraph", text="A sentence with s(t) = t³.")
     obligation = build_obligation(
         "mark-inline-math", ["prose"], ["inline-math-marker", "human-review"]

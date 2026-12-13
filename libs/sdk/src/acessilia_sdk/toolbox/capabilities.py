@@ -66,6 +66,9 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     # keeps the ``@1`` default above from moving (#1131, C-08).
     "toolbox_math_recognize_v2_provider": "rapid-latex-ocr",
     "toolbox_math_provider": "math-speech",
+    # ``document.math.mark_inline@1`` is served by the docstruct-math
+    # composition, not by the formula OCR/convert providers (#1132, C-09).
+    "toolbox_inline_math_provider": "docstruct-math",
     "toolbox_ocr_provider": "docling-ocr",
     "toolbox_page_ocr_provider": "qwen3-vl-8b",
     "toolbox_adjudicate_provider": "qwen3-vl-8b",
@@ -116,6 +119,7 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('document.fusion.candidate', 1): ('fusion-candidate-result@1', True),
     ('document.fusion.compare', 1): ('fusion-compare-result@1', True),
     ('document.layout.analyze', 1): ('layout-analysis@1', True),
+    ('document.math.mark_inline', 1): ('inline-math-result@1', True),
     ('document.ocr', 1): ('ocr-result@1', True),
     ('document.ocr.page', 1): ('page-transcription@1', True),
     ('document.structure.extract', 1): ('structured-document@1', True),
@@ -205,6 +209,13 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected("pdf.render", 3, "Renderização de PDF", provider_key="toolbox_pdf_provider"),
     # The text layer with fonts and baselines, read for inline math (#265).
     _selected("document.text.spans", 1, "Text spans", provider_key="toolbox_pdf_provider"),
+    # Inline math marking in prose and table cells (#1132, C-09): the
+    # detection and the splice the Core used to run in process, now behind the
+    # docstruct-math provider. Evidence only; the Core adopts and mutates.
+    _selected(
+        "document.math.mark_inline", 1, "Inline math marking",
+        provider_key="toolbox_inline_math_provider",
+    ),
     _selected(
         "document.text.normalize", 1, "Text normalization",
         provider_key="toolbox_text_normalize_provider",

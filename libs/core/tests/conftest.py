@@ -79,6 +79,24 @@ def _docstruct_capabilities_are_answered():
         yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _inline_math_capability_is_answered():
+    """``document.math.mark_inline@1`` answers with its docstruct stand-in.
+
+    Since #1132 the prose and table inline math steps ask the Toolbox for the
+    detection and the splice the Core used to compute in process, so every
+    test that runs them needs an answer. The stand-in reruns the same docstruct
+    functions over the wire request, with no text layer: a test that wants
+    marks installs ``InlineMathRecorder`` with its spans, and one that wants a
+    failure sets its ``error``; both replace this answer.
+    """
+    from inline_math_support import InlineMathRecorder
+
+    with pytest.MonkeyPatch.context() as patch:
+        InlineMathRecorder().install(patch)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _locales_start_unconfigured(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each test starts from unconfigured locales."""

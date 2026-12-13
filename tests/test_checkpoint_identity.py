@@ -303,9 +303,9 @@ async def test_a_divergent_recorded_policy_is_replaced_only_on_the_working_copy(
     from acessilia_core.manifest.models import BoundingBox, Provenance
     from acessilia_core.pipeline.enrichment.inline_math import (
         INLINE_MATH_POLICY_KEY,
+        inline_math_calls_capability,
         inline_math_detection_status,
         inline_math_policy,
-        inline_math_reads_spans,
     )
     from acessilia_core.planning.planner_agent import PlannerAgent
 
@@ -333,12 +333,12 @@ async def test_a_divergent_recorded_policy_is_replaced_only_on_the_working_copy(
     assert manifest.model_dump(mode="json", by_alias=True) == before
     assert manifest.extractor.configuration[INLINE_MATH_POLICY_KEY] == recorded
     assert _binding_sha256(manifest) == plan.manifest_sha256
-    # The selector, the handler-facing status and the span gate follow the job
+    # The selector, the handler-facing status and the capability gate follow the job
     # on the copy; the handlers read the same DocumentConfig.
     assert working.extractor.configuration[INLINE_MATH_POLICY_KEY] == job
     assert inline_math_policy(working) == job
     assert inline_math_detection_status(working, config.document) == job
-    assert inline_math_reads_spans(working, config.document) is (job == "fonts")
+    assert inline_math_calls_capability(working, config.document) is (job == "fonts")
 
 
 @pytest.mark.asyncio

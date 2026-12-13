@@ -222,22 +222,28 @@ def _picture_description_calls(
     return [Requirement("pdf.render", _provider(config, "toolbox_pdf_provider"))]
 
 
+def _inline_math_requirement(config: CoreConfig) -> Requirement:
+    return Requirement(
+        "document.math.mark_inline", _provider(config, "toolbox_inline_math_provider")
+    )
+
+
 def _inline_math_marker_calls(
     manifest: ProcessingManifest | None, config: CoreConfig
 ) -> list[Requirement]:
-    """The text layer's spans, when the detection will read them.
+    """The marking capability, when the detection will call it.
 
     Only a PDF, and only with the detection on, with prose or a stale table to
-    mark. Without them the detection records ``unavailable`` and the prose
-    keeps its text (#859)."""
+    mark. Without it the detection records ``unavailable`` and the prose keeps
+    its text (#859)."""
     if manifest is not None:
         from acessilia_core.pipeline.enrichment.inline_math import (
-            inline_math_reads_spans,
+            inline_math_calls_capability,
         )
 
-        if not inline_math_reads_spans(manifest, config.document):
+        if not inline_math_calls_capability(manifest, config.document):
             return []
-    return [Requirement("document.text.spans", _provider(config, "toolbox_pdf_provider"))]
+    return [_inline_math_requirement(config)]
 
 
 def _formula_region_calls(
@@ -302,19 +308,19 @@ def _formula_call(
 def _table_enrichment_calls(
     manifest: ProcessingManifest | None, config: CoreConfig
 ) -> list[Requirement]:
-    """The crop of a table read again, and the spans for its cells' inline math.
+    """The crop of a table read again, and the capability for its cells' inline math.
 
     ``pdf.render`` only for a table the step crops from an image;
-    ``document.text.spans`` for the tables it may mark, including the ones it
-    reads first and whose new AST makes them markable. Without the spans the
+    ``document.math.mark_inline`` for the tables it may mark, including the
+    ones it reads first and whose new AST makes them markable. Without it the
     cells' math is recorded as unavailable (#859)."""
     if manifest is None:
         return [
             Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
-            Requirement("document.text.spans", _provider(config, "toolbox_pdf_provider")),
+            _inline_math_requirement(config),
         ]
     from acessilia_core.pipeline.enrichment.inline_math import (
-        table_enrichment_reads_spans,
+        table_enrichment_calls_capability,
     )
     from acessilia_core.pipeline.enrichment.tables import tables_for_enrichment
 
@@ -324,10 +330,10 @@ def _table_enrichment_calls(
     calls: list[Requirement] = []
     if to_crop:
         calls.append(Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")))
-    if table_enrichment_reads_spans(
+    if table_enrichment_calls_capability(
         manifest, config.document, readable=to_read
     ):
-        calls.append(Requirement("document.text.spans", _provider(config, "toolbox_pdf_provider")))
+        calls.append(_inline_math_requirement(config))
     return calls
 
 
@@ -340,8 +346,9 @@ def _table_enrichment_calls(
 METHOD_OPTIONAL_CAPABILITIES: dict[str, OptionalCalls] = {
     # A picture's crop; without it the picture records crop_unavailable.
     "picture-description": _picture_description_calls,
-    # The text layer's spans; without them the detection records
-    # `unavailable` and the prose keeps its text.
+    # The marking capability: optional, it degrades gracefully on an outage.
+    # Without it the detection records `unavailable` and the prose keeps its
+    # text; only contract, authority and cancellation errors fail the method.
     "inline-math-marker": _inline_math_marker_calls,
     # A formula region's crop; without it the region stays unclassified
     # (crop_unavailable) and takes the formula path.
@@ -349,8 +356,8 @@ METHOD_OPTIONAL_CAPABILITIES: dict[str, OptionalCalls] = {
     # math.recognize degrades to the vision fallback; without pdf.render a
     # formula has no crop and records crop_unavailable.
     "formula-recognizer": _formula_recognizer_calls,
-    # pdf.render only for a table read again; document.text.spans for the
-    # cells' inline math, recorded as unavailable without it.
+    # pdf.render only for a table read again; document.math.mark_inline for
+    # the cells' inline math, recorded as unavailable without it.
     "table-enrichment": _table_enrichment_calls,
 }
 
@@ -378,10 +385,10 @@ LOCAL_METHODS: dict[str, tuple[str, str]] = {
     # Moved from before planning into the plan (#640, M4). Its Toolbox call
     # is optional (METHOD_OPTIONAL_CAPABILITIES).
     "formula-region-classifier": ("transitional", "asks the VisionAgent model what a formula region holds"),
-    # Moved from before planning and the pass after execution into the plan
-    # (#640, M4b): the detection runs in the core (docstruct); its Toolbox
-    # call is optional (METHOD_OPTIONAL_CAPABILITIES).
-    "inline-math-marker": ("transitional", "finds inline math runs from the text layer's fonts"),
+    # In the plan since #640 (M4b); the detection is document.math.mark_inline
+    # since #1132, optional (METHOD_OPTIONAL_CAPABILITIES): its absence records
+    # `unavailable`, so it is not required and the catalogue cannot rule it out.
+    "inline-math-marker": ("transitional", "adopts the inline math marks of document.math.mark_inline"),
     "vision-description": ("validation", "the picture descriptions picture-description made"),
     "human-review": ("symbolic", "the terminal escalation"),
 }

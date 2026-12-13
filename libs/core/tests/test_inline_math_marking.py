@@ -1,11 +1,18 @@
-"""The core writes the inline math of PDF prose as $…$ from the text layer's fonts (#265)."""
+"""The core writes the inline math of PDF prose as $…$ (#265, #1132).
+
+Since C-09 the detection and the splice are the Toolbox's
+``document.math.mark_inline@1``: these tests drive the Core's decisions -- the
+targets, the policy, the stale marks and the atomic adoption -- against the
+docstruct stand-in of the capability (``inline_math_support``).
+"""
 from __future__ import annotations
 
 import asyncio
 from pathlib import Path
 
 import pytest
-from core_config_support import core_config, document_config, toolbox_config
+from core_config_support import document_config, toolbox_config
+from inline_math_support import InlineMathRecorder
 from pddl_support import build_element, build_manifest, build_orchestrator
 
 from acessilia_core.manifest.models import BoundingBox, PageDescriptor, Provenance
@@ -63,36 +70,30 @@ def _manifest():
     return manifest
 
 
-#: The run's Toolbox config: the reader passes it, not one built from the settings.
+#: The run's Toolbox config: the caller passes it, not one built from the settings.
 RUN_TOOLBOX = toolbox_config(use_remote_cache=False)
 
 
 @pytest.fixture
-def spans(monkeypatch):
-    calls = []
-
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        assert toolbox is RUN_TOOLBOX
-        calls.append(pages)
-        return {1: _page(PARAGRAPH_LINE, DISPLAY_LINE)}
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
-    return calls
+def recorder(monkeypatch):
+    """The capability stand-in, reading the paragraph's page."""
+    return InlineMathRecorder(spans={1: _page(PARAGRAPH_LINE, DISPLAY_LINE)}).install(monkeypatch)
 
 
-def _run(manifest, detection="fonts"):
+def _run(manifest, detection="fonts", ports=None):
     document = document_config(inline_math_detection=detection)
     return asyncio.run(
         inline_math_stage._mark_inline_math(
             manifest,
             Path("/tmp/amostra.pdf"),
             document,
-            inline_math_stage._TextSpanReader(manifest, Path("/tmp/amostra.pdf"), RUN_TOOLBOX),
+            toolbox=RUN_TOOLBOX,
+            ports=ports or RunPorts.none(),
         )
     )
 
 
-def test_prose_gets_its_inline_math_and_formulas_are_left_alone(spans):
+def test_prose_gets_its_inline_math_and_formulas_are_left_alone(recorder):
     manifest = _manifest()
 
     counts = _run(manifest)
@@ -102,11 +103,11 @@ def test_prose_gets_its_inline_math_and_formulas_are_left_alone(spans):
     assert paragraph.metadata["inline_math_detection"] == {"marked": 2, "unmatched": 0}
     assert formula.text == "x = 1"
     assert counts == {"elements": 1, "marked": 2, "unmatched": 0}
-    assert spans == [[1]]
+    assert recorder.requests[0]["pages"] == [1]
     assert manifest.extractor.configuration["inline_math_detection"] == "fonts"
 
 
-def test_the_composed_slash_is_claimed_so_the_reattachment_skips_it(spans):
+def test_the_composed_slash_is_claimed_so_the_reattachment_skips_it(recorder):
     manifest = _manifest()
 
     _run(manifest)
@@ -115,31 +116,56 @@ def test_the_composed_slash_is_claimed_so_the_reattachment_skips_it(spans):
     assert slash.metadata["negation_overlay"] == {"outcome": "inline-math", "host": "p1"}
 
 
-def test_an_unavailable_capability_leaves_the_text(monkeypatch, spans):
-    from acessilia_sdk.toolbox.errors import ToolboxError
-
-    async def failing(*args, **kwargs):
-        raise ToolboxError("document.text.spans is not in the catalogue")
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", failing)
+def test_the_request_carries_top_left_placements_and_the_closed_parameters(recorder):
     manifest = _manifest()
 
-    assert _run(manifest)["marked"] == 0
+    _run(manifest)
+
+    request = recorder.requests[0]
+    assert set(request) == {"contract", "pages", "policy", "elements", "overlay_candidates"}
+    assert request["contract"] == "inline-math@1"
+    assert request["policy"] == "fonts"
+    element = next(item for item in request["elements"] if item["id"] == "p1")
+    assert element["placements"][0]["bbox"] == [50.0, 210.0, 560.0, 232.0]
+    [overlay] = request["overlay_candidates"]
+    assert overlay["id"] == "slash"
+    assert overlay["bbox"] == [181.0, 214.0, 186.0, 228.0]
+
+
+def test_an_unavailable_capability_degrades_the_step_without_marking(monkeypatch, recorder):
+    # An optional call (METHOD_OPTIONAL_CAPABILITIES): its absence records the
+    # detection unavailable, never a local fallback and never a failure.
+    from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
+
+    recorder.error = ToolboxProviderUnavailable("document.math.mark_inline is down")
+    manifest = _manifest()
+
+    counts = _run(manifest)
+
+    assert counts == {"elements": 0, "marked": 0, "unmatched": 0}
     assert manifest.elements[0].text == "inicial ´ e s 0 ∈ R , h = 0"
     assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
 
 
-def test_a_provider_output_invalid_answer_escapes_instead_of_unavailable(monkeypatch, spans):
-    # Unlike a real outage (test_an_unavailable_capability_leaves_the_text
-    # above), a contract violation on the spans' own answer (ADR-0040) must
-    # not be read as a mundane detection skip: it propagates for the
-    # obligation to fail outright, instead of recording "unavailable".
+def test_spans_unavailable_degrades_without_mutating(monkeypatch, recorder):
+    # A successful read with nothing readable: the documented degradation.
+    recorder.spans = {1: {**_page(), "lines": []}}
+    manifest = _manifest()
+
+    counts = _run(manifest)
+
+    assert counts == {"elements": 0, "marked": 0, "unmatched": 0}
+    assert manifest.elements[0].text == "inicial ´ e s 0 ∈ R , h = 0"
+    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
+
+
+def test_a_provider_output_invalid_answer_escapes_instead_of_unavailable(recorder):
+    # A contract violation on the capability's own answer (ADR-0040) must not
+    # be read as a mundane detection skip: it propagates for the obligation to
+    # fail outright, instead of recording "unavailable".
     from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
 
-    async def failing(*args, **kwargs):
-        raise ToolboxProviderOutputInvalid("bad schema")
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", failing)
+    recorder.error = ToolboxProviderOutputInvalid("bad schema")
     manifest = _manifest()
 
     with pytest.raises(ToolboxProviderOutputInvalid):
@@ -147,15 +173,11 @@ def test_a_provider_output_invalid_answer_escapes_instead_of_unavailable(monkeyp
     assert manifest.extractor.configuration.get("inline_math_detection") != "unavailable"
 
 
-def test_a_cancelled_answer_escapes_instead_of_unavailable(monkeypatch, spans):
-    # ADR-0035/#1082: cancellation is a terminal outcome, not a real outage;
-    # recording it as "unavailable" would mask it as a mundane detection skip.
+def test_a_cancelled_answer_escapes_instead_of_unavailable(recorder):
+    # ADR-0035/#1082: cancellation is a terminal outcome, not a real outage.
     from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
 
-    async def failing(*args, **kwargs):
-        raise ToolboxOperationCancelled("operation_cancelled")
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", failing)
+    recorder.error = ToolboxOperationCancelled("operation_cancelled")
     manifest = _manifest()
 
     with pytest.raises(ToolboxOperationCancelled):
@@ -163,22 +185,22 @@ def test_a_cancelled_answer_escapes_instead_of_unavailable(monkeypatch, spans):
     assert manifest.extractor.configuration.get("inline_math_detection") != "unavailable"
 
 
-def test_off_does_not_call_the_toolbox(monkeypatch, spans):
+def test_off_does_not_call_the_toolbox(recorder):
     manifest = _manifest()
 
     _run(manifest, detection="off")
 
-    assert spans == []
+    assert recorder.requests == []
     assert manifest.elements[0].text == "inicial ´ e s 0 ∈ R , h = 0"
 
 
-def test_other_media_are_skipped(spans):
+def test_other_media_are_skipped(recorder):
     manifest = _manifest()
     manifest.source.media_type = "image/png"
 
     _run(manifest)
 
-    assert spans == []
+    assert recorder.requests == []
 
 
 # Characterization of the span geometry (#402), written on develop before it
@@ -194,7 +216,7 @@ def _top_left(manifest):
     return manifest
 
 
-def test_a_top_left_box_reads_the_same_spans(spans):
+def test_a_top_left_box_reads_the_same_spans(recorder):
     manifest = _top_left(_manifest())
 
     _run(manifest)
@@ -204,35 +226,26 @@ def test_a_top_left_box_reads_the_same_spans(spans):
     assert slash.metadata["negation_overlay"] == {"outcome": "inline-math", "host": "p1"}
 
 
-def _fetch_page(monkeypatch, **changes):
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        return {1: {**_page(PARAGRAPH_LINE, DISPLAY_LINE), **changes}}
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
-
-
-def test_a_rotated_page_is_left_out(monkeypatch, spans):
-    _fetch_page(monkeypatch, rotation=90)
+def test_a_rotated_page_is_left_out(recorder):
+    recorder.spans = {1: {**_page(PARAGRAPH_LINE, DISPLAY_LINE), "rotation": 90}}
     manifest = _manifest()
 
     assert _run(manifest) == {"elements": 0, "marked": 0, "unmatched": 0}
     assert "inline_math_detection" not in manifest.elements[0].metadata
 
 
-def test_a_bottom_left_box_takes_the_manifest_height_when_the_spans_have_none(monkeypatch, spans):
-    _fetch_page(monkeypatch, height=None)
+def test_a_bottom_left_box_is_flipped_with_the_manifest_height(recorder):
     manifest = _manifest()
 
     assert _run(manifest)["marked"] == 2
 
-    _fetch_page(monkeypatch, height=None)
     manifest = _manifest()
     manifest.pages[0].height = None
 
     assert _run(manifest)["marked"] == 0
 
 
-def test_a_box_of_unknown_origin_is_left_out(spans):
+def test_a_box_of_unknown_origin_is_left_out(recorder):
     manifest = _manifest()
     for element in manifest.elements:
         element.provenance[0].bbox.coord_origin = "UNKNOWN"
@@ -247,34 +260,33 @@ FLAT = "inicial ´ e s 0 ∈ R , h = 0"
 
 
 def _first_pass(manifest, ports, detection="fonts"):
-    """The prose step before planning, through the run's shared reader."""
+    """The prose step before planning."""
     asyncio.run(
         inline_math_stage._mark_inline_math(
             manifest,
             SOURCE,
             document_config(inline_math_detection=detection),
-            inline_math_stage.run_text_spans(ports, manifest, SOURCE, RUN_TOOLBOX),
+            toolbox=RUN_TOOLBOX,
+            ports=ports,
         )
     )
 
 
-def _after_execution(manifest, ports, baseline=None, detection="fonts"):
+def _after_execution(manifest, ports, detection="fonts"):
     """The inline math step a replan runs for the blocks the plan added
-    (#640, M4b; the pass after execution of #599 until 0.3.19), over the
-    run's reader. ``baseline`` is kept for the callers' readability: the step
-    marks what has no detection yet, so the blocks already marked are left."""
-    del baseline
+    (#640, M4b; the pass after execution of #599 until 0.3.19)."""
     asyncio.run(
         inline_math_stage._enrich_inline_math(
             manifest,
             SOURCE,
             document_config(inline_math_detection=detection),
-            inline_math_stage.run_text_spans(ports, manifest, SOURCE, RUN_TOOLBOX),
+            toolbox=RUN_TOOLBOX,
+            ports=ports,
         )
     )
 
 
-def test_the_second_pass_marks_only_the_block_the_plan_added(spans):
+def test_the_second_pass_marks_only_the_block_the_plan_added(recorder):
     ports = RunPorts.none()
     manifest = _manifest()
     _first_pass(manifest, ports)
@@ -282,114 +294,50 @@ def test_the_second_pass_marks_only_the_block_the_plan_added(spans):
     text_before = marked_before.text
     assert marked_before.metadata["inline_math_detection"] == {"marked": 2, "unmatched": 0}
 
-    baseline = manifest.model_copy(deep=True)
     restored = _element("p2", "paragraph", FLAT, 210, 232, reading_order=4)
     manifest.elements.append(restored)
 
-    _after_execution(manifest, ports, baseline)
+    _after_execution(manifest, ports)
 
     assert marked_before.text == text_before
     assert marked_before.metadata["inline_math_detection"] == {"marked": 2, "unmatched": 0}
     assert restored.text == r"inicial ´ e $s_0\in\mathbb{R}$, $h\neq0$"
     assert restored.metadata["inline_math_detection"] == {"marked": 2, "unmatched": 0}
-    assert spans == [[1]], "the reader reuses the page it already fetched"
+    assert len(recorder.requests) == 2
+    # The slash is prose-like too (a paragraph with a box), as it always was.
+    assert [element["id"] for element in recorder.requests[1]["elements"]] == ["slash", "p2"]
 
 
-def test_a_reader_that_failed_is_not_asked_again(monkeypatch):
-    from acessilia_sdk.toolbox.errors import ToolboxError
+def test_a_failed_capability_is_not_retried_behind_the_step(recorder):
+    from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
 
-    calls = []
-
-    async def failing(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        calls.append(pages)
-        raise ToolboxError("document.text.spans is not in the catalogue")
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", failing)
-    ports = RunPorts.none()
-    planning = _manifest()
-    _first_pass(planning, ports)
-    assert planning.extractor.configuration["inline_math_detection"] == "unavailable"
-    executed = planning.model_copy(deep=True)
-
-    _after_execution(executed, ports)
-
-    assert calls == [[1]], "a capability that failed is not asked again"
-    assert executed.extractor.configuration["inline_math_detection"] == "unavailable"
-
-
-def test_a_page_the_second_pass_cannot_read_is_recorded_on_the_executed_manifest(
-    monkeypatch,
-):
-    from acessilia_sdk.toolbox.errors import ToolboxError
-
-    calls = []
-
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        calls.append(pages)
-        if pages != [1]:
-            raise ToolboxError("document.text.spans failed after planning")
-        return {1: _page(PARAGRAPH_LINE, DISPLAY_LINE)}
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
-    ports = RunPorts.none()
-    planning = _manifest()
-    _first_pass(planning, ports)
-    assert planning.extractor.configuration["inline_math_detection"] == "fonts"
-
-    executed = planning.model_copy(deep=True)
-    restored = _element("p2", "paragraph", FLAT, 210, 232, reading_order=4)
-    restored.page_number = 2
-    restored.provenance[0].page_number = 2
-    executed.elements.append(restored)
-    executed.pages.append(
-        PageDescriptor(page_number=2, height=HEIGHT, width=612.0, element_ids=["p2"])
-    )
-
-    _after_execution(executed, ports)
-
-    assert calls == [[1], [2]], "page 1 is reused; page 2 is the one that fails"
-    assert restored.text == FLAT
-    assert planning.extractor.configuration["inline_math_detection"] == "fonts"
-    assert executed.extractor.configuration["inline_math_detection"] == "unavailable"
-
-
-def test_the_second_pass_builds_a_reader_when_the_run_resumed(monkeypatch):
-    from acessilia_sdk.toolbox.errors import ToolboxError
-
-    async def failing(*_args, **_kwargs):
-        raise ToolboxError("document.text.spans is not in the catalogue")
-
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", failing)
+    recorder.error = ToolboxProviderUnavailable("down")
     manifest = _manifest()
 
     _after_execution(manifest, RunPorts.none())
 
+    assert len(recorder.requests) == 1, "one call per step, never a local retry"
     assert manifest.elements[0].text == FLAT
-    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
 
 
-def test_off_does_not_call_the_toolbox_in_the_second_pass(spans):
+def test_off_does_not_call_the_toolbox_in_the_second_pass(recorder):
     manifest = _manifest()
 
     _after_execution(manifest, RunPorts.none(), detection="off")
 
-    assert spans == []
+    assert recorder.requests == []
     assert manifest.elements[0].text == FLAT
 
 
-def test_the_pipeline_marks_a_block_the_plan_restored(monkeypatch, tmp_path):
+def test_the_pipeline_marks_a_block_the_plan_restored(monkeypatch, tmp_path, recorder):
     """Through ``execute``: the block rescue-omitted inserts gets its `$…$`
     (#599), now on the replan, from the inline math step (#640, M4b)."""
     from types import SimpleNamespace
 
+    from core_config_support import core_config
+
     from acessilia_core.agents.model_calls import current_model_calls
     from docstruct.canonical import build_canonical_document
-
-    calls = []
-
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        calls.append(pages)
-        return {1: _page(PARAGRAPH_LINE, DISPLAY_LINE)}
 
     async def no_media(*_args, **_kwargs):
         return None, {}
@@ -397,7 +345,6 @@ def test_the_pipeline_marks_a_block_the_plan_restored(monkeypatch, tmp_path):
     async def no_stage(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr("acessilia_core.toolbox.text_spans.fetch_text_spans", fetch)
     monkeypatch.setattr(pddl, "_inspect_media", no_media)
     monkeypatch.setattr(regions_method, "_classify_formula_regions", no_stage)
     monkeypatch.setattr(formula_method, "_enrich_formula_latex", no_stage)
@@ -408,13 +355,12 @@ def test_the_pipeline_marks_a_block_the_plan_restored(monkeypatch, tmp_path):
     orchestrator.information_structural = SimpleNamespace(process=lambda *_a, **_k: planning)
 
     real_run_plan = orchestrator._run_plan
-    runs = []
 
     async def run_plan(plan, planning_manifest, *args, **kwargs):
         """The first plan runs and, like rescue-omitted, adds a block; the
         replan (the inline math step for that block) runs for real."""
         manifest, report = await real_run_plan(plan, planning_manifest, *args, **kwargs)
-        if not runs:
+        if not any(element.id == "p2" for element in manifest.elements):
             manifest.elements.append(
                 _element(
                     "p2", "paragraph", "inicial ´ e s 0 ∈ R , h = 0", 210, 232, reading_order=4
@@ -422,7 +368,6 @@ def test_the_pipeline_marks_a_block_the_plan_restored(monkeypatch, tmp_path):
             )
             manifest.pages[0].element_ids.append("p2")
             manifest.summary.element_count = len(manifest.elements)
-        runs.append(plan.plan_id)
         return manifest, report
 
     monkeypatch.setattr(orchestrator, "_run_plan", run_plan)
@@ -442,7 +387,7 @@ def test_the_pipeline_marks_a_block_the_plan_restored(monkeypatch, tmp_path):
         block for page in payload["pages"] for block in page["blocks"] if block["id"] == "p2"
     )
     assert restored["text"] == r"inicial ´ e $s_0\in\mathbb{R}$, $h\neq0$"
-    assert calls == [[1]]
+    assert [request["pages"] for request in recorder.requests] == [[1], [1]]
 
     class _Enricher:
         def normalize(self, latex):

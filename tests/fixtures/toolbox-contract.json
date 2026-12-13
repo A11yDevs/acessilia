@@ -617,6 +617,34 @@
       }
     },
     {
+      "id": "document.math.mark_inline",
+      "version": 1,
+      "providers": [
+        "docstruct-math"
+      ],
+      "input": {
+        "schema": "artifact/document@1",
+        "media_types": [
+          "application/pdf"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/inline-math-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30,
+        "pre_cache_validation": true
+      }
+    },
+    {
       "id": "document.ocr",
       "version": 1,
       "providers": [
@@ -1458,6 +1486,12 @@
       ]
     },
     {
+      "id": "docstruct-math",
+      "capabilities": [
+        "document.math.mark_inline"
+      ]
+    },
+    {
       "id": "docstruct-repetition",
       "capabilities": [
         "document.text.guard_repetition"
@@ -1825,6 +1859,12 @@
       "ref": "artifact/image@3",
       "status": "published",
       "file": "schemas/image@3.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/inline-math-result@1",
+      "status": "published",
+      "file": "schemas/inline-math-result@1.json",
       "note": null
     },
     {

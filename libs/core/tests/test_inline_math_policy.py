@@ -12,12 +12,12 @@ from acessilia_core.logger import logger
 from acessilia_core.manifest.inline_math_policy import record_inline_math_policy
 from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.enrichment.inline_math import (
+    inline_math_calls_capability,
     inline_math_detection_status,
     inline_math_pending,
     inline_math_policy,
-    inline_math_reads_spans,
     inline_math_renewed,
-    table_enrichment_reads_spans,
+    table_enrichment_calls_capability,
 )
 from acessilia_core.pipeline.replanning import replan_needed
 
@@ -117,8 +117,8 @@ def test_the_job_configuration_is_authoritative_for_execution_paths() -> None:
             assert inline_math_detection_status(manifest, document) == (
                 "fonts" if expected else "off"
             )
-            assert inline_math_reads_spans(manifest, document) is expected
-            assert table_enrichment_reads_spans(manifest, document) is expected
+            assert inline_math_calls_capability(manifest, document) is expected
+            assert table_enrichment_calls_capability(manifest, document) is expected
 
 
 def test_recording_the_job_policy_replaces_a_divergent_value() -> None:

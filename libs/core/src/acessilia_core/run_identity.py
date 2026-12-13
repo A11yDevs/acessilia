@@ -117,6 +117,9 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
     # must not reuse its record.
     "toolbox_visual_context_provider",
     "toolbox_table_normalize_provider",
+    # #1132: the inline math marks are part of what the document became, so
+    # another provider must not reuse its record.
+    "toolbox_inline_math_provider",
 })
 
 #: Toolbox providers the processed document does not depend on, with reasons

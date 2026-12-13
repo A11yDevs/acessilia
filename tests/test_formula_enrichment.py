@@ -850,14 +850,13 @@ def test_a_late_inline_mark_invalidates_the_planned_formula_conversion(
             'origin': [x, baseline],
         }
 
-    async def fetch(source_path, pages, *, toolbox, artifact_id=None, client=None):
-        line = [span('h', 'CMMI12', 60), span('̸', 'CMSY10', 67), span(' = 0', 'CMR12', 67)]
-        return {1: {
-            'page_number': 1, 'width': 612.0, 'height': 792.0, 'rotation': 0,
-            'lines': [{'bbox': [0, 0, 0, 0], 'spans': line}],
-        }}
+    from inline_math_support import InlineMathRecorder
 
-    monkeypatch.setattr('acessilia_core.toolbox.text_spans.fetch_text_spans', fetch)
+    line = [span('h', 'CMMI12', 60), span('̸', 'CMSY10', 67), span(' = 0', 'CMR12', 67)]
+    InlineMathRecorder(spans={1: {
+        'page_number': 1, 'width': 612.0, 'height': 792.0, 'rotation': 0,
+        'lines': [{'bbox': [0, 0, 0, 0], 'spans': line}],
+    }}).install(monkeypatch)
 
     # The executor records the formula's obligation as satisfied; the inline
     # math step of the replan then marks the restored block.

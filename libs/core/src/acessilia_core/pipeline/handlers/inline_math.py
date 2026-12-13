@@ -17,12 +17,15 @@ conversion as it marks: the payload projection does that once against the
 final delivered context, so a conversion is not discarded before the plan
 knows the final variables (#871, ADR-0036).
 
-The detection reads the Toolbox's ``document.text.spans`` (an optional call,
-#848) through the run's text-span reader (``RunServices``), shared with the
-table enrichment. The detection algorithm runs in the core (``docstruct``),
-so the method is ``transitional``. With the detection off, or for another
-medium, the step changes nothing. The method fails only when the step raises,
-or when none of its targets is in the manifest any more.
+The detection and the splice are the Toolbox's ``document.math.mark_inline@1``
+(#1132), an optional call (``METHOD_OPTIONAL_CAPABILITIES``, #848): a Toolbox
+that does not offer or cannot serve it, or a text layer with no usable spans,
+records the detection ``unavailable`` and the method still succeeds. The Core
+keeps the targets, the policy and the adoption, and the capability is not
+required yet, so the method stays ``transitional``. With the detection off,
+or for another medium, the step changes nothing. The method fails only when
+the step raises (a contract violation, an authority mismatch or a
+cancellation), or when none of its targets is in the manifest any more.
 """
 
 from __future__ import annotations
@@ -37,7 +40,6 @@ from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.enrichment.inline_math import (
     _enrich_inline_math,
     inline_math_detection_status,
-    run_text_spans,
 )
 from acessilia_core.pipeline.handlers.common import run_status
 from acessilia_core.pipeline.handlers.messages import (
@@ -55,8 +57,7 @@ async def _mark(
     if status is not None:
         await status(t(STAGE_MARKING_INLINE_MATH))
     return await _enrich_inline_math(
-        manifest, source, config.document, run_text_spans(ports, manifest, source, config.toolbox),
-        targets=targets,
+        manifest, source, config.document, toolbox=config.toolbox, ports=ports, targets=targets
     )
 
 
