@@ -202,8 +202,10 @@ def _guard_merged_blocks(
     guarded_blocks: list[str] = []
     tokens_cut = 0
     for block_text in merged_blocks:
-        # Each reference guards the original text; the result with the most
-        # tokens cut is the shortest surviving run every reference shows.
+        # Each reference guards the original text independently; keep the
+        # result with the most tokens cut. References are not intersected, so
+        # for a multi-run block this is not necessarily the shortest run
+        # every reference shows.
         guarded, cut = block_text, 0
         for reference in _guard_references(
             block_text, primary_blocks, secondary_blocks, primary_text, secondary_text
