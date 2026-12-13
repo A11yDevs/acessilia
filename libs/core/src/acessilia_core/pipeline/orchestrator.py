@@ -84,7 +84,11 @@ from acessilia_core.pipeline.preflight import (
     _with_media_facts,
 )
 from acessilia_core.pipeline.progress import _plan_progress, _thread_status
-from acessilia_core.pipeline.replanning import replan_needed
+from acessilia_core.pipeline.replanning import (
+    log_replan,
+    log_replan_stop,
+    replan_needed,
+)
 from acessilia_core.pipeline.retired_checkpoints import (
     PlanSeed,
     migrate_plan_checkpoint,
@@ -577,7 +581,7 @@ class PddlAccessibilityOrchestrator:
         )
         await ctx.checkpoints.save_plan(
             plan, comparison, seed.manifest, availability, seed.gated, seed.replans,
-            discoveries=seed.discoveries, admission_deferred_ids=seed.admission_deferred_ids,
+            discoveries=seed.discoveries, admission_deferred_ids=seed.admission_deferred_ids, max_replans=self.max_replans, max_discovery_replans=self.max_discovery_replans,
         )
         return PlanningState(
             plan=plan, comparison=comparison, planning_manifest=seed.manifest,
@@ -728,13 +732,12 @@ class PddlAccessibilityOrchestrator:
     ) -> tuple[ProcessingManifest, ExecutionReport, Any, Any, toolbox_gate.AvailabilityDecision]:
         """Plan and execute again while the report asks for it, within the
         failure and discovery budgets; a restart keeps both counts and the
-        admission deferrals from the checkpoint. The optional-call report is
-        refreshed for the manifest each pass (#996), without changing the
-        plan's catalogue facts.
-        """
-        # A `replan-required` report means the executor left work for a replan;
-        # admission deferrals spend the failure budget, never discovery (#828).
+        deferrals from the checkpoint. The optional-call report is refreshed
+        for the manifest each pass (#996), not the plan's catalogue facts."""
+        # Admission and transient deferrals spend the failure budget, never
+        # discovery (#828, #640 PL-04); ``stopped`` says why the loop broke.
         deferred_ids: set[str] = set(admission_deferred_ids)
+        stopped: str | None = None
         availability = refresh_availability(availability, manifest, config)
         while replan_needed(self.execute_dry_run, execution_report, manifest, config, on_retired=getattr(checkpoints, "record_retired", None), phase="replan"):
             # A failure replan counts toward ``max_replans``; a discovery replan
@@ -747,6 +750,7 @@ class PddlAccessibilityOrchestrator:
             signature = planning_signature(manifest)
             kind = self._replan_kind(failure, replans, discoveries, signature, previous_signature)
             if kind is None:
+                stopped = "budget exhausted or no progress"
                 break
             previous_signature = None if kind == "failure" else signature
             # Steps after a failure still run, so one execution can leave an
@@ -758,23 +762,19 @@ class PddlAccessibilityOrchestrator:
                 if obligation.status == "failed"
             ]
             if any(_blocks_delivery(obligation, manifest) for obligation in exhausted):
+                stopped = "critical obligation exhausted"
                 break
             spent = failure_budget_spent(kind, replans, self.max_replans)
             roots = replan_roots(
                 manifest, failure_budget_spent=spent, excluded=deferred_ids
             )
             if not roots:
+                stopped = "no eligible goal"
                 break
             _reopen(manifest)  # only now, with the replan allowed (M4b)
             replans += kind == "failure"
             discoveries += kind == "discovery"
-            logger.info(
-                "PDDL: replanning after {} ({}: {}/{})",
-                execution_report.status,
-                "failure" if kind == "failure" else "changed obligations",
-                replans if kind == "failure" else discoveries,
-                self.max_replans if kind == "failure" else self.max_discovery_replans,
-            )
+            log_replan(execution_report.status, kind, (replans, self.max_replans), (discoveries, self.max_discovery_replans))
             # The new plan applies to the manifest the execution just produced.
             planning_manifest = manifest
             if kind == "failure":  # the only replan that may observe the catalogue again (#940)
@@ -790,7 +790,7 @@ class PddlAccessibilityOrchestrator:
             await checkpoints.save_plan(
                 plan, comparison, planning_manifest, availability, gated, replans,
                 discoveries=discoveries, previous_signature=previous_signature,
-                admission_deferred_ids=deferred_ids,
+                admission_deferred_ids=deferred_ids, max_replans=self.max_replans, max_discovery_replans=self.max_discovery_replans,
             )
             # The previous execution checkpoint belongs to the previous plan.
             checkpoints.remove(PHASE_EXECUTION)
@@ -804,6 +804,7 @@ class PddlAccessibilityOrchestrator:
                 executor=executor,
                 inline_math_detection=config.document.inline_math_detection,
             )
+        log_replan_stop(stopped, (replans, self.max_replans), (discoveries, self.max_discovery_replans), deferred_ids)
         availability = refresh_availability(availability, manifest, config)
         return manifest, execution_report, plan, comparison, availability
 

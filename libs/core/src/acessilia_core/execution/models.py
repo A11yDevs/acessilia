@@ -15,8 +15,8 @@ from acessilia_core.execution.messages import (  # noqa: E402
 from acessilia_core.i18n import t  # noqa: E402
 from acessilia_core.manifest.models import Artifact  # noqa: E402
 
-EXECUTION_SCHEMA_VERSION: Literal["1.1.0"] = "1.1.0"
-EXECUTION_SCHEMA_ID = "urn:a11y-devs:schema:execution-report:1.1.0"
+EXECUTION_SCHEMA_VERSION: Literal["1.2.0"] = "1.2.0"
+EXECUTION_SCHEMA_ID = "urn:a11y-devs:schema:execution-report:1.2.0"
 
 ReportMode = Literal["live", "dry-run"]
 ReportStatus = Literal[
@@ -27,12 +27,18 @@ ReportStatus = Literal[
 ]
 StepStatus = Literal["succeeded", "failed", "simulated", "skipped"]
 #: Why a method did not produce a usable result when the caller must not treat
-#: it as a genuine method failure (#828). ``admission_rejected`` means the
-#: local model-call runner was full: capacity, not provider health or a
-#: semantic result. The executor keeps the obligation and the method available
-#: so the replan can retry the same action within its recovery budget, while a
-#: provider outage, a timeout or an insufficient answer stay ordinary failures.
-MethodFailureKind = Literal["admission_rejected"]
+#: it as a genuine method failure (#828, #640 PL-04). ``admission_rejected``
+#: means the local model-call runner was full: capacity, not provider health
+#: or a semantic result. ``provider_unavailable`` means a Toolbox timeout or
+#: an unavailable provider, with no other cause: the method did not run to a
+#: result, so it proves nothing about the method. For both the executor keeps
+#: the obligation and the method available, and the replan retries the same
+#: action within the failure budget (``max_replans``) only. An insufficient
+#: answer, invalid provider output (ADR-0040) and a permanent incompatibility
+#: stay failures that mark the method tried; a cancellation stays terminal.
+MethodFailureKind = Literal["admission_rejected", "provider_unavailable"]
+#: The failure kinds the failure budget defers instead of the method being tried.
+BUDGET_DEFERRED_FAILURE_KINDS: frozenset[str] = frozenset({"admission_rejected", "provider_unavailable"})
 
 
 class StrictModel(BaseModel):
@@ -83,8 +89,9 @@ class ExecutionStepResult(StrictModel):
 
 class ExecutionReport(StrictModel):
     schema_ref: str = Field(default=EXECUTION_SCHEMA_ID, alias="$schema")
-    #: 1.0.0 reports are read as historical records; new reports use 1.1.0.
-    schema_version: Literal["1.0.0", "1.1.0"] = EXECUTION_SCHEMA_VERSION
+    #: 1.0.0 and 1.1.0 reports are read as historical records; new reports
+    #: use 1.2.0 (``provider_unavailable``, #640 PL-04).
+    schema_version: Literal["1.0.0", "1.1.0", "1.2.0"] = EXECUTION_SCHEMA_VERSION
     execution_id: str = Field(min_length=1)
     plan_id: str = Field(min_length=1)
     manifest_id: str = Field(min_length=1)
