@@ -262,14 +262,11 @@ def _evidence(request: ConsumptionRequest) -> dict[str, str]:
     }
 
 
+_EVIDENCE_FIELDS = ("semantic_key", "operation_id", "authority_id", "outcome_sha256", "effect_sha256")
+
+
 def _recorded_evidence(record: CommittedConsumption) -> dict[str, str]:
-    return {
-        "semantic_key": record.semantic_key,
-        "operation_id": record.operation_id,
-        "authority_id": record.authority_id,
-        "outcome_sha256": record.outcome_sha256,
-        "effect_sha256": record.effect_sha256,
-    }
+    return {name: getattr(record, name) for name in _EVIDENCE_FIELDS}
 
 
 def _scope_problem(request: ConsumptionRequest, context: CurrentContext) -> RejectReason | None:

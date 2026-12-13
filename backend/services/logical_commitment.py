@@ -272,7 +272,7 @@ class SqliteLogicalCommitments:
         return self._find(task_id, "consumption_id", consumption_id)
 
     def find_by_unit(self, task_id: str, semantic_key: str) -> CommitmentLookup:
-        return self._find(task_id, "semantic_key", semantic_key)
+        return self._find(task_id, column="semantic_key", value=semantic_key)
 
     def commit(self, task_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
         with _connection(write=True) as connection:
