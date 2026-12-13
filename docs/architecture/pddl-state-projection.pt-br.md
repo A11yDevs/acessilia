@@ -114,11 +114,34 @@ a reportada:
   mudança de domínio (2.3 → 2.4), um job retomado planeja de novo em vez de
   falhar.
 - Um job retomado reproduz a decisão de catálogo do checkpoint de plano: não
-  lê o catálogo de novo, então seus replanejamentos veem a Toolbox sob a qual
-  o plano foi feito, mesmo que o catálogo tenha mudado. Uma capacidade que
-  sumiu é descoberta quando sua chamada falha na execução, e a tentativa passa
-  a contar como `tried` (veja abaixo). Revalidar o catálogo na retomada é da
-  #640, PR 3.
+  lê o catálogo de novo. Uma capacidade que sumiu é descoberta quando sua
+  chamada falha na execução, e a tentativa passa a contar como `tried` (veja
+  abaixo).
+- Política de atualização do catálogo (#940, `planning/catalogue_refresh.py`).
+  Só um replanejamento por falha que segue uma falha comum de um método da
+  Toolbox sob `enforce` faz uma nova observação do catálogo (a obrigação fica
+  `pending` com alternativas). Uma recusa de admissão (`admission_rejected`),
+  um cancelamento, uma recusa de autoridade ou uma saída inválida do provedor
+  (a obrigação fica `failed`), um resultado incerto (a execução é suspensa),
+  um replanejamento por descoberta e uma retomada mantêm a decisão do plano.
+  A observação passa pelo cache compartilhado, então tem no máximo
+  `TOOLBOX_CATALOG_REFRESH_SECONDS`; as atualizações são limitadas por
+  `max_replans`, e nada consulta o catálogo a cada ação. Ela só substitui a
+  decisão quando os fatos do catálogo ou os métodos bloqueados mudam; um
+  catálogo ilegível é um estado desconhecido e mantém a decisão anterior. Uma
+  decisão substituída fica em `superseded_decisions` com o `plan_id` que ela
+  explicava, seu `catalog_revision`, `offered_source`, `blocked_methods`,
+  `assumed_runnable_methods` e o `refresh_trigger`.
+- Mudanças de contexto durante uma execução (#640 PL-01,
+  `execution/plan_context.py`). O executor registra qual passo de obrigação
+  mudou a revisão de conteúdo (texto, AST de tabela) ou a revisão visual
+  (imagem de origem) de cada elemento. Um passo planejado cujo alvo foi mudado,
+  sob o mesmo id e tipo, por um passo fora do seu fecho de dependências é
+  pulado, e a execução pede um replanejamento; o efeito esperado de um
+  predecessor não o invalida, e os passos independentes continuam. O registro
+  (`context_changes`) faz parte do checkpoint de execução; um checkpoint
+  anterior a ele deixa as mudanças anteriores sem atribuição e continua como
+  antes.
 - São identidades diferentes. Dois manifestos que diferem só fora da
   projeção (o texto de um elemento, uma observação) produzem o mesmo
   problema, então `problem_sha256` é a identidade do estado de
