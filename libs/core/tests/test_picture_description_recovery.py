@@ -3,11 +3,14 @@
 #893 pins the vision failure -> planning -> inspection transition by calling
 the description stage directly. Since 0.3.14 the description is the planned
 ``picture-description`` method, whose targets come from the ``describe-images``
-obligation, and the ``pymupdf-region`` step is reached through a replan. This
-test drives that live path with a failing vision: the dependency
-``review-structure`` -> ``describe-images`` for a shared element, the targets
-the method describes, and the replan that follows its failure.
+obligation. A vision failure recorded on an element is not a method failure:
+the method completes, and the ``pymupdf-region`` step runs later in the same
+plan, not through a replan. This test drives that live path with a failing
+vision: the dependency ``review-structure`` -> ``describe-images`` for a shared
+element, the targets the method describes, and the inspection that recovers
+the element within the same plan.
 """
+
 
 from __future__ import annotations
 
