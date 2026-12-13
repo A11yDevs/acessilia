@@ -43,14 +43,14 @@ async def submit_with_journal(
     artifact_id: str,
     expected_authority_id: str,
     request_fingerprint: str | None = None,
-    allow_create: bool = True,
+    allow_create: bool = False,
     **submit_kwargs: Any,
 ) -> DurableOutcome:
     """Submit once under the journaled identity of ``(task_id, slot)``.
 
-    ``allow_create=False`` is for any call that follows a possible earlier
-    admission (restart, retry after an unresolved outcome): a missing or expired
-    row then yields ``unresolved`` instead of permission for a new identity.
+    A new identity is minted only when the caller opts in with
+    ``allow_create=True`` (a true first submission). By default a missing or
+    expired row yields ``unresolved`` instead of permission for a new identity.
     """
     try:
         # A missing store is not proof of absence and must not be recreated here.

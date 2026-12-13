@@ -66,7 +66,7 @@ def isolated_journal(tmp_path, monkeypatch):
     journal.reset_migration_cache()
 
 
-async def call(*, authority: str = AUTH, allow_create: bool = True):
+async def call(*, authority: str = AUTH, allow_create: bool = False):
     """One logical call from a fresh process: new client, no cached journal state."""
     journal.reset_migration_cache()
     client = ToolboxDurableClient(endpoints=parse_endpoints(URL), provider="fixture-provider", retries=0)
@@ -90,11 +90,11 @@ async def test_journal_read_or_reservation_failure_before_submission_sends_nothi
     with respx.mock() as router:
         toolbox = DurableToolbox(router)
         with journal_fault(monkeypatch, fault) as fired:
-            outcome = await call()
+            outcome = await call(allow_create=True)
         assert fired and toolbox.operation_ids == []
         assert outcome.unresolved and outcome.code == IDENTITY_UNRECOVERABLE
         assert row().is_proven_absent  # nothing committed, no identity minted
-        healthy = await call()
+        healthy = await call(allow_create=True)
     assert healthy.disposition == "admitted"
     assert len(toolbox.operation_ids) == 1 and toolbox.executions == {toolbox.operation_ids[0]: 1}
 
@@ -104,7 +104,7 @@ async def test_failed_submission_intent_write_sends_nothing_and_keeps_the_identi
     with respx.mock() as router:
         toolbox = DurableToolbox(router)
         with journal_fault(monkeypatch, MARK_SUBMITTED) as fired:
-            outcome = await call()
+            outcome = await call(allow_create=True)
         assert fired and toolbox.operation_ids == []
         assert outcome.unresolved and outcome.code == CORRELATION_NOT_PERSISTED
         reserved = row().entry
@@ -118,7 +118,7 @@ async def test_failed_submission_intent_write_sends_nothing_and_keeps_the_identi
 async def test_lost_response_keeps_the_identity_and_the_replay_uses_it(monkeypatch):
     with respx.mock() as router:
         toolbox = DurableToolbox(router, lose_first_response=True)
-        lost = await call()
+        lost = await call(allow_create=True)
         admitted = row().entry
         assert lost.unresolved and lost.operation_id == admitted.operation_id
         assert admitted.state == "unresolved" and journal.has_unresolved_operations(TASK)
@@ -134,7 +134,7 @@ async def test_failed_unresolved_marker_write_still_replays_the_original_identit
     with respx.mock() as router:
         toolbox = DurableToolbox(router, lose_first_response=True)
         with journal_fault(monkeypatch, SET_STATE) as fired:
-            lost = await call()
+            lost = await call(allow_create=True)
         assert fired and lost.unresolved
         admitted = row().entry
         assert admitted.state == "submitted"  # the marker was not persisted; still recoverable
@@ -149,7 +149,7 @@ async def test_failed_unresolved_marker_write_still_replays_the_original_identit
 async def test_journal_failure_on_restart_after_admission_never_mints_a_new_identity(fault, monkeypatch):
     with respx.mock() as router:
         toolbox = DurableToolbox(router, lose_first_response=True)
-        await call()
+        await call(allow_create=True)
         admitted = row().entry
         sent = list(toolbox.operation_ids)
 
@@ -170,7 +170,7 @@ async def test_journal_failure_on_restart_after_admission_never_mints_a_new_iden
 async def test_missing_row_after_possible_admission_is_unresolved_not_a_fresh_identity():
     with respx.mock() as router:
         toolbox = DurableToolbox(router, lose_first_response=True)
-        await call()
+        await call(allow_create=True)
         sent = list(toolbox.operation_ids)
         journal.forget(TASK)  # expiry or loss of the row
 
@@ -183,7 +183,7 @@ async def test_missing_row_after_possible_admission_is_unresolved_not_a_fresh_id
 async def test_authority_switch_on_replay_is_refused_before_any_request():
     with respx.mock() as router:
         toolbox = DurableToolbox(router, lose_first_response=True)
-        await call()
+        await call(allow_create=True)
         sent = list(toolbox.operation_ids)
         outcome = await call(authority="auth-other-independent-02", allow_create=False)
     assert outcome.unresolved and outcome.code == IDENTITY_UNRECOVERABLE
@@ -213,7 +213,44 @@ async def test_present_but_empty_journal_reserves_a_true_first_submission():
     assert row().is_proven_absent  # store exists (unrelated row), no row for this call
     with respx.mock() as router:
         toolbox = DurableToolbox(router)
-        outcome = await call()
+        outcome = await call(allow_create=True)
     assert outcome.disposition == "admitted"
     assert toolbox.operation_ids == [row().entry.operation_id]
     assert toolbox.executions == {outcome.operation_id: 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allow_create", [True, False])
+async def test_store_recreated_empty_by_history_is_not_proof_of_absence(allow_create):
+    from backend.services import history_service
+
+    with respx.mock(assert_all_called=False) as router:
+        toolbox = DurableToolbox(router, lose_first_response=True)
+        await call(allow_create=True)
+        sent = list(toolbox.operation_ids)
+        # Lose history.db; the app's startup path recreates an empty store without the journal table.
+        db = settings.db_path
+        for suffix in ("", "-wal", "-shm"):
+            db.with_name(db.name + suffix).unlink(missing_ok=True)
+        history_service._connection = None  # fresh process: startup recreates the store
+        history_conn = history_service.get_connection()
+        try:
+            assert db.exists()
+            outcome = await call(allow_create=allow_create)
+        finally:
+            history_conn.close()
+            history_service._connection = None
+        assert outcome.unresolved and outcome.code == IDENTITY_UNRECOVERABLE
+        assert outcome.operation_id == "" and toolbox.operation_ids == sent
+
+
+@pytest.mark.asyncio
+async def test_default_does_not_mint_an_identity_for_an_expired_or_uncertain_row():
+    with respx.mock(assert_all_called=False) as router:
+        toolbox = DurableToolbox(router, lose_first_response=True)
+        await call(allow_create=True)
+        sent = list(toolbox.operation_ids)
+        journal.forget(TASK)  # expiry of the uncertain row
+        outcome = await call()  # default: no opt-in
+    assert outcome.unresolved and outcome.code == IDENTITY_UNRECOVERABLE
+    assert toolbox.operation_ids == sent and row().is_proven_absent
