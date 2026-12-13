@@ -465,7 +465,7 @@ def decide_continuation(
     explicitly. A stale, conflicting, unauthorized or replayed delivery changes
     nothing, so no plan is generated. An unknown outcome suspends.
     """
-    if type(replans) is not int or type(max_replans) is not int or replans < 0 or max_replans < 0:
+    if not isinstance(replans, int) or not isinstance(max_replans, int) or replans < 0 or max_replans < 0:
         raise ValueError("replans and max_replans must be nonnegative integers")
     if result.kind == "suspended":
         return Continuation("suspend", result.reason or "unknown")

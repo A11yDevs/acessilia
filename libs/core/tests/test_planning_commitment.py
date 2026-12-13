@@ -395,3 +395,8 @@ def test_stale_observation_is_rejected_changes_no_state_and_generates_no_plan():
     assert not changed and manifest.model_dump(mode="json") == before
     assert continuation.kind == "no_plan" and not continuation.release_dependents
     assert planner_calls == [] and plan is None
+
+
+def test_continuation_accepts_bool_counters_as_ints():
+    result = ConsumptionResult("accepted", decision={}, revision=1)
+    assert decide_continuation(result, state_changed=True, replans=True, max_replans=2).kind == "replan"
