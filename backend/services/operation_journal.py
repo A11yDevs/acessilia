@@ -530,11 +530,19 @@ def _validate_binding(
         )
 
 
-def lookup(task_id: str, slot: str) -> JournalLookup:
-    """Inspect ``(task_id, slot)`` distinguishing found, proven absent, and unknown."""
+def lookup(task_id: str, slot: str, *, store_required: bool = False) -> JournalLookup:
+    """Inspect ``(task_id, slot)`` distinguishing found, proven absent, and unknown.
+
+    A missing store file is ``absent`` by default (legacy callers). With
+    ``store_required=True`` a missing file or journal table is ``unknown``: a lost store proves nothing about
+    earlier admissions, so it cannot authorize a new identity (#639 SDK-01).
+    """
     try:
         os.stat(settings.db_path)
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
+        if store_required:
+            _METRICS.record_storage_error(exc)
+            return JournalLookup(status="unknown", entry=None, error=f"journal store missing: {exc}")
         return JournalLookup(status="absent", entry=None, error=None)
     except OSError as exc:
         _METRICS.record_storage_error(exc)
@@ -542,6 +550,12 @@ def lookup(task_id: str, slot: str) -> JournalLookup:
 
     try:
         with _connection(write=False) as conn:
+            if store_required and _readonly_select_columns(conn) is None:
+                # A file without the journal table (e.g. recreated empty by the
+                # history store after a loss) cannot prove an operation never existed.
+                return JournalLookup(
+                    status="unknown", entry=None, error="journal table missing from store"
+                )
             entry = _fetch_entry_readonly(conn, task_id, slot)
     except OperationJournalUnavailableError as exc:
         return JournalLookup(status="unknown", entry=None, error=str(exc))
