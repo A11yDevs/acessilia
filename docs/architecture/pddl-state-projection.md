@@ -45,7 +45,7 @@ orchestrator calls it through the `PlanningEngine` (#744) with a
 | A method's catalogue requirements | `(requires m c p)`, `capability` and `provider` objects | The capability is bound to its exact contract version, `capability_id@version` (for example `math.convert@2`, symbol `math-convert-2`): the version the SDK client calls and the catalogue check requires. Two deliberate exceptions keep the bare id: a capability outside the SDK allowlist, which the check always blocks, and the facts of a plan checkpoint from 0.3.10, which its replans keep (`toolbox_gate.capability_ref`). Only for methods of this problem. A method without requirements has none, so it is runnable whatever the catalogue says. Every method whose handler calls the Toolbox is declared; the others are classified in `toolbox_gate.py`, the local ones as transitional, validation or symbolic (#804) ([#789](https://github.com/A11yDevs/acessilia/issues/789)) |
 | The required pairs the snapshot offers | `(offered c p)` | The default mode: what the snapshot publishes in a compatible version; nothing without a snapshot (fail closed). Gate `off`: no catalogue facts. A plan checkpoint built under the former `observe` mode keeps its assumed facts: every requirement is offered, and the metadata says `offered_source: assumed` and lists the methods it assumed (`assumed_runnable_methods`) |
 | — | `(runnable m)`, derived by the domain | `available` and every requirement offered. `execute-obligation` needs it |
-| An attempt `failed` or `rejected` | `(tried o m)` | A `succeeded` attempt is not projected; its result is the obligation's status. A `failed` attempt rules the method out for that obligation whatever the cause (see below) |
+| An attempt `failed` or `rejected` | `(tried o m)` | A `succeeded` attempt is not projected; its result is the obligation's status. A `failed` attempt rules the method out for that obligation; a transient unavailability records no attempt (see below) |
 | Ids, kinds, methods, capabilities and providers | PDDL symbols (`[a-z][a-z0-9-]*`), unique across the whole problem | PDDL objects share one namespace whatever their type. The projection keeps both directions of the mapping |
 
 Duplicated facts are emitted once. The problem does not depend on the order
@@ -143,22 +143,36 @@ checks run in this order, and the first one that fails is the one reported:
   of the document state. Checkpoints, delegation contracts and replanning
   keep both.
 
-## Known limitation: what `tried` means
+## What `tried` means (#640 PL-04)
 
-`tried` comes from any `failed` or `rejected` attempt, so a method that
-failed for a transient reason (a timeout, a provider down, an infrastructure
-error) is ruled out for that obligation like one that could not satisfy it.
-The closed loop needs to tell apart:
+`tried` comes from a `failed` or `rejected` attempt. The executor classifies
+the failure of a step before it records one:
 
-- a semantic failure: the method ran and did not satisfy the obligation;
-- a rejection: the result did not meet the criteria;
-- a transient failure: timeout, unavailable provider, infrastructure;
-- a permanent failure: the capability is incompatible or cannot run the
-  operation.
+| Failure | Attempt / `tried` | Obligation | Replan |
+|---|---|---|---|
+| Semantic failure or rejection (the method ran; the result is insufficient or not validated) | recorded, `tried` | `pending` while an untried alternative exists, else `failed` | failure replan, within `max_replans` |
+| Invalid provider output (`ToolboxProviderOutputInvalid`, ADR-0040) | recorded, `tried` | `failed` | none implied |
+| Permanent incompatibility (`ToolboxCapabilityNotFound`, `ToolboxProviderNotFound`, `ToolboxProviderNotBound`, `ToolboxIncompatibleEndpoint`) | recorded, `tried`: the binding is excluded for the obligation | as a semantic failure | failure replan to an alternative, within `max_replans` |
+| Transient unavailability, provably before admission (a `ToolboxTimeout` or `ToolboxProviderUnavailable` raised from `httpx.ConnectTimeout` or `httpx.ConnectError`, on every endpoint of a `ToolboxUnavailable`) | none: the method stays eligible | `pending`; the step has `failure_kind="provider_unavailable"` | failure replan of the same method, within `max_replans` only; a #940 catalogue observation |
+| Transport failure after submission (read or write timeout, `ReadError`, `RemoteProtocolError`, on any endpoint) | none | unchanged | none: an uncertain outcome; the run suspends (`ToolboxRecoveryRequired("uncertain_outcome")`) for recovery by the operation identity |
+| Timeout or unavailability answered by HTTP (502, 503, 504: no transport cause) | recorded, `tried` | as a semantic failure | unchanged policy |
+| Local admission refusal (`admission_rejected`, #828) | none | `pending` | as a transient unavailability |
+| Cancellation (`ToolboxOperationCancelled`, #1003) | recorded | `failed` | none: no retry, fallback or replan |
+| Uncertain outcome (`ToolboxRecoveryRequired`) | none | unchanged | none: the run suspends |
 
-Not all of them should stop a retry of the same method. This belongs to the
-result contracts, the execution journal and the replanning rules of #640
-(PRs 3 and 4). This page documents today's behaviour.
+The two budgets are separate and finite: `max_replans` (2) for failure
+replans, `max_discovery_replans` (3) for replans after changed obligations.
+A deferred obligation (transient or admission) and its dependents are left
+out of a discovery replan once the failure budget is spent, so the discovery
+budget never extends the failure one. The plan checkpoint keeps both
+counters, both limits and the deferred obligations
+(`admission_deferred_ids`, a name that predates the transient kind), so a
+restart resumes them. When the loop stops it logs the cause and the counters;
+the open goals keep their `deferred_reason` and reach the delivery check.
+
+A failure a method handler catches and returns as an untyped
+`MethodResult(success=False)` stays a semantic failure: only the typed
+exceptions above, or a typed `failure_kind`, are classified.
 
 ## Backends
 

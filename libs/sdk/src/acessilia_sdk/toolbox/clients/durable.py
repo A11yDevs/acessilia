@@ -52,6 +52,7 @@ from acessilia_sdk.toolbox.operation import (
     new_attempt_id,
     normalize_authority_id,
 )
+from acessilia_sdk.toolbox.transport import pre_admission_refusal
 
 Disposition = Literal[
     "admitted",  # 202: durably admitted by this call
@@ -201,7 +202,7 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
                 "conflict", operation_id, authority, http_status=status, code=code,
                 detail=_message(payload),
             )
-        if status == 503 and _pre_admission(details):
+        if status == 503 and pre_admission_refusal(details):
             return DurableOutcome(
                 "attempt_refused", operation_id, authority, http_status=status,
                 code=code, detail=_message(payload),
@@ -299,12 +300,6 @@ def _error(payload: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:
 def _message(payload: Mapping[str, Any]) -> str:
     message = payload.get("message")
     return message if isinstance(message, str) else ""
-
-
-def _pre_admission(details: Mapping[str, Any]) -> bool:
-    return details.get("admission_committed") is False and details.get(
-        "refusal_stage"
-    ) == "pre_admission"
 
 
 def _unresolved(

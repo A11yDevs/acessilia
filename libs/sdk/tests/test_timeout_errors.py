@@ -12,6 +12,72 @@ from acessilia_sdk.toolbox import (
     ToolboxTimeout,
     raise_for_error,
 )
+from acessilia_sdk.toolbox.errors import sent_before_failure
+
+PRE_ADMISSION = {"admission_committed": False, "refusal_stage": "pre_admission"}
+
+
+def _sent_before(response: httpx.Response, *, operation: bool = True):
+    try:
+        raise_for_error(response, "vision-description", operation=operation)
+    except ToolboxError as exc:
+        return sent_before_failure(exc)
+    raise AssertionError("the answer was not an error")
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        pytest.param(httpx.Response(503, json={"details": PRE_ADMISSION}), False,
+                     id="503-pre-admission"),
+        pytest.param(httpx.Response(503, json={"details": {"admission_committed": False}}),
+                     True, id="503-marker-incomplete"),
+        pytest.param(httpx.Response(503, json={"message": "busy"}), True, id="503-no-marker"),
+        pytest.param(httpx.Response(504, json={"code": "provider_timeout"}), True,
+                     id="504-provider-timeout"),
+        pytest.param(httpx.Response(504, text="<html>gateway</html>"), True, id="504-bare"),
+        pytest.param(httpx.Response(502, json={"message": "gateway"}), True,
+                     id="502-gateway"),
+        pytest.param(httpx.Response(502, json={"code": "provider_execution_failed"}), None,
+                     id="502-provider-execution-failed"),
+    ],
+)
+def test_an_operation_answer_is_classified_by_its_status(response, expected) -> None:
+    assert _sent_before(response) is expected
+
+
+def test_the_pre_admission_marker_is_only_read_for_operation_calls() -> None:
+    """Catalogue, artifact and cancel answers keep the plain classification."""
+    response = httpx.Response(503, json={"details": PRE_ADMISSION})
+    assert _sent_before(response, operation=False) is None
+
+
+def test_a_local_timeout_has_no_sent_classification() -> None:
+    assert sent_before_failure(ToolboxTimeout("local")) is None
+
+
+def test_a_pre_admission_marker_on_a_502_is_not_a_refusal() -> None:
+    """The pre-admission refusal is a 503 (ADR-0044 6.1); a 502 that carries
+    the marker is still an uncertain answer."""
+    response = httpx.Response(502, json={"details": PRE_ADMISSION})
+    assert _sent_before(response) is True
+
+
+@pytest.mark.asyncio
+async def test_artifact_store_answers_keep_the_plain_classification():
+    """Artifact storage shares the REST path with :execute but is not an
+    operation: a 503 there is not an uncertain outcome."""
+    client = OcrClient(base_url="http://primary.test", retries=0, retry_backoff_seconds=0)
+    try:
+        with respx.mock() as router:
+            router.post("http://primary.test/v1/artifacts").mock(
+                return_value=httpx.Response(503, json={"message": "busy"}),
+            )
+            with pytest.raises(ToolboxError) as caught:
+                await client._request_on("POST", "/v1/artifacts", capability_id="artifact.store")
+            assert sent_before_failure(caught.value) is None
+    finally:
+        await client.close()
 
 
 @pytest.mark.parametrize(

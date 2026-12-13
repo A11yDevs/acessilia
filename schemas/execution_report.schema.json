@@ -79,7 +79,10 @@
         "failure_kind": {
           "anyOf": [
             {
-              "const": "admission_rejected",
+              "enum": [
+                "admission_rejected",
+                "provider_unavailable"
+              ],
               "type": "string"
             },
             {
@@ -101,21 +104,22 @@
       "type": "object"
     }
   },
-  "$id": "urn:a11y-devs:schema:execution-report:1.1.0",
+  "$id": "urn:a11y-devs:schema:execution-report:1.2.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Report of the execution of a nominal plan over one manifest, with per-step method results and collected artifacts",
   "properties": {
     "$schema": {
-      "default": "urn:a11y-devs:schema:execution-report:1.1.0",
+      "default": "urn:a11y-devs:schema:execution-report:1.2.0",
       "title": "$Schema",
       "type": "string"
     },
     "schema_version": {
-      "default": "1.1.0",
+      "default": "1.2.0",
       "enum": [
         "1.0.0",
-        "1.1.0"
+        "1.1.0",
+        "1.2.0"
       ],
       "title": "Schema Version",
       "type": "string"

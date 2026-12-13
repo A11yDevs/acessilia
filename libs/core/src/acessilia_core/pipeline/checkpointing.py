@@ -218,7 +218,20 @@ class RunCheckpoints:
         discoveries: int = 0,
         previous_signature: str | None = None,
         admission_deferred_ids: Iterable[str] = (),
+        max_replans: int | None = None,
+        max_discovery_replans: int | None = None,
     ) -> None:
+        # The limits the counters were spent against (#640 PL-04), recorded
+        # next to them for a restart or an exhausted job; the checkpoint's
+        # identity still binds the limits themselves.
+        limits = {
+            key: value
+            for key, value in (
+                ("max_replans", max_replans),
+                ("max_discovery_replans", max_discovery_replans),
+            )
+            if value is not None
+        }
         await self.save(
             PHASE_PLAN,
             lambda: {
@@ -238,6 +251,7 @@ class RunCheckpoints:
                 # the recovery budget must keep across a plan replacement and
                 # a resume (#828 review).
                 "admission_deferred_ids": sorted(set(admission_deferred_ids)),
+                **limits,
             },
         )
 

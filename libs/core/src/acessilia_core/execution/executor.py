@@ -7,8 +7,11 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from acessilia_core.agents.agno_support import require_workflow_classes
-from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.execution.binding import validate_binding
+from acessilia_core.execution.failure_classes import (
+    deferred_failure_kind,
+    uncertain_outcome,
+)
 from acessilia_core.execution.messages import (
     EXE_COMPLETED_OBLIGATIONS_UNSATISFIED,
     EXE_DEPENDENCY_REMOVED,
@@ -166,9 +169,12 @@ class _SkipStep(Exception):
 
 
 class _DeferredStep(Exception):
-    """A local admission rejection: retryable, not a method failure (#828)."""
+    """Retryable, not a method failure: a local admission rejection (#828) or
+    a transient unavailability (#640 PL-04), bounded by the failure budget."""
 
-    failure_kind: MethodFailureKind = "admission_rejected"
+    def __init__(self, message: str, failure_kind: MethodFailureKind = "admission_rejected") -> None:
+        super().__init__(message)
+        self.failure_kind: MethodFailureKind = failure_kind
 
 
 class ExecutorAgent:
@@ -680,14 +686,17 @@ class ExecutorAgent:
             # its alternatives; it proves no provider/physical failure.
             raise
         except Exception as exc:
-            if isinstance(exc, ModelCallRejected) and not isinstance(exc, ModelCallClosed):
-                # The model call never reached the provider: local admission
-                # pressure is retryable and must not consume the method (#828).
-                # The handler may still have added obligations before the
-                # rejection, so they must be selected for the replan (#594).
+            # Not tried (#640 PL-04): a transport failure after submission may
+            # hide an admitted operation, so the run suspends for recovery by
+            # its identity; a rejected model call (#828) or a pre-submission
+            # unavailability is retried within the failure budget, with what
+            # the handler added before selected for the replan (#594).
+            if uncertain_outcome(exc):
+                raise ToolboxRecoveryRequired("uncertain_outcome") from exc
+            if (kind := deferred_failure_kind(exc)) is not None:
                 self._select_discovered(state, known)
                 obligation.status = "pending"
-                raise _DeferredStep(f"{type(exc).__name__}: {exc}") from exc
+                raise _DeferredStep(f"{type(exc).__name__}: {exc}", kind) from exc
             self._record_obligation_attempt(
                 obligation=obligation,
                 method=method,
@@ -729,14 +738,14 @@ class ExecutorAgent:
         produced_ids = [artifact.id for artifact in result.artifacts]
         artifact_ids.extend(produced_ids)
         self._append_new_artifacts(state.manifest, result.artifacts)
-        if result.failure_kind == "admission_rejected":
+        if result.failure_kind is not None:
             # No attempt is recorded: the planner must keep the method
-            # available and retry this action on the next plan (#828). Any
-            # obligation the handler added before the rejection is selected
-            # now, as it would be on a successful result (#594).
+            # available and retry this action on the next plan (#828, #640
+            # PL-04). Any obligation the handler added before the rejection is
+            # selected now, as it would be on a successful result (#594).
             self._select_discovered(state, known)
             obligation.status = "pending"
-            raise _DeferredStep(result.message or t(EXE_RESULT_REJECTED))
+            raise _DeferredStep(result.message or t(EXE_RESULT_REJECTED), result.failure_kind)
         self._record_obligation_attempt(
             obligation=obligation,
             method=method,

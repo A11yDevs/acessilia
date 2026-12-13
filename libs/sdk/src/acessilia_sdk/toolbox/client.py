@@ -321,7 +321,11 @@ class ToolboxCapabilityClient:
                     )
                 ) from e
             _check_dispatched_authority(response, http.base_url)
-            raise_for_error(response, capability_id)
+            # Only an operation call can have been admitted; artifact storage
+            # and dataset calls share this path but are not operations.
+            raise_for_error(
+                response, capability_id, operation=path.endswith(":execute")
+            )
             return response
 
         return await self._rest_with_failover(capability_id, call)

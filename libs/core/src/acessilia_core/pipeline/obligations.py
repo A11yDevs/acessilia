@@ -12,7 +12,10 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from acessilia_core.execution.messages import EXE_COMPLETED_OBLIGATIONS_UNSATISFIED
-from acessilia_core.execution.models import ExecutionStepResult
+from acessilia_core.execution.models import (
+    BUDGET_DEFERRED_FAILURE_KINDS,
+    ExecutionStepResult,
+)
 from acessilia_core.i18n import t
 from acessilia_core.i18n.stage_messages import STAGE_PAGE_UNKNOWN
 from acessilia_core.manifest.models import Obligation, ProcessingManifest
@@ -267,11 +270,14 @@ def _discovered_roots(
 def admission_deferred_obligation_ids(
     steps: Iterable[ExecutionStepResult],
 ) -> set[str]:
-    """Obligations whose step a local admission rejection deferred (#828)."""
+    """Obligations whose step the failure budget deferred without marking the
+    method tried: a local admission rejection (#828) or a transient provider
+    unavailability (#640 PL-04). The name and the checkpoint key
+    (``admission_deferred_ids``) predate the second kind."""
     return {
         obligation_id
         for step in steps
-        if getattr(step, "failure_kind", None) == "admission_rejected"
+        if getattr(step, "failure_kind", None) in BUDGET_DEFERRED_FAILURE_KINDS
         and (obligation_id := getattr(step, "obligation_id", None)) is not None
     }
 

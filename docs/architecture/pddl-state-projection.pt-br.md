@@ -44,7 +44,7 @@ orquestrador o chama pelo `PlanningEngine` (#744), com um `PlanningProblem`:
 | Os requisitos de catálogo de um método | `(requires m c p)`, objetos `capability` e `provider` | A capacidade fica ligada à sua versão exata de contrato, `capability_id@versão` (por exemplo `math.convert@2`, símbolo `math-convert-2`): a versão que o cliente do SDK chama e que a conferência do catálogo exige. Duas exceções deliberadas mantêm o id simples: uma capacidade fora da allowlist do SDK, que a conferência sempre bloqueia, e os fatos de um checkpoint de plano da 0.3.10, que seus replanejamentos mantêm (`toolbox_gate.capability_ref`). Só para os métodos deste problema. Um método sem requisitos não tem nenhum, então é executável qualquer que seja o catálogo. Todo método cujo handler chama a Toolbox está declarado; os outros estão classificados em `toolbox_gate.py`, os locais como transitórios, de validação ou simbólicos (#804) ([#789](https://github.com/A11yDevs/acessilia/issues/789)) |
 | Os pares exigidos que o snapshot oferece | `(offered c p)` | O modo padrão: o que o snapshot publica numa versão compatível; nada sem snapshot (falha fechada). Gate `off`: sem fatos de catálogo. Um checkpoint de plano criado sob o antigo `observe` mantém os fatos presumidos: todo requisito é oferecido, e o metadado diz `offered_source: assumed` e lista os métodos que ele presumiu (`assumed_runnable_methods`) |
 | — | `(runnable m)`, derivado pelo domínio | `available` e todo requisito oferecido. `execute-obligation` o exige |
-| Uma tentativa `failed` ou `rejected` | `(tried o m)` | Uma tentativa `succeeded` não é projetada; seu resultado é o status da obrigação. Uma tentativa `failed` descarta o método para aquela obrigação, qualquer que seja a causa (veja abaixo) |
+| Uma tentativa `failed` ou `rejected` | `(tried o m)` | Uma tentativa `succeeded` não é projetada; seu resultado é o status da obrigação. Uma tentativa `failed` descarta o método para aquela obrigação; uma indisponibilidade transitória não registra tentativa (veja abaixo) |
 | Ids, kinds, métodos, capacidades e providers | símbolos PDDL (`[a-z][a-z0-9-]*`), únicos no problema inteiro | Objetos PDDL compartilham um espaço de nomes, qualquer que seja o tipo. A projeção guarda o mapeamento nos dois sentidos |
 
 Fatos duplicados são emitidos uma única vez. O problema não depende da ordem
@@ -148,23 +148,37 @@ a reportada:
   planejamento, nunca do estado documental. Checkpoints, contratos de
   delegação e replanejamento guardam as duas.
 
-## Limitação conhecida: o que `tried` significa
+## O que `tried` significa (#640 PL-04)
 
-`tried` vem de qualquer tentativa `failed` ou `rejected`, então um método que
-falhou por um motivo transitório (timeout, provider fora do ar, erro de
-infraestrutura) é descartado para aquela obrigação como um que não conseguiu
-satisfazê-la. O ciclo fechado precisa distinguir:
+`tried` vem de uma tentativa `failed` ou `rejected`. O executor classifica a
+falha de um passo antes de registrar uma:
 
-- falha semântica: o método rodou e não satisfez a obrigação;
-- rejeição: o resultado não atendeu aos critérios;
-- falha transitória: timeout, provider indisponível, infraestrutura;
-- falha permanente: a capacidade é incompatível ou não pode executar a
-  operação.
+| Falha | Tentativa / `tried` | Obrigação | Replanejamento |
+|---|---|---|---|
+| Falha semântica ou rejeição (o método rodou; o resultado é insuficiente ou não validado) | registrada, `tried` | `pending` enquanto houver alternativa não tentada, senão `failed` | replanejamento por falha, dentro de `max_replans` |
+| Saída inválida do provider (`ToolboxProviderOutputInvalid`, ADR-0040) | registrada, `tried` | `failed` | nenhum implícito |
+| Incompatibilidade permanente (`ToolboxCapabilityNotFound`, `ToolboxProviderNotFound`, `ToolboxProviderNotBound`, `ToolboxIncompatibleEndpoint`) | registrada, `tried`: o binding fica excluído para a obrigação | como uma falha semântica | replanejamento por falha para uma alternativa, dentro de `max_replans` |
+| Indisponibilidade transitória, comprovadamente antes da admissão (um `ToolboxTimeout` ou `ToolboxProviderUnavailable` levantado de `httpx.ConnectTimeout` ou `httpx.ConnectError`, em todo endpoint de um `ToolboxUnavailable`) | nenhuma: o método continua elegível | `pending`; o passo tem `failure_kind="provider_unavailable"` | replanejamento por falha do mesmo método, só dentro de `max_replans`; uma observação de catálogo da #940 |
+| Falha de transporte após a submissão (timeout de leitura ou escrita, `ReadError`, `RemoteProtocolError`, em qualquer endpoint) | nenhuma | inalterada | nenhum: resultado incerto; a execução suspende (`ToolboxRecoveryRequired("uncertain_outcome")`) para recuperação pela identidade da operação |
+| Timeout ou indisponibilidade respondidos por HTTP (502, 503, 504: sem causa de transporte) | registrada, `tried` | como uma falha semântica | política inalterada |
+| Recusa local de admissão (`admission_rejected`, #828) | nenhuma | `pending` | como uma indisponibilidade transitória |
+| Cancelamento (`ToolboxOperationCancelled`, #1003) | registrada | `failed` | nenhum: sem retry, fallback ou replanejamento |
+| Resultado incerto (`ToolboxRecoveryRequired`) | nenhuma | inalterada | nenhum: a execução suspende |
 
-Nem todas devem impedir uma nova tentativa do mesmo método. Isso pertence
-aos contratos de resultado, ao journal de execução e às regras de
-replanejamento da #640 (PRs 3 e 4). Esta página documenta o comportamento
-atual.
+Os dois orçamentos são separados e finitos: `max_replans` (2) para
+replanejamentos por falha, `max_discovery_replans` (3) para os que seguem
+obrigações alteradas. Uma obrigação adiada (transitória ou de admissão) e
+seus dependentes ficam fora de um replanejamento por descoberta quando o
+orçamento de falhas acaba, então o de descoberta nunca estende o de falhas.
+O checkpoint do plano guarda os dois contadores, os dois limites e as
+obrigações adiadas (`admission_deferred_ids`, nome anterior ao tipo
+transitório), e um reinício os retoma. Quando o ciclo para, registra no log a
+causa e os contadores; os objetivos abertos mantêm seu `deferred_reason` e
+chegam à verificação de entrega.
+
+Uma falha que o handler do método captura e devolve como
+`MethodResult(success=False)` sem tipo continua falha semântica: só as
+exceções tipadas acima, ou um `failure_kind` tipado, são classificadas.
 
 ## Backends
 
