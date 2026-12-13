@@ -39,6 +39,7 @@ from acessilia_core.ports import (
 )
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client, resume_config
 from acessilia_sdk.toolbox import (
+    ToolboxArtifactNotFound,
     ToolboxAuthorityMismatch,
     ToolboxAuthoritySubstituted,
     ToolboxAuthorityUnconfirmed,
@@ -310,6 +311,7 @@ class ToolboxManifestExtractor:
         )
 
         extraction_failures: dict[str, str] = {}
+        artifact_fallbacks: list[str] = []
         primary_provider = structure.provider or "primary"
         final_provider = primary_provider
         final_base_url = structure.base_url
@@ -327,6 +329,7 @@ class ToolboxManifestExtractor:
             dual_enabled=dual_enabled,
             extraction_failures=extraction_failures,
             primary_provider=primary_provider,
+            artifact_fallbacks=artifact_fallbacks,
         )
         if fusion_config.mode == "dual" and dual_fusion:
             result, final_provider, final_base_url = await self._apply_dual_extraction(
@@ -343,6 +346,7 @@ class ToolboxManifestExtractor:
                 started_clock=started_clock,
                 operations=operations,
                 extraction_failures=extraction_failures,
+                artifact_fallbacks=artifact_fallbacks,
             )
 
         if result is None:
@@ -369,6 +373,7 @@ class ToolboxManifestExtractor:
                 final_provider=final_provider,
                 final_base_url=final_base_url,
                 extraction_failures=extraction_failures,
+                artifact_fallbacks=artifact_fallbacks,
                 use_artifact_store=use_artifact_store,
                 upload_error=upload_error,
                 toolbox_config=toolbox_config,
@@ -428,6 +433,7 @@ class ToolboxManifestExtractor:
         dual_enabled: bool,
         extraction_failures: dict[str, str],
         primary_provider: str,
+        artifact_fallbacks: list[str] | None = None,
     ) -> tuple[dict[str, Any] | None, ToolboxError | None]:
         try:
             fp = operation_fingerprint(
@@ -440,11 +446,13 @@ class ToolboxManifestExtractor:
                 capability="document.structure.extract", request_fingerprint=fp,
                 verify_authority=toolbox_config.verify_authority,
             ):
-                result = await structure.extract_structure(
-                    file_path=None if artifact_id else source_path,
+                result = await _extract_structure(
+                    structure,
+                    source_path,
                     artifact_id=artifact_id,
-                    language="pt-BR",
-                    use_remote_cache=toolbox_config.use_remote_cache,
+                    provider=primary_provider,
+                    toolbox_config=toolbox_config,
+                    artifact_fallbacks=artifact_fallbacks,
                 )
             # A contract violation is a per-provider failure in both forms: the
             # transport's (HTTP 422, invalid JSON, a non-`succeeded` status) and
@@ -478,6 +486,7 @@ class ToolboxManifestExtractor:
         started_clock: float,
         operations: RemoteOperations | None,
         extraction_failures: dict[str, str],
+        artifact_fallbacks: list[str] | None = None,
     ) -> tuple[dict[str, Any], str, str]:
         secondary_provider = fusion_config.secondary_provider
         if secondary_provider == primary_provider:
@@ -499,6 +508,7 @@ class ToolboxManifestExtractor:
                 started_clock=started_clock,
                 has_primary=primary_result is not None,
                 operations=operations,
+                artifact_fallbacks=artifact_fallbacks,
             )
         except ToolboxError as exc:
             degraded = self._handle_secondary_failure(
@@ -561,6 +571,7 @@ class ToolboxManifestExtractor:
         started_clock: float,
         has_primary: bool,
         operations: RemoteOperations | None,
+        artifact_fallbacks: list[str] | None = None,
     ) -> dict[str, Any]:
         secondary_artifact_id = (
             artifact_id
@@ -592,11 +603,13 @@ class ToolboxManifestExtractor:
         ):
             result = await _within(
                 budget,
-                secondary_client.extract_structure(
-                    file_path=None if secondary_artifact_id else source_path,
+                _extract_structure(
+                    secondary_client,
+                    source_path,
                     artifact_id=secondary_artifact_id,
-                    language="pt-BR",
-                    use_remote_cache=toolbox_config.use_remote_cache,
+                    provider=secondary_provider,
+                    toolbox_config=toolbox_config,
+                    artifact_fallbacks=artifact_fallbacks,
                 ),
                 provider=secondary_provider,
             )
@@ -757,6 +770,7 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         artifact_id: str | None,
         cache_key: str | None,
+        artifact_fallbacks: list[str] | None = None,
     ) -> dict[str, Any]:
         config: dict[str, Any] = {
             "fusion": result.get("fusion"),
@@ -779,6 +793,8 @@ class ToolboxManifestExtractor:
         if extraction_failures:
             config["extraction_degraded"] = True
             config["extraction_failures"] = extraction_failures
+        if artifact_fallbacks:
+            config["artifact_fallbacks"] = list(artifact_fallbacks)
         if upload_error:
             config["artifact_upload_error"] = upload_error
         return config
@@ -805,6 +821,47 @@ def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
     deadline = max(1, toolbox.extraction_timeout_seconds)
     reserve = min(SECONDARY_RESERVE_SECONDS, deadline / 10)
     return deadline - (perf_counter() - started_clock) - reserve
+
+
+async def _extract_structure(
+    client: ToolboxStructureClient,
+    source_path: Path,
+    *,
+    artifact_id: str | None,
+    provider: str,
+    toolbox_config: ToolboxConfig,
+    artifact_fallbacks: list[str] | None,
+) -> dict[str, Any]:
+    """Extract through ``client``, re-sending the source if the artifact is gone.
+
+    The artifact wins over the source on the wire, so a stored artifact is
+    still the input of the first attempt. If the Toolbox answers
+    ``ToolboxArtifactNotFound`` (expired, or stored by another deployment), the
+    source is sent without the id and ``provider`` is recorded in
+    ``artifact_fallbacks``, like the SDK's dual fusion (#902).
+    """
+    try:
+        return await client.extract_structure(
+            file_path=source_path,
+            artifact_id=artifact_id,
+            language="pt-BR",
+            use_remote_cache=toolbox_config.use_remote_cache,
+        )
+    except ToolboxArtifactNotFound:
+        if artifact_id is None:
+            raise
+    logger.warning(
+        "Toolbox: artifact {} not found for {}; sending the source file",
+        artifact_id,
+        provider,
+    )
+    if artifact_fallbacks is not None:
+        artifact_fallbacks.append(provider)
+    return await client.extract_structure(
+        file_path=source_path,
+        language="pt-BR",
+        use_remote_cache=toolbox_config.use_remote_cache,
+    )
 
 
 def _provider_failure(exc: ToolboxError) -> bool:
