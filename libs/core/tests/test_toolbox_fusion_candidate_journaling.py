@@ -27,6 +27,7 @@ from fusion_candidate_support import (
     extraction_envelope,
     result_for,
 )
+from operations_support import FakeOperations as _FakeOperations
 
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
@@ -44,11 +45,7 @@ from acessilia_sdk.toolbox.operation import (
     OPERATION_ID_HEADER,
     TASK_ID_HEADER,
 )
-from acessilia_sdk.toolbox.recovery import (
-    ToolboxRecoveryRequired,
-    automatic_recovery,
-    is_automatic_recovery,
-)
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
 
 ITEM = fixture_case("dual-two-page-auto-pick")
 BASE = "http://toolbox-render.test"
@@ -63,75 +60,11 @@ RESULT = f"{BASE}/v1/operations/{OPERATION}/result"
 HANG_SECONDS = 30
 
 
-class FakeOperations:
-    """The journal port, reduced to what ``remote_operation`` uses (ADR-0019).
-
-    ``journaled=False`` models a resumed job whose original run never
-    reserved the candidate slot: the real registry refuses to create a new
-    identity under automatic recovery, so ``begin`` suspends.
-    """
+class FakeOperations(_FakeOperations):
+    """The shared journal double, bound to this module's job and operation ids."""
 
     job_id = JOB
-
-    def __init__(
-        self,
-        *,
-        authority: str | None = None,
-        journaled: bool = True,
-        verify_authority: bool = False,
-    ) -> None:
-        self.authority = authority
-        self.journaled = journaled
-        self.verify_authority = verify_authority
-        self.begins: list[dict[str, Any]] = []
-        self.submitted: list[dict[str, Any]] = []
-        self.finished: list[tuple[str, str, bool]] = []
-
-    def begin(
-        self,
-        kind: Any,
-        *,
-        authority: str | None = None,
-        capability: str | None = None,
-        request_fingerprint: str | None = None,
-        verify_authority: bool = False,
-    ) -> str:
-        if is_automatic_recovery() and not self.journaled:
-            raise ToolboxRecoveryRequired("journal_correlation_unavailable")
-        self.begins.append({
-            "kind": str(kind),
-            "authority": authority,
-            "capability": capability,
-            "request_fingerprint": request_fingerprint,
-            "verify_authority": verify_authority,
-        })
-        return OPERATION
-
-    def mark_submitted(
-        self,
-        kind: Any,
-        operation_id: str,
-        *,
-        attempt_id: str | None = None,
-        authority: str | None = None,
-    ) -> None:
-        self.submitted.append({
-            "kind": str(kind),
-            "operation_id": operation_id,
-            "attempt_id": attempt_id,
-            "authority": authority,
-        })
-
-    def finish(
-        self, operation_id: str, *, state: str = "finished", persist: bool = True
-    ) -> None:
-        self.finished.append((operation_id, state, persist))
-
-    def authority_for(self, operation_id: str) -> str | None:
-        return self.authority
-
-    def requires_verification(self, operation_id: str | None = None) -> bool:
-        return self.verify_authority
+    operation_id = OPERATION
 
 
 def _config(tmp_path: Path, *, verify_authority: bool):

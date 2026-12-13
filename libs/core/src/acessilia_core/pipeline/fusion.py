@@ -26,6 +26,7 @@ from acessilia_core.manifest.toolbox_fusion_candidate import (
 )
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.operations.fusion import DualFusionUnavailable, extract_dual_payloads
+from acessilia_sdk.toolbox import ToolboxContractViolation
 from acessilia_sdk.toolbox.clients import ToolboxStructureClient
 from docstruct.fusion.payload import (
     fuse_extraction_payloads as _docstruct_fuse_extraction_payloads,
@@ -79,9 +80,25 @@ async def extract_fused(
     and logs which provider failed. If both fail, logs both errors and raises
     :class:`~acessilia_sdk.toolbox.errors.ToolboxProviderUnavailable`.
     Unexpected errors propagate unchanged.
+
+    Verified pilot: with ``toolbox.verify_authority`` the source file is never
+    sent. The extraction has to reference the artifact the structure extractor
+    stored, and a missing artifact becomes a provider error instead of a
+    re-upload -- the SDK only falls back when it receives ``file_path``
+    (#1202), the same contract the single extraction keeps in
+    ``toolbox_extractor_fallback``. Without an artifact id there is nothing to
+    reference, so the call is refused before any client is built, like the
+    extractor's own verified-pilot check.
     """
+    if toolbox.verify_authority and artifact_id is None:
+        raise ToolboxContractViolation(
+            "The verified pilot requires an artifact id; direct file submission is unsupported"
+        )
     primary = primary_provider or toolbox.providers["toolbox_provider"]
     secondary = secondary_provider
+    # The SDK re-sends the source on artifact-not-found whenever it has one;
+    # under verification the stored artifact is the only accepted input.
+    source = None if toolbox.verify_authority else file_path
 
     async with AsyncExitStack() as stack:
         primary_client = _structure_client(primary, toolbox)
@@ -92,7 +109,7 @@ async def extract_fused(
             extraction = await extract_dual_payloads(
                 primary_client,
                 secondary_client,
-                file_path,
+                source,
                 artifact_id=artifact_id,
                 language=language,
                 use_remote_cache=toolbox.use_remote_cache,

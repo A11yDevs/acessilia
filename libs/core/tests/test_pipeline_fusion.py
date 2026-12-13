@@ -273,8 +273,14 @@ class _RecordingToolbox:
     provider received the document. State lives on the instance, so every
     test gets its own recorder."""
 
-    def __init__(self, *, missing_artifact: bool = False):
+    def __init__(
+        self,
+        *,
+        missing_artifact: bool = False,
+        missing_providers: set[str] | None = None,
+    ):
         self.missing_artifact = missing_artifact
+        self.missing_providers = set(missing_providers or ())
         self.calls: list[tuple[str, str | None, object]] = []
 
     def __call__(self, provider: str = "docling", _toolbox=None, **kw):
@@ -292,7 +298,11 @@ class _RecordingClient:
         from acessilia_sdk.toolbox import ToolboxArtifactNotFound
 
         self._recorder.calls.append((self.provider, artifact_id, file_path))
-        if artifact_id and self._recorder.missing_artifact:
+        missing = (
+            self._recorder.missing_artifact
+            or self.provider in self._recorder.missing_providers
+        )
+        if artifact_id and missing:
             raise ToolboxArtifactNotFound("artifact expired")
         return _payload([_el(f"texto {self.provider}", 0)])
 
@@ -340,6 +350,80 @@ async def test_extract_fused_uploads_when_the_artifact_is_gone(monkeypatch):
             (provider, "art-1", None),
             (provider, None, Path("doc.pdf")),
         ]
+
+
+@pytest.mark.asyncio
+async def test_extract_fused_verified_never_resends_the_source(monkeypatch):
+    """#1202: the verified pilot forbids direct file submission.
+
+    A missing artifact is a provider failure; it is never a second send with
+    the source file, whichever provider answered it.
+    """
+    from acessilia_sdk.operations.fusion import DualFusionUnavailable
+    from acessilia_sdk.toolbox import ToolboxArtifactNotFound
+
+    toolbox = _RecordingToolbox(missing_artifact=True)
+    monkeypatch.setattr("acessilia_core.pipeline.fusion._structure_client", toolbox)
+
+    with pytest.raises(DualFusionUnavailable) as raised:
+        await extract_fused(
+            "doc.pdf",
+            primary_provider="docling",
+            secondary_provider="mineru",
+            artifact_id="art-1",
+            toolbox=toolbox_config(verify_authority=True),
+        )
+
+    assert sorted(toolbox.calls) == [
+        ("docling", "art-1", None),
+        ("mineru", "art-1", None),
+    ]
+    assert raised.value.artifact_fallbacks == ()
+    assert all(
+        isinstance(error, ToolboxArtifactNotFound)
+        for error in raised.value.failures.values()
+    )
+
+
+@pytest.mark.asyncio
+async def test_extract_fused_verified_never_resends_for_one_missing_provider(monkeypatch):
+    """#1202: one missing artifact degrades to the survivor, without a resend."""
+    toolbox = _RecordingToolbox(missing_providers={"mineru"})
+    monkeypatch.setattr("acessilia_core.pipeline.fusion._structure_client", toolbox)
+
+    result = await extract_fused(
+        "doc.pdf",
+        primary_provider="docling",
+        secondary_provider="mineru",
+        artifact_id="art-1",
+        toolbox=toolbox_config(verify_authority=True),
+    )
+
+    # The survivor is the primary's payload, since the secondary lost its artifact.
+    assert [el["text"] for el in result["document"]["elements"]] == ["texto docling"]
+    assert sorted(toolbox.calls) == [
+        ("docling", "art-1", None),
+        ("mineru", "art-1", None),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_extract_fused_verified_requires_the_artifact(monkeypatch):
+    """#1202: without an artifact the verified pilot has nothing to send."""
+    from acessilia_sdk.toolbox import ToolboxContractViolation
+
+    toolbox = _RecordingToolbox()
+    monkeypatch.setattr("acessilia_core.pipeline.fusion._structure_client", toolbox)
+
+    with pytest.raises(ToolboxContractViolation, match="artifact id"):
+        await extract_fused(
+            "doc.pdf",
+            primary_provider="docling",
+            secondary_provider="mineru",
+            toolbox=toolbox_config(verify_authority=True),
+        )
+
+    assert toolbox.calls == []
 
 
 @pytest.mark.asyncio

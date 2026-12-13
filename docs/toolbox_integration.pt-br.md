@@ -648,6 +648,11 @@ Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 > falhar ou degradar, como faz a fusão dual do SDK. Os providers que precisaram
 > disso ficam na configuração da execução como `artifact_fallbacks` (#902).
 >
+> No piloto verificado (`TOOLBOX_VERIFY_AUTHORITY=true`) nenhum dos dois caminhos
+> reenvia o arquivo-fonte: um artifact ausente faz aquele provider falhar ou
+> degradar em vez de enviar o arquivo, e a fusão recusa rodar sem `artifact_id`
+> (#1202, #1203).
+>
 > Em `FUSION_MODE=dual`, uma falha de provider de qualquer um dos dois degrada
 > a extração para o outro: timeout, indisponibilidade, um erro HTTP não mapeado
 > (como 500) ou uma violação de contrato. A violação de contrato é específica do

@@ -86,6 +86,7 @@ from acessilia_core.pipeline.toolbox_fusion_compare import (
 )
 from acessilia_core.ports import RunPorts
 from acessilia_core.run_identity import fusion_reuse_identity
+from acessilia_core.toolbox.toolbox_client import resume_config
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import (
     ToolboxAuthorityMismatch,
@@ -473,7 +474,14 @@ def _obtain_fusion_payload(
     *,
     source_path: Path,
     artifact_id: str | None,
+    toolbox: ToolboxConfig,
 ) -> FusionPayloadSource:
+    """The reusable fusion record, or a new dual extraction with ``toolbox``.
+
+    ``toolbox`` is the run's effective config (already elevated by
+    :func:`~acessilia_core.toolbox.toolbox_client.resume_config`), so a resumed
+    verified operation keeps the no-resend guard of ``extract_fused``.
+    """
     source = _reusable_fusion_payload_source(manifest, config)
     if source is not None:
         return source
@@ -487,7 +495,7 @@ def _obtain_fusion_payload(
             source_path,
             artifact_id=artifact_id,
             secondary_provider=secondary,
-            toolbox=config.toolbox,
+            toolbox=toolbox,
         )
     else:
         payload = _run_extract_fused(
@@ -495,7 +503,7 @@ def _obtain_fusion_payload(
             artifact_id=artifact_id,
             policy=policy,
             secondary_provider=secondary,
-            toolbox=config.toolbox,
+            toolbox=toolbox,
         )
     return FusionPayloadSource(payload=payload, producer="core-local")
 
@@ -552,7 +560,8 @@ def _fusion_payload_problem(payload: dict[str, Any]) -> MethodResult | None:
 
 
 def _handle_dual_provider_fusion_method(
-    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig
+    manifest: ProcessingManifest, obligation_id: str, *,
+    config: CoreConfig, ports: RunPorts,
 ) -> MethodResult:
     """Fuse two providers (docling+mineru) for the target obligation.
 
@@ -577,7 +586,8 @@ def _handle_dual_provider_fusion_method(
     own contract's invariants), not a quality gap the executor's
     alternative-method replan (``single-provider``) should recover from
     (ADR-0040, #1003). The executor's own no-replan handling for these types
-    lives in ``ExecutorAgent._run_obligation_handler``.
+    lives in ``ExecutorAgent._run_obligation_handler``. ``ports`` keeps a
+    recovered verified profile through :func:`resume_config` (#1202, #1203).
     """
     obligation = next(
         (o for o in manifest.obligations if o.id == obligation_id), None
@@ -589,7 +599,11 @@ def _handle_dual_provider_fusion_method(
     artifact_id = _source_artifact_id(manifest)
     try:
         source = _obtain_fusion_payload(
-            manifest, config, source_path=source_path, artifact_id=artifact_id
+            manifest,
+            config,
+            source_path=source_path,
+            artifact_id=artifact_id,
+            toolbox=resume_config(config.toolbox, ports.operations),
         )
     # Authority refusals must reach the executor without alternative-method recovery.
     except (

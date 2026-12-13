@@ -641,6 +641,11 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 > degrading, as the SDK's dual fusion does. The providers that needed it are
 > recorded in the run configuration as `artifact_fallbacks` (#902).
 >
+> In the verified pilot (`TOOLBOX_VERIFY_AUTHORITY=true`) neither path re-sends
+> the source file: a missing artifact makes that provider fail or degrade
+> instead of uploading the file, and the fusion refuses to run without an
+> `artifact_id` (#1202, #1203).
+>
 > In `FUSION_MODE=dual`, a provider failure of either provider degrades the
 > extraction to the other one: a timeout, an unavailable instance, an unmapped
 > HTTP error such as 500, or a contract violation. A contract violation is
