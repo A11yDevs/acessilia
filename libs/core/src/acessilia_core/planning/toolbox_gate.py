@@ -431,6 +431,11 @@ class AvailabilityDecision:
     #: Why the optional report could not be completed, when evidence is
     #: missing or does not cover a later call. ``None`` means complete.
     report_partial_reason: str | None = None
+    #: The decisions earlier plans of the run were made under, oldest first,
+    #: each with the plan it explains and the failed methods that triggered
+    #: the refresh (``planning.catalogue_refresh``, #940). Empty until a
+    #: replan replaces the decision; only serialized when not empty.
+    superseded: tuple[dict[str, Any], ...] = ()
 
     @property
     def enforced(self) -> bool:
@@ -511,6 +516,8 @@ class AvailabilityDecision:
             ]
         if self.report_partial_reason is not None:
             metadata["report_partial_reason"] = self.report_partial_reason
+        if self.superseded:
+            metadata["superseded_decisions"] = [dict(item) for item in self.superseded]
         return metadata
 
     @classmethod
@@ -540,6 +547,7 @@ class AvailabilityDecision:
             document_filtered=bool(metadata.get("document_filtered", False)),
             optional_evidence=_restored_evidence(metadata.get("optional_evidence")),
             report_partial_reason=metadata.get("report_partial_reason"),
+            superseded=tuple(dict(item) for item in metadata.get("superseded_decisions") or ()),
         )
 
 

@@ -90,6 +90,7 @@ from acessilia_core.pipeline.retired_checkpoints import (
     resumed_without_retired,
 )
 from acessilia_core.planning import toolbox_gate
+from acessilia_core.planning.catalogue_refresh import refresh_for_replan
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.engine import (
     CatalogueFacts,
@@ -612,6 +613,7 @@ class PddlAccessibilityOrchestrator:
                 ],
                 replan_required=bool(execution_state.get("replan_required")),
                 remaps=list(execution_state.get("remaps") or []),
+                context_changes=execution_state.get("context_changes"),
             )
             # Reuse the executor's existing sequence/count guards before
             # recording provenance; direct executor callers are checked too.
@@ -783,6 +785,8 @@ class PddlAccessibilityOrchestrator:
             )
             # The new plan applies to the manifest the execution just produced.
             planning_manifest = manifest
+            if kind == "failure":  # the only replan that may observe the catalogue again (#940)
+                availability = await refresh_for_replan(availability, execution_report, planning_manifest, config, plan)
             availability = refresh_availability(availability, planning_manifest, config)
             plan, comparison = await run_blocking(
                 self._build_plan,

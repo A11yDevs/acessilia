@@ -40,6 +40,7 @@ from acessilia_core.execution.models import (
     ReportStatus,
     StepStatus,
 )
+from acessilia_core.execution.plan_context import ContextLog, context_revisions
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import (
@@ -94,6 +95,10 @@ class ExecutionResume:
     #: checkpoint from before 0.3.23 has none: a split before it then reads
     #: as a retarget, and costs one replan.
     remaps: list[dict[str, list[str]]] = field(default_factory=list)
+    #: Element id -> the obligations whose steps changed its context before
+    #: the interruption (``plan_context``, PL-01). ``None`` for a checkpoint
+    #: from before the record: the changes it carries are not attributed.
+    context_changes: dict[str, list[str]] | None = None
 
 
 class MethodRegistry:
@@ -142,6 +147,8 @@ class _ExecutionState:
     #: changed under the same id is stale.
     planned: dict[str, _Applicability] = field(default_factory=dict)
     selected_obligations: frozenset[str] = field(default_factory=frozenset)
+    #: The targets' context at planning and who changed it (PL-01).
+    context: ContextLog | None = None
 
 
 class _SkipStep(Exception):
@@ -272,6 +279,9 @@ class ExecutorAgent:
             progress=progress,
             planned=_planned_applicability(manifest),
             selected_obligations=frozenset(plan.selected_obligations),
+            context=ContextLog.start(
+                manifest, resume.context_changes if resume is not None else None
+            ),
         )
         if len(results) < len(plan.steps):
             workflow = self.build_workflow(
@@ -598,6 +608,8 @@ class ExecutorAgent:
                     obligation_id=obligation_id, waiting=", ".join(waiting)
                 )
             )
+        if obligation_id in state.planned:
+            _check_context(state, obligation)
         return obligation
 
     def _mark_obligation_failed(
@@ -630,7 +642,22 @@ class ExecutorAgent:
         if state.dry_run:
             obligation.status = "satisfied"
             return t(EXE_DRY_RUN_SIMULATED)
-        return self._run_obligation_handler(obligation, step.method, state, artifact_ids)
+        before = context_revisions(state.manifest)
+        remaps_before = len(structural_remaps(state.manifest))
+        try:
+            return self._run_obligation_handler(obligation, step.method, state, artifact_ids)
+        finally:
+            # Whatever the outcome, what this step changed is its effect.
+            if state.context is not None:
+                remapped = {
+                    element_id
+                    for mapping in structural_remaps(state.manifest)[remaps_before:]
+                    for source, parts in mapping.items()
+                    for element_id in (source, *parts)
+                }
+                state.context.record(
+                    obligation.id, before, context_revisions(state.manifest), remapped
+                )
 
     def _run_obligation_handler(
         self,
@@ -817,6 +844,19 @@ class ExecutorAgent:
             )
 
 
+def _check_context(state: _ExecutionState, obligation: Obligation) -> None:
+    """Skip a step whose target a step that is not one of its predecessors
+    changed under the same id and type (PL-01, ``plan_context``): only this
+    step is stale, the others keep running, and the replan decides again."""
+    if state.context is None:
+        return
+    stale = state.context.stale_targets(state.manifest, obligation)
+    if stale:
+        logger.info("PDDL: obligation {} targets changed by another step: {}", obligation.id, stale)
+        state.replan_required = True
+        raise _SkipStep(t(EXE_OBLIGATION_CHANGED).format(obligation_id=obligation.id))
+
+
 class _Applicability(NamedTuple):
     """What made a step's method applicable to its obligation in the plan's
     manifest (#832, #843)."""
@@ -891,4 +931,6 @@ def _execution_snapshot(plan: NominalPlan, state: _ExecutionState) -> dict[str, 
         "replan_required": state.replan_required,
         # The splits and joins so far, so a resume tells them from a retarget (#843).
         "remaps": structural_remaps(state.manifest),
+        # Who changed which target's context, so a resume keeps it (PL-01).
+        "context_changes": state.context.to_snapshot() if state.context is not None else {},
     }
