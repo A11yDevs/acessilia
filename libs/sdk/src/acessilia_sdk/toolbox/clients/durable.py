@@ -193,7 +193,10 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
                 "unresolved", operation_id, named, http_status=status, code=code,
                 detail=f"authority not confirmed: {exc}",
             )
-        if status == 409 and code in {"operation_conflict", "authority_mismatch"}:
+        # authority_mismatch is deliberately absent: it is contradictory evidence
+        # about which store holds the operation (even if the header names our own
+        # authority) and fails closed to the final unresolved outcome with its code.
+        if status == 409 and code == "operation_conflict":
             return DurableOutcome(
                 "conflict", operation_id, authority, http_status=status, code=code,
                 detail=_message(payload),

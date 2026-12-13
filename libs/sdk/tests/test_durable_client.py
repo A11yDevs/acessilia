@@ -114,13 +114,28 @@ async def test_identical_replay_is_observed_not_reexecuted() -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-@pytest.mark.parametrize("code", ["operation_conflict", "authority_mismatch"])
-async def test_conflict_leaves_the_original_untouched(code: str) -> None:
+async def test_conflict_leaves_the_original_untouched() -> None:
     route = respx.post(PRIMARY + SUBMIT).mock(
-        return_value=httpx.Response(409, json={"code": code, "message": "no"}, headers=H)
+        return_value=httpx.Response(
+            409, json={"code": "operation_conflict", "message": "no"}, headers=H
+        )
     )
     outcome = await _submit(_client(), _Journal())
-    assert (outcome.disposition, outcome.code) == ("conflict", code)
+    assert (outcome.disposition, outcome.code) == ("conflict", "operation_conflict")
+    assert route.call_count == 1
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_authority_mismatch_naming_our_own_authority_fails_closed() -> None:
+    route = respx.post(PRIMARY + SUBMIT).mock(
+        return_value=httpx.Response(
+            409, json={"code": "authority_mismatch", "message": "no"}, headers=H
+        )
+    )
+    outcome = await _submit(_client(), _Journal())
+    assert outcome.unresolved and outcome.code == "authority_mismatch"
+    assert outcome.http_status == 409 and outcome.operation_id == OP
     assert route.call_count == 1
 
 
