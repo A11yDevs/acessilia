@@ -44,10 +44,10 @@ consumer seam. Residual risk: on the production path a plan outside the
 obligation's targets is rejected by the Core, not by the capability, so the two
 guards cannot fail independently.
 
-``detect_heading_gaps`` is published by the same capability, but this phase
-does not consume it: ``D-F2-1`` Option A keeps the Core's
-``manifest/builder._local_heading_gaps`` fallback behind the F1a facts
-correlation guard, unchanged.
+``detect_heading_gaps`` is consumed by
+:mod:`acessilia_core.manifest.heading_gaps`: the manifest builder projects its
+answer only when the F1a ``heading_gaps`` facts are absent or no longer
+correlate with the document's elements (``D-F2-1`` Option A, #1119 follow-on).
 """
 
 from __future__ import annotations
@@ -72,6 +72,7 @@ from acessilia_core.manifest.structure_repair_wire import (
     BlockInput as BlockInput,
     BoundedRequests,
     ExcludedUnit as ExcludedUnit,
+    HeadingGap as HeadingGap,
     HeadingInput as HeadingInput,
     HeadingUpdate as HeadingUpdate,
     LimitKind as LimitKind,
@@ -92,10 +93,12 @@ from acessilia_core.manifest.structure_repair_wire import (
     block_payload as block_payload,
     bounded_requests as bounded_requests,
     check_dry_run,
+    heading_gap_requests,
     heading_requests,
     join_tail_requests,
     line_number_requests,
     parse_chunk_verse,
+    parse_detect_heading_gaps,
     parse_extract_line_numbers,
     parse_join_tail,
     parse_repair_headings,
@@ -327,6 +330,28 @@ def repair_headings(
     return tuple(update for updates in parsed for update in updates)
 
 
+def detect_heading_gaps(
+    headings: Sequence[HeadingInput], *, toolbox: ToolboxConfig
+) -> tuple[HeadingGap, ...]:
+    """``detect_heading_gaps`` over the document's whole heading sequence.
+
+    Detection only -- it mutates nothing -- so it probes the same engine the
+    heading repair applies with ``dry_run=True``. The sequence is atomic for
+    the same reason ``repair_headings`` is
+    (:func:`acessilia_core.manifest.structure_repair_wire.heading_gap_requests`).
+    """
+    expected = tuple(headings)
+    bounded = heading_gap_requests(expected)
+    parsed = execute_requests(
+        toolbox,
+        bounded.requests,
+        operation="detect_heading_gaps",
+        dry_run=True,
+        parse=parser_for_request(expected, lambda heading: heading.id, parse_detect_heading_gaps),
+    )
+    return tuple(gap for gaps in parsed for gap in gaps)
+
+
 def extract_line_numbers(
     blocks: Sequence[BlockInput], *, toolbox: ToolboxConfig
 ) -> tuple[LineNumbersResult, ...]:
@@ -431,6 +456,7 @@ __all__ = [
     "BlockInput",
     "BoundedRequests",
     "ExcludedUnit",
+    "HeadingGap",
     "HeadingInput",
     "HeadingUpdate",
     "LimitKind",
@@ -451,10 +477,12 @@ __all__ = [
     "bounded_requests",
     "call_operation",
     "chunk_verse",
+    "detect_heading_gaps",
     "execute_requests",
     "extract_line_numbers",
     "join_tail",
     "parse_chunk_verse",
+    "parse_detect_heading_gaps",
     "parse_extract_line_numbers",
     "parse_join_tail",
     "parse_repair_headings",

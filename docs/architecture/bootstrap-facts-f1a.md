@@ -33,7 +33,7 @@ follows.
 | --- | --- | --- | --- |
 | `docstruct.fusion.payload.normalize_element_ids`, called from `_prepare_manifest_data` | `libs/core/src/acessilia_core/manifest/builder.py:318` (pre-change) | Fills a usable id on every element missing one and rebuilds each page's `element_ids` from the final elements. Structural identity. | Pure `docstruct` document computation, called directly by Core. ADR-0032 reserves this to the Toolbox. |
 | `docstruct.geometry.order_reading_items`/`reading_role`, called from `_refine_reading_order` | `libs/core/src/acessilia_core/manifest/builder.py:482-508` (pre-change) | Orders elements by page, role (header/footer/body/group) and box position; renumbers `reading_order` from 1. Runs only when the caller requested `refine_reading_order=True` (an optional layout). | Pure `docstruct` document computation, called directly by Core. |
-| `docstruct.sections.find_heading_gaps`, called from `_derive_heading_gap_needs` | `libs/core/src/acessilia_core/manifest/builder.py:601-645` (pre-change) | Finds every heading/title whose level breaks the `[1, 2, min(previous+1,6)]` hierarchy rule. | Pure `docstruct` document computation, called directly by Core. The *projection* of each gap into an `Observation`/`Obligation` (`heading-hierarchy-gap` / `repair-heading-hierarchy`, admissible methods, costs, rationale) is Core's own logical work and stays in Core either way. |
+| `docstruct.sections.find_heading_gaps`, called from `_derive_heading_gap_needs` | `libs/core/src/acessilia_core/manifest/builder.py:601-645` (pre-change) | Finds every heading/title whose level breaks the `[1, 2, min(previous+1,6)]` hierarchy rule. | Pure `docstruct` document computation, called directly by Core. The *projection* of each gap into an `Observation`/`Obligation` (`heading-hierarchy-gap` / `repair-heading-hierarchy`, admissible methods, costs, rationale) is Core's own logical work and stays in Core either way. The computation itself is `document.structure.repair@1`'s `detect_heading_gaps` since the #1119 follow-on (`manifest/heading_gaps.py`). |
 | `split_across_slides`/`structure_as_slides`, `acessilia_core/manifest/slides.py` (750+ lines), called from `_apply_layout_passes` when `presentation=True` | `libs/core/src/acessilia_core/manifest/builder.py:383-407` | Slide title detection, per-slide H2 insertion, visual-slide classification, figure-label folding/absorption and picture merging. Uses `docstruct.geometry`/`docstruct.fusion.similarity` primitives (pure boxes/areas), but the slide-structuring *decisions* (thresholds, title/label heuristics) are Core-authored and operate directly on `ManifestElement`/`ProcessingManifest`, writing metadata (`figure_labels`, `slide_role`, `merged_picture_ids`) later obligations and prompts consume. | Document computation that belongs in the Toolbox per the architecture, but far more entangled with Core's typed model and obligation-facing metadata than the other three. **Out of scope for this facts version** -- see "Not covered" below. |
 | `_check_page_limit`/`_check_page_limit_before_extraction` (`pipeline/orchestrator.py`) | n/a | Compares the extracted/inspected page count against the configured admission limit. | Confirmed Core admission policy, no document computation. Not touched. |
 | Extraction call itself (`ToolboxManifestExtractor.extract`, `manifest/toolbox_extractor.py`) | n/a | Calls the Toolbox's `document.structure.extract` capability (mono or dual-provider) and routes/fuses pages. | Bootstrap operation, stays in Core per #1068 ("initial extraction is a bootstrap operation"). Not touched; F1b/F2 own the fusion semantics. |
@@ -85,11 +85,12 @@ builder:
   (including an empty list, which is itself a fact: no gap found) *and*
   every fact still correlates with the manifest's actual elements at
   projection time -- a known `title`/`heading` id at the level the fact
-  reports -- they replace the `find_heading_gaps` call; the projection into
+  reports -- they replace the capability call; the projection into
   `Observation`/`Obligation` is unchanged and shared by both paths, so the
   two can never drift in the shape of what they emit. A fact that fails
-  that correlation falls back to the local computation for the whole block
-  instead of projecting a dangling target
+  that correlation falls back to `document.structure.repair@1`'s
+  `detect_heading_gaps` for the whole block instead of projecting a
+  dangling target
   ([RV-02](#correlation-with-the-final-representation-rv-01-rv-02-rv-03-rv-06)).
 - `pipeline/fusion.py::apply_page_routes`, called by
   `ToolboxManifestExtractor._fuse_dual_extractions`: when routing actually
@@ -187,14 +188,14 @@ default behavior with facts absent.
   after `ProcessingManifest.model_validate` already ran, past the model's
   own reference checks, so a dangling target would reach the manifest
   silently. `_derive_heading_gap_needs` now checks each fact
-  (`_heading_gap_facts_correlate`) against the manifest's actual elements at
-  the point the facts are projected -- after any split/slide-restructuring
-  pass -- and requires more than id membership: the target must still be a
-  `title`/`heading` element at the level the fact reports (ADR-0032:
-  correlate beyond the target id). Any fact that fails this falls back to
-  the local `find_heading_gaps` computation for the whole block. Guarded by
-  `test_heading_gap_facts_naming_an_unknown_element_fall_back_to_local_detection`
-  and `test_heading_gap_facts_with_a_level_mismatch_fall_back_to_local_detection`.
+  (`manifest/heading_gaps.py::correlates`) against the manifest's actual
+  elements at the point the facts are projected -- after any
+  split/slide-restructuring pass -- and requires more than id membership:
+  the target must still be a `title`/`heading` element at the level the fact
+  reports (ADR-0032: correlate beyond the target id). Any fact that fails
+  this asks the capability for the whole block instead. Guarded by
+  `test_heading_gap_facts_naming_an_unknown_element_fall_back_to_the_capability`
+  and `test_heading_gap_facts_with_a_level_mismatch_fall_back_to_the_capability`.
 - **Failure mode per fact type (AR-01).** The two correlated facts check the
   same way and fail differently, in proportion to their blast radius.
   `_apply_reading_order_facts` raises on an id-set mismatch, because a
@@ -203,8 +204,8 @@ default behavior with facts absent.
   document again, so Core has no way to detect it after the fact and must
   stop. `_derive_heading_gap_needs` falls back silently instead, because an
   unapplied heading-gap fact only forgoes an optimization that
-  `find_heading_gaps` recomputes safely and cheaply from the same elements,
-  for the whole block and without a partial result. A third correlated fact
+  `document.structure.repair@1`'s `detect_heading_gaps` recomputes safely
+  from the same elements, for the whole block and without a partial result. A third correlated fact
   type added under ADR-0032 follows the same rule: raise when applying a
   stale fact could corrupt the document, fall back only when the local
   computation is a safe and complete substitute for the fact itself.
@@ -212,24 +213,23 @@ default behavior with facts absent.
   fact's call is suppressed and one output slice, not that a facts-supplied
   manifest actually equals the locally computed one, which is what MG-01
   asks ("verify reported facts, stable identities and page scope").
-  `test_facts_present_manifest_matches_the_locally_computed_manifest`
+  `test_facts_present_manifest_matches_the_capability_computed_manifest`
   compares element ids and order, page `element_ids`, observation and
   obligation ids and the summary between a facts-absent manifest and one
   built from facts equivalent to the local computation's own output, for
   both the default layout and `refine_reading_order=True`.
-- **RV-06 -- rescue's residual local computation.** `pipeline/handlers/rescue.py`'s
-  `_add_restored_needs` calls `_derive_processing_needs(manifest.elements)`
-  with no `heading_gap_facts`, so `find_heading_gaps` still runs locally
-  there after bootstrap. This is intentional, not an oversight: rescue
-  restores a block a routed page lost, which the Toolbox never saw when it
-  would have computed bootstrap-time facts, so any such fact is already
-  stale the moment rescue adds that element. Passing the bootstrap-time
-  facts through would be incorrect, not merely incomplete. This remains the
-  named residual entry point MG-07.7 requires (retirement covers every
-  supported entry point and recovery path): heading-gap retirement does not
-  cover the rescue path, and it is explicitly assigned to F2 rather than
-  this slice. Locked in by
-  `test_restoring_a_heading_recomputes_heading_gaps_locally_not_from_bootstrap_facts`
+- **RV-06 -- rescue's post-splice recomputation (retired by the #1119 follow-on).**
+  `pipeline/handlers/rescue.py`'s `_add_restored_needs` calls
+  `_derive_processing_needs(manifest.elements, toolbox=config.toolbox)` with
+  no `heading_gap_facts`: rescue restores a block a routed page lost, which
+  the Toolbox never saw when it would have computed bootstrap-time facts, so
+  any such fact is already stale the moment rescue adds that element.
+  Passing the bootstrap-time facts through would be incorrect, not merely
+  incomplete. The re-derivation now asks
+  `document.structure.repair@1`'s `detect_heading_gaps` for the post-splice
+  heading sequence instead of running `docstruct` locally, so heading-gap
+  retirement covers this entry point too (MG-07.7). Locked in by
+  `test_restoring_a_heading_recomputes_heading_gaps_through_the_capability_not_from_bootstrap_facts`
   in `libs/core/tests/test_page_normalization.py`.
 
 ## Not covered by this slice

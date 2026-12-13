@@ -125,6 +125,15 @@ class HeadingUpdate:
 
 
 @dataclass(frozen=True)
+class HeadingGap:
+    """One heading whose level breaks the hierarchy, and the levels around it."""
+
+    element_id: str
+    previous_level: int
+    current_level: int
+
+
+@dataclass(frozen=True)
 class LineNumbersResult:
     """``extract_line_numbers`` for one block."""
 
@@ -281,6 +290,12 @@ def repair_headings_request(
     }
 
 
+def detect_heading_gaps_request(headings: Sequence[HeadingInput], *, dry_run: bool) -> dict[str, Any]:
+    """The heading-gap detection: the same heading sequence, no repair applied."""
+    items = [{"id": h.id, "type": h.type, "hierarchy_level": h.hierarchy_level} for h in headings]
+    return {**_base("detect_heading_gaps", dry_run=dry_run), "headings": items}
+
+
 def extract_line_numbers_request(
     blocks: Sequence[BlockInput], *, dry_run: bool
 ) -> dict[str, Any]:
@@ -430,20 +445,13 @@ def bounded_requests(
     return BoundedRequests(requests=tuple(requests), excluded=tuple(excluded))
 
 
-def heading_requests(
-    headings: Sequence[HeadingInput], *, dry_run: bool
-) -> BoundedRequests:
-    """The one request of the document-global heading sequence.
+def _atomic_heading_request(headings: Sequence[HeadingInput], document: dict[str, Any]) -> BoundedRequests:
+    """The heading sequence's one request: document-global, so never split.
 
-    ``repair_headings`` is sequential over the whole document -- the capability
-    forces its first heading to level 1 and demotes a title only after the
-    first one -- and its contract carries no state between calls, so a
-    sequence split across requests would be reset at each boundary. It is
-    therefore atomic: one request, and one that does not fit the published
-    bounds is refused (:class:`StructureRepairRequestTooLarge`) instead of
-    being repaired in silence with corrupted levels.
+    A sequence that does not fit the published bounds is refused
+    (:class:`StructureRepairRequestTooLarge`) instead of answered in silence
+    with corrupted levels.
     """
-    document = repair_headings_request(headings, dry_run=dry_run)
     size = serialized_bytes(document)
     if len(headings) > MAX_ITEMS or size > MAX_PAYLOAD_BYTES:
         raise StructureRepairRequestTooLarge(
@@ -452,6 +460,16 @@ def heading_requests(
             "request bounds and is never split"
         )
     return BoundedRequests(requests=(document,))
+
+
+def heading_requests(headings: Sequence[HeadingInput], *, dry_run: bool) -> BoundedRequests:
+    """The heading repair's atomic request (see :func:`_atomic_heading_request`)."""
+    return _atomic_heading_request(headings, repair_headings_request(headings, dry_run=dry_run))
+
+
+def heading_gap_requests(headings: Sequence[HeadingInput], *, dry_run: bool = True) -> BoundedRequests:
+    """Heading-gap detection's atomic request, over the same sequence."""
+    return _atomic_heading_request(headings, detect_heading_gaps_request(headings, dry_run=dry_run))
 
 
 def line_number_requests(
@@ -651,6 +669,29 @@ def parse_repair_headings(
     return tuple(updates)
 
 
+def parse_detect_heading_gaps(
+    document: dict[str, Any], headings: Sequence[HeadingInput]
+) -> tuple[HeadingGap, ...]:
+    """The gaps, each naming a submitted heading at most once (a subset, not all)."""
+    submitted = {heading.id for heading in headings}
+    gaps = [
+        HeadingGap(
+            element_id=_checked(item, "element_id", "heading gap", str),
+            previous_level=_checked(item, "previous_level", "heading gap", int),
+            current_level=_checked(item, "current_level", "heading gap", int),
+        )
+        for item in _list_field(document, "heading_gaps")
+    ]
+    unknown = sorted({gap.element_id for gap in gaps} - submitted)
+    if unknown:
+        raise ToolboxProviderOutputInvalid(
+            f"The Toolbox structure repair answered heading gaps for ids this call did not send ({unknown})"
+        )
+    if len({gap.element_id for gap in gaps}) != len(gaps):
+        raise ToolboxProviderOutputInvalid("The Toolbox structure repair answered duplicate heading gaps")
+    return tuple(gaps)
+
+
 def parse_extract_line_numbers(
     document: dict[str, Any], blocks: Sequence[BlockInput]
 ) -> tuple[LineNumbersResult, ...]:
@@ -812,6 +853,7 @@ __all__ = [
     "BlockInput",
     "BoundedRequests",
     "ExcludedUnit",
+    "HeadingGap",
     "HeadingInput",
     "HeadingUpdate",
     "LimitKind",
@@ -833,12 +875,15 @@ __all__ = [
     "bounded_requests",
     "chunk_verse_request",
     "check_dry_run",
+    "detect_heading_gaps_request",
     "extract_line_numbers_request",
+    "heading_gap_requests",
     "heading_requests",
     "join_tail_request",
     "join_tail_requests",
     "line_number_requests",
     "parse_chunk_verse",
+    "parse_detect_heading_gaps",
     "parse_extract_line_numbers",
     "parse_join_tail",
     "parse_repair_headings",

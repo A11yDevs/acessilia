@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from pddl_support import build_element, build_manifest, build_obligation
+from structure_repair_support import structure_toolbox
 
 from acessilia_core.execution.executor import ExecutorAgent, MethodRegistry
 from acessilia_core.execution.models import MethodResult
@@ -132,28 +133,32 @@ def test_restored_prose_forms_a_new_cohort_without_renormalizing_old_targets():
     completed = build_obligation("normalize-text", ["old"], ["norm-fix"])
     completed.status = "satisfied"
     manifest = build_manifest([old, restored], [completed])
-    _add_restored_needs(manifest, [restored], legacy_unicode_repair="off")
+    _add_restored_needs(
+        manifest, [restored], legacy_unicode_repair="off", toolbox=structure_toolbox()
+    )
     goals = [item for item in manifest.obligations if item.kind == "normalize-text"]
     assert [(item.target_ids, item.status) for item in goals] == [(["old"], "satisfied"), (["restored"], "candidate")]
 
 
-def test_restoring_a_heading_recomputes_heading_gaps_locally_not_from_bootstrap_facts():
+def test_restoring_a_heading_recomputes_heading_gaps_through_the_capability_not_from_bootstrap_facts(
+    structure_repair,
+):
     """RV-06 (#804 F1a): a routed page's lost block was never seen by the
     Toolbox at bootstrap time, so any heading-gap fact it published then is
     already stale once rescue restores a heading here -- Core cannot ask a
     bootstrap-time fact about an element the Toolbox never extracted.
     ``_add_restored_needs`` calls ``_derive_processing_needs`` with no
     ``heading_gap_facts`` by design, not by omission: this locks in that the
-    rescue path keeps finding a real gap the local computation introduces,
-    documented as residual F2 migration debt in
-    docs/architecture/bootstrap-facts-f1a.md rather than left unretired by
-    oversight.
+    rescue path asks ``document.structure.repair@1``'s ``detect_heading_gaps``
+    for the post-splice heading sequence and keeps finding a real gap.
     """
     title = _element("title", kind="title")
     restored = _element("restored-heading", kind="heading")
     restored.hierarchy_level = 3  # a level-3 heading right after a title is a gap
     manifest = build_manifest([title, restored], [])
-    _add_restored_needs(manifest, [restored], legacy_unicode_repair="off")
+    _add_restored_needs(
+        manifest, [restored], legacy_unicode_repair="off", toolbox=structure_toolbox()
+    )
     gaps = [ob for ob in manifest.obligations if ob.kind == "repair-heading-hierarchy"]
     assert [ob.target_ids for ob in gaps] == [["restored-heading"]]
 

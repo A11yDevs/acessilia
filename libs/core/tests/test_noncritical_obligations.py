@@ -17,6 +17,7 @@ from pddl_support import (
     build_obligation,
     build_orchestrator,
 )
+from structure_repair_support import structure_toolbox
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.execution.messages import EXE_COMPLETED_OBLIGATIONS_UNSATISFIED
@@ -95,7 +96,7 @@ def _headings_manifest(*open_obligations, extra_elements=()):
         )
         for i in range(3)
     ]
-    _, repairs = _derive_processing_needs(elements)
+    _, repairs = _derive_processing_needs(elements, toolbox=structure_toolbox())
     return build_manifest(
         [*elements, *extra_elements], [*open_obligations, *repairs]
     )
@@ -167,7 +168,7 @@ def test_failed_obligation_does_not_stop_independent_ones(structure_repair):
     assert failed.obligation_id == "o-order"
 
 
-def test_failed_step_cause_is_logged():
+def test_failed_step_cause_is_logged(structure_repair):
     manifest = _headings_manifest(_reading_order())
     orchestrator = _orchestrator(max_replans=0)
     plan, _ = orchestrator._build_plan(manifest)

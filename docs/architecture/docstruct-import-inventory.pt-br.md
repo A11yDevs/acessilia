@@ -29,9 +29,10 @@ plano de redução ao SDK).
   os quatro agentes sem chamador no pipeline, e depois que a
   [#1119](https://github.com/A11yDevs/acessilia/issues/1119) levou as
   detecções de layout e o reparo de títulos para
-  `document.structure.repair@1` (`manifest/detectors/layout` e
-  `pipeline/handlers/text` não importam algoritmo do Docstruct agora). A
-  ADR-0028 conta 43 na revisão dela.
+  `document.structure.repair@1`, e o follow-up dela levou também a detecção
+  de lacunas de título (`manifest/detectors/layout`,
+  `pipeline/handlers/text` e `manifest/builder` não importam algoritmo do
+  Docstruct agora). A ADR-0028 conta 43 na revisão dela.
 - **6 arquivos** importam só contratos, validação ou política:
   - só contrato: `export/catalog`, `manifest/document_adapter`,
     `manifest/models`, `manifest/toolbox_fusion_candidate`;
@@ -198,7 +199,6 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.placeholders` | algoritmo | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content`, `pipeline/payload` |
 | `docstruct.regions.classify` | algoritmo | `region_prompt_key` | `agents/vision_agent` |
 | `docstruct.regions.letterhead` | algoritmo | `PlacedItem`, `letterhead_groups` | `pipeline/payload` |
-| `docstruct.sections` | algoritmo | `find_heading_gaps` | `manifest/builder` (`pipeline/handlers/text` deixou de importar `repair_heading_levels` quando o reparo de títulos passou para `document.structure.repair@1`, #1119; `find_heading_gaps` permanece como fallback da correlação de fatos da F1a, `D-F2-1` Opção A) |
 | `docstruct.tables.ast` | algoritmo | módulo, `TABLE_SECTIONS`, `analyze_table_complexity`, `linearize_table_for_text`, `raw_rows_from_table_ast`, `table_ast_column_count`, `table_ast_from_rows` | `manifest/detectors/text`, `pipeline/elements`, `pipeline/handlers/content`, `pipeline/table_ast` (`pipeline/enrichment/inline_math` deixou de importar `TABLE_SECTIONS` quando a marcação de matemática inline passou para `document.math.mark_inline@1`, #1132; `pipeline/enrichment/tables` deixou de importar `raw_rows_from_table_ast`, `table_ast_column_count` e `table_ast_from_rows` quando o enriquecimento de tabelas passou para `document.table.normalize@1`, #1135; `pipeline/handlers/unicode_repair` deixou de importar `TABLE_SECTIONS` quando o reparo de células de tabela migrou para `document.text.repair_unicode@1`, #1118; `pipeline/handlers/fusion` deixou de importar `analyze_table_complexity` quando o `table_select` passou para `document.fusion.compare@1`, #1130; `pipeline/handlers/content` deixou de importar `linearize_table_for_text` quando a validação do pandoc passou para `document.table.normalize@1`, #1135) |
 | `docstruct.tables.structured` | algoritmo | `normalize_strict_table_ast`, `table_ast_from_structured_rows`, `table_ast_has_structured_content` | `pipeline/elements` (`agents/output_schemas` deixou de importar `table_ast_from_structured_rows` com `DataOutput.table_ast()` quando a normalização da leitura passou para `document.table.normalize@1`, #1135) |
 | `docstruct.text.code_reflow` | algoritmo | `normalize_code_text` | `pipeline/elements` (os blocos de código do payload; `pipeline/handlers/content` deixou de importá-lo quando o `pandoc-code` foi aposentado, #993) |

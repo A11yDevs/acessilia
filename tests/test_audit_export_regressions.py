@@ -33,7 +33,7 @@ def test_complete_plan_repairs_invalid_heading_sequence(
     elements = [_element(f"h{i}", "heading", text=f"Heading {i}", reading_order=i+1) for i in range(len(levels))]
     for element, level in zip(elements, levels):
         element.hierarchy_level = level
-    observations, obligations = _derive_processing_needs(elements)
+    observations, obligations = _derive_processing_needs(elements, toolbox=toolbox_config())
     assert obligations
     manifest = _manifest(elements, obligations)
     manifest.observations = observations
@@ -85,7 +85,7 @@ def test_duplicate_top_level_titles_are_repaired(types, tmp_path, structure_repa
                 for i, kind in enumerate(types)]
     for element in elements:
         element.hierarchy_level = 1
-    observations, obligations = _derive_processing_needs(elements)
+    observations, obligations = _derive_processing_needs(elements, toolbox=toolbox_config())
     assert obligations
     manifest = _manifest(elements, obligations)
     manifest.observations = observations
@@ -93,7 +93,7 @@ def test_duplicate_top_level_titles_are_repaired(types, tmp_path, structure_repa
     plan, _ = orchestrator._build_plan(manifest)
     updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
     assert report.status == "completed"
-    assert not _derive_processing_needs(updated.elements)[1]
+    assert not _derive_processing_needs(updated.elements, toolbox=toolbox_config())[1]
     payload = pipeline_payload.build_pddl_structured_payload(
         file_path=tmp_path / "headings.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
