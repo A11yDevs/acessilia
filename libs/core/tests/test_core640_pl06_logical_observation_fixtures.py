@@ -43,6 +43,7 @@ class FakeLogicalObserver:
     def __init__(self, manifest: ProcessingManifest, plan: NominalPlan, authorized: CallBinding):
         self.manifest, self.plan, self.authorized = manifest, plan, authorized
         self.decisions: dict[str, str] = {}
+        self.recorded: dict[str, object] = {}
         self.effects = 0
         self.plans_generated = 0
 
@@ -51,9 +52,9 @@ class FakeLogicalObserver:
         recorded = self.decisions.get(unit)
         if recorded is not None:
             # Committed replay is answered before current-context checks.
-            assert compare_result_deliveries(
-                read_correlated_observation(ENVELOPES["original"]), observation
-            ) == "redelivery"
+            # Explicit branch, not a bare assert: it survives ``python -O``.
+            if compare_result_deliveries(self.recorded[unit], observation) == "conflict":
+                return "conflict"  # committed decision and effect are preserved
             return recorded
         validate_new_consumption_binding(
             observation, self.authorized, task_id=observation.task_id,
@@ -63,6 +64,7 @@ class FakeLogicalObserver:
         next(o for o in self.manifest.obligations if o.id == OBLIGATION).status = "satisfied"
         self.effects += 1
         self.decisions[unit] = "accepted"
+        self.recorded[unit] = observation
         self.plan = self._replan()
         return "accepted"
 
@@ -129,3 +131,16 @@ def test_stale_observation_has_no_effect_and_no_plan_change(changes):
     observer.authorized = _observer().authorized
     assert observer.accept("consumption-a", ENVELOPES["original"]) == "accepted"
     assert (observer.effects, observer.plans_generated) == (1, 1)
+
+
+def test_conflicting_result_for_a_committed_unit_is_rejected_without_a_new_effect():
+    observer = _observer()
+    assert observer.accept("consumption-a", ENVELOPES["original"]) == "accepted"
+    plan, manifest = observer.plan, observer.manifest.model_dump(mode="json", by_alias=True)
+
+    assert observer.accept("consumption-a", ENVELOPES["conflict"]) == "conflict"
+
+    assert observer.decisions == {"consumption-a": "accepted"}
+    assert (observer.effects, observer.plans_generated) == (1, 1)
+    assert observer.plan is plan
+    assert observer.manifest.model_dump(mode="json", by_alias=True) == manifest
