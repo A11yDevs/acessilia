@@ -62,7 +62,7 @@
           "X-Acessilia-Operation-Id": "op-math-001",
           "X-Acessilia-Task-Id": "job-001",
           "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
-          "X-Acessilia-Attempt-Id": "att-l1"
+          "X-Acessilia-Attempt-Id": "att-get-3"
         }
       },
       "response": {
@@ -85,7 +85,7 @@
           "X-Acessilia-Operation-Id": "op-math-001",
           "X-Acessilia-Task-Id": "job-001",
           "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
-          "X-Acessilia-Attempt-Id": "att-l2"
+          "X-Acessilia-Attempt-Id": "att-get-4"
         }
       },
       "response": {

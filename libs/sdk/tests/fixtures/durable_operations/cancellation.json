@@ -114,7 +114,7 @@
           "X-Acessilia-Operation-Id": "op-math-001",
           "X-Acessilia-Task-Id": "job-001",
           "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
-          "X-Acessilia-Attempt-Id": "att-c2"
+          "X-Acessilia-Attempt-Id": "att-get-8"
         }
       },
       "response": {
@@ -132,15 +132,15 @@
           "state": "cancelled",
           "terminal": true,
           "cancel_requested": true,
-          "result_availability": "pending",
+          "result_availability": "withheld_cancelled",
           "physical_execution": "possibly_active",
           "admitted_at": "2026-12-13T00:00:00+00:00",
           "updated_at": "2026-12-13T00:00:00+00:00",
           "completed_at": "2026-12-13T00:00:03+00:00",
           "attempt": {
-            "execution_attempt_id": null,
-            "execution_attempt_number": 0,
-            "ownership_generation": 0,
+            "execution_attempt_id": "exec-1",
+            "execution_attempt_number": 1,
+            "ownership_generation": 1,
             "lease_expires_at": null
           },
           "retention": {
@@ -161,7 +161,7 @@
           "X-Acessilia-Operation-Id": "op-math-001",
           "X-Acessilia-Task-Id": "job-001",
           "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
-          "X-Acessilia-Attempt-Id": "att-c3"
+          "X-Acessilia-Attempt-Id": "att-get-9"
         }
       },
       "response": {

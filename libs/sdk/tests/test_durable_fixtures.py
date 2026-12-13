@@ -22,6 +22,11 @@ RESULT_KEYS = {
     "contract_version", "authority_id", "operation_id", "status", "capability",
     "capability_version", "provider", "artifacts", "document", "provenance", "attempt", "retention",
 }
+# Values the merged Toolbox emits (core/durable_operations_policy.py at SOURCE_COMMIT).
+STATES = {"queued", "running", "reconciling", "finished", "failed", "cancelled"}
+TERMINAL = {"finished", "failed", "cancelled"}
+RESULT_AVAILABILITY = {"pending", "available", "withheld_cancelled", "none_failed", "expired"}
+PHYSICAL_EXECUTION = {"idle", "active", "possibly_active", "drained"}
 SOURCE_COMMIT = "898603e72ee5881bf43d94920457028e57125c27"
 
 
@@ -51,7 +56,7 @@ def test_envelope_and_metadata(case: str) -> None:
 def test_exchanges_have_the_wire_shape_the_client_expects(case: str) -> None:
     doc = load_fixture(case)
     identity = doc["identity"]
-    seen: dict[str, set[str]] = {}
+    seen: set[str] = set()
     assert doc["exchanges"]
     for ex in doc["exchanges"]:
         req = ex["request"]
@@ -61,8 +66,8 @@ def test_exchanges_have_the_wire_shape_the_client_expects(case: str) -> None:
         assert headers["X-Acessilia-Task-Id"] == identity["task_id"]
         assert headers["X-Acessilia-Expected-Authority-Id"]
         attempt = headers["X-Acessilia-Attempt-Id"]
-        assert attempt not in seen.setdefault(ex["step"], set()), "attempt_id identifies one HTTP attempt"
-        seen[ex["step"]].add(attempt)
+        assert attempt not in seen, "attempt_id identifies one HTTP attempt (ADR-0019)"
+        seen.add(attempt)
         if ex["step"] == "submit":
             assert req["path"] == "/v1/capabilities/math.recognize:submit"
             assert headers["Content-Type"] == "application/json"
@@ -142,3 +147,34 @@ def test_uncertain_admission_covers_loss_and_pre_admission_proof() -> None:
     assert proof == {"admission_committed": False, "refusal_stage": "pre_admission"}
     ids = {e["request"]["headers"]["X-Acessilia-Operation-Id"] for e in doc["exchanges"]}
     assert len(ids) == 1, "a transport retry preserves operation_id"
+
+
+def _status_bodies(doc: dict) -> list[dict]:
+    return [
+        ex["response"]["json"] for ex in doc["exchanges"]
+        if "response" in ex and ex["response"]["status"] < 400 and "state" in ex["response"]["json"]
+        and ex["step"] in {"submit", "status"}
+    ]
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_status_values_and_invariants_match_the_toolbox_policy(case: str) -> None:
+    for body in _status_bodies(load_fixture(case)):
+        assert body["state"] in STATES
+        assert body["result_availability"] in RESULT_AVAILABILITY
+        assert body["physical_execution"] in PHYSICAL_EXECUTION
+        assert body["terminal"] == (body["state"] in TERMINAL)
+        assert (body["completed_at"] is not None) == body["terminal"]
+        if body["attempt"]["execution_attempt_number"] == 0:
+            assert body["physical_execution"] == "idle", "no attempt rows means idle"
+        if body["state"] == "cancelled":
+            assert body["result_availability"] == "withheld_cancelled"
+        if body["result_availability"] == "available":
+            assert body["state"] == "finished"
+        if body["result_availability"] == "expired":
+            assert body["state"] == "finished"
+
+
+def test_cancel_acknowledgement_uses_toolbox_physical_values() -> None:
+    ack = next(e for e in load_fixture("cancellation")["exchanges"] if e["step"] == "cancel")
+    assert ack["response"]["json"]["physical_execution"] in PHYSICAL_EXECUTION
