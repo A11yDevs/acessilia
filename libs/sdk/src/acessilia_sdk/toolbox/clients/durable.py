@@ -184,7 +184,11 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
         try:
             check_response_authority(response, expected=authority, base_url=base_url)
         except ToolboxError as exc:
-            return _unresolved(operation_id, f"authority not confirmed: {exc}", status)
+            # authority_mismatch is the store refusing *our* expected authority, so
+            # its own authority header differs from it by construction: that is the
+            # contract's conflict answer, not an unconfirmed authority.
+            if not (status == 409 and code == "authority_mismatch" and _discloses(response)):
+                return _unresolved(operation_id, f"authority not confirmed: {exc}", status)
         if status == 409 and code in {"operation_conflict", "authority_mismatch"}:
             return DurableOutcome(
                 "conflict", operation_id, authority, http_status=status, code=code,
@@ -201,7 +205,9 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
                 "attempt_refused", operation_id, authority, http_status=status,
                 code=code, detail=_message(payload),
             )
-        return _unresolved(operation_id, f"http {status} {code or ''}".strip(), status)
+        return _unresolved(
+            operation_id, f"http {status} {code or ''}".strip(), status, code
+        )
 
     async def status(
         self, operation_id: str, *, task_id: str, expected_authority_id: str
@@ -286,6 +292,12 @@ def _error(payload: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:
 def _message(payload: Mapping[str, Any]) -> str:
     message = payload.get("message")
     return message if isinstance(message, str) else ""
+
+
+def _discloses(response: httpx.Response) -> bool:
+    """True when the answering store names its own authority (it is not anonymous)."""
+    value = response.headers.get(AUTHORITY_ID_HEADER)
+    return bool(value and value.strip() and value.strip().casefold() != "unknown")
 
 
 def _pre_admission(details: Mapping[str, Any]) -> bool:
