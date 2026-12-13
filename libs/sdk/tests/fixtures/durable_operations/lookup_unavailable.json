@@ -1,0 +1,136 @@
+{
+  "fixture_version": 1,
+  "case": "lookup_unavailable",
+  "description": "Authoritative lookup answers 404 operation_not_found, 503 operation_authority_unavailable, or fails in transport. All are inconclusive, never proof of absence, and do not authorize a new identity or another endpoint.",
+  "contract_profile": "operations.v1-candidate",
+  "source": {
+    "toolbox_repo": "A11yDevs/acessilia-toolbox",
+    "toolbox_pr": 324,
+    "toolbox_merge_commit": "898603e72ee5881bf43d94920457028e57125c27",
+    "openapi": "docs/openapi.json",
+    "tracked_by": "A11yDevs/acessilia#639 SDK-05 item 2",
+    "recording": "hand-recorded from the merged route code, openapi and Toolbox tests; no live HTTP"
+  },
+  "retention_parameters": {
+    "result_ttl_seconds": 86400,
+    "marker_ttl_seconds": 604800,
+    "artifact_grace_seconds": 300,
+    "scope": "Toolbox pilot parameters decided 2026-12-13; Toolbox-local, not Core S2/S4"
+  },
+  "adr_0044_candidate_fields": {
+    "status": "ADR-0044 candidate: not normative until accepted",
+    "response_fields": [
+      "contract_version",
+      "authority_id",
+      "state",
+      "terminal",
+      "cancel_requested",
+      "result_availability",
+      "physical_execution",
+      "attempt",
+      "retention",
+      "deduplicated",
+      "poll_after_ms",
+      "error"
+    ],
+    "request_headers": [
+      "X-Acessilia-Operations-Profile",
+      "X-Acessilia-Expected-Authority-Id"
+    ],
+    "error_codes": [
+      "operation_conflict",
+      "authority_mismatch",
+      "operation_not_ready",
+      "operation_result_expired",
+      "operation_outcome_uncertain",
+      "operation_authority_unavailable"
+    ]
+  },
+  "identity": {
+    "authority_id": "auth-toolbox-primary-01",
+    "operation_id": "op-math-001",
+    "task_id": "job-001",
+    "attempt_id_semantics": "ADR-0019: identifies one HTTP attempt; a transport retry preserves operation_id"
+  },
+  "exchanges": [
+    {
+      "step": "status",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Task-Id": "job-001",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Attempt-Id": "att-l1"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "json": {
+          "code": "operation_not_found",
+          "message": "unknown operation or other task"
+        }
+      }
+    },
+    {
+      "step": "status",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Task-Id": "job-001",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Attempt-Id": "att-l2"
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "json": {
+          "code": "operation_authority_unavailable",
+          "message": "store unavailable"
+        }
+      }
+    },
+    {
+      "step": "status",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Task-Id": "job-001",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Attempt-Id": "att-l3"
+        }
+      },
+      "transport_failure": "connect_error"
+    }
+  ],
+  "expect": [
+    {
+      "step": "status",
+      "index": 0,
+      "disposition": "unresolved",
+      "code": "operation_not_found"
+    },
+    {
+      "step": "status",
+      "index": 1,
+      "disposition": "unresolved",
+      "code": "operation_authority_unavailable"
+    },
+    {
+      "step": "status",
+      "index": 2,
+      "disposition": "unresolved"
+    }
+  ]
+}
