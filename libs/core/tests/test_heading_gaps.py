@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 from pddl_support import build_element
-from structure_repair_support import structure_toolbox
+from structure_repair_support import MAX_ITEMS, structure_toolbox
 
 from acessilia_core.manifest import heading_gaps as heading_gaps_module
 from acessilia_core.manifest.heading_gaps import (
@@ -20,7 +20,13 @@ from acessilia_core.manifest.heading_gaps import (
 )
 from acessilia_core.manifest.structure_repair_wire import HeadingGap
 from acessilia_core.manifest.toolbox_bootstrap_facts import HeadingGapFact
-from acessilia_sdk.toolbox.errors import ToolboxInvalidInput, ToolboxOperationCancelled
+from acessilia_sdk.toolbox.errors import (
+    ToolboxInvalidInput,
+    ToolboxOperationCancelled,
+    ToolboxOperationWaitTimeout,
+    ToolboxProviderOutputInvalid,
+    ToolboxTimeout,
+)
 
 
 def _elements():
@@ -89,6 +95,44 @@ def test_an_uncertain_operation_propagates(structure_repair) -> None:
 
     with pytest.raises(ToolboxOperationCancelled):
         heading_gap_evidence(_elements(), None, toolbox=structure_toolbox())
+
+
+def test_a_wait_timeout_propagates(structure_repair) -> None:
+    structure_repair.fail_with = ToolboxOperationWaitTimeout("operation wait timed out")
+
+    with pytest.raises(ToolboxOperationWaitTimeout):
+        heading_gap_evidence(_elements(), None, toolbox=structure_toolbox())
+
+
+def test_an_ordinary_timeout_means_no_gaps(structure_repair) -> None:
+    structure_repair.fail_with = ToolboxTimeout("timed out")
+
+    assert heading_gap_evidence(_elements(), None, toolbox=structure_toolbox()) == ()
+
+
+def test_a_contract_violation_propagates(structure_repair) -> None:
+    def _mutate(document: dict) -> None:
+        document["heading_gaps"] = [
+            {"element_id": "not-submitted", "previous_level": 1, "current_level": 3}
+        ]
+
+    structure_repair.mutate = _mutate
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        heading_gap_evidence(_elements(), None, toolbox=structure_toolbox())
+
+
+def test_an_over_cap_sequence_is_refused_without_a_request(structure_repair) -> None:
+    elements = []
+    for index in range(MAX_ITEMS + 1):
+        element = build_element(
+            f"element-{index:06d}", "heading", text="H", reading_order=index + 1
+        )
+        element.hierarchy_level = 1
+        elements.append(element)
+
+    assert heading_gap_evidence(elements, None, toolbox=structure_toolbox()) == ()
+    assert structure_repair.requests == []
 
 
 def test_a_recovered_run_submits_nothing(structure_repair, monkeypatch) -> None:
