@@ -81,7 +81,7 @@
           "terminal": true,
           "cancel_requested": false,
           "result_availability": "expired",
-          "physical_execution": "drained",
+          "physical_execution": "possibly_active",
           "admitted_at": "2026-12-13T00:00:00+00:00",
           "updated_at": "2026-12-13T00:00:00+00:00",
           "completed_at": "2026-12-13T00:00:05+00:00",

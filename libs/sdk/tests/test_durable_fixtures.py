@@ -178,3 +178,10 @@ def test_status_values_and_invariants_match_the_toolbox_policy(case: str) -> Non
 def test_cancel_acknowledgement_uses_toolbox_physical_values() -> None:
     ack = next(e for e in load_fixture("cancellation")["exchanges"] if e["step"] == "cancel")
     assert ack["response"]["json"]["physical_execution"] in PHYSICAL_EXECUTION
+
+
+def test_result_attempt_matches_the_status_attempt() -> None:
+    doc = load_fixture("success")
+    by_step = {e["step"]: e["response"]["json"] for e in doc["exchanges"] if "response" in e}
+    assert by_step["result"]["attempt"] == by_step["status"]["attempt"]
+    assert by_step["result"]["retention"] == by_step["status"]["retention"]

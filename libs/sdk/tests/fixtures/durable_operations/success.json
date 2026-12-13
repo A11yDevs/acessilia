@@ -139,7 +139,7 @@
           "terminal": true,
           "cancel_requested": false,
           "result_availability": "available",
-          "physical_execution": "drained",
+          "physical_execution": "possibly_active",
           "admitted_at": "2026-12-13T00:00:00+00:00",
           "updated_at": "2026-12-13T00:00:00+00:00",
           "completed_at": "2026-12-13T00:00:05+00:00",
@@ -191,9 +191,9 @@
             "provider": "formula-recognizer"
           },
           "attempt": {
-            "execution_attempt_id": null,
-            "execution_attempt_number": 0,
-            "ownership_generation": 0,
+            "execution_attempt_id": "exec-1",
+            "execution_attempt_number": 1,
+            "ownership_generation": 1,
             "lease_expires_at": null
           },
           "retention": {
@@ -239,7 +239,7 @@
           "terminal": true,
           "cancel_requested": false,
           "result_availability": "available",
-          "physical_execution": "drained",
+          "physical_execution": "possibly_active",
           "admitted_at": "2026-12-13T00:00:00+00:00",
           "updated_at": "2026-12-13T00:00:00+00:00",
           "completed_at": "2026-12-13T00:00:05+00:00",
