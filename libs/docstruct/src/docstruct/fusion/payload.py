@@ -162,15 +162,48 @@ def _canonical_to_diff(block: dict[str, Any]) -> DiffBlock:
     return block_to_diff(canonical)
 
 
+def _guard_references(
+    block_text: str,
+    primary_blocks: list[DiffBlock],
+    secondary_blocks: list[DiffBlock],
+    primary_text: str,
+    secondary_text: str,
+) -> list[str]:
+    """Texts a block's repetition runs are checked against (#992, D-F2-2 A).
+
+    A block is never justified by the text it came from: a loop a provider
+    emitted would otherwise vouch for itself. A block that is exactly one
+    provider's is checked against the other provider; a block of unknown or
+    shared origin (a merge product) must be shown by both providers.
+    """
+    from_primary = any(block.md == block_text for block in primary_blocks)
+    from_secondary = any(block.md == block_text for block in secondary_blocks)
+    if from_primary and not from_secondary:
+        return [secondary_text]
+    if from_secondary and not from_primary:
+        return [primary_text]
+    return [primary_text, secondary_text]
+
+
 def _guard_merged_blocks(
-    merged_blocks: list[str], primary_text: str, secondary_text: str
+    merged_blocks: list[str],
+    primary_blocks: list[DiffBlock],
+    secondary_blocks: list[DiffBlock],
+    primary_text: str,
+    secondary_text: str,
 ) -> tuple[list[str], int]:
     guarded_blocks: list[str] = []
     tokens_cut = 0
     for block_text in merged_blocks:
-        guarded, cut, _ = guard_page(block_text, primary_text, secondary_text)
+        guarded = block_text
+        # Applied once per reference, so a run survives only up to the
+        # shortest run every reference shows.
+        for reference in _guard_references(
+            block_text, primary_blocks, secondary_blocks, primary_text, secondary_text
+        ):
+            guarded, cut, _ = guard_page(guarded, reference, "")
+            tokens_cut += cut
         guarded_blocks.append(guarded)
-        tokens_cut += cut
     return guarded_blocks, tokens_cut
 
 
@@ -291,7 +324,7 @@ def _fuse_page(
     primary_text = "\n\n".join(block.md for block in d_blocks)
     secondary_text = "\n\n".join(block.md for block in m_blocks)
     guarded, repetition_tokens_cut = _guard_merged_blocks(
-        merged, primary_text, secondary_text
+        merged, d_blocks, m_blocks, primary_text, secondary_text
     )
     evidence_stats = _build_page_evidence(
         primary_page,
