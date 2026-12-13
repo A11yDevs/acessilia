@@ -58,6 +58,7 @@ ones here instead of restating them.
 | [0041](0041-pilot-logical-commitment.md) | Atomic logical commitment for a bounded pilot | Accepted — direction and A01–A05 explicitly ratified; implementation prerequisites remain |
 | [0042](0042-benchmark-adapter-compatibility.md) | Temporary compatibility for the pinned Benchmark adapter | Proposed |
 | [0043](0043-dataset-reference-contract.md) | Dataset reference contract ownership and migration | Proposed |
+| [0044](0044-recoverable-identified-operations.md) | Recoverable Identified Operations | Proposed ([#1083](https://github.com/A11yDevs/acessilia/pull/1083)) |
 
 ## Process
 

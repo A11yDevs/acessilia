@@ -1,0 +1,399 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "bundle_id": "error-discrimination",
+  "title": "Error, timeout, config, and auth discrimination: 409 cancelled vs 502 invalid output vs 504 wait/terminal timeout vs 503 outage vs 500 config vs 401 auth-first (S-10 / U4-ERR-01)",
+  "requirements": [
+    "ADR-0035",
+    "ADR-0040",
+    "CT-04",
+    "Core #1003",
+    "OP-06"
+  ],
+  "pending_decisions": [
+    "M-03",
+    "M-04",
+    "M-08",
+    "M-11",
+    "R-06"
+  ],
+  "cases": [
+    {
+      "case_id": "terminal-provider-output-invalid-502-adr-0040",
+      "description": "Provider produced output violating artifact/latex@1 (e.g. empty latex under enforce mode; observe remains baseline default). Terminal failure returns 502 provider_output_invalid, strictly distinct from 409 operation_cancelled, 500 configuration_error, 503 unavailability, and explicit semantic no-recognition (M-08).",
+      "prior_operational_state": "failed(provider_output_invalid, enforce)",
+      "client_epistemic_state_after": "confirmed_terminal",
+      "pending_decisions": [
+        "M-08"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-bad-output/result",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-007",
+          "X-Acessilia-Attempt-Id": "http-att-0070"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 502,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "provider_output_invalid",
+          "message": "provider output violated declared capability schema artifact/latex@1",
+          "details": {
+            "operation_id": "op-math-bad-output",
+            "authority_id": "auth-toolbox-primary-01",
+            "capability": "math.recognize",
+            "provider": "rapid-latex-ocr",
+            "schema": "artifact/latex@1",
+            "terminal": true
+          }
+        }
+      },
+      "invariants": [
+        "Preserves artifact/latex@1 strict minLength=1 invariant without relaxing it; legitimate no-recognition MUST be an explicit semantic outcome (M-08), never empty latex under latex@1.",
+        "Preserves ADR-0040 Decision B and observe as baseline default: under enforce, (502, provider_output_invalid) leaves generic SDK/Core recovery paths with zero automatic retry, failover, resend, or fallback.",
+        "Details are sanitized: no raw provider payload, user crop, LaTeX, or schema-path cardinality leakage."
+      ]
+    },
+    {
+      "case_id": "terminal-provider-unavailable-503-after-budget-exhausted",
+      "description": "Provider remained unavailable through allowed safe retry/time budgets and committed terminal failed with 503 provider_unavailable.",
+      "prior_operational_state": "failed(provider_unavailable, retries exhausted)",
+      "client_epistemic_state_after": "confirmed_terminal",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-unavail/result",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-007",
+          "X-Acessilia-Attempt-Id": "http-att-0071"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 503,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "provider_unavailable",
+          "message": "provider unavailable after bounded operational attempts",
+          "details": {
+            "operation_id": "op-math-unavail",
+            "authority_id": "auth-toolbox-primary-01",
+            "state": "failed",
+            "terminal": true,
+            "execution_attempt_number": 3
+          }
+        }
+      },
+      "invariants": [
+        "Distinguished from transient lookup outage (operation_authority_unavailable with authoritative_read=false) by terminal=true and state=failed.",
+        "Distinguished from 409 operation_cancelled and 502 provider_output_invalid.",
+        "Verified terminal 503 provider_unavailable remains confirmed_terminal. The consumer issues no automatic retry, failover or follow-up poll."
+      ]
+    },
+    {
+      "case_id": "terminal-outcome-uncertain-409-non-repeatable",
+      "description": "Worker lost ownership on a non-repeatable operation or unresolved external side effect; Toolbox commits typed operation_outcome_uncertain without blindly retrying.",
+      "prior_operational_state": "failed(operation_outcome_uncertain)",
+      "client_epistemic_state_after": "confirmed_terminal",
+      "pending_decisions": [
+        "M-04",
+        "M-11"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-nonrepeat-uncertain/result",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-007",
+          "X-Acessilia-Attempt-Id": "http-att-0072"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 409,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_outcome_uncertain",
+          "message": "operation outcome could not be verified after ownership loss; blind retry forbidden",
+          "details": {
+            "operation_id": "op-nonrepeat-uncertain",
+            "authority_id": "auth-toolbox-primary-01",
+            "state": "failed",
+            "terminal": true,
+            "execution_attempt_number": 1
+          }
+        }
+      },
+      "invariants": [
+        "Unresolved outcome uncertainty is distinct from proven non-execution, from 503 unavailability, and from 409 operation_cancelled.",
+        "Never silently authorizes automatic re-execution (Invariant 11, OP-06)."
+      ]
+    },
+    {
+      "case_id": "auth-invalid-api-key-401",
+      "description": "Invalid deployment API key on GET /v1/operations/{id} is rejected strictly BEFORE lookup or task-scope checks (CT-04). A 401 NEVER proves absence of the operation.",
+      "prior_operational_state": "any",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "R-06"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-001",
+        "headers": {
+          "Authorization": "Bearer wrong-key",
+          "X-Acessilia-Task-Id": "job-20261205-001",
+          "X-Acessilia-Attempt-Id": "http-att-0073"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 401,
+        "body_schema": "operation-error",
+        "body": {
+          "code": "authorization_failed",
+          "message": "Invalid API key"
+        },
+        "baseline_alternative": {
+          "decision": "R-06",
+          "missing_header_baseline_body": {
+            "detail": "Missing or invalid token"
+          },
+          "note": "Baseline api/auth.py emits FastAPI detail when Authorization header is omitted and ErrorResponse when key mismatches; R-06 documents both."
+        }
+      },
+      "invariants": [
+        "Authentication runs strictly prior to operation lookup, task-scope checks, and payload hashing.",
+        "401 NEVER discloses operation existence/state and NEVER proves absence of the operation."
+      ]
+    },
+    {
+      "case_id": "auth-missing-header-401-before-cancel-no-disclosure",
+      "description": "U4-LEGACY-01 / R-06: Missing Authorization header on POST :cancel is rejected BEFORE lookup or mutation, preserving baseline FastAPI 401 envelope and revealing nothing.",
+      "prior_operational_state": "running(op-math-001)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "R-06"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/operations/op-math-001:cancel",
+        "headers": {
+          "X-Acessilia-Task-Id": "job-20261205-001",
+          "X-Acessilia-Attempt-Id": "http-att-0074"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 401,
+        "body_schema": "baseline-fastapi-401",
+        "body": {
+          "detail": "Missing or invalid token"
+        },
+        "baseline_alternative": {
+          "decision": "R-06",
+          "harmonized_candidate_body": {
+            "code": "authorization_failed",
+            "message": "Missing or invalid token"
+          }
+        }
+      },
+      "invariants": [
+        "Authentication executes strictly prior to cancellation lookup or mutation.",
+        "401 NEVER sets cancel_requested, NEVER discloses existence, and NEVER proves absence."
+      ]
+    },
+    {
+      "case_id": "auth-invalid-key-401-before-replay-submit-not-absence-proof",
+      "description": "Invalid API key on POST :submit replay fails strictly BEFORE lookup, fingerprinting, or admission. A 401 rejects this attempt only and NEVER proves absence of the operation.",
+      "prior_operational_state": "uncertain_or_admitted(op-math-001)",
+      "client_epistemic_state_after": "lookup_unavailable_inconclusive",
+      "pending_decisions": [
+        "R-06"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer wrong-key",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-001",
+          "X-Acessilia-Operation-Id": "op-math-001",
+          "X-Acessilia-Attempt-Id": "http-att-0075",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 401,
+        "body_schema": "operation-error",
+        "body": {
+          "code": "authorization_failed",
+          "message": "Invalid API key"
+        }
+      },
+      "invariants": [
+        "Authentication runs strictly prior to replay lookup, task-scope matching, and command fingerprinting.",
+        "401 on replay NEVER settles an earlier uncertain attempt and NEVER proves absence of op-math-001."
+      ]
+    },
+    {
+      "case_id": "sync-wait-timeout-504-non-terminal-distinct-from-terminal-and-query",
+      "description": "Identified durable POST :execute exceeds its synchronous waiter budget while the operation remains running in the durable authority. Returns 504 operation_wait_timeout (details.terminal=false, details.state=running), strictly distinct from retained terminal 504 provider_timeout and query 503 operation_authority_unavailable.",
+      "prior_operational_state": "running(exec=1, gen=1, sync wait budget elapsed)",
+      "client_epistemic_state_after": "confirmed_admitted",
+      "pending_decisions": [
+        "M-04"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:execute",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Acessilia-Task-Id": "job-20261205-007",
+          "X-Acessilia-Operation-Id": "op-math-slow-01",
+          "X-Acessilia-Attempt-Id": "http-att-0076",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1,
+          "parameters": "{}",
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 504,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_wait_timeout",
+          "message": "synchronous wait budget elapsed while durable operation remains active",
+          "details": {
+            "operation_id": "op-math-slow-01",
+            "authority_id": "auth-toolbox-primary-01",
+            "state": "running",
+            "terminal": false,
+            "wait_timed_out": true
+          }
+        }
+      },
+      "invariants": [
+        "Wait timeout (504 operation_wait_timeout, terminal=false, state=running) is strictly distinct from retained terminal failure (504 provider_timeout, terminal=true, state=failed) and from query failure (503 operation_authority_unavailable, authoritative_read=false).",
+        "Operation remains admitted and active; caller polls GET /v1/operations/op-math-slow-01 with the same operation_id and fresh attempt_id."
+      ]
+    },
+    {
+      "case_id": "terminal-provider-timeout-504-retained-failure",
+      "description": "Operation terminally timed out during provider execution and committed state=failed. GET /result returns 504 provider_timeout with details.terminal=true and details.state=failed, strictly distinct from non-terminal sync wait timeout (504 operation_wait_timeout) and query outage (503).",
+      "prior_operational_state": "failed(provider_timeout, terminal)",
+      "client_epistemic_state_after": "confirmed_terminal",
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-timedout-01/result",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-007",
+          "X-Acessilia-Attempt-Id": "http-att-0077",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 504,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "provider_timeout",
+          "message": "provider execution exceeded operational deadline",
+          "details": {
+            "operation_id": "op-math-timedout-01",
+            "authority_id": "auth-toolbox-primary-01",
+            "state": "failed",
+            "terminal": true,
+            "execution_attempt_number": 2
+          }
+        }
+      },
+      "invariants": [
+        "Retained terminal 504 provider_timeout (terminal=true, state=failed) is strictly distinct from non-terminal 504 operation_wait_timeout and transient query 503 operation_authority_unavailable.",
+        "Terminal outcome is authoritative; caller does not continue polling."
+      ]
+    },
+    {
+      "case_id": "configuration-error-500-distinct-from-invalid-output-and-outage",
+      "description": "U4-ERR-01: Misconfigured durable operational authority or schema configuration returns 500 configuration_error, strictly distinct from enforce-mode 502 provider_output_invalid, 409 operation_cancelled, and 503 operation_authority_unavailable, with zero silent fallback to in-memory execution.",
+      "prior_operational_state": "durable authority misconfigured",
+      "client_epistemic_state_after": "attempt_refused_pre_admission",
+      "pending_decisions": [
+        "M-04"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:submit",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/json",
+          "X-Acessilia-Task-Id": "job-20261205-007",
+          "X-Acessilia-Operation-Id": "op-math-cfg-err-01",
+          "X-Acessilia-Attempt-Id": "http-att-0078",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 500,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "configuration_error",
+          "message": "durable operational authority configuration is invalid; memory fallback forbidden",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "admission_committed": false,
+            "refusal_stage": "pre_admission"
+          }
+        }
+      },
+      "invariants": [
+        "500 configuration_error is strictly distinct from 502 provider_output_invalid (ADR-0040), 409 operation_cancelled (ADR-0035), and 503 operation_authority_unavailable.",
+        "Zero silent fallback to process-local memory when durable configuration is invalid."
+      ]
+    }
+  ]
+}

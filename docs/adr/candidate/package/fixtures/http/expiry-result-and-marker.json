@@ -1,0 +1,219 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "bundle_id": "expiry-result-and-marker",
+  "title": "Result expiry within marker window (T_result < now < T_marker) vs post-marker expiry (S-08)",
+  "requirements": [
+    "DO-05",
+    "OP-04",
+    "SDK-01",
+    "SDK-04"
+  ],
+  "pending_decisions": [
+    "M-04",
+    "M-06",
+    "M-09"
+  ],
+  "cases": [
+    {
+      "case_id": "status-preserves-finished-after-result-expiry",
+      "description": "After result_expires_at elapsed but before marker_expires_at (T_result < now < T_marker), GET /v1/operations/{id} preserves historical state=finished while reporting result_availability=expired.",
+      "prior_operational_state": "finished(marker_only, T_result < now < T_marker)",
+      "client_epistemic_state_after": "expired_or_forgotten",
+      "pending_decisions": [
+        "M-09"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-exp-01",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-005",
+          "X-Acessilia-Attempt-Id": "http-att-0050",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-status",
+        "body": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-exp-01",
+          "capability": "math.recognize",
+          "capability_version": 1,
+          "provider": "rapid-latex-ocr",
+          "state": "finished",
+          "terminal": true,
+          "cancel_requested": false,
+          "result_availability": "expired",
+          "physical_execution": "drained",
+          "admitted_at": "2026-12-05T10:00:00Z",
+          "updated_at": "2026-12-05T16:00:15Z",
+          "completed_at": "2026-12-05T10:00:10Z",
+          "poll_after_ms": null,
+          "attempt": {
+            "execution_attempt_id": "exec-01",
+            "execution_attempt_number": 1,
+            "ownership_generation": 1,
+            "lease_expires_at": null
+          },
+          "retention": {
+            "earliest_retained_at": "2026-12-04T23:00:00Z",
+            "result_expires_at": "2026-12-05T16:00:10Z",
+            "marker_expires_at": "2026-12-07T10:00:10Z"
+          },
+          "error": null
+        }
+      },
+      "invariants": [
+        "Result expiry changes result_availability to expired without rewriting historical state=finished (Invariant 15).",
+        "Identity/command conflict detection and anti-resurrection protection remain active throughout T_result < now < T_marker."
+      ]
+    },
+    {
+      "case_id": "result-endpoint-returns-410-after-result-expiry",
+      "description": "GET /v1/operations/{id}/result during T_result < now < T_marker returns 410 operation_result_expired and NEVER authorizes automatic re-execution.",
+      "prior_operational_state": "finished(marker_only, T_result < now < T_marker)",
+      "client_epistemic_state_after": "expired_or_forgotten",
+      "pending_decisions": [
+        "M-04",
+        "M-09"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-exp-01/result",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-005",
+          "X-Acessilia-Attempt-Id": "http-att-0051",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 410,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_result_expired",
+          "message": "operation result is no longer retained; historical outcome remains finished",
+          "details": {
+            "operation_id": "op-math-exp-01",
+            "authority_id": "auth-toolbox-primary-01",
+            "state": "finished",
+            "result_expired_at": "2026-12-05T16:00:10Z",
+            "marker_expires_at": "2026-12-07T10:00:10Z"
+          }
+        }
+      },
+      "invariants": [
+        "410 operation_result_expired is strictly distinct from 404 operation_not_found and from 409 operation_cancelled.",
+        "Expiry NEVER authorizes automatic client re-execution under either the original or a fresh operation_id (DO-05)."
+      ]
+    },
+    {
+      "case_id": "post-marker-expiry-404-outside-horizon-not-absence-proof",
+      "description": "After marker_expires_at elapsed and the tombstone was purged, GET returns 404 operation_not_found with earliest_retained_at newer than original submitted_at; client recognizes post-horizon expiry and does NOT treat it as proof of non-execution or auto-replay.",
+      "prior_operational_state": "purged(past T_marker)",
+      "client_epistemic_state_after": "expired_or_forgotten",
+      "pending_decisions": [
+        "M-06",
+        "M-07"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-ancient-01",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261201-001",
+          "X-Acessilia-Attempt-Id": "http-att-0052",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 404,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_not_found",
+          "message": "operation not found",
+          "details": {
+            "authority_id": "auth-toolbox-primary-01",
+            "earliest_retained_at": "2026-12-04T23:00:00Z"
+          }
+        }
+      },
+      "invariants": [
+        "Because journaled submitted_at (2026-12-01T12:00:00Z) < earliest_retained_at (2026-12-04T23:00:00Z), this 404 is outside the deduplication horizon and is NOT proof of absence.",
+        "Late-ID replay enforcement after purge is explicitly pending decision M-06; client MUST NOT auto-reexecute."
+      ]
+    },
+    {
+      "case_id": "sync-execute-replay-during-marker-only-window-returns-410-no-resurrection",
+      "description": "During T_result < now < T_marker, an identified sync POST :execute replay for the same (authority_id, operation_id) and canonical artifact_id MUST return 410 operation_result_expired and NEVER re-execute or resurrect the expired payload.",
+      "prior_operational_state": "finished(marker_only, T_result < now < T_marker)",
+      "client_epistemic_state_after": "expired_or_forgotten",
+      "pending_decisions": [
+        "M-04",
+        "M-05",
+        "M-09",
+        "M-10"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/v1/capabilities/math.recognize:execute",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Acessilia-Task-Id": "job-20261205-005",
+          "X-Acessilia-Operation-Id": "op-math-exp-01",
+          "X-Acessilia-Attempt-Id": "http-att-0053",
+          "X-Acessilia-Expected-Authority-Id": "auth-toolbox-primary-01",
+          "X-Acessilia-Operations-Profile": "operations.v1-candidate"
+        },
+        "body": {
+          "artifact_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider": "rapid-latex-ocr",
+          "version": 1,
+          "parameters": "{}",
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 410,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_result_expired",
+          "message": "operation result expired within marker retention window; re-execution forbidden",
+          "details": {
+            "operation_id": "op-math-exp-01",
+            "authority_id": "auth-toolbox-primary-01",
+            "state": "finished",
+            "result_expired_at": "2026-12-05T16:00:10Z",
+            "marker_expires_at": "2026-12-07T10:00:10Z"
+          }
+        }
+      },
+      "invariants": [
+        "Sync :execute shares the durable marker window (T_result < now < T_marker) and returns 410 operation_result_expired without re-invoking the provider or resurrecting the expired payload.",
+        "No rolled-back or legacy executor may bypass the marker store during T_result < now < T_marker."
+      ]
+    }
+  ]
+}

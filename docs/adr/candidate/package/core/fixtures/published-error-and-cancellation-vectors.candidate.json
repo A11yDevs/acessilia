@@ -1,0 +1,424 @@
+{
+  "fixture_status": "candidate_non_normative",
+  "workstream": "U2",
+  "title": "Published Error, Cancellation, Output Validation, and Authorization Interoperability Vectors",
+  "provenance": {
+    "core_repo": "A11yDevs/acessilia",
+    "core_baseline_sha": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+    "toolbox_repo": "A11yDevs/acessilia-toolbox",
+    "toolbox_baseline_sha": "47be63e17b362210f15d1ff90801e816a8723891",
+    "evidence_refs": [
+      "Core #1080 (7fd83c08ba17dd14d9a5ded217d05524af016919)",
+      "Core #1044 (f5fab9d21ed0ebe6b302b711409fcaf6ae605a99)",
+      "Toolbox #239 (47be63e17b362210f15d1ff90801e816a8723891)"
+    ],
+    "normative_adrs_preserved": [
+      "ADR-0019",
+      "ADR-0035",
+      "ADR-0040"
+    ],
+    "u4_architect_conditions_applied": true,
+    "u3_candidate_ref": "acessilia-0.3.0-u3-candidate"
+  },
+  "vectors": [
+    {
+      "id": "PUB-ERR-01",
+      "owner": [
+        "Core #639",
+        "Toolbox #255"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "wire_response": {
+        "http_status": 409,
+        "body": {
+          "code": "operation_cancelled",
+          "message": "Operation cancelled before terminal result commit"
+        }
+      },
+      "preconditions": {
+        "capability": "document.structure.extract@1",
+        "idempotent": true,
+        "secondary_endpoint_configured": true,
+        "local_task_cancel_marker_variants": [
+          false,
+          true
+        ]
+      },
+      "expectation": {
+        "sdk_exception": "ToolboxOperationCancelled",
+        "excluded_superclasses": [
+          "ToolboxProviderUnavailable",
+          "ToolboxTimeout",
+          "ToolboxContractViolation"
+        ],
+        "http_attempts": 1,
+        "retries": 0,
+        "endpoint_failovers": 0,
+        "secondary_provider_calls": 0,
+        "vision_fallbacks": 0,
+        "core_executor_obligation_status": "failed",
+        "core_implicit_replan_allowed": false
+      }
+    },
+    {
+      "id": "PUB-ERR-02",
+      "owner": [
+        "Core #639",
+        "Toolbox #239"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "wire_response": {
+        "http_status": 502,
+        "body": {
+          "code": "provider_output_invalid",
+          "message": "Normalized provider output violated declared output schema",
+          "detail": "SENSITIVE_OR_RAW_BACKEND_DETAIL_MUST_NOT_LEAK"
+        }
+      },
+      "preconditions": {
+        "toolbox_output_validation_mode": "enforce",
+        "source_variants": [
+          "fresh_provider_output",
+          "restored_execution_cache"
+        ],
+        "secondary_endpoint_configured": true,
+        "fallback_upload_available": true
+      },
+      "expectation": {
+        "sdk_exception": "ToolboxProviderOutputInvalid",
+        "required_superclass": "ToolboxContractViolation",
+        "distinct_from": "ToolboxOperationCancelled",
+        "excluded_superclasses": [
+          "ToolboxProviderUnavailable",
+          "ToolboxTimeout"
+        ],
+        "message_excludes_response_detail": true,
+        "http_attempts": 1,
+        "retries": 0,
+        "endpoint_failovers": 0,
+        "direct_input_resends": 0,
+        "toolbox_artifact_writes": 0,
+        "toolbox_cache_mutations": 0,
+        "core_implicit_replan_allowed": false,
+        "observe_default_preserved": true,
+        "relax_latex_v1_allowed": false
+      }
+    },
+    {
+      "id": "PUB-ERR-03",
+      "owner": [
+        "Core #639",
+        "Toolbox"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "classification_boundary_note": "Published baseline maps 503/504/generic-502 to FAILOVER_ERRORS for stateless sync calls. For durable operations (FUT-LOG-03 / FUT-AUTH-03), wait_timeout, retained_terminal_failure (terminal=true), and query_failure (operation_authority_unavailable, authoritative_read=false) MUST be classified distinctly and NEVER trigger cross-authority failover.",
+      "cases": [
+        {
+          "case": "provider_unavailable_503",
+          "wire_response": {
+            "http_status": 503,
+            "body": {
+              "code": "provider_unavailable",
+              "message": "Provider unavailable"
+            }
+          },
+          "expectation": {
+            "sdk_exception": "ToolboxProviderUnavailable",
+            "in_failover_errors": true
+          }
+        },
+        {
+          "case": "provider_timeout_504",
+          "wire_response": {
+            "http_status": 504,
+            "body": {
+              "code": "provider_timeout",
+              "message": "Provider timed out"
+            }
+          },
+          "expectation": {
+            "sdk_exception": "ToolboxTimeout",
+            "in_failover_errors": true
+          }
+        },
+        {
+          "case": "generic_gateway_502",
+          "wire_response": {
+            "http_status": 502,
+            "body": {
+              "code": "bad_gateway",
+              "message": "Upstream unreachable"
+            }
+          },
+          "expectation": {
+            "sdk_exception": "ToolboxProviderUnavailable",
+            "in_failover_errors": true
+          }
+        },
+        {
+          "case": "provider_execution_failed_502",
+          "wire_response": {
+            "http_status": 502,
+            "body": {
+              "code": "provider_execution_failed",
+              "message": "Provider failed on document"
+            }
+          },
+          "expectation": {
+            "sdk_exception": "ToolboxError",
+            "in_failover_errors": false,
+            "retries": 0
+          }
+        },
+        {
+          "case": "configuration_error_500",
+          "wire_response": {
+            "http_status": 500,
+            "body": {
+              "code": "configuration_error",
+              "message": "Provider misconfigured"
+            }
+          },
+          "expectation": {
+            "sdk_exception": "ToolboxError",
+            "in_failover_errors": false,
+            "distinct_from": [
+              "ToolboxProviderOutputInvalid",
+              "ToolboxOperationCancelled",
+              "ToolboxProviderUnavailable"
+            ],
+            "retries": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "PUB-ERR-04",
+      "owner": [
+        "Core #639",
+        "Toolbox"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "cases": [
+        {
+          "case": "conflict_provider_not_bound",
+          "wire_response": {
+            "http_status": 409,
+            "body": {
+              "code": "provider_not_bound",
+              "message": "Provider not bound"
+            }
+          },
+          "expectation": {
+            "sdk_exception": "ToolboxProviderNotBound",
+            "is_cancellation": false
+          }
+        },
+        {
+          "case": "incompatible_status_with_cancellation_code",
+          "wire_response": {
+            "http_status": 404,
+            "body": {
+              "code": "operation_cancelled",
+              "message": "Not a 409 cancellation"
+            }
+          },
+          "expectation": {
+            "sdk_exception": "ToolboxArtifactNotFound",
+            "is_cancellation": false
+          }
+        },
+        {
+          "case": "candidate_versioned_409_codes_distinct_from_cancellation",
+          "wire_responses": [
+            {
+              "http_status": 409,
+              "body": {
+                "code": "operation_conflict",
+                "message": "Command conflict"
+              }
+            },
+            {
+              "http_status": 409,
+              "body": {
+                "code": "operation_not_ready",
+                "message": "Operation not ready"
+              }
+            },
+            {
+              "http_status": 409,
+              "body": {
+                "code": "operation_outcome_uncertain",
+                "message": "Outcome uncertain"
+              }
+            },
+            {
+              "http_status": 409,
+              "body": {
+                "code": "authority_mismatch",
+                "message": "Authority mismatch"
+              }
+            }
+          ],
+          "expectation": {
+            "baseline_sdk_exception": "ToolboxError",
+            "is_cancellation": false,
+            "in_failover_errors": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "PUB-ERR-05",
+      "owner": [
+        "Toolbox #255",
+        "Core #639"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "cases": [
+        {
+          "case": "missing_or_invalid_deployment_key",
+          "headers": {
+            "Authorization": "Bearer invalid-key",
+            "X-Acessilia-Task-Id": "task-A",
+            "X-Acessilia-Operation-Id": "op-1"
+          },
+          "baseline_401_variants": [
+            {
+              "variant": "invalid_key",
+              "http_status": 401,
+              "body": {
+                "code": "authorization_failed",
+                "message": "Invalid API key"
+              }
+            },
+            {
+              "variant": "missing_header_legacy_fastapi",
+              "http_status": 401,
+              "body": {
+                "detail": "Missing or invalid token"
+              }
+            }
+          ],
+          "expectation": {
+            "http_status": 401,
+            "code": "authorization_failed",
+            "sdk_exception": "ToolboxAuthenticationError",
+            "auth_evaluated_before_lookup_scope_and_hashing": true,
+            "no_unauthenticated_authority_or_existence_disclosure": true,
+            "state_mutated": false,
+            "later_401_settles_prior_uncertain_admission": false,
+            "authorizes_new_operation_id": false
+          }
+        },
+        {
+          "case": "cross_task_operation_access_or_cancel",
+          "existing_operation": {
+            "authority_id": "auth-primary",
+            "operation_id": "op-1",
+            "owner_task_id": "task-A",
+            "state": "running"
+          },
+          "caller_headers": {
+            "X-Acessilia-Task-Id": "task-B",
+            "X-Acessilia-Operation-Id": "op-1"
+          },
+          "expectation": {
+            "http_status": 404,
+            "code": "operation_not_found",
+            "sdk_exception": "ToolboxOperationNotFound",
+            "unique_identity_scope": "(authority_id, operation_id)",
+            "task_id_immutable": true,
+            "task_header_is_lookup_scope_not_tenant_auth": true,
+            "cross_task_ownership_disclosed": false,
+            "owner_operation_mutated": false,
+            "immutable_task_binding": true,
+            "correlation_and_scope_tuple": "(authority_id, task_id, operation_id)",
+            "distinct_tasks_can_admit_same_authority_operation_id": false
+          },
+          "durable_submit_candidate": {
+            "same_authority": true,
+            "same_operation_id": true,
+            "different_task": true,
+            "http_status": 404,
+            "code": "operation_not_found",
+            "ownership_disclosed": false,
+            "additional_admissions": 0,
+            "original_record_mutations": 0,
+            "additional_provider_calls": 0
+          }
+        },
+        {
+          "case": "operation_id_without_task_id",
+          "caller_headers": {
+            "X-Acessilia-Operation-Id": "op-1"
+          },
+          "expectation": {
+            "http_status": 400,
+            "code": "invalid_input",
+            "sdk_exception": "ToolboxInvalidInput",
+            "provider_invoked": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "PUB-ERR-06",
+      "owner": [
+        "Toolbox #255",
+        "Core #639"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "cases": [
+        {
+          "case": "cancel_wins_after_artifact_write_started",
+          "registry_ordering": "cancel_before_terminal_commit",
+          "expectation": {
+            "terminal_state": "cancelled",
+            "owner_and_retry_status": 409,
+            "owner_and_retry_code": "operation_cancelled",
+            "successful_result_retained": false,
+            "already_started_physical_write_rolled_back": false,
+            "slot_released_on_cancel_requested": false,
+            "slot_released_only_after_worker_exit": true
+          }
+        },
+        {
+          "case": "success_commits_before_cancel_arrives",
+          "registry_ordering": "success_before_cancel",
+          "expectation": {
+            "terminal_state": "finished",
+            "subsequent_cancel_response_state": "finished",
+            "committed_result_preserved": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "PUB-API-01",
+      "owner": [
+        "Core #632"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2",
+      "public_routes": [
+        "POST /api/v1/jobs (202 UploadResponse)",
+        "GET /api/v1/jobs/{task_id} (JobStatus, require_job_access)",
+        "POST /api/v1/jobs/{task_id}/cancel (CancelResponse, require_job_access)",
+        "GET /api/v1/download/{token} (DownloadInfo)",
+        "GET /api/v1/download/{token}/{format}"
+      ],
+      "expectation": {
+        "backward_compatible_across_operational_transitions": true,
+        "unauthorized_job_access_refused": true,
+        "toolbox_operational_resources_exposed_publicly": false
+      }
+    }
+  ]
+}

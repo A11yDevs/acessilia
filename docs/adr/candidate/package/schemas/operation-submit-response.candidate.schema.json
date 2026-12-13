@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:a11y-devs:candidate-schema:operation-submit-response:0.1.0-draft",
+  "title": "Candidate OperationSubmitResponse",
+  "description": "CANDIDATE PROPOSAL ONLY (not published). Wire response for POST /v1/capabilities/{capability_id}:submit in the versioned durable profile (operations.v1-candidate).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "authority_id",
+    "operation_id",
+    "capability",
+    "capability_version",
+    "provider",
+    "state",
+    "terminal",
+    "cancel_requested",
+    "deduplicated",
+    "result_availability",
+    "admitted_at",
+    "attempt",
+    "retention"
+  ],
+  "properties": {
+    "contract_version": {
+      "const": "operations.v1-candidate"
+    },
+    "authority_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+    },
+    "capability": {
+      "type": "string",
+      "minLength": 1
+    },
+    "capability_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "provider": {
+      "type": "string",
+      "minLength": 1
+    },
+    "state": {
+      "type": "string",
+      "enum": ["queued", "running", "reconciling", "finished", "failed", "cancelled"]
+    },
+    "terminal": {
+      "type": "boolean"
+    },
+    "cancel_requested": {
+      "type": "boolean"
+    },
+    "deduplicated": {
+      "type": "boolean"
+    },
+    "result_availability": {
+      "type": "string",
+      "enum": ["pending", "available", "withheld_cancelled", "none_failed", "expired"]
+    },
+    "physical_execution": {
+      "type": "string",
+      "enum": ["idle", "active", "possibly_active", "drained"]
+    },
+    "admitted_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "poll_after_ms": {
+      "type": ["integer", "null"],
+      "minimum": 100
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["execution_attempt_number", "ownership_generation"],
+      "properties": {
+        "execution_attempt_id": {
+          "type": ["string", "null"]
+        },
+        "execution_attempt_number": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ownership_generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lease_expires_at": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        }
+      }
+    },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["earliest_retained_at"],
+      "properties": {
+        "earliest_retained_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "result_expires_at": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "marker_expires_at": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        }
+      }
+    },
+    "error": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "http_status", "message"],
+          "properties": {
+            "code": { "type": "string", "minLength": 1 },
+            "http_status": { "type": "integer", "minimum": 400, "maximum": 599 },
+            "message": { "type": "string", "minLength": 1 },
+            "details": { "type": "object" }
+          }
+        }
+      ]
+    }
+  }
+}

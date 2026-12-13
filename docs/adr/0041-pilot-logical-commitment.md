@@ -31,7 +31,7 @@ not permission to infer a protocol. Ratification records an architectural
 direction, not an implemented or qualified guarantee. The maintainer subsequently
 explicitly ratified A01–A05 as a block on the same date; implementation
 prerequisites remain independent of that normative ratification. The transversal
-[recoverable-operations ADR candidate #1083](https://github.com/A11yDevs/acessilia/pull/1083) remains Proposed;
+See [ADR-0044](0044-recoverable-identified-operations.md) for recoverable-operations;
 this ADR neither accepts it nor changes its operational contracts.
 
 ## Decision (direction ratified; implementation conditions remain)

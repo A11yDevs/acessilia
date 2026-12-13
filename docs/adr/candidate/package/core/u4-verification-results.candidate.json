@@ -1,0 +1,733 @@
+{
+  "core_baseline_sha": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+  "toolbox_baseline_sha": "47be63e17b362210f15d1ff90801e816a8723891",
+  "evidence_class": "contract_oracle_only_not_durability_proof",
+  "u2_structural_integrity": {
+    "total_vectors": 37,
+    "unique_vectors": 37,
+    "pub_count": 22,
+    "fut_count": 15,
+    "file_counts": {
+      "contract-validator-boundary-vectors.candidate.json": 4,
+      "future-durable-async-scenarios.candidate.json": 15,
+      "logical-consumption-and-obsolescence-vectors.candidate.json": 4,
+      "operation-identity-and-journal-vectors.candidate.json": 7,
+      "published-error-and-cancellation-vectors.candidate.json": 7
+    },
+    "missing_in_interop_vectors_md": [],
+    "missing_in_u3_bindings": [],
+    "extra_in_u3_bindings": [],
+    "nonexistent_fut_log_04_ref_found": false
+  },
+  "u3_package_verification": {
+    "sha256_verified": 30,
+    "sha256_failures": [],
+    "source_u2_sha256_verified": 9,
+    "source_u2_sha256_failures": [],
+    "schemas_checked": 6,
+    "schema_failures": [],
+    "openapi_loaded": true,
+    "http_bundles_validated": 11,
+    "http_cases_validated": 31,
+    "response_bodies_validated": 30,
+    "transport_loss_cases": 1,
+    "duplicate_case_ids": [],
+    "route_status_mismatches": [],
+    "semantic_inconsistencies_found": [
+      {
+        "id": "U3-INC-01",
+        "location": "openapi.candidate.yaml#/paths/~1v1~1capabilities~1{capability_id}:execute/post/responses/504",
+        "issue": "Conflates non-terminal sync wait timeout with terminal provider_timeout under one (504, provider_timeout) code; Architect condition requires strict 3-way separation of wait_timeout vs retained_terminal_failure vs query_failure.",
+        "severity": "material_contract_oracle_finding"
+      },
+      {
+        "id": "U3-INC-02",
+        "location": "openapi.candidate.yaml#/paths/~1v1~1capabilities~1{capability_id}:execute/post/responses",
+        "issue": "Delta interoperability view omits explicit 401 (prior auth) and 400 (legacy sync conflict/invalid input) entries, relying only on prose inheritance from baseline docs/openapi.json.",
+        "severity": "documentation_clarity_finding"
+      },
+      {
+        "id": "U3-INC-03",
+        "location": "fixtures/http/error-discrimination.json#auth-invalid-api-key-401",
+        "issue": "GET /v1/operations/{id} returning 401 with prior_operational_state='any' is labeled client_epistemic_state_after='proven_refused_pre_admission'. Per Architect FUT-JRN-01 condition, a 401 on GET or after prior/uncertain admission NEVER proves non-admission or authorizes a new operation_id; it is unauthenticated refusal / lookup_unavailable_inconclusive.",
+        "severity": "material_contract_oracle_finding"
+      },
+      {
+        "id": "U3-INC-04",
+        "location": "u4-bindings.candidate.json#/additional_required_u4_cases[id=U4-SCOPE-01]/related",
+        "issue": "U4-SCOPE-01 (wrong task scope probe under shared deployment key) references PUB-ERR-06 (ADR-0035 cancel/publication race) instead of PUB-ERR-05 (prior auth and task-scope non-disclosure).",
+        "severity": "cross_reference_inconsistency"
+      }
+    ],
+    "baseline_sdk_classification_of_u3_errors": {
+      "cancel-wins-race-result-returns-409-operation-cancelled": {
+        "http_status": 409,
+        "code": "operation_cancelled",
+        "baseline_sdk": "ToolboxOperationCancelled",
+        "baseline_in_failover": false
+      },
+      "authority-mismatch-refuses-cross-authority-execution": {
+        "http_status": 409,
+        "code": "authority_mismatch",
+        "baseline_sdk": "ToolboxError",
+        "baseline_in_failover": false
+      },
+      "sync-execute-refuses-explicitly-when-durable-authority-down-no-memory-fallback": {
+        "http_status": 503,
+        "code": "operation_authority_unavailable",
+        "baseline_sdk": "ToolboxProviderUnavailable",
+        "baseline_in_failover": true
+      },
+      "terminal-provider-output-invalid-502-adr-0040": {
+        "http_status": 502,
+        "code": "provider_output_invalid",
+        "baseline_sdk": "ToolboxProviderOutputInvalid",
+        "baseline_in_failover": false
+      },
+      "terminal-provider-unavailable-503-after-budget-exhausted": {
+        "http_status": 503,
+        "code": "provider_unavailable",
+        "baseline_sdk": "ToolboxProviderUnavailable",
+        "baseline_in_failover": true
+      },
+      "terminal-outcome-uncertain-409-non-repeatable": {
+        "http_status": 409,
+        "code": "operation_outcome_uncertain",
+        "baseline_sdk": "ToolboxError",
+        "baseline_in_failover": false
+      },
+      "auth-invalid-api-key-401": {
+        "http_status": 401,
+        "code": "authorization_failed",
+        "baseline_sdk": "ToolboxAuthenticationError",
+        "baseline_in_failover": false
+      },
+      "result-endpoint-returns-410-after-result-expiry": {
+        "http_status": 410,
+        "code": "operation_result_expired",
+        "baseline_sdk": "ToolboxError",
+        "baseline_in_failover": false
+      },
+      "post-marker-expiry-404-outside-horizon-not-absence-proof": {
+        "http_status": 404,
+        "code": "operation_not_found",
+        "baseline_sdk": "ToolboxOperationNotFound",
+        "baseline_in_failover": false
+      },
+      "result-before-terminal-returns-409-not-ready": {
+        "http_status": 409,
+        "code": "operation_not_ready",
+        "baseline_sdk": "ToolboxError",
+        "baseline_in_failover": false
+      },
+      "query-persistence-outage-503-inconclusive": {
+        "http_status": 503,
+        "code": "operation_authority_unavailable",
+        "baseline_sdk": "ToolboxProviderUnavailable",
+        "baseline_in_failover": true
+      },
+      "query-wrong-task-scope-404-non-disclosing": {
+        "http_status": 404,
+        "code": "operation_not_found",
+        "baseline_sdk": "ToolboxOperationNotFound",
+        "baseline_in_failover": false
+      },
+      "query-wrong-authority-404-not-proof": {
+        "http_status": 404,
+        "code": "operation_not_found",
+        "baseline_sdk": "ToolboxOperationNotFound",
+        "baseline_in_failover": false
+      },
+      "conflict-different-input-artifact": {
+        "http_status": 409,
+        "code": "operation_conflict",
+        "baseline_sdk": "ToolboxError",
+        "baseline_in_failover": false
+      },
+      "conflict-different-provider-binding": {
+        "http_status": 409,
+        "code": "operation_conflict",
+        "baseline_sdk": "ToolboxError",
+        "baseline_in_failover": false
+      },
+      "refusal-pre-admission-capacity-exhausted": {
+        "http_status": 503,
+        "code": "operation_authority_unavailable",
+        "baseline_sdk": "ToolboxProviderUnavailable",
+        "baseline_in_failover": true
+      },
+      "refusal-invalid-parameters-400": {
+        "http_status": 400,
+        "code": "invalid_input",
+        "baseline_sdk": "ToolboxInvalidInput",
+        "baseline_in_failover": false
+      },
+      "refusal-missing-input-artifact-404": {
+        "http_status": 404,
+        "code": "artifact_not_found",
+        "baseline_sdk": "ToolboxArtifactNotFound",
+        "baseline_in_failover": false
+      },
+      "reconcile-authoritative-absence-within-horizon": {
+        "http_status": 404,
+        "code": "operation_not_found",
+        "baseline_sdk": "ToolboxOperationNotFound",
+        "baseline_in_failover": false
+      }
+    },
+    "latex_v1_strict_nonempty_verified": true
+  },
+  "pub_vectors": {
+    "PUB-ERR-01": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "acessilia_sdk.toolbox.transport.raise_for_error + FAILOVER_ERRORS",
+      "evidence": {
+        "exception": "ToolboxOperationCancelled",
+        "mro": [
+          "ToolboxOperationCancelled",
+          "ToolboxError"
+        ],
+        "in_failover_errors": false,
+        "message": "Operation cancelled (u4-oracle): Operation cancelled"
+      }
+    },
+    "PUB-ERR-02": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "acessilia_sdk.toolbox.transport.raise_for_error + ADR-0040 sanitization",
+      "evidence": {
+        "exception": "ToolboxProviderOutputInvalid",
+        "mro": [
+          "ToolboxProviderOutputInvalid",
+          "ToolboxContractViolation",
+          "ToolboxError"
+        ],
+        "in_failover_errors": false,
+        "message": "Provider output violated its contract (u4-oracle)"
+      }
+    },
+    "PUB-ERR-03": {
+      "scope": "published-baseline",
+      "status": "PASS_WITH_DURABLE_CLASSIFICATION_GAP",
+      "validator": "acessilia_sdk.toolbox.transport.raise_for_error + FAILOVER_ERRORS",
+      "evidence": {
+        "503_provider_unavailable": "ToolboxProviderUnavailable",
+        "504_provider_timeout": "ToolboxTimeout",
+        "502_bad_gateway": "ToolboxProviderUnavailable",
+        "502_provider_execution_failed": "ToolboxError",
+        "500_configuration_error": "ToolboxError",
+        "durable_probe_503_operation_authority_unavailable": {
+          "baseline_exception": "ToolboxProviderUnavailable",
+          "baseline_in_failover_errors": true,
+          "diagnostic_gap": "Baseline transport.py collapses durable query failure (503 operation_authority_unavailable), retained terminal 503 provider_unavailable, and sync wait-timeout 504 into FAILOVER_ERRORS; Core #639 must enforce 3-way separation."
+        }
+      }
+    },
+    "PUB-ERR-04": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "acessilia_sdk.toolbox.transport.raise_for_error",
+      "evidence": {
+        "409_provider_not_bound": "ToolboxProviderNotBound",
+        "404_operation_cancelled": "ToolboxArtifactNotFound",
+        "candidate_409_codes_baseline": {
+          "operation_conflict": "ToolboxError",
+          "operation_not_ready": "ToolboxError",
+          "operation_outcome_uncertain": "ToolboxError",
+          "authority_mismatch": "ToolboxError"
+        }
+      }
+    },
+    "PUB-ERR-05": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "acessilia_sdk.toolbox.transport.raise_for_error (both 401 variants + 404/400)",
+      "evidence": {
+        "401_authorization_failed": "ToolboxAuthenticationError",
+        "401_fastapi_missing_header": "ToolboxAuthenticationError",
+        "404_operation_not_found": "ToolboxOperationNotFound",
+        "400_invalid_input": "ToolboxInvalidInput"
+      }
+    },
+    "PUB-ERR-06": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "ADR-0035 contract oracle + cancel-requested-vs-terminal.json + SDK 409 classifier",
+      "evidence": {
+        "cancel_wins_409": "ToolboxOperationCancelled",
+        "cancel_after_finished_state": "finished",
+        "cancel_while_running_terminal": false
+      }
+    },
+    "PUB-API-01": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "backend/api/routes/jobs.py + backend/api/routes/download.py static contract check",
+      "evidence": {
+        "require_job_access_present": true,
+        "public_models_present": true,
+        "download_info_present": true,
+        "toolbox_operation_routes_leaked": false
+      }
+    },
+    "PUB-ID-01": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "acessilia_sdk.toolbox.operation.operation_headers + canonical JSON equivalence",
+      "evidence": {
+        "task_id_immutable": true,
+        "operation_id_preserved": true,
+        "distinct_attempt_ids_per_http_attempt": true,
+        "canonical_json_key_order_equivalent": true
+      }
+    },
+    "PUB-ID-03": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "acessilia_sdk.toolbox.operation.operation_headers (operation_id preserved, fresh attempt_id)",
+      "evidence": {
+        "operation_id_preserved": true,
+        "fresh_attempt_id": true
+      }
+    },
+    "PUB-ID-02": {
+      "scope": "published-baseline",
+      "status": "PASS_WITH_VERSIONED_409_SDK_NOTE",
+      "validator": "acessilia_sdk.toolbox.transport.raise_for_error (legacy 400 vs versioned 409)",
+      "evidence": {
+        "legacy_400_invalid_input": "ToolboxInvalidInput",
+        "versioned_409_operation_conflict_baseline": "ToolboxError",
+        "note": "Legacy 400 invalid_input maps to ToolboxInvalidInput; candidate versioned 409 operation_conflict falls through to bare ToolboxError (not cancellation, not failover) pending #639."
+      }
+    },
+    "PUB-ID-04": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "ADR-0019 pre-handoff refusal oracle + submit-proven-refusal.json",
+      "evidence": {
+        "pre_admission_details": {
+          "authority_id": "auth-toolbox-primary-01",
+          "admission_committed": false,
+          "refusal_stage": "pre_admission",
+          "reason": "admission_capacity_exhausted"
+        }
+      }
+    },
+    "PUB-JRN-01": {
+      "scope": "baseline-gap-guard",
+      "status": "EXPECTED_BASELINE_GAP_CONFIRMED",
+      "validator": "backend.services.operation_journal.record (Core f5fab9d2)",
+      "evidence": {
+        "sqlite_write_error_raised": false,
+        "finding": "Confirmed Core f5fab9d2 gap: operation_journal.record() catches sqlite3.Error and logs warning instead of blocking submission (Core #639/#640)."
+      }
+    },
+    "PUB-JRN-02": {
+      "scope": "baseline-gap-guard",
+      "status": "EXPECTED_BASELINE_GAP_CONFIRMED",
+      "validator": "backend.services.operation_journal.operation_id + OperationRegistry.begin (Core f5fab9d2)",
+      "evidence": {
+        "read_returned": null,
+        "fresh_uuid_minted_by_begin": true,
+        "finding": "Confirmed Core f5fab9d2 gap: journal read failure returns None and OperationRegistry.begin() mints a fresh UUID instead of surfacing unresolved state (Core #639/#640)."
+      }
+    },
+    "PUB-JRN-03": {
+      "scope": "baseline-gap-guard",
+      "status": "EXPECTED_BASELINE_GAP_CONFIRMED",
+      "validator": "backend.services.operation_registry.OperationRegistry.begin + acessilia_core.ports.OperationKind (Core f5fab9d2)",
+      "evidence": {
+        "active_slot_reentry_minted_second_uuid": true,
+        "operation_kind_has_math_slot": false,
+        "operation_kind_definition": "typing.Union[typing.Literal['upload', 'primary', 'secondary'], acessilia_core.ports.NormalizationOperationSlot]",
+        "finding": "Confirmed Core f5fab9d2 gap: active-slot re-entry silently mints a second untracked UUID and OperationKind lacks a math.recognize/formula-recognizer slot."
+      }
+    },
+    "PUB-VAL-01": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "Draft202012Validator(processing_manifest vs structured-document@1) + acessilia_sdk.toolbox.results.layout.read_manifest",
+      "evidence": {
+        "shared_historical_id": "urn:a11y-devs:schema:processing-manifest:1.1.0",
+        "core_accepts_outside_plan": true,
+        "core_accepts_explicit_null": true,
+        "toolbox_rejects_outside_plan": true,
+        "toolbox_rejects_explicit_null": true,
+        "sdk_read_manifest_rejects_outside_plan": true,
+        "sdk_read_manifest_rejects_explicit_null": true,
+        "issue_908_scope": "conditional_intersection_only"
+      }
+    },
+    "PUB-VAL-02": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "Draft202012Validator + acessilia_sdk.toolbox.results.layout.read_manifest + ProcessingManifest.model_validate",
+      "evidence": {
+        "clean_subset_toolbox_valid": true,
+        "clean_subset_core_valid": true,
+        "clean_subset_sdk_read_manifest_valid": true,
+        "clean_subset_pydantic_valid": true,
+        "issue_908_scope": "conditional_intersection_only"
+      }
+    },
+    "PUB-VAL-03": {
+      "scope": "baseline-gap-guard",
+      "status": "EXPECTED_BASELINE_GAP_CONFIRMED",
+      "validator": "backend.services.job_checkpoint.load (Core f5fab9d2)",
+      "evidence": {
+        "mismatched_outer_phase_rejected": false,
+        "returned_payload": {
+          "dummy": true
+        },
+        "issue_908_scope": "conditional_checkpoint_phase_boundary_IC_08",
+        "finding": "Confirmed Core f5fab9d2 gap: job_checkpoint.load('job-u4-val3', 'plan') accepted plan.json declaring outer phase='manifest' because sha256 matched payload."
+      }
+    },
+    "PUB-VAL-04": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "accessible_document.schema.json sync + tests/fixtures/toolbox-snapshot.json",
+      "evidence": {
+        "accessible_document_synced": true,
+        "accessible_document_sha256": "f2758a1da688496be25239792021518da600a217a92f11a50dc02f17d217e0f0",
+        "pinned_toolbox_commit": "b1ac9178c15e394860d4ee1adb9cc694a4602db3",
+        "pinned_capability_count": 37
+      }
+    },
+    "PUB-LOG-01": {
+      "scope": "published-baseline",
+      "status": "PASS",
+      "validator": "acessilia_core.execution.binding.validate_binding + acessilia_core.hashing.json_sha256",
+      "evidence": {
+        "historical_0_3_26_digest": "cc9387f6fab0948665a8935b632c70a53a75f10685b742c42921404c27f79f22",
+        "digest_matches_expected": true,
+        "mismatched_manifest_sha256_rejected": true
+      }
+    },
+    "PUB-LOG-02": {
+      "scope": "interface-boundary-oracle",
+      "status": "CONTRACT_ORACLE_VERIFIED_RUNTIME_PENDING_640",
+      "validator": "logical-consumption-and-obsolescence-vectors.candidate.json#PUB-LOG-02 (PL-01/PL-02)",
+      "evidence": {
+        "obsolete_target_type_and_context_oracles_defined": true,
+        "note": "Target/context obsolescence rejection on remote observation delivery belongs to Core #640."
+      }
+    },
+    "PUB-LOG-03": {
+      "scope": "interface-boundary-oracle",
+      "status": "EXPECTED_BASELINE_GAP_CONFIRMED",
+      "validator": "acessilia_core.pipeline.checkpointing.RunCheckpoints.save + PL-02 oracle",
+      "evidence": {
+        "run_checkpoints_warning_only_on_write_error": true,
+        "finding": "Confirmed Core f5fab9d2 gap: RunCheckpoints.save logs warning on write failure instead of guaranteeing atomic/provably recoverable commitment of (decision, effect, progress) without releasing successors (Core #640)."
+      }
+    },
+    "PUB-LOG-04": {
+      "scope": "interface-boundary-oracle",
+      "status": "CONTRACT_ORACLE_VERIFIED_RUNTIME_PENDING_640",
+      "validator": "logical-consumption-and-obsolescence-vectors.candidate.json#PUB-LOG-04 (PL-02)",
+      "evidence": {
+        "multi_consumption_and_conflict_preservation_oracles_defined": true,
+        "note": "Durable logical consumption ledger and conflict preservation belong to Core #640."
+      }
+    }
+  },
+  "fut_vectors": {
+    "FUT-AUTH-01": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/cross-mode-and-mixed-version.json",
+        "fixtures/http/submit-identical-replay.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true,
+        "unique_authority_immutable_task_and_400_vs_409_encoded": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Cover reverse sync-to-async too, prove a shared command and count executions."
+    },
+    "FUT-AUTH-02": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/submit-uncertain-admission.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Commit then lose response and restart API. Verify original identity and invocation count in runtime."
+    },
+    "FUT-AUTH-03": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/cross-mode-and-mixed-version.json",
+        "fixtures/http/query-unavailable-inconclusive.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Assert no submission to an independent authority after ambiguous admission."
+    },
+    "FUT-AUTH-04": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/cross-mode-and-mixed-version.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true,
+        "has_marker_only_rollback_t_result_lt_now_lt_t_marker": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Exercise compatible recovery, drain or explicit refusal with outstanding work; final matrix pending."
+    },
+    "FUT-JRN-01": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/submit-uncertain-admission.json",
+        "fixtures/http/submit-proven-refusal.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true,
+        "has_early_empty_query_case": true,
+        "has_later_capacity_or_credential_refusal_case": true,
+        "has_original_attempt_only_refusal_case": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Model refusal evidence and a 404 while the original attempt may still commit."
+    },
+    "FUT-JRN-02": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true,
+        "core_durable_commitment_encoded": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Core journal/checkpoint injection before submission and after ambiguous/lost response; no wire-only substitute."
+    },
+    "FUT-JRN-03": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/query-and-result-lifecycle.json",
+        "fixtures/http/submit-uncertain-admission.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Recovery then consume once across a Core restart; Core checkpoint fault tests pending."
+    },
+    "FUT-ID-01": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/submit-identical-replay.json",
+        "fixtures/http/query-and-result-lifecycle.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Keep HTTP attempt, operation, operational attempt, and owner generation distinct."
+    },
+    "FUT-ID-02": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/query-and-result-lifecycle.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Lease loss, separately counted physical work, and stale writer rejection require runtime evidence."
+    },
+    "FUT-ID-03": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/cancel-requested-vs-terminal.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Exercise both terminal orderings and persist cancel through restart without premature slot release."
+    },
+    "FUT-EXP-01": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/expiry-result-and-marker.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Add late replay before and after marker purge. Retention values and late-ID policy remain open."
+    },
+    "FUT-FLT-01": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/submit-uncertain-admission.json",
+        "fixtures/http/query-unavailable-inconclusive.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Real API/worker/store restarts and intact-media conditions remain to be qualified."
+    },
+    "FUT-LOG-01": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/submit-admitted-post-persist.json",
+        "fixtures/http/query-and-result-lifecycle.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Valid recognition shape alone is insufficient. Real cold call, effect and supported replan require an approved slice."
+    },
+    "FUT-LOG-02": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true,
+        "core_durable_commitment_encoded": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Prove the Core decision/effect/progress boundary and rejection of obsolete/conflicting deliveries with fault fixtures."
+    },
+    "FUT-LOG-03": {
+      "scope": "future-candidate-oracle",
+      "status": "CONTRACT_ORACLE_PASS_RUNTIME_PENDING",
+      "u1_wire_binding": "PENDING_U1",
+      "linked_u3_http_fixtures": [
+        "fixtures/http/error-discrimination.json",
+        "fixtures/http/cancel-requested-vs-terminal.json"
+      ],
+      "oracle_checks": {
+        "u2_fixture_present": true,
+        "linked_u3_http_fixtures_exist": true,
+        "three_way_failure_classification_encoded": true
+      },
+      "not_durability_proof": true,
+      "remaining_runtime_evidence": "Keep no-recognition unbound, enforce decision B, preserve distinct persistent budgets; test real eligibility only in Core."
+    }
+  },
+  "additional_u4_cases": {
+    "U4-ABS-01": {
+      "related": [
+        "FUT-JRN-01",
+        "reconcile-authoritative-absence-within-horizon"
+      ],
+      "material_decisions": [
+        "U1 M-04",
+        "U1 M-06",
+        "U1 M-07",
+        "U2 DEC-M08"
+      ],
+      "status": "CONTRACT_ORACLE_VERIFIED_RUNTIME_PENDING",
+      "oracle_summary": "Keep admission uncertain and the original identity. Never emit a new submit under a fresh identity. Confirm a late commit is detectable."
+    },
+    "U4-ABS-02": {
+      "related": [
+        "FUT-JRN-01"
+      ],
+      "material_decisions": [
+        "U1 M-04",
+        "U1 M-07",
+        "U2 DEC-M01"
+      ],
+      "status": "CONTRACT_ORACLE_VERIFIED_RUNTIME_PENDING",
+      "oracle_summary": "Only the former can settle the original attempt without admission. Any later work is governed by the original-key and Core authorization rules."
+    },
+    "U4-SCOPE-01": {
+      "related": [
+        "PUB-ERR-06",
+        "FUT-AUTH-03"
+      ],
+      "material_decisions": [
+        "U1 M-07",
+        "U2 DEC-M08"
+      ],
+      "status": "CONTRACT_ORACLE_VERIFIED_RUNTIME_PENDING",
+      "oracle_summary": "No read, mutation, disclosure or false claim of per-tenant authorization. The submit collision/independent-key rule is pending M-07."
+    },
+    "U4-LEGACY-01": {
+      "related": [
+        "FUT-AUTH-04",
+        "FUT-ID-03"
+      ],
+      "material_decisions": [
+        "U1 M-02",
+        "U1 M-04",
+        "U1 M-10"
+      ],
+      "status": "CONTRACT_ORACLE_VERIFIED_RUNTIME_PENDING",
+      "oracle_summary": "Legacy projections and previous version behavior stay compatible or receive an explicit versioning decision. An ack is distinct from a terminal outcome or release of a slot."
+    },
+    "U4-ERR-01": {
+      "related": [
+        "FUT-LOG-03",
+        "PUB-ERR-02"
+      ],
+      "material_decisions": [
+        "U1 M-04",
+        "U1 M-08",
+        "U2 DEC-M12"
+      ],
+      "status": "CONTRACT_ORACLE_VERIFIED_RUNTIME_PENDING",
+      "oracle_summary": "Cancellation and invalid output bypass implicit recovery. An authority outage initiates bounded reconciliation at the original authority, without switching authorities. Semantic no-recognition remains pending."
+    }
+  },
+  "corrected_core_fixture_sha256": {
+    "docs/architecture/u2-interop-map/fixtures/contract-validator-boundary-vectors.candidate.json": "951890e8df0ce218df2f37bf6832008da2f4c7c428e95c518869f680adaa38e5",
+    "docs/architecture/u2-interop-map/fixtures/future-durable-async-scenarios.candidate.json": "d54a8d7fa5570c52e4a4d3698a22c0e48a41ae3931878d455ae07698dd7eb102",
+    "docs/architecture/u2-interop-map/fixtures/logical-consumption-and-obsolescence-vectors.candidate.json": "596bb0b04ad5714b4ae7a076729577e92c24f89540d0c519e0c43d8f4a249a20",
+    "docs/architecture/u2-interop-map/fixtures/operation-identity-and-journal-vectors.candidate.json": "fff024b5c4063617f3e9af555b387946b4ab9a4f9824a6931f97e1e4eca867a3",
+    "docs/architecture/u2-interop-map/fixtures/published-error-and-cancellation-vectors.candidate.json": "36d003888120ad44bf956237821c81b35025ff291891b6042466380d723948db"
+  }
+}

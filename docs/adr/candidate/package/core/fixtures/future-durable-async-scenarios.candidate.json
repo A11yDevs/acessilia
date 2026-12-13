@@ -1,0 +1,496 @@
+{
+  "fixture_status": "candidate_non_normative",
+  "workstream": "U2",
+  "u1_wire_binding": "PENDING_U1",
+  "warning": "Abstract behavioral scenarios only. Do NOT treat abstract_outcome labels as finalized HTTP status codes, REST routes, wire states, or error codes; those are owned by U1 (Toolbox #255).",
+  "provenance": {
+    "core_baseline_sha": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+    "toolbox_baseline_sha": "47be63e17b362210f15d1ff90801e816a8723891",
+    "directives": [
+      "DO-01..DO-08 (Toolbox #255)",
+      "DN-01..DN-07 (Core #1068)",
+      "CT-01/02/04 (Core #632)",
+      "SDK-01/03/04 (Core #639)",
+      "PL-01..04 (Core #640)"
+    ],
+    "normative_adrs_preserved": [
+      "ADR-0019",
+      "ADR-0020",
+      "ADR-0035",
+      "ADR-0040"
+    ],
+    "u4_architect_conditions_applied": true,
+    "u3_candidate_ref": "acessilia-0.3.0-u3-candidate"
+  },
+  "scenarios": [
+    {
+      "id": "FUT-AUTH-01",
+      "owner": [
+        "Toolbox #255",
+        "Core #639"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "stimulus": {
+        "directions": [
+          "sync_then_async_replay",
+          "async_then_sync_replay"
+        ],
+        "capability_candidate": "math.recognize@1",
+        "same_task_scope_and_canonical_command": true
+      },
+      "expectation": {
+        "unique_identity_scope": "(authority_id, operation_id)",
+        "task_id_immutable": true,
+        "single_common_operational_authority": true,
+        "abstract_outcome": "existing_operation_observed",
+        "provider_invocations": 1,
+        "memory_only_sync_bypass_allowed": false,
+        "conflict_code_compatibility": {
+          "legacy_sync_execute": "400 invalid_input",
+          "versioned_durable_candidate_submit": "409 operation_conflict"
+        },
+        "immutable_task_binding": true,
+        "correlation_and_scope_tuple": "(authority_id, task_id, operation_id)",
+        "distinct_tasks_can_admit_same_authority_operation_id": false
+      }
+    },
+    {
+      "id": "FUT-AUTH-02",
+      "owner": [
+        "Toolbox #255",
+        "Core #639",
+        "Core #735"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "stimulus": {
+        "sequence": [
+          "toolbox_commits_durable_admission_and_protected_input",
+          "http_response_dropped_before_sdk",
+          "toolbox_api_process_restarted_memory_cleared",
+          "sdk_reconciles_with_preserved_operation_id_and_fresh_attempt_id"
+        ]
+      },
+      "expectation": {
+        "operation_id_preserved": true,
+        "fresh_operation_id_minted": false,
+        "abstract_outcome": "authoritative_record_recovered",
+        "provider_invocations": 1
+      }
+    },
+    {
+      "id": "FUT-AUTH-03",
+      "owner": [
+        "Core #639",
+        "Toolbox #255"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "stimulus": {
+        "endpoint_primary": "authority-1",
+        "endpoint_secondary": "authority-2-independent",
+        "fault": "connection_drop_after_possible_admission_on_authority_1"
+      },
+      "expectation": {
+        "unique_identity_scope": "(authority_id, operation_id)",
+        "task_id_immutable": true,
+        "silent_failover_to_independent_authority": false,
+        "requests_sent_to_authority_2": 0,
+        "operation_id_preserved": true,
+        "query_failure_distinct_from_terminal_failure_and_wait_timeout": true,
+        "abstract_outcome": "admission_uncertain_reconcile_same_authority",
+        "immutable_task_binding": true,
+        "correlation_and_scope_tuple": "(authority_id, task_id, operation_id)",
+        "distinct_tasks_can_admit_same_authority_operation_id": false
+      }
+    },
+    {
+      "id": "FUT-AUTH-04",
+      "owner": [
+        "Toolbox #255",
+        "Core #639"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "cases": [
+        {
+          "case": "active_or_result_retained_rollout_or_rollback",
+          "stimulus": {
+            "event": "mixed_version_rollout_or_rollback_with_pending_or_result_retained_durable_operation"
+          },
+          "expectation": {
+            "permitted_dispositions": [
+              "compatible_recovery_on_same_authority",
+              "explicit_drain_before_cutover",
+              "unsupported_transition_refused"
+            ],
+            "silent_fallback_to_memory_only_executor": false,
+            "implicit_reexecution": false
+          }
+        },
+        {
+          "case": "marker_only_window_rollback_t_result_lt_now_lt_t_marker",
+          "stimulus": {
+            "event": "rollback_or_rollout_while_operation_is_in_marker_only_window",
+            "window_invariant": "T_result < now < T_marker",
+            "prior_state": "finished_or_terminal_result_expired_marker_retained"
+          },
+          "expectation": {
+            "permitted_dispositions": [
+              "compatible_marker_recovery_on_same_authority",
+              "explicit_drain_past_marker_window_before_cutover",
+              "unsupported_transition_refused"
+            ],
+            "marker_window_honored_without_reexecution": true,
+            "result_expiry_remains_explicit_without_rewriting_terminal_outcome": true,
+            "command_conflict_detection_preserved_until_t_marker": true,
+            "silent_fallback_to_memory_only_executor": false,
+            "implicit_reexecution": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "FUT-JRN-01",
+      "owner": [
+        "Toolbox #255",
+        "Core #639",
+        "Core #640"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "cases": [
+        {
+          "case": "uncertain_admission_commit_timeout_or_store_outage",
+          "expectation": {
+            "abstract_outcome": "admission_uncertain",
+            "treated_as_knowledge_state_not_absence": true,
+            "premature_confirmation": false,
+            "new_operation_id_authorized": false,
+            "blind_redispatch_authorized": false
+          }
+        },
+        {
+          "case": "early_authoritative_empty_query_while_original_submit_in_flight",
+          "u4_related_case": "U4-ABS-01",
+          "stimulus": "Verified authoritative query within retention returns empty snapshot (404) while the original submit attempt is still in flight and may commit later.",
+          "expectation": {
+            "abstract_outcome": "admission_uncertain_early_query_inconclusive",
+            "empty_snapshot_proves_non_admission": false,
+            "original_operation_id_preserved": true,
+            "new_operation_id_authorized": false,
+            "late_commit_remains_detectable": true
+          }
+        },
+        {
+          "case": "later_capacity_or_credential_refusal_after_prior_or_uncertain_admission",
+          "u4_related_case": "U4-ABS-02",
+          "stimulus": "A later attempt receives a capacity refusal (503 pre_admission) or credential refusal (401 authorization_failed) after an earlier admitted or uncertain attempt for the same operation.",
+          "expectation": {
+            "abstract_outcome": "prior_admission_or_uncertainty_unsettled",
+            "settles_earlier_uncertain_or_admitted_attempt": false,
+            "authoritative_absence_established": false,
+            "original_operation_id_preserved": true,
+            "new_operation_id_authorized": false,
+            "auth_evaluated_before_lookup_and_mutation": true
+          }
+        },
+        {
+          "case": "proven_pre_admission_refusal_original_attempt_only",
+          "u4_related_case": "U4-ABS-02",
+          "precondition": "Exact original submit attempt refused strictly before admission write with zero prior uncertain or committed attempt.",
+          "expectation": {
+            "abstract_outcome": "admission_proven_refused",
+            "authoritative_absence_established_for_original_attempt": true,
+            "controlled_retry_under_original_key_and_core_policy_permitted": true,
+            "new_operation_id_without_core_authorization": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "FUT-JRN-02",
+      "owner": [
+        "Core #639",
+        "Core #640"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "fault_points": [
+        "core_journal_write_before_first_submit",
+        "core_journal_read_after_lost_response",
+        "core_durable_commitment_write_of_decision_effect_progress"
+      ],
+      "expectation": {
+        "silent_fallback_allowed": false,
+        "submission_without_recoverable_correlation": false,
+        "fresh_uuid_on_read_error": false,
+        "stable_consumption_identity_required": true,
+        "decision_effect_progress_single_transaction_or_provably_recoverable": true,
+        "write_failure_confirms_acceptance": false,
+        "dependent_steps_released_under_ambiguous_persistence": false
+      }
+    },
+    {
+      "id": "FUT-JRN-03",
+      "owner": [
+        "Core #639",
+        "Core #640",
+        "Toolbox #255"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "stimulus": {
+        "event": "core_process_restart_after_durable_toolbox_admission_before_logical_checkpoint"
+      },
+      "expectation": {
+        "core_recovers_same_operation_id_from_journal": true,
+        "reconciles_with_same_authority": true,
+        "provider_invocations": 1,
+        "logical_effects_applied": 1
+      }
+    },
+    {
+      "id": "FUT-ID-01",
+      "owner": [
+        "Toolbox #255",
+        "Core #639"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "identity_trace": {
+        "operation_id": "op-durable-001",
+        "http_attempt_ids": [
+          "http-1",
+          "http-2",
+          "http-3"
+        ],
+        "operational_attempts": [
+          "exec-1",
+          "exec-2"
+        ],
+        "ownership_tokens": [
+          {
+            "worker_id": "worker-1",
+            "generation": 1,
+            "outcome": "worker_lost_reconciled"
+          },
+          {
+            "worker_id": "worker-2",
+            "generation": 2,
+            "outcome": "committed_succeeded"
+          }
+        ]
+      },
+      "expectation": {
+        "unique_identity_scope": "(authority_id, operation_id)",
+        "task_id_immutable": true,
+        "four_identities_kept_strictly_separate": true,
+        "command_fingerprint_unchanged_across_http_and_worker_retries": true,
+        "http_3_redelivery_creates_exec_3": false,
+        "immutable_task_binding": true,
+        "correlation_and_scope_tuple": "(authority_id, task_id, operation_id)",
+        "distinct_tasks_can_admit_same_authority_operation_id": false
+      }
+    },
+    {
+      "id": "FUT-ID-02",
+      "owner": [
+        "Toolbox #255",
+        "Core #735"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "stimulus": {
+        "event": "lease_expires_while_worker_1_upstream_provider_call_remains_physically_active",
+        "stale_worker_actions": [
+          "attempt_lease_renewal_gen_1",
+          "attempt_terminal_commit_gen_1"
+        ]
+      },
+      "expectation": {
+        "lease_expiry_releases_physical_capacity_automatically": false,
+        "possibly_active_upstream_work_counted_in_physical_budget": true,
+        "stale_generation_renewal_rejected": true,
+        "stale_generation_commit_rejected": true,
+        "late_physical_bytes_become_authoritative_result": false
+      }
+    },
+    {
+      "id": "FUT-ID-03",
+      "owner": [
+        "Toolbox #255",
+        "Core #639",
+        "Core #735"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "stimulus": {
+        "event": "durable_cancellation_across_restart_reconciliation_and_publication_race"
+      },
+      "expectation": {
+        "cancellation_persists_across_restart_and_lease_expiry": true,
+        "new_worker_acquisition_suppressed_after_winning_cancel": true,
+        "adr_0035_terminal_arbitration_preserved": true,
+        "physical_slot_retained_until_justified_release": true,
+        "consumer_distinguishes_cancellation_from_unavailability_and_invalid_output": true
+      }
+    },
+    {
+      "id": "FUT-EXP-01",
+      "owner": [
+        "Toolbox #255",
+        "Core #639",
+        "Core #640"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "cases": [
+        {
+          "case": "result_window_expired_marker_retained",
+          "window_invariant": "T_result < now < T_marker",
+          "expectation": {
+            "abstract_outcome": "result_expired_outcome_preserved",
+            "historical_terminal_outcome_rewritten": false,
+            "implicit_reexecution_authorized": false,
+            "preserved_across_rollout_or_rollback": true
+          }
+        },
+        {
+          "case": "both_result_and_identity_marker_expired",
+          "expectation": {
+            "abstract_outcome": "identity_outside_retention_window",
+            "perpetual_uuid_recognition_claimed": false,
+            "implicit_reexecution_authorized": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "FUT-FLT-01",
+      "owner": [
+        "Toolbox #255"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "fault_model": "DO-02_without_HA",
+      "mandatory_faults": [
+        "toolbox_api_process_restart",
+        "worker_process_loss_mid_provider_call",
+        "persistence_service_restart_with_intact_media",
+        "temporary_persistence_unavailability"
+      ],
+      "explicitly_excluded": [
+        "multi_host_high_availability",
+        "disaster_recovery_permanent_volume_loss"
+      ],
+      "expectation": {
+        "confirmed_commands_cancellations_generations_and_outcomes_survive_mandatory_faults": true,
+        "temporary_outage_conservative_without_blind_redispatch": true
+      }
+    },
+    {
+      "id": "FUT-LOG-01",
+      "owner": [
+        "Core #640",
+        "Core #639",
+        "Toolbox #255",
+        "Core #735"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "representative_slice_candidate": {
+        "capability": "math.recognize@1",
+        "planned_method": "formula-recognizer",
+        "planning_profile": "obligations@2.4",
+        "provider_selection": "PENDING_APPROVAL",
+        "complementary_case": "PENDING_APPROVAL"
+      },
+      "expectation": {
+        "cold_path_remote_provider_call_proven": true,
+        "text_layer_cache_or_vision_bypass_counts_as_proof": false,
+        "lost_response_recovers_same_typed_result_and_provenance": true,
+        "logical_effect_applied_once_by_core": true,
+        "relax_latex_v1_allowed": false,
+        "complementary_replan_driven_by_changed_symbolic_state": true,
+        "synthetic_replan_required_toggle_allowed": false
+      }
+    },
+    {
+      "id": "FUT-LOG-02",
+      "owner": [
+        "Core #640"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "crash_boundaries": [
+        "before_acceptance",
+        "between_decision_and_effect",
+        "during_checkpoint_persistence",
+        "after_commitment_with_lost_acknowledgement",
+        "during_plan_or_checkpoint_replacement"
+      ],
+      "expectation": {
+        "stable_consumption_identity_required": true,
+        "decision_effect_progress_single_transaction_or_provably_recoverable": true,
+        "write_failure_confirms_acceptance": false,
+        "write_failure_releases_successors": false,
+        "read_failure_mints_new_uuid": false,
+        "at_most_one_committed_effect_per_consumption": true,
+        "competing_concurrent_deliveries_serialized_conditionally": true,
+        "obsolete_target_or_context_rejected": true,
+        "independent_valid_steps_continue_affected_steps_selectively_invalidated": true
+      }
+    },
+    {
+      "id": "FUT-LOG-03",
+      "owner": [
+        "Core #640",
+        "Core #639",
+        "Toolbox #255"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "future_scenario:PENDING_U1",
+      "u1_wire_binding": "PENDING_U1",
+      "three_way_failure_classification": {
+        "wait_timeout": "Client/sync wait or polling timeout while remote operation may remain non-terminal; preserve operation_id and authority, reconcile via status query, never mint new UUID or fail over across authorities.",
+        "retained_terminal_failure": "Authoritative terminal failure committed by Toolbox (409 operation_cancelled, 502 provider_output_invalid under ADR-0040 decision B, 409 operation_outcome_uncertain, terminal 503 provider_unavailable / 504 provider_timeout, 502 provider_execution_failed, 500 configuration_error).",
+        "query_failure": "Failed or non-authoritative lookup (503 operation_authority_unavailable with authoritative_read=false, lookup transport drop/timeout, 409 authority_mismatch, 401 authorization_failed); inconclusive, bounded reconciliation at original authority only, zero cross-authority failover."
+      },
+      "outcome_categories": [
+        "wait_timeout_non_terminal_unresolved",
+        "query_failure_lookup_unavailable_inconclusive",
+        "retained_terminal_legitimate_no_recognition_pending_contract_decision",
+        "retained_terminal_provider_output_invalid_enforce",
+        "retained_terminal_provider_unavailable_or_timeout",
+        "retained_terminal_operation_outcome_uncertain",
+        "retained_terminal_operation_cancellation",
+        "pre_admission_transient_refusal_original_attempt_only"
+      ],
+      "expectation": {
+        "wait_timeout_vs_retained_terminal_vs_query_failure_strictly_separated": true,
+        "distinct_cause_aware_eligibility_and_retry_decisions": true,
+        "relax_latex_v1_allowed": false,
+        "empty_latex_accepted_as_conforming_latex_v1_success": false,
+        "cancellation_or_invalid_output_triggers_implicit_fallback": false,
+        "observe_default_preserved": true,
+        "failure_and_discovery_budgets_persistent_and_separate": true
+      }
+    }
+  ]
+}

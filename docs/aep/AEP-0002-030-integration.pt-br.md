@@ -20,7 +20,7 @@ Composição dinâmica de fragmentos, promoção do perfil causal, eliminação 
 
 ## 2. Autoridade e dependências de integração
 
-A [Constituição do Core], a [Constituição da Toolbox], ADRs aceitas aplicáveis e contratos publicados pelos donos governam. A [Core #1068] possui a reconciliação normativa e a atribuição de verificação por requisito; sua conclusão não demonstra conformidade do produto. A [ADR-0041] registra a direção piloto D1–D7/A01–A05 ratificada, com condições de implementação ainda abertas. A [ADR transversal candidata #1083] permanece Proposed. Encaminhar conflitos normativos à #1068; esta AEP não altera status normativo.
+A [Constituição do Core], a [Constituição da Toolbox], ADRs aceitas aplicáveis e contratos publicados pelos donos governam. A [Core #1068] possui a reconciliação normativa e a atribuição de verificação por requisito; sua conclusão não demonstra conformidade do produto. A [ADR-0041] registra a direção piloto D1–D7/A01–A05 ratificada, com condições de implementação ainda abertas. A [ADR-0044] transversal permanece Proposed. Encaminhar conflitos normativos à #1068; esta AEP não altera status normativo.
 
 | Entregável | Responsável / plano executor | Dependência exigida e evidência de passagem |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ O [índice/processo R1 reconciliado] preserva a governança autônoma e os IDs r
 [ADR-0026]: ../adr/0026-strict-canonical-export-gate.pt-br.md
 [ADR-0036]: ../adr/0036-formula-conversion-invalidation.pt-br.md
 [ADR-0041]: ../adr/0041-pilot-logical-commitment.pt-br.md
-[ADR transversal candidata #1083]: https://github.com/A11yDevs/acessilia/pull/1083
+[ADR-0044]: ../adr/0044-recoverable-identified-operations.pt-br.md
 [especificação #1097]: ../architecture/core640-semantic-spec.pt-br.md
 
 [PR #1099]: https://github.com/A11yDevs/acessilia/pull/1099

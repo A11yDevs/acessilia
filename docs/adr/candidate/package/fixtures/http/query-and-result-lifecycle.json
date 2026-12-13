@@ -1,0 +1,197 @@
+{
+  "status": "candidate-proposal",
+  "contract_version": "operations.v1-candidate",
+  "baseline_commit": "47be63e1",
+  "bundle_id": "query-and-result-lifecycle",
+  "title": "Observable lifecycle transitions, worker fencing/reconciliation, and result recovery (S-06)",
+  "requirements": [
+    "DO-03",
+    "DO-06",
+    "OP-02",
+    "OP-06"
+  ],
+  "pending_decisions": [
+    "M-02",
+    "M-04",
+    "M-08"
+  ],
+  "cases": [
+    {
+      "case_id": "query-reconciling-after-worker-lease-expiry",
+      "description": "Worker 1 lost ownership while upstream provider may still run; record enters reconciling with physical_execution=possibly_active (DO-03).",
+      "prior_operational_state": "running(exec=1, gen=1) -> lease expired -> reconciling",
+      "client_epistemic_state_after": "confirmed_admitted",
+      "pending_decisions": [
+        "M-02"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-life-01",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-004",
+          "X-Acessilia-Attempt-Id": "http-att-0030"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-status",
+        "body": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-life-01",
+          "capability": "math.recognize",
+          "capability_version": 1,
+          "provider": "rapid-latex-ocr",
+          "state": "reconciling",
+          "terminal": false,
+          "cancel_requested": false,
+          "result_availability": "pending",
+          "physical_execution": "possibly_active",
+          "admitted_at": "2026-12-05T23:10:00Z",
+          "updated_at": "2026-12-05T23:11:02Z",
+          "completed_at": null,
+          "poll_after_ms": 2000,
+          "attempt": {
+            "execution_attempt_id": "exec-01",
+            "execution_attempt_number": 1,
+            "ownership_generation": 1,
+            "lease_expires_at": null
+          },
+          "retention": {
+            "earliest_retained_at": "2026-12-04T23:10:00Z",
+            "result_expires_at": null,
+            "marker_expires_at": null
+          },
+          "error": null
+        }
+      },
+      "invariants": [
+        "Lease expiry does NOT release physical capacity while physical_execution is possibly_active (DO-03).",
+        "Stale worker holding ownership_generation=1 is fenced from renewing or committing terminal outcome."
+      ]
+    },
+    {
+      "case_id": "result-before-terminal-returns-409-not-ready",
+      "description": "Calling GET /result while operation is still non-terminal returns 409 operation_not_ready (distinct from 409 operation_cancelled).",
+      "prior_operational_state": "running(exec=2, gen=2)",
+      "client_epistemic_state_after": "confirmed_admitted",
+      "pending_decisions": [
+        "M-04"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-life-01/result",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-004",
+          "X-Acessilia-Attempt-Id": "http-att-0031"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 409,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01",
+          "Retry-After": "2"
+        },
+        "body_schema": "operation-error",
+        "body": {
+          "code": "operation_not_ready",
+          "message": "operation has not reached a terminal state yet",
+          "details": {
+            "operation_id": "op-math-life-01",
+            "authority_id": "auth-toolbox-primary-01",
+            "state": "running",
+            "cancel_requested": false
+          }
+        }
+      },
+      "invariants": [
+        "409 operation_not_ready is strictly distinct from 409 operation_cancelled and must not abort polling."
+      ]
+    },
+    {
+      "case_id": "result-recoverable-after-generation-2-commits",
+      "description": "Authorized worker at execution_attempt_number=2, ownership_generation=2 commits terminal finished with valid artifact/latex@1 document; GET /result redelivers persisted payload without invoking provider again.",
+      "prior_operational_state": "finished(exec=2, gen=2, result_available)",
+      "client_epistemic_state_after": "confirmed_terminal",
+      "pending_decisions": [
+        "M-08"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/v1/operations/op-math-life-01/result",
+        "headers": {
+          "Authorization": "Bearer <deployment-api-key>",
+          "X-Acessilia-Task-Id": "job-20261205-004",
+          "X-Acessilia-Attempt-Id": "http-att-0032"
+        }
+      },
+      "expected_response": {
+        "transport_outcome": "http_response",
+        "http_status": 200,
+        "headers": {
+          "X-Acessilia-Authority-Id": "auth-toolbox-primary-01"
+        },
+        "body_schema": "operation-result",
+        "body": {
+          "contract_version": "operations.v1-candidate",
+          "authority_id": "auth-toolbox-primary-01",
+          "operation_id": "op-math-life-01",
+          "status": "succeeded",
+          "capability": "math.recognize",
+          "capability_version": 1,
+          "provider": "rapid-latex-ocr",
+          "artifacts": [],
+          "document": {
+            "latex": "\\frac{a+b}{c}",
+            "confidence": 0.94
+          },
+          "provenance": {
+            "capability": "math.recognize",
+            "capability_version": 1,
+            "provider": "rapid-latex-ocr",
+            "provider_version": "0.1.8",
+            "input_fingerprints": [
+              "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            ],
+            "output_fingerprints": [
+              "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "parameters_hash": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "model_versions": {
+              "rapid-latex-ocr": "0.1.8"
+            },
+            "orientation": null,
+            "started_at": "2026-12-05T23:11:08Z",
+            "completed_at": "2026-12-05T23:11:11Z",
+            "duration_ms": 3000,
+            "cache_key": null,
+            "cache_hit": false
+          },
+          "attempt": {
+            "execution_attempt_id": "exec-02",
+            "execution_attempt_number": 2,
+            "ownership_generation": 2,
+            "lease_expires_at": null
+          },
+          "retention": {
+            "earliest_retained_at": "2026-12-04T23:10:00Z",
+            "result_expires_at": "2026-12-06T05:11:11Z",
+            "marker_expires_at": "2026-12-07T23:11:11Z"
+          }
+        }
+      },
+      "invariants": [
+        "Repeated GET /result calls redeliver the exact persisted document and provenance without re-running nondeterministic math.recognize@1.",
+        "Document strictly satisfies published schemas/latex@1.json (non-empty latex, additionalProperties=false); legitimate no-recognition requires an explicit semantic outcome (M-08), never relaxing latex@1.",
+        "attempt.execution_attempt_number (2) and attempt.ownership_generation (2) are independent of HTTP X-Acessilia-Attempt-Id (http-att-0032)."
+      ]
+    }
+  ]
+}

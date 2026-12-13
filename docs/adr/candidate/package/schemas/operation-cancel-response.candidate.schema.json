@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:a11y-devs:candidate-schema:operation-cancel-response:0.1.0-draft",
+  "title": "Candidate OperationCancelResponse (Versioned Durable Profile)",
+  "description": "CANDIDATE PROPOSAL ONLY (not published). Wire response for POST /v1/operations/{operation_id}:cancel ONLY when the client explicitly negotiates the versioned durable profile (X-Acessilia-Operations-Profile: operations.v1-candidate). Lifecycle state is strictly orthogonal to cancel_requested. Unversioned legacy SDK callers MUST receive the baseline ADR-0019 projection {operation_id, state in [running, cancel_requested, cancelled, finished, failed], cancel_requested} with no new labels (queued/reconciling) and no extra fields.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "authority_id",
+    "operation_id",
+    "state",
+    "cancel_requested",
+    "terminal"
+  ],
+  "properties": {
+    "contract_version": {
+      "const": "operations.v1-candidate"
+    },
+    "authority_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "reconciling",
+        "finished",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "cancel_requested": {
+      "type": "boolean"
+    },
+    "terminal": {
+      "type": "boolean"
+    },
+    "physical_execution": {
+      "type": "string",
+      "enum": ["idle", "active", "possibly_active", "drained"]
+    }
+  }
+}

@@ -30,9 +30,8 @@ retenção continuam abertas como **condições da autorização de implementaç
 não permissão para inferir protocolo. Ratifica-se uma direção arquitetural, não
 garantia implementada ou qualificada. O mantenedor posteriormente ratificou
 explicitamente A01–A05 em bloco na mesma data; pré-requisitos de implementação
-permanecem independentes dessa ratificação normativa. A [ADR transversal
-candidata #1083](https://github.com/A11yDevs/acessilia/pull/1083) permanece Proposed;
-esta ADR não a aceita nem altera seus contratos operacionais.
+permanecem independentes dessa ratificação normativa. Veja [ADR-0044](0044-recoverable-identified-operations.pt-br.md) para operações-recuperáveis;
+este ADR não as aceita nem altera seus contratos operacionais.
 
 ## Decisão (direção ratificada; condições de implementação permanecem)
 

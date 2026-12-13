@@ -1,0 +1,253 @@
+{
+  "fixture_status": "candidate_non_normative",
+  "workstream": "U2",
+  "title": "Operation Identity, Fingerprint Sealing, Lost Response, and Core Journal Vectors",
+  "provenance": {
+    "core_repo": "A11yDevs/acessilia",
+    "core_baseline_sha": "f5fab9d21ed0ebe6b302b711409fcaf6ae605a99",
+    "toolbox_repo": "A11yDevs/acessilia-toolbox",
+    "toolbox_baseline_sha": "47be63e17b362210f15d1ff90801e816a8723891",
+    "normative_adrs_preserved": [
+      "ADR-0019",
+      "ADR-0020",
+      "ADR-0035"
+    ],
+    "u4_architect_conditions_applied": true,
+    "u3_candidate_ref": "acessilia-0.3.0-u3-candidate",
+    "inspected_baseline_gaps": [
+      "backend/services/operation_journal.py:50-67 returns None on sqlite3.Error",
+      "backend/services/operation_journal.py:70-87 swallows sqlite3.Error on record()",
+      "backend/services/operation_registry.py:49-66 falls back to uuid.uuid4().hex and submits without durable record confirmation",
+      "libs/core/src/acessilia_core/ports.py:88 lacks OperationKind slot for math.recognize"
+    ]
+  },
+  "vectors": [
+    {
+      "id": "PUB-ID-01",
+      "owner": [
+        "Core #639",
+        "Toolbox"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "stimulus": {
+        "first_attempt": {
+          "headers": {
+            "X-Acessilia-Task-Id": "job-20261205-001",
+            "X-Acessilia-Operation-Id": "op-a1b2c3d4e5f6",
+            "X-Acessilia-Attempt-Id": "http-attempt-001"
+          },
+          "capability": "math.recognize@1",
+          "provider": "pp-formulanet",
+          "artifact_id": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "parameters_json": "{\"a\": 1, \"b\": \"x\"}",
+          "language": "pt-BR",
+          "no_cache": false
+        },
+        "retry_attempt": {
+          "headers": {
+            "X-Acessilia-Task-Id": "job-20261205-001",
+            "X-Acessilia-Operation-Id": "op-a1b2c3d4e5f6",
+            "X-Acessilia-Attempt-Id": "http-attempt-002"
+          },
+          "capability": "math.recognize@1",
+          "provider": "pp-formulanet",
+          "artifact_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "parameters_json": "{\"b\":\"x\",\"a\":1}",
+          "language": "pt-BR",
+          "no_cache": false
+        }
+      },
+      "expectation": {
+        "unique_identity_scope": "(authority_id, operation_id)",
+        "task_id_immutable": true,
+        "fingerprint_match": true,
+        "attempt_id_excluded_from_fingerprint": true,
+        "retry_joins_existing_operation": true,
+        "provider_invocations": 1,
+        "additional_execution_slots_acquired": 0,
+        "immutable_task_binding": true,
+        "correlation_and_scope_tuple": "(authority_id, task_id, operation_id)",
+        "distinct_tasks_can_admit_same_authority_operation_id": false
+      }
+    },
+    {
+      "id": "PUB-ID-02",
+      "owner": [
+        "Toolbox",
+        "Core #639"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "sealed_operation": {
+        "task_id": "job-20261205-001",
+        "operation_id": "op-a1b2c3d4e5f6",
+        "capability": "math.recognize@1",
+        "input_mode": "artifact_reference",
+        "artifact_id": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "conflicting_variants": [
+        {
+          "case": "different_capability",
+          "capability": "math.convert@1"
+        },
+        {
+          "case": "different_parameters",
+          "parameters": {
+            "direction": "mathml-to-latex"
+          }
+        },
+        {
+          "case": "different_provider",
+          "provider": "rapid-latex-ocr"
+        },
+        {
+          "case": "upload_instead_of_artifact_ref_same_bytes",
+          "input_mode": "upload"
+        }
+      ],
+      "expectation": {
+        "legacy_sync_surface": {
+          "http_status": 400,
+          "code": "invalid_input",
+          "sdk_exception": "ToolboxInvalidInput",
+          "preserved_until_versioned_compatibility_approved": true
+        },
+        "versioned_durable_candidate_surface": {
+          "contract_profile": "operations.v1-candidate",
+          "route": "POST /v1/capabilities/{capability_id}:submit",
+          "http_status": 409,
+          "code": "operation_conflict",
+          "distinct_from": [
+            "operation_cancelled",
+            "provider_not_bound",
+            "authority_mismatch"
+          ],
+          "unversioned_legacy_breakage_allowed": false
+        },
+        "http_status": 400,
+        "code": "invalid_input",
+        "sdk_exception": "ToolboxInvalidInput",
+        "original_operation_mutated": false,
+        "original_operation_cancelled": false,
+        "unrelated_result_returned": false
+      }
+    },
+    {
+      "id": "PUB-ID-03",
+      "owner": [
+        "Core #639",
+        "Toolbox"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "stimulus": {
+        "event": "http_response_lost_after_owning_replica_committed_finished",
+        "first_attempt_id": "http-attempt-001",
+        "second_attempt_id": "http-attempt-002",
+        "same_owning_replica": true
+      },
+      "expectation": {
+        "operation_id_preserved": true,
+        "attempt_id_changed": true,
+        "retained_result_redelivered": true,
+        "provider_invocations": 1
+      }
+    },
+    {
+      "id": "PUB-ID-04",
+      "owner": [
+        "Toolbox",
+        "Core #639"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "published_surface:Core@f5fab9d2+Toolbox@47be63e1",
+      "cases": [
+        {
+          "case": "pre_handoff_capacity_refusal_503",
+          "precondition": "original_attempt_only_zero_prior_uncertain_or_admitted_commit",
+          "expectation": {
+            "operation_id_released": true,
+            "subsequent_retry_can_become_owner": true,
+            "cancel_wins_if_received_during_preparation": true,
+            "later_capacity_refusal_after_prior_admission_authorizes_new_id": false
+          }
+        },
+        {
+          "case": "post_handoff_failure",
+          "expectation": {
+            "operation_id_retained": true,
+            "matching_retry_observes_retained_failure": true,
+            "provider_invocations": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "PUB-JRN-01",
+      "owner": [
+        "Core #639",
+        "Core #640"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "baseline_gap_guard:Core@f5fab9d2",
+      "stimulus": {
+        "fault": "inject_sqlite_error_on_journal_record_before_first_submit",
+        "task_id": "job-20261205-002",
+        "slot": "formula-recognize:el-f1:sha256-crop"
+      },
+      "expectation": {
+        "remote_http_submissions": 0,
+        "silent_fallback_allowed": false,
+        "confirmation_or_successor_release_allowed": false,
+        "explicit_persistence_failure_or_suspension": true
+      }
+    },
+    {
+      "id": "PUB-JRN-02",
+      "owner": [
+        "Core #639",
+        "Core #640"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "baseline_gap_guard:Core@f5fab9d2",
+      "stimulus": {
+        "fault": "inject_sqlite_error_on_journal_read_after_possible_admission",
+        "task_id": "job-20261205-002",
+        "slot": "formula-recognize:el-f1:sha256-crop"
+      },
+      "expectation": {
+        "treated_as_unknown_state_not_absence": true,
+        "fresh_operation_id_minted": false,
+        "remote_http_submissions": 0,
+        "explicit_unresolved_outcome": true
+      }
+    },
+    {
+      "id": "PUB-JRN-03",
+      "owner": [
+        "Core #639",
+        "Core #640"
+      ],
+      "coordinator": "Core #632",
+      "revision_scope": "baseline_gap_guard:Core@f5fab9d2",
+      "stimulus": {
+        "task_id": "job-20261205-002",
+        "distinct_slots": [
+          "formula-recognize:el-f1:sha256-crop-1",
+          "formula-recognize:el-f2:sha256-crop-2"
+        ],
+        "reentry_on_active_slot": "formula-recognize:el-f1:sha256-crop-1"
+      },
+      "expectation": {
+        "unique_identity_scope": "(authority_id, operation_id)",
+        "task_id_immutable": true,
+        "distinct_slots_keep_distinct_stable_operation_ids_across_restart": true,
+        "active_slot_reentry_mints_untracked_second_uuid": false,
+        "immutable_task_binding": true,
+        "correlation_and_scope_tuple": "(authority_id, task_id, operation_id)",
+        "distinct_tasks_can_admit_same_authority_operation_id": false
+      }
+    }
+  ]
+}
