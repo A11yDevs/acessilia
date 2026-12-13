@@ -30,12 +30,13 @@ from acessilia_sdk.toolbox.errors import sent_before_failure
 
 
 def _causes(exc: BaseException) -> list[BaseException]:
-    """One failure per endpoint or provider: a failover's causes, a dual
-    fusion's per-provider failures, or the failure itself."""
+    """One failure per endpoint or provider, opened recursively: a failover's
+    causes, a dual fusion's per-provider failures (each of which may itself be
+    a failover, #640 PL-04 follow-up), or the failure itself."""
     if isinstance(exc, ToolboxUnavailable):
-        return [cause for _, cause in exc.causes]
+        return [leaf for _, cause in exc.causes for leaf in _causes(cause)]
     if isinstance(exc, DualFusionUnavailable):
-        return list(exc.failures.values())
+        return [leaf for failure in exc.failures.values() for leaf in _causes(failure)]
     return [exc]
 
 

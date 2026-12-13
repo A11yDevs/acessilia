@@ -54,6 +54,7 @@ from acessilia_core.ports import PHASE_PLAN, NoRegionCache, RunPorts
 from acessilia_sdk.operations.fusion import DualFusionUnavailable
 from acessilia_sdk.toolbox import (
     ToolboxCapabilityNotFound,
+    ToolboxContractViolation,
     ToolboxError,
     ToolboxIncompatibleEndpoint,
     ToolboxOperationCancelled,
@@ -272,6 +273,50 @@ def test_a_provider_execution_failure_on_502_marks_the_method_tried() -> None:
     """502 ``provider_execution_failed`` is the provider failing on the document
     (#608): an ordinary method failure, not an uncertain outcome."""
     exc = _sdk_answer(httpx.Response(502, json={"code": "provider_execution_failed"}))
+    updated, report = _execute(exc)
+
+    assert _step(report).failure_kind is None
+    assert [(item.method, item.status) for item in _obligation(updated).attempts] == [(PRIMARY, "failed")]
+    assert next(item for item in _plan(updated).steps if item.obligation_id == "o-1").method == ALTERNATIVE
+
+
+def test_a_nested_failover_of_connect_errors_is_transient() -> None:
+    """A dual-fusion provider with several endpoints reports a nested
+    ``ToolboxUnavailable``; when every leaf failed before sending, the step is
+    still transient and the method is not marked tried."""
+    nested = ToolboxUnavailable([
+        ("http://a", _connect_timeout()),
+        ("http://b", _connect_error()),
+    ])
+    exc = DualFusionUnavailable({"docling": nested, "mineru": _connect_error()})
+    updated, report = _execute(exc)
+
+    assert _step(report).failure_kind == "provider_unavailable"
+    assert _obligation(updated).attempts == []
+
+
+def test_a_nested_failover_with_an_uncertain_leaf_suspends() -> None:
+    """One uncertain leaf anywhere in the nested aggregate is enough to suspend
+    for recovery; it must not hide behind the outer connect errors."""
+    nested = ToolboxUnavailable([
+        ("http://a", _caused(ToolboxTimeout("read timed out"), httpx.ReadTimeout("read"))),
+        ("http://b", _connect_error()),
+    ])
+    exc = DualFusionUnavailable({"docling": nested, "mineru": _connect_error()})
+    manifest = _manifest()
+    with pytest.raises(ToolboxRecoveryRequired) as raised:
+        _executor(_raising(exc)).execute(_plan(manifest), manifest)
+
+    assert raised.value.reason == "uncertain_outcome"
+
+
+def test_a_mixed_aggregate_with_a_non_transport_failure_marks_the_method_tried() -> None:
+    """A connect error beside a contract violation is not transient: the
+    provider answered outside its contract, so the method counts as tried."""
+    exc = DualFusionUnavailable({
+        "docling": _connect_error(),
+        "mineru": ToolboxContractViolation("provider answered outside its contract"),
+    })
     updated, report = _execute(exc)
 
     assert _step(report).failure_kind is None
