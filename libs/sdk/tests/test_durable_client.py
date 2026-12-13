@@ -114,13 +114,28 @@ async def test_identical_replay_is_observed_not_reexecuted() -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-@pytest.mark.parametrize("code", ["operation_conflict", "authority_mismatch"])
-async def test_conflict_leaves_the_original_untouched(code: str) -> None:
+async def test_conflict_leaves_the_original_untouched() -> None:
     route = respx.post(PRIMARY + SUBMIT).mock(
-        return_value=httpx.Response(409, json={"code": code, "message": "no"}, headers=H)
+        return_value=httpx.Response(
+            409, json={"code": "operation_conflict", "message": "no"}, headers=H
+        )
     )
     outcome = await _submit(_client(), _Journal())
-    assert (outcome.disposition, outcome.code) == ("conflict", code)
+    assert (outcome.disposition, outcome.code) == ("conflict", "operation_conflict")
+    assert route.call_count == 1
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_authority_mismatch_naming_our_own_authority_fails_closed() -> None:
+    route = respx.post(PRIMARY + SUBMIT).mock(
+        return_value=httpx.Response(
+            409, json={"code": "authority_mismatch", "message": "no"}, headers=H
+        )
+    )
+    outcome = await _submit(_client(), _Journal())
+    assert outcome.unresolved and outcome.code == "authority_mismatch"
+    assert outcome.http_status == 409 and outcome.operation_id == OP
     assert route.call_count == 1
 
 
@@ -213,10 +228,15 @@ async def test_result_returns_the_retained_payload_after_response_loss() -> None
 
 @pytest.mark.asyncio
 @respx.mock
-@pytest.mark.parametrize("code", ["operation_cancelled", "operation_result_expired", "operation_not_ready"])
-async def test_result_refusals_keep_their_contract_code_and_do_not_authorize_reexecution(code: str) -> None:
+@pytest.mark.parametrize(
+    ("code", "http_status"),
+    [("operation_cancelled", 409), ("operation_result_expired", 410), ("operation_not_ready", 409)],
+)
+async def test_result_refusals_keep_their_contract_code_and_do_not_authorize_reexecution(
+    code: str, http_status: int
+) -> None:
     respx.get(PRIMARY + STATUS + "/result").mock(
-        return_value=httpx.Response(409, json={"code": code, "message": "x"}, headers=H)
+        return_value=httpx.Response(http_status, json={"code": code, "message": "x"}, headers=H)
     )
     outcome = await _client().result(OP, task_id=TASK, expected_authority_id=AUTH)
     assert isinstance(outcome, DurableOutcome) and outcome.code == code and outcome.unresolved

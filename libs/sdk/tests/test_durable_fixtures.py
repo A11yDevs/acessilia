@@ -185,3 +185,19 @@ def test_result_attempt_matches_the_status_attempt() -> None:
     by_step = {e["step"]: e["response"]["json"] for e in doc["exchanges"] if "response" in e}
     assert by_step["result"]["attempt"] == by_step["status"]["attempt"]
     assert by_step["result"]["retention"] == by_step["status"]["retention"]
+
+
+def test_authority_mismatch_is_recorded_unresolved_with_the_named_authority() -> None:
+    """Architect decision: another authority's 409 authority_mismatch is not a conflict.
+
+    The client test replays this fixture and asserts the same disposition, so the
+    recorded expectation and the client behaviour cannot diverge.
+    """
+    doc = load_fixture("conflicting_identity")
+    exp = next(e for e in doc["expect"] if e.get("code") == "authority_mismatch")
+    assert exp["disposition"] == "unresolved"
+    ex = doc["exchanges"][exp["index"]]
+    named = ex["response"]["headers"]["X-Acessilia-Authority-Id"]
+    assert named != ex["request"]["headers"]["X-Acessilia-Expected-Authority-Id"]
+    other = next(e for e in doc["expect"] if e.get("code") == "operation_conflict")
+    assert other["disposition"] == "conflict"

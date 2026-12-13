@@ -184,8 +184,19 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
         try:
             check_response_authority(response, expected=authority, base_url=base_url)
         except ToolboxError as exc:
-            return _unresolved(operation_id, f"authority not confirmed: {exc}", status)
-        if status == 409 and code in {"operation_conflict", "authority_mismatch"}:
+            # The check raises on a non-success answer only when the store named
+            # another authority. Architect decision: that stays unresolved (it is
+            # not proof about the original operation), but the outcome keeps the
+            # contract code and the authority the refusing store named.
+            named = normalize_authority_id(response.headers.get(AUTHORITY_ID_HEADER))
+            return DurableOutcome(
+                "unresolved", operation_id, named, http_status=status, code=code,
+                detail=f"authority not confirmed: {exc}",
+            )
+        # authority_mismatch is deliberately absent: it is contradictory evidence
+        # about which store holds the operation (even if the header names our own
+        # authority) and fails closed to the final unresolved outcome with its code.
+        if status == 409 and code == "operation_conflict":
             return DurableOutcome(
                 "conflict", operation_id, authority, http_status=status, code=code,
                 detail=_message(payload),
@@ -201,7 +212,9 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
                 "attempt_refused", operation_id, authority, http_status=status,
                 code=code, detail=_message(payload),
             )
-        return _unresolved(operation_id, f"http {status} {code or ''}".strip(), status)
+        return _unresolved(
+            operation_id, f"http {status} {code or ''}".strip(), status, code
+        )
 
     async def status(
         self, operation_id: str, *, task_id: str, expected_authority_id: str
