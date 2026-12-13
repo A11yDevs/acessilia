@@ -635,6 +635,12 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 > spans) send the file again. With the remote cache on, the Toolbox can answer
 > from `cache_key` without reprocessing.
 >
+> When the Toolbox answers `ToolboxArtifactNotFound` for a stored `artifact_id`
+> (expired, or stored by another deployment), the extractor sends the source
+> file again for that provider, primary or secondary, instead of failing or
+> degrading, as the SDK's dual fusion does. The providers that needed it are
+> recorded in the run configuration as `artifact_fallbacks` (#902).
+>
 > In `FUSION_MODE=dual`, a provider failure of either provider degrades the
 > extraction to the other one: a timeout, an unavailable instance, an unmapped
 > HTTP error such as 500, or a contract violation. A contract violation is

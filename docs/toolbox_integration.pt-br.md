@@ -642,6 +642,12 @@ Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 > seguintes (fusão, text spans) reenviam o arquivo. Com o cache remoto ativo, a
 > Toolbox pode responder a partir do `cache_key` sem reprocessar.
 >
+> Quando a Toolbox responde `ToolboxArtifactNotFound` para um `artifact_id`
+> armazenado (expirado, ou armazenado por outra implantação), o extrator envia
+> o arquivo-fonte novamente a esse provider, primário ou secundário, em vez de
+> falhar ou degradar, como faz a fusão dual do SDK. Os providers que precisaram
+> disso ficam na configuração da execução como `artifact_fallbacks` (#902).
+>
 > Em `FUSION_MODE=dual`, uma falha de provider de qualquer um dos dois degrada
 > a extração para o outro: timeout, indisponibilidade, um erro HTTP não mapeado
 > (como 500) ou uma violação de contrato. A violação de contrato é específica do

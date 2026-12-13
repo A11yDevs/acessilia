@@ -21,6 +21,9 @@ from acessilia_core.i18n.log_messages import (
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
 )
 from acessilia_core.logger import logger
+from acessilia_core.manifest.toolbox_extractor_fallback import (
+    extract_structure as _extract_structure,
+)
 from acessilia_core.manifest.toolbox_extractor_outcomes import (
     degraded_to_secondary as _degraded_to_secondary,
     identical_providers_result as _identical_providers_result,
@@ -310,14 +313,11 @@ class ToolboxManifestExtractor:
         )
 
         extraction_failures: dict[str, str] = {}
+        artifact_fallbacks: list[str] = []
         primary_provider = structure.provider or "primary"
         final_provider = primary_provider
         final_base_url = structure.base_url
-        dual_enabled = (
-            fusion_config.mode == "dual"
-            and dual_fusion
-            and fusion_config.secondary_provider != primary_provider
-        )
+        dual_enabled = _dual_enabled(fusion_config, primary_provider, dual_fusion)
         result, primary_error = await self._extract_primary(
             structure,
             source_path,
@@ -327,6 +327,7 @@ class ToolboxManifestExtractor:
             dual_enabled=dual_enabled,
             extraction_failures=extraction_failures,
             primary_provider=primary_provider,
+            artifact_fallbacks=artifact_fallbacks,
         )
         if fusion_config.mode == "dual" and dual_fusion:
             result, final_provider, final_base_url = await self._apply_dual_extraction(
@@ -343,6 +344,7 @@ class ToolboxManifestExtractor:
                 started_clock=started_clock,
                 operations=operations,
                 extraction_failures=extraction_failures,
+                artifact_fallbacks=artifact_fallbacks,
             )
 
         if result is None:
@@ -369,6 +371,7 @@ class ToolboxManifestExtractor:
                 final_provider=final_provider,
                 final_base_url=final_base_url,
                 extraction_failures=extraction_failures,
+                artifact_fallbacks=artifact_fallbacks,
                 use_artifact_store=use_artifact_store,
                 upload_error=upload_error,
                 toolbox_config=toolbox_config,
@@ -428,6 +431,7 @@ class ToolboxManifestExtractor:
         dual_enabled: bool,
         extraction_failures: dict[str, str],
         primary_provider: str,
+        artifact_fallbacks: list[str] | None = None,
     ) -> tuple[dict[str, Any] | None, ToolboxError | None]:
         try:
             fp = operation_fingerprint(
@@ -440,11 +444,13 @@ class ToolboxManifestExtractor:
                 capability="document.structure.extract", request_fingerprint=fp,
                 verify_authority=toolbox_config.verify_authority,
             ):
-                result = await structure.extract_structure(
-                    file_path=None if artifact_id else source_path,
+                result = await _extract_structure(
+                    structure,
+                    source_path,
                     artifact_id=artifact_id,
-                    language="pt-BR",
-                    use_remote_cache=toolbox_config.use_remote_cache,
+                    provider=primary_provider,
+                    toolbox_config=toolbox_config,
+                    artifact_fallbacks=artifact_fallbacks,
                 )
             # A contract violation is a per-provider failure in both forms: the
             # transport's (HTTP 422, invalid JSON, a non-`succeeded` status) and
@@ -478,6 +484,7 @@ class ToolboxManifestExtractor:
         started_clock: float,
         operations: RemoteOperations | None,
         extraction_failures: dict[str, str],
+        artifact_fallbacks: list[str] | None = None,
     ) -> tuple[dict[str, Any], str, str]:
         secondary_provider = fusion_config.secondary_provider
         if secondary_provider == primary_provider:
@@ -499,6 +506,7 @@ class ToolboxManifestExtractor:
                 started_clock=started_clock,
                 has_primary=primary_result is not None,
                 operations=operations,
+                artifact_fallbacks=artifact_fallbacks,
             )
         except ToolboxError as exc:
             degraded = self._handle_secondary_failure(
@@ -561,6 +569,7 @@ class ToolboxManifestExtractor:
         started_clock: float,
         has_primary: bool,
         operations: RemoteOperations | None,
+        artifact_fallbacks: list[str] | None = None,
     ) -> dict[str, Any]:
         secondary_artifact_id = (
             artifact_id
@@ -592,11 +601,13 @@ class ToolboxManifestExtractor:
         ):
             result = await _within(
                 budget,
-                secondary_client.extract_structure(
-                    file_path=None if secondary_artifact_id else source_path,
+                _extract_structure(
+                    secondary_client,
+                    source_path,
                     artifact_id=secondary_artifact_id,
-                    language="pt-BR",
-                    use_remote_cache=toolbox_config.use_remote_cache,
+                    provider=secondary_provider,
+                    toolbox_config=toolbox_config,
+                    artifact_fallbacks=artifact_fallbacks,
                 ),
                 provider=secondary_provider,
             )
@@ -757,6 +768,7 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         artifact_id: str | None,
         cache_key: str | None,
+        artifact_fallbacks: list[str] | None = None,
     ) -> dict[str, Any]:
         config: dict[str, Any] = {
             "fusion": result.get("fusion"),
@@ -779,6 +791,8 @@ class ToolboxManifestExtractor:
         if extraction_failures:
             config["extraction_degraded"] = True
             config["extraction_failures"] = extraction_failures
+        if artifact_fallbacks:
+            config["artifact_fallbacks"] = list(artifact_fallbacks)
         if upload_error:
             config["artifact_upload_error"] = upload_error
         return config
@@ -790,6 +804,14 @@ class ToolboxManifestExtractor:
 #: synchronous, so the deadline cannot interrupt it; at most this many seconds,
 #: and at most a tenth of the deadline.
 SECONDARY_RESERVE_SECONDS = 60.0
+
+
+def _dual_enabled(fusion_config: FusionConfig, primary_provider: str, dual_fusion: bool) -> bool:
+    return (
+        fusion_config.mode == "dual"
+        and dual_fusion
+        and fusion_config.secondary_provider != primary_provider
+    )
 
 
 def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
