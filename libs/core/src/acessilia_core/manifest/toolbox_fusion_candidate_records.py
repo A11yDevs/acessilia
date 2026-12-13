@@ -124,6 +124,13 @@ def persist_fusion_reuse(
     return {"path": str(path), "sha256": digest}
 
 
+#: The caller acquired the candidate already (possibly none) on its own event
+#: loop, bounded by the extraction deadline (#1123). The synchronous producer
+#: must then not acquire it again -- a second call would repeat the remote work
+#: -- while ``None`` still means "acquisition ran and there is no candidate".
+CANDIDATE_NOT_ACQUIRED = object()
+
+
 def produce_dual_fusion(
     primary_result: dict[str, Any],
     secondary_result: dict[str, Any],
@@ -137,6 +144,7 @@ def produce_dual_fusion(
     fusion_policy: Any,
     fusion_policy_record: dict,
     fusion_candidate_provider: Any,
+    candidate_exchange: Any = CANDIDATE_NOT_ACQUIRED,
 ) -> tuple[dict[str, Any], dict[str, Any], Any | None, dict[str, Any] | None]:
     """Build the candidate/payload and its reuse record for one dual run.
 
@@ -144,6 +152,11 @@ def produce_dual_fusion(
     local producer is the explicit transitional fallback otherwise. Neither
     path adopts the candidate: both only return payload and evidence for the
     caller, and bootstrap keeps the primary/routed result authoritative.
+
+    ``candidate_exchange`` is the already-acquired exchange from an async
+    caller: when given (even ``None``), ``fusion_candidate_provider`` is not
+    called, so the remote acquisition happens once, under the caller's
+    deadline (#1123).
     """
     from acessilia_core.pipeline.fusion import (
         FusionCandidateInvocation,
@@ -158,20 +171,26 @@ def produce_dual_fusion(
         primary_provider=primary_provider,
         secondary_provider=secondary_provider,
     )
+    if candidate_exchange is CANDIDATE_NOT_ACQUIRED:
+        exchange = (
+            fusion_candidate_provider(invocation)
+            if fusion_candidate_provider is not None
+            else None
+        )
+    else:
+        exchange = candidate_exchange
     candidate = None
     candidate_ref: dict[str, Any] | None = None
-    if fusion_candidate_provider is not None:
-        exchange = fusion_candidate_provider(invocation)
-        if exchange is not None:
-            candidate = consume_fusion_candidate(exchange, invocation)
-            candidate_ref = persist_fusion_candidate(
-                source_path, exchange, candidate, data_dir=data_dir
-            )
-            if not candidate_ref:
-                # The candidate was verified but could not be retained. Use the
-                # explicit local producer rather than leave a manifest that
-                # records a candidate it cannot later verify.
-                candidate = None
+    if exchange is not None:
+        candidate = consume_fusion_candidate(exchange, invocation)
+        candidate_ref = persist_fusion_candidate(
+            source_path, exchange, candidate, data_dir=data_dir
+        )
+        if not candidate_ref:
+            # The candidate was verified but could not be retained. Use the
+            # explicit local producer rather than leave a manifest that
+            # records a candidate it cannot later verify.
+            candidate = None
     identity = fusion_reuse_identity(fusion_config, toolbox_config)
     if candidate is not None:
         fusion = fusion_payload_from_candidate(candidate)

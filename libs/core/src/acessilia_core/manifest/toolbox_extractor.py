@@ -11,17 +11,25 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
 from acessilia_core.config import FusionConfig, PathsConfig, ToolboxConfig
+from acessilia_core.deadline import within as _within
 from acessilia_core.hashing import file_sha256
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     LOG_ARTIFACT_STORE_DIRECT_INPUT,
     LOG_ARTIFACT_UPLOAD_DEGRADED,
-    LOG_DUAL_FUSION_SKIPPED_IDENTICAL_PROVIDERS,
     LOG_STRUCTURAL_PROVIDER_DEGRADED,
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
 )
 from acessilia_core.logger import logger
+from acessilia_core.manifest.toolbox_extractor_outcomes import (
+    degraded_to_secondary as _degraded_to_secondary,
+    identical_providers_result as _identical_providers_result,
+)
+from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
+    acquire_fusion_candidate,
+)
 from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+    CANDIDATE_NOT_ACQUIRED as _CANDIDATE_NOT_ACQUIRED,
     produce_dual_fusion as _produce_dual_fusion_record,
 )
 from acessilia_core.ports import (
@@ -473,24 +481,7 @@ class ToolboxManifestExtractor:
     ) -> tuple[dict[str, Any], str, str]:
         secondary_provider = fusion_config.secondary_provider
         if secondary_provider == primary_provider:
-            if primary_result is None:
-                raise ToolboxContractViolation(
-                    "Identical providers reported no primary extraction"
-                )
-            skipped = {
-                **primary_result,
-                "fusion": {
-                    "status": "skipped",
-                    "providers": [primary_provider],
-                    "failed_providers": [],
-                    "reason": "identical-providers",
-                },
-            }
-            logger.warning(
-                t(LOG_DUAL_FUSION_SKIPPED_IDENTICAL_PROVIDERS).format(
-                    provider=secondary_provider
-                )
-            )
+            skipped = _identical_providers_result(primary_result, primary_provider)
             return skipped, primary_provider, structure.base_url
 
         secondary_client = make_toolbox_client(
@@ -525,15 +516,12 @@ class ToolboxManifestExtractor:
             await secondary_client.close()
 
         if primary_result is None:
-            degraded = {
-                **secondary_result,
-                "fusion": {
-                    "status": "degraded",
-                    "providers": [secondary_provider],
-                    "failed_providers": [primary_provider],
-                    "reason": type(primary_error).__name__,
-                },
-            }
+            degraded = _degraded_to_secondary(
+                secondary_result,
+                primary_provider=primary_provider,
+                primary_error=primary_error,
+                secondary_provider=secondary_provider,
+            )
             return degraded, secondary_provider, secondary_client.base_url
 
         fused = self._fuse_dual_extractions(
@@ -546,6 +534,17 @@ class ToolboxManifestExtractor:
             toolbox_config=toolbox_config,
             data_dir=data_dir,
             operations=operations,
+            candidate_exchange=await acquire_fusion_candidate(
+                self.fusion_candidate_provider,
+                primary_result,
+                secondary_result,
+                primary_provider,
+                secondary_provider,
+                fusion_config,
+                toolbox_config,
+                budget=_secondary_budget(toolbox_config, started_clock),
+                operations=operations,
+            ),
         )
         return fused, primary_provider, structure.base_url
 
@@ -683,6 +682,7 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         data_dir: Path,
         operations: RemoteOperations | None = None,
+        candidate_exchange: Any = _CANDIDATE_NOT_ACQUIRED,
     ) -> dict[str, Any]:
         from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
             effective_fusion_candidate_provider,
@@ -706,6 +706,7 @@ class ToolboxManifestExtractor:
                 toolbox_config,
                 operations,
             ),
+            candidate_exchange=candidate_exchange,
         )
         replaced: dict[int, list[dict[str, Any]]] = {}
         result = primary_result
@@ -783,45 +784,27 @@ class ToolboxManifestExtractor:
         return config
 
 
-#: Time kept back from the extraction-wide deadline, when the secondary has a
-#: complete primary to degrade to, for the work after the secondary answers:
-#: fusing the two payloads, routing pages and writing the evidence. That work
-#: is synchronous, so the deadline cannot interrupt it; at most this many
-#: seconds, and at most a tenth of the deadline.
+#: Time kept back from the extraction-wide deadline, when a later step has a
+#: complete result to fall back on, for the work after that step answers:
+#: fusing the payloads, routing pages and writing the evidence. That work is
+#: synchronous, so the deadline cannot interrupt it; at most this many seconds,
+#: and at most a tenth of the deadline.
 SECONDARY_RESERVE_SECONDS = 60.0
 
 
 def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
-    """Seconds the secondary may take, given a complete primary result (#603).
+    """Seconds left, now, for a step after the primary extraction (#603, #1123).
 
     The time left before the extraction-wide deadline, which counts from
-    ``started_clock``, minus the reserve for the fusion that follows.
+    ``started_clock``, minus the reserve for the fusion that follows. The name
+    predates #1123: the secondary extraction and the fusion candidate both read
+    it, each when it starts, so each must answer or time out before the
+    extraction-wide deadline, never after it. Zero or less means the time is
+    already spent.
     """
     deadline = max(1, toolbox.extraction_timeout_seconds)
     reserve = min(SECONDARY_RESERVE_SECONDS, deadline / 10)
     return deadline - (perf_counter() - started_clock) - reserve
-
-
-async def _within(budget: float | None, call: Any, *, provider: str) -> Any:
-    """Await ``call``, or raise ``ToolboxTimeout`` once ``budget`` seconds pass.
-
-    ``None`` is no budget of its own: the extraction-wide deadline applies.
-    The ``ToolboxTimeout`` is a provider failure, so the caller's degradation
-    handles it as it does a secondary that timed out on its own.
-    """
-    if budget is None:
-        return await call
-    message = (
-        f"{provider} did not answer within the {max(budget, 0):.0f} s left "
-        "before the extraction deadline"
-    )
-    if budget <= 0:
-        call.close()
-        raise ToolboxTimeout(message)
-    try:
-        return await asyncio.wait_for(call, timeout=budget)
-    except TimeoutError as exc:
-        raise ToolboxTimeout(message) from exc
 
 
 def _provider_failure(exc: ToolboxError) -> bool:

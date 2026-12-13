@@ -1,5 +1,5 @@
 {
-  "reason": "Accepted remainder after #749: one-statement forwarding bodies and incidental shapes that reach the whole-function node floor, plus the two independent constructors that already had no shared behaviour. Collapsing a two-statement forwarding body into one statement no longer removes the statement-count exemption; the group stays visible while the whole function still meets MIN_DUPLICATE_NODES. Physical line counts are diagnostic only: comments, blank lines and docstrings must not turn a formatting edit into duplication growth. #1118 C-03 adds two more pairs of this same accepted shape: a per-call Toolbox client lifecycle helper (build client, call, close in finally) and a thin SDK client method that uploads one JSON request -- both deliberately mirror toolbox_fusion_candidate_provider.py/fusion_candidate.py's existing precedent byte-for-byte, the same pattern already accepted for the layout/math/structure analyze-shaped client methods below; collapsing them into a shared helper would mean touching that already-merged, unrelated file for this PR. #1136 adds three temporary groups in the deprecated formula alias (libs/sdk/src/acessilia_sdk/operations/formula.py): its _is_bottom_left copy of docstruct's is_bottom_left, its _warn_deprecated helper mirroring page_judge.py's, and the warn-then-forward bodies of convert_formula, verbalize_formula and speak_formula. They are removed together with the alias at its exit criterion; they are not a precedent for new duplication.",
+  "reason": "Accepted remainder after #749: one-statement forwarding bodies and incidental shapes that reach the whole-function node floor, plus the two independent constructors that already had no shared behaviour. Collapsing a two-statement forwarding body into one statement no longer removes the statement-count exemption; the group stays visible while the whole function still meets MIN_DUPLICATE_NODES. Physical line counts are diagnostic only: comments, blank lines and docstrings must not turn a formatting edit into duplication growth. #1118 C-03 adds two more pairs of this same accepted shape: a per-call Toolbox client lifecycle helper (build client, call, close in finally) and a thin SDK client method that uploads one JSON request -- both deliberately mirror toolbox_fusion_candidate_provider.py/fusion_candidate.py's existing precedent byte-for-byte, the same pattern already accepted for the layout/math/structure analyze-shaped client methods below; collapsing them into a shared helper would mean touching that already-merged, unrelated file for this PR. #1136 adds three temporary groups in the deprecated formula alias (libs/sdk/src/acessilia_sdk/operations/formula.py): its _is_bottom_left copy of docstruct's is_bottom_left, its _warn_deprecated helper mirroring page_judge.py's, and the warn-then-forward bodies of convert_formula, verbalize_formula and speak_formula. They are removed together with the alias at its exit criterion; they are not a precedent for new duplication. #1123 adds two one-statement forwarders of the same accepted shape: ToolboxFusionCandidateProvider.__call__ (the synchronous FusionCandidateProvider protocol bridging its awaitable fetch through run_sync) joins the existing validate_canonical_document/gettext group, and make_toolbox_fusion_candidate_provider, kept as the public factory callers already use, now only constructs ToolboxFusionCandidateProvider; the forwarding is the point of both, and removing either would break the provider protocol or the factory's public API.",
   "groups": [
     [
       "backend/agents/state_manager.py:StateManager.evento_cancelamento",
@@ -91,6 +91,7 @@
       "libs/core/src/acessilia_core/pipeline/validators.py:__dir__"
     ],
     [
+      "libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate_provider.py:ToolboxFusionCandidateProvider.__call__",
       "libs/core/src/acessilia_core/pipeline/validators.py:validate_canonical_document",
       "libs/sdk/src/acessilia_sdk/i18n/translation.py:gettext"
     ],
@@ -190,10 +191,14 @@
       "libs/sdk/src/acessilia_sdk/operations/formula.py:convert_formula",
       "libs/sdk/src/acessilia_sdk/operations/formula.py:speak_formula",
       "libs/sdk/src/acessilia_sdk/operations/formula.py:verbalize_formula"
+    ],
+    [
+      "libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate_provider.py:make_toolbox_fusion_candidate_provider",
+      "libs/docstruct/src/docstruct/export/filters.py:apply_output_profile_filter"
     ]
   ],
   "totals": {
-    "groups": 43,
-    "functions_in_groups": 104
+    "groups": 44,
+    "functions_in_groups": 107
   }
 }
