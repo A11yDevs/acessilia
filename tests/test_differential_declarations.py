@@ -131,3 +131,14 @@ def test_stored_declarations_keep_valid_roots_patterns_and_optional_was(monkeypa
 def test_a_missing_intended_file_still_means_no_declarations(monkeypatch, tmp_path):
     monkeypatch.setattr(corpus, "REFERENCES", tmp_path)
     assert corpus._declared("synthetic") == {}
+
+
+def test_fake_docstruct_version_is_pinned_semver():
+    import re
+
+    from tests.differential import math_v2_fake, render_v3_math_v2_fake
+
+    version = math_v2_fake.DOCSTRUCT_VERSION
+    assert isinstance(version, str) and version
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+    assert render_v3_math_v2_fake.DOCSTRUCT_VERSION is version

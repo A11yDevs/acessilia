@@ -28,14 +28,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from importlib.metadata import version as package_version
 from typing import Any
 
 from docstruct.text.equations import split_equation_number
 from docstruct.text.latex import bare_latex, latex_text_agreement
 from tests.differential.fake_toolbox import FakeToolbox, _box, _solid_png
+from tests.differential.math_v2_fake import DOCSTRUCT_VERSION
 
-DOCSTRUCT_VERSION = package_version("acessilia-docstruct")
 #: The version ``rapid-latex-ocr`` reports for itself, as the fake's descriptor does.
 RECOGNIZE_PROVIDER_VERSION = "0.1"
 #: The default and floor of ``clip_min_side``, in page units.
