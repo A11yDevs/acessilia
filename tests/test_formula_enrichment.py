@@ -120,7 +120,7 @@ def test_enrichment_reaches_nested_math_and_preserves_alt_text(monkeypatch):
     block = {"type": "math", "text": "$x=1$", "alt_text": "Descrição existente"}
     sections = [{"blocks": [], "children": [{"blocks": [block]}]}]
     canonical_builder._enrich_math_blocks(sections, toolbox=toolbox_config())
-    assert calls == ["x=1"]
+    assert calls == ["$x=1$"]
     assert block == {"type": "math", "text": "x=1", "alt_text": "Descrição existente"}
 
 
@@ -141,17 +141,17 @@ def test_canonical_document_enriches_math_blocks(toolbox_math):
     ]
     assert len(math_blocks) == 1
     block = math_blocks[0]
-    assert block["text"] == "E=mc^2"  # delimitadores removidos antes da Toolbox
-    assert toolbox_math == {"convert": ["E=mc^2"], "verbalize": ["E=mc^2"]}
+    assert block["text"] == "E=mc^2"  # delimitadores removidos para exibição canônica
+    assert toolbox_math == {"convert": ["$E=mc^2$"], "verbalize": ["$E=mc^2$"]}
     assert block["metadata"]["mathml"] == FAKE_MATHML
     assert block["alt_text"] == "Fórmula: maiúscula e é igual a, m c ao quadrado"
     assert not document.get("technical_warnings")
 
 
 def test_canonical_document_strips_equation_environment_wrapper(toolbox_math):
-    """#1121: canonical_builder.normalize (bare_latex) strips a
-    \\begin{equation} wrapper before the block text is stored and sent to the
-    Toolbox, instead of showing the literal wrapper in the delivered document."""
+    """#1121/#1128: canonical_builder.normalize (bare_latex) strips a
+    \\begin{equation} wrapper for display block['text'], while forwarding the
+    raw wrapper to math.*@2 so Toolbox strips outer delimiters once."""
     from acessilia_core.pipeline.canonical_builder import build_canonical_document
 
     document = build_canonical_document(
@@ -163,7 +163,10 @@ def test_canonical_document_strips_equation_environment_wrapper(toolbox_math):
 
     block = document["sections"][0]["blocks"][0]
     assert block["text"] == "E=mc^2"
-    assert toolbox_math == {"convert": ["E=mc^2"], "verbalize": ["E=mc^2"]}
+    assert toolbox_math == {
+        "convert": [r"\begin{equation}E=mc^2\end{equation}"],
+        "verbalize": [r"\begin{equation}E=mc^2\end{equation}"],
+    }
 
 
 def test_rejected_formula_keeps_latex_and_is_counted(monkeypatch, toolbox_math):
@@ -177,7 +180,7 @@ def test_rejected_formula_keeps_latex_and_is_counted(monkeypatch, toolbox_math):
     assert "mathml" not in block.get("metadata", {})
     assert block["alt_text"].startswith("Fórmula:")
     # Rejection is not an outage: every formula is still tried.
-    assert toolbox_math["verbalize"] == ["x=1", "y=2"]
+    assert toolbox_math["verbalize"] == ["$x=1$", "$y=2$"]
     warnings = document["technical_warnings"]
     assert len(warnings) == 1
     assert "math.convert" in warnings[0] and "2" in warnings[0]
@@ -202,8 +205,8 @@ def test_unavailable_capabilities_are_reported_once(monkeypatch):
     assert all("mathml" not in b.get("metadata", {}) for b in math_blocks)
     assert all(not b.get("alt_text") for b in math_blocks)
     # One attempt per capability: an outage costs one timeout, not one per formula.
-    assert convert.calls == ["x=1"]
-    assert verbalize.calls == ["x=1"]
+    assert convert.calls == ["$x=1$"]
+    assert verbalize.calls == ["$x=1$"]
     warnings = document["technical_warnings"]
     assert len(warnings) == 2
     assert any("math.convert" in w and "ToolboxProviderUnavailable" in w for w in warnings)
@@ -565,13 +568,6 @@ DOMAIN_CANONICAL = r"\operatorname{Dom}(v m_{2})=[-2,0)\cup(0,+\infty)"
 DOMAIN_SPOKEN = r"\mathop{\text{domínio}}(v m_{2})=[-2,0)\cup(0,+\infty)"
 
 
-def _domain_speech(latex: str) -> str:
-    """What MathCAT answers for the speech LaTeX, read from the real engine."""
-    if r"\mathop{\text{domínio}}" in latex:
-        return "domínio de, abre parênteses, v m subscrito 2, fecha parênteses"
-    return "Dom de, abre parênteses, v m subscrito 2, fecha parênteses"
-
-
 @pytest.mark.parametrize(
     ("handler", "capability"),
     [
@@ -711,13 +707,15 @@ def test_math_v2_fake_keeps_v1_passthrough_separate_from_v2():
     assert v2["provenance"]["model_versions"]["docstruct"] == DOCSTRUCT_VERSION
 
 
-def test_canonical_build_names_the_domain_operator(toolbox_math, monkeypatch):
+def test_canonical_build_names_the_domain_operator():
+    """#1128: canonical_builder delegates named-operator normalization and pt-BR
+    speech preparation to math.convert@2 / math.verbalize@2 on both display
+    blocks and inline spans without duplicate local preparation."""
     from acessilia_core.pipeline.canonical_builder import build_canonical_document
+    from tests.differential.fake_toolbox import BASE_URL, installed
+    from tests.differential.math_v2_fake import MathV2FakeToolbox
 
-    monkeypatch.setattr(
-        "acessilia_core.pipeline.canonical_builder.toolbox_verbalize_latex",
-        lambda latex, **_kwargs: _domain_speech(latex),
-    )
+    fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
     payload = {
         "pages": [
             {
@@ -729,15 +727,286 @@ def test_canonical_build_names_the_domain_operator(toolbox_math, monkeypatch):
         ]
     }
 
-    document = build_canonical_document(payload, title="t", toolbox=toolbox_config())
+    with installed(fake):
+        document = build_canonical_document(
+            payload, title="t", toolbox=toolbox_config(base_url=BASE_URL)
+        )
 
-    assert toolbox_math["convert"] == [DOMAIN_CANONICAL, r"\operatorname{Dom}(v m_2)"]
+    assert [call[:3] for call in fake.math_wire_calls] == [
+        ("math.convert", 2, DOMAIN),
+        ("math.verbalize", 2, DOMAIN),
+        ("math.convert", 2, r"\operatorname{D o m}(v m_2)"),
+        ("math.verbalize", 2, r"\operatorname{D o m}(v m_2)"),
+    ]
+    assert fake.math_engine_inputs == [
+        ("math.convert", 2, DOMAIN_CANONICAL),
+        ("math.verbalize", 2, DOMAIN_SPOKEN),
+        ("math.convert", 2, r"\operatorname{Dom}(v m_2)"),
+        ("math.verbalize", 2, r"\mathop{\text{domínio}}(v m_2)"),
+    ]
     block, paragraph = document["sections"][0]["blocks"]
-    assert block["alt_text"].startswith("Fórmula: domínio de")
-    assert paragraph["metadata"]["inline_math"][0]["speech"].startswith("domínio de")
+    assert DOMAIN_CANONICAL in block["metadata"]["mathml"]
+    assert block["alt_text"] == label_spoken_formula(f"spoken {DOMAIN_SPOKEN}")
+    inline = paragraph["metadata"]["inline_math"][0]
+    assert r"\operatorname{Dom}(v m_2)" in inline["mathml"]
+    assert inline["speech"] == r"spoken \mathop{\text{domínio}}(v m_2)"
     # Only the LaTeX sent for MathML and speech changes.
     assert block["text"] == DOMAIN
     assert r"$\operatorname{D o m}(v m_2)$" in paragraph["text"]
+    assert not document.get("technical_warnings")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_display"),
+    [
+        ("$$$a$$$", "$a$"),
+        (r"\begin{equation}$a$\end{equation}", "$a$"),
+        (r"\begin{equation}\[a\]\end{equation}", r"\[a\]"),
+    ],
+)
+def test_canonical_build_strips_nested_and_mixed_wrappers_once_under_math_v2(
+    raw, expected_display
+):
+    """#1128: canonical fallback sends raw LaTeX to math.*@2 so nested/mixed
+    wrappers are stripped once, preserving block['text'] == MathML/speech parity
+    and matching the PDDL handler path."""
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+    from tests.differential.fake_toolbox import BASE_URL, installed
+    from tests.differential.math_v2_fake import MathV2FakeToolbox
+
+    canonical_fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
+    handler_fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
+    cfg = core_config(toolbox={"base_url": BASE_URL})
+    payload = {"pages": [{"blocks": [{"type": "math", "text": raw}]}]}
+    manifest = _manifest_with_formulas(raw)
+
+    with installed(canonical_fake):
+        document = build_canonical_document(payload, title="t", toolbox=cfg.toolbox)
+    with installed(handler_fake):
+        assert formula_handlers._handle_mathml_method(manifest, "o-f", config=cfg).success
+        assert formula_handlers._handle_latex_verbalizer_method(manifest, "o-f", config=cfg).success
+
+    block = document["sections"][0]["blocks"][0]
+    assert block["text"] == expected_display
+    assert [call[:3] for call in canonical_fake.math_wire_calls] == [
+        ("math.convert", 2, raw),
+        ("math.verbalize", 2, raw),
+    ]
+    assert canonical_fake.math_engine_inputs == [
+        ("math.convert", 2, expected_display),
+        ("math.verbalize", 2, expected_display),
+    ]
+    assert block["metadata"]["mathml"] == manifest.elements[0].metadata["mathml"]
+    assert block["alt_text"] == manifest.elements[0].metadata["verbalization"]
+    assert block["alt_text"] == label_spoken_formula(f"spoken {expected_display}")
+    assert not document.get("technical_warnings")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_display", "expected_wire", "expected_engine"),
+    [
+        ("$$$h(1+h)$$$", "$h(1+h)$", f"$$$h{IT}(1+h)$$$", f"$h{IT}(1+h)$"),
+        (
+            r"\begin{equation}$h(1+h)$\end{equation}",
+            "$h(1+h)$",
+            rf"\begin{{equation}}$h{IT}(1+h)$\end{{equation}}",
+            f"$h{IT}(1+h)$",
+        ),
+    ],
+)
+def test_canonical_reenrichment_after_adr0036_invalidation_strips_once_under_math_v2(
+    raw, expected_display, expected_wire, expected_engine
+):
+    """#1128: after ADR-0036 project_payload_conversions invalidates stale
+    conversions, canonical re-enrichment sends raw marked LaTeX to @2 once."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from acessilia_core.manifest.models import ManifestElement
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+    from acessilia_core.pipeline.formula_conversions import record_conversion
+    from acessilia_core.pipeline.payload import build_pddl_structured_payload
+    from tests.differential.fake_toolbox import BASE_URL, installed
+    from tests.differential.math_v2_fake import MathV2FakeToolbox
+
+    manifest = _manifest_with_formulas(raw)
+    formula = manifest.elements[0]
+    formula.metadata["mathml"] = "<math>stale</math>"
+    formula.metadata["verbalization"] = "Fórmula: stale"
+    record_conversion(formula, "mathml", formula.metadata["mathml"], frozenset())
+    record_conversion(formula, "verbalization", formula.metadata["verbalization"], frozenset())
+    manifest.elements.append(
+        ManifestElement(
+            id="el-var",
+            type="paragraph",
+            raw_label="paragraph",
+            reading_order=2,
+            hierarchy_level=1,
+            text=r"Seja $h \neq 0$.",
+            page_number=1,
+        )
+    )
+    manifest.pages[0].element_ids = ["el-f1", "el-var"]
+
+    payload = build_pddl_structured_payload(
+        file_path=Path("/tmp/f.pdf"),
+        manifest=manifest,
+        plan=SimpleNamespace(plan_id="p", planner="internal", expected_total_cost=0),
+        planner_backend="internal",
+        execution_report=SimpleNamespace(status="completed", execution_id="e"),
+        comparison=None,
+    )
+    assert "mathml" not in formula.metadata
+    assert "verbalization" not in formula.metadata
+
+    fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
+    with installed(fake):
+        document = build_canonical_document(
+            payload, title="t", toolbox=toolbox_config(base_url=BASE_URL)
+        )
+
+    math_block = next(
+        b for b in document["sections"][0]["blocks"] if b.get("type") == "math"
+    )
+    assert math_block["text"] == expected_display
+    assert ("math.convert", 2, expected_wire) in [call[:3] for call in fake.math_wire_calls]
+    assert ("math.verbalize", 2, expected_wire) in [call[:3] for call in fake.math_wire_calls]
+    assert ("math.convert", 2, expected_engine) in fake.math_engine_inputs
+    assert ("math.verbalize", 2, expected_engine) in fake.math_engine_inputs
+    assert math_block["alt_text"] == label_spoken_formula(f"spoken {expected_engine}")
+    assert not document.get("technical_warnings")
+
+
+def test_canonical_preserve_equation_number_reenrichment_under_math_v2():
+    """#1128: preserve_equation_number strips trailing tag, drops stale
+    conversions, and re-enriches cleanly on the @2 wire."""
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+    from tests.differential.fake_toolbox import BASE_URL, installed
+    from tests.differential.math_v2_fake import MathV2FakeToolbox
+
+    fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
+    payload = {
+        "pages": [
+            {
+                "blocks": [
+                    {
+                        "type": "math",
+                        "text": r"\begin{equation}x=y\tag{1}\end{equation}",
+                        "metadata": {
+                            "mathml": "<math>stale-tagged</math>",
+                            "verbalization": "Fórmula: stale-tagged",
+                        },
+                    }
+                ]
+            }
+        ]
+    }
+
+    with installed(fake):
+        document = build_canonical_document(
+            payload, title="t", toolbox=toolbox_config(base_url=BASE_URL)
+        )
+
+    block = document["sections"][0]["blocks"][0]
+    assert block["text"] == "x=y"
+    assert block["metadata"]["equation_number"] == "1"
+    assert [call[:3] for call in fake.math_wire_calls] == [
+        ("math.convert", 2, "x=y"),
+        ("math.verbalize", 2, "x=y"),
+    ]
+    assert block["alt_text"] == "(1) " + label_spoken_formula("spoken x=y")
+    assert not document.get("technical_warnings")
+
+
+def test_canonical_inline_math_strips_nested_and_mixed_wrappers_once_under_math_v2():
+    """#1128: _enrich_inline_math applies the same single-strip wire contract."""
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+    from tests.differential.fake_toolbox import BASE_URL, installed
+    from tests.differential.math_v2_fake import MathV2FakeToolbox
+
+    fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
+    payload = {
+        "pages": [
+            {
+                "blocks": [
+                    {
+                        "type": "paragraph",
+                        "text": r"Veja \($a$\) e \(\begin{equation}$a$\end{equation}\).",
+                    }
+                ]
+            }
+        ]
+    }
+
+    with installed(fake):
+        document = build_canonical_document(
+            payload, title="t", toolbox=toolbox_config(base_url=BASE_URL)
+        )
+
+    paragraph = document["sections"][0]["blocks"][0]
+    entries = paragraph["metadata"]["inline_math"]
+    assert [(e["source"], e["latex"], e["speech"]) for e in entries] == [
+        ("$a$", "a", "spoken a"),
+        (r"\begin{equation}$a$\end{equation}", "$a$", "spoken $a$"),
+    ]
+    assert [call[:3] for call in fake.math_wire_calls] == [
+        ("math.convert", 2, "$a$"),
+        ("math.verbalize", 2, "$a$"),
+        ("math.convert", 2, r"\begin{equation}$a$\end{equation}"),
+        ("math.verbalize", 2, r"\begin{equation}$a$\end{equation}"),
+    ]
+    assert fake.math_engine_inputs == [
+        ("math.convert", 2, "a"),
+        ("math.verbalize", 2, "a"),
+        ("math.convert", 2, "$a$"),
+        ("math.verbalize", 2, "$a$"),
+    ]
+    assert not document.get("technical_warnings")
+
+
+def test_canonical_build_skips_math_v2_rpc_and_warnings_for_empty_after_strip():
+    """#1128: delimiter-only / whitespace-only display and inline formulas
+    normalize to '' and skip @2 RPCs without emitting rejected warnings."""
+    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+    from tests.differential.fake_toolbox import BASE_URL, installed
+    from tests.differential.math_v2_fake import MathV2FakeToolbox
+
+    fake = MathV2FakeToolbox({"document": {"pages": [{}]}})
+    payload = {
+        "pages": [
+            {
+                "blocks": [
+                    {"type": "math", "text": "$ $"},
+                    {"type": "math", "text": "$$   $$"},
+                    {"type": "math", "text": r"\begin{equation}   \end{equation}"},
+                    {"type": "math", "text": r"\begin{equation*}  \end{equation*}"},
+                    {
+                        "type": "paragraph",
+                        "text": r"Vazio \($ $\) e \(\begin{equation}   \end{equation}\).",
+                    },
+                ]
+            }
+        ]
+    }
+
+    with installed(fake):
+        document = build_canonical_document(
+            payload, title="t", toolbox=toolbox_config(base_url=BASE_URL)
+        )
+
+    blocks = document["sections"][0]["blocks"]
+    math_blocks = [b for b in blocks if b.get("type") == "math"]
+    paragraph = next(b for b in blocks if b.get("type") == "paragraph")
+    assert [b["text"] for b in math_blocks] == ["", "", "", ""]
+    assert all("mathml" not in b.get("metadata", {}) for b in math_blocks)
+    assert all(not b.get("alt_text") for b in math_blocks)
+    assert paragraph["metadata"]["inline_math"] == [
+        {"source": "$ $", "latex": ""},
+        {"source": r"\begin{equation}   \end{equation}", "latex": ""},
+    ]
+    assert fake.math_wire_calls == []
+    assert fake.math_engine_inputs == []
+    assert document["technical_warnings"] == []
 
 
 @pytest.mark.parametrize('kind', ['cell', 'caption', 'replaced_text', 'figure_labels', 'described_picture', 'code'])

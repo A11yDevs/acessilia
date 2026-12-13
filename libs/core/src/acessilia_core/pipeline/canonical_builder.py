@@ -51,6 +51,12 @@ def verbalize_inline_latex(latex: str, toolbox: ToolboxConfig) -> str:
 class _ToolboxMathEnricher(MathEnricher):
     """Backend enricher: MathML and speech from the Toolbox capabilities.
 
+    Opts into ``handles_wire_preparation = True`` (#1128): ``math.convert@2``
+    and ``math.verbalize@2`` perform outer-delimiter stripping (``bare_latex``)
+    and named-operator preparation on the Toolbox side, so ``normalize`` is used
+    strictly for canonical display / ``no-conversion`` parity (ADR-0026) and
+    never stripped a second time before wire calls.
+
     The first unavailability of a capability stops its calls for the rest of
     the document, so an outage costs one timeout rather than one per formula,
     and is kept in ``unavailable`` for the document's technical warnings.
@@ -61,6 +67,8 @@ class _ToolboxMathEnricher(MathEnricher):
     are expected to raise: the SDK maps every transport and HTTP error to a
     ``ToolboxError``, so anything else is a bug and deliberately fails the build.
     """
+
+    handles_wire_preparation: bool = True
 
     def __init__(self, toolbox: ToolboxConfig) -> None:
         self.toolbox = toolbox
