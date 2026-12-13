@@ -53,6 +53,10 @@ async def submit_with_journal(
     row then yields ``unresolved`` instead of permission for a new identity.
     """
     try:
+        # A missing store is not proof of absence and must not be recreated here.
+        probe = journal.lookup(task_id, slot, store_required=True)
+        if probe.is_unknown:
+            raise journal.OperationJournalUnavailableError(probe.error or "journal lookup inconclusive")
         reservation = journal.reserve(
             task_id, slot, authority=expected_authority_id, capability=capability_id,
             request_fingerprint=request_fingerprint, verify_authority=True,

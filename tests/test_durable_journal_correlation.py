@@ -188,3 +188,32 @@ async def test_authority_switch_on_replay_is_refused_before_any_request():
         outcome = await call(authority="auth-other-independent-02", allow_create=False)
     assert outcome.unresolved and outcome.code == IDENTITY_UNRECOVERABLE
     assert toolbox.operation_ids == sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("damage", ["removed", "corrupted"])
+@pytest.mark.parametrize("allow_create", [True, False])
+async def test_missing_or_corrupt_store_before_first_submission_mints_no_identity(damage, allow_create):
+    with respx.mock(assert_all_called=False) as router:
+        toolbox = DurableToolbox(router)
+        db = settings.db_path
+        for suffix in ("", "-wal", "-shm"):
+            db.with_name(db.name + suffix).unlink(missing_ok=True)
+        if damage == "corrupted":
+            db.write_bytes(b"not a sqlite database" * 64)
+        outcome = await call(allow_create=allow_create)
+        assert outcome.unresolved and outcome.code == IDENTITY_UNRECOVERABLE
+        assert outcome.operation_id == "" and toolbox.operation_ids == []
+        if damage == "removed":
+            assert not db.exists()  # the lost store was not silently recreated
+
+
+@pytest.mark.asyncio
+async def test_present_but_empty_journal_reserves_a_true_first_submission():
+    assert row().is_proven_absent  # store exists (unrelated row), no row for this call
+    with respx.mock() as router:
+        toolbox = DurableToolbox(router)
+        outcome = await call()
+    assert outcome.disposition == "admitted"
+    assert toolbox.operation_ids == [row().entry.operation_id]
+    assert toolbox.executions == {outcome.operation_id: 1}
