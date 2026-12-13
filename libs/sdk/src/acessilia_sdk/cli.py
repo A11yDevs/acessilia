@@ -36,7 +36,8 @@ capabilities have routes and arguments of their own, so each has a command
 subcommands, through the SDK's ``ToolboxDatasetClient``. ``run`` points to
 them. A capability outside the registry is refused before any request.
 
-``formula`` runs ``acessilia_sdk.operations.formula.formula_chain`` on one box
+``formula`` runs the composition of ``acessilia_sdk.operations.formula``
+(``formula_chain``, deprecated as a function; the command is not) on one box
 of a page (ADR-0017): the proof that the chain needs neither the core nor its
 settings. Providers are the registry's unless ``--recognize-provider`` or
 ``--transform-provider`` say otherwise; ``--crop-output`` keeps the crop.
@@ -68,7 +69,7 @@ from typing import Any, TextIO
 from acessilia_sdk.operations.formula import (
     FORMULA_CROP_DPI,
     FormulaChain,
-    formula_chain,
+    _formula_chain,
 )
 from acessilia_sdk.operations.page_judge import (
     JUDGE_PAGE_DPI,
@@ -608,7 +609,7 @@ async def _formula(ctx: _Context, args: argparse.Namespace, box: _Box) -> None:
         ToolboxMathClient, transform_provider=args.transform_provider, **recognize
     )
     try:
-        chain = await formula_chain(
+        chain = await _formula_chain(
             pdf,
             math,
             args.file,

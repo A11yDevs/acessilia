@@ -1,4 +1,21 @@
-"""The formula chain: crop a region, recognize its LaTeX, convert and verbalize it.
+"""Deprecated alias of the formula chain: crop, recognize, convert and verbalize.
+
+The six functions here (:func:`crop_formula_region`, :func:`recognize_formula`,
+:func:`convert_formula`, :func:`verbalize_formula`, :func:`speak_formula` and
+:func:`formula_chain`) are deprecated (#1136, decision D-F3-5 Option A) and
+emit :class:`DeprecationWarning` when awaited. Call the atomic clients instead:
+``ToolboxPdfClient.render`` (``pdf.render@3``, the box as ``raw_clip``),
+``ToolboxMathClient.recognize_v2_result`` (``math.recognize@2``),
+``ToolboxMathClient.convert`` (``math.convert``), read with
+``conversion_text``, and ``ToolboxMathClient.verbalize`` (``math.verbalize``),
+read with ``verbalization_text``. No composite capability replaces them.
+
+Exit criterion: the alias is removed when no first-party caller remains and at
+least one SDK minor release has shipped carrying the deprecation, or at the
+next SDK major, whichever comes first. The first-party callers are the
+``formula`` command (``python -m acessilia_sdk formula``), which still runs the
+composition, and the benchmark harness (``scripts/bench/toolbox.py``). The
+removal is announced in the SDK changelog.
 
 ADR-0017's first operation. Each step is a function of its own, so a caller can
 stop after any of them, and each reports a :class:`Step` with the capability,
@@ -6,13 +23,12 @@ the provider and the effective parameters:
 
 1. :func:`crop_formula_region` renders the region of a page that holds a
    formula (``pdf.render@3``). The box travels as ``raw_clip`` and the
-   Toolbox -- never this SDK -- applies the best-effort crop
-   (``docstruct.geometry.boxes.best_effort_clip``, with ``clip_min_side``): it
-   normalizes the corners, converts the origin, intersects the page and
-   expands the region to the minimum side. A box that cannot be used is no
-   crop, never the whole page, since a recognizer would invent a formula from
-   a page of prose; a region the Toolbox cannot use is refused by it as one
-   ``invalid_input``;
+   Toolbox -- never this SDK -- applies the best-effort crop (with
+   ``clip_min_side``): it normalizes the corners, converts the origin,
+   intersects the page and expands the region to the minimum side. A box that
+   cannot be used is no crop, never the whole page, since a recognizer would
+   invent a formula from a page of prose; a region the Toolbox cannot use is
+   refused by it as one ``invalid_input``;
 2. :func:`recognize_formula` sends the region to ``math.recognize@2`` by
    artifact reference and reads its ranked candidates, their text-layer
    agreement, the outcome and the provenance. The Toolbox ranks and scores
@@ -38,16 +54,20 @@ from __future__ import annotations
 
 import math
 import tempfile
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from acessilia_sdk.toolbox.clients.math import (
     CONVERT_CAPABILITY,
+    DIRECTION_KEYS,
     RECOGNIZE_CAPABILITY,
     VERBALIZE_CAPABILITY,
     MathRecognition,
     ToolboxMathClient,
+    conversion_text,
+    verbalization_text,
 )
 from acessilia_sdk.toolbox.clients.pdf import (
     RENDER_CAPABILITY,
@@ -55,9 +75,32 @@ from acessilia_sdk.toolbox.clients.pdf import (
     ClipOrigin,
     ToolboxPdfClient,
 )
-from acessilia_sdk.toolbox.errors import ToolboxContractViolation
-from docstruct.geometry.boxes import PageBox, is_bottom_left
-from docstruct.types import BBox
+
+#: A box in page units: ``(left, top, right, bottom)``.
+BBox = tuple[float, float, float, float]
+
+
+class PageBox(Protocol):
+    """A box on a page, with its four edges and origin (read-only).
+
+    Structural on purpose: the core passes its own ``BoundingBox``, and the
+    SDK keeps no dependency on docstruct's geometry for it.
+    """
+
+    @property
+    def left(self) -> float: ...
+
+    @property
+    def top(self) -> float: ...
+
+    @property
+    def right(self) -> float: ...
+
+    @property
+    def bottom(self) -> float: ...
+
+    @property
+    def coord_origin(self) -> str | None: ...
 
 #: Resolution of a formula crop: chips read small subscripts better at 200 dpi.
 FORMULA_CROP_DPI = 200
@@ -188,10 +231,27 @@ def raw_clip(box: PageBox | None) -> tuple[BBox | None, ClipOrigin]:
         return None, "TOPLEFT"
     origin: ClipOrigin = (
         "BOTTOMLEFT"
-        if is_bottom_left(box.coord_origin, top, bottom)
+        if _is_bottom_left(box.coord_origin, top, bottom)
         else "TOPLEFT"
     )
     return (left, top, right, bottom), origin
+
+
+def _is_bottom_left(coord_origin: str | None, top: float, bottom: float) -> bool:
+    """Whether a box's y axis grows upwards (the PDF/Docling default).
+
+    An explicit origin wins. An unknown or missing one is decided by the
+    geometry: with y growing upwards the top edge has the larger value. This
+    is docstruct's shared comparison (``docstruct.geometry.boxes``), kept
+    here so the alias imports no docstruct; ``test_operations_formula`` pins
+    the two against each other.
+    """
+    origin = str(coord_origin or "UNKNOWN").upper()
+    if origin == "BOTTOMLEFT":
+        return True
+    if origin == "TOPLEFT":
+        return False
+    return top > bottom
 
 
 def _finite(value: float) -> bool:
@@ -199,7 +259,41 @@ def _finite(value: float) -> bool:
     return math.isfinite(value)
 
 
+def _warn_deprecated(name: str, replacement: str) -> None:
+    """Warn the caller of a public function of this alias (``stacklevel=3``)."""
+    warnings.warn(
+        f"{__name__}.{name} is deprecated; call {replacement}",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 async def crop_formula_region(
+    pdf: ToolboxPdfClient,
+    source: Path | None,
+    *,
+    page_number: int,
+    box: PageBox | None,
+    artifact_id: str | None = None,
+    dpi: int = FORMULA_CROP_DPI,
+    min_side: float = FORMULA_CROP_MIN_SIDE,
+    use_remote_cache: bool | None = None,
+) -> FormulaCrop:
+    """Deprecated: call ``ToolboxPdfClient.render`` with the box as ``raw_clip``."""
+    _warn_deprecated("crop_formula_region", "ToolboxPdfClient.render")
+    return await _crop_formula_region(
+        pdf,
+        source,
+        page_number=page_number,
+        box=box,
+        artifact_id=artifact_id,
+        dpi=dpi,
+        min_side=min_side,
+        use_remote_cache=use_remote_cache,
+    )
+
+
+async def _crop_formula_region(
     pdf: ToolboxPdfClient,
     source: Path | None,
     *,
@@ -280,6 +374,29 @@ async def recognize_formula(
     separate_equation_number: bool = True,
     use_remote_cache: bool | None = None,
 ) -> FormulaRecognition:
+    """Deprecated: call ``ToolboxMathClient.recognize_v2_result``."""
+    _warn_deprecated("recognize_formula", "ToolboxMathClient.recognize_v2_result")
+    return await _recognize_formula(
+        math,
+        artifact_id=artifact_id,
+        image=image,
+        text_layer_hint=text_layer_hint,
+        region_target=region_target,
+        separate_equation_number=separate_equation_number,
+        use_remote_cache=use_remote_cache,
+    )
+
+
+async def _recognize_formula(
+    math: ToolboxMathClient,
+    *,
+    artifact_id: str | None = None,
+    image: bytes | None = None,
+    text_layer_hint: str | None = None,
+    region_target: dict[str, Any] | None = None,
+    separate_equation_number: bool = True,
+    use_remote_cache: bool | None = None,
+) -> FormulaRecognition:
     """``math.recognize@2`` on a region, by artifact reference or by upload.
 
     ``artifact_id`` is the reference the render returned, which is what the
@@ -330,30 +447,23 @@ async def recognize_formula(
     )
 
 
-#: The key of ``math.convert``'s answer that holds each direction's result.
-_DIRECTION_KEYS = {"latex-to-mathml": "mathml", "mathml-to-latex": "latex"}
-
-
-def _answer_text(envelope: dict[str, Any], key: str, capability: str) -> str:
-    """The ``key`` of the answer's document; ``""`` when absent.
-
-    Anything outside the contract raises ``ToolboxContractViolation`` rather
-    than passing for a formula without that text (a silent degradation).
-    """
-    document = envelope.get("document")
-    if not isinstance(document, dict):
-        raise ToolboxContractViolation(
-            f"{capability} answered without a document object: {type(document).__name__}"
-        )
-    value = document.get(key, "")
-    if not isinstance(value, str):
-        raise ToolboxContractViolation(
-            f"{capability} answered a {key!r} that is not text: {type(value).__name__}"
-        )
-    return value
-
-
 async def convert_formula(
+    math: ToolboxMathClient,
+    expression: str,
+    *,
+    direction: str = "latex-to-mathml",
+    use_remote_cache: bool | None = None,
+) -> FormulaText:
+    """Deprecated: call ``ToolboxMathClient.convert``, read with ``conversion_text``."""
+    _warn_deprecated(
+        "convert_formula", "ToolboxMathClient.convert, read with conversion_text"
+    )
+    return await _convert_formula(
+        math, expression, direction=direction, use_remote_cache=use_remote_cache
+    )
+
+
+async def _convert_formula(
     math: ToolboxMathClient,
     expression: str,
     *,
@@ -367,15 +477,15 @@ async def convert_formula(
     before any request. See :class:`FormulaText` for what an answer without
     that key, a refusal and an answer outside the contract give.
     """
-    if direction not in _DIRECTION_KEYS:
+    if direction not in DIRECTION_KEYS:
         raise ValueError(
-            f"direction must be one of {sorted(_DIRECTION_KEYS)}, not {direction!r}"
+            f"direction must be one of {sorted(DIRECTION_KEYS)}, not {direction!r}"
         )
     envelope = await math.convert(
         expression, direction=direction, use_remote_cache=use_remote_cache
     )
     return FormulaText(
-        _answer_text(envelope, _DIRECTION_KEYS[direction], CONVERT_CAPABILITY),
+        conversion_text(envelope, direction),
         Step(CONVERT_CAPABILITY, math.transform_provider, {"direction": direction}),
     )
 
@@ -387,15 +497,49 @@ async def verbalize_formula(
     language: str = "pt-BR",
     use_remote_cache: bool | None = None,
 ) -> FormulaText:
+    """Deprecated: call ``ToolboxMathClient.verbalize``, read with ``verbalization_text``."""
+    _warn_deprecated(
+        "verbalize_formula", "ToolboxMathClient.verbalize, read with verbalization_text"
+    )
+    return await _verbalize_formula(
+        math, latex, language=language, use_remote_cache=use_remote_cache
+    )
+
+
+async def _verbalize_formula(
+    math: ToolboxMathClient,
+    latex: str,
+    *,
+    language: str = "pt-BR",
+    use_remote_cache: bool | None = None,
+) -> FormulaText:
     """``latex`` as spoken text, by ``math.verbalize``."""
     envelope = await math.verbalize(latex, language=language, use_remote_cache=use_remote_cache)
     return FormulaText(
-        _answer_text(envelope, "verbalized", VERBALIZE_CAPABILITY),
+        verbalization_text(envelope),
         Step(VERBALIZE_CAPABILITY, math.transform_provider, {"language": language}),
     )
 
 
 async def speak_formula(
+    math: ToolboxMathClient,
+    latex: str,
+    *,
+    language: str = "pt-BR",
+    use_remote_cache: bool | None = None,
+) -> FormulaSpeech:
+    """Deprecated: call ``ToolboxMathClient.convert``, then ``ToolboxMathClient.verbalize``."""
+    _warn_deprecated(
+        "speak_formula",
+        "ToolboxMathClient.convert (read with conversion_text), "
+        "then ToolboxMathClient.verbalize (read with verbalization_text)",
+    )
+    return await _speak_formula(
+        math, latex, language=language, use_remote_cache=use_remote_cache
+    )
+
+
+async def _speak_formula(
     math: ToolboxMathClient,
     latex: str,
     *,
@@ -409,14 +553,51 @@ async def speak_formula(
     and the other step does not run; a caller that wants the other one anyway
     calls the two steps itself.
     """
-    mathml = await convert_formula(math, latex, use_remote_cache=use_remote_cache)
-    spoken = await verbalize_formula(
+    mathml = await _convert_formula(math, latex, use_remote_cache=use_remote_cache)
+    spoken = await _verbalize_formula(
         math, latex, language=language, use_remote_cache=use_remote_cache
     )
     return FormulaSpeech(mathml.text, spoken.text, (mathml.step, spoken.step))
 
 
 async def formula_chain(
+    pdf: ToolboxPdfClient,
+    math: ToolboxMathClient,
+    source: Path | None,
+    *,
+    page_number: int,
+    box: PageBox | None,
+    artifact_id: str | None = None,
+    candidate: int = 1,
+    dpi: int = FORMULA_CROP_DPI,
+    min_side: float = FORMULA_CROP_MIN_SIDE,
+    language: str = "pt-BR",
+    text_layer_hint: str | None = None,
+    use_remote_cache: bool | None = None,
+) -> FormulaChain:
+    """Deprecated: call the atomic clients of each step instead."""
+    _warn_deprecated(
+        "formula_chain",
+        "ToolboxPdfClient.render, then ToolboxMathClient.recognize_v2_result, "
+        "convert (read with conversion_text) and verbalize (read with verbalization_text)",
+    )
+    return await _formula_chain(
+        pdf,
+        math,
+        source,
+        page_number=page_number,
+        box=box,
+        artifact_id=artifact_id,
+        candidate=candidate,
+        dpi=dpi,
+        min_side=min_side,
+        language=language,
+        text_layer_hint=text_layer_hint,
+        use_remote_cache=use_remote_cache,
+    )
+
+
+async def _formula_chain(
     pdf: ToolboxPdfClient,
     math: ToolboxMathClient,
     source: Path | None,
@@ -439,7 +620,7 @@ async def formula_chain(
     """
     if candidate < 1:
         raise ValueError("candidate is 1-based")
-    crop = await crop_formula_region(
+    crop = await _crop_formula_region(
         pdf,
         source,
         page_number=page_number,
@@ -451,7 +632,7 @@ async def formula_chain(
     )
     if crop.image is None:
         return FormulaChain(crop, None, "", None)
-    found = await recognize_formula(
+    found = await _recognize_formula(
         math,
         artifact_id=crop.artifact_id,
         image=crop.image,
@@ -462,7 +643,7 @@ async def formula_chain(
     if len(candidates) < candidate:
         return FormulaChain(crop, found, "", None)
     latex = candidates[candidate - 1].latex
-    speech = await speak_formula(
+    speech = await _speak_formula(
         math, latex, language=language, use_remote_cache=use_remote_cache
     )
     return FormulaChain(crop, found, latex, speech)

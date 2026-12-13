@@ -404,44 +404,42 @@ class TestSharedMathClient:
         class FakeClient:
             def __init__(self):
                 self.closed = False
+                self.calls: list[str] = []
 
             async def close(self):
                 self.closed = True
 
+            async def recognize_v2_result(self, **_kwargs):
+                self.calls.append("recognize")
+                return SimpleNamespace(candidates=())
+
+            async def convert(self, _latex, *, direction):
+                self.calls.append("convert")
+                assert direction == "latex-to-mathml"
+                return {"document": {"mathml": "converted"}}
+
+            async def verbalize(self, _latex, *, language):
+                self.calls.append("verbalize")
+                assert language == "pt-BR"
+                return {"document": {"verbalized": "spoken"}}
+
         created: list[FakeClient] = []
-        seen: list[tuple[str, FakeClient]] = []
 
         def factory(*_args, **_kwargs):
             client = FakeClient()
             created.append(client)
             return client
 
-        async def fake_recognize(client, **_kwargs):
-            seen.append(("recognize", client))
-            return SimpleNamespace(recognition=SimpleNamespace(candidates=()))
-
-        async def fake_convert(client, _latex, *, direction):
-            seen.append(("convert", client))
-            assert direction == "latex-to-mathml"
-            return SimpleNamespace(text="converted")
-
-        async def fake_verbalize(client, _latex, *, language):
-            seen.append(("verbalize", client))
-            assert language == "pt-BR"
-            return SimpleNamespace(text="spoken")
-
         monkeypatch.setattr(toolbox_math_tools, "make_toolbox_client", factory)
-        monkeypatch.setattr(toolbox_math_tools, "recognize_formula", fake_recognize)
-        monkeypatch.setattr(toolbox_math_tools, "convert_formula", fake_convert)
-        monkeypatch.setattr(toolbox_math_tools, "verbalize_formula", fake_verbalize)
 
         found = toolbox_recognize_formula(b"png", toolbox=toolbox_config())
         assert found is not None and found.candidates == ()
         assert toolbox_convert_latex("x", toolbox=toolbox_config()) == "converted"
         assert toolbox_verbalize_latex("x", toolbox=toolbox_config()) == "spoken"
 
-        assert [name for name, _client in seen] == ["recognize", "convert", "verbalize"]
-        assert [client for _name, client in seen] == created
+        assert [call for client in created for call in client.calls] == [
+            "recognize", "convert", "verbalize"
+        ]
         assert all(client.closed for client in created)
 
 

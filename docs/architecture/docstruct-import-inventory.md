@@ -206,14 +206,17 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 
 ## The SDK, for information
 
-The SDK imports six docstruct modules. The five computational ones are the
-"5" in #735's indicators:
+The SDK imports four docstruct modules, three of them computational -- the
+"5" in #735's indicators, now at three:
 
 - `docstruct.manifest` (contract), in `toolbox/results/layout`;
-- `docstruct.geometry.boxes` and `docstruct.text.latex`, in
-  `operations/formula`;
 - `docstruct.fusion.payload` and `docstruct.policy`, in `operations/fusion`;
 - `docstruct.imaging`, in `toolbox/clients/pdf`.
+
+`operations/formula` imported `docstruct.geometry.boxes` and
+`docstruct.text.latex`; since #1136 it is a deprecated alias that imports no
+docstruct (the offload of its remaining decisions is #735's work, and the core
+keeps its own `docstruct` uses).
 
 Its operations move with the operational runtime to the Toolbox (#735
 phase 1, ADR-0028). The SDK's own `tests/test_purity.py` guards its
