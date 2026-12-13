@@ -17,6 +17,7 @@ from core_config_support import fusion_config, paths_config, toolbox_config
 
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
+from acessilia_sdk.toolbox.errors import ToolboxArtifactNotFound, ToolboxError
 
 BASE = "http://toolbox.test"
 CAPABILITY = "document.structure.extract"
@@ -80,6 +81,7 @@ async def test_primary_artifact_not_found_resends_the_source(source: Path) -> No
 @pytest.mark.asyncio
 async def test_secondary_artifact_not_found_resends_the_source(source: Path) -> None:
     requests: list[httpx.Request] = []
+    fallbacks: list[str] = []
     structure = ToolboxStructureClient(endpoints=[BASE], provider="docling", retries=0)
     secondary = ToolboxStructureClient(endpoints=[BASE], provider="mineru", retries=0)
     try:
@@ -96,13 +98,16 @@ async def test_secondary_artifact_not_found_resends_the_source(source: Path) -> 
                 started_clock=time.perf_counter(),
                 has_primary=True,
                 operations=None,
+                artifact_fallbacks=fallbacks,
             )
     finally:
         await structure.close()
         await secondary.close()
     assert result["status"] == "succeeded"
     assert len(requests) == 2
+    assert PAYLOAD not in requests[0].content
     assert PAYLOAD in requests[1].content
+    assert fallbacks == ["mineru"]
 
 
 @pytest.mark.asyncio
@@ -131,3 +136,59 @@ async def test_fallback_is_recorded_in_the_run_configuration(source: Path) -> No
     assert extraction.artifact_id == ARTIFACT_ID
     assert extraction.configuration["artifact_fallbacks"] == ["docling"]
     assert "extraction_failures" not in extraction.configuration
+
+
+@pytest.mark.asyncio
+async def test_verified_pilot_never_resends_the_source(source: Path) -> None:
+    requests: list[httpx.Request] = []
+    structure = ToolboxStructureClient(endpoints=[BASE], provider="docling", retries=0)
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(URL).mock(side_effect=_answer(requests, "docling"))
+            with pytest.raises(ToolboxArtifactNotFound):
+                await ToolboxManifestExtractor()._extract_primary(
+                    structure,
+                    source,
+                    artifact_id=ARTIFACT_ID,
+                    toolbox_config=toolbox_config(verify_authority=True),
+                    operations=None,
+                    dual_enabled=True,
+                    extraction_failures={},
+                    primary_provider="docling",
+                )
+    finally:
+        await structure.close()
+    assert len(requests) == 1
+    assert PAYLOAD not in requests[0].content
+
+
+@pytest.mark.asyncio
+async def test_failed_source_resend_propagates_without_another_attempt(source: Path) -> None:
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if b"artifact_id=" in request.content:
+            return httpx.Response(404, json={"code": "artifact_not_found"})
+        return httpx.Response(500, json={})
+
+    structure = ToolboxStructureClient(endpoints=[BASE], provider="docling", retries=0)
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(URL).mock(side_effect=respond)
+            result, error = await ToolboxManifestExtractor()._extract_primary(
+                structure,
+                source,
+                artifact_id=ARTIFACT_ID,
+                toolbox_config=toolbox_config(),
+                operations=None,
+                dual_enabled=True,
+                extraction_failures={},
+                primary_provider="docling",
+            )
+    finally:
+        await structure.close()
+    assert result is None
+    assert isinstance(error, ToolboxError)
+    assert not isinstance(error, ToolboxArtifactNotFound)
+    assert len(requests) == 2

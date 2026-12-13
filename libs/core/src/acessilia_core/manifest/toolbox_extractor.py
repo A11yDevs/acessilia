@@ -838,7 +838,10 @@ async def _extract_structure(
     still the input of the first attempt. If the Toolbox answers
     ``ToolboxArtifactNotFound`` (expired, or stored by another deployment), the
     source is sent without the id and ``provider`` is recorded in
-    ``artifact_fallbacks``, like the SDK's dual fusion (#902).
+    ``artifact_fallbacks``, like the SDK's dual fusion (#902). The verified
+    pilot forbids direct file submission, so there the error propagates. The
+    provider is recorded before the second send, so the entry means the
+    fallback was attempted, not that it succeeded.
     """
     try:
         return await client.extract_structure(
@@ -848,7 +851,7 @@ async def _extract_structure(
             use_remote_cache=toolbox_config.use_remote_cache,
         )
     except ToolboxArtifactNotFound:
-        if artifact_id is None:
+        if artifact_id is None or toolbox_config.verify_authority:
             raise
     logger.warning(
         "Toolbox: artifact {} not found for {}; sending the source file",
