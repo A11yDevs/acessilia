@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,8 @@ from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_orchestrator
 
 from acessilia_core.export import pandoc_exporter
+from acessilia_core.export.messages import MSG_CANONICAL_SCHEMA_FAILED
+from acessilia_core.i18n import t
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.checkpointing import RunCheckpoints
 from acessilia_core.pipeline.formula_conversions import (
@@ -193,14 +196,20 @@ def test_human_review_is_unreachable_without_a_valid_plan():
 def test_a_plan_without_a_review_step_never_calls_human_review():
     manifest, plan = _fixture_inputs()
     payload = plan.model_dump(mode="json", by_alias=True)
-    payload["steps"] = [s for s in payload["steps"] if s.get("method") != "human-review"]
+    steps = [s for s in payload["steps"] if s.get("method") != "human-review"]
+    for index, step in enumerate(steps):
+        step["index"] = index
+    payload["steps"] = steps
+    payload["selected_obligations"] = []
+    payload["expected_total_cost"] = sum(s["expected_cost"] for s in steps)
+    reviewless = NominalPlan.model_validate(payload)
+    assert [s.action for s in reviewless.steps] == ["start-job", "complete-job"]
     calls = []
     executor = build_orchestrator().executor
     executor.registry.register("human-review", lambda *_: calls.append("ran"))
-    try:
-        executor.execute(NominalPlan.model_validate(payload), manifest)
-    except ValueError:
-        pass  # a plan that no longer matches its binding is refused outright
+
+    executor.execute(reviewless, manifest)
+
     assert calls == []
 
 
@@ -241,8 +250,9 @@ def test_a_schema_invalid_bootstrap_document_is_rejected_before_any_serializer(t
     monkeypatch.setattr(pandoc_exporter, "build_pandoc_ast", lambda *a, **k: reached.append("ast"))
     monkeypatch.setattr("acessilia_core.export.renderers.txt_renderer.render_txt", lambda *a, **k: reached.append("txt"))
     output = tmp_path / "out" / "result.txt"
+    expected = t(MSG_CANONICAL_SCHEMA_FAILED).format(path="/sections/0/blocks/0/type", rule="enum")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=re.escape(expected)):
         pandoc_exporter.export_accessible_document(document, output, format_name="txt")
 
     assert reached == []
