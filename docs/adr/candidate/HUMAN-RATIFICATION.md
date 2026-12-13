@@ -2,8 +2,8 @@
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](HUMAN-RATIFICATION.pt-br.md)
 
-- **Parent ADR candidate (unallocated identifier):** [recoverable-identified-operations.candidate.md](recoverable-identified-operations.candidate.md) ([português brasileiro](recoverable-identified-operations.candidate.pt-br.md))
-- **Candidate ADR Status:** `Proposed` (unchanged — identifier unallocated; Draft PR #1083 only)
+- **Parent ADR:** [ADR-0044](../0044-recoverable-identified-operations.md) ([português brasileiro](../0044-recoverable-identified-operations.pt-br.md))
+- **Candidate ADR Status:** `Proposed` (unchanged — ADR-0044; PR #1083)
 - **Ratification Scope:** Single-host pilot only (`0.3.0`)
 - **Date:** 2026-12-06
 - **Related Issues:** Toolbox [#255](https://github.com/A11yDevs/acessilia-toolbox/issues/255); Core [#632](https://github.com/A11yDevs/acessilia/issues/632), [#639](https://github.com/A11yDevs/acessilia/issues/639), [#640](https://github.com/A11yDevs/acessilia/issues/640), [#735](https://github.com/A11yDevs/acessilia/issues/735), [#908](https://github.com/A11yDevs/acessilia/issues/908), [#1068](https://github.com/A11yDevs/acessilia/issues/1068)
@@ -13,7 +13,7 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 >
 > - This human ratification applies **exclusively to the single-host pilot scope**.
 > - It is **NOT full approval of the candidate ADR**; the candidate ADR remains strictly **`Proposed`** with an **unallocated identifier** and is **NOT `Accepted`**.
-> - It does **NOT authorize merging Draft PR #1083**, does **NOT authorize production deployment**, does **NOT declare release gates**, and does **NOT publish U1/U2/U4 or experiment branches**.
+> - Recording the ratification does **not** mandate merging, which requires maintainer approval (route adoption is settled by Decision 3, G07/G08/P3, 2026-12-12); it does **NOT authorize production deployment**, does **NOT declare release gates**, and does **NOT publish U1/U2/U4 or experiment branches**.
 
 ## 1. Twelve Ratified Decisions (Single-Host Pilot Scope)
 

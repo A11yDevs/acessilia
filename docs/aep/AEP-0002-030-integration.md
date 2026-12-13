@@ -20,7 +20,7 @@ Dynamic fragment composition, causal-profile promotion, bootstrap elimination, f
 
 ## 2. Authority and integration dependencies
 
-The [Core Constitution], [Toolbox Constitution], applicable accepted ADRs and owner-published contracts govern. [Core #1068] owns normative reconciliation and requirement-to-verification ownership; its completion does not demonstrate product conformity. [ADR-0041] records the ratified D1–D7/A01–A05 pilot direction with implementation conditions still open. The transversal [ADR candidate #1083] remains Proposed. Refer normative conflicts to #1068; this AEP changes no normative status.
+The [Core Constitution], [Toolbox Constitution], applicable accepted ADRs and owner-published contracts govern. [Core #1068] owns normative reconciliation and requirement-to-verification ownership; its completion does not demonstrate product conformity. [ADR-0041] records the ratified D1–D7/A01–A05 pilot direction with implementation conditions still open. The transversal [ADR-0044] remains Proposed. Refer normative conflicts to #1068; this AEP changes no normative status.
 
 | Deliverable | Owner / executor plan | Required dependency and handoff evidence |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ The [reconciled R1 index/process] preserves autonomous governance and reserved I
 [ADR-0026]: ../adr/0026-strict-canonical-export-gate.md
 [ADR-0036]: ../adr/0036-formula-conversion-invalidation.md
 [ADR-0041]: ../adr/0041-pilot-logical-commitment.md
-[ADR candidate #1083]: https://github.com/A11yDevs/acessilia/pull/1083
+[ADR-0044]: ../adr/0044-recoverable-identified-operations.md
 [#1097 specification]: ../architecture/core640-semantic-spec.md
 
 [PR #1099]: https://github.com/A11yDevs/acessilia/pull/1099

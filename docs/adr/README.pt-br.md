@@ -58,6 +58,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0041](0041-pilot-logical-commitment.pt-br.md) | Compromisso lógico atômico para um piloto limitado | Aceita — direção e A01–A05 explicitamente ratificadas; pré-requisitos de implementação permanecem |
 | [0042](0042-benchmark-adapter-compatibility.pt-br.md) | Compatibilidade temporária para o adaptador fixado do Benchmark | Proposta |
 | [0043](0043-dataset-reference-contract.pt-br.md) | Propriedade e migração do contrato de referências do Dataset | Proposta |
+| [0044](0044-recoverable-identified-operations.pt-br.md) | Operações Identificadas Recuperáveis | Proposta ([#1083](https://github.com/A11yDevs/acessilia/pull/1083)) |
 
 ## Processo
 

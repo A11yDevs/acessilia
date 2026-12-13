@@ -3,8 +3,8 @@
 These are automated regression tests reusing the scenario classes exercised by
 the disposable W2 experiment (``exp-w2-journal``, not reproduced here: that
 worktree was discardable and is gone) against the ratified decisions in
-``docs/adr/candidate/recoverable-identified-operations.candidate.md`` and its
-``HUMAN-RATIFICATION.md``:
+``docs/adr/0044-recoverable-identified-operations.md`` and its
+``docs/adr/candidate/HUMAN-RATIFICATION.md``:
 
 - Fail-closed persistence: a storage failure never authorizes submission and
   never proves absence.

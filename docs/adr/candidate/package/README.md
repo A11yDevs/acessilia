@@ -2,7 +2,7 @@
 
 > **Status: PROPOSED CANDIDATE ONLY (DRAFT PR) — NO MERGE, NO ACCEPTED STATUS.**
 >
-> - **Parent candidate ADR (unallocated identifier):** [recoverable-identified-operations.candidate.md](../recoverable-identified-operations.candidate.md) ([português brasileiro](../recoverable-identified-operations.candidate.pt-br.md))
+> - **Parent ADR:** [ADR-0044](../../0044-recoverable-identified-operations.md) ([português brasileiro](../../0044-recoverable-identified-operations.pt-br.md)). This directory is a **non-normative snapshot** pinned to Toolbox commit `8a193403eff062739d30ef1e3f4f752b93e540ef`; Toolbox #255 retains ownership ([ADR-0004](../../0004-single-source-of-truth-for-contracts.md))
 > - **Human ratification (single-host pilot scope only):** [HUMAN-RATIFICATION.md](../HUMAN-RATIFICATION.md) ([português brasileiro](../HUMAN-RATIFICATION.pt-br.md)) — **NOT full ADR approval; NOT merge or production deployment authorization.**
 > - **Toolbox authority boundary:** All Toolbox artifacts in this directory (`rest-operational-contract.md`, `openapi.candidate.yaml`, `schemas/`, `fixtures/http/`, `u4-verification.md`) are **candidate evidence copies** bundled strictly for self-contained review. Bundling them here **does not transfer normative authority over the Toolbox contract to Core**; `A11yDevs/acessilia-toolbox` (Toolbox #255) retains ownership under [ADR-0004](../../0004-single-source-of-truth-for-contracts.md).
 > - **U4 and experimental evidence boundary:** All U4 verification reports/results (`u4-verification.md`, `core/u4-verification-report.md`, `core/u4-verification-results.candidate.json`, `u4-bindings.candidate.json`) and W1/W2 experimental measurements ([experimental-evidence-summary.md](experimental-evidence-summary.md)) are **contract oracles and isolated experimental measurements only — NOT proof of production runtime durability**. Runtime admission atomicity, container SQLite upgrade (`>= 3.51.3` + startup guard), worker fencing, restart and expiry behavior, physical slot accounting, logical commitment, and integrated G07/G08 release acceptance remain separate qualification.
@@ -14,7 +14,7 @@
   - [Consolidation and dispositions](consolidation-report.md)
   - [Material decisions for Architect and maintainer review](decision-register.md)
   - [Experimental evidence summary (W1 Toolbox SQLite WAL & W2 Core journal)](experimental-evidence-summary.md) (measurements/oracles only — not production durability proof)
-  - [Focal ADR candidate snapshot](adr-durable-operations.candidate.md) (preserved byte-for-byte from the focal bundle; see parent [candidate ADR](../recoverable-identified-operations.candidate.md) for the updated Draft PR document and its `.pt-br.md` mirror)
+  - [Focal ADR candidate snapshot](adr-durable-operations.candidate.md) (preserved byte-for-byte from the focal bundle; see parent [ADR-0044](../../0044-recoverable-identified-operations.md) for the updated Draft PR document and its `.pt-br.md` mirror)
 - **Toolbox candidate evidence copies (non-normative copy; Toolbox #255 retains ownership):**
   - [Toolbox operational REST contract](rest-operational-contract.md)
   - [OpenAPI 3.1.0 candidate specification](openapi.candidate.yaml)

@@ -2,8 +2,8 @@
 
 Inglês: [versão em inglês](HUMAN-RATIFICATION.md).
 
-- **ADR candidata principal (identificador não alocado):** [recoverable-identified-operations.candidate.pt-br.md](recoverable-identified-operations.candidate.pt-br.md) ([versão em inglês](recoverable-identified-operations.candidate.md))
-- **Status da ADR candidata:** `Proposta (Proposed)` (inalterado — identificador não alocado; apenas Draft PR #1083)
+- **ADR principal:** [ADR-0044](../0044-recoverable-identified-operations.pt-br.md) ([versão em inglês](../0044-recoverable-identified-operations.md))
+- **Status da ADR candidata:** `Proposta (Proposed)` (inalterado — ADR-0044; PR #1083)
 - **Escopo da ratificação:** Apenas piloto single-host (`0.3.0`)
 - **Data:** 2026-12-06
 - **Issues relacionadas:** Toolbox [#255](https://github.com/A11yDevs/acessilia-toolbox/issues/255); Core [#632](https://github.com/A11yDevs/acessilia/issues/632), [#639](https://github.com/A11yDevs/acessilia/issues/639), [#640](https://github.com/A11yDevs/acessilia/issues/640), [#735](https://github.com/A11yDevs/acessilia/issues/735), [#908](https://github.com/A11yDevs/acessilia/issues/908), [#1068](https://github.com/A11yDevs/acessilia/issues/1068)
@@ -13,7 +13,7 @@ Inglês: [versão em inglês](HUMAN-RATIFICATION.md).
 >
 > - Esta ratificação humana aplica-se **exclusivamente ao escopo do piloto single-host**.
 > - Ela **NÃO é aprovação integral da ADR candidata**; a ADR candidata permanece estritamente **`Proposta (Proposed)`** com **identificador não alocado** e **NÃO está `Accepted`**.
-> - Ela **NÃO autoriza merge da Draft PR #1083**, **NÃO autoriza implantação em produção**, **NÃO declara gates de release** e **NÃO publica branches candidatas U1/U2/U4 ou de experimentos**.
+> - Registrar a ratificação **não** obriga o merge, que requer aprovação do mantenedor (a adoção da rota é estabelecida pela Decision 3, G07/G08/P3, 2026-12-12); ela **NÃO autoriza implantação em produção**, **NÃO declara gates de release** e **NÃO publica branches candidatas U1/U2/U4 ou de experimentos**.
 
 ## 1. Doze Decisões Ratificadas (Escopo do Piloto Single-Host)
 

@@ -3,7 +3,7 @@
 > **Scope & Evidence Class: EXPERIMENTAL MEASUREMENTS AND ORACLES ONLY — NOT PRODUCTION DURABILITY PROOF.**
 >
 > - Both experiments ran in isolated, disposable local worktrees without modifying production runtime or publishing experiment branches.
-> - Results provide empirical feasibility and risk measurements informing the **Proposed** candidate ADR ([recoverable-identified-operations.candidate.md](../recoverable-identified-operations.candidate.md)). They **do not prove production runtime durability**, **do not accept the ADR**, **do not authorize runtime implementation**, and **do not declare or satisfy G07/G08 release gates**.
+> - Results provide empirical feasibility and risk measurements informing the **Proposed** candidate ADR ([ADR-0044](../../0044-recoverable-identified-operations.md)). They **do not prove production runtime durability**, **do not accept the ADR**, **do not authorize runtime implementation**, and **do not declare or satisfy G07/G08 release gates**.
 > - Toolbox experimental artifacts remain under `A11yDevs/acessilia-toolbox` ownership (Toolbox #255 / [ADR-0004](../../0004-single-source-of-truth-for-contracts.md)).
 
 ## Source Report Provenance
