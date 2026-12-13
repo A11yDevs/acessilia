@@ -175,6 +175,13 @@ def _guard_references(
     emitted would otherwise vouch for itself. A block that is exactly one
     provider's is checked against the other provider; a block of unknown or
     shared origin (a merge product) must be shown by both providers.
+
+    Consequences accepted by design (Decision 5b, deferred to #1185): a block
+    extracted by one provider only is protected by the other provider's text,
+    so a legitimate repetition of 5 or more is cut when the other provider
+    omitted the block. Origin is decided by exact ``block.md`` equality, so a
+    block the merge normalised falls into the ambiguous branch on purpose and
+    must be shown by both providers.
     """
     from_primary = any(block.md == block_text for block in primary_blocks)
     from_secondary = any(block.md == block_text for block in secondary_blocks)
@@ -195,14 +202,16 @@ def _guard_merged_blocks(
     guarded_blocks: list[str] = []
     tokens_cut = 0
     for block_text in merged_blocks:
-        guarded = block_text
-        # Applied once per reference, so a run survives only up to the
-        # shortest run every reference shows.
+        # Each reference guards the original text; the result with the most
+        # tokens cut is the shortest surviving run every reference shows.
+        guarded, cut = block_text, 0
         for reference in _guard_references(
             block_text, primary_blocks, secondary_blocks, primary_text, secondary_text
         ):
-            guarded, cut, _ = guard_page(guarded, reference, "")
-            tokens_cut += cut
+            candidate, candidate_cut, _ = guard_page(block_text, reference, "")
+            if candidate_cut > cut:
+                guarded, cut = candidate, candidate_cut
+        tokens_cut += cut
         guarded_blocks.append(guarded)
     return guarded_blocks, tokens_cut
 
