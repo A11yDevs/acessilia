@@ -414,21 +414,48 @@ def test_the_capability_absent_degrades_to_unavailable(recorder, error) -> None:
     assert marker.evidence["retryable"] is True
 
 
-def test_an_aggregate_of_only_absences_degrades_to_unavailable(recorder) -> None:
+@pytest.mark.parametrize("nested", [False, True], ids=["flat", "nested"])
+def test_an_aggregate_of_only_absences_degrades_to_unavailable(recorder, nested) -> None:
     """A failover whose every endpoint only lacked the capability is still an
     absence, not an outage."""
-    recorder.error = ToolboxUnavailable(
+    error = ToolboxUnavailable(
         [
             ("http://a", ToolboxCapabilityNotFound("capability_not_found")),
             ("http://b", ToolboxProviderNotBound("provider_not_bound")),
         ]
     )
+    if nested:
+        error = ToolboxUnavailable(
+            [
+                ("http://c", error),
+                (
+                    "http://d",
+                    ToolboxUnavailable(
+                        [
+                            ("http://e", ToolboxProviderNotFound("provider_not_found")),
+                            (
+                                "http://f",
+                                ToolboxUnavailable(
+                                    [("http://g", ToolboxIncompatibleEndpoint("incompatible_endpoint"))]
+                                ),
+                            ),
+                        ]
+                    ),
+                ),
+            ]
+        )
+    assert stage._capability_absent(error) is True
+    recorder.error = error
+    records = _Records()
     manifest = _manifest()
 
-    counts = _run(manifest, ports=_ports())
+    counts = _run(manifest, ports=_ports(records))
 
     assert counts == {"elements": 0, "marked": 0, "unmatched": 0}
     assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
+    [record] = records.records
+    assert record["applied"] == "degraded"
+    assert record["reason"] == "ToolboxUnavailable"
 
 
 @pytest.mark.parametrize(
@@ -441,6 +468,68 @@ def test_an_aggregate_of_only_absences_degrades_to_unavailable(recorder) -> None
         pytest.param(ToolboxAuthenticationError("unauthorized"), id="authentication"),
         pytest.param(ToolboxCapabilityError("capability_error"), id="capability-superclass"),
         pytest.param(ToolboxUnavailable([]), id="empty-aggregate"),
+        pytest.param(
+            ToolboxUnavailable([("http://a", ToolboxUnavailable([]))]),
+            id="nested-empty-aggregate",
+        ),
+        pytest.param(
+            ToolboxUnavailable(
+                [("http://a", ToolboxUnavailable([("http://b", ToolboxUnavailable([]))]))]
+            ),
+            id="deeply-nested-empty-aggregate",
+        ),
+        pytest.param(
+            ToolboxUnavailable(
+                [
+                    ("http://a", ToolboxCapabilityNotFound("capability_not_found")),
+                    ("http://b", ToolboxUnavailable([])),
+                ]
+            ),
+            id="nested-empty-with-absence-sibling",
+        ),
+        pytest.param(
+            ToolboxUnavailable(
+                [
+                    ("http://a", ToolboxCapabilityNotFound("capability_not_found")),
+                    ("http://b", ToolboxUnavailable([("http://c", ToolboxUnavailable([]))])),
+                ]
+            ),
+            id="deeply-nested-empty-with-absence-sibling",
+        ),
+        pytest.param(
+            ToolboxUnavailable(
+                [
+                    ("http://a", ToolboxCapabilityNotFound("capability_not_found")),
+                    (
+                        "http://b",
+                        ToolboxUnavailable(
+                            [
+                                ("http://c", ToolboxProviderNotFound("provider_not_found")),
+                                ("http://d", ToolboxUnavailable([])),
+                            ]
+                        ),
+                    ),
+                ]
+            ),
+            id="deeply-nested-mixed-empty-with-absence-siblings",
+        ),
+        pytest.param(
+            ToolboxUnavailable(
+                [
+                    ("http://a", ToolboxCapabilityNotFound("capability_not_found")),
+                    (
+                        "http://b",
+                        ToolboxUnavailable(
+                            [
+                                ("http://c", ToolboxProviderNotBound("provider_not_bound")),
+                                ("http://d", ToolboxProviderUnavailable("down")),
+                            ]
+                        ),
+                    ),
+                ]
+            ),
+            id="nested-operational-with-absence",
+        ),
         pytest.param(
             ToolboxUnavailable(
                 [
@@ -456,6 +545,7 @@ def test_an_operational_failure_is_not_an_absence(recorder, error) -> None:
     """#1162: a missing artifact, an unavailable provider or a timeout is not the
     optional capability's absence. It escapes unchanged with a failed decision
     that keeps its typed reason, and the detection is not recorded unavailable."""
+    assert stage._capability_absent(error) is False
     recorder.error = error
     records = _Records()
     manifest = _manifest()

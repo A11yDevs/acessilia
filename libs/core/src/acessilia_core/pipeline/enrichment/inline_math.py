@@ -339,14 +339,6 @@ async def _mark_elements(
     return counts
 
 
-def _absence_leaves(error: BaseException) -> list[BaseException]:
-    """The failures an aggregate carries, one per endpoint or provider, opened
-    recursively: a failover's causes, or the failure itself."""
-    if isinstance(error, ToolboxUnavailable):
-        return [leaf for _, cause in error.causes for leaf in _absence_leaves(cause)]
-    return [error]
-
-
 def _capability_absent(error: BaseException | None) -> bool:
     """Whether a failed call proves the optional capability's absence.
 
@@ -359,15 +351,18 @@ def _capability_absent(error: BaseException | None) -> bool:
     unknown ``ToolboxError`` -- they propagate, and the executor's policy
     (:mod:`acessilia_core.execution.failure_classes`) decides between a failed
     attempt, a bounded deferral and a recovery suspension. A ``ToolboxUnavailable``
-    aggregate counts as absence only when it carries at least one cause and
-    every leaf is one of :data:`_ABSENCE_ERRORS`; a mixed or empty aggregate is
-    an outage. Authority, cancellation, wait-timeout and recovery errors and an
-    invalid answer never get here (they propagate from :func:`mark_inline_math`).
+    aggregate counts as absence only when every aggregate at every nesting level
+    carries at least one cause and every constituent failure proves absence
+    (:data:`_ABSENCE_ERRORS`); a mixed or empty aggregate (top-level or nested)
+    is an outage. Authority, cancellation, wait-timeout and recovery errors and
+    an invalid answer never get here (they propagate from
+    :func:`mark_inline_math`).
     """
     if error is None:
         return False
-    leaves = _absence_leaves(error)
-    return bool(leaves) and all(isinstance(leaf, _ABSENCE_ERRORS) for leaf in leaves)
+    if isinstance(error, ToolboxUnavailable):
+        return bool(error.causes) and all(_capability_absent(cause) for _, cause in error.causes)
+    return isinstance(error, _ABSENCE_ERRORS)
 
 
 async def _mark_request(
