@@ -496,6 +496,37 @@ def _finalize_remote_operation(
         raise OperationFinalizationError(operation_id, outcome_state) from exc
 
 
+def _finalize_after_failure(
+    operations: RemoteOperations,
+    operation_id: str,
+    exc: BaseException,
+    *,
+    submitted: bool,
+) -> None:
+    """Best-effort terminal write on the failure path; never replaces ``exc``.
+
+    A failed write is logged and attached to ``exc`` as a note; the journal
+    keeps no terminal state, so the operation stays recoverable.
+    """
+    outcome_state = _classify_failure_state(exc, submitted=submitted)
+    try:
+        _finalize_remote_operation(operations, operation_id, outcome_state)
+    except Exception as finalization_error:
+        _log.warning(
+            "Could not persist terminal state for operation_id=%s "
+            "state=%s job_id=%s",
+            operation_id,
+            outcome_state,
+            operations.job_id,
+            exc_info=finalization_error,
+        )
+        exc.add_note(
+            f"Terminal state {outcome_state!r} for operation {operation_id} "
+            f"(job {operations.job_id}) could not be persisted: "
+            f"{(finalization_error.__cause__ or finalization_error)!r}"
+        )
+
+
 @contextmanager
 def remote_operation(
     operations: RemoteOperations | None,
@@ -591,23 +622,7 @@ def remote_operation(
         # CancelledError, KeyboardInterrupt, ...). A failed terminal write is
         # recorded as a note and a warning; the journal keeps no terminal
         # state, so the operation stays recoverable.
-        outcome_state = _classify_failure_state(exc, submitted=submitted)
-        try:
-            _finalize_remote_operation(operations, operation_id, outcome_state)
-        except Exception as finalization_error:
-            _log.warning(
-                "Could not persist terminal state for operation_id=%s "
-                "state=%s job_id=%s",
-                operation_id,
-                outcome_state,
-                operations.job_id,
-                exc_info=finalization_error,
-            )
-            exc.add_note(
-                f"Terminal state {outcome_state!r} for operation {operation_id} "
-                f"(job {operations.job_id}) could not be persisted: "
-                f"{(finalization_error.__cause__ or finalization_error)!r}"
-            )
+        _finalize_after_failure(operations, operation_id, exc, submitted=submitted)
         raise
     else:
         # Success path is fail-closed: an unpersisted "finished" must not

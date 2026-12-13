@@ -17,7 +17,7 @@ from __future__ import annotations
 import pytest
 import respx
 
-from acessilia_core.ports import remote_operation
+from acessilia_core.ports import OperationFinalizationError, remote_operation
 from acessilia_sdk.toolbox.clients.math import ToolboxMathClient
 from acessilia_sdk.toolbox.errors import ToolboxTimeout
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
@@ -123,9 +123,10 @@ async def test_failed_finalization_after_a_successful_response_is_explicit_and_r
     with respx.mock() as router:
         toolbox = FakeToolbox(router)
         with journal_fault(monkeypatch, SET_STATE) as fired:
-            with pytest.raises(journal.OperationJournalUnavailableError):
+            with pytest.raises(OperationFinalizationError) as excinfo:
                 await call()
         assert fired
+        assert isinstance(excinfo.value.__cause__, journal.OperationJournalUnavailableError)
         admitted = row().entry
         assert admitted.state == "submitted"
 
