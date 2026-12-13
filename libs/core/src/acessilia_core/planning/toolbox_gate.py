@@ -384,10 +384,10 @@ LOCAL_METHODS: dict[str, tuple[str, str]] = {
     # Moved from before planning into the plan (#640, M4). Its Toolbox call
     # is optional (METHOD_OPTIONAL_CAPABILITIES).
     "formula-region-classifier": ("transitional", "asks the VisionAgent model what a formula region holds"),
-    # Moved from before planning and the pass after execution into the plan
-    # (#640, M4b): the detection runs in the core (docstruct); its Toolbox
-    # call is optional (METHOD_OPTIONAL_CAPABILITIES).
-    "inline-math-marker": ("transitional", "finds inline math runs from the text layer's fonts"),
+    # In the plan since #640 (M4b); the detection is document.math.mark_inline
+    # since #1132, optional (METHOD_OPTIONAL_CAPABILITIES): its absence records
+    # `unavailable`, so it is not required and the catalogue cannot rule it out.
+    "inline-math-marker": ("transitional", "adopts the inline math marks of document.math.mark_inline"),
     "vision-description": ("validation", "the picture descriptions picture-description made"),
     "human-review": ("symbolic", "the terminal escalation"),
 }

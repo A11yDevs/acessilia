@@ -17,11 +17,13 @@ Division of work (ADR-0032, ``D-F3-4``):
 - **The Core decides.** Which elements are targets, which policy applies,
   whether a result is stale, what metadata a decision becomes, and when a
   derived result is renewed stay in the enrichment module.
-- **Nothing local replaces it.** A refused or unavailable capability fails the
-  method (or degrades it on the documented ``spans_unavailable`` status),
-  never through a local ``docstruct`` call; authority, cancellation,
-  wait-timeout, recovery and contract-violation errors propagate unconverted
-  (ADR-0035, ADR-0040).
+- **Nothing local replaces it.** The capability is an optional call of its
+  methods: its absence (a Toolbox that does not offer or cannot serve it) and
+  the ``spans_unavailable`` status degrade the detection to ``unavailable``,
+  never through a local ``docstruct`` call. Authority, cancellation,
+  wait-timeout, recovery and contract-violation errors propagate unconverted,
+  and a refusal of the Core's own request fails the method (ADR-0035,
+  ADR-0040).
 
 Request rules (the published ``inline-math@1`` operation object):
 
@@ -101,6 +103,11 @@ STATUSES = frozenset({"marked", "spans_unavailable"})
 BLOCK_TYPES = frozenset(
     {"paragraph", "heading", "table", "list_item", "caption", "footnote", "other"}
 )
+#: The published request bounds (``inline-math-request@1``): a document past
+#: any of them is sent in several requests (:func:`bounded_requests`).
+MAX_PAGES = 200
+MAX_ELEMENTS = 2_000
+MAX_OVERLAYS = 2_000
 # ── Request building ────────────────────────────────────────────────────────
 
 
@@ -259,6 +266,76 @@ def element_targets(payloads: Iterable[Mapping[str, Any]]) -> tuple[int, ...]:
                 for placement in payload.get("placements") or ()
             }
         )
+    )
+
+
+def _pages_of(payload: Mapping[str, Any]) -> set[int]:
+    return {placement["page_number"] for placement in payload.get("placements") or ()}
+
+
+def _overlays_on(
+    by_page: Mapping[int, Sequence[Mapping[str, Any]]], pages: Iterable[int]
+) -> int:
+    return sum(len(by_page.get(page, ())) for page in pages)
+
+
+def _exceeds_bounds(
+    chunk: Sequence[Mapping[str, Any]],
+    pages: set[int],
+    by_page: Mapping[int, Sequence[Mapping[str, Any]]],
+) -> bool:
+    return (
+        len(chunk) >= MAX_ELEMENTS
+        or len(pages) > MAX_PAGES
+        or _overlays_on(by_page, pages) > MAX_OVERLAYS
+    )
+
+
+def bounded_requests(
+    *,
+    policy: str,
+    elements: Sequence[Mapping[str, Any]],
+    overlays: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """The ``inline-math@1`` requests carrying ``elements``, each within the bounds.
+
+    The published request takes at most :data:`MAX_PAGES` pages,
+    :data:`MAX_ELEMENTS` elements and :data:`MAX_OVERLAYS` overlay candidates,
+    so a larger document is split: the elements are taken in document order and
+    a request closes before the next element would push it past a bound. Each
+    request carries only the overlays on its own pages, since the capability
+    claims an overlay only for a run written on the overlay's page; a later
+    request's claim of an overlay an earlier one already claimed is ignored by
+    the adoption, as a second run of one call would be. An element that alone
+    exceeds a bound is sent alone, and the capability's refusal fails it.
+    """
+    by_page: dict[int, list[Mapping[str, Any]]] = {}
+    for overlay in overlays:
+        by_page.setdefault(overlay["page_number"], []).append(overlay)
+    chunks: list[list[Mapping[str, Any]]] = []
+    pages: set[int] = set()
+    for payload in elements:
+        merged = pages | _pages_of(payload)
+        if not chunks or _exceeds_bounds(chunks[-1], merged, by_page):
+            chunks.append([])
+            merged = _pages_of(payload)
+        chunks[-1].append(payload)
+        pages = merged
+    return [_chunk_request(chunk, overlays, policy) for chunk in chunks]
+
+
+def _chunk_request(
+    chunk: Sequence[Mapping[str, Any]],
+    overlays: Sequence[Mapping[str, Any]],
+    policy: str,
+) -> dict[str, Any]:
+    pages = element_targets(chunk)
+    on_pages = set(pages)
+    return parameters(
+        pages=pages,
+        policy=policy,
+        elements=chunk,
+        overlays=[overlay for overlay in overlays if overlay["page_number"] in on_pages],
     )
 
 
@@ -554,8 +631,8 @@ async def mark_inline_math(
     crosses the boundary. A cancellation and an invalid answer are recorded
     before they propagate; a wait timeout or a pending recovery propagates with
     the journal row unresolved; any other error comes back as the outcome's
-    failure for the caller to classify (fail-closed, or the documented
-    ``spans_unavailable`` degradation).
+    failure for the caller to classify (the capability's absence degrades,
+    anything else fails closed).
     """
     targets = _targets(request)
     slot, fingerprint = journal_identity(
@@ -637,9 +714,13 @@ __all__ = [
     "InlineMathFailure",
     "InlineMathOutcome",
     "LABEL",
+    "MAX_ELEMENTS",
+    "MAX_OVERLAYS",
+    "MAX_PAGES",
     "OPERATION",
     "STATUSES",
     "VERSION_KEYS",
+    "bounded_requests",
     "element_fingerprint",
     "element_payload",
     "element_targets",

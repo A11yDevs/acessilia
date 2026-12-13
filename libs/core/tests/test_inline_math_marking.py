@@ -132,16 +132,19 @@ def test_the_request_carries_top_left_placements_and_the_closed_parameters(recor
     assert overlay["bbox"] == [181.0, 214.0, 186.0, 228.0]
 
 
-def test_an_unavailable_capability_fails_the_step_instead_of_marking(monkeypatch, recorder):
+def test_an_unavailable_capability_degrades_the_step_without_marking(monkeypatch, recorder):
+    # An optional call (METHOD_OPTIONAL_CAPABILITIES): its absence records the
+    # detection unavailable, never a local fallback and never a failure.
     from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
 
     recorder.error = ToolboxProviderUnavailable("document.math.mark_inline is down")
     manifest = _manifest()
 
-    with pytest.raises(ToolboxProviderUnavailable):
-        _run(manifest)
+    counts = _run(manifest)
+
+    assert counts == {"elements": 0, "marked": 0, "unmatched": 0}
     assert manifest.elements[0].text == "inicial ´ e s 0 ∈ R , h = 0"
-    assert "inline_math_detection" not in manifest.extractor.configuration
+    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
 
 
 def test_spans_unavailable_degrades_without_mutating(monkeypatch, recorder):
@@ -311,8 +314,7 @@ def test_a_failed_capability_is_not_retried_behind_the_step(recorder):
     recorder.error = ToolboxProviderUnavailable("down")
     manifest = _manifest()
 
-    with pytest.raises(ToolboxProviderUnavailable):
-        _after_execution(manifest, RunPorts.none())
+    _after_execution(manifest, RunPorts.none())
 
     assert len(recorder.requests) == 1, "one call per step, never a local retry"
     assert manifest.elements[0].text == FLAT

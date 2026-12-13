@@ -43,6 +43,12 @@ from acessilia_core.pipeline.handlers.registry import build_method_registry
 from acessilia_core.pipeline.obligations import _document_work_found, _reopen
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.errors import (
+    ToolboxAuthorityMismatch,
+    ToolboxCapabilityNotFound,
+    ToolboxInvalidInput,
+    ToolboxOperationCancelled,
+)
 
 CONFIG = replace(core_config(), toolbox=RUN_TOOLBOX)
 MARKED = r"inicial ´ e $s_0\in\mathbb{R}$, $h\neq0$"
@@ -153,6 +159,41 @@ def test_with_the_detection_off_the_method_changes_nothing(recorder) -> None:
 
     assert recorder.pages_seen == [] and _by_id(manifest, "p1").text == "inicial ´ e s 0 ∈ R , h = 0"
     assert result.success and result.message.endswith("detection: off")
+
+
+def test_without_the_capability_the_method_succeeds_unavailable(recorder) -> None:
+    """B2 (option a): ``document.math.mark_inline`` is an optional call, so a
+    Toolbox without it degrades the method instead of failing it."""
+    recorder.error = ToolboxCapabilityNotFound("capability_not_found")
+    manifest = _manifest()
+    marking = reconcile_document_step(manifest, INLINE_MATH)
+
+    result = _mark(manifest, marking.id)
+
+    assert result.success and result.validated
+    assert _by_id(manifest, "p1").text == "inicial ´ e s 0 ∈ R , h = 0"
+    assert result.message == n(*MSG_INLINE_MATH_MARKED, 2).format(
+        count=2, marked=0, elements=0, unmatched=0, detection="unavailable"
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ToolboxInvalidInput("invalid_input"),
+        ToolboxAuthorityMismatch("authority"),
+        ToolboxOperationCancelled("operation_cancelled"),
+    ],
+)
+def test_a_contract_authority_or_cancellation_error_fails_the_method(recorder, error) -> None:
+    recorder.error = error
+    manifest = _manifest()
+    marking = reconcile_document_step(manifest, INLINE_MATH)
+
+    with pytest.raises(type(error)):
+        _mark(manifest, marking.id)
+
+    assert _by_id(manifest, "p1").text == "inicial ´ e s 0 ∈ R , h = 0"
 
 
 def test_a_divergent_recorded_policy_does_not_enable_the_handler(recorder) -> None:

@@ -11,10 +11,12 @@ Since #1132 (C-09) the detection and the splice are the Toolbox's
 this module keeps the Core's own decisions -- which elements are targets, the
 policy, the stale marks, the metadata a result becomes -- and applies the
 capability's per-element answers atomically, correlated by the fingerprints the
-Core computed. A ``spans_unavailable`` answer is the documented degradation:
-the detection is recorded ``unavailable`` in
-``configuration["inline_math_detection"]`` and nothing is mutated. Every other
-failure fails the method; nothing falls back to a local computation.
+Core computed. The capability is an optional call: a ``spans_unavailable``
+answer, or a Toolbox that does not offer or cannot serve the capability, is
+the documented degradation -- the detection is recorded ``unavailable`` in
+``configuration["inline_math_detection"]`` and nothing is mutated. A contract
+violation (of the answer or of the Core's own request), an authority mismatch
+and a cancellation fail the method; nothing falls back to a local computation.
 """
 
 from __future__ import annotations
@@ -33,15 +35,20 @@ from acessilia_core.manifest.inline_math_policy import (
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.manifest.toolbox_inline_math import (
+    CAPABILITY,
+    bounded_requests,
     element_payload,
-    element_targets,
     mark_inline_math,
     overlay_payload,
     page_heights,
-    parameters,
 )
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.errors import (
+    ToolboxContractViolation,
+    ToolboxError,
+    ToolboxInvalidInput,
+)
 from docstruct.text.negation_overlay import is_detached_overlay
 
 #: Element types whose text the exporters render as prose with inline math.
@@ -276,24 +283,71 @@ async def _mark_elements(
     ports: RunPorts,
     record_status: bool = True,
 ) -> dict[str, int]:
-    """Mark ``elements`` in one capability call, or record why it could not.
+    """Mark ``elements`` through the capability, in requests within its bounds.
 
-    Nothing is mutated before the answer is verified and every item is
-    correlated with the current manifest: a stale element or overlay is
-    skipped while its fresh siblings in the same answer still apply. A
-    ``spans_unavailable`` answer records the detection as ``unavailable`` and
-    returns no counts; an operational failure is recorded and re-raised
-    (fail-closed, never a local fallback).
+    A document past the published bounds (pages, elements, overlays) is sent
+    in several requests (:func:`bounded_requests`), each verified and applied
+    on its own: nothing is mutated before its answer is verified and every item
+    is correlated with the current manifest, so a stale element or overlay is
+    skipped while its fresh siblings still apply. The detection is recorded
+    ``unavailable`` when no request found usable spans, or when the capability
+    is absent (:func:`_capability_absent`), which stops the remaining requests;
+    the elements an earlier request marked keep their marks.
     """
     payloads, overlays, heights = _request_payloads(manifest, elements)
     if not payloads:
         return _empty_counts()
-    request = parameters(
-        pages=element_targets(payloads),
-        policy="fonts",
-        elements=payloads,
-        overlays=overlays,
+    counts = _empty_counts()
+    read = False
+    for request in bounded_requests(policy="fonts", elements=payloads, overlays=overlays):
+        state, marked = await _mark_request(
+            manifest, source_path, request, heights, toolbox=toolbox, ports=ports
+        )
+        if state == "absent":
+            read = False
+            break
+        if state == "read":
+            read = True
+            counts = {key: counts[key] + marked[key] for key in counts}
+    if not read:
+        manifest.extractor.configuration[_INLINE_MATH_STATUS_KEY] = "unavailable"
+    elif record_status:
+        manifest.extractor.configuration[_INLINE_MATH_STATUS_KEY] = "fonts"
+    return counts
+
+
+def _capability_absent(error: BaseException | None) -> bool:
+    """Whether a failed call is the optional capability's absence.
+
+    ``document.math.mark_inline`` is an optional call of its methods
+    (``METHOD_OPTIONAL_CAPABILITIES``): a Toolbox that does not offer it, or
+    cannot serve it now, degrades the detection to ``unavailable`` as the
+    text layer's spans used to. Authority, cancellation, wait-timeout and
+    recovery errors and an invalid answer never get here (they propagate from
+    :func:`mark_inline_math`); a contract violation, a refusal of the Core's
+    own request and any non-Toolbox error are defects, never an absence.
+    """
+    return isinstance(error, ToolboxError) and not isinstance(
+        error, (ToolboxContractViolation, ToolboxInvalidInput)
     )
+
+
+async def _mark_request(
+    manifest: ProcessingManifest,
+    source_path: Path,
+    request: dict[str, Any],
+    heights: Mapping[int, float | None],
+    *,
+    toolbox: ToolboxConfig,
+    ports: RunPorts,
+) -> tuple[str, dict[str, int]]:
+    """Run one bounded request: ``read`` with its counts, ``no_spans`` or ``absent``.
+
+    A ``spans_unavailable`` answer (a successful read with nothing usable) and
+    the capability's absence are recorded ``degraded`` and mutate nothing; any
+    other failure is recorded and re-raised (fail-closed, never a local
+    fallback).
+    """
     outcome = await mark_inline_math(
         manifest,
         request,
@@ -303,33 +357,31 @@ async def _mark_elements(
         ports=ports,
     )
     if outcome.answer is None:
-        # An operational failure is not the documented degradation: it keeps
-        # the detection's recorded status untouched and fails the method.
+        if _capability_absent(outcome.error):
+            logger.info("Inline math detection skipped: {} unavailable ({})", CAPABILITY, outcome.error)
+            reason = type(outcome.error).__name__
+            outcome.settle(manifest, applied="degraded", reason=reason, ports=ports)
+            return "absent", _empty_counts()
         outcome.settle(manifest, applied="failed", ports=ports)
         if outcome.error is not None:
             raise outcome.error
         raise InlineMathCapabilityError("inline math marking produced no answer")
     answer = outcome.answer
     if answer.status == "spans_unavailable":
-        # A successful read with nothing usable to read: the documented
-        # degradation, never an error and never a mutation.
         logger.warning("Inline math marking skipped: the text layer has no usable spans")
-        manifest.extractor.configuration[_INLINE_MATH_STATUS_KEY] = "unavailable"
         outcome.settle(manifest, applied="degraded", reason="spans_unavailable", ports=ports)
-        return _empty_counts()
+        return "no_spans", _empty_counts()
     counts, stale = _apply_results(manifest, answer, heights)
     stale += _apply_claims(manifest, answer, heights)
     if stale:
         # A stale item was skipped without mutation; its siblings applied.
         logger.info("Inline math: {} stale item(s) skipped", stale)
-    if record_status:
-        manifest.extractor.configuration[_INLINE_MATH_STATUS_KEY] = "fonts"
     outcome.settle(
         manifest,
         applied="adopted" if counts["elements"] else "not_applied",
         ports=ports,
     )
-    return counts
+    return "read", counts
 
 
 class InlineMathCapabilityError(RuntimeError):

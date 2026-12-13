@@ -30,7 +30,10 @@ from acessilia_core.manifest.toolbox_inline_math import (
 from acessilia_core.pipeline.enrichment import inline_math as stage
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.errors import (
+    ToolboxCapabilityNotFound,
+    ToolboxInvalidInput,
     ToolboxOperationCancelled,
+    ToolboxProviderNotBound,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
 )
@@ -374,18 +377,51 @@ def test_spans_unavailable_is_recorded_as_degraded_without_a_marker(monkeypatch)
     assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
 
 
-def test_an_operational_failure_is_recorded_as_failed_before_it_raises(recorder) -> None:
-    recorder.error = ToolboxProviderUnavailable("down")
+@pytest.mark.parametrize(
+    "error",
+    [
+        ToolboxProviderUnavailable("down"),
+        ToolboxCapabilityNotFound("capability_not_found"),
+        ToolboxProviderNotBound("provider_not_bound"),
+    ],
+)
+def test_the_capability_absent_degrades_to_unavailable(recorder, error) -> None:
+    """B2 (option a): the capability is an optional call, so its absence
+    degrades the detection instead of failing the method."""
+    recorder.error = error
     records = _Records()
     manifest = _manifest()
 
-    with pytest.raises(ToolboxProviderUnavailable):
+    counts = _run(manifest, ports=_ports(records))
+
+    assert counts == {"elements": 0, "marked": 0, "unmatched": 0}
+    assert manifest.elements[0].text == "h = 0"
+    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
+    [record] = records.records
+    assert record["applied"] == "degraded"
+    assert record["reason"] == type(error).__name__
+    [marker] = [item for item in manifest.observations if item.kind == CAPABILITY_FAILURE_KIND]
+    assert marker.evidence["retryable"] is True
+
+
+def test_a_refusal_of_the_cores_own_request_fails_closed(recorder) -> None:
+    recorder.error = ToolboxInvalidInput("invalid_input")
+    records = _Records()
+    manifest = _manifest()
+
+    with pytest.raises(ToolboxInvalidInput):
         _run(manifest, ports=_ports(records))
 
     [record] = records.records
     assert record["applied"] == "failed"
-    [marker] = [item for item in manifest.observations if item.kind == CAPABILITY_FAILURE_KIND]
-    assert marker.evidence["retryable"] is True
+    assert "inline_math_detection" not in manifest.extractor.configuration
+
+
+def test_a_non_toolbox_error_is_a_defect_and_fails_closed(recorder) -> None:
+    recorder.error = RuntimeError("bug")
+
+    with pytest.raises(RuntimeError, match="bug"):
+        _run(_manifest(), ports=_ports())
 
 
 def test_a_cancellation_is_recorded_as_cancelled_and_propagates(recorder) -> None:
@@ -397,3 +433,129 @@ def test_a_cancellation_is_recorded_as_cancelled_and_propagates(recorder) -> Non
 
     [record] = records.records
     assert record["applied"] == "cancelled"
+
+
+# ── The request bounds (B1) ─────────────────────────────────────────────────
+
+
+def _payload(element_id: str, *pages: int) -> dict[str, Any]:
+    return {
+        "id": element_id,
+        "type": "paragraph",
+        "input_fingerprint": "sha256:" + "0" * 64,
+        "text": "x",
+        "placements": [{"page_number": page, "bbox": [0, 0, 1, 1]} for page in pages],
+    }
+
+
+def _overlay(overlay_id: str, page: int) -> dict[str, Any]:
+    return {
+        "id": overlay_id,
+        "page_number": page,
+        "bbox": [0, 0, 1, 1],
+        "text": "̸",
+        "input_fingerprint": "sha256:" + "0" * 64,
+    }
+
+
+def _within_bounds(request: dict[str, Any]) -> bool:
+    return (
+        len(request["pages"]) <= toolbox_inline_math.MAX_PAGES
+        and len(request["elements"]) <= toolbox_inline_math.MAX_ELEMENTS
+        and len(request["overlay_candidates"]) <= toolbox_inline_math.MAX_OVERLAYS
+    )
+
+
+def test_more_pages_than_one_request_takes_are_split() -> None:
+    elements = [_payload(f"p{page}", page) for page in range(1, 451)]
+
+    requests = toolbox_inline_math.bounded_requests(
+        policy="fonts", elements=elements, overlays=[]
+    )
+
+    assert [len(request["pages"]) for request in requests] == [200, 200, 50]
+    assert all(_within_bounds(request) for request in requests)
+    assert [e["id"] for r in requests for e in r["elements"]] == [e["id"] for e in elements]
+
+
+def test_more_elements_than_one_request_takes_are_split() -> None:
+    elements = [_payload(f"p{index}", 1 + index // 100) for index in range(4500)]
+
+    requests = toolbox_inline_math.bounded_requests(
+        policy="fonts", elements=elements, overlays=[]
+    )
+
+    assert [len(request["elements"]) for request in requests] == [2000, 2000, 500]
+    assert all(_within_bounds(request) for request in requests)
+    assert [e["id"] for r in requests for e in r["elements"]] == [e["id"] for e in elements]
+
+
+def test_each_request_carries_only_the_overlays_on_its_pages() -> None:
+    elements = [_payload(f"p{page}", page) for page in range(1, 4)]
+    # 1500 overlays on each page: two pages already exceed one request's bound.
+    overlays = [_overlay(f"o{page}-{index}", page) for page in (1, 2, 3) for index in range(1500)]
+
+    requests = toolbox_inline_math.bounded_requests(
+        policy="fonts", elements=elements, overlays=overlays
+    )
+
+    assert [request["pages"] for request in requests] == [[1], [2], [3]]
+    assert all(_within_bounds(request) for request in requests)
+    for request in requests:
+        [page] = request["pages"]
+        assert {o["page_number"] for o in request["overlay_candidates"]} == {page}
+        assert len(request["overlay_candidates"]) == 1500
+
+
+def test_an_element_spanning_pages_keeps_them_in_one_request() -> None:
+    elements = [_payload("a", *range(1, 200)), _payload("b", 199, 200, 201)]
+
+    requests = toolbox_inline_math.bounded_requests(
+        policy="fonts", elements=elements, overlays=[]
+    )
+
+    assert [[e["id"] for e in r["elements"]] for r in requests] == [["a"], ["b"]]
+    assert requests[1]["pages"] == [199, 200, 201]
+
+
+def test_a_document_past_the_bounds_is_marked_request_by_request(recorder, monkeypatch) -> None:
+    """B1 regression: past a bound the stage sends several requests, each
+    within it, and applies every answer and its own overlays."""
+    monkeypatch.setattr(toolbox_inline_math, "MAX_ELEMENTS", 1)
+    slash = _element("slash", text="̸", left=181.0, top=214.0, right=186.0, bottom=228.0)
+    first, second = _element("p1"), _element("p2", left=60.0, right=570.0)
+    records = _Records()
+    manifest = _manifest(first, second, slash)
+
+    counts = _run(manifest, ports=_ports(records))
+
+    # The detached slash is prose too, so it is its own third request.
+    assert [[e["id"] for e in r["elements"]] for r in recorder.requests] == [
+        ["p1"], ["p2"], ["slash"]
+    ]
+    assert all(
+        [o["id"] for o in request["overlay_candidates"]] == ["slash"]
+        for request in recorder.requests
+    )
+    assert first.text == "$h=0$" and second.text == "$h=0$"
+    assert counts == {"elements": 2, "marked": 2, "unmatched": 0}
+    assert [record["applied"] for record in records.records][:2] == ["adopted", "adopted"]
+    assert manifest.extractor.configuration["inline_math_detection"] == "fonts"
+
+
+def test_a_capability_lost_mid_document_keeps_the_earlier_marks(recorder, monkeypatch) -> None:
+    monkeypatch.setattr(toolbox_inline_math, "MAX_ELEMENTS", 1)
+    first, second = _element("p1"), _element("p2", left=60.0, right=570.0)
+    manifest = _manifest(first, second)
+
+    def lose_it() -> None:
+        if len(recorder.requests) == 2:
+            recorder.error = ToolboxProviderUnavailable("down")
+
+    recorder.on_call = lose_it
+
+    counts = _run(manifest)
+
+    assert first.text == "$h=0$" and second.text == "h = 0"
+    assert counts == {"elements": 1, "marked": 1, "unmatched": 0}
+    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"

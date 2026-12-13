@@ -212,17 +212,16 @@ def test_the_prose_step_marks_the_paragraph_and_the_table_step_the_table(recorde
     assert [request["pages"] for request in recorder.requests] == [[1], [1]]
 
 
-def test_a_failed_capability_fails_the_step_instead_of_marking(recorder):
+def test_an_unavailable_capability_degrades_the_step_without_marking(recorder):
     from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
 
     recorder.error = ToolboxProviderUnavailable("down")
     manifest = _manifest()
 
-    with pytest.raises(ToolboxProviderUnavailable):
-        _run(manifest)
+    _run(manifest)
 
     assert _texts(manifest.elements[1])[0] == "h = 0"
-    assert "inline_math_detection" not in manifest.extractor.configuration
+    assert manifest.extractor.configuration["inline_math_detection"] == "unavailable"
 
 
 def test_off_does_not_call_the_toolbox(recorder):
