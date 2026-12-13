@@ -51,6 +51,7 @@ from acessilia_core.planning.catalogue_refresh import refresh_trigger
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import PHASE_PLAN, NoRegionCache, RunPorts
+from acessilia_sdk.operations.fusion import DualFusionUnavailable
 from acessilia_sdk.toolbox import (
     ToolboxCapabilityNotFound,
     ToolboxError,
@@ -530,3 +531,28 @@ def test_a_restart_keeps_a_spent_failure_budget_and_its_transient_deferrals() ->
     assert _obligation(manifest).attempts == []
     assert replan_roots(manifest, failure_budget_spent=True, excluded=state.admission_deferred_ids) == []
     assert _obligation(manifest).deferred_reason == "failure-budget-exhausted"
+
+
+def test_a_dual_fusion_aggregate_with_an_uncertain_failure_suspends() -> None:
+    """Regression (#640 PL-04, R1): the aggregate is classified by its
+    per-provider failures, so one uncertain 503 is not hidden by the other
+    provider's connect error."""
+    exc = DualFusionUnavailable({
+        "docling": _sdk_answer(httpx.Response(503, json={"message": "busy"})),
+        "mineru": _connect_error(),
+    })
+    manifest = _manifest()
+    with pytest.raises(ToolboxRecoveryRequired) as raised:
+        _executor(_raising(exc)).execute(_plan(manifest), manifest)
+
+    assert raised.value.reason == "uncertain_outcome"
+    assert raised.value.__cause__ is exc
+
+
+def test_a_dual_fusion_aggregate_of_connect_errors_is_transient() -> None:
+    exc = DualFusionUnavailable({"docling": _connect_error(), "mineru": _connect_error()})
+    updated, report = _execute(exc)
+
+    step = _step(report)
+    assert step.failure_kind == "provider_unavailable"
+    assert _obligation(updated).attempts == []

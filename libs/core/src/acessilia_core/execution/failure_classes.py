@@ -24,14 +24,18 @@ from __future__ import annotations
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.execution.models import MethodFailureKind
+from acessilia_sdk.operations.fusion import DualFusionUnavailable
 from acessilia_sdk.toolbox import ToolboxUnavailable
 from acessilia_sdk.toolbox.errors import sent_before_failure
 
 
 def _causes(exc: BaseException) -> list[BaseException]:
-    """One failure per endpoint: a failover's causes, or the failure itself."""
+    """One failure per endpoint or provider: a failover's causes, a dual
+    fusion's per-provider failures, or the failure itself."""
     if isinstance(exc, ToolboxUnavailable):
         return [cause for _, cause in exc.causes]
+    if isinstance(exc, DualFusionUnavailable):
+        return list(exc.failures.values())
     return [exc]
 
 
