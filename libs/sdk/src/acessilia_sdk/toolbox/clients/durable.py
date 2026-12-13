@@ -187,8 +187,15 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
             # authority_mismatch is the store refusing *our* expected authority, so
             # its own authority header differs from it by construction: that is the
             # contract's conflict answer, not an unconfirmed authority.
-            if not (status == 409 and code == "authority_mismatch" and _discloses(response)):
+            # The check raises on a non-success answer only when the store named
+            # another authority, so the header is the refusing store's identity.
+            if not (status == 409 and code == "authority_mismatch"):
                 return _unresolved(operation_id, f"authority not confirmed: {exc}", status)
+            return DurableOutcome(
+                "conflict", operation_id,
+                normalize_authority_id(response.headers.get(AUTHORITY_ID_HEADER)),
+                http_status=status, code=code, detail=_message(payload),
+            )
         if status == 409 and code in {"operation_conflict", "authority_mismatch"}:
             return DurableOutcome(
                 "conflict", operation_id, authority, http_status=status, code=code,
@@ -292,12 +299,6 @@ def _error(payload: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:
 def _message(payload: Mapping[str, Any]) -> str:
     message = payload.get("message")
     return message if isinstance(message, str) else ""
-
-
-def _discloses(response: httpx.Response) -> bool:
-    """True when the answering store names its own authority (it is not anonymous)."""
-    value = response.headers.get(AUTHORITY_ID_HEADER)
-    return bool(value and value.strip() and value.strip().casefold() != "unknown")
 
 
 def _pre_admission(details: Mapping[str, Any]) -> bool:

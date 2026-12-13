@@ -158,6 +158,13 @@ async def test_conflicting_identity_is_an_explicit_conflict_with_no_new_identity
             outcome = await rp.play(index)
             _match(outcome, rp.expect_at(index))
             assert not outcome.unresolved
+            if outcome.code == "authority_mismatch":
+                # Reports the store that refused, not the authority we expected.
+                named = rp.exchanges[index]["response"]["headers"]["X-Acessilia-Authority-Id"]
+                assert outcome.authority_id == named
+                assert named != rp.exchanges[index]["request"]["headers"][
+                    "X-Acessilia-Expected-Authority-Id"
+                ]
         # Exactly one request per recorded exchange: no re-submission, no new operation_id.
         assert len(rp.sent()) == len(rp.exchanges) == 2
         rp.assert_one_identity()
