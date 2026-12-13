@@ -23,7 +23,13 @@ from backend.services.durable_submission import (
     IDENTITY_UNRECOVERABLE,
     submit_with_journal,
 )
-from tests.journal_fault_support import COMMIT, MARK_SUBMITTED, READ, SET_STATE, journal_fault
+from tests.journal_fault_support import (
+    COMMIT,
+    MARK_SUBMITTED,
+    READ,
+    SET_STATE,
+    journal_fault,
+)
 
 URL = "http://durable-journal.test"
 AUTH = "auth-durable-journal-01"
