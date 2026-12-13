@@ -151,20 +151,28 @@ async def test_success_recovers_the_result_under_the_same_operation_id() -> None
 
 
 @pytest.mark.asyncio
-async def test_conflicting_identity_is_an_explicit_conflict_with_no_new_identity() -> None:
+async def test_conflicting_identity_never_submits_a_new_identity() -> None:
     with respx.mock(assert_all_called=False) as router:
         rp = _Replay("conflicting_identity", router)
         for index in range(len(rp.exchanges)):
             outcome = await rp.play(index)
-            _match(outcome, rp.expect_at(index))
-            assert not outcome.unresolved
-            if outcome.code == "authority_mismatch":
+            exp = rp.expect_at(index)
+            if exp["code"] == "authority_mismatch":
+                # Architect decision: a mismatch answered by another authority is
+                # unresolved (not proof about the original operation), keeping the
+                # contract code and the authority the refusing store named. This
+                # deliberately narrows the fixture's recorded "conflict" expectation.
+                _match(outcome, {**exp, "disposition": "unresolved"})
+                assert outcome.unresolved
                 # Reports the store that refused, not the authority we expected.
                 named = rp.exchanges[index]["response"]["headers"]["X-Acessilia-Authority-Id"]
                 assert outcome.authority_id == named
                 assert named != rp.exchanges[index]["request"]["headers"][
                     "X-Acessilia-Expected-Authority-Id"
                 ]
+            else:
+                _match(outcome, exp)
+                assert not outcome.unresolved
         # Exactly one request per recorded exchange: no re-submission, no new operation_id.
         assert len(rp.sent()) == len(rp.exchanges) == 2
         rp.assert_one_identity()
