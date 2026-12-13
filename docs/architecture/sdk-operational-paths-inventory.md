@@ -1,6 +1,6 @@
 # SDK operational paths inventory
 
-> Brazilian Portuguese: [Inventário dos caminhos operacionais do SDK](sdk-operational-paths-inventory.pt-br.md).
+You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](sdk-operational-paths-inventory.pt-br.md)
 
 This is the static inventory for [#639, SDK-05 item 1](https://github.com/A11yDevs/acessilia/issues/639), using the MG-01 matrix in [#804](https://github.com/A11yDevs/acessilia/issues/804). The scanned Core revision is `fb304954f6e08d90760530658278e9a8c097c635` (`develop`, 2026-12-13); SDK metadata declares `0.7.1`. This document records existing routes and proposed migration dispositions, without changing code, removing behavior, approving a capability, or establishing release acceptance. Accepted constitutions and ADRs retain authority; proposed ADRs retain their status.
 
