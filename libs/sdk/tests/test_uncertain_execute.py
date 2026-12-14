@@ -21,10 +21,9 @@ from durable_fixtures import load_fixture
 
 from acessilia_sdk.toolbox import ToolboxCapabilityClient, ToolboxEndpoint
 from acessilia_sdk.toolbox.errors import (
-    ToolboxError,
     ToolboxOperationCancelled,
+    ToolboxOperationFailed,
     ToolboxProviderOutputInvalid,
-    ToolboxProviderUnavailable,
     ToolboxTimeout,
 )
 from acessilia_sdk.toolbox.operation import (
@@ -53,9 +52,17 @@ UNMARKED_503 = _UNCERTAIN["exchanges"][1]["response"]
 #: The recorded 503 with ``admission_committed=false``/``pre_admission``.
 PRE_ADMISSION_503 = _UNCERTAIN["exchanges"][2]["response"]
 _SUCCESS = load_fixture("success")["exchanges"]
-STATUS_FINISHED = _SUCCESS[1]["response"]["json"]
+# The recorded operation belongs to math.recognize@2; this suite executes
+# document.ocr@1, so every field the SDK correlates is aligned with the call.
+STATUS_FINISHED = {
+    **_SUCCESS[1]["response"]["json"],
+    "capability": "document.ocr@1",
+    "capability_version": 1,
+    "provider": PROVIDER,
+}
 RESULT_SUCCEEDED = {
     **_SUCCESS[2]["response"]["json"],
+    "capability": "document.ocr@1",
     "capability_version": 1,
     "provider": PROVIDER,
 }
@@ -184,6 +191,9 @@ async def test_a_conclusive_failure_propagates_its_terminal_error() -> None:
                         "contract_version": "operations.v1-candidate",
                         "authority_id": AUTH,
                         "operation_id": OP,
+                        "capability": "document.ocr@1",
+                        "capability_version": 1,
+                        "provider": PROVIDER,
                         "state": "failed",
                         "terminal": True,
                         "error": {"code": "provider_timeout", "message": "timed out"},
@@ -191,8 +201,9 @@ async def test_a_conclusive_failure_propagates_its_terminal_error() -> None:
                 )
             )
             result = router.get(PRIMARY + RESULT)
-            with _context(), pytest.raises(ToolboxTimeout):
+            with _context(), pytest.raises(ToolboxOperationFailed) as raised:
                 await _run(client)
+        assert raised.value.code == "provider_timeout"
         assert execute.call_count == 1 and not result.called
     finally:
         await client.close()
@@ -360,6 +371,13 @@ async def test_an_unparseable_lookup_body_is_inconclusive() -> None:
         pytest.param({"operation_id": "other"}, id="operation-id-mismatch"),
         pytest.param({"authority_id": "other"}, id="authority-id-mismatch"),
         pytest.param({"terminal": "yes"}, id="unknown-state"),
+        pytest.param({"state": []}, id="unhashable-state"),
+        pytest.param({"capability": "math.recognize@2"}, id="capability-mismatch"),
+        pytest.param(
+            {"contract_version": "operations.v0-candidate"},
+            id="contract-version-mismatch",
+        ),
+        pytest.param({"task_id": "another-task"}, id="task-id-mismatch"),
     ],
 )
 async def test_a_lookup_body_that_cannot_be_trusted_is_inconclusive(overrides) -> None:
@@ -456,9 +474,9 @@ async def test_a_cancelled_operation_stays_terminal() -> None:
     [
         ("operation_cancelled", ToolboxOperationCancelled),
         ("provider_output_invalid", ToolboxProviderOutputInvalid),
-        ("operation_wait_timeout", ToolboxTimeout),
-        ("provider_unavailable", ToolboxProviderUnavailable),
-        ("unexpected_code", ToolboxError),
+        ("operation_wait_timeout", ToolboxOperationFailed),
+        ("provider_unavailable", ToolboxOperationFailed),
+        ("unexpected_code", ToolboxOperationFailed),
     ],
 )
 async def test_a_confirmed_failure_maps_every_terminal_code(code, error) -> None:
@@ -519,6 +537,12 @@ async def test_a_retained_result_that_did_not_succeed_is_inconclusive() -> None:
     [
         pytest.param({"capability_version": 999}, id="capability-version"),
         pytest.param({"provider": "another-provider"}, id="provider"),
+        pytest.param({"capability": "math.recognize@2"}, id="capability"),
+        pytest.param(
+            {"contract_version": "operations.v0-candidate"},
+            id="contract-version",
+        ),
+        pytest.param({"task_id": "another-task"}, id="task-id"),
     ],
 )
 async def test_a_retained_result_from_another_contract_is_inconclusive(

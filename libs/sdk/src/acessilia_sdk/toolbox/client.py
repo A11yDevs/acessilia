@@ -40,6 +40,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxError,
     ToolboxIncompatibleEndpoint,
     ToolboxOperationCancelled,
+    ToolboxOperationFailed,
     ToolboxProviderNotFound,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
@@ -640,6 +641,7 @@ class ToolboxCapabilityClient:
             raise exc
         operation_path = f"/v1/operations/{quote(operation.operation_id, safe='')}"
         payload = await _read_operation(http, operation_path, operation, exc)
+        _verify_operation_capability(payload, capability_id, provider, version, exc)
         state = _terminal_operation_state(payload, exc)
         if state == "cancelled":
             raise ToolboxOperationCancelled(
@@ -653,7 +655,7 @@ class ToolboxCapabilityClient:
         )
         if result.get("status") != "succeeded":
             raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
-        _verify_reconciled_result(result, capability_id, provider, version, exc)
+        _verify_operation_capability(result, capability_id, provider, version, exc)
         return result
 
     async def _execute_once(
@@ -801,6 +803,8 @@ def _blocks_failover(
 
 
 _TERMINAL_OPERATION_STATES = frozenset({"finished", "failed", "cancelled"})
+#: Candidate operations profile this SDK speaks (ADR-0044).
+_OPERATIONS_CONTRACT_VERSION = "operations.v1-candidate"
 
 
 def _operation_read_headers(operation: OperationContext) -> dict[str, str]:
@@ -829,6 +833,10 @@ def _verify_operation_read(
         operation.authority_id, payload.get("authority_id")
     ):
         return "response authority_id does not match"
+    if payload.get("contract_version") != _OPERATIONS_CONTRACT_VERSION:
+        return "response contract_version does not match"
+    if payload.get("task_id", operation.task_id) != operation.task_id:
+        return "response task_id does not match"
     if "state" in payload and type(payload.get("terminal")) is not bool:
         return "unknown operation state"
     return None
@@ -862,26 +870,35 @@ def _terminal_operation_state(
 ) -> str:
     """The confirmed terminal state, or an explicit uncertain outcome."""
     state, terminal = payload.get("state"), payload.get("terminal")
-    if terminal is not True or state not in _TERMINAL_OPERATION_STATES:
+    if (
+        terminal is not True
+        or not isinstance(state, str)
+        or state not in _TERMINAL_OPERATION_STATES
+    ):
         raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
-    return str(state)
+    return state
 
 
-def _verify_reconciled_result(
-    result: Mapping[str, Any],
+def _verify_operation_capability(
+    payload: Mapping[str, Any],
     capability_id: str,
     provider: str,
     version: int | None,
     exc: ToolboxError,
 ) -> None:
-    """Refuse a retained result that cannot be this capability's answer."""
+    """Refuse a body that cannot be this capability's answer.
+
+    ``recover_result`` already requires every one of these fields, so
+    reconciliation accepts nothing weaker: a retained result (or status) that
+    names another capability, contract version or provider is inconclusive,
+    never consumed as this operation's outcome (RV-01).
+    """
     spec = selected_capability(capability_id, version)
-    if (
-        spec is not None
-        and result.get("capability_version") not in (None, spec.contract_version)
-    ):
-        raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
-    if result.get("provider") not in (None, provider):
+    if spec is None or any((
+        payload.get("capability") != f"{capability_id}@{spec.contract_version}",
+        payload.get("capability_version") != spec.contract_version,
+        payload.get("provider") != provider,
+    )):
         raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
 
 
@@ -896,11 +913,11 @@ def _confirmed_operation_failure(payload: Mapping[str, Any]) -> ToolboxError:
         return ToolboxOperationCancelled(detail)
     if code == "provider_output_invalid":
         return ToolboxProviderOutputInvalid(detail)
-    if code in ("provider_timeout", "operation_wait_timeout"):
-        return ToolboxTimeout(detail, code=str(code))
-    if code in ("provider_unavailable", "operation_authority_unavailable"):
-        return ToolboxProviderUnavailable(detail)
-    return ToolboxError(detail)
+    # Every other authority-terminal code is terminal evidence. Keeping it as a
+    # ToolboxTimeout/ToolboxProviderUnavailable would make the Core journal
+    # leave the operation unresolved and retry a record that is already final
+    # (RV-03), so the typed code travels on one terminal marker instead.
+    return ToolboxOperationFailed(detail, code=str(code) if code else None)
 
 
 def _missing_artifact_error(

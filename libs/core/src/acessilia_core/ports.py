@@ -25,6 +25,7 @@ from acessilia_core.config import VisionConfig
 from acessilia_sdk.toolbox.errors import (
     ToolboxError,
     ToolboxOperationCancelled,
+    ToolboxOperationFailed,
     ToolboxProviderOutputInvalid,
 )
 from acessilia_sdk.toolbox.operation import (
@@ -436,6 +437,7 @@ def _finish_operation(
 #: operation whose attempt 1 may already have been admitted or succeeded.
 _CONFIRMED_TERMINAL_FAILURE: tuple[type[ToolboxError], ...] = (
     ToolboxProviderOutputInvalid,
+    ToolboxOperationFailed,
 )
 
 
@@ -444,7 +446,10 @@ def _classify_failure_state(exc: BaseException, *, submitted: bool) -> str | Non
 
     Only :class:`ToolboxOperationCancelled` (a confirmed terminal transition,
     ADR-0035) and :data:`_CONFIRMED_TERMINAL_FAILURE` are authoritative enough
-    to finalize as terminal. Every other :class:`ToolboxError` -- a timeout,
+    to finalize as terminal. :class:`ToolboxOperationFailed` carries a
+    terminal failure confirmed by the operation authority (#1199 RV-03), so
+    it is finalized instead of being retried as an unresolved record. Every
+    other :class:`ToolboxError` -- a timeout,
     an unavailable instance, an authentication failure, a 404 while the
     original submission may still commit, invalid input that may actually be
     a command-conflict refusal against a retained record, a generic contract
