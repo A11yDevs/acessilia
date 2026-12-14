@@ -6,13 +6,15 @@
 - **Repositório e caminho canônicos** `A11yDevs/acessilia:docs/aep/AEP-0003-closed-loop-planning.md`
 - **Issue de acompanhamento** [Core #640]
 - **Release alvo** Core 0.3.0
-- **Responsável e domínios afetados** A #640 possui planejamento/consumo lógico do Core; a aplicação possui adaptadores de persistência, a #632 o contrato de observação, a #639 correlação/entrega e Toolbox #255 a autoridade operacional. Responsabilidade arquitetural: Marcelo Akira; impactos em Aplicações são comunicados a Jonatha e em Observabilidade/Avaliação a Eduardo, conforme a [governança humana até 1.0.0 (#1077)]. Cada área decide autonomamente, sem aprovação interna/coletiva; suplências são referenciais. Preservar revisões independentes, avaliação proporcional ao risco, gates técnicos existentes e merge humano.
+- **Responsável e domínios afetados** A #640 possui planejamento/consumo lógico do Core; a aplicação possui adaptadores de persistência, a #632 o contrato de observação, a #639 correlação/entrega e Toolbox #322 a autoridade operacional. Responsabilidade arquitetural: Marcelo Akira; impactos em Aplicações são comunicados a Jonatha e em Observabilidade/Avaliação a Eduardo, conforme a [governança humana até 1.0.0 (#1077)]. Cada área decide autonomamente, sem aprovação interna/coletiva; suplências são referenciais. Preservar revisões independentes, avaliação proporcional ao risco, gates técnicos existentes e merge humano.
 - **Local da decisão** O [índice de AEPs do Core](https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/README.md) e a #640 apontarão para eventual decisão humana de baseline no PR documental. Não existe baseline aceita desta AEP.
 - **Corte de evidências e fontes** Baseline de produto Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; base documental integrada da [PR #1101] em `e586799acbe96033e1ecb1cf2ceee773491bbe21`, preservando o merge #1099, a governança autônoma e os IDs reservados; fontes [S735] / [S640] recuperáveis em `03a472278222bb28ca5d8ea9b4333d460fb43d27`. A [ratificação de AEP-0001 R1] está registrada; a [integração/equivalência de R1] foi verificada e estabelece a baseline oficial de planejamento, com RV-01 resolvido. Esta AEP permanece Proposed, sem aceite próprio inferido.
 
 ## 1. Objetivo, restrições e escopo
 
-Qualificar a contribuição da #640 para G08 sob `obligations@2.4` estático, usando **PL-01–PL-07 de [S640], acompanhados na [Core #640]** como fonte dos entregáveis e do aceite próprio. Esta AEP está Proposed, revisão R1 Draft; referencia os critérios sem duplicar sua especificação. [Core #735] e [AEP-0002] preservam qualificação integrada e aceite global. [Core #639] / [AEP-0001] e [Toolbox #255] preservam aceites separados de cliente e operação.
+Qualificar a contribuição da #640 para G08 sob `obligations@2.4` estático, usando **PL-01–PL-07 de [S640], acompanhados na [Core #640]** como fonte dos entregáveis e do aceite próprio. Esta AEP está Proposed, revisão R1 Draft; referencia os critérios sem duplicar sua especificação. [Core #735] e [AEP-0002] preservam qualificação integrada e aceite global. [Core #639] / [AEP-0001] e [Toolbox #322] preservam aceites separados de cliente e operação.
+
+A antiga Toolbox #255 foi encerrada em 2026-12-12; seu trabalho residual de integração G07 está acompanhado na [Toolbox #322].
 
 Preservar `PlanningEngine`, bootstrap como aquisição de conhecimento, invalidação seletiva de fórmulas da [ADR-0036], exportação canônica da [ADR-0026], objetivos do job separados do plano selecionado e recuperação conservadora F8/F9. Expiração da espera local F8 não é terminal nem permite nova execução. Planejamento causal permanece experimental; composição dinâmica, eliminação do bootstrap, competição de providers, planejamento hierárquico, controle integral por referências e otimização sistemática permanecem posteriores.
 
@@ -41,7 +43,7 @@ Os casos positivos/negativos detalhados estão fixados em [S640]; o acompanhamen
 | PL-06 — #640 cenário lógico; #735 integração | No caso consequente aprovado, provar observação aceita → efeito/progresso persistidos → estado simbólico alterado → novo plano válido gerado, preservando o efeito aceito; fixtures independentes qualificam a fronteira lógica e fornecem o traço para o ensaio real #735. Término sem alternativa é caso adicional, não substituto do novo plano. | Capacidade/provider/semântica de saída e complemento aprovados; o ensaio real exige adicionalmente entregáveis #639/Toolbox publicados compatíveis e pertence somente à #735. |
 | PL-07 — #640 evidência reprodutível | Corpus/configuração identificados, backends/contratos/modos de catálogo declarados, oráculos independentes, tolerâncias prévias, diferenças intencionais e limites de viabilidade. | Evidência de regressão dos executores e medições mínimas #370 aplicáveis; pesquisa ampliada continua fora do aceite. |
 
-Dependências são contratos, decisões, adaptadores, fixtures e revisões exercitadas. Fechamento formal da #639, #255 ou #908, qualificação integrada e publicação da release não são pré-requisitos do aceite próprio da #640. Trabalho independente com fixtures pode avançar dentro de sua autorização; a implementação PL-02 afetada não pode inferir escolhas S1–S5 pendentes.
+Dependências são contratos, decisões, adaptadores, fixtures e revisões exercitadas. Fechamento formal da #639, #322 ou #908, qualificação integrada e publicação da release não são pré-requisitos do aceite próprio da #640. Trabalho independente com fixtures pode avançar dentro de sua autorização; a implementação PL-02 afetada não pode inferir escolhas S1–S5 pendentes.
 
 ## 3. Referências e limites da evidência
 
@@ -57,7 +59,7 @@ Dependências são contratos, decisões, adaptadores, fixtures e revisões exerc
 
 ## 4. Aceite próprio, integração e transição
 
-O aceite próprio da #640 exige testes lógicos PL-01–PL-07 aplicáveis, evidência real de fronteira de persistência, matriz perfil/backend aprovada, exceções documentadas, regressões/diferenciais e lacunas explícitas. Fornecer esse pacote como contribuição #640 para G08. A #639 prova separadamente interoperabilidade cliente/ciclo de vida; Toolbox #255 prova separadamente autoridade operacional e recuperação.
+O aceite próprio da #640 exige testes lógicos PL-01–PL-07 aplicáveis, evidência real de fronteira de persistência, matriz perfil/backend aprovada, exceções documentadas, regressões/diferenciais e lacunas explícitas. Fornecer esse pacote como contribuição #640 para G08. A #639 prova separadamente interoperabilidade cliente/ciclo de vida; Toolbox #322 prova separadamente autoridade operacional e recuperação.
 
 Vincular o pacote ao **único registro de evidências G07/G08 compartilhado na [Core #735]**, também referenciado pela [AEP-0002]. Não se cria segundo registro de ensaio aqui. A #735 exige Core/SDK/Toolbox/provider/contratos/armazenamento reais compatíveis, chamada remota selecionada real, recuperação operacional, compromisso lógico e o caso aprovado de novo plano consequente; término limitado explícito é exercitado adicionalmente quando não resta alternativa válida. Plano de descoberta antes do reconhecimento ou liberação de passo já planejado não prova novo plano derivado de aceite durável. O pacote compartilhado pode ter vários cenários/artefatos, sempre com a combinação compatível congelada efetivamente exercitada identificada; não combinar revisões incompatíveis para alegar a cadeia integrada. O caso PL-06 exige observação aceita → estado simbólico alterado → novo plano gerado; término limitado de outro caso não substitui esse requisito.
 
@@ -72,7 +74,7 @@ A reserva do ID e a responsabilidade autônoma #1077 já estão registradas no [
 [Core #1077]: https://github.com/A11yDevs/acessilia/issues/1077
 [Core #1003]: https://github.com/A11yDevs/acessilia/issues/1003
 [Core #940]: https://github.com/A11yDevs/acessilia/issues/940
-[Toolbox #255]: https://github.com/A11yDevs/acessilia-toolbox/issues/255
+[Toolbox #322]: https://github.com/A11yDevs/acessilia-toolbox/issues/322
 [Toolbox #260]: https://github.com/A11yDevs/acessilia-toolbox/pull/260
 [Core #1098]: https://github.com/A11yDevs/acessilia/pull/1098
 [#1089]: https://github.com/A11yDevs/acessilia/pull/1089
