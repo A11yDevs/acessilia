@@ -110,13 +110,34 @@ def runner():
 
 
 @pytest.mark.asyncio
-async def test_running_deadline_retains_capacity_and_default_executor_stays_available(runner):
+async def test_running_deadline_retains_capacity_and_default_executor_stays_available(runner, monkeypatch):
+    """An expired running call is abandoned, not cancelled, and holds its slot.
+
+    The running call keeps its worker slot and counts as abandoned when its
+    deadline expires, while a pending call still occupies the single admission
+    slot and overflow is rejected. The default blocking executor stays usable
+    throughout, cancelling a pending call counts as a cancellation rather than
+    an abandoned reservation, and releasing the provider drains the runner so
+    its capacity is reused.
+    """
+    from backend.services import model_calls
+
     blocked = Blocked()
+    # Freeze the executor's clock and gate the awaiter's timeout while the
+    # worker starts: a loaded runner can schedule the thread after the
+    # deadline, and either the worker would expire the call before Blocked runs
+    # or the awaiter would abandon it first.
+    monkeypatch.setattr(model_calls, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    expire = threading.Event()
+    monkeypatch.setattr(model_calls, "asyncio", _GatedAsyncio(expire))
     call = asyncio.create_task(runner.run(blocked, timeout=0.1, label="blocked"))
     try:
         await until(blocked.started.is_set)
+        monkeypatch.setattr(model_calls, "time", time)
+        expire.set()
         with pytest.raises(ModelCallTimeout):
             await asyncio.wait_for(call, 2)
+        monkeypatch.setattr(model_calls, "asyncio", asyncio)
         assert not blocked.finished.is_set()
         assert runner.snapshot()["active"] == runner.snapshot()["abandoned"] == 1
         assert runner.snapshot()["expirations"] == 1

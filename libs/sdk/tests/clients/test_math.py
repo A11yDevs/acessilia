@@ -4,9 +4,11 @@ Usa resp HTTPX mockadas para validar URLs, parâmetros, timeout e parsing de err
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import httpx
+import jsonschema
 import pytest
 
 from acessilia_sdk.toolbox import ToolboxContractViolation, ToolboxTimeout
@@ -18,22 +20,22 @@ from acessilia_sdk.toolbox.clients.math import (
 )
 
 FIXTURE_IMAGE = Path(__file__).parent / "fixtures" / "sample.pdf"
+#: The published Toolbox schemas the SDK's result bindings are generated from.
+TOOLBOX_SCHEMAS = (
+    Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "toolbox-schemas"
+)
 
+# math.recognize@1 answers artifact/latex@1 for the chip models (pp-formulanet,
+# rapid-latex-ocr): one expression, unlike docling-math's page listing.
 SAMPLE_RECOGNIZE_RESPONSE = {
     "status": "succeeded",
     "capability": "math.recognize",
-    "provider": "docling-math",
+    "provider": "pp-formulanet",
     "document": {
-        "formulas": [
-            {
-                "latex": "E = mc^2",
-                "confidence": 0.95,
-                "page": 1,
-                "bbox": [50, 50, 500, 100],
-            },
-        ],
-        "raw_text": "E = mc^2",
-        "formula_count": 1,
+        "latex": "E = mc^2",
+        "confidence": 0.95,
+        "page": 1,
+        "bbox": [50, 50, 500, 100],
     },
     "provenance": {
         "duration_ms": 2500,
@@ -76,7 +78,7 @@ SAMPLE_VERBALIZE_RESPONSE = {
 def client() -> ToolboxMathClient:
     return ToolboxMathClient(
         base_url="http://localhost:8002",
-        provider="docling-math",
+        provider="pp-formulanet",
         timeout_seconds=30,
     )
 
@@ -96,8 +98,17 @@ async def test_recognize_direct_upload(respx_mock, client):
     result = await client.recognize(file_path=FIXTURE_IMAGE)
 
     assert result["status"] == "succeeded"
-    assert result["document"]["formula_count"] == 1
-    assert result["document"]["formulas"][0]["latex"] == "E = mc^2"
+    assert result["document"]["latex"] == "E = mc^2"
+    assert recognized_formulas(result["document"]) == [
+        SAMPLE_RECOGNIZE_RESPONSE["document"]
+    ]
+
+
+def test_recognize_fixture_matches_the_published_v1_schema() -> None:
+    """math.recognize@1 answers artifact/latex@1; the fixture cannot drift from it."""
+    schema = json.loads((TOOLBOX_SCHEMAS / "latex@1.json").read_text(encoding="utf-8"))
+
+    jsonschema.Draft7Validator(schema).validate(SAMPLE_RECOGNIZE_RESPONSE["document"])
 
 
 @pytest.mark.asyncio
