@@ -44,7 +44,7 @@ ones here instead of restating them.
 | [0026](0026-strict-canonical-export-gate.md) | Validate the canonical schema at the Core export gate | Accepted |
 | [0027](0027-mcp-core-toolbox-contract.md) | Versioned capability contracts, invoked over MCP, between the core and the Toolbox | Proposed |
 | [0028](0028-operational-execution-in-the-toolbox.md) | All document computation runs in the Toolbox | Proposed |
-| [0029](0029-symbolic-core-every-step-planned.md) | The core plans and coordinates: every semantic workflow step is planned | Proposed |
+| [0029](0029-symbolic-core-every-step-planned.md) | The core plans and coordinates: every semantic workflow step is planned | Accepted |
 | [0030](0030-providers-compete-per-capability.md) | Providers compete per capability; the structure suites stay structural | Proposed |
 | [0031](0031-job-goals-and-plan-selection.md) | Job goals outlive the selection of a plan | Accepted |
 | [0032](0032-toolbox-runtime-library-placement.md) | Toolbox operations use local libraries within deployment families | Accepted |
@@ -53,7 +53,7 @@ ones here instead of restating them.
 | [0035](0035-cancellation-publication-boundary.md) | Cancellation commits a logical outcome without rolling back publication | Accepted; amends [0019](0019-operation-identifiers-and-cancellation.md) |
 | [0036](0036-formula-conversion-invalidation.md) | Formula conversions are invalidated selectively and regenerated outside the plan | Accepted |
 | [0037](0037-causal-planning-profile.md) | A causal planning profile: the domain decides the composition | Proposed; proposes amendments to [0029](0029-symbolic-core-every-step-planned.md) and, for the causal profile only, [0036](0036-formula-conversion-invalidation.md) |
-| [0038](0038-domain-fragment-contract.md) | Curated domain fragments: the planning/domain-fragment@1 contract | Proposed |
+| [0038](0038-domain-fragment-contract.md) | Curated domain fragments: the planning/domain-fragment@1 contract | Accepted |
 | [0040](0040-provider-output-validation.md) | Classify invalid provider output before availability recovery | Accepted |
 | [0041](0041-pilot-logical-commitment.md) | Atomic logical commitment for a bounded pilot | Accepted — direction and A01–A05 explicitly ratified; implementation prerequisites remain |
 | [0042](0042-benchmark-adapter-compatibility.md) | Temporary compatibility for the pinned Benchmark adapter | Proposed |
