@@ -2,7 +2,7 @@
 
 Inglês: [versão em inglês](0038-domain-fragment-contract.md).
 
-- **Status:** Proposta
+- **Status:** Aceita
 - **Data:** 2026-11-30
 - **Componentes:** core, Toolbox
 - **Issues:** [#640](https://github.com/A11yDevs/acessilia/issues/640), [#934](https://github.com/A11yDevs/acessilia/issues/934), [#632](https://github.com/A11yDevs/acessilia/issues/632)
