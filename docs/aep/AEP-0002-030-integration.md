@@ -14,7 +14,7 @@
 
 Coordinate the 0.3.0 deliverables and their integration cuts using [S735]'s G01–G10, tracked in [Core #735]. This AEP is Proposed, revision R1 Draft. #735 retains progress, the gate evidence index, unresolved conditions and the maintainer's global acceptance decision. Executor plans retain their own deliverables and acceptance; this document references them without replacing their checklists or creating another evidence register.
 
-Preserve Core ownership of workflow, valid planning, logical state and result acceptance; Toolbox ownership of operational document computation and outcome; and independent Docstruct. REST is primary. The supported planning baseline is `obligations@2.4`, with bootstrap and [ADR-0036] preserved. Qualify one representative durable asynchronous slice under the revised DN-06 in [Core #1068]. `math.recognize@1` through `formula-recognizer` is a preliminary candidate; the final capability/provider, compatible versions and minimal complementary case require a human decision.
+Preserve Core ownership of workflow, valid planning, logical state and result acceptance; Toolbox ownership of operational document computation and outcome; and independent Docstruct. REST is primary. The supported planning baseline is `obligations@2.4`, with bootstrap and [ADR-0036] preserved. Qualify one representative durable asynchronous slice under the revised DN-06 in [Core #1068]. `math.recognize@2` through `formula-recognizer` is the preliminary candidate, with `docling-math`, `pp-formulanet` and `rapid-latex-ocr` available as providers; the final provider, compatible versions and the minimal complementary case require a human decision.
 
 Dynamic fragment composition, causal-profile promotion, bootstrap elimination, full reference-only control, provider competition, hierarchical planning and systematic optimization remain outside this acceptance. Synchronous/asynchronous delivery does not determine PDDL participation.
 
@@ -25,12 +25,14 @@ The [Core Constitution], [Toolbox Constitution], applicable accepted ADRs and ow
 | Deliverable | Owner / executor plan | Required dependency and handoff evidence |
 | --- | --- | --- |
 | Published REST and observation boundary | [Core #632], Toolbox contract owners | Versioned owner-published contracts, validators and interoperability fixtures before consumer binding; distinguish contract validation from logical acceptance. |
-| Independent client and durable operational lifecycle | [Core #639] / [AEP-0001]; [Toolbox #255] | Recoverable original operation/authority correlation, compatible published Toolbox revision, independent runtime and lifecycle evidence. Each plan applies its own acceptance. |
+| Independent client and durable operational lifecycle | [Core #639] / [AEP-0001]; [Toolbox #322] | Recoverable original operation/authority correlation, compatible published Toolbox revision, independent runtime and lifecycle evidence. Each plan applies its own acceptance. |
 | Logical observation consumption and closed loop | [Core #640] / [AEP-0003] | Agreed #632/#639 fixtures, authorized commitment semantics and adapter, persistent decision/effect/progress and bounded planning evidence. No dependency on formal #639 closure. |
 | Migrated consumers and retired operational paths | [Core #804], [Core #758], [Core #643] | Published capabilities, inventory and differential/negative tests across reachable paths, including cancellation, recovery and export. Reuse [Core #1003] for typed cancellation. |
 | Logical contract and historical compatibility | [Core #908] | Distinct versioned identity, explicit adapters, real checkpoint/plan-binding fixtures and documented exit from the ADR-0031 exception where applicable. |
 | Minimum reproducible viability evidence | [Core #370] (milestone proposal pending) | Identified corpus, configuration, versions and agreed measurements/limits; no broader optimization prerequisite. |
 | Frozen integration candidate | [Core #735] | Compatible exercised revisions of the above deliverables, linked evidence and declared transition/rollback. Issue closure and release publication are separate cuts. |
+
+The former Toolbox #255 was closed on 2026-12-12; its remaining G07 integration work is tracked in [Toolbox #322], which covers only G07. G05 remains under the Toolbox runtime owner's authority.
 
 ## 3. G01–G10 matrix and evidence index
 
@@ -42,9 +44,9 @@ The full criteria and mandatory fault scenarios are frozen in [S735]; tracking a
 | G02 — Operational migration | #804, #643; capability owners | All supported reachable operational paths execute remotely or are demonstrably retired; negative failure/cancellation/fallback evidence → #735 G02. |
 | G03 — Docstruct boundary | #758, #804, #639; Docstruct owner | Symbol-by-purpose inventory, direct/indirect guards and G02 behavior; justified vocabulary/contract uses and library independence → #735 G03. |
 | G04 — Client SDK | #639 | Isolated installed client, no operational compositions, supported aliases/bindings/typed errors and recovery → #735 G04. |
-| G05 — Runtime independence | Toolbox #255; Docstruct owner | Runtime installation/tests without Core/client SDK, directional guards and compatible Docstruct pin → #735 G05. |
+| G05 — Runtime independence | Toolbox runtime owner; Docstruct owner | Runtime installation/tests without Core/client SDK, directional guards and compatible Docstruct pin → #735 G05. |
 | G06 — Contracts | #632, #639, #908; Toolbox contract owners | One authoritative source per contract, published versions/validators, lifecycle interoperability and historical adapter evidence → #735 G06. |
-| G07 — Durable execution | Toolbox #255, #639 | Actual durable lifecycle, recovery, cancellation, bounded physical concurrency and correlated delivery → the **one shared G07/G08 record in #735**. |
+| G07 — Durable execution | Toolbox #322, #639 | Actual durable lifecycle, recovery, cancellation, bounded physical concurrency and correlated delivery → the **one shared G07/G08 record in #735**. |
 | G08 — Closed-loop planning | #640 | `obligations@2.4`, bootstrap/ADR-0036, valid binding, durable idempotent effects and bounded replanning/termination → that **same G07/G08 record**. |
 | G09 — Quality | #804, #643, #639, #640; export owner | Independent differential evidence for content, structure, accessibility, identity, provenance, errors/checkpoints and the [ADR-0026] export order → #735 G09. |
 | G10 — Integrated qualification | #735; participating owners | Frozen Core/SDK/Toolbox/Docstruct/provider/contracts, actual cross-repository run, pending-operation/historical recovery, viability limits and supported transition/rollback → #735 G10. |
@@ -56,7 +58,7 @@ The single package may contain multiple scenarios and artifacts. Each cross-boun
 ## 4. Acceptance cuts, transition and remaining decisions
 
 1. **Documentary revision:** the responsible domain maintainer records any decision on the exact bytes under the [index process](https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/README.md); all three IDs are already Reserved. AEP acceptance and the pilot exercise are not release gates or prerequisites for independently authorized 0.3.0 work. The essential #735/#640 sources are frozen below; later changes require explicit reconciliation without silently replacing the snapshots.
-2. **Executor acceptance:** each linked plan proves its own boundary against specific contracts, fixtures and compatible revisions. #639, #640 and Toolbox #255 do not require one another's formal closure or release publication.
+2. **Executor acceptance:** each linked plan proves its own boundary against specific contracts, fixtures and compatible revisions. #639, #640 and Toolbox #322 do not require one another's formal closure or release publication.
 3. **Integrated qualification:** #735 receives the compatible deliverables and the single shared G07/G08 record plus G01–G10 evidence, with explicit gaps and agreed limits.
 4. **Global acceptance / enablement:** the authorized maintainer decides in #735; documentary acceptance, implementation authorization, default enablement and release remain separate decisions.
 
@@ -80,7 +82,7 @@ The [reconciled R1 index/process] preserves autonomous governance and reserved I
 [Core #908]: https://github.com/A11yDevs/acessilia/issues/908
 [Core #370]: https://github.com/A11yDevs/acessilia/issues/370
 [Core #1003]: https://github.com/A11yDevs/acessilia/issues/1003
-[Toolbox #255]: https://github.com/A11yDevs/acessilia-toolbox/issues/255
+[Toolbox #322]: https://github.com/A11yDevs/acessilia-toolbox/issues/322
 [AEP-0001]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/AEP-0001-client-sdk.md
 [AEP-0003]: AEP-0003-closed-loop-planning.md
 [Core Constitution]: ../constitution.md
