@@ -14,7 +14,7 @@ in one process therefore do not share each other's identifiers.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -107,6 +107,31 @@ def authority_ids_match(expected: object, observed: object) -> bool:
         return False
     bound = normalize_authority_id(expected)
     return bound is not None and bound.casefold() != "unknown" and bound == normalize_authority_id(observed)
+
+
+def capability_identity(payload: Mapping[str, object]) -> str | None:
+    """Canonical ``capability@version`` from an operation wire body.
+
+    The Toolbox status projection sends the bare capability id with the
+    version beside it (``capability`` + ``capability_version``), while the
+    retained result carries the already composed ``capability@version``.
+    Both are lossless representations of the same identity, so reconstruct
+    the canonical form from either shape instead of assuming one of them
+    (RV-04). An embedded version that disagrees with ``capability_version``
+    is ambiguous and yields ``None``.
+    """
+    capability = payload.get("capability")
+    version = payload.get("capability_version")
+    if not isinstance(capability, str) or not capability:
+        return None
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        return None
+    name, separator, embedded = capability.rpartition("@")
+    if separator:
+        if not name or embedded != str(version):
+            return None
+        return capability
+    return f"{capability}@{version}"
 
 
 def new_operation_id() -> str:
@@ -222,6 +247,7 @@ __all__ = [
     "OperationContext",
     "authority_ids_match",
     "bind_authority",
+    "capability_identity",
     "current_operation",
     "new_attempt_id",
     "new_operation_id",

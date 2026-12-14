@@ -19,6 +19,7 @@ from acessilia_sdk.toolbox.authority import check_operation_response_authority
 from acessilia_sdk.toolbox.capabilities import selected_capability
 from acessilia_sdk.toolbox.operation import (
     authority_ids_match,
+    capability_identity,
     current_operation,
     operation_attempt,
     operation_headers,
@@ -93,9 +94,8 @@ async def recover_result(
             result.get("operation_id") != operation.operation_id,
             not authority_ids_match(operation.authority_id, result.get("authority_id")),
             result.get("contract_version") != "operations.v1-candidate",
-            result.get("capability") != f"{capability_id}@{contract_version}",
+            capability_identity(result) != f"{capability_id}@{contract_version}",
             result.get("provider") != provider,
-            result.get("capability_version") != contract_version,
             result.get("task_id", operation.task_id) != operation.task_id,
             result.get("status") != "succeeded",
         )):

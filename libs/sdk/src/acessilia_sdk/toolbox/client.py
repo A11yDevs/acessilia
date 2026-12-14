@@ -55,6 +55,7 @@ from acessilia_sdk.toolbox.operation import (
     OperationContext,
     authority_ids_match,
     bind_authority,
+    capability_identity,
     current_operation,
     operation_attempt,
     operation_headers,
@@ -895,8 +896,10 @@ def _verify_operation_capability(
     """
     spec = selected_capability(capability_id, version)
     if spec is None or any((
-        payload.get("capability") != f"{capability_id}@{spec.contract_version}",
-        payload.get("capability_version") != spec.contract_version,
+        # The status wire sends the bare capability id beside its version; the
+        # retained result sends ``id@version``. Both reconstruct the same
+        # identity without losing the version (RV-04).
+        capability_identity(payload) != f"{capability_id}@{spec.contract_version}",
         payload.get("provider") != provider,
     )):
         raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc

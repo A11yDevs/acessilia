@@ -14,6 +14,8 @@ marker), plus the ``success`` fixture's authoritative status/result payloads.
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -30,6 +32,7 @@ from acessilia_sdk.toolbox.operation import (
     ATTEMPT_ID_HEADER,
     OPERATION_ID_HEADER,
     TASK_ID_HEADER,
+    capability_identity,
     operation_context,
 )
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
@@ -54,9 +57,11 @@ PRE_ADMISSION_503 = _UNCERTAIN["exchanges"][2]["response"]
 _SUCCESS = load_fixture("success")["exchanges"]
 # The recorded operation belongs to math.recognize@2; this suite executes
 # document.ocr@1, so every field the SDK correlates is aligned with the call.
+#: The Toolbox status projection sends the bare capability id beside
+#: ``capability_version``; the retained result sends ``id@version`` (RV-04).
 STATUS_FINISHED = {
     **_SUCCESS[1]["response"]["json"],
-    "capability": "document.ocr@1",
+    "capability": "document.ocr",
     "capability_version": 1,
     "provider": PROVIDER,
 }
@@ -373,6 +378,8 @@ async def test_an_unparseable_lookup_body_is_inconclusive() -> None:
         pytest.param({"terminal": "yes"}, id="unknown-state"),
         pytest.param({"state": []}, id="unhashable-state"),
         pytest.param({"capability": "math.recognize@2"}, id="capability-mismatch"),
+        pytest.param({"capability": "document.ocr@2"}, id="embedded-version-mismatch"),
+        pytest.param({"capability_version": 2}, id="capability-version-mismatch"),
         pytest.param(
             {"contract_version": "operations.v0-candidate"},
             id="contract-version-mismatch",
@@ -538,6 +545,7 @@ async def test_a_retained_result_that_did_not_succeed_is_inconclusive() -> None:
         pytest.param({"capability_version": 999}, id="capability-version"),
         pytest.param({"provider": "another-provider"}, id="provider"),
         pytest.param({"capability": "math.recognize@2"}, id="capability"),
+        pytest.param({"capability": "document.ocr@2"}, id="embedded-version"),
         pytest.param(
             {"contract_version": "operations.v0-candidate"},
             id="contract-version",
@@ -572,3 +580,14 @@ async def test_a_retained_result_from_another_contract_is_inconclusive(
                 await _run(client)
     finally:
         await client.close()
+
+
+def test_the_recorded_status_and_result_reconstruct_one_lossless_identity() -> None:
+    """RV-04: the wire shapes differ, the identity they carry does not."""
+    status = dict(_SUCCESS[1]["response"]["json"])
+    result = {**_SUCCESS[2]["response"]["json"], "capability": "math.recognize@2"}
+    before = json.dumps({"status": status, "result": result}, sort_keys=True)
+    assert capability_identity(status) == capability_identity(result) == "math.recognize@2"
+    # Reconstructing the identity reads the payload without rewriting it:
+    # wire -> dict -> wire stays byte-identical.
+    assert json.dumps({"status": status, "result": result}, sort_keys=True) == before
