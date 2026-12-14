@@ -38,6 +38,35 @@ RECOGNIZE_LEGITIMATE_ABSENCE = "legitimate_absence"
 RECOGNIZE_OUTCOMES = frozenset({RECOGNIZE_RECOGNIZED, RECOGNIZE_LEGITIMATE_ABSENCE})
 #: ``contract`` of the ``math.recognize@2`` result document.
 RECOGNIZE_V2_CONTRACT = "math-recognition@2"
+#: The published ``recognition_mode`` enum of the @2 provenance. The
+#: caller's own modes (``crop_only``, ``vlm_fallback``) never appear here.
+RECOGNIZE_RECOGNITION_MODES = frozenset({"remote_ocr", "cache_only"})
+#: ``candidates.maxItems`` of the published @2 result schema.
+RECOGNIZE_MAX_CANDIDATES = 16
+_CANDIDATE_FIELDS = frozenset({"latex", "confidence", "text_layer_agreement"})
+_EQUATION_NUMBER_FIELDS = frozenset({"label", "stripped_latex"})
+_PROVENANCE_FIELDS = frozenset(
+    {
+        "capability",
+        "capability_version",
+        "provider",
+        "provider_version",
+        "docstruct_version",
+        "cache_hit",
+        "recognition_mode",
+    }
+)
+_TARGET_FIELDS = frozenset(
+    {
+        "document_id",
+        "revision",
+        "page",
+        "bbox",
+        "media_type",
+        "scale",
+        "input_digest",
+    }
+)
 
 
 def _latex_upload(latex: str) -> tuple[str, bytes, str]:
@@ -421,12 +450,25 @@ def _percentage(value: Any, field: str) -> float | None:
     return float(value)
 
 
+def _unexpected_fields(
+    entry: dict[str, Any], allowed: frozenset[str], where: str
+) -> None:
+    """Refuse the fields the published schema closes ``where`` against."""
+    extra = set(entry) - allowed
+    if extra:
+        raise ToolboxProviderOutputInvalid(
+            f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported unexpected "
+            f"{where} field(s): {sorted(extra, key=repr)}"
+        )
+
+
 def _candidate(entry: Any) -> RecognitionCandidate:
     if not isinstance(entry, dict):
         raise ToolboxProviderOutputInvalid(
             f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported a candidate "
             f"that is not an object: {type(entry).__name__}"
         )
+    _unexpected_fields(entry, _CANDIDATE_FIELDS, "candidate")
     latex = entry.get("latex")
     if not isinstance(latex, str) or not latex.strip():
         # An empty reading is not an absence: only an explicit outcome is.
@@ -448,6 +490,7 @@ def _provenance(document: Any) -> RecognitionProvenance:
         raise ToolboxProviderOutputInvalid(
             f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported no provenance"
         )
+    _unexpected_fields(document, _PROVENANCE_FIELDS, "provenance")
     expected = {
         "capability": str,
         "capability_version": int,
@@ -479,6 +522,12 @@ def _provenance(document: Any) -> RecognitionProvenance:
             f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} provenance names "
             f"version {document['capability_version']!r}"
         )
+    if document["recognition_mode"] not in RECOGNIZE_RECOGNITION_MODES:
+        raise ToolboxProviderOutputInvalid(
+            f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} provenance names "
+            f"recognition_mode {document['recognition_mode']!r}, not one of "
+            f"{sorted(RECOGNIZE_RECOGNITION_MODES)}"
+        )
     return RecognitionProvenance(
         capability=document["capability"],
         capability_version=document["capability_version"],
@@ -496,6 +545,7 @@ def _equation_number(document: Any) -> dict[str, str]:
             f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported no "
             "equation_number"
         )
+    _unexpected_fields(document, _EQUATION_NUMBER_FIELDS, "equation_number")
     label, stripped = document.get("label"), document.get("stripped_latex")
     if not isinstance(label, str) or not isinstance(stripped, str):
         raise ToolboxProviderOutputInvalid(
@@ -551,6 +601,12 @@ def recognition_payload(document: Any) -> MathRecognition:
         raise ToolboxProviderOutputInvalid(
             f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported no candidates list"
         )
+    if len(raw_candidates) > RECOGNIZE_MAX_CANDIDATES:
+        raise ToolboxProviderOutputInvalid(
+            f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported "
+            f"{len(raw_candidates)} candidates, more than the published "
+            f"maximum of {RECOGNIZE_MAX_CANDIDATES}"
+        )
     candidates = tuple(_candidate(entry) for entry in raw_candidates)
     equation_number = _equation_number(document.get("equation_number"))
     if outcome == RECOGNIZE_RECOGNIZED:
@@ -564,12 +620,22 @@ def recognition_payload(document: Any) -> MathRecognition:
             f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported "
             f"{outcome} with candidates or an equation number"
         )
-    target = document.get("target")
-    if target is not None and not isinstance(target, dict):
-        raise ToolboxProviderOutputInvalid(
-            f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported a target that "
-            f"is not an object: {type(target).__name__}"
-        )
+    target: dict[str, Any] | None = None
+    if "target" in document:
+        raw_target = document["target"]
+        if raw_target is None:
+            # The schema allows target to be absent, never null.
+            raise ToolboxProviderOutputInvalid(
+                f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported a null "
+                "target"
+            )
+        if not isinstance(raw_target, dict):
+            raise ToolboxProviderOutputInvalid(
+                f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} reported a target "
+                f"that is not an object: {type(raw_target).__name__}"
+            )
+        _unexpected_fields(raw_target, _TARGET_FIELDS, "target")
+        target = raw_target
     return MathRecognition(
         outcome=outcome,
         candidates=candidates,
@@ -584,7 +650,9 @@ __all__ = [
     "DIRECTION_KEYS",
     "RECOGNIZE_CAPABILITY",
     "RECOGNIZE_LEGITIMATE_ABSENCE",
+    "RECOGNIZE_MAX_CANDIDATES",
     "RECOGNIZE_OUTCOMES",
+    "RECOGNIZE_RECOGNITION_MODES",
     "RECOGNIZE_RECOGNIZED",
     "RECOGNIZE_V1_VERSION",
     "RECOGNIZE_V2_CONTRACT",

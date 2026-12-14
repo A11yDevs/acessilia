@@ -22,8 +22,11 @@ import pytest
 from acessilia_sdk.toolbox import ToolboxProviderOutputInvalid
 from acessilia_sdk.toolbox.clients.math import (
     RECOGNIZE_LEGITIMATE_ABSENCE,
+    RECOGNIZE_MAX_CANDIDATES,
     RECOGNIZE_OUTCOMES,
+    RECOGNIZE_RECOGNITION_MODES,
     RECOGNIZE_RECOGNIZED,
+    RecognitionProvenance,
     ToolboxMathClient,
     recognition_document,
     recognition_payload,
@@ -36,7 +39,39 @@ FIXTURE = json.loads(
 )
 RECOGNIZED = FIXTURE["recognized"]
 FROM_CACHE = FIXTURE["recognized_from_cache"]
+BOUNDARIES = FIXTURE["recognized_at_score_boundaries"]
 ABSENT = FIXTURE["legitimate_absence"]
+
+# The closed objects of the published artifact/math-recognition-result@2
+# schema; a fixture or a mutation adding a key is outside the contract.
+DOCUMENT_FIELDS = {
+    "contract",
+    "outcome",
+    "target",
+    "candidates",
+    "equation_number",
+    "provenance",
+}
+CANDIDATE_FIELDS = {"latex", "confidence", "text_layer_agreement"}
+EQUATION_NUMBER_FIELDS = {"label", "stripped_latex"}
+PROVENANCE_FIELDS = {
+    "capability",
+    "capability_version",
+    "provider",
+    "provider_version",
+    "docstruct_version",
+    "cache_hit",
+    "recognition_mode",
+}
+TARGET_FIELDS = {
+    "document_id",
+    "revision",
+    "page",
+    "bbox",
+    "media_type",
+    "scale",
+    "input_digest",
+}
 
 _DELETE = object()
 
@@ -58,12 +93,49 @@ def _mutated(path: tuple[Any, ...], value: Any = _DELETE) -> dict[str, Any]:
     return document
 
 
+def _extended(path: tuple[Any, ...], key: str, value: Any) -> dict[str, Any]:
+    """The recognized document with one extra field added below ``path``."""
+    document = copy.deepcopy(_document(RECOGNIZED))
+    target = document
+    for part in path:
+        target = target[part]
+    target[key] = value
+    return document
+
+
+def _with_candidates(count: int) -> dict[str, Any]:
+    """The recognized document repeated to exactly ``count`` candidates."""
+    document = copy.deepcopy(_document(RECOGNIZED))
+    document["candidates"] = [
+        copy.deepcopy(document["candidates"][0]) for _ in range(count)
+    ]
+    return document
+
+
 # --- the success fixture -----------------------------------------------------
 
 
 def test_the_fixture_covers_every_published_outcome() -> None:
     outcomes = {_document(envelope)["outcome"] for envelope in FIXTURE.values()}
     assert outcomes == RECOGNIZE_OUTCOMES
+
+
+@pytest.mark.parametrize("name", sorted(FIXTURE))
+def test_every_fixture_answer_stays_within_the_published_schema(name: str) -> None:
+    """The success fixtures satisfy the clauses the reader has to enforce."""
+    document = _document(FIXTURE[name])
+
+    assert set(document) <= DOCUMENT_FIELDS
+    assert len(document["candidates"]) <= RECOGNIZE_MAX_CANDIDATES
+    for candidate in document["candidates"]:
+        assert set(candidate) == CANDIDATE_FIELDS
+        for score in (candidate["confidence"], candidate["text_layer_agreement"]):
+            assert score is None or 0 <= score <= 1
+    assert set(document["equation_number"]) == EQUATION_NUMBER_FIELDS
+    assert set(document["provenance"]) == PROVENANCE_FIELDS
+    assert document["provenance"]["recognition_mode"] in RECOGNIZE_RECOGNITION_MODES
+    if "target" in document:
+        assert set(document["target"]) == TARGET_FIELDS
 
 
 def test_the_recognized_fixture_is_a_published_result() -> None:
@@ -78,14 +150,24 @@ def test_the_recognized_fixture_is_a_published_result() -> None:
         ("E = m c^{2}", 0.71, 0.84),
     ]
     assert result.equation_number == {"label": "1", "stripped_latex": "E = mc^2"}
-    assert result.target is not None
-    assert result.target["page"] == 3
-    assert result.target["bbox"] == [100.0, 200.0, 300.0, 240.0]
-    assert result.provenance.capability == "math.recognize"
-    assert result.provenance.capability_version == 2
-    assert result.provenance.provider == "rapid-latex-ocr"
-    assert result.provenance.cache_hit is False
-    assert result.provenance.recognition_mode == "remote_ocr"
+    assert result.target == {
+        "document_id": "doc-1215",
+        "revision": "rev-7",
+        "page": 3,
+        "bbox": [100.0, 200.0, 300.0, 240.0],
+        "media_type": "image/png",
+        "scale": 2.78,
+        "input_digest": "sha256:" + "1" * 64,
+    }
+    assert result.provenance == RecognitionProvenance(
+        capability="math.recognize",
+        capability_version=2,
+        provider="rapid-latex-ocr",
+        provider_version="1.0.4",
+        docstruct_version="0.6.2",
+        cache_hit=False,
+        recognition_mode="remote_ocr",
+    )
 
 
 def test_the_cached_fixture_names_the_stored_document() -> None:
@@ -98,6 +180,15 @@ def test_the_cached_fixture_names_the_stored_document() -> None:
     assert result.candidates[0].text_layer_agreement is None
     assert result.provenance.cache_hit is True
     assert result.provenance.recognition_mode == "cache_only"
+
+
+def test_the_fixture_locks_both_ends_of_the_score_range() -> None:
+    result = recognition_document(BOUNDARIES)
+
+    assert [
+        (candidate.confidence, candidate.text_layer_agreement)
+        for candidate in result.candidates
+    ] == [(0.0, 1.0), (1.0, 0.0)]
 
 
 def test_legitimate_absence_is_the_explicit_empty_result() -> None:
@@ -140,6 +231,25 @@ OUTSIDE_THE_CONTRACT = [
         id="agreement-below-zero",
     ),
     pytest.param(
+        _mutated(("candidates", 0, "confidence"), -0.1), id="confidence-below-zero"
+    ),
+    pytest.param(
+        _mutated(("candidates", 0, "text_layer_agreement"), 1.1),
+        id="agreement-above-one",
+    ),
+    pytest.param(
+        _mutated(("candidates", 0, "confidence"), float("nan")),
+        id="confidence-not-finite",
+    ),
+    pytest.param(
+        _mutated(("candidates", 0, "text_layer_agreement"), float("inf")),
+        id="agreement-not-finite",
+    ),
+    pytest.param(
+        _mutated(("candidates", 0, "text_layer_agreement"), True),
+        id="agreement-is-a-boolean",
+    ),
+    pytest.param(
         _mutated(("candidates", 0, "confidence"), "0.9"),
         id="confidence-not-a-number",
     ),
@@ -149,6 +259,10 @@ OUTSIDE_THE_CONTRACT = [
     ),
     pytest.param(_mutated(("candidates", 0, "latex"), "   "), id="candidate-without-latex"),
     pytest.param(_mutated(("candidates",), ["E = mc^2"]), id="candidate-not-an-object"),
+    pytest.param(
+        _extended(("candidates", 0), "rank", 1), id="candidate-with-extra-field"
+    ),
+    pytest.param(_with_candidates(17), id="seventeen-candidates"),
     pytest.param(_mutated(("candidates",), _DELETE), id="no-candidates-list"),
     pytest.param(
         _mutated(("outcome",), RECOGNIZE_LEGITIMATE_ABSENCE),
@@ -160,6 +274,10 @@ OUTSIDE_THE_CONTRACT = [
     ),
     pytest.param(_mutated(("outcome",), "uncertain"), id="unknown-outcome"),
     pytest.param(_mutated(("contract",), "math-recognition@1"), id="wrong-contract"),
+    pytest.param(
+        _extended(("equation_number",), "tag", "1"),
+        id="equation-number-with-extra-field",
+    ),
     pytest.param(
         _mutated(("provenance", "capability_version"), _DELETE),
         id="provenance-without-version",
@@ -177,9 +295,35 @@ OUTSIDE_THE_CONTRACT = [
         id="provenance-version-is-a-boolean",
     ),
     pytest.param(_mutated(("provenance",), _DELETE), id="no-provenance"),
+    pytest.param(
+        _mutated(("provenance", "recognition_mode"), "crop_only"),
+        id="recognition-mode-of-the-caller",
+    ),
+    pytest.param(
+        _mutated(("provenance", "recognition_mode"), "vlm_fallback"),
+        id="recognition-mode-of-a-vision-fallback",
+    ),
+    pytest.param(
+        _mutated(("provenance", "recognition_mode"), "remote"),
+        id="unknown-recognition-mode",
+    ),
+    pytest.param(
+        _extended(("provenance",), "duration_ms", 12), id="provenance-with-extra-field"
+    ),
     pytest.param(_mutated(("target",), "page 3"), id="target-not-an-object"),
+    pytest.param(_mutated(("target",), None), id="target-is-null"),
+    pytest.param(
+        _extended(("target",), "rotation", 0), id="target-with-extra-field"
+    ),
     pytest.param({}, id="empty-document"),
 ]
+
+
+def test_the_reader_accepts_the_candidate_maximum_and_refuses_one_more() -> None:
+    assert len(recognition_payload(_with_candidates(16)).candidates) == 16
+
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        recognition_payload(_with_candidates(17))
 
 
 @pytest.mark.parametrize("document", OUTSIDE_THE_CONTRACT)

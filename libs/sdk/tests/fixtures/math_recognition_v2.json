@@ -71,6 +71,40 @@
       }
     }
   },
+  "recognized_at_score_boundaries": {
+    "status": "succeeded",
+    "capability": "math.recognize",
+    "provider": "rapid-latex-ocr",
+    "document": {
+      "contract": "math-recognition@2",
+      "outcome": "recognized",
+      "candidates": [
+        {
+          "latex": "a + b",
+          "confidence": 0.0,
+          "text_layer_agreement": 1.0
+        },
+        {
+          "latex": "a+b",
+          "confidence": 1.0,
+          "text_layer_agreement": 0.0
+        }
+      ],
+      "equation_number": {
+        "label": "",
+        "stripped_latex": "a + b"
+      },
+      "provenance": {
+        "capability": "math.recognize",
+        "capability_version": 2,
+        "provider": "rapid-latex-ocr",
+        "provider_version": "1.0.4",
+        "docstruct_version": "0.6.2",
+        "cache_hit": false,
+        "recognition_mode": "remote_ocr"
+      }
+    }
+  },
   "legitimate_absence": {
     "status": "succeeded",
     "capability": "math.recognize",
