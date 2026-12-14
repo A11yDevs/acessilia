@@ -14,7 +14,7 @@
 
 Coordenar os entregáveis da 0.3.0 e seus cortes de integração usando G01–G10 de [S735], acompanhados na [Core #735]. Esta AEP está Proposed, revisão R1 Draft. A #735 preserva progresso, índice de evidências dos gates, condições abertas e decisão de aceite global do mantenedor. Os planos executores preservam seus entregáveis e aceites próprios; este documento os referencia sem substituir suas listas nem criar outro registro de evidências.
 
-Preservar a responsabilidade do Core por workflow, planejamento válido, estado lógico e aceite de resultados; da Toolbox pelo processamento documental operacional e seu desfecho; e a independência do Docstruct. REST é primário. A baseline suportada é `obligations@2.4`, preservando bootstrap e [ADR-0036]. Qualificar uma fatia assíncrona durável representativa sob a DN-06 revisada da [Core #1068]. `math.recognize@1` por `formula-recognizer` é candidata preliminar; capacidade/provider finais, versões compatíveis e caso complementar mínimo exigem decisão humana.
+Preservar a responsabilidade do Core por workflow, planejamento válido, estado lógico e aceite de resultados; da Toolbox pelo processamento documental operacional e seu desfecho; e a independência do Docstruct. REST é primário. A baseline suportada é `obligations@2.4`, preservando bootstrap e [ADR-0036]. Qualificar uma fatia assíncrona durável representativa sob a DN-06 revisada da [Core #1068]. `math.recognize@2` por `formula-recognizer`, com `rapid-latex-ocr` como provider da 0.3.0, é a candidata preliminar; versões compatíveis e o caso complementar mínimo exigem decisão humana.
 
 Composição dinâmica de fragmentos, promoção do perfil causal, eliminação do bootstrap, controle integral por referências, competição de providers, planejamento hierárquico e otimização sistemática permanecem fora deste aceite. Entrega síncrona/assíncrona não determina participação em PDDL.
 
@@ -25,12 +25,14 @@ A [Constituição do Core], a [Constituição da Toolbox], ADRs aceitas aplicáv
 | Entregável | Responsável / plano executor | Dependência exigida e evidência de passagem |
 | --- | --- | --- |
 | Fronteira REST e de observações publicada | [Core #632], donos de contratos Toolbox | Contratos, validadores e fixtures de interoperabilidade versionados e publicados pelo dono antes de vincular consumidores; distinguir validação contratual de aceite lógico. |
-| Cliente independente e ciclo operacional durável | [Core #639] / [AEP-0001]; [Toolbox #255] | Correlação recuperável com operação/autoridade original, revisão Toolbox publicada compatível, evidência independente de runtime e ciclo de vida. Cada plano aplica seu aceite próprio. |
+| Cliente independente e ciclo operacional durável | [Core #639] / [AEP-0001]; [Toolbox #322] | Correlação recuperável com operação/autoridade original, revisão Toolbox publicada compatível, evidência independente de runtime e ciclo de vida. Cada plano aplica seu aceite próprio. |
 | Consumo lógico de observações e ciclo fechado | [Core #640] / [AEP-0003] | Fixtures #632/#639 acordadas, semântica de compromisso e adaptador autorizados, decisão/efeito/progresso persistentes e planejamento limitado. Sem depender do fechamento formal da #639. |
 | Consumidores migrados e caminhos operacionais retirados | [Core #804], [Core #758], [Core #643] | Capacidades publicadas, inventário e testes diferenciais/negativos dos caminhos alcançáveis, incluindo cancelamento, recuperação e exportação. Reutilizar [Core #1003] para cancelamento tipado. |
 | Contrato lógico e compatibilidade histórica | [Core #908] | Identidade versionada distinta, adaptadores explícitos, fixtures reais de checkpoint/vínculo de plano e saída documentada da exceção ADR-0031 quando aplicável. |
 | Evidência mínima reprodutível de viabilidade | [Core #370] (proposta de milestone pendente) | Corpus, configuração, versões e medições/limites acordados identificados; sem exigir otimização mais ampla. |
 | Candidata congelada de integração | [Core #735] | Revisões compatíveis exercitadas dos entregáveis acima, evidências vinculadas e transição/rollback declarados. Fechamento de issue e publicação da release são cortes separados. |
+
+A antiga Toolbox #255 foi encerrada em 2026-12-12; seu trabalho residual de integração G07 está acompanhado na [Toolbox #322].
 
 ## 3. Matriz G01–G10 e índice de evidências
 
@@ -42,9 +44,9 @@ Critérios completos e cenários obrigatórios de falha estão fixados em [S735]
 | G02 — Migração operacional | #804, #643; donos de capacidades | Todos os caminhos operacionais suportados alcançáveis executam remotamente ou estão comprovadamente retirados; evidência negativa de falha/cancelamento/fallback → #735 G02. |
 | G03 — Fronteira Docstruct | #758, #804, #639; dono do Docstruct | Inventário por símbolo/finalidade, guardas diretas/indiretas e comportamento G02; usos justificados de vocabulário/contrato e independência da biblioteca → #735 G03. |
 | G04 — SDK cliente | #639 | Cliente instalado isoladamente, sem composições operacionais, aliases/bindings/erros tipados suportados e recuperação → #735 G04. |
-| G05 — Independência do runtime | Toolbox #255; dono do Docstruct | Instalação/testes do runtime sem Core/SDK cliente, guardas direcionais e versão Docstruct compatível fixada → #735 G05. |
+| G05 — Independência do runtime | Toolbox #322; dono do Docstruct | Instalação/testes do runtime sem Core/SDK cliente, guardas direcionais e versão Docstruct compatível fixada → #735 G05. |
 | G06 — Contratos | #632, #639, #908; donos de contratos Toolbox | Uma fonte de autoridade por contrato, versões/validadores publicados, interoperabilidade de ciclo de vida e evidência de adaptadores históricos → #735 G06. |
-| G07 — Execução durável | Toolbox #255, #639 | Ciclo durável real, recuperação, cancelamento, concorrência física limitada e entrega correlacionada → **único registro compartilhado G07/G08 na #735**. |
+| G07 — Execução durável | Toolbox #322, #639 | Ciclo durável real, recuperação, cancelamento, concorrência física limitada e entrega correlacionada → **único registro compartilhado G07/G08 na #735**. |
 | G08 — Planejamento em ciclo fechado | #640 | `obligations@2.4`, bootstrap/ADR-0036, vínculo válido, efeitos duráveis idempotentes e replanejamento/término limitados → **mesmo registro G07/G08**. |
 | G09 — Qualidade | #804, #643, #639, #640; dono da exportação | Evidência diferencial independente de conteúdo, estrutura, acessibilidade, identidade, proveniência, erros/checkpoints e ordem de exportação da [ADR-0026] → #735 G09. |
 | G10 — Qualificação integrada | #735; donos participantes | Core/SDK/Toolbox/Docstruct/provider/contratos congelados, ensaio real entre repositórios, recuperação pendente/histórica, limites de viabilidade e transição/rollback suportados → #735 G10. |
@@ -56,7 +58,7 @@ O pacote único pode conter vários cenários e artefatos. Cada garantia entre f
 ## 4. Cortes de aceite, transição e decisões restantes
 
 1. **Revisão documental:** o mantenedor responsável pela área registra eventual decisão sobre os bytes exatos conforme o [processo do índice](https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/README.md); os três IDs já estão Reserved. Aceite da AEP e exercício piloto não são gates de release nem pré-requisitos para trabalho 0.3.0 autorizado independentemente. As fontes essenciais #735/#640 estão fixadas abaixo; qualquer mudança posterior exige reconciliação explícita, sem substituir silenciosamente os snapshots.
-2. **Aceite executor:** cada plano vinculado prova sua fronteira contra contratos, fixtures e revisões compatíveis específicos. #639, #640 e Toolbox #255 não exigem fechamento formal mútuo nem publicação da release.
+2. **Aceite executor:** cada plano vinculado prova sua fronteira contra contratos, fixtures e revisões compatíveis específicos. #639, #640 e Toolbox #322 não exigem fechamento formal mútuo nem publicação da release.
 3. **Qualificação integrada:** a #735 recebe entregáveis compatíveis e o único registro G07/G08 compartilhado, além de evidências G01–G10, com lacunas e limites acordados explícitos.
 4. **Aceite global / habilitação:** o mantenedor autorizado decide na #735; aceite documental, autorização de implementação, habilitação por padrão e release continuam decisões separadas.
 
@@ -80,7 +82,7 @@ O [índice/processo R1 reconciliado] preserva a governança autônoma e os IDs r
 [Core #908]: https://github.com/A11yDevs/acessilia/issues/908
 [Core #370]: https://github.com/A11yDevs/acessilia/issues/370
 [Core #1003]: https://github.com/A11yDevs/acessilia/issues/1003
-[Toolbox #255]: https://github.com/A11yDevs/acessilia-toolbox/issues/255
+[Toolbox #322]: https://github.com/A11yDevs/acessilia-toolbox/issues/322
 [AEP-0001]: https://github.com/A11yDevs/acessilia/blob/0b777abe3a32e2759cffd52f4ffa6d81ae9d41d7/docs/aep/AEP-0001-client-sdk.md
 [AEP-0003]: AEP-0003-closed-loop-planning.pt-br.md
 [Constituição do Core]: ../constitution.pt-br.md
