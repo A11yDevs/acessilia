@@ -27,9 +27,6 @@
       "lines": 131,
       "complexity": 53
     },
-    "libs/docstruct/src/docstruct/canonical.py::_enrich_math_blocks": {
-      "complexity": 20
-    },
     "libs/docstruct/src/docstruct/canonical.py::_sanitize_structured_blocks": {
       "complexity": 18
     },

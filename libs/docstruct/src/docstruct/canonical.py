@@ -235,6 +235,44 @@ def _math_wire_inputs(
     return marked, speak_named_operators(marked)
 
 
+def _enrich_math_block(
+    block: dict[str, Any],
+    math_enricher: "MathEnricher | None",
+    variables: frozenset[str],
+) -> None:
+    """Normalize a single math block and attach MathML and accessible speech."""
+    metadata = block.get("metadata") or {}
+    original = str(block.get("text") or "")
+    block["text"] = preserve_equation_number(original, metadata)
+    if block["text"] != original:
+        # A conversion carried in (a promoted span's) described the
+        # labelled text, so the number would show twice: redo it.
+        metadata.pop("mathml", None)
+        metadata.pop("verbalization", None)
+    if metadata:
+        block["metadata"] = metadata
+    raw = block.get("text", "")
+    latex = raw
+    if math_enricher is not None:
+        latex = math_enricher.normalize(raw)
+        block["text"] = latex
+        wire_inputs = _math_wire_inputs(raw, latex, math_enricher, variables)
+        if not metadata.get("mathml") and wire_inputs is not None:
+            mathml = math_enricher.to_mathml(wire_inputs[0])
+            if mathml:
+                block.setdefault("metadata", {})["mathml"] = mathml
+        if not block.get("alt_text"):
+            verbalization = metadata.get("verbalization")
+            if verbalization:
+                block["alt_text"] = verbalization
+            elif wire_inputs is not None:
+                block["alt_text"] = math_enricher.verbalize(wire_inputs[1])
+            else:
+                block["alt_text"] = ""
+    if equation_number(metadata):
+        block["alt_text"] = numbered_speech(str(block.get("alt_text") or latex), metadata)
+
+
 def _enrich_math_blocks(
     sections: list[dict[str, Any]],
     math_enricher: "MathEnricher | None" = None,
@@ -283,39 +321,8 @@ def _enrich_math_blocks(
         for block in section.get("blocks", []):
             if math_enricher is not None:
                 _enrich_inline_math(block, math_enricher, inline_cache, variables)
-            if block.get("type") != "math":
-                continue
-            metadata = block.get("metadata") or {}
-            original = str(block.get("text") or "")
-            block["text"] = preserve_equation_number(original, metadata)
-            if block["text"] != original:
-                # A conversion carried in (a promoted span's) described the
-                # labelled text, so the number would show twice: redo it.
-                metadata.pop("mathml", None)
-                metadata.pop("verbalization", None)
-            if metadata:
-                block["metadata"] = metadata
-            raw = block.get("text", "")
-            latex = raw
-            if math_enricher is not None:
-                latex = math_enricher.normalize(raw)
-                block["text"] = latex
-                metadata = block.get("metadata") or {}
-                wire_inputs = _math_wire_inputs(raw, latex, math_enricher, variables)
-                if not metadata.get("mathml") and wire_inputs is not None:
-                    mathml = math_enricher.to_mathml(wire_inputs[0])
-                    if mathml:
-                        block.setdefault("metadata", {})["mathml"] = mathml
-                if not block.get("alt_text"):
-                    verbalization = metadata.get("verbalization")
-                    if verbalization:
-                        block["alt_text"] = verbalization
-                    elif wire_inputs is not None:
-                        block["alt_text"] = math_enricher.verbalize(wire_inputs[1])
-                    else:
-                        block["alt_text"] = ""
-            if equation_number(metadata):
-                block["alt_text"] = numbered_speech(str(block.get("alt_text") or latex), metadata)
+            if block.get("type") == "math":
+                _enrich_math_block(block, math_enricher, variables)
         _enrich_math_blocks(
             section.get("children", []), math_enricher, inline_cache, variables
         )
