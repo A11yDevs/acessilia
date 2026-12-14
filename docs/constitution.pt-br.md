@@ -2,7 +2,7 @@
 
 Também disponível em **inglês (EUA)**: [English version](constitution.md)
 
-- **Versão:** 3.0.0 (2026-11-15). Veja no [histórico de alterações](#9-histórico-de-alterações)
+- **Versão:** 4.0.0 (2026-12-14). Veja no [histórico de alterações](#9-histórico-de-alterações)
   como as versões são numeradas.
 
 ## 1. Propósito
@@ -17,7 +17,7 @@ Entregar a conversão de documentos e imagens para formatos acessíveis por meio
 2. Acessibilidade em primeiro lugar: todas as saídas devem suportar leitores de tela e estrutura semântica.
 3. Tolerância a falhas: o sistema deve se degradar graciosamente com fallback textual quando a IA falha. A degradação é uma decisão de negócio visível e documentada. Uma capacidade operacional nunca cai silenciosamente para outra implementação (princípios P4 e P6).
 4. Operação configurável: o comportamento deve ser dirigido por variáveis de ambiente e pastas locais. A configuração escolhe onde as capacidades rodam (por exemplo, o endpoint da Toolbox); ela não implica execução local (P4).
-5. Extração determinística primeiro: PDFs com base textual devem preferir extração determinística antes de invocar IA. A extração determinística roda como capacidade da Toolbox ou como algoritmo da docstruct, e não como executor operacional local no core (P4).
+5. Extração determinística primeiro: PDFs com base textual devem preferir extração determinística antes de invocar IA. A extração determinística roda como capacidade da Toolbox, e não como executor operacional local no core (P4). Emendado pela [ADR-0028](adr/0028-operational-execution-in-the-toolbox.pt-br.md).
 6. Determinismo e inteligência híbridos: o sistema combina planejamento determinístico (processamento PDDL, geração do manifesto) com execução dirigida por IA para garantir confiabilidade e flexibilidade. Funções determinísticas são a fonte de verdade; LLMs fornecem interpretação e descrição.
 7. Validação reproduzível no CI: antes do merge, o gate automatizado de CI deve aprovar as suítes de testes aplicáveis no Python 3.12, com dependências instaladas a partir dos lockfiles versionados (seção 3.7). Antes da publicação, a imagem de produção deve ser construída, iniciar e passar no smoke test de saúde da API. A imagem de produção não precisa incluir dependências de teste nem a suíte completa.
 8. **Documentação com prioridade ao inglês e português brasileiro como língua oficial secundária**: todo o código-fonte (identificadores, comentários, docstrings, mensagens de log), documentação Markdown, issues, pull requests e mensagens de commit devem ser escritos em inglês — a língua obrigatória e autoritativa. O português brasileiro é a língua oficial secundária: desejável para toda a documentação, e todo espelho `*.pt-br.md` deve ser atualizado no mesmo PR sempre que sua fonte em inglês mudar. Em caso de divergência, a versão em inglês é autoritativa. Tradução e suporte a outras línguas é um objetivo secundário importante (internacionalização/i18n), voltado a uma audiência-alvo ampla e inclusiva; conteúdo localizado em outras línguas é bem-vindo, mas nunca bloqueia um merge. Conteúdo voltado ao usuário (mensagens do Telegram, saída renderizada, prompts para os modelos de IA) deve ser localizado conforme o locale do usuário — incluindo inglês e português brasileiro, e estendido a outras línguas conforme o esforço de i18n avança. Materiais educacionais são um domínio prioritário para a internacionalização: devem ser produzidos na língua da audiência sempre que possível, com inglês e português brasileiro como as línguas primárias suportadas.
@@ -161,19 +161,21 @@ capacidades operacionais.
 2. **P2 — Separação de responsabilidades.**
    - **Regra:** o core reúne agentes, planejamento, estratégias, políticas e
      fluxos. O SDK reúne contratos, clientes, adaptadores, referências de
-     artefatos e acesso a bibliotecas reutilizáveis, sem dependências pesadas
-     obrigatórias. A docstruct reúne algoritmos estruturais determinísticos e
-     independentes de infraestrutura. A Toolbox reúne providers, conversão,
-     renderização, OCR, validação, artefatos, jobs, sidecars e interfaces
-     REST/MCP.
+     artefatos e acesso ao contrato publicado da Toolbox, sem dependências
+     pesadas obrigatórias. A docstruct reúne algoritmos estruturais
+     determinísticos e independentes de infraestrutura. A Toolbox reúne o
+     runtime operacional, providers, conversão, renderização, OCR, validação,
+     artefatos, jobs, sidecars e interfaces REST/MCP.
    - **Detalhe:** [ADR-0002](adr/0002-component-responsibilities.pt-br.md).
+   - **Emendado por:** [ADR-0028](adr/0028-operational-execution-in-the-toolbox.pt-br.md).
    - **Verificado por:** revisão, com o guia "onde fica o código novo?".
 3. **P3 — Dependências direcionais.**
-   - **Regra:** core → SDK, docstruct; SDK → docstruct e o contrato publicado da
-     Toolbox; Toolbox → docstruct; docstruct → nada do ecossistema. Sem
-     dependências circulares e sem dependência dos detalhes internos de outro
-     componente.
+   - **Regra:** core → SDK, módulos de contrato da docstruct; SDK → o contrato
+     publicado da Toolbox; runtime da Toolbox → docstruct; docstruct → nada do
+     ecossistema. Sem dependências circulares e sem dependência dos detalhes
+     internos de outro componente.
    - **Detalhe:** [ADR-0002](adr/0002-component-responsibilities.pt-br.md).
+   - **Emendado por:** [ADR-0028](adr/0028-operational-execution-in-the-toolbox.pt-br.md).
    - **Verificado por:** `tests/test_architecture_layers.py`,
      `libs/docstruct/tests/test_purity.py` e `libs/sdk/tests/test_purity.py`.
 4. **P4 — Core leve, execução remota.**
@@ -254,6 +256,14 @@ As versões seguem `MAJOR.MINOR.PATCH`:
 
 O texto sem versão anterior a 2026-10-18 conta como **1.0.0**.
 
+- **4.0.0 (2026-12-14):** a P2, a P3 e o princípio 2.5 são emendados pela
+  [ADR-0028](adr/0028-operational-execution-in-the-toolbox.pt-br.md) (#1219, #1068):
+  a Toolbox passa a ser dona do runtime operacional, o SDK mantém contratos e
+  acesso, o core depende apenas dos módulos de contrato da docstruct, e a
+  extração determinística roda somente como capacidade da Toolbox. A emenda
+  atinge a P2, a P3 e o item 5 da seção 2; a P5 da seção 7 (processamento
+  orientado a referências) não muda, porque a ADR-0028 não a cita. Isso muda o
+  sentido de princípios e, portanto, exige uma versão maior.
 - **3.0.0 (2026-11-15):** o princípio 2.7 e a seção 3.7 substituem a exigência
   de executar a suíte completa em um container Docker pelo gate reproduzível
   de CI e pelas verificações de build, inicialização e saúde da API por smoke
