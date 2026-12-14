@@ -216,7 +216,11 @@ async def test_transport_pins_version_provider_bytes_and_retry_identity(respx_mo
     def answer(request):
         seen.append(request)
         if len(seen) == 1:
-            return httpx.Response(503, json={"code": "provider_unavailable"})
+            # The explicit pre-admission marker keeps the bounded retry (#1199).
+            return httpx.Response(503, json={
+                "code": "operation_authority_unavailable",
+                "details": {"admission_committed": False, "refusal_stage": "pre_admission"},
+            })
         return httpx.Response(200, json=response(batch))
 
     respx_mock.post(
@@ -325,7 +329,13 @@ def test_direct_batch_snapshots_caller_list_and_is_not_revalidated_on_http_retri
     route = respx_mock.post(
         "http://toolbox.test/v1/capabilities/document.text.normalize:execute"
     )
-    route.side_effect = [httpx.Response(503), httpx.Response(200, json=response(batch))]
+    route.side_effect = [
+        httpx.Response(503, json={
+            "code": "operation_authority_unavailable",
+            "details": {"admission_committed": False, "refusal_stage": "pre_admission"},
+        }),
+        httpx.Response(200, json=response(batch)),
+    ]
 
     async def send():
         client = ToolboxTextNormalizeClient(

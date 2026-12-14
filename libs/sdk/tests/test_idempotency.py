@@ -243,14 +243,25 @@ async def test_a_cancelled_execute_call_is_not_retried_or_failed_over(sleeps) ->
 
 
 @pytest.mark.asyncio
-async def test_an_idempotent_execute_call_keeps_its_retries_and_failover(sleeps) -> None:
+async def test_an_idempotent_execute_call_keeps_its_retries_and_failover_when_pre_admission(sleeps) -> None:
+    """A marker-proven pre-admission 503 stays transient (#1199: the marker decides)."""
     class OcrClient(ToolboxCapabilityClient):
         provider_key = "toolbox_ocr_provider"
 
+    refusal = httpx.Response(
+        503,
+        json={
+            "code": "operation_authority_unavailable",
+            "message": "capacity",
+            "details": {"admission_committed": False, "refusal_stage": "pre_admission"},
+        },
+    )
     client = OcrClient(endpoints=parse_endpoints(f"{PRIMARY}, {SECONDARY}"), retries=1)
     try:
         with respx.mock() as router:
-            primary = router.post(PRIMARY + EXECUTE).mock(side_effect=httpx.ReadTimeout("slow"))
+            primary = router.post(PRIMARY + EXECUTE).mock(
+                side_effect=[refusal, refusal]
+            )
             _publish(router, SECONDARY, "document.ocr")
             secondary = router.post(SECONDARY + EXECUTE).mock(
                 return_value=httpx.Response(200, json=SUCCEEDED)
@@ -297,8 +308,8 @@ async def test_a_provider_that_failed_on_the_document_is_not_retried(sleeps) -> 
 
 
 @pytest.mark.asyncio
-async def test_a_gateway_502_is_still_retried_and_failed_over(sleeps) -> None:
-    """A 502 without the Toolbox's code is a gateway that cannot reach it."""
+async def test_a_gateway_502_is_not_resent_after_dispatch(sleeps) -> None:
+    """A 502 may hide an admitted operation: reconcile, never blind-resend (#1199 D4)."""
     class OcrClient(ToolboxCapabilityClient):
         provider_key = "toolbox_ocr_provider"
 
@@ -308,12 +319,9 @@ async def test_a_gateway_502_is_still_retried_and_failed_over(sleeps) -> None:
             primary = router.post(PRIMARY + EXECUTE).mock(
                 return_value=httpx.Response(502, text="Bad Gateway")
             )
-            _publish(router, SECONDARY, "document.ocr")
-            secondary = router.post(SECONDARY + EXECUTE).mock(
-                return_value=httpx.Response(200, json=SUCCEEDED)
-            )
-            assert await client._execute("document.ocr", artifact_id="a1") == SUCCEEDED
-        assert (primary.call_count, secondary.call_count) == (2, 1)
+            with pytest.raises(ToolboxProviderUnavailable):
+                await client._execute("document.ocr", artifact_id="a1")
+        assert primary.call_count == 1
     finally:
         await client.close()
 

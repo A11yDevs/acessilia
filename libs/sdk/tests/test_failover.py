@@ -133,15 +133,7 @@ def test_base_url_and_endpoints_are_exclusive() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "failure",
-    [
-        httpx.Response(503, json={"detail": "down"}),
-        httpx.Response(504, json={"detail": "slow"}),
-        httpx.ConnectError("refused"),
-        httpx.ReadTimeout("slow"),
-    ],
-)
+@pytest.mark.parametrize("failure", [httpx.ConnectError("refused")])
 async def test_fails_over_when_an_instance_cannot_serve(failure) -> None:
     seen: list[tuple[str, type]] = []
     client = _client(on_failover=lambda ep, exc: seen.append((ep.base_url, type(exc))))
@@ -166,8 +158,39 @@ async def test_fails_over_when_an_instance_cannot_serve(failure) -> None:
 
 
 @pytest.mark.asyncio
-async def test_dataset_provider_error_keeps_provider_failover() -> None:
-    """A dataset provider's upstream 503 arrives as 502 and stays recoverable."""
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (httpx.Response(503, json={"detail": "down"}), ToolboxProviderUnavailable),
+        (httpx.Response(504, json={"detail": "slow"}), ToolboxTimeout),
+        (httpx.ReadTimeout("slow"), ToolboxTimeout),
+    ],
+)
+async def test_an_uncertain_execute_answer_does_not_fail_over(failure, error) -> None:
+    """After dispatch another deployment cannot settle what the first may have admitted."""
+    seen: list[tuple[str, type]] = []
+    client = _client(on_failover=lambda ep, exc: seen.append((ep.base_url, type(exc))))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            mock = {"side_effect": failure} if isinstance(failure, Exception) else {
+                "return_value": failure
+            }
+            primary = router.post(PRIMARY + EXECUTE).mock(**mock)
+            _publish_catalog(router, SECONDARY)
+            secondary = router.post(SECONDARY + EXECUTE).mock(
+                return_value=httpx.Response(200, json=SUCCEEDED)
+            )
+            with pytest.raises(error):
+                await client._execute_on("document.ocr", artifact_id="a1")
+        assert primary.call_count == 1 and not secondary.called
+        assert seen == []
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_dataset_provider_error_does_not_fail_over_after_dispatch() -> None:
+    """A dataset provider's upstream 503 arrives as 502: still uncertain after dispatch."""
     seen: list[tuple[str, type]] = []
     client = _client(on_failover=lambda ep, exc: seen.append((ep.base_url, type(exc))))
     try:
@@ -181,13 +204,9 @@ async def test_dataset_provider_error_keeps_provider_failover() -> None:
                     },
                 )
             )
-            _publish_catalog(router, SECONDARY)
-            secondary = router.post(SECONDARY + EXECUTE).mock(
-                return_value=httpx.Response(200, json=SUCCEEDED)
-            )
-            await client._execute("document.ocr", artifact_id="a1")
-        assert secondary.called
-        assert seen == [(PRIMARY, ToolboxProviderUnavailable)]
+            with pytest.raises(ToolboxProviderUnavailable):
+                await client._execute("document.ocr", artifact_id="a1")
+        assert seen == []
     finally:
         await client.close()
 
@@ -199,9 +218,7 @@ async def test_reports_every_cause_when_all_instances_fail() -> None:
         with respx.mock() as router:
             router.post(PRIMARY + EXECUTE).mock(side_effect=httpx.ConnectError("a"))
             _publish_catalog(router, SECONDARY)
-            router.post(SECONDARY + EXECUTE).mock(
-                return_value=httpx.Response(503, json={"detail": "b"})
-            )
+            router.post(SECONDARY + EXECUTE).mock(side_effect=httpx.ConnectError("b"))
             with pytest.raises(ToolboxUnavailable) as info:
                 await client._execute("document.ocr", artifact_id="a1")
         assert [url for url, _ in info.value.causes] == [PRIMARY, SECONDARY]
@@ -460,7 +477,7 @@ async def test_endpoint_key_overrides_the_client_key() -> None:
         with respx.mock() as router:
             _publish_catalog(router, SECONDARY)
             primary = router.post(PRIMARY + EXECUTE).mock(
-                return_value=httpx.Response(503, json={"detail": "x"})
+                side_effect=httpx.ConnectError("refused")
             )
             secondary = router.post(SECONDARY + EXECUTE).mock(
                 return_value=httpx.Response(200, json=SUCCEEDED)
@@ -525,7 +542,7 @@ async def test_retries_the_same_endpoint_a_bounded_number_of_times(sleeps) -> No
             route = router.post(PRIMARY + EXECUTE).mock(
                 side_effect=[
                     httpx.ConnectError("a"),
-                    httpx.Response(503, json={"detail": "b"}),
+                    httpx.ConnectError("b"),
                     httpx.Response(200, json=SUCCEEDED),
                 ]
             )
@@ -544,9 +561,9 @@ async def test_gives_up_after_the_last_retry(sleeps) -> None:
     try:
         with respx.mock() as router:
             route = router.post(PRIMARY + EXECUTE).mock(
-                side_effect=httpx.ReadTimeout("slow")
+                side_effect=httpx.ConnectError("refused")
             )
-            with pytest.raises(ToolboxTimeout):
+            with pytest.raises(ToolboxProviderUnavailable):
                 await client._execute("document.ocr", artifact_id="a1")
         assert route.call_count == 2
         assert len(sleeps) == 1  # no wait after the last attempt

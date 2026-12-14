@@ -17,6 +17,7 @@ from acessilia_sdk.toolbox.operation import (
     OPERATION_ID_HEADER,
     TASK_ID_HEADER,
 )
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 BASE_URL = "http://toolbox.test"
 EXECUTE = f"{BASE_URL}/v1/capabilities/document.ocr:execute"
@@ -89,7 +90,7 @@ async def test_retry_keeps_the_operation_and_changes_the_attempt(monkeypatch) ->
     def answer(request: httpx.Request) -> httpx.Response:
         attempts.append(request.headers[ATTEMPT_ID_HEADER])
         if len(attempts) == 1:
-            raise httpx.ReadTimeout("first attempt timed out", request=request)
+            raise httpx.ConnectError("first attempt never connected", request=request)
         return httpx.Response(200, json=SUCCEEDED)
 
     with respx.mock() as router:
@@ -212,11 +213,12 @@ async def test_cancel_is_failed_when_there_is_no_budget_for_any_endpoint() -> No
 
 
 @pytest.mark.asyncio
-async def test_a_capacity_503_is_retried_with_the_same_operation(monkeypatch) -> None:
-    """A rejection before execution must not become an idempotent terminal.
+async def test_a_capacity_503_without_the_marker_is_not_retried(monkeypatch) -> None:
+    """#1199: an unmarked 503 may hide an admitted operation, so it is reconciled.
 
-    The Toolbox releases an operation id it refused for lack of a slot, so the
-    retry with the same id is admitted once capacity is available (ADR-0019).
+    The Toolbox may release an operation id it refused for lack of a slot, but
+    without the explicit pre-admission proof the SDK cannot tell that refusal
+    from a lost admission: it reads the original identity instead of resending.
     """
     async def no_sleep(_delay: float) -> None:
         return None
@@ -228,8 +230,55 @@ async def test_a_capacity_503_is_retried_with_the_same_operation(monkeypatch) ->
         operations.append(
             (request.headers[OPERATION_ID_HEADER], request.headers[ATTEMPT_ID_HEADER])
         )
+        return httpx.Response(503, json={"message": "execution capacity exhausted"})
+
+    with respx.mock() as router:
+        execute = router.post(EXECUTE).mock(side_effect=answer)
+        lookup = router.get(f"{BASE_URL}/v1/operations/op-1").mock(
+            return_value=httpx.Response(
+                503, json={"code": "operation_authority_unavailable"}
+            )
+        )
+        client = _OcrClient(base_url=BASE_URL, retries=1, reconcile_uncertain=True)
+        try:
+            with operation_context("task-1", "op-1"):
+                with pytest.raises(ToolboxRecoveryRequired):
+                    await client._execute(
+                        "document.ocr", provider="docling-ocr",
+                        upload=("x.txt", b"x", "text/plain"),
+                    )
+        finally:
+            await client.close()
+
+    assert len(operations) == 1
+    assert operations[0][0] == "op-1"
+    assert execute.call_count == 1 and lookup.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_capacity_503_with_the_marker_is_retried_with_the_same_operation(monkeypatch) -> None:
+    """A marker-proven pre-admission refusal is still transient (ADR-0019, ADR-0044 6.1)."""
+    async def no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr("acessilia_sdk.toolbox.client._sleep", no_sleep)
+    operations: list[tuple[str, str]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        operations.append(
+            (request.headers[OPERATION_ID_HEADER], request.headers[ATTEMPT_ID_HEADER])
+        )
         if len(operations) == 1:
-            return httpx.Response(503, json={"message": "execution capacity exhausted"})
+            return httpx.Response(
+                503,
+                json={
+                    "message": "execution capacity exhausted",
+                    "details": {
+                        "admission_committed": False,
+                        "refusal_stage": "pre_admission",
+                    },
+                },
+            )
         return httpx.Response(200, json=SUCCEEDED)
 
     with respx.mock() as router:
