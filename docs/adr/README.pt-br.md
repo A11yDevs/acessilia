@@ -44,7 +44,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0026](0026-strict-canonical-export-gate.pt-br.md) | Validar o schema canônico no gate de exportação do Core | Aceita |
 | [0027](0027-mcp-core-toolbox-contract.pt-br.md) | Contratos versionados de capacidades, invocados por MCP, entre o core e a Toolbox | Proposta |
 | [0028](0028-operational-execution-in-the-toolbox.pt-br.md) | Toda computação documental roda na Toolbox | Proposta |
-| [0029](0029-symbolic-core-every-step-planned.pt-br.md) | O core planeja e coordena: todo passo semântico do workflow é planejado | Proposta |
+| [0029](0029-symbolic-core-every-step-planned.pt-br.md) | O core planeja e coordena: todo passo semântico do workflow é planejado | Aceita |
 | [0030](0030-providers-compete-per-capability.pt-br.md) | Providers competem por capacidade; as suítes de estrutura ficam estruturais | Proposta |
 | [0031](0031-job-goals-and-plan-selection.pt-br.md) | Metas do job sobrevivem à seleção de um plano | Aceita |
 | [0032](0032-toolbox-runtime-library-placement.pt-br.md) | Operações da Toolbox usam bibliotecas locais em famílias de implantação | Aceita |
@@ -53,7 +53,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0035](0035-cancellation-publication-boundary.pt-br.md) | O cancelamento consolida um resultado lógico sem desfazer a publicação | Aceita; emenda [0019](0019-operation-identifiers-and-cancellation.pt-br.md) |
 | [0036](0036-formula-conversion-invalidation.pt-br.md) | Conversões de fórmula são invalidadas seletivamente e regeneradas fora do plano | Aceito |
 | [0037](0037-causal-planning-profile.pt-br.md) | Um perfil de planejamento causal: o domínio decide a composição | Proposta; propõe emendas à [0029](0029-symbolic-core-every-step-planned.pt-br.md) e, só para o perfil causal, à [0036](0036-formula-conversion-invalidation.pt-br.md) |
-| [0038](0038-domain-fragment-contract.pt-br.md) | Fragmentos de domínio curados: o contrato planning/domain-fragment@1 | Proposta |
+| [0038](0038-domain-fragment-contract.pt-br.md) | Fragmentos de domínio curados: o contrato planning/domain-fragment@1 | Aceita |
 | [0040](0040-provider-output-validation.pt-br.md) | Classificar saída inválida antes da recuperação de disponibilidade | Aceito |
 | [0041](0041-pilot-logical-commitment.pt-br.md) | Compromisso lógico atômico para um piloto limitado | Aceita — direção e A01–A05 explicitamente ratificadas; pré-requisitos de implementação permanecem |
 | [0042](0042-benchmark-adapter-compatibility.pt-br.md) | Compatibilidade temporária para o adaptador fixado do Benchmark | Proposta |
