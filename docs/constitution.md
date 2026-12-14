@@ -2,7 +2,7 @@
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](constitution.pt-br.md)
 
-- **Version:** 3.0.0 (2026-11-15). See the [changelog](#9-changelog) for how
+- **Version:** 4.0.0 (2026-12-14). See the [changelog](#9-changelog) for how
   versions are numbered.
 
 ## 1. Purpose
@@ -17,7 +17,7 @@ Deliver document and image conversion to accessible formats through:
 2. Accessibility first: all outputs must support screen readers and semantic structure.
 3. Fault tolerance: the system must degrade gracefully with textual fallback when AI fails. Degradation is a visible, documented business decision. An operational capability never falls back silently to a different implementation (principles P4 and P6).
 4. Configurable operation: behavior must be driven by environment variables and local folders. Configuration selects where capabilities run (for example the Toolbox endpoint); it does not imply local execution (P4).
-5. Deterministic-first extraction: text-based PDFs should prefer deterministic extraction before invoking AI. Deterministic extraction runs as a Toolbox capability or a docstruct algorithm, not as a local operational executor in the core (P4).
+5. Deterministic-first extraction: text-based PDFs should prefer deterministic extraction before invoking AI. Deterministic extraction runs as a Toolbox capability, not as a local operational executor in the core (P4). Amended by [ADR-0028](adr/0028-operational-execution-in-the-toolbox.md).
 6. Hybrid determinism and intelligence: the system combines deterministic planning (PDDL processing, manifesto generation) with AI-driven execution to ensure reliability and flexibility. Deterministic functions are the source of truth; LLMs provide interpretation and description.
 7. Reproducible CI validation: before merge, the automated CI gate must pass the applicable test suites on Python 3.12 with dependencies installed from the committed lockfiles (section 3.7). Before publication, the production image must build, start and pass the API health smoke test. The production image does not need to include test dependencies or the full test suite.
 8. **English-first documentation with Brazilian Portuguese as official secondary language**: all source code (identifiers, comments, docstrings, log messages), Markdown documentation, issues, pull requests, and commit messages must be written in English — the mandatory, authoritative language. Brazilian Portuguese is the official secondary language: desirable for all documentation, and every `*.pt-br.md` mirror must be updated in the same PR whenever its English source changes. The English version is authoritative in case of divergence. Translation and support for other languages is an important secondary goal (internationalization/i18n) aimed at a broad, inclusive audience; localized content for other languages is welcome but never blocks a merge. User-facing content (Telegram messages, rendered output, prompts for the AI models) must be localized according to the user's locale — including English and Brazilian Portuguese, and extended to other languages as the i18n effort grows. Educational materials are a priority domain for internationalization: they should be produced in the audience's language whenever possible, with English and Brazilian Portuguese as the primary supported languages.
@@ -160,18 +160,21 @@ Toolbox executes operational capabilities.
 2. **P2 — Separation of responsibilities.**
    - **Rule:** the core holds agents, planning, strategies, policies and
      flows. The SDK holds contracts, clients, adapters, artifact references and
-     access to reusable libraries, without mandatory heavy dependencies.
-     docstruct holds deterministic, infrastructure-free structural algorithms.
-     The Toolbox holds providers, conversion, rendering, OCR, validation,
-     artifacts, jobs, sidecars and REST/MCP interfaces.
+     access to the Toolbox's published contract, without mandatory heavy
+     dependencies. docstruct holds deterministic, infrastructure-free
+     structural algorithms. The Toolbox holds the operational runtime,
+     providers, conversion, rendering, OCR, validation, artifacts, jobs,
+     sidecars and REST/MCP interfaces.
    - **Detail:** [ADR-0002](adr/0002-component-responsibilities.md).
+   - **Amended by:** [ADR-0028](adr/0028-operational-execution-in-the-toolbox.md).
    - **Checked by:** review, using the "where does new code go?" guide.
 3. **P3 — Directional dependencies.**
-   - **Rule:** core → SDK, docstruct; SDK → docstruct and the Toolbox's
-     published contract; Toolbox → docstruct; docstruct → nothing in the
-     ecosystem. No circular dependencies, and no dependency on another
+   - **Rule:** core → SDK, docstruct contract modules; SDK → the Toolbox's
+     published contract; Toolbox runtime → docstruct; docstruct → nothing in
+     the ecosystem. No circular dependencies, and no dependency on another
      component's internals.
    - **Detail:** [ADR-0002](adr/0002-component-responsibilities.md).
+   - **Amended by:** [ADR-0028](adr/0028-operational-execution-in-the-toolbox.md).
    - **Checked by:** `tests/test_architecture_layers.py`,
      `libs/docstruct/tests/test_purity.py` and `libs/sdk/tests/test_purity.py`.
 4. **P4 — Lightweight core, remote execution.**
@@ -250,6 +253,14 @@ Versions follow `MAJOR.MINOR.PATCH`:
 
 The unversioned text before 2026-10-18 counts as **1.0.0**.
 
+- **4.0.0 (2026-12-14):** P2, P3 and principle 2.5 are amended by
+  [ADR-0028](adr/0028-operational-execution-in-the-toolbox.md) (#1219, #1068):
+  the Toolbox owns the operational runtime, the SDK keeps contracts and access,
+  the core depends only on docstruct's contract modules, and deterministic
+  extraction runs only as a Toolbox capability. The amendment covers P2, P3
+  and item 5 of section 2; the P5 of section 7 (reference-oriented processing)
+  is unchanged, because ADR-0028 does not cite it. This changes the meaning of
+  principles and therefore requires a major version.
 - **3.0.0 (2026-11-15):** principle 2.7 and section 3.7 replace the requirement
   to run the full suite in a Docker container with the reproducible CI gate
   and production-image build, startup and API health smoke checks (#190).
