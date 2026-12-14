@@ -1,0 +1,131 @@
+{
+  "recognized": {
+    "status": "succeeded",
+    "capability": "math.recognize",
+    "provider": "rapid-latex-ocr",
+    "document": {
+      "contract": "math-recognition@2",
+      "outcome": "recognized",
+      "target": {
+        "document_id": "doc-1215",
+        "revision": "rev-7",
+        "page": 3,
+        "bbox": [100.0, 200.0, 300.0, 240.0],
+        "media_type": "image/png",
+        "scale": 2.78,
+        "input_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "candidates": [
+        {
+          "latex": "E = mc^2",
+          "confidence": 0.97,
+          "text_layer_agreement": 0.91
+        },
+        {
+          "latex": "E = m c^{2}",
+          "confidence": 0.71,
+          "text_layer_agreement": 0.84
+        }
+      ],
+      "equation_number": {
+        "label": "1",
+        "stripped_latex": "E = mc^2"
+      },
+      "provenance": {
+        "capability": "math.recognize",
+        "capability_version": 2,
+        "provider": "rapid-latex-ocr",
+        "provider_version": "1.0.4",
+        "docstruct_version": "0.6.2",
+        "cache_hit": false,
+        "recognition_mode": "remote_ocr"
+      }
+    }
+  },
+  "recognized_from_cache": {
+    "status": "succeeded",
+    "capability": "math.recognize",
+    "provider": "rapid-latex-ocr",
+    "document": {
+      "contract": "math-recognition@2",
+      "outcome": "recognized",
+      "candidates": [
+        {
+          "latex": "x^2 + y^2 = r^2",
+          "confidence": null,
+          "text_layer_agreement": null
+        }
+      ],
+      "equation_number": {
+        "label": "",
+        "stripped_latex": "x^2 + y^2 = r^2"
+      },
+      "provenance": {
+        "capability": "math.recognize",
+        "capability_version": 2,
+        "provider": "rapid-latex-ocr",
+        "provider_version": "1.0.4",
+        "docstruct_version": "0.6.2",
+        "cache_hit": true,
+        "recognition_mode": "cache_only"
+      }
+    }
+  },
+  "recognized_at_score_boundaries": {
+    "status": "succeeded",
+    "capability": "math.recognize",
+    "provider": "rapid-latex-ocr",
+    "document": {
+      "contract": "math-recognition@2",
+      "outcome": "recognized",
+      "candidates": [
+        {
+          "latex": "a + b",
+          "confidence": 0.0,
+          "text_layer_agreement": 1.0
+        },
+        {
+          "latex": "a+b",
+          "confidence": 1.0,
+          "text_layer_agreement": 0.0
+        }
+      ],
+      "equation_number": {
+        "label": "",
+        "stripped_latex": "a + b"
+      },
+      "provenance": {
+        "capability": "math.recognize",
+        "capability_version": 2,
+        "provider": "rapid-latex-ocr",
+        "provider_version": "1.0.4",
+        "docstruct_version": "0.6.2",
+        "cache_hit": false,
+        "recognition_mode": "remote_ocr"
+      }
+    }
+  },
+  "legitimate_absence": {
+    "status": "succeeded",
+    "capability": "math.recognize",
+    "provider": "rapid-latex-ocr",
+    "document": {
+      "contract": "math-recognition@2",
+      "outcome": "legitimate_absence",
+      "candidates": [],
+      "equation_number": {
+        "label": "",
+        "stripped_latex": ""
+      },
+      "provenance": {
+        "capability": "math.recognize",
+        "capability_version": 2,
+        "provider": "rapid-latex-ocr",
+        "provider_version": "1.0.4",
+        "docstruct_version": "0.6.2",
+        "cache_hit": false,
+        "recognition_mode": "remote_ocr"
+      }
+    }
+  }
+}
