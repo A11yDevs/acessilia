@@ -43,7 +43,7 @@ ones here instead of restating them.
 | [0025](0025-format-catalogue-ownership.md) | Share format identity and delivery metadata with a worker-owned plan | Accepted |
 | [0026](0026-strict-canonical-export-gate.md) | Validate the canonical schema at the Core export gate | Accepted |
 | [0027](0027-mcp-core-toolbox-contract.md) | Versioned capability contracts, invoked over MCP, between the core and the Toolbox | Proposed |
-| [0028](0028-operational-execution-in-the-toolbox.md) | All document computation runs in the Toolbox | Proposed |
+| [0028](0028-operational-execution-in-the-toolbox.md) | All document computation runs in the Toolbox | Accepted |
 | [0029](0029-symbolic-core-every-step-planned.md) | The core plans and coordinates: every semantic workflow step is planned | Accepted |
 | [0030](0030-providers-compete-per-capability.md) | Providers compete per capability; the structure suites stay structural | Accepted |
 | [0031](0031-job-goals-and-plan-selection.md) | Job goals outlive the selection of a plan | Accepted |

@@ -7,6 +7,7 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 - **Components:** core, SDK, docstruct, Toolbox
 - **Issues:** [#470](https://github.com/A11yDevs/acessilia/issues/470), [#402](https://github.com/A11yDevs/acessilia/issues/402)
 - **Amends:** [ADR-0002](0002-component-responsibilities.md) (the SDK's row and the "where does new code go?" questions); it clarifies [ADR-0003](0003-remote-only-operational-capabilities.md) and complements [ADR-0016](0016-core-package.md)
+- **Amended by:** [ADR-0028](0028-operational-execution-in-the-toolbox.md) (operations executed by the caller)
 
 ## Context
 
