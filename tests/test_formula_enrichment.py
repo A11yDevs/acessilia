@@ -141,7 +141,7 @@ def test_canonical_document_enriches_math_blocks(toolbox_math):
     ]
     assert len(math_blocks) == 1
     block = math_blocks[0]
-    assert block["text"] == "E=mc^2"  # delimitadores removidos para exibição canônica
+    assert block["text"] == "E=mc^2"  # delimiters stripped for canonical display
     assert toolbox_math == {"convert": ["$E=mc^2$"], "verbalize": ["$E=mc^2$"]}
     assert block["metadata"]["mathml"] == FAKE_MATHML
     assert block["alt_text"] == "Fórmula: maiúscula e é igual a, m c ao quadrado"
@@ -832,7 +832,7 @@ def test_canonical_reenrichment_after_adr0036_invalidation_strips_once_under_mat
     manifest = _manifest_with_formulas(raw)
     formula = manifest.elements[0]
     formula.metadata["mathml"] = "<math>stale</math>"
-    formula.metadata["verbalization"] = "Fórmula: stale"
+    formula.metadata["verbalization"] = label_spoken_formula("stale")
     record_conversion(formula, "mathml", formula.metadata["mathml"], frozenset())
     record_conversion(formula, "verbalization", formula.metadata["verbalization"], frozenset())
     manifest.elements.append(
@@ -894,7 +894,7 @@ def test_canonical_preserve_equation_number_reenrichment_under_math_v2():
                         "text": r"\begin{equation}x=y\tag{1}\end{equation}",
                         "metadata": {
                             "mathml": "<math>stale-tagged</math>",
-                            "verbalization": "Fórmula: stale-tagged",
+                            "verbalization": label_spoken_formula("stale-tagged"),
                         },
                     }
                 ]
