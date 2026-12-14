@@ -24,7 +24,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-asyncio>=1.4.0,<2", "respx>=0.23.1,<0.24"]
+dev = [
+    "jsonschema>=4.20,<5",
+    "pytest>=8.0",
+    "pytest-asyncio>=1.4.0,<2",
+    "respx>=0.23.1,<0.24",
+]
 
 [tool.uv.sources]
 acessilia-docstruct = { path = "../docstruct", editable = true }
