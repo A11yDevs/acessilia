@@ -111,6 +111,15 @@ def runner():
 
 @pytest.mark.asyncio
 async def test_running_deadline_retains_capacity_and_default_executor_stays_available(runner, monkeypatch):
+    """An expired running call is abandoned, not cancelled, and holds its slot.
+
+    The running call keeps its worker slot and counts as abandoned when its
+    deadline expires, while a pending call still occupies the single admission
+    slot and overflow is rejected. The default blocking executor stays usable
+    throughout, cancelling a pending call counts as a cancellation rather than
+    an abandoned reservation, and releasing the provider drains the runner so
+    its capacity is reused.
+    """
     from backend.services import model_calls
 
     blocked = Blocked()

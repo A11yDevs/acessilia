@@ -25,11 +25,12 @@ TOOLBOX_SCHEMAS = (
     Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "toolbox-schemas"
 )
 
-# math.recognize@1 answers artifact/latex@1: one expression, never a page listing.
+# math.recognize@1 answers artifact/latex@1 for the chip models (pp-formulanet,
+# rapid-latex-ocr): one expression, unlike docling-math's page listing.
 SAMPLE_RECOGNIZE_RESPONSE = {
     "status": "succeeded",
     "capability": "math.recognize",
-    "provider": "docling-math",
+    "provider": "pp-formulanet",
     "document": {
         "latex": "E = mc^2",
         "confidence": 0.95,
@@ -77,7 +78,7 @@ SAMPLE_VERBALIZE_RESPONSE = {
 def client() -> ToolboxMathClient:
     return ToolboxMathClient(
         base_url="http://localhost:8002",
-        provider="docling-math",
+        provider="pp-formulanet",
         timeout_seconds=30,
     )
 
