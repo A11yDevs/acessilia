@@ -122,6 +122,15 @@ def pre_admission_refusal(details: Mapping[str, Any]) -> bool:
     ) == "pre_admission"
 
 
+def json_object(response: httpx.Response) -> dict[str, Any]:
+    """The response body as a mapping, or an empty one when it is not one."""
+    try:
+        payload = response.json()
+    except ValueError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def _raise_availability_error(
     status: int,
     code: str,
@@ -344,6 +353,7 @@ async def execute_capability(
 __all__ = [
     "auth_headers",
     "execute_capability",
+    "json_object",
     "media_type_for",
     "raise_for_error",
     "require_capability",

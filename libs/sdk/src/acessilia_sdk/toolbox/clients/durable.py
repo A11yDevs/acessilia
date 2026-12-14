@@ -52,7 +52,7 @@ from acessilia_sdk.toolbox.operation import (
     new_attempt_id,
     normalize_authority_id,
 )
-from acessilia_sdk.toolbox.transport import pre_admission_refusal
+from acessilia_sdk.toolbox.transport import json_object, pre_admission_refusal
 
 Disposition = Literal[
     "admitted",  # 202: durably admitted by this call
@@ -171,7 +171,7 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
         self, response: httpx.Response, operation_id: str, authority: str, base_url: str
     ) -> DurableOutcome:
         status = response.status_code
-        payload = _json(response)
+        payload = json_object(response)
         code, details = _error(payload)
         if status in (200, 202):
             problem = _verify(response, payload, operation_id, authority, base_url)
@@ -230,7 +230,7 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
             )
         except httpx.RequestError as exc:
             return _unresolved(operation_id, f"{type(exc).__name__}: {exc}")
-        payload = _json(response)
+        payload = json_object(response)
         if response.status_code == 200:
             problem = _verify(response, payload, operation_id, authority, base_url)
             if problem:
@@ -255,7 +255,7 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
             )
         except httpx.RequestError as exc:
             return _unresolved(operation_id, f"{type(exc).__name__}: {exc}")
-        payload = _json(response)
+        payload = json_object(response)
         if response.status_code == 200:
             problem = _verify(response, payload, operation_id, authority, base_url)
             if problem or payload.get("status") != "succeeded":
@@ -279,14 +279,6 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
             operation_id=operation_id, expected=expected_authority_id,
             timeout_seconds=timeout_seconds,
         )
-
-
-def _json(response: httpx.Response) -> dict[str, Any]:
-    try:
-        payload = response.json()
-    except ValueError:
-        return {}
-    return payload if isinstance(payload, dict) else {}
 
 
 def _error(payload: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:

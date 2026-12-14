@@ -66,6 +66,7 @@ from acessilia_sdk.toolbox.recovery import (
 from acessilia_sdk.toolbox.transport import (
     auth_headers,
     execute_capability,
+    json_object,
     raise_for_error,
 )
 
@@ -638,24 +639,8 @@ class ToolboxCapabilityClient:
             # the Core already turns into an explicit uncertain outcome.
             raise exc
         operation_path = f"/v1/operations/{quote(operation.operation_id, safe='')}"
-        try:
-            with operation_attempt():
-                response = await http.get(
-                    operation_path, headers=_operation_read_headers(operation)
-                )
-        except httpx.RequestError as error:
-            raise ToolboxRecoveryRequired("uncertain_outcome") from error
-        payload = _json_object(response)
-        if response.status_code != 200:
-            raise ToolboxRecoveryRequired(
-                "uncertain_outcome", http_status=response.status_code
-            ) from exc
-        problem = _verify_operation_read(response, payload, operation)
-        if problem is not None:
-            raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
-        state, terminal = payload.get("state"), payload.get("terminal")
-        if terminal is not True or state not in _TERMINAL_OPERATION_STATES:
-            raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
+        payload = await _read_operation(http, operation_path, operation, exc)
+        state = _terminal_operation_state(payload, exc)
         if state == "cancelled":
             raise ToolboxOperationCancelled(
                 f"Operation {operation.operation_id!r} was cancelled at its authority"
@@ -663,30 +648,12 @@ class ToolboxCapabilityClient:
         if state == "failed":
             raise _confirmed_operation_failure(payload)
         # finished: the retained result is the authoritative answer, never a resend.
-        try:
-            with operation_attempt():
-                result_response = await http.get(
-                    f"{operation_path}/result",
-                    headers=_operation_read_headers(operation),
-                )
-        except httpx.RequestError as error:
-            raise ToolboxRecoveryRequired("uncertain_outcome") from error
-        result = _json_object(result_response)
-        if result_response.status_code != 200:
-            raise ToolboxRecoveryRequired(
-                "uncertain_outcome", http_status=result_response.status_code
-            ) from exc
-        problem = _verify_operation_read(result_response, result, operation)
-        if problem is not None or result.get("status") != "succeeded":
+        result = await _read_operation(
+            http, f"{operation_path}/result", operation, exc
+        )
+        if result.get("status") != "succeeded":
             raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
-        spec = selected_capability(capability_id, version)
-        if (
-            spec is not None
-            and result.get("capability_version") not in (None, spec.contract_version)
-        ):
-            raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
-        if result.get("provider") not in (None, provider):
-            raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
+        _verify_reconciled_result(result, capability_id, provider, version, exc)
         return result
 
     async def _execute_once(
@@ -844,14 +811,6 @@ def _operation_read_headers(operation: OperationContext) -> dict[str, str]:
     return headers
 
 
-def _json_object(response: httpx.Response) -> dict[str, Any]:
-    try:
-        payload = response.json()
-    except ValueError:
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
 def _verify_operation_read(
     response: httpx.Response,
     payload: Mapping[str, Any],
@@ -873,6 +832,57 @@ def _verify_operation_read(
     if "state" in payload and type(payload.get("terminal")) is not bool:
         return "unknown operation state"
     return None
+
+
+async def _read_operation(
+    http: httpx.AsyncClient,
+    path: str,
+    operation: OperationContext,
+    exc: ToolboxError,
+) -> dict[str, Any]:
+    """One authoritative read under the original identity and a fresh attempt id."""
+    try:
+        with operation_attempt():
+            response = await http.get(path, headers=_operation_read_headers(operation))
+    except httpx.RequestError as error:
+        raise ToolboxRecoveryRequired("uncertain_outcome") from error
+    payload = json_object(response)
+    if response.status_code != 200:
+        raise ToolboxRecoveryRequired(
+            "uncertain_outcome", http_status=response.status_code
+        ) from exc
+    problem = _verify_operation_read(response, payload, operation)
+    if problem is not None:
+        raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
+    return payload
+
+
+def _terminal_operation_state(
+    payload: Mapping[str, Any], exc: ToolboxError
+) -> str:
+    """The confirmed terminal state, or an explicit uncertain outcome."""
+    state, terminal = payload.get("state"), payload.get("terminal")
+    if terminal is not True or state not in _TERMINAL_OPERATION_STATES:
+        raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
+    return str(state)
+
+
+def _verify_reconciled_result(
+    result: Mapping[str, Any],
+    capability_id: str,
+    provider: str,
+    version: int | None,
+    exc: ToolboxError,
+) -> None:
+    """Refuse a retained result that cannot be this capability's answer."""
+    spec = selected_capability(capability_id, version)
+    if (
+        spec is not None
+        and result.get("capability_version") not in (None, spec.contract_version)
+    ):
+        raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
+    if result.get("provider") not in (None, provider):
+        raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
 
 
 def _confirmed_operation_failure(payload: Mapping[str, Any]) -> ToolboxError:

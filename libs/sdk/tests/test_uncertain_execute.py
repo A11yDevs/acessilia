@@ -20,7 +20,13 @@ import respx
 from durable_fixtures import load_fixture
 
 from acessilia_sdk.toolbox import ToolboxCapabilityClient, ToolboxEndpoint
-from acessilia_sdk.toolbox.errors import ToolboxTimeout
+from acessilia_sdk.toolbox.errors import (
+    ToolboxError,
+    ToolboxOperationCancelled,
+    ToolboxProviderOutputInvalid,
+    ToolboxProviderUnavailable,
+    ToolboxTimeout,
+)
 from acessilia_sdk.toolbox.operation import (
     ATTEMPT_ID_HEADER,
     OPERATION_ID_HEADER,
@@ -295,5 +301,250 @@ async def test_the_pre_admission_marker_keeps_the_bounded_retry() -> None:
         ]
         assert attempts[0] != attempts[1]
         assert {call.request.headers[OPERATION_ID_HEADER] for call in execute.calls} == {OP}
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_without_an_identity_the_uncertain_error_is_kept() -> None:
+    """Nothing to reconcile: the original evidence is raised, never a resend."""
+    client = _client(reconcile=True)
+    try:
+        with respx.mock() as router:
+            execute = router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            with pytest.raises(ToolboxTimeout):
+                await _run(client)
+        assert execute.call_count == 1
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_lookup_transport_failure_is_inconclusive() -> None:
+    client = _client(reconcile=True)
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            router.get(PRIMARY + STATUS).mock(side_effect=httpx.ConnectError("refused"))
+            with _context(), pytest.raises(ToolboxRecoveryRequired):
+                await _run(client)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_an_unparseable_lookup_body_is_inconclusive() -> None:
+    client = _client(reconcile=True)
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            router.get(PRIMARY + STATUS).mock(
+                return_value=httpx.Response(200, text="not json")
+            )
+            with _context(), pytest.raises(ToolboxRecoveryRequired):
+                await _run(client)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"operation_id": "other"}, id="operation-id-mismatch"),
+        pytest.param({"authority_id": "other"}, id="authority-id-mismatch"),
+        pytest.param({"terminal": "yes"}, id="unknown-state"),
+    ],
+)
+async def test_a_lookup_body_that_cannot_be_trusted_is_inconclusive(overrides) -> None:
+    client = _client(reconcile=True)
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            router.get(PRIMARY + STATUS).mock(
+                return_value=httpx.Response(
+                    200,
+                    json={**STATUS_FINISHED, **overrides},
+                    headers={"X-Acessilia-Authority-Id": AUTH},
+                )
+            )
+            with _context(), pytest.raises(ToolboxRecoveryRequired):
+                await _run(client)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_an_unconfirmed_lookup_authority_is_inconclusive() -> None:
+    client = _client(reconcile=True)
+    try:
+        with respx.mock() as router:
+            router.get(PRIMARY + "/v1/operations/authority").mock(
+                return_value=httpx.Response(
+                    200,
+                    json={"authority_id": AUTH},
+                    headers={"X-Acessilia-Authority-Id": AUTH},
+                )
+            )
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            router.get(PRIMARY + STATUS).mock(
+                return_value=httpx.Response(200, json=STATUS_FINISHED)
+            )
+            with _context(verify_authority=True), pytest.raises(
+                ToolboxRecoveryRequired
+            ):
+                await _run(client)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_non_terminal_lookup_is_inconclusive() -> None:
+    client = _client(reconcile=True)
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            router.get(PRIMARY + STATUS).mock(
+                return_value=httpx.Response(
+                    200,
+                    json={**STATUS_FINISHED, "state": "running", "terminal": False},
+                    headers={"X-Acessilia-Authority-Id": AUTH},
+                )
+            )
+            with _context(), pytest.raises(ToolboxRecoveryRequired):
+                await _run(client)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_operation_stays_terminal() -> None:
+    client = _client(reconcile=True)
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            router.get(PRIMARY + STATUS).mock(
+                return_value=httpx.Response(
+                    200,
+                    json={**STATUS_FINISHED, "state": "cancelled"},
+                    headers={"X-Acessilia-Authority-Id": AUTH},
+                )
+            )
+            with _context(), pytest.raises(ToolboxOperationCancelled):
+                await _run(client)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [
+        ("operation_cancelled", ToolboxOperationCancelled),
+        ("provider_output_invalid", ToolboxProviderOutputInvalid),
+        ("operation_wait_timeout", ToolboxTimeout),
+        ("provider_unavailable", ToolboxProviderUnavailable),
+        ("unexpected_code", ToolboxError),
+    ],
+)
+async def test_a_confirmed_failure_maps_every_terminal_code(code, error) -> None:
+    client = _client(reconcile=True)
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            router.get(PRIMARY + STATUS).mock(
+                return_value=httpx.Response(
+                    200,
+                    json={
+                        **STATUS_FINISHED,
+                        "state": "failed",
+                        "error": {"code": code, "message": "terminal"},
+                    },
+                    headers={"X-Acessilia-Authority-Id": AUTH},
+                )
+            )
+            with _context(), pytest.raises(error):
+                await _run(client)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_retained_result_that_did_not_succeed_is_inconclusive() -> None:
+    client = _client(reconcile=True)
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            router.get(PRIMARY + STATUS).mock(
+                return_value=httpx.Response(
+                    200,
+                    json=STATUS_FINISHED,
+                    headers={"X-Acessilia-Authority-Id": AUTH},
+                )
+            )
+            router.get(PRIMARY + RESULT).mock(
+                return_value=httpx.Response(
+                    200,
+                    json={**RESULT_SUCCEEDED, "status": "failed"},
+                    headers={"X-Acessilia-Authority-Id": AUTH},
+                )
+            )
+            with _context(), pytest.raises(ToolboxRecoveryRequired):
+                await _run(client)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"capability_version": 999}, id="capability-version"),
+        pytest.param({"provider": "another-provider"}, id="provider"),
+    ],
+)
+async def test_a_retained_result_from_another_contract_is_inconclusive(
+    overrides,
+) -> None:
+    client = _client(reconcile=True)
+    try:
+        with respx.mock() as router:
+            router.post(PRIMARY + EXECUTE).mock(
+                return_value=httpx.Response(504, json={"detail": "slow"})
+            )
+            router.get(PRIMARY + STATUS).mock(
+                return_value=httpx.Response(
+                    200,
+                    json=STATUS_FINISHED,
+                    headers={"X-Acessilia-Authority-Id": AUTH},
+                )
+            )
+            router.get(PRIMARY + RESULT).mock(
+                return_value=httpx.Response(
+                    200,
+                    json={**RESULT_SUCCEEDED, **overrides},
+                    headers={"X-Acessilia-Authority-Id": AUTH},
+                )
+            )
+            with _context(), pytest.raises(ToolboxRecoveryRequired):
+                await _run(client)
     finally:
         await client.close()
