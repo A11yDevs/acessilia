@@ -48,7 +48,24 @@ class MathEnricher:
     speaks a math block, labelled as a formula; ``verbalize_inline`` speaks a
     formula read inside a sentence. Implementations are duck-typed, so
     ``verbalize_inline`` is optional: without it inline spans get no speech.
+
+    ``handles_wire_preparation`` controls who prepares LaTeX for ``to_mathml``,
+    ``verbalize``, and ``verbalize_inline`` (#1128):
+
+    - ``False`` (default): legacy single-stage contract for standalone callers.
+      ``docstruct.canonical`` calls ``normalize`` first and applies
+      ``normalize_named_operators`` and ``speak_named_operators`` locally before
+      sending the expression to the enricher.
+    - ``True``: opt-in for backends (such as Toolbox ``math.convert@2`` /
+      ``math.verbalize@2``) that own outer-delimiter stripping and named-operator
+      preparation on the wire. ``docstruct.canonical`` still calls ``normalize``
+      for display text (``block["text"]`` / inline ``entry["latex"]``), skips
+      wire calls when that normalized display text is empty, and otherwise sends
+      raw whitespace-stripped LaTeX with document-level implicit-product marking
+      (``mark_implicit_products``) without double-stripping outer delimiters.
     """
+
+    handles_wire_preparation: bool = False
 
     def normalize(self, latex: str) -> str:
         return latex
@@ -202,6 +219,60 @@ def _promote_whole_inline_math(blocks: list[dict[str, Any]]) -> None:
         block["metadata"] = metadata
 
 
+def _math_wire_inputs(
+    raw: str,
+    display_latex: str,
+    math_enricher: "MathEnricher",
+    variables: frozenset[str],
+) -> tuple[str, str] | None:
+    """Return ``(mathml_latex, speech_latex)`` for ``math_enricher``, or ``None`` to skip."""
+    if getattr(math_enricher, "handles_wire_preparation", False):
+        if not display_latex:
+            return None
+        wire = mark_implicit_products(raw.strip(), variables)
+        return wire, wire
+    marked = mark_implicit_products(normalize_named_operators(display_latex), variables)
+    return marked, speak_named_operators(marked)
+
+
+def _enrich_math_block(
+    block: dict[str, Any],
+    math_enricher: "MathEnricher | None",
+    variables: frozenset[str],
+) -> None:
+    """Normalize a single math block and attach MathML and accessible speech."""
+    metadata = block.get("metadata") or {}
+    original = str(block.get("text") or "")
+    block["text"] = preserve_equation_number(original, metadata)
+    if block["text"] != original:
+        # A conversion carried in (a promoted span's) described the
+        # labelled text, so the number would show twice: redo it.
+        metadata.pop("mathml", None)
+        metadata.pop("verbalization", None)
+    if metadata:
+        block["metadata"] = metadata
+    raw = block.get("text", "")
+    latex = raw
+    if math_enricher is not None:
+        latex = math_enricher.normalize(raw)
+        block["text"] = latex
+        wire_inputs = _math_wire_inputs(raw, latex, math_enricher, variables)
+        if not metadata.get("mathml") and wire_inputs is not None:
+            mathml = math_enricher.to_mathml(wire_inputs[0])
+            if mathml:
+                block.setdefault("metadata", {})["mathml"] = mathml
+        if not block.get("alt_text"):
+            verbalization = metadata.get("verbalization")
+            if verbalization:
+                block["alt_text"] = verbalization
+            elif wire_inputs is not None:
+                block["alt_text"] = math_enricher.verbalize(wire_inputs[1])
+            else:
+                block["alt_text"] = ""
+    if equation_number(metadata):
+        block["alt_text"] = numbered_speech(str(block.get("alt_text") or latex), metadata)
+
+
 def _enrich_math_blocks(
     sections: list[dict[str, Any]],
     math_enricher: "MathEnricher | None" = None,
@@ -222,18 +293,23 @@ def _enrich_math_blocks(
 
     Invariant for those callers: ``metadata["mathml"]`` and
     ``metadata["verbalization"]`` must describe the block's text after the
-    enricher's ``normalize`` (the core's plan converts ``normalize_latex`` of
-    the same text). Nothing ties them to the text afterwards, so a producer
-    that converts another form of the LaTeX would ship MathML or speech that
-    does not match the formula.
+    enricher's ``normalize``. Nothing ties them to the text afterwards, so a
+    producer that converts another form of the LaTeX would ship MathML or
+    speech that does not match the formula.
 
     The LaTeX sent for MathML and speech marks the implicit products of the
     document's variables (``mark_implicit_products``), so ``h(12 + h)`` is
     spoken "h vezes", not "h de"; the block keeps its text unmarked.
-    ``variables`` are read once from every formula of the document. Recognized
-    named operators are normalized before that (``normalize_named_operators``),
-    and written for pt-BR speech (``speak_named_operators``), so
-    ``\\operatorname{D o m}`` is not read as a product of letters (#546).
+    ``variables`` are read once from every formula of the document. When
+    ``math_enricher.handles_wire_preparation`` is ``False`` (the default),
+    recognized named operators are also normalized locally
+    (``normalize_named_operators``) and written for pt-BR speech
+    (``speak_named_operators``), so ``\\operatorname{D o m}`` is not read as a
+    product of letters (#546). When it is ``True`` (#1128), ``normalize`` still
+    sets ``block["text"]``, empty normalized formulas skip wire calls, and
+    non-empty formulas send the raw post-``preserve_equation_number`` text
+    (whitespace-stripped and implicit-product-marked) so the backend strips
+    outer delimiters and prepares named operators once.
     """
     if not sections:
         return
@@ -245,34 +321,8 @@ def _enrich_math_blocks(
         for block in section.get("blocks", []):
             if math_enricher is not None:
                 _enrich_inline_math(block, math_enricher, inline_cache, variables)
-            if block.get("type") != "math":
-                continue
-            metadata = block.get("metadata") or {}
-            original = str(block.get("text") or "")
-            block["text"] = preserve_equation_number(original, metadata)
-            if block["text"] != original:
-                # A conversion carried in (a promoted span's) described the
-                # labelled text, so the number would show twice: redo it.
-                metadata.pop("mathml", None)
-                metadata.pop("verbalization", None)
-            if metadata:
-                block["metadata"] = metadata
-            latex = block.get("text", "")
-            if math_enricher is not None:
-                latex = math_enricher.normalize(latex)
-                block["text"] = latex
-                metadata = block.get("metadata") or {}
-                marked = mark_implicit_products(normalize_named_operators(latex), variables)
-                if not metadata.get("mathml"):
-                    mathml = math_enricher.to_mathml(marked)
-                    if mathml:
-                        block.setdefault("metadata", {})["mathml"] = mathml
-                if not block.get("alt_text"):
-                    block["alt_text"] = metadata.get("verbalization") or math_enricher.verbalize(
-                        speak_named_operators(marked)
-                    )
-            if equation_number(metadata):
-                block["alt_text"] = numbered_speech(str(block.get("alt_text") or latex), metadata)
+            if block.get("type") == "math":
+                _enrich_math_block(block, math_enricher, variables)
         _enrich_math_blocks(
             section.get("children", []), math_enricher, inline_cache, variables
         )
@@ -314,14 +364,15 @@ def _enrich_inline_math(
         if source not in cache:
             latex = math_enricher.normalize(source)
             entry = {"source": source, "latex": latex}
-            marked = mark_implicit_products(normalize_named_operators(latex), variables)
-            mathml = math_enricher.to_mathml(marked)
-            if mathml:
-                entry["mathml"] = mathml
-            verbalize_inline = getattr(math_enricher, "verbalize_inline", None)
-            speech = verbalize_inline(speak_named_operators(marked)) if verbalize_inline else ""
-            if speech:
-                entry["speech"] = speech
+            wire_inputs = _math_wire_inputs(source, latex, math_enricher, variables)
+            if wire_inputs is not None:
+                mathml = math_enricher.to_mathml(wire_inputs[0])
+                if mathml:
+                    entry["mathml"] = mathml
+                verbalize_inline = getattr(math_enricher, "verbalize_inline", None)
+                speech = verbalize_inline(wire_inputs[1]) if verbalize_inline else ""
+                if speech:
+                    entry["speech"] = speech
             cache[source] = entry
         entries[source] = dict(cache[source])
     metadata = block.get("metadata")

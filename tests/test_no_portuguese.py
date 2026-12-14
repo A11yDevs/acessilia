@@ -261,6 +261,7 @@ EXEMPT_STRINGS: list[tuple[str, str]] = [
     ("libs/docstruct/src/docstruct/text/named_operators.py", "maiúscula"),
     ("libs/docstruct/tests/test_named_operators.py", "domínio"),
     ("libs/docstruct/tests/test_named_operators.py", "Domínio"),
+    ("libs/docstruct/tests/test_canonical.py", "domínio"),
     ("libs/docstruct/README.md", "domínio"),
     ("tests/test_formula_enrichment.py", "domínio"),
     ("tests/test_formula_enrichment.py", "v m subscrito"),
