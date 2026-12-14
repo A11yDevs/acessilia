@@ -2,7 +2,7 @@
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](0030-providers-compete-per-capability.pt-br.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-23
 - **Components:** core, SDK, Toolbox
 - **Issues:** [#640](https://github.com/A11yDevs/acessilia/issues/640), [#818](https://github.com/A11yDevs/acessilia/issues/818), [#324](https://github.com/A11yDevs/acessilia/issues/324), [acessilia-toolbox#169](https://github.com/A11yDevs/acessilia-toolbox/issues/169)
