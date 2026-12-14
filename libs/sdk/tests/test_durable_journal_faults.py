@@ -85,7 +85,9 @@ async def test_intent_is_persisted_before_every_attempt_under_the_same_identity(
     client = _client(retries=1)
     try:
         with _router() as router:
-            attempts = iter([httpx.ReadTimeout("lost response"), httpx.Response(200, json=SUCCEEDED)])
+            # A connect error is provably pre-admission, so the bounded retry
+            # still exercises a fresh attempt id under the same operation id.
+            attempts = iter([httpx.ConnectError("refused"), httpx.Response(200, json=SUCCEEDED)])
 
             def execute(request: httpx.Request) -> httpx.Response:
                 order.append(f"send:{request.headers[OPERATION_ID_HEADER]}")

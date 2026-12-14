@@ -133,7 +133,8 @@ class OcrClient(ToolboxCapabilityClient):
 
 
 @pytest.mark.asyncio
-async def test_provider_timeout_keeps_the_existing_retry_policy():
+async def test_provider_timeout_is_not_retried():
+    """A retained terminal 504 is an outcome, not an availability blip (ADR-0044)."""
     client = OcrClient(
         base_url="http://primary.test", retries=1, retry_backoff_seconds=0,
     )
@@ -145,9 +146,9 @@ async def test_provider_timeout_keeps_the_existing_retry_policy():
                 httpx.Response(504, json={"code": "provider_timeout", "message": "slow"}),
                 httpx.Response(200, json={"status": "succeeded", "document": {}}),
             ])
-            result = await client._execute("document.ocr", artifact_id="artifact")
-            assert result["status"] == "succeeded"
-            assert route.call_count == 2
+            with pytest.raises(ToolboxTimeout):
+                await client._execute("document.ocr", artifact_id="artifact")
+            assert route.call_count == 1
     finally:
         await client.close()
 

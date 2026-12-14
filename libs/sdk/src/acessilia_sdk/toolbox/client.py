@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from functools import partial
 from typing import Any, ClassVar, TypeVar
+from urllib.parse import quote
 
 import httpx
 
@@ -38,15 +39,21 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxCapabilityNotFound,
     ToolboxError,
     ToolboxIncompatibleEndpoint,
+    ToolboxOperationCancelled,
+    ToolboxOperationFailed,
     ToolboxProviderNotFound,
+    ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxResourceNotFound,
     ToolboxTimeout,
     ToolboxUnavailable,
+    sent_before_failure,
 )
 from acessilia_sdk.toolbox.operation import (
+    EXPECTED_AUTHORITY_ID_HEADER,
     OperationAttemptInfo,
     OperationContext,
+    authority_ids_match,
     bind_authority,
     current_operation,
     operation_attempt,
@@ -60,6 +67,7 @@ from acessilia_sdk.toolbox.recovery import (
 from acessilia_sdk.toolbox.transport import (
     auth_headers,
     execute_capability,
+    json_object,
     raise_for_error,
 )
 
@@ -117,6 +125,14 @@ class ToolboxCapabilityClient:
     calls that send one or the other are unaffected. It is off by default, so
     a missing artifact is reported instead of silently re-uploaded.
 
+    ``reconcile_uncertain`` enables the authoritative reconciliation of an
+    uncertain ``:execute`` attempt (ADR-0044, #1199 D4): before considering a
+    resend, the client reads ``GET /v1/operations/{operation_id}`` from the
+    authority that received it, under the same operation identity and a fresh
+    attempt id. Enable it only when that operations surface is available.
+    Regardless of this flag an uncertain attempt is never blindly re-sent and
+    an operation call never fails over after dispatch.
+
     ``self._client`` and ``self.base_url`` address the **primary** endpoint
     only. A capability whose result must be fetched afterwards (an artifact)
     must use :meth:`_execute_on` and fetch it through the HTTP client it
@@ -145,6 +161,7 @@ class ToolboxCapabilityClient:
         retries: int = 0,
         retry_backoff_seconds: float = 0.5,
         resend_file_on_missing_artifact: bool = False,
+        reconcile_uncertain: bool = False,
         catalog_refresh_seconds: float = 60.0,
         catalog_stale_seconds: float = 900.0,
     ) -> None:
@@ -168,6 +185,7 @@ class ToolboxCapabilityClient:
         self.retries = retries
         self.retry_backoff_seconds = retry_backoff_seconds
         self.resend_file_on_missing_artifact = resend_file_on_missing_artifact
+        self.reconcile_uncertain = reconcile_uncertain
         self._clients = [
             httpx.AsyncClient(
                 base_url=endpoint.base_url,
@@ -269,6 +287,16 @@ class ToolboxCapabilityClient:
             ),
             check,
             idempotent=_idempotent(capability_id, version),
+            operation_call=True,
+            on_uncertain=(
+                (
+                    lambda http, exc: self._reconcile_execute(
+                        http, capability_id, provider, version, exc
+                    )
+                )
+                if self.reconcile_uncertain
+                else None
+            ),
         )
 
     async def _request_on(
@@ -414,6 +442,10 @@ class ToolboxCapabilityClient:
         *,
         idempotent: bool,
         missing_artifact_failover: bool = False,
+        operation_call: bool = False,
+        on_uncertain: (
+            Callable[[httpx.AsyncClient, ToolboxError], Awaitable[T]] | None
+        ) = None,
     ) -> tuple[httpx.AsyncClient, T]:
         """Run ``call`` on each endpoint in turn, with retries on each one.
 
@@ -425,6 +457,13 @@ class ToolboxCapabilityClient:
         attempt has been dispatched to an authority, an availability/timeout
         failure leaves admission uncertain and never silently fails over to
         another independent endpoint (#639).
+
+        ``operation_call`` marks an operation call (``:execute``): after an
+        attempt was dispatched, a failure that is not provably pre-admission
+        is never blindly re-sent, and the call never fails over to another
+        endpoint. ``on_uncertain``, when given, reconciles the original
+        identity instead -- or raises :class:`ToolboxRecoveryRequired` when it
+        cannot (#1199, D4).
 
         When the operation opted into live verification
         (``OperationContext.verify_authority``, #1084/#1085 AR-02), the
@@ -460,6 +499,12 @@ class ToolboxCapabilityClient:
                         retries=self.retries if idempotent else 0,
                         authority_id=confirmed or endpoint.authority_id,
                         on_dispatch=_mark_dispatched,
+                        strict_after_dispatch=operation_call,
+                        on_uncertain=(
+                            None
+                            if on_uncertain is None
+                            else lambda exc: on_uncertain(http, exc)
+                        ),
                     )
             except errors as exc:
                 if _blocks_failover(
@@ -467,6 +512,7 @@ class ToolboxCapabilityClient:
                     idempotent=idempotent,
                     identified=operation is not None,
                     dispatched=dispatched,
+                    operation_call=operation_call,
                 ):
                     raise
                 self._record_failover(causes, endpoint, exc)
@@ -512,11 +558,20 @@ class ToolboxCapabilityClient:
         retries: int,
         authority_id: str | None = None,
         on_dispatch: Callable[[], None] | None = None,
+        strict_after_dispatch: bool = False,
+        on_uncertain: Callable[[ToolboxError], Awaitable[T]] | None = None,
     ) -> T:
         """Call, re-sending after a timeout or an unavailable instance ``retries`` times.
 
         ``retries`` is passed per call, never written to ``self.retries``,
         so concurrent calls on one instance cannot change each other's policy.
+
+        With ``strict_after_dispatch`` (an operation call, #1199 D4), a
+        failure after the request left the client is never re-sent unless the
+        answer is provably pre-admission (the explicit 503 marker or a connect
+        failure). ``on_uncertain`` reconciles the original operation instead;
+        it must either return the authoritative result or raise, never fall
+        through to another attempt.
         """
         for attempt in range(retries + 1):
             try:
@@ -538,7 +593,14 @@ class ToolboxCapabilityClient:
                     if on_dispatch is not None:
                         on_dispatch()
                     return await attempt_call()
-            except FAILOVER_ERRORS:
+            except FAILOVER_ERRORS as exc:
+                if strict_after_dispatch and sent_before_failure(exc) is not False:
+                    # The authority may have admitted the operation: a second
+                    # :execute without an authoritative reconciliation would be
+                    # a blind resend (ADR-0019, ADR-0044, #1199 D4).
+                    if on_uncertain is not None:
+                        return await on_uncertain(exc)
+                    raise
                 if attempt == retries:
                     raise
             await _sleep(self._backoff(attempt))
@@ -548,6 +610,53 @@ class ToolboxCapabilityClient:
         """Exponential delay with equal jitter, so retries do not move in lockstep."""
         delay = self.retry_backoff_seconds * 2**attempt
         return delay / 2 + random.uniform(0, delay / 2)
+
+    async def _reconcile_execute(
+        self,
+        http: httpx.AsyncClient,
+        capability_id: str,
+        provider: str,
+        version: int | None,
+        exc: ToolboxError,
+    ) -> dict[str, Any]:
+        """Reconcile one uncertain ``:execute`` attempt before any resend (#1199 D4).
+
+        Reads ``GET /v1/operations/{operation_id}`` from the authority that
+        received the attempt, keeping the original ``operation_id`` and using
+        a fresh ``attempt_id`` for the read (ADR-0019). A confirmed terminal
+        outcome is consumed under that identity: a success retrieves the
+        retained result (no second ``:execute``), a failure propagates its
+        typed error and a cancellation stays terminal. Anything else -- a bare
+        or authoritative empty ``404``, a query outage, a transport failure,
+        a non-terminal state or an unverifiable body -- is inconclusive and
+        raises :class:`ToolboxRecoveryRequired`, so the Core can replan from an
+        explicit uncertain outcome without executing anything again
+        (ADR-0044).
+        """
+        operation = current_operation()
+        if operation is None or not operation.operation_id:
+            # No identity to reconcile: never resend. The original uncertain
+            # error keeps its evidence (``sent_before_failure``), which is what
+            # the Core already turns into an explicit uncertain outcome.
+            raise exc
+        operation_path = f"/v1/operations/{quote(operation.operation_id, safe='')}"
+        payload = await _read_operation(http, operation_path, operation, exc)
+        _verify_operation_capability(payload, capability_id, provider, version, exc)
+        state = _terminal_operation_state(payload, exc)
+        if state == "cancelled":
+            raise ToolboxOperationCancelled(
+                f"Operation {operation.operation_id!r} was cancelled at its authority"
+            ) from exc
+        if state == "failed":
+            raise _confirmed_operation_failure(payload)
+        # finished: the retained result is the authoritative answer, never a resend.
+        result = await _read_operation(
+            http, f"{operation_path}/result", operation, exc
+        )
+        if result.get("status") != "succeeded":
+            raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
+        _verify_operation_capability(result, capability_id, provider, version, exc)
+        return result
 
     async def _execute_once(
         self,
@@ -672,12 +781,143 @@ def _failover_error_types(
 
 
 def _blocks_failover(
-    exc: ToolboxError, *, idempotent: bool, identified: bool, dispatched: bool
+    exc: ToolboxError,
+    *,
+    idempotent: bool,
+    identified: bool,
+    dispatched: bool,
+    operation_call: bool = False,
 ) -> bool:
-    """Block cross-authority failover when non-idempotent or after uncertain admission."""
-    return isinstance(exc, FAILOVER_ERRORS) and (
-        not idempotent or (identified and dispatched)
-    )
+    """Block cross-authority failover when non-idempotent or after uncertain admission.
+
+    An operation call (``:execute``) never fails over after dispatch unless the
+    failure is provably pre-admission: independent deployments share no
+    operational record, so another endpoint cannot settle what the original
+    one may already have admitted (#1199 D4).
+    """
+    if not isinstance(exc, FAILOVER_ERRORS):
+        return False
+    if not idempotent or (identified and dispatched):
+        return True
+    return operation_call and dispatched and sent_before_failure(exc) is not False
+
+
+_TERMINAL_OPERATION_STATES = frozenset({"finished", "failed", "cancelled"})
+#: Candidate operations profile this SDK speaks (ADR-0044).
+_OPERATIONS_CONTRACT_VERSION = "operations.v1-candidate"
+
+
+def _operation_read_headers(operation: OperationContext) -> dict[str, str]:
+    """Headers of one authoritative read: same identity, fresh attempt id."""
+    headers = operation_headers()
+    if operation.authority_id:
+        headers[EXPECTED_AUTHORITY_ID_HEADER] = operation.authority_id
+    return headers
+
+
+def _verify_operation_read(
+    response: httpx.Response,
+    payload: Mapping[str, Any],
+    operation: OperationContext,
+) -> str | None:
+    """Why a ``GET /operations/{id}`` body cannot be trusted, or ``None``."""
+    try:
+        check_operation_response_authority(
+            response, operation, base_url=str(response.request.url)
+        )
+    except ToolboxError as error:
+        return f"authority not confirmed: {error}"
+    if payload.get("operation_id") != operation.operation_id:
+        return "response operation_id does not match"
+    if operation.authority_id and not authority_ids_match(
+        operation.authority_id, payload.get("authority_id")
+    ):
+        return "response authority_id does not match"
+    if payload.get("contract_version") != _OPERATIONS_CONTRACT_VERSION:
+        return "response contract_version does not match"
+    if payload.get("task_id", operation.task_id) != operation.task_id:
+        return "response task_id does not match"
+    if "state" in payload and type(payload.get("terminal")) is not bool:
+        return "unknown operation state"
+    return None
+
+
+async def _read_operation(
+    http: httpx.AsyncClient,
+    path: str,
+    operation: OperationContext,
+    exc: ToolboxError,
+) -> dict[str, Any]:
+    """One authoritative read under the original identity and a fresh attempt id."""
+    try:
+        with operation_attempt():
+            response = await http.get(path, headers=_operation_read_headers(operation))
+    except httpx.RequestError as error:
+        raise ToolboxRecoveryRequired("uncertain_outcome") from error
+    payload = json_object(response)
+    if response.status_code != 200:
+        raise ToolboxRecoveryRequired(
+            "uncertain_outcome", http_status=response.status_code
+        ) from exc
+    problem = _verify_operation_read(response, payload, operation)
+    if problem is not None:
+        raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
+    return payload
+
+
+def _terminal_operation_state(
+    payload: Mapping[str, Any], exc: ToolboxError
+) -> str:
+    """The confirmed terminal state, or an explicit uncertain outcome."""
+    state, terminal = payload.get("state"), payload.get("terminal")
+    if (
+        terminal is not True
+        or not isinstance(state, str)
+        or state not in _TERMINAL_OPERATION_STATES
+    ):
+        raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
+    return state
+
+
+def _verify_operation_capability(
+    payload: Mapping[str, Any],
+    capability_id: str,
+    provider: str,
+    version: int | None,
+    exc: ToolboxError,
+) -> None:
+    """Refuse a body that cannot be this capability's answer.
+
+    ``recover_result`` already requires every one of these fields, so
+    reconciliation accepts nothing weaker: a retained result (or status) that
+    names another capability, contract version or provider is inconclusive,
+    never consumed as this operation's outcome (RV-01).
+    """
+    spec = selected_capability(capability_id, version)
+    if spec is None or any((
+        payload.get("capability") != f"{capability_id}@{spec.contract_version}",
+        payload.get("capability_version") != spec.contract_version,
+        payload.get("provider") != provider,
+    )):
+        raise ToolboxRecoveryRequired("uncertain_outcome", http_status=200) from exc
+
+
+def _confirmed_operation_failure(payload: Mapping[str, Any]) -> ToolboxError:
+    """The typed error of a confirmed terminal failure, never an availability retry."""
+    error = payload.get("error")
+    error = error if isinstance(error, Mapping) else payload
+    code = error.get("code")
+    message = error.get("message") or "the operation failed at its authority"
+    detail = f"Operation failed at its authority: {code or 'unknown'} ({message})"
+    if code == "operation_cancelled":
+        return ToolboxOperationCancelled(detail)
+    if code == "provider_output_invalid":
+        return ToolboxProviderOutputInvalid(detail)
+    # Every other authority-terminal code is terminal evidence. Keeping it as a
+    # ToolboxTimeout/ToolboxProviderUnavailable would make the Core journal
+    # leave the operation unresolved and retry a record that is already final
+    # (RV-03), so the typed code travels on one terminal marker instead.
+    return ToolboxOperationFailed(detail, code=str(code) if code else None)
 
 
 def _missing_artifact_error(

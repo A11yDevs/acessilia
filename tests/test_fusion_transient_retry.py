@@ -88,23 +88,22 @@ def _ok(provider: str) -> httpx.Response:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["docling", "mineru"])
 @pytest.mark.parametrize("status", [503, 504])
-async def test_transient_failure_recovers_without_repeating_success(
-    source, provider, status
-):
+async def test_an_uncertain_extraction_is_not_retried(source, provider, status):
+    """After dispatch an unmarked 503/504 is uncertain: one attempt, then fallback."""
+    other = "mineru" if provider == "docling" else "docling"
     with respx.mock() as router:
         calls = mock_toolbox(
             router,
             lambda p, n: httpx.Response(status, json={"detail": "busy"})
-            if p == provider and n == 1
+            if p == provider
             else _ok(p),
         )
         result = await extract_fused(
             source, primary_provider="docling", secondary_provider="mineru",
             toolbox=toolbox_config(),
         )
-    assert result["provider"] == "docling+mineru"
-    assert calls[provider] == 2
-    assert calls["mineru" if provider == "docling" else "docling"] == 1
+    assert result["provider"] == other
+    assert calls == {provider: 1, other: 1}
 
 
 @pytest.mark.asyncio
@@ -152,7 +151,7 @@ async def test_unexpected_error_is_propagated_without_retry(monkeypatch, source)
 
 
 @pytest.mark.asyncio
-async def test_persistent_transient_failure_keeps_single_provider_fallback(source):
+async def test_persistent_transient_failure_falls_back_without_retrying(source):
     with respx.mock() as router:
         calls = mock_toolbox(
             router,
@@ -165,11 +164,11 @@ async def test_persistent_transient_failure_keeps_single_provider_fallback(sourc
             toolbox=toolbox_config(),
         )
     assert result["provider"] == "mineru"
-    assert calls == {"docling": 2, "mineru": 1}
+    assert calls == {"docling": 1, "mineru": 1}
 
 
 @pytest.mark.asyncio
-async def test_both_persistently_unavailable_stop_after_the_retries(source):
+async def test_both_persistently_unavailable_stop_after_one_attempt(source):
     with respx.mock() as router:
         calls = mock_toolbox(
             router, lambda p, n: httpx.Response(503, json={"detail": "down"})
@@ -179,7 +178,7 @@ async def test_both_persistently_unavailable_stop_after_the_retries(source):
                 source, primary_provider="docling", secondary_provider="mineru",
                 toolbox=toolbox_config(),
             )
-    assert calls == {"docling": 2, "mineru": 2}
+    assert calls == {"docling": 1, "mineru": 1}
 
 
 @pytest.mark.asyncio

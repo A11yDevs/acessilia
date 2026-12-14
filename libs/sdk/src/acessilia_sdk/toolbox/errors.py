@@ -147,6 +147,22 @@ class ToolboxOperationCancelled(ToolboxError):
     """
 
 
+class ToolboxOperationFailed(ToolboxError):
+    """The operation authority confirmed a terminal failure (#1199 RV-03).
+
+    This is confirmed terminal evidence, not provider unavailability: the
+    Core journal finalizes the operation as ``failed`` instead of leaving it
+    ``unresolved`` for a recovery that could only re-read a terminal record.
+    ``code`` is the authority's own terminal error code, kept for diagnosis;
+    the pre-admission admission marker is deliberately absent, so no retry or
+    failover is granted.
+    """
+
+    def __init__(self, *args: object, code: str | None = None) -> None:
+        super().__init__(*args)
+        self.code = code
+
+
 class ToolboxDatasetNotFound(ToolboxResourceNotFound):
     """The requested Toolbox dataset does not exist (HTTP 404, ``dataset_not_found``)."""
 
@@ -263,6 +279,7 @@ __all__ = [
     "ToolboxInvalidInput",
     "ToolboxItemNotFound",
     "ToolboxOperationCancelled",
+    "ToolboxOperationFailed",
     "ToolboxOperationNotFound",
     "ToolboxOperationWaitTimeout",
     "ToolboxProviderNotBound",

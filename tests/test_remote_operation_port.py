@@ -20,6 +20,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxError,
     ToolboxInvalidInput,
     ToolboxOperationCancelled,
+    ToolboxOperationFailed,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxResourceNotFound,
@@ -135,6 +136,9 @@ def test_a_failure_before_any_dispatch_is_never_marked_finished_or_submitted():
         # authoritative enough to finalize.
         (ToolboxOperationCancelled("cancelled"), "cancelled"),
         (ToolboxProviderOutputInvalid("bad output"), "failed"),
+        # A confirmed terminal failure read from the operation authority
+        # (#1199 RV-03): the journal is finalized, not left unresolved.
+        (ToolboxOperationFailed("terminal", code="provider_timeout"), "failed"),
         # Inconclusive query/attempt: an admission may still commit behind
         # these, so identity and uncertainty are preserved (#1084 AR-03).
         # ToolboxInvalidInput (400 invalid_input) belongs here, not above:

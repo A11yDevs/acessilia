@@ -55,7 +55,18 @@ async def test_upload_and_extraction_choose_endpoints_independently(
             assert parse_qs(request.content.decode())["artifact_id"] == [artifact_id]
             assert "multipart/form-data" not in request.headers.get("content-type", "")
             if fail:
-                return httpx.Response(503, json={"code": "provider_unavailable"})
+                # A marked refusal is provably pre-admission, the one answer
+                # that still fails over after #1199 D4.
+                return httpx.Response(
+                    503,
+                    json={
+                        "code": "provider_unavailable",
+                        "details": {
+                            "admission_committed": False,
+                            "refusal_stage": "pre_admission",
+                        },
+                    },
+                )
             if artifact_id not in stored:
                 return httpx.Response(404, json={"code": "artifact_not_found"})
             return httpx.Response(
@@ -169,7 +180,18 @@ async def test_direct_file_extraction_does_not_require_shared_artifact_storage(
             )
             execute_a = router.post(A + f"/v1/capabilities/{CAPABILITY}:execute")
             if primary_unavailable:
-                execute_a.respond(503, json={"code": "provider_unavailable"})
+                # A marked refusal is provably pre-admission, so the endpoint
+                # affinity below is still exercised under #1199 D4.
+                execute_a.respond(
+                    503,
+                    json={
+                        "code": "provider_unavailable",
+                        "details": {
+                            "admission_committed": False,
+                            "refusal_stage": "pre_admission",
+                        },
+                    },
+                )
             else:
                 execute_a.mock(side_effect=extract)
             execute_b = router.post(B + f"/v1/capabilities/{CAPABILITY}:execute").mock(
