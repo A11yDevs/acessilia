@@ -6,13 +6,15 @@
 - **Canonical repository and path** `A11yDevs/acessilia:docs/aep/AEP-0003-closed-loop-planning.md`
 - **Tracking issue** [Core #640]
 - **Target release** Core 0.3.0
-- **Owner and affected domains** #640 owns Core logical planning/consumption; the application owns persistence adapters, #632 the observation contract, #639 correlation/delivery and Toolbox #255 operational authority. Architectural planning owner: Marcelo Akira; communicate Applications effects to Jonatha and Observability/Evaluation effects to Eduardo under [human governance until 1.0.0 (#1077)]. Each area decides autonomously without internal/collective approval; backup contacts are referential. Preserve independent reviews, risk-proportionate assessment, existing technical gates and human merge.
+- **Owner and affected domains** #640 owns Core logical planning/consumption; the application owns persistence adapters, #632 the observation contract, #639 correlation/delivery and Toolbox #322 operational authority. Architectural planning owner: Marcelo Akira; communicate Applications effects to Jonatha and Observability/Evaluation effects to Eduardo under [human governance until 1.0.0 (#1077)]. Each area decides autonomously without internal/collective approval; backup contacts are referential. Preserve independent reviews, risk-proportionate assessment, existing technical gates and human merge.
 - **Decision record location** [Core AEP index](https://github.com/A11yDevs/acessilia/blob/e586799acbe96033e1ecb1cf2ceee773491bbe21/docs/aep/README.md) and #640 will link any future human baseline decision in the documentation PR. This AEP has no accepted baseline.
 - **Evidence cutoff and sources** Product baseline Core `0a0643c534fb8d68dde6cccb44818c85e1e216b4`; integrated [PR #1101] documentary base at `e586799acbe96033e1ecb1cf2ceee773491bbe21`, preserving the #1099 merge, domain autonomy and reserved IDs; recoverable [S735] / [S640] sources at `03a472278222bb28ca5d8ea9b4333d460fb43d27`. [AEP-0001 R1 ratification] is recorded; [R1 integration/equivalence] is verified and establishes the official planning baseline, with RV-01 resolved. This AEP remains Proposed, with no inferred own acceptance.
 
 ## 1. Objective, constraints and scope
 
-Qualify #640's contribution to G08 under static `obligations@2.4`, using **PL-01–PL-07 in [S640], tracked in [Core #640]** as the delivery and own-acceptance source. This AEP is Proposed, revision R1 Draft; it references those criteria without duplicating their specification. [Core #735] and [AEP-0002] retain integrated qualification and global acceptance. [Core #639] / [AEP-0001] and [Toolbox #255] retain separate client and operational acceptance.
+Qualify #640's contribution to G08 under static `obligations@2.4`, using **PL-01–PL-07 in [S640], tracked in [Core #640]** as the delivery and own-acceptance source. This AEP is Proposed, revision R1 Draft; it references those criteria without duplicating their specification. [Core #735] and [AEP-0002] retain integrated qualification and global acceptance. [Core #639] / [AEP-0001] and [Toolbox #322] retain separate client and operational acceptance.
+
+The former Toolbox #255 was closed on 2026-12-12; its remaining G07 integration work is tracked in [Toolbox #322].
 
 Preserve `PlanningEngine`, bootstrap knowledge acquisition, [ADR-0036] selective formula invalidation, [ADR-0026] canonical export, job goals apart from a selected plan, and F8/F9 conservative recovery. F8 local wait expiry is non-terminal and grants no new execution. Causal planning stays experimental; dynamic composition, bootstrap elimination, provider competition, hierarchical planning, full reference-only control and systematic optimization remain later work.
 
@@ -41,7 +43,7 @@ The detailed positive/negative cases are frozen in [S640]; tracking remains in [
 | PL-06 — #640 logical scenario; #735 integration | For the approved consequence case, prove accepted observation → persisted effect/progress → changed symbolic state → newly generated valid plan, preserving the accepted effect; independent fixtures qualify the logical boundary and supply its trace to the real #735 run. No-alternative termination is an additional case, not a substitute for the new plan. | Approved capability/provider/output semantics and complementary case; the real run additionally needs compatible published #639/Toolbox deliverables and belongs only in #735. |
 | PL-07 — #640 reproducible evidence | Identified corpus/configuration, declared backends/contracts/catalogue modes, independent oracles, predefined tolerances, intentional differences and viability limits. | Executor-owned regression evidence and applicable #370 minimum measurements; broader research remains outside acceptance. |
 
-Dependencies are contracts, decisions, adapters, fixtures and exercised revisions. Formal closure of #639, #255 or #908, integrated qualification and release publication are not prerequisites for #640's own acceptance. Independent fixture-based work can proceed within its authorization; the affected PL-02 implementation cannot infer unresolved S1–S5 choices.
+Dependencies are contracts, decisions, adapters, fixtures and exercised revisions. Formal closure of #639, #322 or #908, integrated qualification and release publication are not prerequisites for #640's own acceptance. Independent fixture-based work can proceed within its authorization; the affected PL-02 implementation cannot infer unresolved S1–S5 choices.
 
 ## 3. Evidence references and limits
 
@@ -57,7 +59,7 @@ Dependencies are contracts, decisions, adapters, fixtures and exercised revision
 
 ## 4. Own acceptance, integration and transition
 
-#640's own acceptance requires PL-01–PL-07's applicable logical tests, real persistence-boundary evidence, approved profile/backend matrix, documented exceptions, regression/differential results and explicit gaps. Supply this package as the #640 contribution to G08. #639 separately proves client/lifecycle interoperability; Toolbox #255 separately proves operational ownership and recovery.
+#640's own acceptance requires PL-01–PL-07's applicable logical tests, real persistence-boundary evidence, approved profile/backend matrix, documented exceptions, regression/differential results and explicit gaps. Supply this package as the #640 contribution to G08. #639 separately proves client/lifecycle interoperability; Toolbox #322 separately proves operational ownership and recovery.
 
 Link that package to the **single shared G07/G08 evidence record in [Core #735]**, also referenced by [AEP-0002]. No second run register is created here. #735 requires actual compatible Core/SDK/Toolbox/provider/contracts/storage, an actual selected remote call, operational recovery, logical commitment and the approved consequence-driven new-plan case; explicit bounded termination is additionally exercised where no valid alternative remains. A pre-recognition discovery plan or releasing an existing planned step alone does not prove a new plan derived from durable acceptance. The shared package may contain multiple scenarios/artifacts, each identifying the compatible frozen combination actually exercised; do not combine incompatible revisions to claim the integrated chain. The PL-06 case requires accepted observation → changed symbolic state → newly generated plan; bounded termination in another case does not substitute for it.
 
@@ -72,7 +74,7 @@ ID allocation and autonomous #1077 responsibility are already recorded in the [r
 [Core #1077]: https://github.com/A11yDevs/acessilia/issues/1077
 [Core #1003]: https://github.com/A11yDevs/acessilia/issues/1003
 [Core #940]: https://github.com/A11yDevs/acessilia/issues/940
-[Toolbox #255]: https://github.com/A11yDevs/acessilia-toolbox/issues/255
+[Toolbox #322]: https://github.com/A11yDevs/acessilia-toolbox/issues/322
 [Toolbox #260]: https://github.com/A11yDevs/acessilia-toolbox/pull/260
 [Core #1098]: https://github.com/A11yDevs/acessilia/pull/1098
 [#1089]: https://github.com/A11yDevs/acessilia/pull/1089
