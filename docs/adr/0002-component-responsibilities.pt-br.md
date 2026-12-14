@@ -6,7 +6,7 @@ Também disponível em **inglês (EUA)**: [English version](0002-component-respo
 - **Data:** 2026-10-18
 - **Componentes:** core, SDK, docstruct, Toolbox
 - **Issues:** [#150](https://github.com/A11yDevs/acessilia/issues/150), [#152](https://github.com/A11yDevs/acessilia/issues/152), [#712](https://github.com/A11yDevs/acessilia/issues/712)
-- **Emendada pela:** [ADR-0017](0017-operational-sdk-and-agentic-core.pt-br.md) (a linha do SDK e as perguntas de "onde fica o código novo?")
+- **Emendada pelas:** [ADR-0017](0017-operational-sdk-and-agentic-core.pt-br.md) (a linha do SDK e as perguntas de "onde fica o código novo?") e [ADR-0028](0028-operational-execution-in-the-toolbox.pt-br.md) (a computação documental roda na Toolbox)
 
 ## Contexto
 

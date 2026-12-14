@@ -6,7 +6,7 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 - **Date:** 2026-10-18
 - **Components:** core, SDK, docstruct, Toolbox
 - **Issues:** [#150](https://github.com/A11yDevs/acessilia/issues/150), [#152](https://github.com/A11yDevs/acessilia/issues/152), [#712](https://github.com/A11yDevs/acessilia/issues/712)
-- **Amended by:** [ADR-0017](0017-operational-sdk-and-agentic-core.md) (the SDK's row and the "where does new code go?" questions)
+- **Amended by:** [ADR-0017](0017-operational-sdk-and-agentic-core.md) (the SDK's row and the "where does new code go?" questions) and [ADR-0028](0028-operational-execution-in-the-toolbox.md) (document computation runs in the Toolbox)
 
 ## Context
 

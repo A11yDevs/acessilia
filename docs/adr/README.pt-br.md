@@ -43,7 +43,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0025](0025-format-catalogue-ownership.pt-br.md) | Compartilhar identidade e entrega de formatos com plano do worker | Aceita |
 | [0026](0026-strict-canonical-export-gate.pt-br.md) | Validar o schema canônico no gate de exportação do Core | Aceita |
 | [0027](0027-mcp-core-toolbox-contract.pt-br.md) | Contratos versionados de capacidades, invocados por MCP, entre o core e a Toolbox | Proposta |
-| [0028](0028-operational-execution-in-the-toolbox.pt-br.md) | Toda computação documental roda na Toolbox | Proposta |
+| [0028](0028-operational-execution-in-the-toolbox.pt-br.md) | Toda computação documental roda na Toolbox | Aceita |
 | [0029](0029-symbolic-core-every-step-planned.pt-br.md) | O core planeja e coordena: todo passo semântico do workflow é planejado | Aceita |
 | [0030](0030-providers-compete-per-capability.pt-br.md) | Providers competem por capacidade; as suítes de estrutura ficam estruturais | Aceito |
 | [0031](0031-job-goals-and-plan-selection.pt-br.md) | Metas do job sobrevivem à seleção de um plano | Aceita |

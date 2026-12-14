@@ -7,6 +7,7 @@ Também disponível em **inglês (EUA)**: [English version](0017-operational-sdk
 - **Componentes:** core, SDK, docstruct, Toolbox
 - **Issues:** [#470](https://github.com/A11yDevs/acessilia/issues/470), [#402](https://github.com/A11yDevs/acessilia/issues/402)
 - **Emenda:** [ADR-0002](0002-component-responsibilities.pt-br.md) (a linha do SDK e as perguntas de "onde fica o código novo?"); esclarece a [ADR-0003](0003-remote-only-operational-capabilities.pt-br.md) e complementa a [ADR-0016](0016-core-package.pt-br.md)
+- **Emendada pela:** [ADR-0028](0028-operational-execution-in-the-toolbox.pt-br.md) (operações executadas pelo chamador)
 
 ## Contexto
 

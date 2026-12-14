@@ -2,7 +2,7 @@
 
 Também disponível em **inglês (EUA)**: [English version](0028-operational-execution-in-the-toolbox.md)
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 2026-11-22
 - **Componentes:** core, SDK, docstruct, Toolbox
 - **Issues:** [#735](https://github.com/A11yDevs/acessilia/issues/735), [#632](https://github.com/A11yDevs/acessilia/issues/632), [#639](https://github.com/A11yDevs/acessilia/issues/639), relacionada: [#656](https://github.com/A11yDevs/acessilia/issues/656)
