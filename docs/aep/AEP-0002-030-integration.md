@@ -14,7 +14,7 @@
 
 Coordinate the 0.3.0 deliverables and their integration cuts using [S735]'s G01–G10, tracked in [Core #735]. This AEP is Proposed, revision R1 Draft. #735 retains progress, the gate evidence index, unresolved conditions and the maintainer's global acceptance decision. Executor plans retain their own deliverables and acceptance; this document references them without replacing their checklists or creating another evidence register.
 
-Preserve Core ownership of workflow, valid planning, logical state and result acceptance; Toolbox ownership of operational document computation and outcome; and independent Docstruct. REST is primary. The supported planning baseline is `obligations@2.4`, with bootstrap and [ADR-0036] preserved. Qualify one representative durable asynchronous slice under the revised DN-06 in [Core #1068]. `math.recognize@2` through `formula-recognizer`, with `rapid-latex-ocr` as the 0.3.0 provider, is the preliminary candidate; compatible versions and the minimal complementary case require a human decision.
+Preserve Core ownership of workflow, valid planning, logical state and result acceptance; Toolbox ownership of operational document computation and outcome; and independent Docstruct. REST is primary. The supported planning baseline is `obligations@2.4`, with bootstrap and [ADR-0036] preserved. Qualify one representative durable asynchronous slice under the revised DN-06 in [Core #1068]. `math.recognize@2` through `formula-recognizer` is the preliminary candidate, with `docling-math`, `pp-formulanet` and `rapid-latex-ocr` available as providers; the final provider, compatible versions and the minimal complementary case require a human decision.
 
 Dynamic fragment composition, causal-profile promotion, bootstrap elimination, full reference-only control, provider competition, hierarchical planning and systematic optimization remain outside this acceptance. Synchronous/asynchronous delivery does not determine PDDL participation.
 
@@ -32,7 +32,7 @@ The [Core Constitution], [Toolbox Constitution], applicable accepted ADRs and ow
 | Minimum reproducible viability evidence | [Core #370] (milestone proposal pending) | Identified corpus, configuration, versions and agreed measurements/limits; no broader optimization prerequisite. |
 | Frozen integration candidate | [Core #735] | Compatible exercised revisions of the above deliverables, linked evidence and declared transition/rollback. Issue closure and release publication are separate cuts. |
 
-The former Toolbox #255 was closed on 2026-12-12; its remaining G07 integration work is tracked in [Toolbox #322].
+The former Toolbox #255 was closed on 2026-12-12; its remaining G07 integration work is tracked in [Toolbox #322], which covers only G07. G05 remains under the Toolbox runtime owner's authority.
 
 ## 3. G01–G10 matrix and evidence index
 
@@ -44,7 +44,7 @@ The full criteria and mandatory fault scenarios are frozen in [S735]; tracking a
 | G02 — Operational migration | #804, #643; capability owners | All supported reachable operational paths execute remotely or are demonstrably retired; negative failure/cancellation/fallback evidence → #735 G02. |
 | G03 — Docstruct boundary | #758, #804, #639; Docstruct owner | Symbol-by-purpose inventory, direct/indirect guards and G02 behavior; justified vocabulary/contract uses and library independence → #735 G03. |
 | G04 — Client SDK | #639 | Isolated installed client, no operational compositions, supported aliases/bindings/typed errors and recovery → #735 G04. |
-| G05 — Runtime independence | Toolbox #322; Docstruct owner | Runtime installation/tests without Core/client SDK, directional guards and compatible Docstruct pin → #735 G05. |
+| G05 — Runtime independence | Toolbox runtime owner; Docstruct owner | Runtime installation/tests without Core/client SDK, directional guards and compatible Docstruct pin → #735 G05. |
 | G06 — Contracts | #632, #639, #908; Toolbox contract owners | One authoritative source per contract, published versions/validators, lifecycle interoperability and historical adapter evidence → #735 G06. |
 | G07 — Durable execution | Toolbox #322, #639 | Actual durable lifecycle, recovery, cancellation, bounded physical concurrency and correlated delivery → the **one shared G07/G08 record in #735**. |
 | G08 — Closed-loop planning | #640 | `obligations@2.4`, bootstrap/ADR-0036, valid binding, durable idempotent effects and bounded replanning/termination → that **same G07/G08 record**. |

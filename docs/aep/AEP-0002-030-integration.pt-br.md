@@ -14,7 +14,7 @@
 
 Coordenar os entregáveis da 0.3.0 e seus cortes de integração usando G01–G10 de [S735], acompanhados na [Core #735]. Esta AEP está Proposed, revisão R1 Draft. A #735 preserva progresso, índice de evidências dos gates, condições abertas e decisão de aceite global do mantenedor. Os planos executores preservam seus entregáveis e aceites próprios; este documento os referencia sem substituir suas listas nem criar outro registro de evidências.
 
-Preservar a responsabilidade do Core por workflow, planejamento válido, estado lógico e aceite de resultados; da Toolbox pelo processamento documental operacional e seu desfecho; e a independência do Docstruct. REST é primário. A baseline suportada é `obligations@2.4`, preservando bootstrap e [ADR-0036]. Qualificar uma fatia assíncrona durável representativa sob a DN-06 revisada da [Core #1068]. `math.recognize@2` por `formula-recognizer`, com `rapid-latex-ocr` como provider da 0.3.0, é a candidata preliminar; versões compatíveis e o caso complementar mínimo exigem decisão humana.
+Preservar a responsabilidade do Core por workflow, planejamento válido, estado lógico e aceite de resultados; da Toolbox pelo processamento documental operacional e seu desfecho; e a independência do Docstruct. REST é primário. A baseline suportada é `obligations@2.4`, preservando bootstrap e [ADR-0036]. Qualificar uma fatia assíncrona durável representativa sob a DN-06 revisada da [Core #1068]. `math.recognize@2` por `formula-recognizer` é a candidata preliminar, com `docling-math`, `pp-formulanet` e `rapid-latex-ocr` disponíveis como providers; o provider final, versões compatíveis e o caso complementar mínimo exigem decisão humana.
 
 Composição dinâmica de fragmentos, promoção do perfil causal, eliminação do bootstrap, controle integral por referências, competição de providers, planejamento hierárquico e otimização sistemática permanecem fora deste aceite. Entrega síncrona/assíncrona não determina participação em PDDL.
 
@@ -32,7 +32,7 @@ A [Constituição do Core], a [Constituição da Toolbox], ADRs aceitas aplicáv
 | Evidência mínima reprodutível de viabilidade | [Core #370] (proposta de milestone pendente) | Corpus, configuração, versões e medições/limites acordados identificados; sem exigir otimização mais ampla. |
 | Candidata congelada de integração | [Core #735] | Revisões compatíveis exercitadas dos entregáveis acima, evidências vinculadas e transição/rollback declarados. Fechamento de issue e publicação da release são cortes separados. |
 
-A antiga Toolbox #255 foi encerrada em 2026-12-12; seu trabalho residual de integração G07 está acompanhado na [Toolbox #322].
+A antiga Toolbox #255 foi encerrada em 2026-12-12; seu trabalho residual de integração G07 está acompanhado na [Toolbox #322], que cobre apenas G07. O G05 permanece sob a autoridade do dono do runtime da Toolbox.
 
 ## 3. Matriz G01–G10 e índice de evidências
 
@@ -44,7 +44,7 @@ Critérios completos e cenários obrigatórios de falha estão fixados em [S735]
 | G02 — Migração operacional | #804, #643; donos de capacidades | Todos os caminhos operacionais suportados alcançáveis executam remotamente ou estão comprovadamente retirados; evidência negativa de falha/cancelamento/fallback → #735 G02. |
 | G03 — Fronteira Docstruct | #758, #804, #639; dono do Docstruct | Inventário por símbolo/finalidade, guardas diretas/indiretas e comportamento G02; usos justificados de vocabulário/contrato e independência da biblioteca → #735 G03. |
 | G04 — SDK cliente | #639 | Cliente instalado isoladamente, sem composições operacionais, aliases/bindings/erros tipados suportados e recuperação → #735 G04. |
-| G05 — Independência do runtime | Toolbox #322; dono do Docstruct | Instalação/testes do runtime sem Core/SDK cliente, guardas direcionais e versão Docstruct compatível fixada → #735 G05. |
+| G05 — Independência do runtime | Dono do runtime da Toolbox; dono do Docstruct | Instalação/testes do runtime sem Core/SDK cliente, guardas direcionais e versão Docstruct compatível fixada → #735 G05. |
 | G06 — Contratos | #632, #639, #908; donos de contratos Toolbox | Uma fonte de autoridade por contrato, versões/validadores publicados, interoperabilidade de ciclo de vida e evidência de adaptadores históricos → #735 G06. |
 | G07 — Execução durável | Toolbox #322, #639 | Ciclo durável real, recuperação, cancelamento, concorrência física limitada e entrega correlacionada → **único registro compartilhado G07/G08 na #735**. |
 | G08 — Planejamento em ciclo fechado | #640 | `obligations@2.4`, bootstrap/ADR-0036, vínculo válido, efeitos duráveis idempotentes e replanejamento/término limitados → **mesmo registro G07/G08**. |
