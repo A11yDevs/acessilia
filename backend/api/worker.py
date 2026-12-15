@@ -442,6 +442,61 @@ class JobExecutor:
         completed_formats.append(format_name)
         return path
 
+    async def _run_audio_stage(
+        self,
+        task_id: str,
+        *,
+        txt_path: Path,
+        out_dir: Path,
+        base: str,
+        voice: str,
+        toolbox: ToolboxConfig,
+        completed_formats: list[str],
+        optional_errors: list[str],
+    ) -> Path | None:
+        """Speak the TXT into the MP3, or record why it was skipped or failed.
+
+        Extracted from ``run`` to keep it under the function-length limit
+        (tests/test_function_complexity.py): the stage owns its progress
+        callback, its optional-failure accounting and the partial output
+        cleanup, and returns the MP3 path only when it was written.
+        """
+        audio_step = AUDIO_STEP
+        if not txt_path.exists():
+            Span("audio", task_id=task_id).finish(outcome="skipped")
+            return None
+        mp3_path = out_dir / CATALOG[audio_step.format_id].output_filename(base)
+        clean_text = txt_path.read_text(encoding="utf-8")
+
+        async def audio_progress(percent: int) -> None:
+            state_manager.atualizar(
+                task_id,
+                etapa=t(cast(str, audio_step.stage_msgid)).format(percent=percent),
+                progresso=audio_step.progress,
+            )
+
+        try:
+            await _timed_stage(task_id, "audio", _until_cancelled(
+                task_id,
+                export_mp3(
+                    clean_text, mp3_path, voice,
+                    progress_callback=audio_progress, toolbox=toolbox,
+                ),
+            ))
+        except TaskCancelledError:
+            raise
+        except Exception as e:
+            if not audio_step.optional:
+                raise
+            error_msg = t(LOG_MP3_GENERATION_FAILED).format(error=str(e))
+            logger.error(error_msg)
+            optional_errors.append(error_msg)
+            state_manager.atualizar(task_id, erro=error_msg)
+            _remove_partial_output(mp3_path)
+            return None
+        completed_formats.append(audio_step.format_id)
+        return mp3_path
+
     async def _audit_pdf_ua(
         self,
         task_id: str,
@@ -751,46 +806,17 @@ class JobExecutor:
                     audit_max_rules,
                 ))
 
-            async def mp3() -> Path | None:
-                if not txt_path.exists():
-                    Span("audio", task_id=task_id).finish(outcome="skipped")
-                    return None
-                mp3_path = out_dir / CATALOG[audio_step.format_id].output_filename(base)
-                clean_text = txt_path.read_text(encoding="utf-8")
-
-                async def audio_progress(percent: int) -> None:
-                    state_manager.atualizar(
-                        task_id,
-                        etapa=t(cast(str, audio_step.stage_msgid)).format(percent=percent),
-                        progresso=audio_step.progress,
-                    )
-
-                try:
-                    await _timed_stage(task_id, "audio", _until_cancelled(
-                        task_id,
-                        export_mp3(
-                            clean_text, mp3_path, export.tts_voice,
-                            progress_callback=audio_progress, toolbox=toolbox,
-                        ),
-                    ))
-                except TaskCancelledError:
-                    raise
-                except Exception as e:
-                    if not audio_step.optional:
-                        raise
-                    error_msg = t(LOG_MP3_GENERATION_FAILED).format(error=str(e))
-                    logger.error(error_msg)
-                    optional_errors.append(error_msg)
-                    state_manager.atualizar(task_id, erro=error_msg)
-                    _remove_partial_output(mp3_path)
-                    return None
-                completed_formats.append(audio_step.format_id)
-                return mp3_path
-
             # The MP3 needs only the TXT, so it runs alongside the audit: a slow
             # veraPDF does not add its whole wait to the delivery. Both end on
             # a user cancel.
-            (audit_lines, audit_path), mp3_path = await asyncio.gather(audit(), mp3())
+            (audit_lines, audit_path), mp3_path = await asyncio.gather(
+                audit(),
+                self._run_audio_stage(
+                    task_id, txt_path=txt_path, out_dir=out_dir, base=base,
+                    voice=export.tts_voice, toolbox=toolbox,
+                    completed_formats=completed_formats, optional_errors=optional_errors,
+                ),
+            )
             state_manager.verificar_cancelamento(task_id)
 
             paths[audio_step.format_id] = mp3_path

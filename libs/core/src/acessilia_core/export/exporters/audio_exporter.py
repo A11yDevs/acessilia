@@ -42,7 +42,7 @@ async def export_mp3(
         progress_callback (Callable[[int], Coroutine] | None): Optional async
             callback receiving the completion percentage (default None).
         toolbox (ToolboxConfig): The run's Toolbox configuration, which names
-            the provider and the export timeout.
+            the provider, the export timeout and the remote cache policy.
 
     Returns:
         Path: The output file path once the MP3 is downloaded and verified.
@@ -50,7 +50,9 @@ async def export_mp3(
     logger.debug(t(LOG_AUDIO_EXPORT_START).format(voice=voice, path=output_path))
     client = make_toolbox_client(ToolboxAudioClient, toolbox)
     try:
-        result = await client.synthesize(text, output_path, voice=voice)
+        result = await client.synthesize(
+            text, output_path, voice=voice, use_remote_cache=toolbox.use_remote_cache
+        )
     except (Exception, asyncio.CancelledError) as e:
         logger.error(t(LOG_AUDIO_EXPORT_ERROR).format(error=e))
         raise

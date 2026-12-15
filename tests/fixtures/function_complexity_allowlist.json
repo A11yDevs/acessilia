@@ -7,7 +7,7 @@
       "complexity": 17
     },
     "backend/api/worker.py::JobExecutor.run": {
-      "lines": 225,
+      "lines": 197,
       "complexity": 26
     },
     "backend/service.py::process": {

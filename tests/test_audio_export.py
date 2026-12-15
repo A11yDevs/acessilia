@@ -91,6 +91,30 @@ async def test_export_synthesizes_on_the_toolbox_and_downloads_the_mp3(
     assert b"edge-tts" in body
 
 
+@pytest.mark.respx(base_url=BASE_URL)
+@pytest.mark.parametrize("use_remote_cache", [True, False])
+@pytest.mark.asyncio
+async def test_export_forwards_the_remote_cache_setting(
+    respx_mock, monkeypatch, tmp_path, use_remote_cache
+):
+    monkeypatch.setattr(settings, "toolbox_base_url", BASE_URL)
+    monkeypatch.setattr(settings, "toolbox_base_urls", "")
+    execute = respx_mock.post(EXECUTE_URL).mock(
+        return_value=httpx.Response(200, json=envelope())
+    )
+    respx_mock.get(f"{BASE_URL}/v1/artifacts/{MP3_ID}").mock(
+        return_value=httpx.Response(200, content=MP3)
+    )
+
+    await audio_exporter.export_mp3(
+        TEXT, tmp_path / "doc.mp3", "pt-BR-AntonioNeural",
+        toolbox=toolbox_config(use_remote_cache=use_remote_cache),
+    )
+
+    body = execute.calls.last.request.content
+    assert (b'name="no_cache"' in body) is (not use_remote_cache)
+
+
 @pytest.mark.parametrize(
     "error",
     [
