@@ -448,6 +448,13 @@ class Settings:
             "TOOLBOX_PDF_UA_PROVIDER", provider_default("toolbox_pdf_ua_provider")
         )
     )
+    # Spoken audio (MP3) is synthesized only by the Toolbox
+    # (audio.synthesize@1); there is no local fallback (docs/adr/0003).
+    toolbox_audio_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_AUDIO_PROVIDER", provider_default("toolbox_audio_provider")
+        )
+    )
     # PDF/UA is rendered only by the Toolbox (pinned Pandoc + TeX Live); there
     # is no local fallback (docs/adr/0003). When false, the format is skipped.
     toolbox_pdf_ua_enabled: bool = field(
@@ -460,6 +467,12 @@ class Settings:
     # hung renderer is reported as an optional export error within minutes.
     toolbox_pdf_ua_timeout_seconds: int = field(
         default_factory=lambda: int(os.getenv("TOOLBOX_PDF_UA_TIMEOUT_SECONDS", "300"))
+    )
+    # Matches the audio capability's timeout_hint_seconds (300): a hung
+    # synthesis is reported as an optional export error instead of waiting
+    # for the shared timeout.
+    toolbox_audio_timeout_seconds: int = field(
+        default_factory=lambda: int(os.getenv("TOOLBOX_AUDIO_TIMEOUT_SECONDS", "300"))
     )
     # Max remote retry renders spent isolating failing PDF/UA formulas on
     # ToolboxInvalidInput (#258). Worst-case wall time is
@@ -619,8 +632,9 @@ class Settings:
             in {"1", "true", "yes", "on", "sim"}
         ),
     )
-    # edge-tts voice for MP3 export. Microsoft retires voices from the
-    # catalogue (pt-BR-ThalitaNeural left it in 2026-10), so keep it swappable.
+    # TTS voice for the MP3 export, sent to the Toolbox's audio.synthesize.
+    # Providers retire voices from their catalogue (pt-BR-ThalitaNeural left
+    # edge-tts in 2026-10), so keep it swappable.
     tts_voice: str = field(
         default_factory=lambda: os.getenv("TTS_VOICE", "pt-BR-FranciscaNeural")
     )

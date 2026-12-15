@@ -68,6 +68,7 @@ def test_the_core_imports_nothing_from_the_frontend() -> None:
 #: and once added it can only shrink.
 OPERATIONAL_LIBRARIES = (
     "cv2",
+    "edge_tts",
     "docling",
     "docx",
     "fitz",

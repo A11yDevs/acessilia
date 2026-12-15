@@ -78,6 +78,7 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_text_normalize_provider": "docstruct-text",
     "toolbox_unicode_repair_provider": "docstruct-text",
     "toolbox_pdf_ua_provider": "pandoc-pdf-ua",
+    "toolbox_audio_provider": "edge-tts",
     "toolbox_pdf_validate_provider": "verapdf",
     "toolbox_docx_provider": "pandoc-docx",
     "toolbox_fusion_candidate_provider": "docstruct-fusion",
@@ -104,6 +105,7 @@ ROUTE_PROVIDER_DEFAULTS: dict[str, str] = {
 _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('artifact.retrieve', 1): (None, True),
     ('artifact.store', 1): (None, True),
+    ('audio.synthesize', 1): ('audio-export@1', True),
     ('dataset.describe', 1): (None, True),
     ('dataset.get_artifact', 1): (None, True),
     ('dataset.get_item', 1): (None, True),
@@ -264,6 +266,9 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     ),
     # The DOCX also comes back as a stored artifact.
     _selected("document.export.docx", 1, "Exportação DOCX", provider_key="toolbox_docx_provider"),
+    # Spoken audio (MP3) for the audio description: the Toolbox synthesizes it
+    # and stores it as an artifact (#643, acessilia-toolbox#73).
+    _selected("audio.synthesize", 1, "Síntese de áudio", provider_key="toolbox_audio_provider"),
     # Mono/dual fusion candidate composition (#804 F1b/C-01); never adopted by
     # the SDK itself, only verified and consumed by an authorized Core caller.
     _selected(

@@ -1,6 +1,5 @@
 """Regressions for content, download, cache and async cleanup failures."""
 import asyncio
-from pathlib import Path
 
 import pytest
 
@@ -105,50 +104,40 @@ def test_the_cache_key_follows_the_job_config_not_the_settings(monkeypatch):
 
 
 @pytest.mark.parametrize("cancel", [False, True])
-def test_audio_failure_or_cancellation_joins_siblings_before_cleanup(monkeypatch, tmp_path, cancel):
+def test_audio_failure_or_cancellation_propagates_and_closes_the_client(
+    monkeypatch, tmp_path, cancel
+):
+    """The Toolbox owns chunking; the core only delegates and propagates."""
     from acessilia_core.export.exporters import audio_exporter
-    finished = []
-    started = asyncio.Event()
-    sibling_started = asyncio.Event()
 
-    class Communicate:
-        def __init__(self, text, voice):
-            self.text = text
+    class Client:
+        closed = False
 
-        async def save(self, path):
-            Path(path).write_bytes(b"partial")
-            if self.text.startswith("A"):
-                started.set()
-                await sibling_started.wait()
-                if not cancel:
-                    raise OSError("synthetic failure")
+        async def synthesize(self, text, path, **kwargs):
+            if cancel:
                 await asyncio.Event().wait()
-            else:
-                sibling_started.set()
-                try:
-                    await asyncio.sleep(1)
-                    Path(path).write_bytes(b"late result")
-                finally:
-                    finished.append("sibling exited")
+            raise OSError("synthetic failure")
 
-    monkeypatch.setattr(audio_exporter.edge_tts, "Communicate", Communicate)
-    progress = []
+        async def close(self):
+            self.closed = True
 
-    async def report(value):
-        progress.append(value)
+    client = Client()
+    monkeypatch.setattr(audio_exporter, "make_toolbox_client", lambda *a, **k: client)
 
     async def run():
-        task = asyncio.create_task(audio_exporter.export_mp3("A" * 1490 + "\n" + "B" * 1490,
-            tmp_path / "audio.mp3", "pt-BR-FranciscaNeural", progress_callback=report))
-        await started.wait()
-        await sibling_started.wait()
+        task = asyncio.create_task(
+            audio_exporter.export_mp3(
+                "text", tmp_path / "audio.mp3", "pt-BR-FranciscaNeural",
+                toolbox=core_config().toolbox,
+            )
+        )
         if cancel:
+            await asyncio.sleep(0)
             task.cancel()
         with pytest.raises(asyncio.CancelledError if cancel else OSError):
             await task
-        assert finished == ["sibling exited"]
-        assert not list(tmp_path.glob("*.part*.mp3"))
-        assert not progress
+        assert client.closed
+        assert not list(tmp_path.glob("*.part*"))
 
     asyncio.run(run())
 

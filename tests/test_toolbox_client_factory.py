@@ -214,6 +214,7 @@ SETTINGS_CASES = {
     "base_urls_win": {"toolbox_base_urls": f"{PRIMARY}, {SECONDARY}"},
     "providers": {key: f"custom-{key}" for key in PROVIDER_DEFAULTS},
     "export_timeouts": {
+        "toolbox_audio_timeout_seconds": 55,
         "toolbox_docx_timeout_seconds": 11,
         "toolbox_pdf_ua_timeout_seconds": 22,
         "toolbox_pdf_validate_timeout_seconds": 33,
@@ -251,6 +252,7 @@ def test_every_provider_key_and_timeout_key_is_a_setting():
     for key in PROVIDER_DEFAULTS:
         assert hasattr(settings, key), key
     assert toolbox_client.TIMEOUT_KEYS == {
+        "toolbox_audio_timeout_seconds",
         "toolbox_docx_timeout_seconds",
         "toolbox_pdf_ua_timeout_seconds",
         "toolbox_pdf_validate_timeout_seconds",

@@ -6,7 +6,7 @@ with an AST scan that includes imports inside functions:
 - it imports nothing from the service (``backend``) or the front ends
   (``frontend``);
 - its other imports are itself, the standard library and the libraries the
-  ADR allows, with edge-tts as the deviation ADR-0003 records;
+  ADR allows, plus any recorded deviation;
 - it reads no environment variable;
 - and the SDK and docstruct do not import it.
 
@@ -42,11 +42,8 @@ ALLOWED_LIBRARIES = {
     "jsonschema": "the manifest schema",
 }
 
-#: Allowed only as a recorded deviation: it leaves when the audio export
-#: becomes a Toolbox capability (ADR-0003, acessilia-toolbox#73).
-DEVIATIONS = {
-    "edge_tts": "https://github.com/A11yDevs/acessilia-toolbox/issues/73",
-}
+#: Allowed only as a recorded deviation, by top-level module (empty today).
+DEVIATIONS: dict[str, str] = {}
 
 #: Ways to read the environment, by the attribute or name used. ``tempfile``
 #: honours ``TMPDIR`` inside the standard library; that is not the core
@@ -144,13 +141,6 @@ def test_every_allowed_library_is_still_used(library) -> None:
     assert any(module.split(".")[0] == library for _, _, module in _core_imports()), (
         f"{library} is allowed but not imported; remove it from the allowlist"
     )
-
-
-def test_the_deviation_stays_where_it_is_recorded() -> None:
-    """edge-tts is the audio exporter's, and nobody else's."""
-    users = {rel for rel, _, module in _core_imports() if module.split(".")[0] == "edge_tts"}
-
-    assert users == {"libs/core/src/acessilia_core/export/exporters/audio_exporter.py"}
 
 
 def _aliases(tree: ast.AST) -> dict[str, str]:

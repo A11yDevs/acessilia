@@ -30,6 +30,7 @@ _TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="acessilia-core-tests-"))
 _TOOLBOX_PROVIDERS = dict(PROVIDER_DEFAULTS)
 
 _TOOLBOX_TIMEOUTS = {
+    "toolbox_audio_timeout_seconds": 300,
     "toolbox_docx_timeout_seconds": 300,
     "toolbox_pdf_ua_timeout_seconds": 300,
     "toolbox_pdf_validate_timeout_seconds": 330,

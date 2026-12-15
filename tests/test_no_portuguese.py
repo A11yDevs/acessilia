@@ -93,6 +93,8 @@ EXEMPT_STRINGS: list[tuple[str, str]] = [
     # Portuguese.
     (".env.example", "Reparos estruturais (#1119, document.structure.repair@1)"),
     (".env.example", "Comparações entre as duas extrações (#1130"),
+    # The MP3 export's Toolbox settings (#643), commented like the neighbours.
+    (".env.example", "Exportação MP3 (audio.synthesize)"),
     # Capability label used in the user-facing Toolbox failure message
     # ("<label> falhou na Toolbox"), as every other label in the registry.
     (
@@ -103,6 +105,11 @@ EXEMPT_STRINGS: list[tuple[str, str]] = [
     (
         "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py",
         "Comparação de fusão",
+    ),
+    # The audio label (#643), like every other label in the registry.
+    (
+        "libs/sdk/src/acessilia_sdk/toolbox/capabilities.py",
+        "Síntese de áudio",
     ),
     # The added versions reuse the label of their capability id (#1131):
     # pdf.render@3 and math.recognize@2 are the same capability, so they are

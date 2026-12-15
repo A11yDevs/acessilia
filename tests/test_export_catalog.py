@@ -11,13 +11,18 @@ from acessilia_core.export.catalog import (
     DOWNLOAD_MEDIA_TYPES,
     DOWNLOAD_SUFFIXES,
     DRBENCH_MD,
+    MP3,
     PDF,
     PDF_UA,
     TXT,
     downloadable_formats,
 )
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
-from acessilia_sdk.toolbox.clients import ToolboxDocxClient, ToolboxPdfUaClient
+from acessilia_sdk.toolbox.clients import (
+    ToolboxAudioClient,
+    ToolboxDocxClient,
+    ToolboxPdfUaClient,
+)
 from backend.api.export_plan import EXPORT_STEPS, PACKAGE_ORDER
 
 # Literal baseline from develop at 7f02df52, not generated from the catalogue.
@@ -68,7 +73,10 @@ def test_availability_requires_explicit_experimental_opt_in(status, default, exp
     assert item.available(experimental=True) is explicit
 
 
-@pytest.mark.parametrize("delivery,client", [(DOCX, ToolboxDocxClient), (PDF_UA, ToolboxPdfUaClient)])
+@pytest.mark.parametrize(
+    "delivery,client",
+    [(DOCX, ToolboxDocxClient), (PDF_UA, ToolboxPdfUaClient), (MP3, ToolboxAudioClient)],
+)
 def test_remote_bindings_reference_the_sdk_public_contract(delivery, client):
     capability = TOOLBOX_CAPABILITIES[client.capability]
     assert delivery.capability == capability.id

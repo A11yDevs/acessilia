@@ -23,7 +23,7 @@ Também disponível em **inglês (EUA)**: [English version](patterns.md)
 - Benefício: separação limpa de responsabilidades e execução em paralelo (`asyncio.gather`).
 
 ### 4. Adaptadores de Exportação e Renderizadores
-- Implementação: [libs/core/src/acessilia_core/export/pandoc_exporter.py](../libs/core/src/acessilia_core/export/pandoc_exporter.py) com renderizadores em `libs/core/src/acessilia_core/export/renderers/` (TXT, HTML) e adaptadores de exportação em `libs/core/src/acessilia_core/export/exporters/` (MP3 via edge-tts; DOCX e PDF/UA, o único PDF, renderizados na Toolbox, que também audita o PDF/UA com o veraPDF).
+- Implementação: [libs/core/src/acessilia_core/export/pandoc_exporter.py](../libs/core/src/acessilia_core/export/pandoc_exporter.py) com renderizadores em `libs/core/src/acessilia_core/export/renderers/` (TXT, HTML) e adaptadores de exportação em `libs/core/src/acessilia_core/export/exporters/` (MP3, DOCX e PDF/UA, o único PDF, renderizados na Toolbox, que também audita o PDF/UA com o veraPDF).
 - Benefício: um documento canônico idêntico produz diversos formatos de saída de forma limpa.
 
 ### 5. Máquina de Estados em Memória e Cancelamento Cooperativo
