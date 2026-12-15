@@ -2,6 +2,17 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.67 — a exportação MP3 é falada pela Toolbox (#643)
+
+`audio_exporter.export_mp3` não sintetiza mais a fala em processo com o
+`edge-tts`: chama `audio.synthesize@1` pelo `ToolboxAudioClient` e baixa o
+artefato MP3 verificado do endpoint que atendeu a chamada. A entrada MP3 do
+catálogo é um vínculo remoto, `TOOLBOX_AUDIO_PROVIDER` e
+`TOOLBOX_AUDIO_TIMEOUT_SECONDS` configuram o provider e o timeout da
+exportação, e o `edge-tts` saiu das dependências do core. Uma falha da Toolbox
+propaga como erro de exportação opcional, sem fallback local (ADR-0003,
+ADR-0006).
+
 ## 0.3.66 — blocos de código mantêm o espaço em branco significativo (#998)
 
 O construtor do payload é o único lugar onde código é normalizado desde a

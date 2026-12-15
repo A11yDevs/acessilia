@@ -1,9 +1,18 @@
+"""MP3 audio description of a document through ``audio.synthesize@1``.
+
+The Toolbox synthesizes and stores the audio; the core downloads the verified
+MP3 artifact. There is no in-process TTS and no local fallback: when the
+capability is unavailable, the export fails explicitly (docs/adr/0003,
+docs/adr/0006, acessilia-toolbox#73).
+"""
+
+from __future__ import annotations
+
 import asyncio
 from pathlib import Path
 from typing import Callable, Coroutine
 
-import edge_tts
-
+from acessilia_core.config import ToolboxConfig
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     LOG_AUDIO_EXPORT_ERROR,
@@ -12,6 +21,8 @@ from acessilia_core.i18n.log_messages import (
     LOG_AUDIO_EXPORTED,
 )
 from acessilia_core.logger import logger
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client
+from acessilia_sdk.toolbox.clients import ToolboxAudioClient
 
 
 async def export_mp3(
@@ -19,88 +30,41 @@ async def export_mp3(
     output_path: Path,
     voice: str,
     progress_callback: Callable[[int], Coroutine] | None = None,
+    *,
+    toolbox: ToolboxConfig,
 ) -> Path:
-    """Generate a granular MP3 audio description of ``text`` through edge-tts.
+    """Speak ``text`` into ``output_path`` through the Toolbox.
 
     Args:
-        text (str): Full plain-text content to convert into spoken audio; empty lines delimit the TTS chunks.
-        output_path (Path): Destination file path for the assembled MP3 result.
-        voice (str): edge-tts neural voice name used for synthesis, the run's ``ExportConfig.tts_voice``.
-        progress_callback (Callable[[int], Coroutine] | None): Optional async callback receiving the completed-chunk percentage after each chunk finishes (default None).
+        text (str): Full plain-text content to convert into spoken audio.
+        output_path (Path): Destination file path for the MP3 result.
+        voice (str): TTS voice name, the run's ``ExportConfig.tts_voice``.
+        progress_callback (Callable[[int], Coroutine] | None): Optional async
+            callback receiving the completion percentage (default None).
+        toolbox (ToolboxConfig): The run's Toolbox configuration, which names
+            the provider and the export timeout.
 
     Returns:
-        Path: The output file path once the complete MP3 is assembled.
+        Path: The output file path once the MP3 is downloaded and verified.
     """
-    chunks: list[str] = []
+    logger.debug(t(LOG_AUDIO_EXPORT_START).format(voice=voice, path=output_path))
+    client = make_toolbox_client(ToolboxAudioClient, toolbox)
     try:
-        logger.debug(
-            t(LOG_AUDIO_EXPORT_START).format(
-                voice=voice, path=output_path
-            )
-        )
-
-        chunk_size = 1500
-        paragraphs = text.split("\n")
-        current_chunk = ""
-
-        for paragraph in paragraphs:
-            if len(current_chunk) + len(paragraph) < chunk_size:
-                current_chunk += paragraph + "\n"
-            else:
-                if current_chunk:
-                    chunks.append(current_chunk.strip())
-                current_chunk = paragraph + "\n"
-        if current_chunk:
-            chunks.append(current_chunk.strip())
-
-        total_chunks = len(chunks)
-        completed_count = 0
-        semaphore = asyncio.Semaphore(5)
-
-        async def process_chunk(idx, text_chunk):
-            nonlocal completed_count
-            async with semaphore:
-                chunk_p = output_path.with_suffix(f".part{idx}.mp3")
-                communicate = edge_tts.Communicate(text_chunk, voice)
-                await communicate.save(str(chunk_p))
-
-                completed_count += 1
-                percent = int((completed_count / total_chunks) * 100)
-                logger.info(
-                    t(LOG_AUDIO_EXPORT_PROGRESS).format(
-                        completed=completed_count, total=total_chunks, percent=percent
-                    )
-                )
-
-                if progress_callback:
-                    await progress_callback(percent)
-                return chunk_p
-
-        tasks = [
-            asyncio.create_task(process_chunk(i, chunk))
-            for i, chunk in enumerate(chunks) if chunk
-        ]
-        try:
-            temp_files = await asyncio.gather(*tasks)
-        finally:
-            for task in tasks:
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-
-        with open(output_path, "wb") as final_file:
-            for temp_path in temp_files:
-                with open(temp_path, "rb") as f:
-                    final_file.write(f.read())
-                temp_path.unlink()
-
-        logger.info(t(LOG_AUDIO_EXPORTED).format(path=output_path))
-        return output_path
+        result = await client.synthesize(text, output_path, voice=voice)
     except (Exception, asyncio.CancelledError) as e:
         logger.error(t(LOG_AUDIO_EXPORT_ERROR).format(error=e))
-        for p in (output_path.with_suffix(f".part{i}.mp3") for i in range(len(chunks))):
-            try:
-                p.unlink()
-            except Exception:
-                pass
         raise
+    finally:
+        await client.close()
+
+    document = result.get("document")
+    chunks = document.get("chunk_count") if isinstance(document, dict) else None
+    logger.info(
+        t(LOG_AUDIO_EXPORT_PROGRESS).format(
+            completed=chunks or 1, total=chunks or 1, percent=100
+        )
+    )
+    if progress_callback:
+        await progress_callback(100)
+    logger.info(t(LOG_AUDIO_EXPORTED).format(path=output_path))
+    return output_path

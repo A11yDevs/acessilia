@@ -21,7 +21,11 @@ from acessilia_core.export.messages import (
     MSG_FORMAT_ZIP,
 )
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
-from acessilia_sdk.toolbox.clients import ToolboxDocxClient, ToolboxPdfUaClient
+from acessilia_sdk.toolbox.clients import (
+    ToolboxAudioClient,
+    ToolboxDocxClient,
+    ToolboxPdfUaClient,
+)
 from docstruct.export.formats import FormatSpec
 
 DETAIL_LEVELS = frozenset({"basic", "detailed", "technical"})
@@ -84,11 +88,11 @@ HTML = FormatDelivery(
     status="stable", produced=True, downloadable=True, packaged_in_zip=True,
     output_suffix="html", label_msgid=MSG_FORMAT_HTML, api_label="html", canonical_export=True,
 )
-# The existing edge-tts deviation (ADR-0003 / Toolbox #73), not a Toolbox binding.
 MP3 = FormatDelivery(
-    spec=FormatSpec("mp3", "1", "audio/mpeg", "mp3", "local"),
+    spec=_remote_spec("mp3", ToolboxAudioClient, "mp3"),
     status="stable", produced=True, downloadable=True, packaged_in_zip=True,
     output_suffix="mp3", label_msgid=MSG_FORMAT_MP3, api_label="audio",
+    capability=TOOLBOX_CAPABILITIES[ToolboxAudioClient.capability].id,
 )
 ZIP = FormatDelivery(
     spec=FormatSpec("zip", "1", "application/zip", "zip", "local"),

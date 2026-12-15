@@ -39,11 +39,11 @@ entrega e política de execução a responsáveis diferentes.
   `None`. A ordem do pacote é explícita, pois difere da produção; o relatório de
   auditoria existente é anexado por último e não vira novo formato público.
 - `execution` descreve as rotas atuais: `local_pure` para serializadores puros,
-  `remote` para renderers via SDK, `local` para áudio/empacotamento do consumidor
-  e `None` para PDF legado sem produtor. Os dois últimos ampliam o enum proposto
+  `remote` para renderers via SDK, `local` para empacotamento do consumidor
+  e `None` para PDF legado sem produtor. `local` e `None` ampliam o enum proposto
   em D3 para representar o comportamento real. Não autorizam novo executor ou
-  fallback local: edge-tts mantém o desvio registrado em ADR-0003 / Toolbox #73;
-  ZIP é empacotamento da aplicação, nunca provider operacional no docstruct.
+  fallback local: ZIP é empacotamento da aplicação, nunca provider operacional
+  no docstruct, e a exportação de áudio é um renderer do SDK desde a #643.
 - Tokens, downloads da API e painel web derivam metadados comuns do catálogo.
   Preservam as sete identidades de download, ordem, MIME types, sufixos
   `pdf_ua.pdf` / `_acessivel.zip` e tokens históricos de `label` da API (`texto`,

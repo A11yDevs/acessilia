@@ -2,6 +2,17 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.67 — the MP3 export is spoken by the Toolbox (#643)
+
+`audio_exporter.export_mp3` no longer synthesizes speech in process with
+`edge-tts`: it calls `audio.synthesize@1` through `ToolboxAudioClient` and
+downloads the verified MP3 artifact from the endpoint that served the call.
+The MP3 catalogue entry is a remote binding, `TOOLBOX_AUDIO_PROVIDER` and
+`TOOLBOX_AUDIO_TIMEOUT_SECONDS` configure the provider and the export
+timeout, and `edge-tts` left the core's dependencies. A Toolbox failure
+propagates as an optional export error, with no local fallback (ADR-0003,
+ADR-0006).
+
 ## 0.3.66 — code blocks keep their significant whitespace (#998)
 
 The payload builder is the only place code is normalized since #993, with

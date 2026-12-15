@@ -60,19 +60,21 @@ language.
   local manifest extractors, went in
   [#176](https://github.com/A11yDevs/acessilia/pull/176), and `pymupdf`
   became a development dependency that tests use to build PDFs.
-- **Known deviation, tracked in [acessilia-toolbox#73](https://github.com/A11yDevs/acessilia-toolbox/issues/73):** one local executor
-  remains, so `remote_only` is not complete yet:
-  `libs/core/src/acessilia_core/export/exporters/audio_exporter.py` synthesizes MP3 with
-  `edge-tts`. It is replaced by a Toolbox capability reached through the SDK;
-  then `edge_tts` joins the list below and leaves the core's runtime
-  dependencies.
+- **The audio deviation is closed
+  ([acessilia-toolbox#73](https://github.com/A11yDevs/acessilia-toolbox/issues/73)):**
+  `libs/core/src/acessilia_core/export/exporters/audio_exporter.py` no longer
+  synthesizes MP3 in process: it delegates to the Toolbox's
+  `audio.synthesize@1` capability through the SDK's `ToolboxAudioClient` and
+  downloads the verified artifact. `edge_tts` left the core's runtime
+  dependencies, so every operational capability runs remotely and
+  `remote_only` is complete (#643).
 - **The local PDF renderer is gone.** Since
   [f424a75](https://github.com/A11yDevs/acessilia/commit/f424a75) ("PDF/UA is
   the only PDF"), every PDF is rendered by `document.export.pdf_ua`, and
   `reportlab` left the core's dependencies.
 - **Verification (#152):** `tests/test_architecture_layers.py` fails if
   `backend/` or `frontend/` imports an operational library (`fitz`, `PIL`,
-  `cv2`, `docling`, `pypdf`, `docx`, `rapidocr`, `pypandoc`, `reportlab`).
-  It has no offenders, so it keeps no allowlist; `edge_tts` is not on the
-  list yet. It does not check `subprocess` calls;
+  `cv2`, `docling`, `pypdf`, `docx`, `rapidocr`, `pypandoc`, `reportlab`,
+  `edge_tts`).
+  It has no offenders, so it keeps no allowlist. It does not check `subprocess` calls;
   pandoc, TeX Live and veraPDF are no longer in the image.

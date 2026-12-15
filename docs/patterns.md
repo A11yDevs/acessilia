@@ -23,7 +23,7 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 - Benefit: clean separation of concerns and parallel execution (`asyncio.gather`).
 
 ### 4. Export Adapters & Renderers
-- Implementation: [libs/core/src/acessilia_core/export/pandoc_exporter.py](../libs/core/src/acessilia_core/export/pandoc_exporter.py) with renderers in `libs/core/src/acessilia_core/export/renderers/` (TXT, HTML) and export adapters in `libs/core/src/acessilia_core/export/exporters/` (MP3 via edge-tts; DOCX and PDF/UA, the only PDF, rendered on the Toolbox, which also audits the PDF/UA with veraPDF).
+- Implementation: [libs/core/src/acessilia_core/export/pandoc_exporter.py](../libs/core/src/acessilia_core/export/pandoc_exporter.py) with renderers in `libs/core/src/acessilia_core/export/renderers/` (TXT, HTML) and export adapters in `libs/core/src/acessilia_core/export/exporters/` (MP3, DOCX and PDF/UA, the only PDF, rendered on the Toolbox, which also audits the PDF/UA with veraPDF).
 - Benefit: identical canonical document produces multiple output formats cleanly.
 
 ### 5. In-Memory State Machine & Cooperative Cancellation

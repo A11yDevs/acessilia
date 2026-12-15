@@ -38,11 +38,11 @@ delivery policy and execution policy to different owners.
   Package order is explicit because it differs from production order; the
   existing audit sidecar is appended last and is not a new public format.
 - `execution` describes current routes: `local_pure` for pure serializers,
-  `remote` for SDK renderers, `local` for consumer-owned audio/packaging, and
-  `None` for legacy PDF without a producer. These last two extend the D3 draft
-  enum to represent actual behavior. They authorize no new executor or local
-  fallback: edge-tts retains its recorded ADR-0003 / Toolbox #73 deviation;
-  ZIP is application packaging, never an operational provider in docstruct.
+  `remote` for SDK renderers, `local` for consumer-owned packaging, and
+  `None` for legacy PDF without a producer. `local` and `None` extend the D3
+  draft enum to represent actual behavior. They authorize no new executor or
+  local fallback: ZIP is application packaging, never an operational provider
+  in docstruct, and the audio export is an SDK renderer since #643.
 - Tokens, API downloads and the web panel derive their common metadata from
   the catalogue. Preserve the seven download identities, order, MIME types,
   `pdf_ua.pdf` / `_acessivel.zip` suffixes and historical API `label` tokens

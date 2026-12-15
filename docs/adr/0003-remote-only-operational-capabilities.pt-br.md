@@ -61,11 +61,14 @@ ignora o idioma pedido.
   extratores locais de manifesto, saíram na
   [#176](https://github.com/A11yDevs/acessilia/pull/176), e o `pymupdf`
   virou uma dependência de desenvolvimento, usada pelos testes para gerar PDFs.
-- **Desvio conhecido, registrado na [acessilia-toolbox#73](https://github.com/A11yDevs/acessilia-toolbox/issues/73):** resta um
-  executor local, então o `remote_only` ainda não está completo:
-  `libs/core/src/acessilia_core/export/exporters/audio_exporter.py` sintetiza MP3 com `edge-tts`.
-  Ele é substituído por uma capacidade da Toolbox acessada pelo SDK; então o
-  `edge_tts` entra na lista abaixo e deixa as dependências de runtime do core.
+- **O desvio de áudio está encerrado
+  ([acessilia-toolbox#73](https://github.com/A11yDevs/acessilia-toolbox/issues/73)):**
+  o `libs/core/src/acessilia_core/export/exporters/audio_exporter.py` não
+  sintetiza mais MP3 no próprio processo: delega à capacidade
+  `audio.synthesize@1` da Toolbox pelo `ToolboxAudioClient` do SDK e baixa o
+  artefato verificado. O `edge_tts` deixou as dependências de runtime do core,
+  então toda capacidade operacional roda remotamente e o `remote_only` está
+  completo (#643).
 - **O renderizador local de PDF saiu.** Desde o
   [f424a75](https://github.com/A11yDevs/acessilia/commit/f424a75) ("PDF/UA is
   the only PDF"), todo PDF é renderizado pelo `document.export.pdf_ua`, e o
@@ -73,6 +76,6 @@ ignora o idioma pedido.
 - **Verificação (#152):** o `tests/test_architecture_layers.py` falha se
   `backend/` ou `frontend/` importar uma biblioteca operacional (`fitz`,
   `PIL`, `cv2`, `docling`, `pypdf`, `docx`, `rapidocr`, `pypandoc`,
-  `reportlab`). Ele não tem ofensores, então não mantém allowlist; o
-  `edge_tts` ainda não está na lista. Ele não verifica chamadas
+  `reportlab`, `edge_tts`).
+  Ele não tem ofensores, então não mantém allowlist. Ele não verifica chamadas
   `subprocess`; pandoc, TeX Live e veraPDF já não estão na imagem.

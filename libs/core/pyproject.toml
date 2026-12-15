@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "acessilia-core"
-version = "0.3.66"
+version = "0.3.67"
 description = "Acessilia's core: the PDDL pipeline that plans and executes a document's accessibility, with its agents, enrichment stages and exporters (ADR-0016)."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,14 +16,13 @@ classifiers = [
 ]
 # The libraries ADR-0016 allows the core (tests/test_boundary.py checks
 # the imports). openai and ollama are what Agno's model classes load; rapidfuzz
-# accelerates docstruct.fusion.payload.page_similarity; edge-tts is the audio
-# export's recorded deviation (ADR-0003, acessilia-toolbox#73).
+# accelerates docstruct.fusion.payload.page_similarity.
 # docstruct and the SDK are not on an index: install ./libs/docstruct and
 # ./libs/sdk first; uv resolves them from the paths below.
 dependencies = [
     # Requires the canonical math context API introduced in 0.6.1.
     "acessilia-docstruct>=0.6.1,<0.7",
-    "acessilia-sdk>=0.7.1,<0.8",
+    "acessilia-sdk>=0.8.0,<0.9",
     "agno==3.0.5",
     "openai>=2.45.0,<3",
     "ollama>=0.6.2,<0.7",
@@ -32,7 +31,6 @@ dependencies = [
     "babel>=2.18.0,<3",
     "jsonschema>=4.20,<5",
     "rapidfuzz>=3.9,<4",
-    "edge-tts>=7.3.1,<8",
 ]
 
 [project.optional-dependencies]

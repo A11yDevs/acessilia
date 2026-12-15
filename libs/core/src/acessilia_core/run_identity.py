@@ -127,6 +127,7 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
 NOT_PROCESSING_PROVIDERS: dict[str, str] = {
     "toolbox_docx_provider": "the DOCX export runs after the cache",
     "toolbox_pdf_ua_provider": "the PDF/UA export runs after the cache",
+    "toolbox_audio_provider": "the MP3 export runs after the cache",
     "toolbox_pdf_validate_provider": "the PDF/UA audit runs after the cache",
     "toolbox_table_provider": "configured, but the core calls no table capability",
 }

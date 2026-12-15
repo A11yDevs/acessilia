@@ -769,7 +769,8 @@ class JobExecutor:
                     await _timed_stage(task_id, "audio", _until_cancelled(
                         task_id,
                         export_mp3(
-                            clean_text, mp3_path, export.tts_voice, progress_callback=audio_progress
+                            clean_text, mp3_path, export.tts_voice,
+                            progress_callback=audio_progress, toolbox=toolbox,
                         ),
                     ))
                 except TaskCancelledError:

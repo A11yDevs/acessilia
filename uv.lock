@@ -14,7 +14,6 @@ dependencies = [
     { name = "aiogram" },
     { name = "aiosmtplib" },
     { name = "babel" },
-    { name = "edge-tts" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "jinja2" },
@@ -55,7 +54,6 @@ requires-dist = [
     { name = "aiogram", specifier = ">=3.13,<4" },
     { name = "aiosmtplib", specifier = ">=5.1.2,<6" },
     { name = "babel", specifier = ">=2.18.0,<3" },
-    { name = "edge-tts", specifier = ">=7.3.1,<8" },
     { name = "fastapi", specifier = ">=0.162,<0.163" },
     { name = "httpx", specifier = ">=0.27,<0.28" },
     { name = "jinja2", specifier = ">=3.1.6,<4" },
@@ -86,14 +84,13 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "acessilia-core"
-version = "0.3.66"
+version = "0.3.67"
 source = { editable = "libs/core" }
 dependencies = [
     { name = "acessilia-docstruct" },
     { name = "acessilia-sdk" },
     { name = "agno" },
     { name = "babel" },
-    { name = "edge-tts" },
     { name = "jsonschema" },
     { name = "loguru" },
     { name = "ollama" },
@@ -108,7 +105,6 @@ requires-dist = [
     { name = "acessilia-sdk", editable = "libs/sdk" },
     { name = "agno", specifier = "==3.0.5" },
     { name = "babel", specifier = ">=2.18.0,<3" },
-    { name = "edge-tts", specifier = ">=7.3.1,<8" },
     { name = "jsonschema", specifier = ">=4.20,<5" },
     { name = "loguru", specifier = ">=0.7.3,<0.8" },
     { name = "ollama", specifier = ">=0.6.2,<0.7" },
@@ -135,7 +131,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "acessilia-sdk"
-version = "0.7.1"
+version = "0.8.0"
 source = { editable = "libs/sdk" }
 dependencies = [
     { name = "acessilia-docstruct" },
@@ -455,21 +451,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e0/4d/f332313098c1de1b2d2ff91cf2674415cc7cddab2ca1b01ae29774bd5fdf/docstring_parser-0.18.0.tar.gz", hash = "sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015", size = 29341, upload-time = "2026-04-14T04:09:19.867Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/5f/ed01f9a3cdffbd5a008556fc7b2a08ddb1cc6ace7effa7340604b1d16699/docstring_parser-0.18.0-py3-none-any.whl", hash = "sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b", size = 22484, upload-time = "2026-04-14T04:09:18.638Z" },
-]
-
-[[package]]
-name = "edge-tts"
-version = "7.3.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "aiohttp" },
-    { name = "certifi" },
-    { name = "tabulate" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/a3/ce/14e713ba774063e00444a091eb790539fe0d848a9d8df35fd81a7639a28e/edge_tts-7.3.1.tar.gz", hash = "sha256:ee1fabf911b9ea83b38ae93aee5619ee41eaf0b109fef6e65d797dc4ebf1f20f", size = 35843, upload-time = "2026-10-13T18:22:53.226Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/35/86/3b97d755992777d5a9ca0e45a8ec96cc9858b2d6dd8f65f3f688d60e8709/edge_tts-7.3.1-py3-none-any.whl", hash = "sha256:2a3c79d6235a7a736d681233823ce5492e829b43eb47beae49aa181237a8f9a4", size = 38908, upload-time = "2026-10-13T18:22:51.772Z" },
 ]
 
 [[package]]
@@ -1570,15 +1551,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/48/bb/3d8757f21e9a53d9035c9eb039a777047139a16bfdbedfc7a58241c3d914/starlette-1.10.0.tar.gz", hash = "sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b", size = 2734356, upload-time = "2026-10-24T15:04:12.342Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl", hash = "sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4", size = 80571, upload-time = "2026-10-24T15:04:10.371Z" },
-]
-
-[[package]]
-name = "tabulate"
-version = "0.10.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/46/58/8c37dea7bbf769b20d58e7ace7e5edfe65b849442b00ffcdd56be88697c6/tabulate-0.10.0.tar.gz", hash = "sha256:e2cfde8f79420f6deeffdeda9aaec3b6bc5abce947655d17ac662b126e48a60d", size = 91754, upload-time = "2026-03-04T18:55:34.402Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl", hash = "sha256:f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3", size = 39814, upload-time = "2026-03-04T18:55:31.284Z" },
 ]
 
 [[package]]

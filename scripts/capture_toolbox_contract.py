@@ -46,6 +46,7 @@ SDK_MODEL_SCHEMAS = (
     "region-transcription@1.json",
     "pdf-validation-report@1.json",
     "media-inspection@1.json",
+    "audio-export@1.json",
     "image@2.json",
     "text-spans@1.json",
     "text-normalization-request@1.json",

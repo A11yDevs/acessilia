@@ -63,11 +63,7 @@ Measured on develop at fd7f7152, over the modules listed as core above (about
   - pydantic and loguru;
   - Babel (`backend/core/i18n/__init__.py`);
   - jsonschema (`backend/core/manifest/schema.py`);
-  - rapidfuzz (`backend/core/pipeline/fusion.py`);
-  - edge-tts (`backend/core/export/exporters/audio_exporter.py`). This is the
-    local executor that [ADR-0003](0003-remote-only-operational-capabilities.md)
-    records as a known deviation
-    ([acessilia-toolbox#73](https://github.com/A11yDevs/acessilia-toolbox/issues/73)).
+  - rapidfuzz (`backend/core/pipeline/fusion.py`).
 - **The core imports the frontend.** `backend/core/planning/models.py` and
   `backend/core/execution/models.py` take schema descriptions and validation
   messages from `frontend.telegram.messages`. Without `frontend` installed,
@@ -168,9 +164,6 @@ Option 2.
   - `acessilia_core` may import the standard library, the SDK, docstruct,
     Agno, pydantic, loguru, Babel, jsonschema and rapidfuzz. These are the
     libraries it imports today.
-  - edge-tts is allowed only as the deviation ADR-0003 records. It leaves when
-    the audio export becomes a Toolbox capability. The neutral move does not
-    replace it, or any other implementation.
   - It must not import `backend`, `frontend` or FastAPI, and it must not read
     the environment.
   - The SDK and docstruct must not import it.
@@ -315,15 +308,13 @@ Option 2.
      included:
      - it imports nothing from `backend` outside `backend/core`, and nothing
        from `frontend`;
-     - its other imports are only the allowed libraries above, with edge-tts
-       on the test's allowlist and a reference to acessilia-toolbox#73;
+     - its other imports are only the allowed libraries above;
      - it reads no environment variable.
 
      It must pass before the extraction. Done: `tests/test_core_boundary.py`
      checks the three rules, keeps the library allowlist from growing
-     (a library the core stops importing leaves it), confines edge-tts to
-     the audio exporter, and checks that the SDK and docstruct do not import
-     the core. The scan follows aliases (`import os as o`) and catches
+     (a library the core stops importing leaves it), and checks that the SDK
+     and docstruct do not import the core. The scan follows aliases (`import os as o`) and catches
      `expanduser`/`expandvars` on any receiver. Two environment reads were
      left, both moved out:
      - the server-side locale, which `t()` negotiated from `LOCALE`,
@@ -400,8 +391,8 @@ The six steps were done by 2026-11-18, and the conditions above held:
   compiles in memory (#569).
 - **Its boundary is checked.** `libs/core/tests/test_boundary.py` (#568, moved
   in #575) checks, imports inside functions included, that it imports nothing
-  from `backend` or `frontend`, only the allowed libraries with edge-tts as the
-  recorded deviation, and reads no environment variable; and that the SDK and
+  from `backend` or `frontend`, only the allowed libraries, and reads no
+  environment variable; and that the SDK and
   docstruct do not import it. Its caller passes everything it needs: a
   `CoreConfig` per run (step 3, #537 to #562), the run's `RunPorts` (step 4,
   #563, #565, #566), the model-call runner, and the process setup once
@@ -446,9 +437,7 @@ The six steps were done by 2026-11-18, and the conditions above held:
 - **Deviations that remain** until the steps above are done:
   - the core keeps reading `settings`;
   - the caches stay in `backend/services`;
-  - the core's modules stay under `backend/`;
-  - the audio export keeps synthesizing locally with edge-tts until
-    acessilia-toolbox#73 (ADR-0003).
+  - the core's modules stay under `backend/`.
 - **Compliance:**
   - before the extraction, the boundary test of step 5;
   - after it, a test that `acessilia_core` imports nothing from `backend` or
