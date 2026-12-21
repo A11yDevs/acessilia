@@ -36,6 +36,7 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
     Provenance,
     SourceDocument,
+    validate_delivered_manifest,
 )
 from acessilia_core.pipeline.enrichment import inline_math as inline_math_stage
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
@@ -92,7 +93,10 @@ def _el(element_id, kind, text, box, order, page=1, metadata=None) -> ManifestEl
     )
 
 
-def _row(element_id, kind, text, box, order, page=1, parent_id=None) -> dict:
+def _row(
+    element_id, kind, text, box, order, page=1, parent_id=None,
+    parent_ref=None, source_ref=None,
+) -> dict:
     """A primary (Docling) element the router replaced, as the artifact keeps it."""
     return {
         "id": element_id,
@@ -103,6 +107,8 @@ def _row(element_id, kind, text, box, order, page=1, parent_id=None) -> dict:
         "text": text,
         "page_number": page,
         "parent_id": parent_id,
+        "parent_ref": parent_ref,
+        "source_ref": source_ref,
         "provenance": [{"page_number": page, "bbox": _bbox(box)}],
         "metadata": {},
     }
@@ -459,6 +465,280 @@ def test_an_unknown_obligation_fails(tmp_path):
     manifest = _routed_page(tmp_path)
 
     assert not _rescue(manifest, "o-missing").success
+
+
+# --- hierarchy rebuilt from donors selected in this rescue batch (#1230) ---
+
+
+def _hierarchy_manifest(tmp_path, rows, *, pages=None, elements=None, targets=None):
+    """Build the usual routed fixture with hierarchy-bearing primary donors."""
+    elements = elements or [_adopted("m-1", "paragraph", "Existing body text.", MIDDLE, 1)]
+    pages = pages or {1: rows}
+    return _manifest(
+        tmp_path, elements, replaced=pages, targets=targets or [e.id for e in elements]
+    )
+
+
+def _rescued_by_source_id(manifest):
+    """Index rescued elements by the donor id recorded in the fixture artifact.
+
+    Generated manifest ids can gain a collision suffix (``-2``), so removing
+    only the generated-id prefix leaves the wrong key. Resolve against the
+    original donor ids instead; this also avoids confusing a donor id that
+    itself ends in ``-2`` with a collision suffix.
+    """
+    artifact = next(
+        item for item in manifest.artifacts
+        if item.id == SECONDARY_EXTRACTION_ARTIFACT_ID
+    )
+    record = json.loads(Path(artifact.path).read_text())
+    source_rows_by_page = {
+        int(page): rows
+        for page, rows in record.get("replaced_primary_pages", {}).items()
+    }
+    rescued = {}
+    for element in manifest.elements:
+        if element.metadata.get("rescued_by") != "rescue-omitted":
+            continue
+        prefix = f"element-rescued-p{element.page_number}-"
+        assert element.id.startswith(prefix)
+        generated_tail = element.id[len(prefix):]
+        source_rows = source_rows_by_page.get(element.page_number, [])
+        matches = [
+            row["id"] for row in source_rows
+            if element.source_ref is not None
+            and row.get("source_ref") == element.source_ref
+        ]
+        if len(matches) != 1:
+            matches = [
+                row["id"] for row in source_rows
+                if generated_tail == row["id"]
+                or generated_tail.startswith(row["id"] + "-")
+            ]
+        assert len(matches) == 1, (element.id, matches)
+        rescued[matches[0]] = element
+    return rescued
+
+
+def test_rescued_child_points_to_parent_rescued_in_the_same_batch(tmp_path):
+    rows = [
+        _row("d-parent", "list_item", "Parent item", LOWER, 1),
+        _row("d-child", "list_item", "Child item", BOTTOM, 2, parent_id="d-parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 3),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-child"].parent_id == rescued["d-parent"].id
+    assert rescued["d-child"].parent_ref is None
+
+
+def test_child_selected_before_parent_is_linked_after_batch_reconstruction(tmp_path):
+    rows = [
+        _row("d-child", "list_item", "Child item", LOWER, 1, parent_id="d-parent"),
+        _row("d-parent", "list_item", "Parent item", BOTTOM, 2),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 3),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-child"].parent_id == rescued["d-parent"].id
+
+
+def test_rescued_hierarchy_rebuilds_three_or_more_levels(tmp_path):
+    rows = [
+        _row("d-root", "list_item", "Root", LOWER, 1),
+        _row("d-middle", "list_item", "Middle", BOTTOM, 2, parent_id="d-root"),
+        _row("d-leaf", "list_item", "Leaf", FOOT, 3, parent_id="d-middle"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 4),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-middle"].parent_id == rescued["d-root"].id
+    assert rescued["d-leaf"].parent_id == rescued["d-middle"].id
+    validate_delivered_manifest(manifest)
+
+
+@pytest.mark.parametrize("parent_id", ["d-not-selected", "d-missing"])
+def test_unselected_or_missing_parent_stays_cleared(tmp_path, parent_id):
+    rows = [
+        _row("d-child", "list_item", "Child item", LOWER, 1, parent_id=parent_id,
+             parent_ref="#/texts/parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 2),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    child = _rescued_by_source_id(manifest)["d-child"]
+    assert child.parent_id is None
+    assert child.parent_ref is None
+
+
+def test_rescued_self_reference_is_cleared(tmp_path):
+    rows = [
+        _row("d-self", "list_item", "Self-parent item", LOWER, 1, parent_id="d-self"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 2),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    self_item = _rescued_by_source_id(manifest)["d-self"]
+    assert self_item.parent_id is None
+    assert self_item.parent_ref is None
+    validate_delivered_manifest(manifest)
+
+
+def test_rescued_multi_element_cycle_is_broken_before_delivery(tmp_path):
+    rows = [
+        _row("d-a", "list_item", "First cycle item", LOWER, 1, parent_id="d-b"),
+        _row("d-b", "list_item", "Second cycle item", BOTTOM, 2, parent_id="d-c"),
+        _row("d-c", "list_item", "Third cycle item", FOOT, 3, parent_id="d-a"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 4),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)
+    assert {"d-a", "d-b", "d-c"} <= rescued.keys()
+    by_id = {item.id: item for item in rescued.values()}
+    assert rescued["d-a"].parent_id == rescued["d-b"].id
+    assert rescued["d-b"].parent_id == rescued["d-c"].id
+    assert rescued["d-c"].parent_id is None
+    for start in rescued.values():
+        visited = set()
+        node = start
+        while node.parent_id in by_id:
+            assert node.id not in visited
+            visited.add(node.id)
+            node = by_id[node.parent_id]
+    validate_delivered_manifest(manifest)
+
+
+def test_parent_on_another_page_is_not_inferred_from_unselected_elements(tmp_path):
+    existing_parent = _el("d-parent", "list_item", "Existing parent", MIDDLE, 1)
+    adopted = _adopted("m-2", "paragraph", "Existing page two text.", MIDDLE, 2, page=2)
+    rows = [
+        _row("d-child", "list_item", "Child item", LOWER, 1, page=2, parent_id="d-parent"),
+        _row("d-existing", "paragraph", "Existing page two text.", MIDDLE, 2, page=2),
+    ]
+    manifest = _hierarchy_manifest(
+        tmp_path, rows, pages={2: rows},
+        elements=[existing_parent, adopted], targets=["m-2"]
+    )
+
+    assert _rescue(manifest).success
+
+    child = _rescued_by_source_id(manifest)["d-child"]
+    assert child.parent_id is None
+    assert child.parent_ref is None
+    validate_delivered_manifest(manifest)
+
+
+def test_rescued_parent_collision_uses_the_suffixed_generated_id(tmp_path):
+    collision_id = "element-rescued-p1-d-parent"
+    existing = [
+        _el(collision_id, "paragraph", "Existing unrelated element", TOP, 1),
+        _adopted("m-1", "paragraph", "Existing body text.", MIDDLE, 2),
+    ]
+    rows = [
+        _row("d-parent", "list_item", "Parent item", LOWER, 1,
+             source_ref="#/texts/parent"),
+        _row("d-parent-2", "list_item", "Second parent item", BOTTOM, 2,
+             source_ref="#/texts/parent-2"),
+        _row("d-child", "list_item", "Child item", FOOT, 3, parent_id="d-parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 4),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows, elements=existing, targets=["m-1"])
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-parent"].id == collision_id + "-2"
+    assert rescued["d-parent-2"].id == collision_id + "-2-2"
+    assert rescued["d-parent"].source_ref == "#/texts/parent"
+    assert rescued["d-parent-2"].source_ref == "#/texts/parent-2"
+    assert rescued["d-child"].parent_id == rescued["d-parent"].id
+    assert rescued["d-parent-2"].parent_id is None
+    assert next(e for e in manifest.elements if e.id == collision_id).parent_id is None
+
+
+def test_rescued_parent_ref_tracks_source_ref_and_keeps_original_ref(tmp_path):
+    rows = [
+        _row("d-parent", "list_item", "Parent item", LOWER, 1, source_ref="#/texts/1"),
+        _row("d-child", "list_item", "Child item", BOTTOM, 2, parent_id="d-parent",
+             parent_ref="#/old/parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 3),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-child"].parent_id == rescued["d-parent"].id
+    assert rescued["d-child"].parent_ref == rescued["d-parent"].source_ref == "#/texts/1"
+    assert rescued["d-child"].metadata["original_parent_ref"] == "#/old/parent"
+    validate_delivered_manifest(manifest)
+
+
+def test_rescued_parent_ref_is_preserved_when_parent_has_no_source_ref(tmp_path):
+    rows = [
+        _row("d-parent", "list_item", "Parent item", LOWER, 1),
+        _row("d-child", "list_item", "Child item", BOTTOM, 2, parent_id="d-parent",
+             parent_ref="#/external/parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 3),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-child"].parent_id == rescued["d-parent"].id
+    assert rescued["d-child"].parent_ref == "#/external/parent"
+    validate_delivered_manifest(manifest)
+
+
+def test_rescued_parent_ref_stays_null_when_only_parent_has_source_ref(tmp_path):
+    rows = [
+        _row("d-parent", "list_item", "Parent item", LOWER, 1, source_ref="#/texts/1"),
+        _row("d-child", "list_item", "Child item", BOTTOM, 2, parent_id="d-parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 3),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-child"].parent_id == rescued["d-parent"].id
+    assert rescued["d-child"].parent_ref is None
+    validate_delivered_manifest(manifest)
+
+
+def test_matching_rescued_parent_ref_does_not_record_original_ref(tmp_path):
+    rows = [
+        _row("d-parent", "list_item", "Parent item", LOWER, 1, source_ref="#/texts/1"),
+        _row("d-child", "list_item", "Child item", BOTTOM, 2, parent_id="d-parent",
+             parent_ref="#/texts/1"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 3),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-child"].parent_id == rescued["d-parent"].id
+    assert rescued["d-child"].parent_ref == "#/texts/1"
+    assert "original_parent_ref" not in rescued["d-child"].metadata
+    validate_delivered_manifest(manifest)
 
 
 # --- processing needs of the restored blocks (#594) -------------------------

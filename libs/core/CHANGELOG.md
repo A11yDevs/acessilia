@@ -2,6 +2,22 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## Unreleased
+
+### Rescue-omitted restores selected hierarchy links (#1230)
+
+- Rescued elements now rebuild parent links in a second pass, limited to
+  donors selected in the same rescue batch and page. The donor-to-rescued map
+  uses the generated element IDs, including collision suffixes.
+- Self references and edges that would create a cycle are rejected. A parent
+  that was not selected in the batch remains unresolved, so its `parent_id`
+  and `parent_ref` stay null. Reconnecting parents rescued by an earlier or
+  separate batch remains outside this change (#1229).
+- The rescued child's `parent_ref` follows the donor value. When the rescued
+  parent has a different `source_ref`, the reference is aligned and the prior
+  value is retained as `metadata["original_parent_ref"]`.
+- The `document.fusion.compare@1` contract is unchanged.
+
 ## 0.3.84 — the MP3 is spoken by Piper (ADR-0045)
 
 - The default provider of `audio.synthesize` is `piper-tts`, which runs on the server.
