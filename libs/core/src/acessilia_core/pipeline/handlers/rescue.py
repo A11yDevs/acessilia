@@ -30,9 +30,10 @@ Toolbox's ``document.fusion.compare@1`` since #1130 (C-05, ``D-F2-3``):
 ``operation="rescue_omitted"`` receives the page as the manifest carries it and
 the primary blocks the routed extraction replaced, and answers the insertions
 with their anchors. The Core keeps every mutation it owns -- the manifest
-record validation, the generated ids, ``rescued_by``, the parent reset, the
-splice, the renumbering and the derived needs -- and applies all the insertions
-of the operation at once, after the whole answer was verified. The method
+record validation, the generated ids, ``rescued_by``, reconstruction of
+hierarchy links among selected rescued elements on the same page, the splice,
+the renumbering and the derived needs -- and applies all the insertions of the
+operation at once, after the whole answer was verified. The method
 restores the primary provider's own content and applies no preference between
 the providers, so unlike ``skeleton-order`` it does not require the calibrated
 docling + mineru pair.
@@ -431,6 +432,7 @@ def _planned_rescues(
     existing = set(present)
     provider = str((manifest.extractor.configuration or {}).get("toolbox_provider") or "")
     planned: dict[int, dict[int, list[ManifestElement]]] = {}
+    selected: dict[int, dict[str, ManifestElement]] = {}
     for page in routed:
         current = _page_elements(manifest, page)
         index_by_id = {element.id: index for index, element in enumerate(current)}
@@ -452,9 +454,60 @@ def _planned_rescues(
             )
             existing.add(rescued.id)
             inserts.setdefault(anchor, []).append(rescued)
+            selected.setdefault(page, {})[donor.id] = rescued
         if inserts:
             planned[page] = inserts
+    _rebuild_rescued_hierarchy(donors, selected)
     return planned
+
+
+def _rebuild_rescued_hierarchy(
+    donors: Mapping[int, list[ManifestElement]],
+    selected: Mapping[int, Mapping[str, ManifestElement]],
+) -> None:
+    """Restore parent links among donors selected in each rescue page batch.
+
+    Edges are considered in donor reading order. A candidate edge is accepted
+    only when its parent is selected on the same page and following already
+    accepted edges from that parent cannot reach the child.
+    """
+    for page, rescued_by_donor in selected.items():
+        page_donors = {donor.id: donor for donor in donors.get(page, [])}
+        accepted_parent: dict[str, str] = {}
+        for donor_id, child in sorted(
+            rescued_by_donor.items(),
+            key=lambda item: (page_donors[item[0]].reading_order, item[0]),
+        ):
+            donor = page_donors[donor_id]
+            parent_id = donor.parent_id
+            if parent_id is None:
+                continue
+            parent = rescued_by_donor.get(parent_id)
+            if parent is None or parent.id == child.id:
+                continue
+
+            cursor: str | None = parent_id
+            creates_cycle = False
+            visited: set[str] = set()
+            while cursor is not None and cursor not in visited:
+                if cursor == donor_id:
+                    creates_cycle = True
+                    break
+                visited.add(cursor)
+                cursor = accepted_parent.get(cursor)
+            if creates_cycle:
+                continue
+
+            child.parent_id = parent.id
+            child.parent_ref = donor.parent_ref
+            if (
+                child.parent_ref is not None
+                and parent.source_ref is not None
+                and child.parent_ref != parent.source_ref
+            ):
+                child.metadata["original_parent_ref"] = child.parent_ref
+                child.parent_ref = parent.source_ref
+            accepted_parent[donor_id] = parent_id
 
 
 def _add_restored_needs(
