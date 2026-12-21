@@ -316,6 +316,7 @@ OUTSIDE_THE_CONTRACT = [
         _extended(("target",), "rotation", 0), id="target-with-extra-field"
     ),
     pytest.param({}, id="empty-document"),
+    pytest.param(_extended((), "spans", []), id="root-with-extra-field"),
 ]
 
 
