@@ -110,13 +110,12 @@ replaces them.
 - **Known consumers:** `python -m acessilia_sdk formula`, which runs the same
   composition and does not warn, and this repository's tests of the alias. The
   benchmark harness (`scripts/bench/formula_chain.py`) and the core call the
-  clients and readers themselves, the core keeping `FormulaCrop` as the
-  result type the enrichment reads. Consumers outside the repository are not
-  known.
+  clients and readers themselves, each with its own result types. Consumers
+  outside the repository are not known.
 - **Exit criterion:** the alias is removed when no first-party caller remains
   and at least one SDK minor release has shipped carrying the deprecation, or at
-  the next SDK major, whichever comes first. `FormulaCrop` and `Step` then move
-  to their own modules. The removal is announced in the [changelog](CHANGELOG.md).
+  the next SDK major, whichever comes first. `FormulaCrop` and `Step`
+  are removed with it. The removal is announced in the [changelog](CHANGELOG.md).
 
 ## Configuring a client
 

@@ -56,7 +56,7 @@ def _vision(monkeypatch, *stages, seen):
 
 def _crop(image: bytes = b"png", artifact_id: str = "sha256:" + "a" * 64):
     """The crop the stage reads: bytes for the vision fallback and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
+    from acessilia_core.pipeline.formula_crop import FormulaCrop
 
     return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
 

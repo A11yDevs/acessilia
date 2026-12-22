@@ -24,7 +24,7 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
     crop_scope,
     refusal_record,
 )
-from acessilia_sdk.operations.formula import FormulaCrop
+from acessilia_core.pipeline.formula_crop import FormulaCrop
 
 BOX = BoundingBox(left=10, top=10, right=90, bottom=40, coord_origin="TOPLEFT")
 #: The text layer of the formula, and LaTeX that agrees with it.

@@ -154,7 +154,7 @@ def test_the_plan_recognizes_the_formulas_before_it_verbalizes_them() -> None:
 
 def _crop(image: bytes = b"crop", artifact_id: str = "sha256:" + "a" * 64):
     """The crop the stage reads: bytes for the vision model and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
+    from acessilia_core.pipeline.formula_crop import FormulaCrop
 
     return FormulaCrop(image, 1, (0.0, 0.0, 100.0, 40.0), artifact_id=artifact_id)
 

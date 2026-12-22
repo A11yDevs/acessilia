@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import inspect
 import warnings
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -112,11 +113,10 @@ def test_the_core_crop_makes_the_calls_the_alias_makes(
         )
 
     assert core.calls == alias.calls
-    assert (core_crop.image, core_crop.clip, core_crop.artifact_id) == (
-        alias_crop.image,
-        alias_crop.clip,
-        alias_crop.artifact_id,
-    )
+    # Every field of the core's crop; the alias also records its own ``step``.
+    assert asdict(core_crop) == {
+        key: value for key, value in asdict(alias_crop).items() if key != "step"
+    }
 
 
 def test_the_core_math_tools_emit_no_deprecation_warning(
@@ -146,28 +146,31 @@ def _imports(tree: ast.AST) -> set[str]:
     return found
 
 
-#: The only names the core may still take from the deprecated alias: its
-#: result type, which moves with the module's removal.
-_ALLOWED = {"FormulaCrop"}
+OPERATIONS = "acessilia_sdk.operations"
+#: All the core may still take from the SDK's operations: the dual extraction,
+#: whose local fusion is a recorded exception (#1136). It moves to the core
+#: before the operations are removed (#804).
+_ALLOWED = {
+    "execution/failure_classes.py": {f"{OPERATIONS}.fusion.DualFusionUnavailable"},
+    "pipeline/fusion.py": {
+        f"{OPERATIONS}.fusion.DualFusionUnavailable",
+        f"{OPERATIONS}.fusion.extract_dual_payloads",
+    },
+}
 
 
-def test_no_core_module_calls_a_deprecated_formula_function() -> None:
+def test_the_core_takes_only_the_dual_extraction_from_the_sdk_operations() -> None:
     modules = list(CORE_SRC.rglob("*.py"))
     assert CORE_SRC / "pipeline" / "toolbox.py" in modules
 
-    offenders = {}
+    used = {}
     for path in modules:
         names = {
             name
             for name in _imports(ast.parse(path.read_text(encoding="utf-8")))
-            if name == ALIAS or name.startswith(f"{ALIAS}.")
+            if f"{name}.".startswith(f"{OPERATIONS}.")
         }
-        extra = {
-            name
-            for name in names
-            if name == ALIAS or name[len(ALIAS) + 1 :] not in _ALLOWED
-        }
-        if extra:
-            offenders[str(path.relative_to(CORE_SRC))] = sorted(extra)
+        if names:
+            used[path.relative_to(CORE_SRC).as_posix()] = names
 
-    assert offenders == {}
+    assert used == _ALLOWED

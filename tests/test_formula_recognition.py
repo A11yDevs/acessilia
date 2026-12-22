@@ -110,7 +110,7 @@ def fake_vision(monkeypatch):
 
 def _crop(image: bytes | None = b"png", artifact_id: str | None = "sha256:" + "a" * 64):
     """A crop for the fake renderer: bytes for the vision fallback and an artifact."""
-    from acessilia_sdk.operations.formula import FormulaCrop
+    from acessilia_core.pipeline.formula_crop import FormulaCrop
 
     if image is None:
         return None

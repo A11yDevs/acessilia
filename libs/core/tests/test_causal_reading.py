@@ -37,6 +37,7 @@ from acessilia_core.pipeline.enrichment.formula_readers import (
     ReaderUnavailable,
     vision_formula_reader,
 )
+from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.planning.causal_formulas import (
     core_capability_refs,
     observe_formulas,
@@ -44,7 +45,6 @@ from acessilia_core.planning.causal_formulas import (
 )
 from acessilia_core.planning.toolbox_gate import capability_ref
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
-from acessilia_sdk.operations.formula import FormulaCrop
 from acessilia_sdk.toolbox.errors import (
     ToolboxInvalidInput,
     ToolboxOperationCancelled,

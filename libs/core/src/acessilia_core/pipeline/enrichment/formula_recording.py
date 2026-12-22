@@ -36,8 +36,8 @@ from acessilia_core.manifest.derived import (
     record_derived,
 )
 from acessilia_core.manifest.models import ManifestElement
+from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
-from acessilia_sdk.operations.formula import FormulaCrop
 from acessilia_sdk.toolbox.clients.math import MathRecognition, RecognitionCandidate
 
 #: The equation identifiers ``math.recognize@2`` may report, as
