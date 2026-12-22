@@ -51,7 +51,9 @@ class _SecondaryExtraction:
     sizes: dict[int, tuple[float, float]]
     #: page number -> primary elements of a page the manifest took from the
     #: secondary provider (fusion.apply_page_routes), in reading order.
-    replaced_primary: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
+    replaced_primary: dict[int, list[Any]] = field(default_factory=dict)
+    #: Unfiltered artifact rows for rescue-omitted's source-index diagnostics.
+    raw_replaced_primary: dict[int, list[Any]] = field(default_factory=dict)
 
 
 def _page_number(value: Any) -> int | None:
@@ -116,11 +118,39 @@ def _extract_replaced_primary(
     for key, rows in (data.get("replaced_primary_pages") or {}).items():
         page = _page_number(key)
         if page is not None and isinstance(rows, list):
-            replaced[page] = sorted(
-                (row for row in rows if isinstance(row, dict)),
-                key=lambda row: row.get("reading_order") or 0,
+            ordered = sorted(
+                (
+                    (index, row)
+                    for index, row in enumerate(rows)
+                    if isinstance(row, dict)
+                ),
+                key=lambda item: _replaced_primary_sort_key(*item),
             )
+            replaced[page] = [row for _, row in ordered]
     return replaced
+
+
+def _replaced_primary_sort_key(index: int, row: dict[str, Any]) -> tuple[int, int | float]:
+    """Sort numeric reading orders as before; keep malformed values stable last.
+
+    The raw rows are retained separately for rescue-omitted diagnostics. This
+    compatibility view must remain sortable even when a malformed value would
+    otherwise be incomparable with valid numeric orders.
+    """
+    order = row.get("reading_order") or 0
+    if isinstance(order, (int, float)) and not isinstance(order, bool):
+        return 0, order
+    return 1, index
+
+
+def _extract_raw_replaced_primary(data: dict[str, Any]) -> dict[int, list[Any]]:
+    """Keep original row sequences for rescue-omitted preflight only."""
+    raw: dict[int, list[Any]] = {}
+    for key, rows in (data.get("replaced_primary_pages") or {}).items():
+        page = _page_number(key)
+        if page is not None and isinstance(rows, list):
+            raw[page] = list(rows)
+    return raw
 
 
 def _load_secondary_extraction(
@@ -149,6 +179,7 @@ def _load_secondary_extraction(
             _extract_page_elements(document),
             _extract_page_sizes(document),
             _extract_replaced_primary(data),
+            _extract_raw_replaced_primary(data),
         ),
         "",
     )

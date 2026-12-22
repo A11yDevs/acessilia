@@ -46,8 +46,11 @@ executor selects what a handler adds and replans for it.
 from __future__ import annotations
 
 from collections import Counter
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
@@ -83,10 +86,12 @@ from acessilia_core.pipeline.handlers.common import (
     _page_elements,
     _page_target_ids,
     _target_elements,
+    write_atomic_artifact,
 )
 from acessilia_core.pipeline.handlers.messages import (
     MSG_RESCUE_FUSED_PAGES,
     MSG_RESCUE_PRIMARY_KEPT,
+    MSG_RESCUE_PRIMARY_UNREADABLE,
     MSG_RESCUE_REPLACED_UNKNOWN,
     MSG_RESCUE_RESTORED,
     MSG_RESCUE_ROUTED_COMPLETE,
@@ -97,6 +102,7 @@ from acessilia_core.pipeline.secondary import (
     _SecondaryExtraction,
 )
 from acessilia_core.pipeline.toolbox_fusion_compare import (
+    CompareOutcome,
     compare_context,
     compare_operation,
 )
@@ -241,47 +247,45 @@ def _handle_rescue_omitted_method(
     config: CoreConfig,
     ports: RunPorts,
 ) -> MethodResult:
-    """Restore the primary text blocks missing from the obligation's pages."""
+    """Restore missing primary blocks; unreadable evidence fails this critical obligation.
+
+    The executor then records the failed attempt and replans the critical
+    ``rescue-omitted-block`` obligation to its admissible terminal ``human-review``.
+    """
     failure, plan = _rescue_route(manifest, obligation_id)
     if failure is not None:
         return failure
     assert plan is not None
     secondary, routed, kept = plan.secondary, plan.routed, plan.kept
 
+    donors: dict[int, list[ManifestElement]] = {}
+    diagnostics: list[dict[str, Any]] = []
+    for page in routed:
+        donors[page], page_diagnostics = _primary_elements(
+            secondary.raw_replaced_primary.get(page, secondary.replaced_primary[page]), page
+        )
+        diagnostics.extend(page_diagnostics)
+    if diagnostics:
+        return _unreadable_primary_result(
+            manifest,
+            obligation_id,
+            diagnostics,
+            data_dir=config.paths.data_dir,
+        )
     donor_identity_counts, primary_source_identities = _rescue_identity_evidence(
         manifest, secondary, routed
     )
-    donors = {
-        page: _primary_elements(secondary.replaced_primary[page], page)
-        for page in routed
-    }
-    outcome = (
-        compare_operation(
-            _rescue_page_inputs(manifest, secondary, routed, donors),
-            operation="rescue_omitted",
-            context=compare_context(
-                manifest,
-                primary_provider=secondary.provider,
-                secondary_provider=str(
-                    (manifest.extractor.configuration or {}).get("toolbox_provider") or ""
-                ),
-            ),
-            toolbox=config.toolbox,
-            ports=ports,
-            target_id=obligation_id,
-            target_ids=_page_target_ids(manifest, routed),
-        )
-        if routed
-        else None
+    outcome, comparison_failure = _compare_routed_pages(
+        manifest,
+        obligation_id,
+        secondary,
+        routed,
+        donors,
+        config=config,
+        ports=ports,
     )
-    if outcome is not None and outcome.failure is not None:
-        return failure_result(
-            manifest,
-            obligation_id,
-            outcome,
-            ports=ports,
-            data_dir=config.paths.data_dir,
-        )
+    if comparison_failure is not None:
+        return comparison_failure
 
     present = {element.id for element in manifest.elements}
     planned = _planned_rescues(
@@ -346,6 +350,45 @@ def _rescue_identity_evidence(
         primary_provider=primary_provider,
     )
     return donor_identity_counts, primary_source_identities
+
+
+def _compare_routed_pages(
+    manifest: ProcessingManifest,
+    obligation_id: str,
+    secondary: _SecondaryExtraction,
+    routed: Sequence[int],
+    donors: Mapping[int, list[ManifestElement]],
+    *,
+    config: CoreConfig,
+    ports: RunPorts,
+) -> tuple[CompareOutcome | None, MethodResult | None]:
+    """Compare routed pages and translate capability failure to method failure."""
+    if not routed:
+        return None, None
+    outcome = compare_operation(
+        _rescue_page_inputs(manifest, secondary, routed, donors),
+        operation="rescue_omitted",
+        context=compare_context(
+            manifest,
+            primary_provider=secondary.provider,
+            secondary_provider=str(
+                (manifest.extractor.configuration or {}).get("toolbox_provider") or ""
+            ),
+        ),
+        toolbox=config.toolbox,
+        ports=ports,
+        target_id=obligation_id,
+        target_ids=_page_target_ids(manifest, routed),
+    )
+    if outcome.failure is not None:
+        return None, failure_result(
+            manifest,
+            obligation_id,
+            outcome,
+            ports=ports,
+            data_dir=config.paths.data_dir,
+        )
+    return outcome, None
 
 
 def _rescue_page_inputs(
@@ -713,24 +756,86 @@ def _pages(pages: Any) -> str:
 
 
 
+def _unreadable_primary_result(
+    manifest: ProcessingManifest,
+    obligation_id: str,
+    diagnostics: list[dict[str, Any]],
+    *,
+    data_dir: Path,
+) -> MethodResult:
+    """Build the localized failure and safe artifact for unreadable donor rows."""
+    count = len(diagnostics)
+    detail = {
+        "count": count,
+        "pages": sorted({item["page"] for item in diagnostics}),
+        "invalid_rows": diagnostics,
+    }
+    content = json.dumps(
+        {"detail": detail}, ensure_ascii=False, sort_keys=True
+    ).encode("utf-8")
+    scope = hashlib.sha256(
+        json.dumps(
+            [manifest.manifest_id, obligation_id, "rescue-omitted-unreadable"]
+        ).encode()
+    ).hexdigest()
+    artifact = write_atomic_artifact(
+        content,
+        category="rescue-omitted",
+        scope=scope,
+        kind="rescue-omitted-diagnostic",
+        suffix="json",
+        media_type="application/json",
+        data_dir=data_dir,
+        id_prefix="rescue-omitted-diagnostic",
+    )
+    return MethodResult(
+        success=False,
+        validated=False,
+        message=t(MSG_RESCUE_PRIMARY_UNREADABLE).format(count=count),
+        artifacts=[artifact],
+    )
+
+
 def _primary_elements(
-    rows: list[dict[str, Any]], page: int
-) -> list[ManifestElement]:
+    rows: list[Any], page: int
+) -> tuple[list[ManifestElement], list[dict[str, Any]]]:
     """The replaced primary rows as manifest elements, in reading order.
 
-    A row the manifest model rejects is skipped: the method can only insert an
-    element the manifest accepts.
+    Keep source indexes even when rows cannot be parsed; callers must reject the
+    entire batch before asking the Toolbox or changing the manifest.
     """
     parsed = []
-    for row in rows:
+    diagnostics = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            diagnostics.append({"page": page, "index": index, "id": None,
+                                "reason": "row is not an object"})
+            continue
         try:
+            row_page = row.get("page_number", page)
+            if row_page is None:
+                row_page = page
             element = ManifestElement.model_validate(
-                {**row, "page_number": row.get("page_number") or page}
+                {**row, "page_number": row_page}
             )
-        except ValidationError:
+        except ValidationError as exc:
+            diagnostics.append({
+                "page": page, "index": index, "id": _diagnostic_element_id(row.get("id")),
+                "reason": ", ".join(sorted({item.get("type", "invalid") for item in exc.errors()})),
+            })
             continue
         parsed.append(element)
-    return parsed
+    parsed.sort(key=lambda element: element.reading_order)
+    return parsed, diagnostics
+
+
+def _diagnostic_element_id(value: Any) -> str | None:
+    """Accept only bounded IDs composed of the manifest's ordinary ID characters."""
+    if not isinstance(value, str) or not 1 <= len(value) <= 128:
+        return None
+    if not all(character.isalnum() or character in "-_.:" for character in value):
+        return None
+    return value
 
 
 def _build_rescued_element(
