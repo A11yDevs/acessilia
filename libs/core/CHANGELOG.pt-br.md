@@ -4,6 +4,28 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### Rescue-omitted rejeita evidências ilegíveis de replaced_primary (#1231)
+
+- `rescue-omitted` agora distingue uma página legível sem conteúdo omitido de
+  linhas ilegíveis em `replaced_primary`. Linhas que não são objetos e objetos
+  rejeitados como `ManifestElement` são reportados como evidência ilegível, em
+  vez de serem tratados silenciosamente como ausência de conteúdo a restaurar.
+- Todas as páginas roteadas são verificadas antes da chamada à Toolbox. Se
+  qualquer página tiver uma linha inválida, o método não chama a Toolbox nem
+  altera nenhuma página, preservando a atomicidade do resgate.
+- Os diagnósticos mantêm o índice de cada linha inválida na sequência original
+  da página e incluem seu ID somente quando ele é um texto seguro e limitado.
+  A mensagem de falha é localizada em inglês e português brasileiro.
+- A visão filtrada existente de `replaced_primary` continua compatível com os
+  demais consumidores: ainda remove linhas que não são objetos e ordena os
+  objetos por ordem de leitura. Somente o resgate usa as linhas brutas para
+  diagnosticar objetos inválidos e seus índices originais.
+- Uma falha por evidência ilegível mantém a obrigação crítica insatisfeita e
+  permite que o fluxo de execução existente replaneje para `human-review`; o
+  encaminhamento não conta como recuperação do conteúdo nem satisfaz a
+  obrigação.
+- Contratos públicos e schemas não foram alterados.
+
 ### Rescue-omitted restaura vínculos hierárquicos selecionados (#1230)
 
 - Os elementos resgatados agora reconstroem os vínculos com o pai em uma

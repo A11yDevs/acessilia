@@ -160,6 +160,9 @@ MSG_RESCUE_REPLACED_UNKNOWN = (
     "Pages {pages} came from {provider}, but the extraction does not keep the "
     "primary page they replaced"
 )
+MSG_RESCUE_PRIMARY_UNREADABLE = (
+    "Rescue-omitted found {count} unreadable primary row(s); no pages were changed"
+)
 
 MSG_SECONDARY_MISSING = "Secondary provider extraction missing from the manifest"
 MSG_PROVIDER_PAIR_UNCALIBRATED = (
@@ -287,6 +290,7 @@ SINGLE_MESSAGES: tuple[str, ...] = (
     MSG_RESCUE_PRIMARY_KEPT,
     MSG_RESCUE_FUSED_PAGES,
     MSG_RESCUE_REPLACED_UNKNOWN,
+    MSG_RESCUE_PRIMARY_UNREADABLE,
     MSG_SECONDARY_MISSING,
     MSG_PROVIDER_PAIR_UNCALIBRATED,
     MSG_SECONDARY_UNAVAILABLE,

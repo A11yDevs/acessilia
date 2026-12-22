@@ -17,6 +17,7 @@ import pytest
 import unicode_repair_support
 from core_config_support import core_config, document_config, toolbox_config
 from inline_math_support import InlineMathRecorder
+from pddl_support import build_orchestrator
 
 from acessilia_core.i18n import reset_request_locale, set_request_locale
 from acessilia_core.manifest.builder import (
@@ -40,8 +41,13 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.pipeline.enrichment import inline_math as inline_math_stage
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
-from acessilia_core.pipeline.handlers.rescue import _handle_rescue_omitted_method
+from acessilia_core.pipeline.handlers.rescue import (
+    _handle_rescue_omitted_method,
+    _primary_elements,
+)
 from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
+from acessilia_core.pipeline.secondary import _load_secondary_extraction
+from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
 
@@ -222,6 +228,262 @@ def _texts(manifest, page=1):
         e.text for e in sorted(manifest.elements, key=lambda e: e.reading_order)
         if e.page_number == page
     ]
+
+
+def _invalid_primary_row(element_id, order, page=1):
+    row = _row(element_id, "paragraph", LOST, LOWER, order, page=page)
+    row["page_number"] = "not-a-page"
+    return row
+
+
+def _assert_unreadable_result(manifest, result, before, fusion_compare):
+    assert result.success is False
+    assert result.validated is False
+    assert "unreadable" in (result.message or "").lower()
+    assert manifest.model_dump() == before
+    assert fusion_compare.requests == []
+    assert all(LOST not in (element.text or "") for element in manifest.elements)
+    assert result.artifacts
+    payloads = [json.loads(Path(artifact.path).read_text()) for artifact in result.artifacts]
+    detail = next(payload["detail"] for payload in payloads if "detail" in payload)
+    assert detail["count"] >= 1
+    assert detail["pages"]
+    assert len(detail["invalid_rows"]) == detail["count"]
+    assert all({"page", "index", "id"} <= row.keys() for row in detail["invalid_rows"])
+
+
+def test_invalid_primary_row_is_reported_without_rescue(tmp_path, fusion_compare):
+    manifest = _hierarchy_manifest(tmp_path, [_invalid_primary_row("d-bad", 1)])
+    before = manifest.model_dump()
+
+    result = _rescue(manifest)
+
+    _assert_unreadable_result(manifest, result, before, fusion_compare)
+
+
+def test_secondary_keeps_raw_rows_and_filters_them_for_consumers(tmp_path):
+    bad = _invalid_primary_row("d-bad", 1)
+    valid_late = _row("d-late", "paragraph", "Late", LOWER, 9)
+    valid_early = _row("d-early", "paragraph", "Early", TOP, 2)
+    manifest = _manifest(
+        tmp_path,
+        [_adopted("m-1", "paragraph", "Existing text", MIDDLE, 1)],
+        replaced={1: [bad, valid_late, "malformed", valid_early]},
+    )
+    secondary, problem = _load_secondary_extraction(manifest)
+
+    assert problem == ""
+    assert secondary is not None
+    assert secondary.raw_replaced_primary[1] == [bad, valid_late, "malformed", valid_early]
+    # The historical consumer view filters non-dictionaries, then orders all
+    # dictionaries. Model-invalid dictionaries are diagnosed by rescue itself.
+    assert [row["id"] for row in secondary.replaced_primary[1]] == [
+        "d-bad", "d-early", "d-late",
+    ]
+
+
+def test_rescue_diagnostics_keep_source_indices_after_valid_rows_are_sorted(tmp_path, fusion_compare):
+    # The artifact keeps source order; valid donor extraction sorts by reading
+    # order. The diagnostic index must still point at the original raw row.
+    rows = [
+        _row("d-late", "paragraph", "Later block", LOWER, 8),
+        _invalid_primary_row("d-bad", 1),
+        _row("d-early", "paragraph", "Earlier block", TOP, 2),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+    before = manifest.model_dump()
+
+    result = _rescue(manifest)
+
+    _assert_unreadable_result(manifest, result, before, fusion_compare)
+    detail = json.loads(Path(result.artifacts[0].path).read_text())["detail"]
+    assert detail["invalid_rows"][0]["index"] == 1
+    secondary, problem = _load_secondary_extraction(manifest)
+    assert problem == ""
+    assert secondary is not None
+    assert [row["id"] for row in secondary.raw_replaced_primary[1]] == [
+        "d-late", "d-bad", "d-early",
+    ]
+    assert [row["id"] for row in secondary.replaced_primary[1]] == [
+        "d-bad", "d-early", "d-late",
+    ]
+
+
+def test_malformed_reading_order_is_diagnosed_before_toolbox_comparison(
+    tmp_path, fusion_compare
+):
+    rows = [
+        _row("d-valid", "paragraph", "Valid donor", TOP, 1),
+        _row("d-bad-order", "paragraph", LOST, LOWER, 2),
+    ]
+    rows[1]["reading_order"] = "bad"
+    manifest = _hierarchy_manifest(tmp_path, rows)
+    before = manifest.model_dump()
+
+    result = _rescue(manifest)
+
+    _assert_unreadable_result(manifest, result, before, fusion_compare)
+    detail = json.loads(Path(result.artifacts[0].path).read_text())["detail"]
+    assert detail["invalid_rows"] == [{
+        "page": 1,
+        "index": 1,
+        "id": "d-bad-order",
+        "reason": "int_parsing",
+    }]
+
+
+def test_valid_primary_elements_are_sorted_by_reading_order():
+    rows = [
+        _row("d-late", "paragraph", "Later", LOWER, 8),
+        _row("d-early", "paragraph", "Earlier", TOP, 2),
+    ]
+
+    elements, diagnostics = _primary_elements(rows, 1)
+
+    assert diagnostics == []
+    assert [element.id for element in elements] == ["d-early", "d-late"]
+
+
+@pytest.mark.parametrize("invalid_page_number", [0, False, "", []])
+def test_invalid_falsey_page_numbers_are_diagnosed(
+    tmp_path, fusion_compare, invalid_page_number
+):
+    row = _row("d-bad-page", "paragraph", LOST, LOWER, 1)
+    row["page_number"] = invalid_page_number
+    manifest = _hierarchy_manifest(tmp_path, [row])
+    before = manifest.model_dump()
+
+    result = _rescue(manifest)
+
+    _assert_unreadable_result(manifest, result, before, fusion_compare)
+    detail = json.loads(Path(result.artifacts[0].path).read_text())["detail"]
+    assert detail["count"] == 1
+    assert detail["invalid_rows"][0]["index"] == 0
+    assert detail["invalid_rows"][0]["id"] == "d-bad-page"
+
+
+@pytest.mark.parametrize("page_number", ["missing", None])
+def test_absent_or_null_page_number_uses_the_container_page(page_number):
+    row = _row("d-fallback", "paragraph", "Fallback donor", LOWER, 1)
+    if page_number == "missing":
+        row.pop("page_number")
+    else:
+        row["page_number"] = None
+
+    elements, diagnostics = _primary_elements([row], 3)
+
+    assert diagnostics == []
+    assert len(elements) == 1
+    assert elements[0].page_number == 3
+
+
+def test_unreadable_recovery_escalates_to_human_review_in_executor_flow(tmp_path):
+    manifest = _hierarchy_manifest(tmp_path, [_invalid_primary_row("d-bad", 1)])
+    _, plan = PlannerAgent().plan(manifest, selected_roots=["o-1"])
+    executor = build_orchestrator(max_replans=0).executor
+
+    failed_manifest, first_report = executor.execute(plan, manifest)
+    assert first_report.status == "replan-required"
+    assert [attempt.method for attempt in failed_manifest.obligations[0].attempts] == [
+        "rescue-omitted",
+    ]
+
+    # The executor runs the supplied plan only. The orchestrator's replan loop
+    # builds another plan after this report; model that same boundary here.
+    _, review_plan = PlannerAgent().plan(failed_manifest, selected_roots=["o-1"])
+    updated, report = executor.execute(review_plan, failed_manifest)
+
+    obligation = next(item for item in updated.obligations if item.id == "o-1")
+    assert [attempt.method for attempt in obligation.attempts] == [
+        "rescue-omitted", "human-review",
+    ]
+    assert obligation.status == "failed"
+    assert report.status == "failed"
+
+
+def test_all_invalid_primary_rows_are_not_reported_as_nothing_to_rescue(tmp_path, fusion_compare):
+    manifest = _hierarchy_manifest(tmp_path, [
+        _invalid_primary_row("d-bad-1", 1), _invalid_primary_row("d-bad-2", 2),
+    ])
+    before = manifest.model_dump()
+
+    result = _rescue(manifest)
+
+    _assert_unreadable_result(manifest, result, before, fusion_compare)
+    assert "already carry" not in (result.message or "")
+
+
+def test_mixed_primary_rows_report_original_indices_and_recoverable_ids(tmp_path, fusion_compare):
+    rows = [_row("d-valid", "paragraph", LOST, LOWER, 1),
+            _invalid_primary_row("d-bad", 2)]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+    before = manifest.model_dump()
+
+    result = _rescue(manifest)
+
+    _assert_unreadable_result(manifest, result, before, fusion_compare)
+    detail = json.loads(Path(result.artifacts[0].path).read_text())["detail"]
+    assert len(detail["invalid_rows"]) == 1
+    assert {key: detail["invalid_rows"][0][key] for key in ("page", "index", "id")} == {
+        "page": 1, "index": 1, "id": "d-bad",
+    }
+
+
+def test_non_dictionary_replaced_primary_row_is_reported(tmp_path, fusion_compare):
+    manifest = _hierarchy_manifest(tmp_path, ["unreadable-row", _row("d-valid", "paragraph", LOST, LOWER, 2)])
+    before = manifest.model_dump()
+
+    result = _rescue(manifest)
+
+    _assert_unreadable_result(manifest, result, before, fusion_compare)
+    detail = json.loads(Path(result.artifacts[0].path).read_text())["detail"]
+    assert detail["invalid_rows"][0]["index"] == 0
+    assert detail["invalid_rows"][0]["id"] is None
+
+
+def test_invalid_row_on_any_page_keeps_all_pages_unchanged(tmp_path, fusion_compare):
+    elements = [_adopted("m-1", "paragraph", "Existing page one.", MIDDLE, 1),
+                _adopted("m-2", "paragraph", "Existing page two.", MIDDLE, 2, page=2)]
+    manifest = _manifest(tmp_path, elements, replaced={
+        1: [_row("d-1", "paragraph", LOST, LOWER, 1)],
+        2: [_invalid_primary_row("d-bad-p2", 1, page=2)],
+    }, targets=["m-1", "m-2"])
+    before = manifest.model_dump()
+
+    result = _rescue(manifest)
+
+    _assert_unreadable_result(manifest, result, before, fusion_compare)
+
+
+@pytest.mark.parametrize("invalid_id", [["text"], {"value": "text"}, "x" * 129, "bad id"])
+def test_diagnostic_omits_ambiguous_or_excessive_ids(tmp_path, fusion_compare, invalid_id):
+    row = _invalid_primary_row("d-bad", 1)
+    row["id"] = invalid_id
+    manifest = _hierarchy_manifest(tmp_path, [row])
+
+    result = _rescue(manifest)
+
+    detail = json.loads(Path(result.artifacts[0].path).read_text())["detail"]
+    assert fusion_compare.requests == []
+    assert detail["invalid_rows"][0]["page"] == 1
+    assert detail["invalid_rows"][0]["index"] == 0
+    assert detail["invalid_rows"][0]["id"] is None
+
+
+def test_invalid_row_diagnostics_are_localized_in_english_and_portuguese(
+    tmp_path, fusion_compare
+):
+    manifest = _hierarchy_manifest(tmp_path, [_invalid_primary_row("d-bad", 1)])
+    english = _rescue(manifest)
+    token = set_request_locale("pt_BR")
+    try:
+        portuguese = _rescue(manifest)
+    finally:
+        reset_request_locale(token)
+
+    assert "unreadable" in english.message.lower()
+    assert "ilegível" in portuguese.message.lower()
+    assert fusion_compare.requests == []
 
 
 def test_the_method_is_registered_and_its_kind_is_critical():
