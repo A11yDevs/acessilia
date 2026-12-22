@@ -5,8 +5,8 @@ the SDK's :class:`ToolboxClientConfig` from the environment (and ``.env``),
 reading the same variables, with the same defaults, as the core's settings.
 It needs no core settings to reach the Toolbox;
 ``tests/test_bench_toolbox.py`` keeps it equal to the core's configuration for
-the clients used here. Formula steps call the SDK's official
-``acessilia_sdk.operations.formula`` operation directly (ADR-0017, #614).
+the clients used here. Formula steps call the SDK's atomic clients; their
+sequence is :mod:`scripts.bench.formula_chain` (#639, #804).
 """
 
 from __future__ import annotations
@@ -18,13 +18,6 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from acessilia_sdk.operations.formula import (
-    FORMULA_CROP_DPI,
-    FormulaChain,
-    convert_formula,
-    formula_chain,
-    verbalize_formula,
-)
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import (
     ToolboxClientConfig,
@@ -38,6 +31,8 @@ from acessilia_sdk.toolbox.clients import (
     ToolboxPdfClient,
     ToolboxStructureClient,
 )
+from scripts.bench import formula_chain
+from scripts.bench.formula_chain import FormulaChain
 
 # The same .env the core's settings load; variables already set win.
 load_dotenv()
@@ -147,18 +142,16 @@ def convert_latex(
     transform_provider: str | None = None,
     use_remote_cache: bool | None = None,
 ) -> str:
-    """Convert LaTeX/MathML via the SDK's ``convert_formula`` operation."""
+    """Convert LaTeX/MathML with ``math.convert``."""
 
     async def _call() -> str:
         client = make_client(
             ToolboxMathClient, client_config(), transform_provider=transform_provider
         )
         try:
-            return (
-                await convert_formula(
-                    client, latex, direction=direction, use_remote_cache=use_remote_cache
-                )
-            ).text
+            return await formula_chain.convert(
+                client, latex, direction=direction, use_remote_cache=use_remote_cache
+            )
         finally:
             await client.close()
 
@@ -172,18 +165,16 @@ def verbalize_latex(
     transform_provider: str | None = None,
     use_remote_cache: bool | None = None,
 ) -> str:
-    """Verbalize a LaTeX expression via the SDK's ``verbalize_formula`` operation."""
+    """Verbalize a LaTeX expression with ``math.verbalize``."""
 
     async def _call() -> str:
         client = make_client(
             ToolboxMathClient, client_config(), transform_provider=transform_provider
         )
         try:
-            return (
-                await verbalize_formula(
-                    client, latex, language=language, use_remote_cache=use_remote_cache
-                )
-            ).text
+            return await formula_chain.verbalize(
+                client, latex, language=language, use_remote_cache=use_remote_cache
+            )
         finally:
             await client.close()
 
@@ -197,13 +188,13 @@ def run_formula_chain(
     box: Any,
     artifact_id: str | None = None,
     candidate: int = 1,
-    dpi: int = FORMULA_CROP_DPI,
+    dpi: int = formula_chain.CROP_DPI,
     language: str = "pt-BR",
     recognize_provider: str | None = None,
     transform_provider: str | None = None,
     use_remote_cache: bool | None = None,
 ) -> FormulaChain:
-    """Run the SDK's ``formula_chain`` operation on one formula region."""
+    """Crop, recognize, convert and verbalize one formula region."""
 
     async def _call() -> FormulaChain:
         config = client_config()
@@ -215,7 +206,7 @@ def run_formula_chain(
             transform_provider=transform_provider,
         )
         try:
-            return await formula_chain(
+            return await formula_chain.run_steps(
                 pdf,
                 math,
                 source,

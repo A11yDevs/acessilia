@@ -10,6 +10,7 @@ import pytest
 
 from scripts.bench import math_case
 from scripts.bench.dataset_reference import EvaluationSelection
+from scripts.bench.formula_chain import Crop, FormulaChain, Recognition, Speech, Step
 
 ROWS = [
     {"id": "p1-d01", "page": "1", "kind": "display", "expected_latex": r"s(t) = \frac{1}{2} a t^2"},
@@ -654,19 +655,12 @@ def test_compare_exits_on_differences_only_and_writes_its_report(tmp_path, capsy
     assert "differences: **1**" in capsys.readouterr().out
 
 
-# ── formulas (SDK formula_chain) ──
+# ── formulas (atomic capabilities) ──
 
 
-def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
+def test_formulas_command_evaluates_display_formulas_via_the_atomic_capabilities(
     tmp_path, monkeypatch, capsys
 ) -> None:
-    from acessilia_sdk.operations.formula import (
-        FormulaChain,
-        FormulaCrop,
-        FormulaRecognition,
-        FormulaSpeech,
-        Step,
-    )
     from acessilia_sdk.toolbox.clients.math import (
         MathRecognition,
         RecognitionCandidate,
@@ -728,12 +722,12 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
     ):
         seen_calls.append((page_number, box, recognize_provider, transform_provider, language))
         if box is None:
-            return FormulaChain(FormulaCrop(None, page_number, reason="no usable box"), None, "", None)
-        crop = FormulaCrop(
+            return FormulaChain(Crop(None, page_number, reason="no usable box"), None, "", None)
+        crop = Crop(
             b"\x89PNG", page_number, (10.0, 20.0, 110.0, 60.0),
             step=Step("pdf.render", "pymupdf-pdf", {"page_number": page_number}),
         )
-        recognition = FormulaRecognition(
+        recognition = Recognition(
             MathRecognition(
                 outcome="recognized",
                 candidates=(
@@ -756,7 +750,7 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
                 {"language": language},
             ),
         )
-        speech = FormulaSpeech(
+        speech = Speech(
             "<math><mfrac/></math>",
             "s of t equals half a t squared",
             (
@@ -803,7 +797,6 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
 def test_run_formula_evaluation_handles_provenance_shapes_and_page_coercion(
     tmp_path, monkeypatch
 ) -> None:
-    from acessilia_sdk.operations.formula import FormulaChain, FormulaCrop
     from scripts.bench import toolbox
 
     pdf = tmp_path / "doc.pdf"
@@ -844,7 +837,7 @@ def test_run_formula_evaluation_handles_provenance_shapes_and_page_coercion(
 
     def fake_chain(source, *, page_number, box, **_kwargs):
         seen_pages.append(page_number)
-        return FormulaChain(FormulaCrop(None, page_number, reason="stub"), None, "", None)
+        return FormulaChain(Crop(None, page_number, reason="stub"), None, "", None)
 
     monkeypatch.setattr(toolbox, "run_formula_chain", fake_chain)
 
@@ -861,7 +854,6 @@ def test_run_formula_evaluation_handles_provenance_shapes_and_page_coercion(
 def test_run_formula_evaluation_degrades_on_invalid_input_and_stops_after_outage(
     tmp_path, monkeypatch
 ) -> None:
-    from acessilia_sdk.operations.formula import FormulaChain, FormulaCrop
     from acessilia_sdk.toolbox.errors import (
         ToolboxInvalidInput,
         ToolboxProviderUnavailable,
@@ -898,7 +890,7 @@ def test_run_formula_evaluation_degrades_on_invalid_input_and_stops_after_outage
         if calls == 1:
             raise ToolboxInvalidInput("bad crop")
         if calls == 2:
-            return FormulaChain(FormulaCrop(b"\x89PNG", page_number, (10.0, 20.0, 110.0, 60.0)), None, "b_rec", None)
+            return FormulaChain(Crop(b"\x89PNG", page_number, (10.0, 20.0, 110.0, 60.0)), None, "b_rec", None)
         raise ToolboxProviderUnavailable("down")
 
     monkeypatch.setattr(toolbox, "run_formula_chain", fake_chain)

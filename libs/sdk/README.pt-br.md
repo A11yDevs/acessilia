@@ -109,9 +109,9 @@ comportam como antes e emitem um `DeprecationWarning` quando aguardadas
 | `formula_chain` | as quatro chamadas acima, nessa ordem |
 
 - **Consumidores conhecidos:** `python -m acessilia_sdk formula`, que roda a
-  mesma composição e não avisa; o harness de benchmark
-  (`scripts/bench/toolbox.py`); e os testes do alias neste repositório. O core
-  chama os clientes e leitores por conta própria, mantendo `FormulaCrop` como o
+  mesma composição e não avisa, e os testes do alias neste repositório. O
+  harness de benchmark (`scripts/bench/formula_chain.py`) e o core chamam os
+  clientes e leitores por conta própria, e o core mantém `FormulaCrop` como o
   tipo de resultado que o enriquecimento lê. Não se conhecem consumidores fora
   do repositório.
 - **Critério de saída:** o alias é removido quando não restar nenhum chamador do
