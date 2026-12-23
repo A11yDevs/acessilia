@@ -550,6 +550,23 @@ def test_an_inconsistent_1_1_0_checkpoint_follows_the_incompatible_policy(corrup
     assert decision.kind == "restarted" and kept is None
 
 
+@pytest.mark.parametrize(
+    "identity",
+    [
+        pytest.param({"$schema": "urn:a11y-devs:schema:core-planning-manifest:1.0.0", "schema_version": "1.0.0"},
+                     id="another-contract-than-the-job"),
+        pytest.param({"$schema": "urn:a11y-devs:schema:core-planning-manifest:9.0.0"}, id="unknown-contract"),
+    ],
+)
+def test_a_saved_manifest_of_another_contract_is_kept_for_diagnosis(identity):
+    """#908: never adopted, and never restarted over by the ``incompatible`` policy."""
+    payload, manifest = _core_0_3_59()
+    payload["manifest"].update(identity)
+    _resealed(payload)
+    with pytest.raises(CausalCheckpointRejected, match="contract|the job uses"):
+        decide_resume(payload, _current_identity(), manifest, incompatible="restart", corrupted="reject")
+
+
 # --- integrity apart from incompatibility (#1063 review) -----------------------------------------
 
 

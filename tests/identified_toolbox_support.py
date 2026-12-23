@@ -47,6 +47,8 @@ class Toolbox:
 
     def __init__(self, router: respx.MockRouter | None = None) -> None:
         self.asynchronous = True
+        #: The providers the manifest of ``math.recognize@2`` binds.
+        self.bound = ["pp-formulanet", "rapid-latex-ocr", "fixture"]
         self.refusals = 0
         self.refusal = {"admission_committed": False, "refusal_stage": "pre_admission"}
         self.attempts: list[str] = []
@@ -111,6 +113,8 @@ class Toolbox:
         path = request.url.path
         if path == "/v1/operations/authority":
             return httpx.Response(200, headers=HEADERS, json={"authority_id": AUTH})
+        if path == "/v1/capabilities":
+            return httpx.Response(200, json=self._catalogue())
         if path == "/v1/artifacts":
             image = next(item for item in IMAGES.values() if item in request.read())
             artifact = "sha256:" + hashlib.sha256(image).hexdigest()
@@ -131,6 +135,14 @@ class Toolbox:
             })
         self.pending_reads -= 1
         return self._status(operation, 200)
+
+    def _catalogue(self) -> list[dict]:
+        """Both versions list every registered provider; only the binding differs."""
+        registered = ["docling-math", "fixture", "pp-formulanet", "rapid-latex-ocr"]
+        return [
+            {"id": "math.recognize", "version": version, "providers": registered, "declared_providers": bound}
+            for version, bound in ((1, registered), (2, self.bound))
+        ]
 
     def _refuse(self, status: int, code: str, **details) -> httpx.Response:
         return httpx.Response(status, headers=HEADERS, json={"code": code, "message": code, "details": details})

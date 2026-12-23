@@ -21,6 +21,7 @@ from acessilia_core.execution.messages import (
 )
 from acessilia_core.hashing import json_sha256
 from acessilia_core.i18n import t
+from acessilia_core.manifest.contracts import require_same_contract
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import NominalPlan
@@ -30,6 +31,8 @@ def validate_binding(
     domain: DomainBundle,
     plan: NominalPlan,
     manifest: ProcessingManifest,
+    *,
+    resumed: ProcessingManifest | None = None,
 ) -> None:
     """Validate that the plan is bound to this manifest, domain, and revision.
 
@@ -44,6 +47,9 @@ def validate_binding(
             id/revision/sha are checked against the domain and manifest.
         manifest (ProcessingManifest): Manifest whose identity and payload
             hash must match what the plan captured at planning time.
+        resumed (ProcessingManifest | None): Working manifest a resumed
+            execution starts from. Its content has moved on, so it is not
+            hashed, but it must keep the planning manifest's contract (#908).
 
     Raises:
         ValueError: When any binding check fails, carrying the localized
@@ -69,6 +75,8 @@ def validate_binding(
     payload = manifest.model_dump(mode="json", by_alias=True)
     if plan.manifest_sha256 != json_sha256(payload):
         raise ValueError(t(EXE_MANIFEST_CHANGED_AFTER_PLANNING))
+    if resumed is not None:
+        require_same_contract(manifest, resumed)
     known = {item.id for item in manifest.obligations}
     unknown = set(plan.selected_obligations) - known
     if unknown:

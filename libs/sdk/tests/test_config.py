@@ -228,3 +228,16 @@ def test_the_failover_hook_is_called_as_given():
 
     assert calls == [(ToolboxEndpoint(PRIMARY), error)]
     _close(client)
+
+
+def test_each_math_recognize_version_keeps_its_own_default_provider():
+    """D5 (#1068) chose pp-formulanet for ``@2``; its key is independent of ``@1``."""
+    config = ToolboxClientConfig(
+        endpoints=PRIMARY, providers={"toolbox_math_recognize_provider": "rapid-latex-ocr"}
+    )
+
+    math = make_client(ToolboxMathClient, config)
+
+    assert math.provider == "rapid-latex-ocr"
+    assert math.recognize_v2_provider == "pp-formulanet"
+    _close(math)

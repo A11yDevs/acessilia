@@ -48,10 +48,12 @@ from docstruct.manifest import document_invariant_findings
 CONTRACT = "fusion-candidate@1"
 REVISION = "fusion-candidate/1.0.1"
 
-#: Docstruct version the published composition is pinned to. A result naming
+#: Docstruct versions a published composition may be pinned to. The set is
+#: closed: each entry was checked to compose the same candidate, so Core and
+#: the Toolbox can move between them in separate deployments. A result naming
 #: another version is an unsupported combination, not a cache miss; the
 #: composition itself refuses a stale runtime the same way (PR #266).
-DOCSTRUCT_VERSION = "0.6.3"
+SUPPORTED_DOCSTRUCT_VERSIONS = ("0.6.3", "0.6.4")
 
 #: Named presets the contract currently supports. Core never chooses or sees
 #: an individual ``FusionPolicy`` field; ``"default"`` is an opaque name.
@@ -299,7 +301,7 @@ def _parse_binding(raw: Any) -> FusionCandidateBinding:
     )
     if versions["composition"] != REVISION:
         raise FusionCandidateError("Unsupported fusion composition revision.")
-    if versions["docstruct"] != DOCSTRUCT_VERSION:
+    if versions["docstruct"] not in SUPPORTED_DOCSTRUCT_VERSIONS:
         raise FusionCandidateError("Unsupported Docstruct runtime version.")
     return FusionCandidateBinding(
         request_fingerprint=binding["request_fingerprint"],
@@ -669,7 +671,6 @@ def fusion_candidate_payload(result: FusionCandidateResult) -> dict[str, Any]:
 
 __all__ = [
     "CONTRACT",
-    "DOCSTRUCT_VERSION",
     "FusionCandidateBinding",
     "FusionCandidateBindingError",
     "FusionCandidateDocument",

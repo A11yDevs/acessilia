@@ -276,7 +276,7 @@ class ExecutorAgent:
         when the caller passes the job's effective policy, so a legacy manifest
         without the field keeps its hash and still records the policy (#1054).
         """
-        validate_binding(self.domain, plan, manifest)
+        validate_binding(self.domain, plan, manifest, resumed=resume.manifest if resume is not None else None)
         if resume is not None and dry_run:
             raise ValueError("A dry run has no checkpoint to resume")
         working, results, replan_required = self._initial_working_state(

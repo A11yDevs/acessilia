@@ -10,6 +10,7 @@ from typing import Any
 
 from acessilia_core.agents.informational_structural import InformationalStructuralAgent
 from acessilia_core.execution.executor import ExecutorAgent, MethodRegistry
+from acessilia_core.manifest.contracts import ManifestOrigin, read_planning_manifest
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.manifest.schema import validate_manifest
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
@@ -206,8 +207,8 @@ def _planner_from_args(args: argparse.Namespace) -> PlannerAgent:
 
 
 def _run_plan(args: argparse.Namespace) -> tuple[Path, Path]:
-    manifest = ProcessingManifest.model_validate_json(
-        args.manifest.read_text(encoding="utf-8")
+    manifest = read_planning_manifest(
+        json.loads(args.manifest.read_text(encoding="utf-8")), origin=ManifestOrigin.FILE
     )
     planner = _planner_from_args(args)
     output = args.output_directory.resolve()
@@ -266,8 +267,8 @@ def _run_plan(args: argparse.Namespace) -> tuple[Path, Path]:
 
 
 def _run_execute(args: argparse.Namespace) -> tuple[Path, Path]:
-    manifest = ProcessingManifest.model_validate_json(
-        args.manifest.read_text(encoding="utf-8")
+    manifest = read_planning_manifest(
+        json.loads(args.manifest.read_text(encoding="utf-8")), origin=ManifestOrigin.FILE
     )
     plan = NominalPlan.model_validate_json(args.plan.read_text(encoding="utf-8"))
     registry = MethodRegistry()

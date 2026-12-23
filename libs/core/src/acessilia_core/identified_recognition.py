@@ -59,7 +59,7 @@ class RecognitionInputMismatch(ValueError):
 
 
 class IdentifiedRecognitionUnsupported(RuntimeError):
-    """The Toolbox does not accept durable submissions; nothing was written."""
+    """The Toolbox does not accept these durable submissions; nothing was written."""
 
 
 @dataclass(frozen=True)
@@ -215,7 +215,8 @@ class IdentifiedRecognitions(Protocol):
         Submits nothing. ``unavailable`` holds only reasons not retained yet.
 
         Raises ``IdentifiedRecognitionUnsupported`` before writing anything
-        when the Toolbox does not accept durable submissions.
+        when the Toolbox does not accept durable submissions or does not serve
+        the version with the provider a request names.
         """
 
     def recognize(
