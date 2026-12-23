@@ -5,6 +5,17 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 The SDK is a public API for scripts and benchmarks (#402). Changes that a caller
 can see are recorded here, newest first.
 
+## Unreleased
+
+- **Removed** `acessilia_sdk.operations` (`formula`, `page_judge` and `fusion`,
+  with `Step`, `FormulaCrop` and the other result types) and the execution behind
+  the `formula` and `judge` commands (#639, #804). The SDK composes no document
+  operation any more. The two commands call no Toolbox, name on standard error
+  the capabilities to call instead and exit with status 3; their names leave in
+  the next major version. `formula_document` and `judge_document` leave
+  `acessilia_sdk.cli`. The atomic clients do not change, and the README's
+  "Deprecated commands" maps each removed name to its calls.
+
 ## 0.8.0 (2026-12-24)
 
 - **Added** `ToolboxStructureArrangeClient` for `document.structure.arrange@1` (#804), with the `toolbox_structure_arrange_provider` setting (default `docstruct-arrange`), and `ToolboxError.capability`, which a caller of several capabilities may set to say which one failed.

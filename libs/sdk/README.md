@@ -58,94 +58,44 @@ Each module's `__all__` is the SDK's public API ([ADR-0018](../../docs/adr/0018-
 | `acessilia_sdk.toolbox.catalog` | `fetch_catalog`, `read_catalog`, `CatalogSnapshot`, `Requirement`, `missing_requirements`, `CatalogCache` — the published catalogue, checks against it (it only restricts) and the last-good cache |
 | `acessilia_sdk.toolbox.vlm` | `vlm_gateway_base_url`, `vlm_provider_healthy`, `VLM_GATEWAY_PATH` — the Toolbox VLM gateway, an OpenAI-compatible chat route that is not a capability, and its provider health ([ADR-0012](../../docs/adr/0012-agents-reach-the-vlm-through-the-toolbox.md)) |
 | `acessilia_sdk.toolbox.errors` | `ToolboxError` and its subclasses, including `ToolboxUnavailable` (every endpoint failed; `causes` lists each one) |
-| `acessilia_sdk.operations.formula` | **Deprecated alias** ([see below](#deprecated-formula-chain)). `formula_chain` — crop a formula's box (`pdf.render@3`'s raw_clip with clip_min_side, never the whole page), recognize it (`math.recognize@2` by artifact reference, its candidates ranked by the Toolbox), convert and verbalize the chosen candidate; each step is a function of its own (`crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula`, and `speak_formula` for both) that reports a `Step` (capability, provider, parameters) and raises the typed errors unchanged; `FormulaCrop`, `FormulaRecognition`, `FormulaText`, `FormulaSpeech`, `FormulaChain`, `raw_clip`, `FORMULA_CROP_DPI`, `FORMULA_CROP_MIN_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) |
-| `acessilia_sdk.operations.page_judge` | **Deprecated alias** ([see below](#deprecated-page-judge)). `page_judgement` — render a whole page for the judge (`pdf.render`, 144 dpi, longest side 1600 px), then ask `document.adjudicate.page` which of two transcriptions it holds and read its answer; each step is a function of its own (`render_judge_page`, `judge_page`) that reports a step (capability, provider, parameters) and raises the typed errors unchanged; an answer without a valid probability is a judgement whose `p_b` is None, not a decision; `JudgePage`, `PageJudgement`, `PageJudgementChain`, `JUDGE_PAGE_DPI`, `JUDGE_PAGE_MAX_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) |
 | `acessilia_sdk.toolbox.clients.fusion_candidate` | `ToolboxFusionCandidateClient` -- the client of `document.fusion.candidate@1`, used by the dual fusion |
-| `acessilia_sdk.operations.fusion` | `extract_dual_payloads` — run two `document.structure.extract` clients in parallel (reusing an artifact id with upload fallback when missing) and return both payloads unfused (`DualExtraction`); `extract_dual_fused` is a deprecated alias that sends them to `document.fusion.candidate@1` through a fusion candidate client and returns `DualFusionResult` (`payload`, `fused`, `failures`, `artifact_fallbacks`, `steps`) or raises `DualFusionUnavailable` with both provider errors when neither succeeds. A cancellation from either provider never degrades or combines into `DualFusionUnavailable`: it always propagates unchanged, cancelling or awaiting the sibling call's task first ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md), #1003) |
 | `acessilia_sdk.runtime` | `run_sync` — run a coroutine from sync code, inside or outside an event loop, preserving contextvars across the worker thread |
 | `acessilia_sdk.i18n` | `parse_locales`, `normalize_locale` — locale list parsing and normalization shared across components; the core keeps catalogs and policies (#712) |
 | `acessilia_sdk.i18n.context` | `request_locale`, `set_request_locale`, `reset_request_locale` — per-task locale override shared across components; the core composes it with its server locale (#712) |
 | `acessilia_sdk.i18n.negotiation` | `expand_locale_candidates`, `shell_locale_candidates`, `negotiate_locale`, `negotiate_server_locale` — generic environment/candidate negotiation; the caller supplies available locales and default (#712) |
 | `acessilia_sdk.i18n.translation` | `compile_catalog`, `catalog_for`, `gettext`, `ngettext` — compile a `.po` in memory, fall back to a default locale/English identity and perform gettext/plural lookup; the owner supplies catalog directory and locale policy (#712); `resolve_findings` formats structured `(msgid, kwargs)` findings through a caller-supplied locale lookup (#656) |
-| `acessilia_sdk.cli` | `main` — the command line, `python -m acessilia_sdk` (see [Command line](#command-line)); `formula_document`, the JSON its formula command prints; `judge_document`, the JSON its judge command prints |
-
-### Deprecated page judge
-
-`acessilia_sdk.operations.page_judge` is a deprecated alias over two published
-capabilities (#1136, decision D-F3-5 Option A). `render_judge_page`,
-`judge_page` and `page_judgement` behave as before and emit a
-`DeprecationWarning` when awaited. No composite capability replaces them.
-
-| Deprecated | Call instead |
-|---|---|
-| `render_judge_page` | `ToolboxPdfClient.render` (`pdf.render@2`), with `dpi=144` and `max_side=1600` |
-| `judge_page` | `ToolboxAdjudicateClient.judge_page` (`document.adjudicate.page`) with the image in a file, reading `pB` with `page_judgement_probability` |
-| `page_judgement` | both calls above, in that order |
-
-- **Known consumers:** `python -m acessilia_sdk judge`, which runs the same
-  composition and prints its own deprecation notice, and this repository's
-  tests of the alias. The core calls the two clients itself. Consumers outside the repository are not
-  known.
-- **Exit criterion:** the alias is removed when no first-party caller remains
-  and at least one SDK minor release has shipped carrying the deprecation, or at
-  the next SDK major, whichever comes first. The removal is announced in the
-  [changelog](CHANGELOG.md).
-
-### Deprecated formula chain
-
-`acessilia_sdk.operations.formula` is a deprecated alias over four published
-capabilities (#1136, decision D-F3-5 Option A). The six functions behave as
-before and emit a `DeprecationWarning` when awaited. No composite capability
-replaces them.
-
-| Deprecated | Call instead |
-|---|---|
-| `crop_formula_region` | `ToolboxPdfClient.render` (`pdf.render@3`), with the box as `raw_clip`, `clip_min_side` and `clip_policy="best_effort"` |
-| `recognize_formula` | `ToolboxMathClient.recognize_v2_result` (`math.recognize@2`) |
-| `convert_formula` | `ToolboxMathClient.convert` (`math.convert`), read with `conversion_text` |
-| `verbalize_formula` | `ToolboxMathClient.verbalize` (`math.verbalize`), read with `verbalization_text` |
-| `speak_formula` | `convert_formula` then `verbalize_formula` |
-| `formula_chain` | the four calls above, in that order |
-
-- **Known consumers:** `python -m acessilia_sdk formula`, which runs the same
-  composition and prints its own deprecation notice, and this repository's
-  tests of the alias. The benchmark harness (`scripts/bench/formula_chain.py`) and the core call the
-  clients and readers themselves, each with its own result types. Consumers
-  outside the repository are not known.
-- **Exit criterion:** the alias is removed when no first-party caller remains
-  and at least one SDK minor release has shipped carrying the deprecation, or at
-  the next SDK major, whichever comes first. `FormulaCrop` and `Step`
-  are removed with it. The removal is announced in the [changelog](CHANGELOG.md).
+| `acessilia_sdk.cli` | `main` — the command line, `python -m acessilia_sdk` (see [Command line](#command-line)) |
 
 ### Deprecated commands
 
-The `formula` and `judge` commands of `python -m acessilia_sdk` are deprecated
-(#639, #804). Each keeps its JSON output and exit codes and prints one line on
-standard error naming the capabilities to call instead, also when its arguments
-are invalid.
-
-| Deprecated | Capabilities | Clients to call |
-|---|---|---|
-| `formula` | `pdf.render@3`, `math.recognize@2`, `math.convert`, `math.verbalize` | the four calls under [Deprecated formula chain](#deprecated-formula-chain) |
-| `judge` | `pdf.render@2`, `document.adjudicate.page` | the two calls under [Deprecated page judge](#deprecated-page-judge) |
+The SDK composes no document operation: it calls one capability at a time
+([ADR-0028](../../docs/adr/0028-operational-execution-in-the-toolbox.md), #639).
+The `formula` and `judge` commands of `python -m acessilia_sdk` no longer run.
+Whatever their arguments, they call no Toolbox, print nothing on standard
+output, say on standard error what to call instead and exit with status 3, so
+that no script takes the notice for a result. Their names are removed in the
+next major version of the SDK.
 
 Migrate to the Python clients. The `run` command is not a replacement: it takes
 a capability id without a version and calls the version in the SDK's registry,
-which is `pdf.render@2` and `math.recognize@1`, while `formula` needs
+which is `pdf.render@2` and `math.recognize@1`, while a formula needs
 `pdf.render@3` and `math.recognize@2`.
 
-They leave in two steps, which need not happen in the same version:
+| Removed command | Clients to call, in this order |
+|---|---|
+| `formula` | `ToolboxPdfClient.render` (`pdf.render@3`), with the box as `raw_clip`, `clip_min_side` and `clip_policy="best_effort"`; `ToolboxMathClient.recognize_v2_result` (`math.recognize@2`); `ToolboxMathClient.convert` (`math.convert`), read with `conversion_text`; `ToolboxMathClient.verbalize` (`math.verbalize`), read with `verbalization_text` |
+| `judge` | `ToolboxPdfClient.render` (`pdf.render@2`), with `dpi=144` and `max_side=1600`; `ToolboxAdjudicateClient.judge_page` (`document.adjudicate.page`) with the image in a file, reading `pB` with `page_judgement_probability` |
 
-1. **The local composition.** Both commands still compose the calls inside the
-   SDK. No operational composition of `acessilia_sdk.operations`, these two or
-   `fusion`, may be left in the distributed SDK when gate G04 of the Core 0.3.0
-   release is accepted ([AEP-0001](../../docs/aep/AEP-0001-client-sdk.md)). It
-   leaves after at least one SDK minor release has shipped carrying the
-   deprecation, and before that Core release. G04 is open until then.
-2. **The commands.** Their names are removed in the next major version of the
-   SDK. Between the two steps the commands call no Toolbox: they say what to
-   call instead and exit with a non-zero status, so that no script takes the
-   notice for a result.
+The `acessilia_sdk.operations` package is removed with them. Its functions map to
+the same calls:
+
+| Removed function | Call instead |
+|---|---|
+| `crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula` | the four calls of `formula`, one each |
+| `speak_formula`, `formula_chain` | the last two, and all four, in that order |
+| `render_judge_page`, `judge_page`, `page_judgement` | the two calls of `judge`, one each and both |
+| `extract_dual_payloads` | `ToolboxStructureClient.extract_structure` once per provider; what to do when one fails is the caller's decision |
+| `extract_dual_fused` | those two calls, then `ToolboxFusionCandidateClient.candidate` (`document.fusion.candidate@1`) |
 
 The command line prints in English: it has no option for another language, and a
 program that calls `acessilia_sdk.cli.main` sets one with
@@ -288,39 +238,10 @@ python -m acessilia_sdk $TB download sha256:<64 hex> out.pdf
 python -m acessilia_sdk $TB dataset list
 python -m acessilia_sdk $TB dataset items dr-docbench dev --all --limit 50
 python -m acessilia_sdk $TB dataset artifact dr-docbench dev <item> images/page_1.jpg page_1.jpg
-
-# The formula chain on one box of page 3: crop, recognize, convert, verbalize
-python -m acessilia_sdk $TB formula --file doc.pdf --page 3 --box 72,410,310,438 --crop-output crop.png
-
-# The page judge on page 2: render the page and compare two transcriptions
-python -m acessilia_sdk $TB judge --file doc.pdf --page 2 --candidate-a-file a.md --candidate-b-file b.md --page-output page2.png
 ```
 
-**`formula` and `judge` are deprecated**: see
+**`formula` and `judge` no longer run**: see
 [Deprecated commands](#deprecated-commands).
-
-**`formula` runs the composition of `acessilia_sdk.operations.formula`**
-(`formula_chain`, deprecated as a function)
-([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) and
-prints every step as JSON: the crop (page, clip applied, size, or why there is
-none), the ranked candidates, the chosen LaTeX (`--candidate`, 1-based), its
-MathML and spoken text, and each step's capability, provider and parameters.
-`--box` is `LEFT,TOP,RIGHT,BOTTOM` in page units, with `--origin` or an origin
-inferred from the edges. A box that cannot be used is no crop and no request,
-never the whole page. `--recognize-provider` and `--transform-provider`
-override the registry's providers.
-
-**`judge` runs the composition of `acessilia_sdk.operations.page_judge.page_judgement`**
-([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) and
-prints the rendered page summary (page number and PNG size), `p_b`
-(probability that candidate B is more faithful, or `null` when absent or
-outside `[0, 1]`), `p_b_ab`, `p_a_ba`, `model`, the raw `document` object and
-each step's capability, provider and parameters. Each candidate comes from inline text (`--candidate-a`,
-`--candidate-b`) or a UTF-8 file (`--candidate-a-file`, `--candidate-b-file`).
-`--provider` and `--render-provider` override the registry's providers,
-`--prompt` picks the prompt variant, `--dpi` and `--max-side` bound the render,
-and `--page-output` saves the rendered PNG. The command reports `p_b` without
-applying a decision threshold.
 
 **`run` dispatches by transport.** It calls the registry's `execute`
 capabilities through `POST /v1/capabilities/{id}:execute`, with the

@@ -5,6 +5,17 @@ Também disponível em **inglês (EUA)**: [English version](CHANGELOG.md)
 O SDK é uma API pública para scripts e benchmarks (#402). As mudanças visíveis
 para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
+## Não lançado
+
+- **Removido** `acessilia_sdk.operations` (`formula`, `page_judge` e `fusion`,
+  com `Step`, `FormulaCrop` e os demais tipos de resultado) e a execução por trás
+  dos comandos `formula` e `judge` (#639, #804). O SDK não compõe mais operação
+  sobre o documento. Os dois comandos não chamam a Toolbox, informam na saída de
+  erro as capacidades a chamar no lugar e terminam com o código 3; os nomes saem
+  na próxima versão principal. `formula_document` e `judge_document` saem do
+  `acessilia_sdk.cli`. Os clientes atômicos não mudam, e "Comandos
+  descontinuados", no README, liga cada nome removido às chamadas dele.
+
 ## 0.8.0 (2026-12-24)
 
 - **Adicionado** `ToolboxStructureArrangeClient` para `document.structure.arrange@1` (#804), com a configuração `toolbox_structure_arrange_provider` (padrão `docstruct-arrange`), e `ToolboxError.capability`, que quem chama várias capacidades pode preencher para dizer qual falhou.

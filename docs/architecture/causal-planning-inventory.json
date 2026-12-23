@@ -213,21 +213,6 @@
       }
     },
     {
-      "id": "formula-sdk",
-      "classification": "operational",
-      "family": "formulas",
-      "sources": [
-        "libs/sdk/src/acessilia_sdk/operations/formula.py::crop_formula_region",
-        "libs/sdk/src/acessilia_sdk/operations/formula.py::recognize_formula",
-        "libs/sdk/src/acessilia_sdk/operations/formula.py::convert_formula",
-        "libs/sdk/src/acessilia_sdk/operations/formula.py::verbalize_formula",
-        "libs/sdk/src/acessilia_sdk/operations/formula.py::speak_formula",
-        "libs/sdk/src/acessilia_sdk/operations/formula.py::formula_chain"
-      ],
-      "summary": "The SDK composes crop, recognition and parallel LaTeX-to-MathML/LaTeX-to-speech operations.",
-      "disposition": "Reuse public transport/bindings; operational composition migration is #804/#639."
-    },
-    {
       "id": "derived-invalidation",
       "classification": "verification",
       "family": "formulas",

@@ -74,7 +74,7 @@ O inventário vivo tem 28 responsabilidades curadas, não uma contagem exaustiva
 | **projeção** | `need-materialization`, `availability`, `problem-projection`, `planning-seam`, `retired-kinds` | Monta fatos, identidades e o problema a partir do estado observado | Fica no Python; projeta fatos novos em vez de cadeias prontas |
 | **política** | `bootstrap`, `document-coverage`, `delivery-policy`, `replan-policy`, `method-costs` | Admissão, criticidade, preferências, orçamentos, metas | Fica no Python como política, dita como metas, restrições e custos de ações |
 | **verificação** | `nominal-validation`, `derived-invalidation`, `observed-execution`, `checkpoint-identity` | Verificações independentes de planos, resultados e estados retomados | Fica; também valida a semântica do novo perfil |
-| **operacional** | `local-runtime-debt`, `formula-sdk` | Execução local e composição no SDK | #804 e #639, não a #934 |
+| **operacional** | `local-runtime-debt` | Execução local; a composição no SDK (`formula-sdk`) foi removida na #639 | #804, não a #934 |
 | **busca legada** | `reference-search` | A busca especializada do planejador interno | Referência só para o domínio 2.4; o novo perfil não roda nela |
 
 Revisões depois da primeira revisão do PR #1008:

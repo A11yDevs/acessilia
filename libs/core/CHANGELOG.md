@@ -2,6 +2,15 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.71 — the dual-provider extraction belongs to the core (#639, #804)
+
+`extract_dual_payloads`, `DualExtraction` and `DualFusionUnavailable` move from
+`acessilia_sdk.operations.fusion` to `acessilia_core.pipeline.dual_extraction`:
+asking two providers and deciding what to do when one fails is coordination. The
+parallel calls, the upload of a missing artifact, cancellation and failure
+classification do not change. `DualExtraction.steps`, which the core never read,
+is gone. The core imports nothing from the SDK's operations, which are removed.
+
 ## 0.3.70 — the delivered document no longer tells about the machine that made it (#804)
 
 - **Breaking** `source.path`, the absolute path of the service's working copy,

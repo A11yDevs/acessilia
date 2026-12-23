@@ -41,8 +41,10 @@ SCANNED = (
     "scripts",
     "tests",
 )
-#: ``"acessilia_sdk.module.name": "reason"`` for a reviewed exception. Empty.
-ALLOWED: dict[str, str] = {}
+#: ``"acessilia_sdk.module.name": "reason"`` for a reviewed exception.
+ALLOWED: dict[str, str] = {
+    "acessilia_sdk.operations": "the removed package, named only by the guards that keep it out (#639)",
+}
 #: Calls that read or replace ``getattr(module, "name")``-style attributes.
 _NAME_FUNCTIONS = frozenset({"getattr", "setattr", "hasattr", "delattr"})
 _NAME_METHODS = frozenset({"setattr", "delattr", "object"})

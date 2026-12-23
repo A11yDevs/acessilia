@@ -74,7 +74,7 @@ The live inventory holds 28 curated concerns, not an exhaustive count of rules. 
 | **projection** | `need-materialization`, `availability`, `problem-projection`, `planning-seam`, `retired-kinds` | Builds facts, identities and the problem from observed state | Stays in Python; it projects new facts instead of prebuilt chains |
 | **policy** | `bootstrap`, `document-coverage`, `delivery-policy`, `replan-policy`, `method-costs` | Admission, criticality, preferences, budgets, goals | Stays in Python as policy, stated as goals, constraints and action costs |
 | **verification** | `nominal-validation`, `derived-invalidation`, `observed-execution`, `checkpoint-identity` | Independent checks of plans, results and resumed state | Stays; it validates the new profile's semantics too |
-| **operational** | `local-runtime-debt`, `formula-sdk` | Local execution and SDK composition | #804 and #639, not #934 |
+| **operational** | `local-runtime-debt` | Local execution; the SDK composition (`formula-sdk`) was removed in #639 | #804, not #934 |
 | **legacy-search** | `reference-search` | The internal planner's specialized search | Reference for domain 2.4 only; the new profile does not run on it |
 
 Revisions after the first review of PR #1008:
