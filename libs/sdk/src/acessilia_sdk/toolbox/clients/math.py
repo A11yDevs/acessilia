@@ -43,6 +43,16 @@ RECOGNIZE_V2_CONTRACT = "math-recognition@2"
 RECOGNIZE_RECOGNITION_MODES = frozenset({"remote_ocr", "cache_only"})
 #: ``candidates.maxItems`` of the published @2 result schema.
 RECOGNIZE_MAX_CANDIDATES = 16
+_ROOT_FIELDS = frozenset(
+    {
+        "contract",
+        "outcome",
+        "target",
+        "candidates",
+        "equation_number",
+        "provenance",
+    }
+)
 _CANDIDATE_FIELDS = frozenset({"latex", "confidence", "text_layer_agreement"})
 _EQUATION_NUMBER_FIELDS = frozenset({"label", "stripped_latex"})
 _PROVENANCE_FIELDS = frozenset(
@@ -585,6 +595,7 @@ def recognition_payload(document: Any) -> MathRecognition:
             f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} document is a "
             f"{type(document).__name__}, not an object"
         )
+    _unexpected_fields(document, _ROOT_FIELDS, "root")
     if document.get("contract") != RECOGNIZE_V2_CONTRACT:
         raise ToolboxProviderOutputInvalid(
             f"{RECOGNIZE_CAPABILITY}@{RECOGNIZE_V2_VERSION} answered contract "
