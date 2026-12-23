@@ -6,12 +6,15 @@ Uses respx for HTTP mocking.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from types import SimpleNamespace
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
 import respx
 
+from acessilia_core.planning import toolbox_gate
 from acessilia_core.toolbox import toolbox_math_tools
 from acessilia_core.toolbox.toolbox_math_tools import (
     MathCapabilityUnavailable,
@@ -19,11 +22,13 @@ from acessilia_core.toolbox.toolbox_math_tools import (
     toolbox_recognize_formula,
     toolbox_verbalize_latex,
 )
+from acessilia_sdk.toolbox.capabilities import provider_default
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
-from backend.config.settings import settings
+from backend.config.core_config import core_config_from_settings
+from backend.config.settings import Settings, settings
 from tests.core_config_support import toolbox_config
 
 TOOLBOX_URL = settings.toolbox_base_url.rstrip("/")
@@ -244,6 +249,31 @@ class TestMathTools:
         body = route.calls.last.request.content
         assert b"artifact_id=sha256%3A" + b"a" * 64 in body
         assert b"filename=" not in body
+
+    @pytest.mark.parametrize("configured", ["custom-recognizer", ""])
+    @respx.mock
+    def test_recognize_asks_the_provider_the_gate_checked(self, monkeypatch, configured):
+        """``TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER`` names both, and version 1's does not."""
+        monkeypatch.setenv("TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER", configured)
+        monkeypatch.setenv("TOOLBOX_MATH_RECOGNIZE_PROVIDER", "version-1-provider")
+        config = core_config_from_settings(Settings())
+        route = respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
+            return_value=httpx.Response(200, json=RECOGNIZED_V2)
+        )
+        (checked,) = [
+            call
+            for call in toolbox_gate._formula_recognizer_calls(None, config)
+            if call.capability_id == "math.recognize"
+        ]
+
+        toolbox_recognize_formula(
+            artifact_id="sha256:" + "a" * 64,
+            toolbox=replace(config.toolbox, base_url=TOOLBOX_URL, base_urls=""),
+        )
+
+        form = parse_qs(route.calls.last.request.content.decode())
+        expected = configured or provider_default("toolbox_math_recognize_v2_provider")
+        assert form["provider"] == [checked.provider] == [expected]
 
     @respx.mock
     def test_recognize_reads_legitimate_absence_as_an_answer(self):

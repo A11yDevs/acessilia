@@ -230,6 +230,7 @@ def _shape(client) -> dict:
     }
     if isinstance(client, ToolboxMathClient):
         shape["transform_provider"] = client.transform_provider
+        shape["recognize_v2_provider"] = client.recognize_v2_provider
     return shape
 
 
