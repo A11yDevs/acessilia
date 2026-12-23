@@ -38,6 +38,7 @@ from acessilia_core.execution.models import MethodResult  # noqa: E402
 from acessilia_core.i18n import n, t  # noqa: E402
 from acessilia_core.logger import logger  # noqa: E402
 from acessilia_core.manifest.models import ProcessingManifest  # noqa: E402
+from acessilia_core.pipeline.checkpointing import checkpoint_manifest, manifest_payload  # noqa: E402
 from acessilia_core.pipeline.handlers.common import (  # noqa: E402
     _missing_obligation,
     _target_elements,
@@ -236,7 +237,7 @@ def atomic_resume(config, legacy, wire):
         legacy(expected, "o-1")
         checkpoints = FileJobCheckpoints("normalization-http-resume")
         checkpoints.save(
-            PHASE_EXECUTION, {"manifest": manifest.model_dump(mode="json")}
+            PHASE_EXECUTION, {"manifest": manifest_payload(manifest)}
         )
         registry = OperationRegistry()
         ports = replace(
@@ -257,7 +258,7 @@ def atomic_resume(config, legacy, wire):
         assert not registry.active(checkpoints.job_id)
         first = list(wire.records)
         restored = FileJobCheckpoints(checkpoints.job_id).load(PHASE_EXECUTION)
-        resumed = ProcessingManifest.model_validate(restored["manifest"])
+        resumed = checkpoint_manifest(restored["manifest"], None)
         ports = replace(
             RunPorts.none(),
             operations=JobOperations(checkpoints.job_id, OperationRegistry()),

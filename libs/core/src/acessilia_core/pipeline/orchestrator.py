@@ -23,13 +23,7 @@ from typing import Any, Literal, cast
 from acessilia_core.agents.informational_structural import InformationalStructuralAgent
 from acessilia_core.agents.model_calls import ModelCallRunner, model_call_scope
 from acessilia_core.blocking import run_blocking
-from acessilia_core.config import (
-    CoreConfig,
-    DocumentConfig,
-    FusionConfig,
-    PathsConfig,
-    ToolboxConfig,
-)
+from acessilia_core.config import CoreConfig
 from acessilia_core.execution.executor import ExecutorAgent
 from acessilia_core.execution.models import ExecutionReport
 from acessilia_core.i18n import t
@@ -37,7 +31,6 @@ from acessilia_core.i18n.stage_messages import (
     STAGE_ANALYZING_STRUCTURAL,
     STAGE_EXECUTING_PLAN,
     STAGE_GENERATING_PDDL_PLAN,
-    STAGE_STRUCTURAL_EXTRACTION_FAILED,
     STAGE_VALIDATING_PLAN_DRY_RUN,
 )
 from acessilia_core.logger import logger
@@ -63,6 +56,10 @@ from acessilia_core.pipeline.document_obligations import reconcile_document_step
 from acessilia_core.pipeline.enrichment.pictures import (
     _prepare_pictures,
     media_facts_from_inspection,
+)
+from acessilia_core.pipeline.extraction import (  # noqa: F401  (the error is re-exported)
+    StructuralExtractionError,
+    extract_structure,
 )
 from acessilia_core.pipeline.handlers.registry import bind_run, build_method_registry
 from acessilia_core.pipeline.obligations import (
@@ -122,14 +119,8 @@ from acessilia_core.ports import (
     PHASE_MANIFEST,
     PHASE_MEDIA,
     PHASE_PLAN,
-    RemoteOperations,
     RunPorts,
 )
-from acessilia_sdk.toolbox import ToolboxError
-
-
-class StructuralExtractionError(RuntimeError):
-    """The Toolbox could not extract the document structure (job-level failure)."""
 
 
 @dataclass(frozen=True)
@@ -464,10 +455,10 @@ class PddlAccessibilityOrchestrator:
         else:
             if ctx.status_callback:
                 await ctx.status_callback(t(STAGE_ANALYZING_STRUCTURAL))
-            manifest = await self._extract_structure(
-                ctx.source_path, presentation, ctx.config.document, ctx.config.fusion,
-                ctx.config.toolbox, ctx.config.paths, ctx.ports.operations,
-            )
+            manifest = ctx.checkpoints.start_manifest(await extract_structure(
+                self.information_structural, ctx.source_path,
+                presentation=presentation, config=ctx.config, operations=ctx.ports.operations,
+            ))
         _check_page_limit(manifest, ctx.config.document)
         manifest.extractor.configuration["region_inspection_mode"] = ctx.effective_mode
         manifest.extractor.configuration.update(media_configuration)
@@ -631,40 +622,6 @@ class PddlAccessibilityOrchestrator:
             resume=resume,
             on_step=on_step, replan_budget=(discoveries, self.max_discovery_replans),
         )
-
-    async def _extract_structure(
-        self,
-        source_path: Path,
-        presentation: bool,
-        document: DocumentConfig,
-        fusion: FusionConfig,
-        toolbox: ToolboxConfig,
-        paths: PathsConfig,
-        operations: RemoteOperations | None,
-    ) -> ProcessingManifest:
-        """The document's manifest from ``document.structure.extract``.
-
-        A Toolbox failure becomes a ``StructuralExtractionError`` whose message
-        names only the capability and the kind of failure.
-        """
-        try:
-            return await run_blocking(
-                self.information_structural.process, source_path, language="pt-BR",
-                presentation=presentation, document=document, fusion=fusion,
-                toolbox=toolbox, paths=paths, operations=operations,
-            )
-        except ToolboxError as exc:
-            # The SDK already retried and failed over; there is no local
-            # extractor to fall back on (docs/adr/0003), so the job fails here.
-            # The message reaches the end user, so it names the capability and
-            # the kind of failure only; the full cause, which carries internal
-            # Toolbox endpoints, goes to the log and stays chained.
-            logger.error("Structural extraction failed on the Toolbox: {}", exc)
-            raise StructuralExtractionError(
-                t(STAGE_STRUCTURAL_EXTRACTION_FAILED).format(
-                    capability="document.structure.extract", error=type(exc).__name__
-                )
-            ) from exc
 
     async def _enrich_before_planning(
         self,

@@ -82,6 +82,7 @@ NOT_PROCESSING_FIELDS: dict[str, str] = {
     "vision.breaker_threshold": "an open breaker degrades the run, which is not stored",
     "vision.region_cache_enabled": "the region cache returns the same answer",
     "vision.retry_pass_delay_seconds": "when the retry pass runs, not what it answers",
+    "document.core_planning_manifest": "the identity of the planning record, which each job's checkpoint keeps",
     "export.tts_voice": "the exports run after the cache",
     "export.object_markers_enabled": "the exports run after the cache",
     "export.toolbox_docx_enabled": "the exports run after the cache",

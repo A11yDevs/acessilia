@@ -174,6 +174,13 @@ Implementação e critérios de aceite:
   core, o contrato `artifact/structured-document@1` da Toolbox e a versão do
   pacote docstruct. Um bump da biblioteca nunca muda sozinho um payload de
   wire; uma mudança de payload exige migração e versão próprias.
+- O manifesto do core tem identidade própria desde a
+  [#908](https://github.com/A11yDevs/acessilia/issues/908):
+  `core-planning-manifest:1.0.0`, que a Toolbox não publica nem aceita. Jobs
+  novos só o gravam com `CORE_PLANNING_MANIFEST_WRITES` ligada (o padrão é
+  desligada). O `processing-manifest:1.1.0` continua legível para os jobs
+  existentes. Veja
+  [O manifesto de planejamento do Core](../core-planning-manifest.pt-br.md).
 
 **Concluído quando** existir uma única definição semântica dos modelos
 compartilhados, o payload da Toolbox continuar compatível, o core obtiver

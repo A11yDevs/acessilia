@@ -24,6 +24,7 @@ from acessilia_core.i18n.stage_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.checkpointing import CheckpointContractError
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 from acessilia_core.pipeline.payload import (
     records_extraction_degradation,
@@ -432,6 +433,12 @@ async def _execute_pipeline(
             if isinstance(error, TaskCancelledError) or state_manager.foi_cancelada(task_id):
                 pipeline.finish(outcome="cancelled")
             state_manager.verificar_cancelamento(task_id)
+            if isinstance(error, CheckpointContractError):
+                # Failing would clear the checkpoints; suspending keeps them,
+                # and the remote operations they refer to (#908).
+                keep_journal = True
+                logger.error("Job {}: {}; suspending", task_id, error)
+                raise ToolboxRecoveryRequired("planning_manifest_contract") from error
             raise
         finally:
             if keep_journal or is_automatic_recovery():

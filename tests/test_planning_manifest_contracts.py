@@ -212,7 +212,7 @@ def test_a_shape_both_schemas_accept_is_refused_from_the_wrong_origin():
 def test_a_toolbox_result_enters_only_through_the_builder(tmp_path):
     document = _toolbox_document()
 
-    # The writer still uses the historical contract (#908, 11A is read-only).
+    # What enters is the historical contract; only a job turns it into the Core's (#908).
     assert type(_build(tmp_path, document)) is ProcessingManifest
     assert manifest_payload(_build(tmp_path, document))["$schema"] == HISTORICAL_SCHEMA_ID
     # ``$schema`` is optional in the Toolbox's contract.
@@ -383,7 +383,7 @@ async def _stopped_job(monkeypatch, tmp_path):
     orchestrator = _counting_orchestrator(monkeypatch, counts)
     checkpoints = MemoryCheckpoints("job-908")
     await _run(orchestrator, tmp_path, core_config(), checkpoints)
-    # Nothing writes the new contract yet.
+    # The new contract is written only when the option is on.
     for phase in (PHASE_MANIFEST, PHASE_ENRICHED, PHASE_PLAN, PHASE_EXECUTION):
         assert checkpoints.phases[phase]["manifest"]["$schema"] == HISTORICAL_SCHEMA_ID
     counts.update(dict.fromkeys(("media", "extraction", "enrichment", "planning"), 0))

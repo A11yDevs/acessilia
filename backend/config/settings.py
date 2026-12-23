@@ -694,6 +694,13 @@ class Settings:
         default_factory=lambda: _bool_from_env_alias(("LOGICAL_COMMITMENT_PILOT",), False)
     )
 
+    # New jobs write their planning manifest as core-planning-manifest:1.0.0
+    # (#908). Every process must already read it: see
+    # docs/core-planning-manifest.md before turning it on.
+    core_planning_manifest_writes: bool = field(
+        default_factory=lambda: _bool_from_env_alias(("CORE_PLANNING_MANIFEST_WRITES",), False)
+    )
+
     # Interface Settings
     enabled_interfaces: str = field(
         default_factory=lambda: os.getenv("ENABLED_INTERFACES", "api,telegram,web")

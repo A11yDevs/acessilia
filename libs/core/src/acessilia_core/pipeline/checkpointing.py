@@ -23,9 +23,13 @@ from acessilia_core.execution.executor import ExecutionResume
 from acessilia_core.execution.models import ExecutionStepResult
 from acessilia_core.logger import logger
 from acessilia_core.manifest.contracts import (
+    CorePlanningManifest,
+    ManifestContractError,
     ManifestOrigin,
+    manifest_contract,
     read_planning_manifest,
     require_same_contract,
+    start_in_contract,
 )
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.manifest.retired import RetiredObligationsAudit
@@ -51,6 +55,9 @@ PHASE_STAGES: dict[str, tuple[str, ...]] = {
     PHASE_EXECUTION: ("media", "extraction", "enrichment", "planning", "execution"),
 }
 
+#: The phases whose checkpoint holds a manifest, in the order a run saves them.
+MANIFEST_PHASES: tuple[str, ...] = (PHASE_MANIFEST, PHASE_ENRICHED, PHASE_PLAN, PHASE_EXECUTION)
+
 #: The manifest checkpoint written during enrichment also holds its progress
 #: (each finished object), so it depends on the enrichment's stage too.
 ENRICHING_STAGES: tuple[str, ...] = ("media", "extraction", "enrichment")
@@ -63,6 +70,14 @@ class CheckpointPersistenceError(RuntimeError):
     """A required checkpoint save could not be persisted durably."""
 
 
+class CheckpointContractError(ManifestContractError):
+    """A job's checkpoints whose manifest contract is unknown, or not one and the same.
+
+    Nothing was read as if it were valid and nothing was changed. The caller
+    keeps the records and suspends the job instead of starting it over (#908).
+    """
+
+
 def manifest_payload(manifest: ProcessingManifest) -> dict[str, Any]:
     return manifest.model_dump(mode="json", by_alias=True)
 
@@ -73,9 +88,12 @@ def checkpoint_manifest(payload: Any, previous: ProcessingManifest | None) -> Pr
     ``previous`` is the manifest of the phase before it, ``None`` only for the
     first one: a job ends in the contract it started with, so a phase saved
     in another one is refused, even when each record is valid by itself."""
-    manifest = read_planning_manifest(payload, origin=ManifestOrigin.CORE_CHECKPOINT)
-    if previous is not None:
-        require_same_contract(previous, manifest)
+    try:
+        manifest = read_planning_manifest(payload, origin=ManifestOrigin.CORE_CHECKPOINT)
+        if previous is not None:
+            require_same_contract(previous, manifest)
+    except ManifestContractError as exc:
+        raise CheckpointContractError(str(exc)) from exc
     return manifest
 
 
@@ -105,6 +123,9 @@ class RunCheckpoints:
         self._checkpoints = checkpoints
         self._outcome = outcome
         self._strict_saves = strict_saves
+        self._new_contract = (
+            CorePlanningManifest if config.document.core_planning_manifest else ProcessingManifest
+        )
         #: Observable record of failed best-effort saves as ``(phase, error)``.
         self.failed_saves: list[tuple[str, str]] = []
         self._identity: dict[str, str] = {}
@@ -160,6 +181,29 @@ class RunCheckpoints:
             )
             return None
         return payload
+
+    def start_manifest(self, extracted: ProcessingManifest) -> ProcessingManifest:
+        """``extracted`` under the job's contract, before anything is saved or planned (#908).
+
+        The option only decides for a job no checkpoint holds a manifest of.
+        One extracted again, because its configuration changed, keeps the
+        contract its old checkpoints record.
+        """
+        contract = self._recorded_contract() or self._new_contract
+        return start_in_contract(extracted, contract)
+
+    def _recorded_contract(self) -> type[ProcessingManifest] | None:
+        """The contract of the job's first saved manifest, reusable or not."""
+        if self._checkpoints is None:
+            return None
+        for phase in MANIFEST_PHASES:
+            payload = self._checkpoints.load(phase)
+            if payload is not None:
+                try:
+                    return manifest_contract(payload.get("manifest"), origin=ManifestOrigin.CORE_CHECKPOINT)
+                except ManifestContractError as exc:
+                    raise CheckpointContractError(str(exc)) from exc
+        return None
 
     def accept(self, phase: str) -> None:
         """Record that the caller adopted the checkpoint of ``phase`` (#944).
@@ -491,6 +535,7 @@ __all__ = [
     "STEP_PROGRESS_KEY",
     "IDENTITY_KEY",
     "PHASE_STAGES",
+    "CheckpointContractError",
     "CheckpointPersistenceError",
     "RunCheckpoints",
     "checkpoint_manifest",
