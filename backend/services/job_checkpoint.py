@@ -50,6 +50,12 @@ CHECKPOINT_VERSION = 1
 #: loop's (#934); the core names them.
 PHASES = STORED_PHASES
 
+#: Retained inputs of identified remote calls (#1068), by the digest of their
+#: journal slot. They live and die with the job's checkpoints, with the same
+#: integrity checks, but no phase resumes from them: ``inspect_resumability``
+#: skips them and the caller that needs one handles its absence.
+_CALL_INPUT = re.compile(r"^call-input-[0-9a-f]{64}$")
+
 #: Task ids reach a path, so only the shape the API generates is accepted.
 _TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -73,7 +79,7 @@ def _directory(task_id: str) -> Path:
 
 
 def _path(task_id: str, phase: str) -> Path:
-    if phase not in PHASES:
+    if phase not in PHASES and not _CALL_INPUT.fullmatch(phase):
         raise ValueError(f"unknown checkpoint phase: {phase!r}")
     return _directory(task_id) / f"{phase}.json"
 

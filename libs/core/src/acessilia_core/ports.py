@@ -41,6 +41,7 @@ from acessilia_sdk.toolbox.recovery import (
 _log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from acessilia_core.identified_recognition import IdentifiedRecognitions
     from acessilia_core.observations import (
         CallBinding,
         CorrelatedObservation,
@@ -347,6 +348,9 @@ class RunPorts:
     #: Where a capability decision becomes durable (option B, #1130/#1135);
     #: ``None`` outside a job, where there is no record to attach it to.
     capability_records: CapabilityRecords | None = None
+    #: Default-off submission and recovery of identified ``math.recognize@2``
+    #: calls (``acessilia_core.identified_recognition``). No setting enables it.
+    identified_recognitions: IdentifiedRecognitions | None = None
 
     @classmethod
     def none(cls) -> RunPorts:

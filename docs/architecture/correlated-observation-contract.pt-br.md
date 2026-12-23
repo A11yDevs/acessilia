@@ -2,16 +2,33 @@
 
 [English](correlated-observation-contract.md)
 
-Status: fronteira candidata `correlated-observation:1.0.0`, aditiva e de
+Status: fronteira candidata `correlated-observation:1.0.0` e `1.1.0`
+([versões](#versões-do-envelope)), aditiva e de
 ownership do Core sob #632. Não altera endpoint Toolbox, contrato operacional
 wire, schemas históricos de manifesto/plano/checkpoint nem status de ADR.
 O primeiro recorte consome o caminho síncrono ou de resultado retido existente
 de `math.recognize@1`.
 
+## Versões do envelope
+
+| Envelope | Capacidade | Contrato de um resultado | Validador (versão `1`) |
+| --- | --- | --- | --- |
+| `1.0.0` | resultados somente de `math.recognize@1` | `urn:a11y-devs:schema:latex:1.0.0`, versão `1.0.0` | `acessilia_sdk.toolbox.results.LatexResult` |
+| `1.1.0` | somente `math.recognize@2`, em todo desfecho | `urn:a11y-devs:schema:math-recognition-result:2.0.0`, versão `2.0.0` | `acessilia_sdk.toolbox.clients.math.recognition_payload` |
+
+A identidade do contrato da `1.1.0` é o `$id` que a Toolbox publica para
+`artifact/math-recognition-result@2`. O leitor recusa qualquer outra combinação
+de envelope, versão da capacidade e contrato, também em resultado somente por
+referência, e `compare_result_deliveries` também a recusa. As duas versões nunca
+descrevem a mesma entrega. A `1.0.0` mantém schema, fixtures e hashes, e seus
+desfechos sem resultado continuam legíveis para qualquer capacidade. O produtor
+usa a `1.1.0` em todo desfecho de `math.recognize@2`.
+
 ## Ownership e validação
 
 A fonte de verdade é `acessilia_core.observations.models`; a publicação gerada
-fica em `schemas/correlated_observation.schema.json` (JSON Schema 2020-12).
+fica em `schemas/correlated_observation.schema.json` (`1.0.0`) e
+`schemas/correlated_observation.v1.1.schema.json` (`1.1.0`), em JSON Schema 2020-12.
 Use `python scripts/generate_observation_schema.py` para gerar e `--check` para
 verificar sincronismo. `$schema` e `schema_version` são explícitos e obrigatórios;
 identidade ausente ou incompatível é recusada, sem inferência pelo formato.
@@ -21,7 +38,7 @@ O JSON Schema isolado valida a estrutura do envelope; não executa o leitor de
 payload, a igualdade de referências nem a validação contextual/de autoridade.
 Construção direta do modelo também não substitui essas verificações.
 
-O seletor vincula explicitamente `urn:a11y-devs:schema:latex:1.0.0`, versão
+Na `1.0.0`, o seletor vincula explicitamente `urn:a11y-devs:schema:latex:1.0.0`, versão
 `1.0.0`, a `acessilia_sdk.toolbox.results.LatexResult`, versão de validador `1`,
 para `math.recognize@1`. Essa versão identifica a regra local de seleção, não
 a release instalada do pacote SDK. Os leitores existentes do SDK são
@@ -92,7 +109,8 @@ provider, digest, endpoint ou estado wire inexistente.
 ## Fixtures, versões e limites
 
 O corpus sintético versionado e seus oráculos independentes ficam em
-`libs/core/tests/fixtures/correlated-observation/v1`. Exercitam seleção de leitor,
+`libs/core/tests/fixtures/correlated-observation/v1`, e os da `1.1.0` em `v1.1`,
+ao lado. Exercitam seleção de leitor,
 recusas de escopo/binding, contradições, reentrega, conflito, contexto obsoleto
 para novo consumo, cancelamento e incerteza, sem mutação lógica. Não são
 respostas reais de provider nem checkpoints históricos. Os fixtures

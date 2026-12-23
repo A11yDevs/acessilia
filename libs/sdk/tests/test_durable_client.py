@@ -15,6 +15,7 @@ import respx
 from acessilia_sdk.toolbox import parse_endpoints
 from acessilia_sdk.toolbox.clients import ToolboxDurableClient
 from acessilia_sdk.toolbox.clients.durable import DurableOutcome, DurableResult
+from acessilia_sdk.toolbox.errors import ToolboxAuthorityUnconfirmed
 
 PRIMARY = "http://durable-a.test"
 SECONDARY = "http://durable-b.test"
@@ -262,3 +263,47 @@ async def test_cancel_addresses_only_the_original_authority() -> None:
     )
     assert evidence.cancel_requested and evidence.terminal is False
     assert cancel.call_count == 1 and other.call_count == 0
+
+
+# -- whether the endpoint accepts submissions (#1068) -------------------------
+
+AUTHORITY = "/v1/operations/authority"
+MISSING_IDENTITY = {"code": "invalid_input", "message": "", "details": {"field": "operation_id"}}
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_submission_authority_admits_nothing_and_never_leaves_the_primary() -> None:
+    respx.get(PRIMARY + AUTHORITY).respond(200, headers=H, json={"authority_id": AUTH})
+    route = respx.post(PRIMARY + SUBMIT).respond(400, headers=H, json=MISSING_IDENTITY)
+    assert await _client(secondary=True).submission_authority("math.recognize") == AUTH
+    sent = route.calls.last.request
+    assert "X-Acessilia-Operation-Id" not in sent.headers and "X-Acessilia-Task-Id" not in sent.headers
+    assert sent.headers["X-Acessilia-Expected-Authority-Id"] == AUTH
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("answer", [
+    httpx.Response(503, headers=H, json={"code": "operation_authority_unavailable"}),
+    httpx.Response(404, headers=H, json={"detail": "Not Found"}),
+    httpx.Response(400, headers=H, json={"code": "invalid_input", "details": {"field": "version"}}),
+    httpx.Response(400, json=MISSING_IDENTITY),
+    httpx.Response(400, headers={"X-Acessilia-Authority-Id": "another"}, json=MISSING_IDENTITY),
+    httpx.Response(202, headers=H, json=_status()),
+], ids=["disabled", "older-toolbox", "other-refusal", "no-authority", "other-authority", "admitted"])
+async def test_submission_authority_refuses_any_other_answer(answer) -> None:
+    respx.get(PRIMARY + AUTHORITY).respond(200, headers=H, json={"authority_id": AUTH})
+    respx.post(PRIMARY + SUBMIT).mock(return_value=answer)
+    with pytest.raises(ToolboxAuthorityUnconfirmed):
+        await _client().submission_authority("math.recognize")
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_submission_authority_without_a_durable_store_sends_no_submission() -> None:
+    respx.get(PRIMARY + AUTHORITY).respond(503, json={"code": "operation_authority_unavailable"})
+    route = respx.post(PRIMARY + SUBMIT)
+    with pytest.raises(ToolboxAuthorityUnconfirmed):
+        await _client().submission_authority("math.recognize")
+    assert route.call_count == 0

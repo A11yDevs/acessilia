@@ -18,7 +18,13 @@ from pathlib import Path
 import pytest
 from pddl_support import build_element, build_manifest, build_obligation
 
-from acessilia_core.observations import CallBinding, read_correlated_observation
+from acessilia_core.observations import (
+    MATH_RECOGNITION_CONTRACT,
+    RECOGNITION_OBSERVATION_SCHEMA_ID,
+    RECOGNITION_OBSERVATION_SCHEMA_VERSION,
+    CallBinding,
+    read_correlated_observation,
+)
 from acessilia_core.planning.commitment import (
     CapabilityRef,
     CommitmentLookup,
@@ -127,6 +133,9 @@ def observation(label: str = "original", *, task_id=TASK, operation_id=None, lat
     if latex is not None:
         payload["outcome"]["payload"]["latex"] = latex
     if payload["call"]["capability_version"] == 2:
+        payload["$schema"] = RECOGNITION_OBSERVATION_SCHEMA_ID
+        payload["schema_version"] = RECOGNITION_OBSERVATION_SCHEMA_VERSION
+        payload["outcome"]["contract"] = MATH_RECOGNITION_CONTRACT.model_dump(mode="json")
         payload["outcome"]["payload"] = _recognition_v2(payload["outcome"]["payload"]["latex"])
     return read_correlated_observation(payload)
 
