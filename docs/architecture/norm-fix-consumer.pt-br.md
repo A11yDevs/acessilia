@@ -37,8 +37,11 @@ vínculo do provider selecionado. A resposta também precisa provar uma combina�
 um conjunto fechado: provider 1.0.0 com Docstruct 0.5.8, ou provider 1.1.1 com
 Docstruct 0.6.3 ou 0.6.4. `docstruct` e `norm_fix` precisam ser iguais, e a
 proveniência registra as versões recebidas. Uma versão do provider repetida em
-`model_versions` precisa coincidir com ela. O Docstruct 0.6.0 está fora do conjunto:
-essas combinações só existiram na `develop` da Toolbox, nunca em uma release, e
+`model_versions` precisa coincidir com ela. O conjunto
+tem a combinação original, que também fixa a identidade no diário, a que está em uso
+no servidor de desenvolvimento (1.1.1, 0.6.3) e a próxima (1.1.1, 0.6.4). As
+combinações com Docstruct 0.6.0 ficaram só na `develop` da Toolbox, de 29/11/2026 a
+13/12/2026. O algoritmo delas é o mesmo; deixá-las de fora é política de suporte, e
 rollback para elas não é suportado. As três versões do Docstruct trazem o
 módulo `norm_fix` idêntico. Capacidade ausente/antiga, falha remota ou runtime
 incompatível falha explicitamente, sem reparo local. A classificação existente do
@@ -83,16 +86,18 @@ reais do novo detector padrão.
   memória de toda a obrigação ou da resposta HTTP.
 - O Core deriva um slot de contexto semântico, contrato/provider, política de cache
   e lote imutável. As versões do provider e do Docstruct no slot ficam congeladas em
-  1.0.0 e 0.5.8: fazem parte da identidade, não indicam quem respondeu, e assim um
-  upgrade do Core ou do SDK mantém os ids do diário. Um upgrade da Toolbox é
-  diferente: a identidade da requisição lá inclui o descritor do provider e vive no
-  processo. Um reinício normalmente a perde, e o mesmo id executa de novo o lote
-  original. Se a identidade antiga ainda estiver retida, a Toolbox responde
-  `400 invalid_input`: a obrigação falha sem alterações e nenhum outro id é gerado
-  (ADR-0019). O diário existente fornece ids
-  estáveis entre retries/reinícios; o registro existente permite cancelar lotes
-  ativos. Ids de tentativa mudam por HTTP. Sem a porta de job, ids são novos por
-  invocação.
+  1.0.0 e 0.5.8: fazem parte da identidade, não indicam quem respondeu, nem prometem
+  nada sobre a Toolbox, cuja identidade de requisição inclui o descritor do provider
+  e vive no processo dela (ADR-0019). Há três casos:
+  - **Só o Core ou o SDK é atualizado:** o diário mantém os ids das operações.
+  - **A Toolbox reinicia:** a identidade dela se perde, e o mesmo id executa de novo
+    o mesmo lote original.
+  - **A Toolbox ainda retém a identidade antiga:** responde `400 invalid_input`, a
+    obrigação falha sem alterações e nenhum outro id é gerado.
+
+  O diário existente fornece ids estáveis entre retries/reinícios; o registro
+  existente permite cancelar lotes ativos. Ids de tentativa mudam por HTTP. Sem a
+  porta de job, ids são novos por invocação.
 - Interromper uma obrigação com vários lotes não deixa prefixo aplicado para
   salvar: a reidratação repete os lotes originais. Uma resposta retida da Toolbox
   pode ser recuperada; expulsão/reinício/réplicas independentes podem executar

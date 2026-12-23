@@ -397,6 +397,9 @@ def test_a_toolbox_upgrade_between_batches_resumes_the_original_requests(provide
     assert normalize(resumed, replace(RunPorts.none(), operations=Operations(journal))).success
     sent = [(req.headers["X-Acessilia-Operation-Id"], raw) for req, raw in provider.requests]
     assert sent[2:] == sent[:2] and len(journal) == 2
+    # The first batch, already answered once, is sent as the original text, never as
+    # its normalized result.
+    assert {t["text"] for _, raw in sent for t in json.loads(raw)["targets"]} == {"ﬁ"}
     assert all(e.text == "fi" for e in resumed.elements)
 
 
