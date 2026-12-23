@@ -40,6 +40,10 @@ does not go on and does not start over. It is suspended with
 operation journal are kept, under their usual cleanup
 ([Automatic recovery](f9-automatic-recovery.md)).
 
+A resumed job checks this first, in all its manifest, enrichment, plan and execution
+checkpoints. That includes the ones it would discard, such as an execution of
+another plan. The experimental causal checkpoint keeps its own integrity check.
+
 ## Turning it on
 
 1. Deploy a version that **reads** both contracts to every process that runs or

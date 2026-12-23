@@ -50,6 +50,7 @@ from tests.test_run_ports import MemoryCheckpoints
 
 STAGES = ("media", "extraction", "enrichment", "planning")
 IDENTITY = {False: (HISTORICAL_SCHEMA_ID, "1.1.0"), True: (CORE_PLANNING_SCHEMA_ID, "1.0.0")}
+UNKNOWN = ("urn:a11y-devs:schema:core-planning-manifest:9.0.0", "9.0.0")
 STARTED = pytest.mark.parametrize("started", [False, True], ids=["historical-job", "core-job"])
 
 
@@ -182,11 +183,11 @@ async def test_a_job_that_ends_between_two_phases_resumes_in_one_contract(pipeli
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fusion", ["same", "changed"])
-@pytest.mark.parametrize("phase", MANIFEST_PHASES[:3])
+@pytest.mark.parametrize("phase", MANIFEST_PHASES)
 @pytest.mark.parametrize(
     ("identity", "message"),
     [
-        (("urn:a11y-devs:schema:core-planning-manifest:9.0.0", "9.0.0"), "unknown planning manifest contract"),
+        (UNKNOWN, "unknown planning manifest contract"),
         (IDENTITY[False], "the job uses"),
     ],
     ids=["unknown", "mixed"],
@@ -204,6 +205,37 @@ async def test_an_unknown_or_mixed_contract_is_never_replaced(pipeline, fusion, 
     with pytest.raises(CheckpointContractError, match=message):
         await pipeline(first if fusion == "same" else _changed(first, "fusion", mode=other), checkpoints)
     assert checkpoints.phases == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("identity", [UNKNOWN, IDENTITY[False]], ids=["unknown", "mixed"])
+@pytest.mark.parametrize("where", ["another-plan", "step-progress"])
+async def test_an_execution_the_job_would_drop_still_stops_it(pipeline, where, identity):
+    """The manifest, enrichment and plan are all reused, so nothing is extracted again."""
+    checkpoints = MemoryCheckpoints("job-908")
+    await pipeline(_config(True), checkpoints)
+    execution = checkpoints.phases[PHASE_EXECUTION]
+    relabelled = {**execution["manifest"], "$schema": identity[0], "schema_version": identity[1]}
+    if where == "another-plan":
+        execution.update(plan_id="another-plan", manifest=relabelled)
+    else:
+        execution["step_progress"] = {"obligation_id": "not-the-next-step", "manifest": relabelled}
+    before, saved = copy.deepcopy(checkpoints.phases), len(checkpoints.saved)
+
+    with pytest.raises(CheckpointContractError):
+        await pipeline(_config(True), checkpoints)
+    assert checkpoints.phases == before and len(checkpoints.saved) == saved
+
+
+@pytest.mark.asyncio
+async def test_an_execution_of_another_plan_in_the_same_contract_is_still_dropped(pipeline):
+    checkpoints = MemoryCheckpoints("job-908")
+    await pipeline(_config(True), checkpoints)
+    plan_id = checkpoints.phases[PHASE_EXECUTION]["plan_id"]
+    checkpoints.phases[PHASE_EXECUTION]["plan_id"] = "another-plan"
+
+    assert await pipeline(_config(True), checkpoints) == dict.fromkeys(STAGES, 0)
+    assert checkpoints.phases[PHASE_EXECUTION]["plan_id"] == plan_id
 
 
 # --- the same decisions and the same remote operation -------------------------------------------

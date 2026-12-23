@@ -424,6 +424,15 @@ async def _execute_pipeline(
                 ),
             )
             keep_journal = False
+        except CheckpointContractError as error:
+            # Failing would clear the checkpoints; suspending keeps them, and
+            # the remote operations they refer to (#908). A cancel still wins.
+            if state_manager.foi_cancelada(task_id):
+                pipeline.finish(outcome="cancelled")
+            state_manager.verificar_cancelamento(task_id)
+            keep_journal = True
+            logger.error("Job {}: {}; suspending", task_id, error)
+            raise ToolboxRecoveryRequired("planning_manifest_contract") from error
         except Exception as error:
             # A cancellation that arrives while the extraction thread is
             # running must win over the timeout/error it produces when it ends.
@@ -433,12 +442,6 @@ async def _execute_pipeline(
             if isinstance(error, TaskCancelledError) or state_manager.foi_cancelada(task_id):
                 pipeline.finish(outcome="cancelled")
             state_manager.verificar_cancelamento(task_id)
-            if isinstance(error, CheckpointContractError):
-                # Failing would clear the checkpoints; suspending keeps them,
-                # and the remote operations they refer to (#908).
-                keep_journal = True
-                logger.error("Job {}: {}; suspending", task_id, error)
-                raise ToolboxRecoveryRequired("planning_manifest_contract") from error
             raise
         finally:
             if keep_journal or is_automatic_recovery():

@@ -40,6 +40,11 @@ diferentes, não continua e não recomeça. Ele é suspenso com
 diário de operações são mantidos, com a limpeza de sempre
 ([Recuperação automática](f9-automatic-recovery.md)).
 
+Um job retomado confere isso primeiro, em todos os seus checkpoints de manifesto,
+enriquecimento, plano e execução. Isso inclui os que ele descartaria, como a execução
+de outro plano. O checkpoint causal, experimental, mantém a própria verificação de
+integridade.
+
 ## Como ligar
 
 1. Implante uma versão que **lê** os dois contratos em todos os processos que

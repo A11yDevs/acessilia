@@ -356,6 +356,7 @@ class PddlAccessibilityOrchestrator:
             ),
         )
 
+        ctx.checkpoints.recorded_contract()  # refuses the job before any record is dropped (#908)
         media_inspection, media_configuration = await self._load_or_inspect_media(ctx)
         _check_page_limit_before_extraction(media_inspection, config.document)
         manifest = await self._load_or_extract_manifest(

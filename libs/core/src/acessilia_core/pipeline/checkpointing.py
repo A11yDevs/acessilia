@@ -189,19 +189,32 @@ class RunCheckpoints:
         One extracted again, because its configuration changed, keeps the
         contract its old checkpoints record.
         """
-        contract = self._recorded_contract() or self._new_contract
+        contract = self.recorded_contract() or self._new_contract
         return start_in_contract(extracted, contract)
 
-    def _recorded_contract(self) -> type[ProcessingManifest] | None:
-        """The one contract of every manifest the job saved, reusable or not."""
+    def recorded_contract(self) -> type[ProcessingManifest] | None:
+        """The one contract of every manifest the job saved, reusable or not.
+
+        A resumed run asks before it reuses, discards or replaces anything: a
+        record left behind by a changed configuration or another plan is still
+        evidence that another version may own the job.
+
+        Raises:
+            CheckpointContractError: A record's contract is unknown, or two differ.
+        """
         if self._checkpoints is None:
             return None
         recorded: type[ProcessingManifest] | None = None
         for phase in MANIFEST_PHASES:
             payload = self._checkpoints.load(phase)
-            if payload is not None:
+            if payload is None:
+                continue
+            saved = [payload.get("manifest")]
+            if isinstance(progress := payload.get(STEP_PROGRESS_KEY), dict):
+                saved.append(progress.get("manifest"))
+            for manifest in saved:
                 try:
-                    contract = manifest_contract(payload.get("manifest"), origin=ManifestOrigin.CORE_CHECKPOINT)
+                    contract = manifest_contract(manifest, origin=ManifestOrigin.CORE_CHECKPOINT)
                 except ManifestContractError as exc:
                     raise CheckpointContractError(str(exc)) from exc
                 if recorded is not None and contract is not recorded:
