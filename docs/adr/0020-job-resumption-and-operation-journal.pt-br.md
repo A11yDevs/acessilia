@@ -227,7 +227,7 @@ muda esta ADR.
 
 ### Entrega de um job retomado
 
-*Nota de 2026-12-23 (AEP-0028, tarefa 12A-2).* Um job retomado roda no modo de
+*Nota de 2026-12-23 (AEP-0002, tarefa 12A-2).* Um job retomado roda no modo de
 recuperação automática do SDK, que recusa toda execução nova na Toolbox. Esse
 modo cobre só o processamento do documento (`process()`). A entrega que vem
 depois (as exportações, a auditoria do PDF/UA e o áudio) roda fora dele:

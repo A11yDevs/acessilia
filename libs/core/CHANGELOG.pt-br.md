@@ -2,7 +2,7 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
-## 0.3.68 — TXT e HTML são renderizados pela Toolbox (AEP-0028, tarefa 12A-2)
+## 0.3.68 — TXT e HTML são renderizados pela Toolbox (AEP-0002, tarefa 12A-2)
 
 O `export_accessible_document` não renderiza mais TXT e HTML em processo: depois
 do próprio gate de auditoria, schema e perfil, chama

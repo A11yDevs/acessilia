@@ -3,7 +3,7 @@
 The TXT drops the blocks its profile excludes and reads a table row by row; the
 HTML has a table of contents, table captions and the header cells the table
 declares. The core rendered both in process until the Toolbox took the export
-over (AEP-0028, task 12A-2); its tests of the renderers live here now.
+over (AEP-0002, task 12A-2); its tests of the renderers live here now.
 """
 
 from __future__ import annotations

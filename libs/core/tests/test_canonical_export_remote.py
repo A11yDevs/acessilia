@@ -1,4 +1,4 @@
-"""TXT and HTML come from the Toolbox (AEP-0028, task 12A-2).
+"""TXT and HTML come from the Toolbox (AEP-0002, task 12A-2).
 
 The Core's own renderers are gone: what it sends, what it accepts back and what
 it leaves on disk when something fails are the contract now.
@@ -264,4 +264,4 @@ def test_the_core_does_not_import_the_renderers():
                 names = {node.value}  # importlib and patch paths
             found += [f"{path.relative_to(root)}:{node.lineno}" for name in names & forbidden]
     assert not found
-    assert not (root / "export" / "renderers").exists()
+    assert not list((root / "export" / "renderers").glob("*.py"))

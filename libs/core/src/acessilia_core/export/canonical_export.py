@@ -36,15 +36,12 @@ from acessilia_sdk.toolbox.errors import ToolboxContractViolation
 #: The ``(provider, composition, docstruct)`` versions whose files the Core
 #: delivers. A closed set: a new version enters after its output is compared.
 SUPPORTED_EXPORT_VERSIONS = (("1.0.0", "canonical-export/1.1.0", "0.6.4"),)
-
-
-def _html_labels() -> dict[str, str]:
-    """The text the HTML page adds to the document, in the active locale."""
-    return {
-        "table_of_contents": t(MSG_HTML_TABLE_OF_CONTENTS),
-        "image_description": t(MSG_HTML_IMAGE_DESCRIPTION),
-        "table_region": t(MSG_HTML_TABLE_REGION),
-    }
+#: The text the HTML page adds to the document, translated at each export.
+_HTML_LABELS = {
+    "table_of_contents": MSG_HTML_TABLE_OF_CONTENTS,
+    "image_description": MSG_HTML_IMAGE_DESCRIPTION,
+    "table_region": MSG_HTML_TABLE_REGION,
+}
 
 
 def outbound_document(document: dict[str, Any]) -> dict[str, Any]:
@@ -112,7 +109,11 @@ def export_canonical(
         acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot render or deliver the file, or answers something other than what was asked.
     """
     content = outbound_document(document)
-    labels = _html_labels() if format_name == "html" else None
+    labels = (
+        {name: t(message) for name, message in _HTML_LABELS.items()}
+        if format_name == "html"
+        else None
+    )
 
     async def call(destination: Path) -> dict[str, Any]:
         client = make_toolbox_client(ToolboxCanonicalExportClient, toolbox)

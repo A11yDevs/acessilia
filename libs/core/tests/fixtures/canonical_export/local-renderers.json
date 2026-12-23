@@ -1,5 +1,5 @@
 {
-  "_comment": "Files the core's own renderers wrote at commit f52b7055 (Docstruct 0.6.4), before the Toolbox took TXT and HTML over (AEP-0028, task 12A-2). Synthetic documents. Keys: locale, object markers, format.",
+  "_comment": "Files the core's own renderers wrote at commit f52b7055 (Docstruct 0.6.4), before the Toolbox took TXT and HTML over (AEP-0002, task 12A-2). Synthetic documents. Keys: locale, object markers, format.",
   "cases": {
     "varied": {
       "document": {

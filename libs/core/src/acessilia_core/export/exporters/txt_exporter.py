@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 from acessilia_core.config import ToolboxConfig
-from acessilia_core.export.messages import MSG_DEFAULT_ACCESSIBLE_TITLE
 from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import LOG_TXT_EXPORTED
@@ -38,8 +37,7 @@ def export_txt(
         text,
         output_path,
         format_name="txt",
-        title=title or t(MSG_DEFAULT_ACCESSIBLE_TITLE),
-        profile_name="txt",
+        title=title,
         toolbox=toolbox,
         check_cancelled=check_cancelled,
         on_receipt=on_receipt,

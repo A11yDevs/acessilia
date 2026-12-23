@@ -25,7 +25,7 @@ plano de redução ao SDK).
 
 - **41 arquivos** importam **48 módulos** do Docstruct, depois que o TXT e o
   HTML passaram para `document.export.canonical@1` e os dois renderizadores
-  do Core foram removidos (AEP-0028, tarefa 12A-2).
+  do Core foram removidos (AEP-0002, tarefa 12A-2).
 - **35 arquivos** importam computação (algoritmo ou operação), medidos depois
   que a [#1138](https://github.com/A11yDevs/acessilia/issues/1138) aposentou
   os quatro agentes sem chamador no pipeline, e depois que a

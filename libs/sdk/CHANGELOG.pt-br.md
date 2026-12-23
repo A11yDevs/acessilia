@@ -8,7 +8,7 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 ## Não lançado
 
 - **Adicionado** `ToolboxCanonicalExportClient` para `document.export.canonical@1`
-  (AEP-0028, tarefa 12A-2): envia um documento canônico com o perfil que o
+  (AEP-0002, tarefa 12A-2): envia um documento canônico com o perfil que o
   chamador autoriza, confere se a resposta traz a mesma origem, revisão, digest,
   formato e perfil, e baixa o TXT ou HTML verificado. O recibo não é baixado, e
   as versões de runtime ficam no `provenance` do envelope para o chamador

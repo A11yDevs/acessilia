@@ -8,7 +8,7 @@ can see are recorded here, newest first.
 ## Unreleased
 
 - **Added** `ToolboxCanonicalExportClient` for `document.export.canonical@1`
-  (AEP-0028, task 12A-2): it sends a canonical document with the profile its
+  (AEP-0002, task 12A-2): it sends a canonical document with the profile its
   caller authorizes, checks that the answer names the same source, revision,
   digest, format and profile, and downloads the verified TXT or HTML. The
   receipt is not downloaded, and the runtime versions stay in the envelope's

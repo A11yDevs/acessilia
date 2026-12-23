@@ -1,4 +1,4 @@
-"""The worker's delivery with TXT and HTML on the Toolbox (AEP-0028, task 12A-2).
+"""The worker's delivery with TXT and HTML on the Toolbox (AEP-0002, task 12A-2).
 
 Every export the delivery makes is a Toolbox call. A resumed job admits no new
 execution while its document is processed, and then delivers like any other.

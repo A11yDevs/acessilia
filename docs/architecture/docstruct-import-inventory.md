@@ -25,7 +25,7 @@ downscale plan).
 
 - **41 files** import **48 docstruct modules**, after TXT and HTML moved to
   `document.export.canonical@1` and the core's two renderers were removed
-  (AEP-0028, task 12A-2).
+  (AEP-0002, task 12A-2).
 - **35 files** import computation (algorithm or operation), measured after
   [#1138](https://github.com/A11yDevs/acessilia/issues/1138) retired the four
   agents without a pipeline caller, and after

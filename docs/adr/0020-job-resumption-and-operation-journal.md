@@ -225,7 +225,7 @@ Toolbox calls does not change this ADR.
 
 ### Delivery of a resumed job
 
-*Note of 2026-12-23 (AEP-0028, task 12A-2).* A resumed job runs in the SDK's
+*Note of 2026-12-23 (AEP-0002, task 12A-2).* A resumed job runs in the SDK's
 automatic recovery mode, which refuses every new Toolbox execution. That mode
 covers only the document's processing (`process()`). The delivery that follows
 (the exports, the PDF/UA audit and the audio) runs outside it: it starts again

@@ -2,7 +2,7 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.68 — TXT and HTML are rendered by the Toolbox (AEP-0028, task 12A-2)
+## 0.3.68 — TXT and HTML are rendered by the Toolbox (AEP-0002, task 12A-2)
 
 `export_accessible_document` no longer renders TXT and HTML in process: after
 its own audit, schema and profile gate it calls `document.export.canonical@1`
