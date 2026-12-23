@@ -300,7 +300,11 @@ O `formulas` reconhece com `math.recognize@2`. O provedor é o de
 `--recognize-provider`, senão o de `TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER`, senão o
 padrão do SDK, e a configuração da rodada registra o que foi usado. Um provedor
 que não atende à versão 2 falha com o erro tipado da Toolbox; o harness nunca
-troca para outro. `TOOLBOX_MATH_RECOGNIZE_PROVIDER` escolhe o provedor da
+troca para outro. Um erro da Toolbox não faz o comando falhar: o resultado é
+parcial, a fórmula mantém o texto do extrator e registra o erro,
+`technical_warnings` o lista e o código de saída continua 0. A não ser que a
+Toolbox só tenha recusado aquela entrada, as fórmulas restantes são puladas e
+marcadas com `skipped_after_outage`. `TOOLBOX_MATH_RECOGNIZE_PROVIDER` escolhe o provedor da
 versão 1, que o harness não chama.
 
 O clone do dataset é lido de `tests/dataset` ou de `ACESSILIA_TEST_DATASET_DIR`.
