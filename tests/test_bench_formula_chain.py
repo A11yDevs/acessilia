@@ -14,6 +14,7 @@ import warnings
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -23,10 +24,12 @@ from acessilia_sdk.operations import formula as alias
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
+    ToolboxError,
     ToolboxInvalidInput,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     make_client,
+    provider_default,
 )
 from acessilia_sdk.toolbox.clients import ToolboxMathClient, ToolboxPdfClient
 from scripts.bench import formula_chain, toolbox
@@ -59,7 +62,12 @@ def toolbox_env(monkeypatch) -> None:
         "TOOLBOX_RETRIES": "0",
     }.items():
         monkeypatch.setenv(name, value)
-    for name in ("TOOLBOX_PDF_PROVIDER", "TOOLBOX_MATH_RECOGNIZE_PROVIDER", "TOOLBOX_MATH_PROVIDER"):
+    for name in (
+        "TOOLBOX_PDF_PROVIDER",
+        "TOOLBOX_MATH_RECOGNIZE_PROVIDER",
+        "TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER",
+        "TOOLBOX_MATH_PROVIDER",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -184,7 +192,7 @@ def _alias_chain(source, *, recognize_provider=None, transform_provider=None, **
         math = make_client(
             ToolboxMathClient,
             config,
-            provider=recognize_provider,
+            recognize_v2_provider=recognize_provider,
             transform_provider=transform_provider,
         )
         try:
@@ -244,6 +252,56 @@ def test_a_formula_makes_the_alias_s_requests_and_result(tmp_path, options) -> N
     assert len(requests) == 5  # render, artifact download, recognize, convert, verbalize
     assert chain.latex == ("x^3" if options.get("candidate") == 2 else "x^2")
     assert (chain.speech.mathml, chain.speech.verbalization) == ("<math/>", "x squared")
+
+
+def _recognition_forms(requests: list[Any]) -> list[dict[str, list[str]]]:
+    return [
+        parse_qs(body.decode()) for _, url, _, body in requests if "/math.recognize:" in url
+    ]
+
+
+@pytest.mark.parametrize(
+    ("option", "variable", "expected"),
+    [
+        ("from-option", "from-variable", "from-option"),
+        (None, "from-variable", "from-variable"),
+        (None, "", provider_default(toolbox.RECOGNIZE_PROVIDER_KEY)),
+        (None, None, provider_default(toolbox.RECOGNIZE_PROVIDER_KEY)),
+    ],
+    ids=["option", "variable", "empty-variable", "default"],
+)
+def test_the_requested_provider_reaches_recognition(
+    tmp_path, monkeypatch, option, variable, expected
+) -> None:
+    source = tmp_path / "doc.pdf"
+    source.write_bytes(b"%PDF-1.7\n")
+    # Version 1's variable names another provider and must not leak in.
+    monkeypatch.setenv("TOOLBOX_MATH_RECOGNIZE_PROVIDER", "version-1-provider")
+    if variable is not None:
+        monkeypatch.setenv("TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER", variable)
+
+    requests, chain = _observe(
+        lambda: toolbox.run_formula_chain(
+            source, page_number=1, box=Box(), recognize_provider=option
+        ),
+        _answers(),
+    )
+
+    (form,) = _recognition_forms(requests)
+    assert (form["provider"], form["version"]) == ([expected], ["2"])
+    assert chain.recognition.step.provider == expected
+
+
+def test_a_provider_without_version_2_fails_without_a_substitute(tmp_path) -> None:
+    refusal = _failure(502, "provider_execution_failed")
+
+    requests, raised = _both(
+        tmp_path, _answers(math_recognize=refusal), recognize_provider="pp-formulanet"
+    )
+
+    assert isinstance(raised, ToolboxError)
+    (form,) = _recognition_forms(requests)
+    assert (form["provider"], form["version"]) == (["pp-formulanet"], ["2"])
 
 
 @pytest.mark.parametrize(

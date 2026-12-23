@@ -1054,7 +1054,7 @@ def _safe_inference_configuration() -> dict[str, Any]:
     return {
         "ai_client": settings.ai_client,
         "model": model,
-        "toolbox_math_recognize_provider": settings.toolbox_math_recognize_provider,
+        "toolbox_math_recognize_v2_provider": settings.toolbox_math_recognize_v2_provider,
         "toolbox_math_provider": settings.toolbox_math_provider,
     }
 
@@ -1520,7 +1520,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--pdf", type=Path, help="input PDF (default: the dataset's copy)")
     p.add_argument("--provider", help="Toolbox structure provider override")
-    p.add_argument("--recognize-provider", help="math.recognize provider override")
+    p.add_argument("--recognize-provider", help="math.recognize@2 provider override")
     p.add_argument("--transform-provider", help="math.convert and math.verbalize provider override")
     p.add_argument("--language", default="pt-BR", help="recognition and speech language")
     p.add_argument("--out", type=Path, default=REPO / "var" / "bench" / "math-reference" / "formulas")
@@ -1558,6 +1558,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         rows, expectations, dataset_metadata = resolve_case(root, require_pinned=args.require_pinned_dataset)
         if args.command == "formulas":
+            from scripts.bench.toolbox import recognize_provider_in_use
+
             stage = "execution"
             pdf = args.pdf or root / CASE_DIR / CASE_PDF
             document = run_formula_evaluation(
@@ -1587,7 +1589,7 @@ def main(argv: list[str] | None = None) -> int:
                 "input_pdf": str(pdf.resolve()),
                 "input_pdf_sha256": _file_sha256(pdf),
                 "provider": args.provider,
-                "recognize_provider": args.recognize_provider,
+                "recognize_provider": recognize_provider_in_use(args.recognize_provider),
                 "transform_provider": args.transform_provider,
                 "language": args.language,
             })
