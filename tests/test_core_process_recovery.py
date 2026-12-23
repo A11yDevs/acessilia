@@ -82,10 +82,10 @@ ATTEMPT_ID_HEADER = "X-Acessilia-Attempt-Id"
 AUTHORITY_SURFACE = "/v1/operations/authority"
 EXTRACT = "/v1/capabilities/document.structure.extract:execute"
 ARRANGE = "/v1/capabilities/document.structure.arrange:execute"
-#: What the manifest is made of: path -> (journal slot, capability, provider).
+#: What the manifest is made of: path -> (capability, provider).
 RETAINED = {
-    EXTRACT: ("primary", "document.structure.extract", "docling"),
-    ARRANGE: ("structure_arrange", "document.structure.arrange", "docstruct-arrange"),
+    EXTRACT: ("document.structure.extract", "docling"),
+    ARRANGE: ("document.structure.arrange", "docstruct-arrange"),
 }
 
 #: Why the recovery run stops: it reaches a capability the killed run never
@@ -168,7 +168,7 @@ class _Store(FakeToolbox):
         """One admission, whose result the Toolbox keeps."""
         operation_id = request.headers.get(OPERATION_ID_HEADER)
         assert operation_id, f"{request.url.path} carried no operation id"
-        _, capability, provider = RETAINED[request.url.path]
+        capability, provider = RETAINED[request.url.path]
         self.executions[operation_id] = self.executions.get(operation_id, 0) + 1
         if response.status_code == 200:
             self.retained[operation_id] = {
@@ -488,10 +488,9 @@ def test_abruptly_killed_core_recovers_the_retained_result_in_a_new_process(
         assert admission["headers"][TASK_ID_HEADER.lower()] == TASK
         assert admission["headers"][ATTEMPT_ID_HEADER.lower()]
         assert admission["headers"][EXPECTED_AUTHORITY_HEADER.lower()] == AUTHORITY
-    slots = {
-        slot: operation_id
-        for (slot, _, _), operation_id in zip(RETAINED.values(), operation_ids, strict=True)
-    }
+    slots = {entry.slot: entry.operation_id for entry in journal.list_task_entries(TASK)}
+    assert slots["primary"] == operation_ids[0]
+    assert set(slots.values()) == set(operation_ids)
 
     # What the Core committed: the media inspection, not the extraction's
     # progress, and one journal row per call, bound to the authority it reached.

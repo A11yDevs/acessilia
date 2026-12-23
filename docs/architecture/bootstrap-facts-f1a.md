@@ -69,8 +69,10 @@ There is no local fallback (ADR-0032, MG-07). A refused, cancelled, unavailable
 or invalid call ends the job with a typed error that names
 `document.structure.arrange`.
 
-The call has one journal row per job (slot `structure_arrange`), sealed with the
-request's digest:
+The call has one journal row per distinct request: the slot derives from the
+request's digest. The same request finds its operation again. A request that
+changed, because the slide options did, is another operation, which an automatic
+recovery does not admit:
 
 | The job stops | What the resume does |
 | --- | --- |
@@ -82,6 +84,10 @@ request's digest:
 The first row is a change. An automatic recovery that found only the extraction
 in the journal used to rebuild the manifest locally and suspend later, at the
 first call it could not recover. It now suspends before the manifest.
+
+A checkpoint written before this change stays valid. The capability's default
+provider gives the same manifest, so `run_identity.IMPLICIT_PROVIDERS` leaves it
+out of the identities; any other provider takes part in them.
 
 ## Declared differences
 
@@ -96,6 +102,9 @@ first call it could not recover. It now suspends before the manifest.
 - `libs/core/tests/test_structure_arrange_consumer.py`: the request, one call,
   each invalid answer, failure without a local arrangement, the secondary file
   and the journal.
+- `libs/core/tests/test_structure_arrange_identity.py` and
+  `tests/test_structure_arrange_journal.py`: the stored identities and the
+  journal's rows.
 - `libs/core/tests/test_structure_arrange_stand_in.py`: the suite's stand-in
   against answers recorded from the Toolbox.
 - `libs/core/tests/test_manifest_characterization.py`,

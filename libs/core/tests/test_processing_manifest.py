@@ -21,7 +21,7 @@ from core_config_support import (
     toolbox_config,
 )
 from operations_support import FakeOperations
-from structure_arrange_support import build_processing_manifest
+from structure_arrange_support import build_processing_manifest, operation_slot
 
 from acessilia_core.agents.informational_structural import InformationalStructuralAgent
 from acessilia_core.agents.model_calls import current_model_calls
@@ -308,7 +308,7 @@ async def test_a_run_passes_its_document_config_to_the_extraction(tmp_path, monk
 
 
 def test_process_passes_the_run_fusion_config_to_the_extractor_and_the_builder(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, structure_arrange
 ):
     from acessilia_core.agents import informational_structural
 
@@ -342,5 +342,5 @@ def test_process_passes_the_run_fusion_config_to_the_extractor_and_the_builder(
         "dual_fusion": False,
     }
     assert extracted["operations"] is operations
-    assert [begin["kind"] for begin in operations.begins] == ["structure_arrange"]
+    assert [begin["kind"] for begin in operations.begins] == [operation_slot(structure_arrange.requests[0])]
     assert built["fusion_judge_max_pages"] == 3

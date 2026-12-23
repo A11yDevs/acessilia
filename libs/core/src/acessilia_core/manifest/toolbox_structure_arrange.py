@@ -11,10 +11,11 @@ There is no local fallback (ADR-0032, #804 MG-07). A refused, cancelled,
 unavailable or invalid answer raises with its SDK type, naming the capability,
 and the manifest is not built.
 
-The call is journaled like the extraction calls (ADR-0019, #1124): one fixed
-slot per job, sealed with the request's own digest, so a retry or a resumed job
+The call is journaled like the extraction calls (ADR-0019, #1124), in a slot
+derived from the request's digest: a retry or a resumed job that asks the same
 finds the row the first attempt reserved instead of admitting a second
-operation.
+operation, and one that asks something else, because the slide options changed,
+is another operation.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -40,6 +42,7 @@ from acessilia_core.manifest.models import ManifestElement, PageDescriptor
 from acessilia_core.manifest.structure_repair_wire import HeadingGap
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     digest,
+    invalid_answer,
     open_client,
     request_digest,
     verified_binding,
@@ -50,10 +53,11 @@ from acessilia_core.ports import (
     operation_fingerprint,
     remote_operation,
 )
+from acessilia_core.remote_call_correlation import call_target_slot
 from acessilia_core.toolbox.toolbox_client import resume_config
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxStructureArrangeClient
-from acessilia_sdk.toolbox.errors import ToolboxError, ToolboxProviderOutputInvalid
+from acessilia_sdk.toolbox.errors import ToolboxError
 from docstruct.manifest import document_invariant_findings
 
 if TYPE_CHECKING:
@@ -68,9 +72,10 @@ COMPOSITION = "structure-arrange/1.0.0"
 
 _LABEL = "structure arrangement"
 
-#: The journal slot of the one arrangement of an extraction. Fixed, not
-#: per-request: a resumed job must find the row the first attempt reserved.
-_OPERATION_SLOT = CallOperationSlot("structure_arrange")
+
+def operation_slot(request: Mapping[str, Any]) -> CallOperationSlot:
+    """The journal slot of ``request``, the same for the same request."""
+    return call_target_slot(CAPABILITY, request_digest(request))
 
 
 @dataclass(frozen=True)
@@ -155,7 +160,7 @@ async def _fetch(
     async with open_client(ToolboxStructureArrangeClient, toolbox) as client:
         with remote_operation(
             operations,
-            _OPERATION_SLOT,
+            operation_slot(request),
             authority=getattr(client, "authority_id", None),
             capability=CAPABILITY,
             request_fingerprint=operation_fingerprint(
@@ -170,8 +175,7 @@ async def _fetch(
             )
 
 
-def _invalid(reason: str) -> ToolboxProviderOutputInvalid:
-    return ToolboxProviderOutputInvalid(f"The Toolbox {_LABEL} answered {reason}")
+_invalid = partial(invalid_answer, f"{_LABEL} answered")
 
 
 def _object(value: Any, name: str) -> Mapping[str, Any]:
@@ -426,5 +430,6 @@ __all__ = [
     "adopt_arrangement",
     "arrange_extraction",
     "arrange_request",
+    "operation_slot",
     "persist_secondary_extraction",
 ]

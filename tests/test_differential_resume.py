@@ -295,6 +295,31 @@ def test_a_resumed_run_delivers_what_an_uninterrupted_one_does(
     )
 
 
+def test_checkpoints_saved_before_the_arrangement_moved_are_resumed(
+    tmp_path, job_checkpoints, monkeypatch
+) -> None:
+    """The identity had no arrangement provider then (#804): the saved manifest
+    is resumed as it is, with neither an extraction nor an arrangement."""
+    from structure_arrange_support import StructureArrangeRecorder
+
+    from acessilia_core import run_identity
+
+    arranged = StructureArrangeRecorder().install(monkeypatch)
+    case = _case(tmp_path, "before-arrangement", PICTURES)
+    whole = run_case(case)
+    toolbox: dict[str, Any] = {}
+    earlier = run_identity.PROCESSING_PROVIDERS - {"toolbox_structure_arrange_provider"}
+    with patch.object(run_identity, "PROCESSING_PROVIDERS", earlier):
+        _dies(case, checkpoints=job_checkpoints(), interrupt=("vlm", 2), toolbox_store=toolbox)
+    before = len(arranged.requests)
+
+    resumed = run_case(case, checkpoints=job_checkpoints(), toolbox_store=toolbox)
+
+    assert len(arranged.requests) == before
+    assert "document.structure.extract" not in resumed["calls"]
+    assert resumed["canonical"] == whole["canonical"]
+
+
 def test_a_run_without_checkpoints_starts_over(tmp_path) -> None:
     """The control: the same interruption with no checkpoints leaves nothing
     to resume from, so a second run asks for every answer again."""

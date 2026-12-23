@@ -49,6 +49,7 @@ from acessilia_core.manifest.toolbox_structure_arrange import (
     SlideArrangement,
     adopt_arrangement,
     arrange_request,
+    operation_slot,
 )
 from acessilia_sdk.toolbox.clients import ToolboxStructureArrangeClient
 from acessilia_sdk.toolbox.clients.json_document import JsonDocumentCapabilityClient
@@ -273,6 +274,7 @@ __all__ = [
     "build_processing_manifest",
     "fake_structure_arrange",
     "fake_structure_arrange_envelope",
+    "operation_slot",
     "refined_reading_order",
     "structure_arrange",
     "use_real_client",

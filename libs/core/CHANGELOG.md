@@ -18,7 +18,8 @@ gaps, and the Core verifies it before building the manifest.
 - The call is journaled. An automatic recovery that finds no row for it suspends
   before the manifest, where it used to rebuild the manifest locally.
 - `TOOLBOX_STRUCTURE_ARRANGE_PROVIDER` selects the provider
-  (`docstruct-arrange`).
+  (`docstruct-arrange`). The default does not change the run identities, so
+  existing checkpoints and cached results stay valid.
 - A slide element whose parent was folded away has a null `parent_id`, instead
   of naming an absent element. Integer element ids are refused.
 

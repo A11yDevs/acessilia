@@ -36,6 +36,7 @@ from acessilia_core.manifest.toolbox_structure_arrange import (
     SlideArrangement,
     arrange_extraction,
     arrange_request,
+    operation_slot,
 )
 from acessilia_core.ports import operation_fingerprint
 from acessilia_sdk.toolbox import PROVIDER_DEFAULTS
@@ -399,7 +400,7 @@ def _request(tmp_path: Path) -> dict[str, Any]:
     )
 
 
-def test_the_call_is_journaled_under_one_fixed_slot(tmp_path, respx_mock, wire):
+def test_the_call_is_journaled_under_the_slot_of_its_request(tmp_path, respx_mock, wire):
     operations = FakeOperations()
     respx_mock.get(f"{BASE}/v1/operations/authority").respond(
         200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json={"authority_id": AUTHORITY}
@@ -412,7 +413,7 @@ def test_the_call_is_journaled_under_one_fixed_slot(tmp_path, respx_mock, wire):
     _arrange(tmp_path, operations=operations, toolbox={"verify_authority": True})
 
     assert operations.begins == [{
-        "kind": "structure_arrange",
+        "kind": operation_slot(_request(tmp_path)),
         "authority": None,
         "capability": CAPABILITY,
         "request_fingerprint": operation_fingerprint(

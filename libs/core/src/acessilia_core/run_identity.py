@@ -125,6 +125,14 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
     "toolbox_inline_math_provider",
 })
 
+#: Providers left out of the identity while they hold this value: the one that
+#: gives the result the Core computed in process before the key existed. Work
+#: stored before the change, checkpoints included, stays valid (#804). A fixed
+#: value, not the current default: a later default must change the identity.
+IMPLICIT_PROVIDERS: dict[str, str] = {
+    "toolbox_structure_arrange_provider": "docstruct-arrange",
+}
+
 #: Toolbox providers the processed document does not depend on, with reasons
 #: (review of #561): changing one must not reprocess a document.
 NOT_PROCESSING_PROVIDERS: dict[str, str] = {
@@ -219,6 +227,7 @@ def _processing_providers(toolbox: ToolboxConfig) -> dict[str, str]:
         key: toolbox.providers[key]
         for key in sorted(PROCESSING_PROVIDERS)
         if key in toolbox.providers
+        and toolbox.providers[key] != IMPLICIT_PROVIDERS.get(key)
     }
 
 
@@ -255,6 +264,7 @@ def fusion_reuse_identity(fusion: FusionConfig, toolbox: ToolboxConfig) -> dict[
 
 __all__ = [
     "FUSION_REUSE_VERSION",
+    "IMPLICIT_PROVIDERS",
     "NOT_PROCESSING_FIELDS",
     "NOT_PROCESSING_PROVIDERS",
     "PROCESSING_FIELDS",

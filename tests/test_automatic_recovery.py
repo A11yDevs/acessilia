@@ -69,12 +69,17 @@ def _arrange_request(source):
 
 def _seed_arrangement(source, respx_mock, monkeypatch):
     """The arrangement (#804) the original run also finished, retained."""
-    from structure_arrange_support import fake_structure_arrange, use_real_client
+    from structure_arrange_support import (
+        fake_structure_arrange,
+        operation_slot,
+        use_real_client,
+    )
 
     use_real_client(monkeypatch)
     request = _arrange_request(source)
+    slot = operation_slot(request)
     reservation = journal.reserve(
-        TASK, "structure_arrange", authority=AUTHORITY, candidate_operation_id=ARRANGE_OP,
+        TASK, slot, authority=AUTHORITY, candidate_operation_id=ARRANGE_OP,
         capability="document.structure.arrange", verify_authority=True,
         request_fingerprint=operation_fingerprint(
             "document.structure.arrange", input_digest=request_digest(request),
@@ -82,7 +87,7 @@ def _seed_arrangement(source, respx_mock, monkeypatch):
         ),
     )
     journal.mark_submitted(
-        TASK, "structure_arrange", reservation.entry.operation_id, authority=AUTHORITY
+        TASK, slot, reservation.entry.operation_id, authority=AUTHORITY
     )
     journal.set_state(TASK, ARRANGE_OP, "finished")
     return respx_mock.get(ARRANGE_RESULT).respond(

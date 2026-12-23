@@ -20,6 +20,8 @@ leitura e as lacunas de título, e o Core a confere antes de montar o manifesto.
   o registro dela suspende antes do manifesto; antes, ela refazia o manifesto
   localmente.
 - `TOOLBOX_STRUCTURE_ARRANGE_PROVIDER` escolhe o provider (`docstruct-arrange`).
+  O padrão não muda as identidades da execução: checkpoints e resultados em
+  cache existentes continuam válidos.
 - Um elemento de slide cujo pai foi absorvido fica com `parent_id` nulo, em vez
   de citar um elemento ausente. Identidades inteiras são recusadas.
 
