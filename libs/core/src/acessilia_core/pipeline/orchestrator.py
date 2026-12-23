@@ -52,6 +52,7 @@ from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_core.pipeline import causal_runtime
 from acessilia_core.pipeline.checkpointing import (
     RunCheckpoints,
+    checkpoint_manifest,
     execution_resume,
     load_execution_state,
     manifest_payload,
@@ -459,7 +460,7 @@ class PddlAccessibilityOrchestrator:
         manifest_state = ctx.checkpoints.load(PHASE_MANIFEST)
         resumed_manifest = manifest_state is not None
         if manifest_state is not None:
-            manifest = ProcessingManifest.model_validate(manifest_state["manifest"])
+            manifest = checkpoint_manifest(manifest_state["manifest"])
         else:
             if ctx.status_callback:
                 await ctx.status_callback(t(STAGE_ANALYZING_STRUCTURAL))
@@ -488,7 +489,7 @@ class PddlAccessibilityOrchestrator:
         """The enriched manifest, from the checkpoint or the enrichment stages."""
         enriched_state = ctx.checkpoints.load(PHASE_ENRICHED)
         if enriched_state is not None:
-            manifest = ProcessingManifest.model_validate(enriched_state["manifest"])
+            manifest = checkpoint_manifest(enriched_state["manifest"])
             # An enrichment checkpoint is complete for the mode it ran in; the
             # configuration is re-applied so a changed default is still visible.
             manifest.extractor.configuration["region_inspection_mode"] = ctx.effective_mode
@@ -518,7 +519,7 @@ class PddlAccessibilityOrchestrator:
         plan_state = ctx.checkpoints.load(PHASE_PLAN)
         seed: PlanSeed | None = None
         if plan_state is not None:
-            saved = ProcessingManifest.model_validate(plan_state["manifest"])
+            saved = checkpoint_manifest(plan_state["manifest"])
             if media_configuration is not None:
                 saved.extractor.configuration.update(media_configuration)
             # A plan with a retired kind is migrated, not reused (#804).
@@ -606,11 +607,11 @@ class PddlAccessibilityOrchestrator:
         # baseline; every mutation happens on the executor's own copy.
         resume = None
         if execution_state is not None:
-            resumed = resumed_without_retired(ProcessingManifest.model_validate(resumed_manifest(execution_state, plan)), on_retired=getattr(checkpoints, "record_retired", None))
+            resumed = resumed_without_retired(checkpoint_manifest(resumed_manifest(execution_state, plan)), on_retired=getattr(checkpoints, "record_retired", None))
             # A checkpoint from before #847 gets the facts the plan's manifest records.
             if (facts := planning_manifest.extractor.configuration.get("media_facts")) is not None:
                 resumed.extractor.configuration["media_facts"] = dict(facts)
-            resume = execution_resume(execution_state, resumed)
+            resume = execution_resume(execution_state, resumed, planned=planning_manifest)
             # Reuse the executor's existing sequence/count guards before
             # recording provenance; direct executor callers are checked too.
             ExecutorAgent._initial_working_state(plan, planning_manifest, resume)

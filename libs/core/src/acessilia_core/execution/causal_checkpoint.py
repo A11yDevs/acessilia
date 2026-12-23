@@ -83,6 +83,12 @@ from acessilia_core.execution.causal_executor import (
     StepStatus,
 )
 from acessilia_core.hashing import json_sha256
+from acessilia_core.manifest.contracts import (
+    ManifestContractError,
+    ManifestOrigin,
+    read_planning_manifest,
+    require_same_contract,
+)
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.planning.causal_engine import CausalOutcome
 from acessilia_core.planning.causal_formulas import compose_pilot_domain, refs_digest
@@ -420,8 +426,8 @@ def _read(
 
     An integrity failure (an unreadable identity or checkpoint, content or an
     identity that does not match its digest, a saved manifest that is not
-    the document its scope records, a 1.1.0 checkpoint that is not
-    consistent) is told apart from a checkpoint that is sound but not for
+    the document its scope records or not under the job's manifest contract,
+    a 1.1.0 checkpoint that is not consistent) is told apart from a checkpoint that is sound but not for
     this job (an unknown schema, another profile, another document, an older
     manifest), so a caller may restart on the latter and keep the former for
     diagnosis (``decide_resume``'s ``corrupted``). For a schema it reads,
@@ -447,7 +453,10 @@ def _read(
         payload = upgraded
     try:
         checkpoint = CausalCheckpoint.model_validate(payload)
-        saved = ProcessingManifest.model_validate(checkpoint.manifest)
+        saved = read_planning_manifest(checkpoint.manifest, origin=ManifestOrigin.CORE_CHECKPOINT)
+        require_same_contract(manifest, saved)
+    except ManifestContractError as exc:
+        return None, str(exc), True
     except ValidationError as exc:
         return None, f"unreadable checkpoint ({exc.error_count()} errors)", True
     if checkpoint.identity_sha256 != checkpoint.identity.digest():

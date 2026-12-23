@@ -22,6 +22,11 @@ from acessilia_core.config import CoreConfig
 from acessilia_core.execution.executor import ExecutionResume
 from acessilia_core.execution.models import ExecutionStepResult
 from acessilia_core.logger import logger
+from acessilia_core.manifest.contracts import (
+    ManifestOrigin,
+    read_planning_manifest,
+    require_same_contract,
+)
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.manifest.retired import RetiredObligationsAudit
 from acessilia_core.planning import toolbox_gate
@@ -60,6 +65,11 @@ class CheckpointPersistenceError(RuntimeError):
 
 def manifest_payload(manifest: ProcessingManifest) -> dict[str, Any]:
     return manifest.model_dump(mode="json", by_alias=True)
+
+
+def checkpoint_manifest(payload: Any) -> ProcessingManifest:
+    """The manifest a checkpoint holds, under the contract it was written in (#908)."""
+    return read_planning_manifest(payload, origin=ManifestOrigin.CORE_CHECKPOINT)
 
 
 class RunCheckpoints:
@@ -322,9 +332,12 @@ def load_execution_state(
 
 
 def execution_resume(
-    execution_state: dict[str, Any], manifest: ProcessingManifest
+    execution_state: dict[str, Any], manifest: ProcessingManifest, *, planned: ProcessingManifest
 ) -> ExecutionResume:
-    """What the executor resumes from an execution checkpoint, on ``manifest``."""
+    """What the executor resumes from an execution checkpoint, on ``manifest``.
+
+    ``planned`` is the plan's own manifest: both must use the same contract (#908)."""
+    require_same_contract(planned, manifest)
     return ExecutionResume(
         manifest=manifest,
         results=[ExecutionStepResult.model_validate(item) for item in execution_state.get("results") or []],
@@ -475,6 +488,7 @@ __all__ = [
     "PHASE_STAGES",
     "CheckpointPersistenceError",
     "RunCheckpoints",
+    "checkpoint_manifest",
     "manifest_payload",
     "load_execution_state",
     "restored_admission_deferred_ids",

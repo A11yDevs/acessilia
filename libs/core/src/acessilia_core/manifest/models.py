@@ -500,7 +500,7 @@ def validate_delivered_manifest(manifest: ProcessingManifest) -> None:
 
     The model validates on construction, not on assignment, and a run
     changes the manifest in place. A resume reads the checkpoint back with
-    ``ProcessingManifest.model_validate``, which checks the obligation
+    the model of the manifest's own contract, which checks the obligation
     references and DAG (:func:`validate_obligation_graph`), the satisfied
     obligations' predecessors and the summary counts. This runs the same
     round trip on the live manifest, so a run never delivers what its own
@@ -508,7 +508,7 @@ def validate_delivered_manifest(manifest: ProcessingManifest) -> None:
     message.
     """
     try:
-        ProcessingManifest.model_validate(manifest.model_dump(mode="json", by_alias=True))
+        type(manifest).model_validate(manifest.model_dump(mode="json", by_alias=True))
     except ValidationError as error:
         first = error.errors()[0]
         cause = (first.get("ctx") or {}).get("error")
