@@ -44,13 +44,34 @@ _HTML_LABELS = {
 }
 
 
-def outbound_document(document: dict[str, Any]) -> dict[str, Any]:
-    """``document`` without its top-level ``metadata``.
+def outbound_document(document: dict[str, Any], format_name: str) -> dict[str, Any]:
+    """What ``format_name`` needs of ``document``.
 
-    It holds a copy of every page and the run's workflow data, which must not
-    leave the Core. No renderer reads it and the schema does not require it.
+    The top-level ``metadata`` never goes: it holds a copy of every page and the
+    run's workflow data, which must not leave the Core. TXT also goes without the
+    embedded pictures (``metadata.src``), which it does not show and which can
+    make most of the request; HTML displays them. So the document sent, and its
+    digest, depend on the format.
     """
-    return {key: value for key, value in document.items() if key != "metadata"}
+    content = {key: value for key, value in document.items() if key != "metadata"}
+    if format_name == "txt":
+        content["sections"] = _without_pictures(content["sections"])
+    return content
+
+
+def _without_pictures(nodes: list[Any]) -> list[Any]:
+    """Copies of sections or blocks whose ``metadata`` has no ``src``, at any depth."""
+    return [_without_picture(node) if isinstance(node, dict) else node for node in nodes]
+
+
+def _without_picture(node: dict[str, Any]) -> dict[str, Any]:
+    copy = dict(node)
+    if isinstance(copy.get("metadata"), dict):
+        copy["metadata"] = {key: value for key, value in copy["metadata"].items() if key != "src"}
+    for name in ("blocks", "children"):
+        if isinstance(copy.get(name), list):
+            copy[name] = _without_pictures(copy[name])
+    return copy
 
 
 def _check_versions(envelope: dict[str, Any]) -> None:
@@ -108,7 +129,7 @@ def export_canonical(
     Raises:
         acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot render or deliver the file, or answers something other than what was asked.
     """
-    content = outbound_document(document)
+    content = outbound_document(document, format_name)
     labels = (
         {name: t(message) for name, message in _HTML_LABELS.items()}
         if format_name == "html"

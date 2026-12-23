@@ -82,7 +82,7 @@ def test_a_second_normalization_and_the_metadata_change_nothing(name):
     """The Toolbox normalizes again and never sees ``metadata``."""
     document = {**REFERENCES[name]["document"], "metadata": {"page_payload": ["private"]}}
     once = sanitize_canonical_document(document)
-    sent = module.outbound_document(once)
+    sent = module.outbound_document(once, "html")
 
     assert sanitize_canonical_document(deepcopy(once)) == once
     assert "metadata" in once and "metadata" not in sent
@@ -120,6 +120,32 @@ def test_the_request_carries_the_unfiltered_document_and_no_metadata(
     )
     # The Toolbox applies the profile: only TXT leaves technical blocks out.
     assert ("Audit" in output.read_text(encoding="utf-8")) is (format_name == "html")
+    assert document == before
+
+
+def test_only_html_carries_the_embedded_pictures(canonical_export: CanonicalExportRecorder, tmp_path):
+    """TXT shows no picture: without them its request is small and its text is the same."""
+    source = "data:image/png;base64,iVBORw0KGgo="
+    document = _document()
+    picture = {"id": "i", "type": "image", "alt_text": "A chart", "metadata": {"src": source, "page": 1}}
+    formula = {"id": "m", "type": "math", "text": "x=1", "metadata": {"src": source}}
+    document["sections"][0]["blocks"] += [picture, formula]
+    child = {"id": "c", "title": "Child", "level": 2, "blocks": [{**picture, "id": "i2"}]}
+    document["sections"][0]["children"] = [child]
+    before = deepcopy(document)
+
+    text = _export(document, tmp_path / "file.txt").read_text(encoding="utf-8")
+    html = _export(document, tmp_path / "file.html", "html").read_text(encoding="utf-8")
+
+    txt_request, html_request = canonical_export.requests
+    assert source not in json.dumps(txt_request)
+    assert txt_request["document"]["sections"][0]["blocks"][1]["metadata"]["page"] == 1
+    normalized = sanitize_canonical_document(document)
+    assert text == "\n".join(document_to_txt_lines(normalized)).strip()
+    assert "A chart" in text
+    assert json.dumps(html_request).count(source) == 3
+    assert html.count(source) == 2
+    assert txt_request["source"]["digest"] != html_request["source"]["digest"]
     assert document == before
 
 
