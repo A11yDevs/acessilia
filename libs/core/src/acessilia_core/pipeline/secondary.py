@@ -27,11 +27,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pydantic import TypeAdapter, ValidationError
+
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.builder import SECONDARY_EXTRACTION_KIND
-from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.handlers.messages import (
     MSG_PROVIDER_PAIR_UNCALIBRATED,
     MSG_SECONDARY_CHANGED,
@@ -41,6 +43,9 @@ from acessilia_core.pipeline.handlers.messages import (
 )
 
 _CALIBRATED_PAIR = ("docling", "mineru")
+_READING_ORDER_ADAPTER: TypeAdapter[int] = TypeAdapter(
+    ManifestElement.model_fields["reading_order"].rebuild_annotation()
+)
 
 
 @dataclass(frozen=True)
@@ -130,15 +135,18 @@ def _extract_replaced_primary(
     return replaced
 
 
-def _replaced_primary_sort_key(index: int, row: dict[str, Any]) -> tuple[int, int | float]:
-    """Sort numeric reading orders as before; keep malformed values stable last.
+def _replaced_primary_sort_key(index: int, row: dict[str, Any]) -> tuple[int, int]:
+    """Sort accepted reading orders numerically; keep invalid values stable last.
 
-    The raw rows are retained separately for rescue-omitted diagnostics. This
-    compatibility view must remain sortable even when a malformed value would
-    otherwise be incomparable with valid numeric orders.
+    The reusable adapter is built from ``ManifestElement``'s field definition,
+    so coercions and constraints match rescue validation. Raw rows are retained
+    separately for diagnostics; rejected values sort by their source index.
     """
-    order = row.get("reading_order") or 0
-    if isinstance(order, (int, float)) and not isinstance(order, bool):
+    try:
+        order = _READING_ORDER_ADAPTER.validate_python(row.get("reading_order"))
+    except ValidationError:
+        pass
+    else:
         return 0, order
     return 1, index
 

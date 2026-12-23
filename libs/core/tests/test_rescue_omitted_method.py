@@ -45,6 +45,7 @@ from acessilia_core.pipeline.handlers.rescue import (
     _handle_rescue_omitted_method,
     _primary_elements,
 )
+from acessilia_core.pipeline.judge import _candidate_texts, _judge_candidates
 from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
 from acessilia_core.pipeline.secondary import _load_secondary_extraction
 from acessilia_core.planning.planner_agent import PlannerAgent
@@ -282,13 +283,70 @@ def test_secondary_keeps_raw_rows_and_filters_them_for_consumers(tmp_path):
     ]
 
 
+@pytest.mark.parametrize(
+    ("ordered_rows", "expected_ids", "expected_candidate"),
+    [
+        (
+            [("d-2", "2", "Second block"), ("d-1", "1", "First block")],
+            ["d-1", "d-2"],
+            "First block\n\nSecond block",
+        ),
+        (
+            [
+                ("d-10", "10", "Tenth block"),
+                ("d-2", "2", "Second block"),
+                ("d-1", "1", "First block"),
+            ],
+            ["d-1", "d-2", "d-10"],
+            "First block\n\nSecond block\n\nTenth block",
+        ),
+        (
+            [
+                ("d-2-int", 2, "Second integer block"),
+                ("d-10-string", "10", "Tenth string block"),
+                ("d-1-int", 1, "First integer block"),
+                ("d-2-string", "2", "Second string block"),
+            ],
+            ["d-1-int", "d-2-int", "d-2-string", "d-10-string"],
+            "First integer block\n\nSecond integer block\n\n"
+            "Second string block\n\nTenth string block",
+        ),
+    ],
+    ids=["textual-two-one", "textual-ten-two-one", "mixed-integer-and-text"],
+)
+def test_numeric_reading_order_strings_reach_vlm_in_numeric_order(
+    tmp_path, ordered_rows, expected_ids, expected_candidate
+):
+    rows = [
+        _row(element_id, "paragraph", text, MIDDLE, order)
+        for element_id, order, text in ordered_rows
+    ]
+    manifest = _manifest(
+        tmp_path,
+        [_adopted("m-1", "paragraph", "Adopted secondary text", MIDDLE, 1)],
+        replaced={1: rows},
+    )
+    secondary, problem = _load_secondary_extraction(manifest)
+
+    assert problem == ""
+    assert secondary is not None
+    candidates = _judge_candidates(manifest, secondary, 1)
+    assert candidates is not None
+    _, _, other_blocks = candidates
+    _, candidate_text = _candidate_texts(manifest.elements, other_blocks)
+
+    assert [row["id"] for row in other_blocks] == expected_ids
+    assert candidate_text == expected_candidate
+
+
 def test_rescue_diagnostics_keep_source_indices_after_valid_rows_are_sorted(tmp_path, fusion_compare):
     # The artifact keeps source order; valid donor extraction sorts by reading
     # order. The diagnostic index must still point at the original raw row.
     rows = [
-        _row("d-late", "paragraph", "Later block", LOWER, 8),
-        _invalid_primary_row("d-bad", 1),
-        _row("d-early", "paragraph", "Earlier block", TOP, 2),
+        _row("d-late", "paragraph", "Later block", LOWER, "8"),
+        _row("d-bad-first", "paragraph", LOST, MIDDLE, "bad"),
+        _row("d-early", "paragraph", "Earlier block", TOP, "2"),
+        _row("d-bad-second", "paragraph", LOST, BOTTOM, None),
     ]
     manifest = _hierarchy_manifest(tmp_path, rows)
     before = manifest.model_dump()
@@ -297,15 +355,16 @@ def test_rescue_diagnostics_keep_source_indices_after_valid_rows_are_sorted(tmp_
 
     _assert_unreadable_result(manifest, result, before, fusion_compare)
     detail = json.loads(Path(result.artifacts[0].path).read_text())["detail"]
-    assert detail["invalid_rows"][0]["index"] == 1
+    assert [row["index"] for row in detail["invalid_rows"]] == [1, 3]
+    assert [row["id"] for row in detail["invalid_rows"]] == [
+        "d-bad-first", "d-bad-second",
+    ]
     secondary, problem = _load_secondary_extraction(manifest)
     assert problem == ""
     assert secondary is not None
-    assert [row["id"] for row in secondary.raw_replaced_primary[1]] == [
-        "d-late", "d-bad", "d-early",
-    ]
+    assert secondary.raw_replaced_primary[1] == rows
     assert [row["id"] for row in secondary.replaced_primary[1]] == [
-        "d-bad", "d-early", "d-late",
+        "d-early", "d-late", "d-bad-first", "d-bad-second",
     ]
 
 
