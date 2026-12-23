@@ -30,6 +30,7 @@ from acessilia_core.planning.commitment import (
     CurrentContext,
     NewSubmission,
     PlanAuthorization,
+    TargetState,
     consume_observation,
 )
 from backend.config.settings import settings
@@ -89,7 +90,8 @@ def _request(store, observation, consumption_id="consumption-a"):
     call = observation.call
     unit = ConsumptionUnit(
         lineage_id=store.lineage(observation.task_id).lineage_id, access_scope="fixture-scope",
-        effect_kind="formula.latex", target_id=call.target_id,
+        effect_kind="formula.latex",
+        target_slot=f"region-of-{call.target_id}", target_id=call.target_id,
         effect_contract="set-formula-latex", target_generation="fixture-content-1",
         declared_context="fixture-declared-context",
         satisfied_by=frozenset({
@@ -98,7 +100,8 @@ def _request(store, observation, consumption_id="consumption-a"):
     )
     return ConsumptionRequest(
         consumption_id, unit, observation,
-        effect={"target_id": call.target_id, "latex": observation.outcome.payload["latex"]},
+        result={"latex": observation.outcome.payload["latex"]},
+        effect={"latex": observation.outcome.payload["latex"]},
         progress={"satisfied": [call.target_id]},
     )
 
@@ -112,6 +115,8 @@ def _context(store, request):
             units=frozenset({request.unit.semantic_key()}),
         ),
         calls={request.unit.target_id: request.observation.call},
+        targets={request.unit.target_id: TargetState(
+            slot=f"region-of-{request.unit.target_id}", generation="fixture-content-1")},
         work_seconds=60.0,
     )
 
@@ -210,7 +215,7 @@ def test_expired_correlation_suspends_delivery_but_committed_replay_survives():
     assert journal.list_task_entries(TASK) == [] and journal.lookup(TASK, slot).status == "absent"
 
     # A committed decision stays replayable from the logical store alone.
-    replay = consume_observation(store, request, CurrentContext(TASK, 1, None, {}))
+    replay = consume_observation(store, request, CurrentContext(TASK, 1, None, {}, {}))
     assert replay.kind == "replay" and _effects() == 1
 
 

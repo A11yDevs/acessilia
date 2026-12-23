@@ -19,6 +19,7 @@ from acessilia_core.planning.commitment import (
     CurrentContext,
     NewSubmission,
     PlanAuthorization,
+    TargetState,
 )
 from backend.config.settings import settings
 from backend.services.logical_commitment import SqliteLogicalCommitments
@@ -41,7 +42,8 @@ def request_for(obs, consumption_id="consumption-a", effect_kind="formula.latex"
     call = obs.call
     unit = ConsumptionUnit(
         lineage_id=lineage_id or SqliteLogicalCommitments().lineage(obs.task_id).lineage_id,
-        access_scope="fixture-scope", effect_kind=effect_kind, target_id=call.target_id,
+        access_scope="fixture-scope", effect_kind=effect_kind,
+        target_slot=f"region-of-{call.target_id}", target_id=call.target_id,
         effect_contract=f"set-{effect_kind}", target_generation="fixture-content-1",
         declared_context="fixture-declared-context",
         satisfied_by=frozenset({
@@ -50,7 +52,8 @@ def request_for(obs, consumption_id="consumption-a", effect_kind="formula.latex"
     )
     return ConsumptionRequest(
         consumption_id, unit, obs,
-        effect={"target_id": call.target_id, "latex": obs.outcome.payload["latex"]},
+        result={"latex": obs.outcome.payload["latex"]},
+        effect={"latex": obs.outcome.payload["latex"]},
         progress={"satisfied": [call.target_id]},
     )
 
@@ -65,6 +68,10 @@ def context_for(store, *requests, calls=None):
             units=frozenset(r.unit.semantic_key() for r in requests),
         ),
         calls=calls if calls is not None else {r.unit.target_id: r.observation.call for r in requests},
+        targets={
+            r.unit.target_id: TargetState(slot=f"region-of-{r.unit.target_id}", generation="fixture-content-1")
+            for r in requests
+        },
         work_seconds=60.0,
     )
 
@@ -124,15 +131,17 @@ CHILD = textwrap.dedent(
     call = obs.call
     state = store.lineage(obs.task_id)
     unit = ConsumptionUnit(lineage_id=state.lineage_id, access_scope=state.access_scope,
-        effect_kind="formula.latex", target_id=call.target_id, effect_contract="set-formula.latex",
+        effect_kind="formula.latex", target_slot=f"region-of-{call.target_id}", target_id=call.target_id,
+        effect_contract="set-formula.latex",
         target_generation="fixture-content-1", declared_context="fixture-declared-context",
         satisfied_by=frozenset({CapabilityRef(capability_id=call.capability_id,
             capability_version=call.capability_version)}))
     request = ConsumptionRequest(args["consumption_id"], unit, obs,
-        {"target_id": call.target_id, "latex": obs.outcome.payload["latex"]}, {"satisfied": [call.target_id]})
+        {"latex": obs.outcome.payload["latex"]}, {"latex": obs.outcome.payload["latex"]}, {"satisfied": [call.target_id]})
     revision = state.revision
     context = CurrentContext(obs.task_id, revision, PlanAuthorization(plan_id="plan-1", step_index=1,
-        basis_revision=revision, units=frozenset({unit.semantic_key()})), {call.target_id: call}, 60.0)
+        basis_revision=revision, units=frozenset({unit.semantic_key()})), {call.target_id: call},
+        {call.target_id: TargetState(slot=f"region-of-{call.target_id}", generation="fixture-content-1")}, 60.0)
     print(consume_observation(store, request, context).kind, flush=True)
     """
 )

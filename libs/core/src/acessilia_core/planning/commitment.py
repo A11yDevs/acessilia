@@ -72,6 +72,7 @@ from acessilia_core.planning.commitment_unit import (
     CapabilityRef,
     ConsumptionUnit,
     DeliveryEvidence,
+    TargetState,
     outcome_sha256,
 )
 
@@ -87,6 +88,8 @@ RejectReason = Literal[
     "binding_collision",
     "unauthorized",
     "stale_observation",
+    "stale_target",
+    "result_undeclared",
     "revision_conflict",
     "window_undeclared",
     "window_exceeded",
@@ -115,8 +118,10 @@ class CurrentContext:
 
     ``revision`` is the logical revision read from the store; the commit is
     conditional on it. ``calls`` maps each target to its current call binding.
-    An observation whose binding differs is stale. A replay is never checked
-    against this context.
+    An observation whose binding differs is stale. ``targets`` maps each target
+    to its slot and generation, read from the authoritative state and never
+    copied from the unit: a unit that claims others is refused. A replay is
+    never checked against this context.
 
     ``work_seconds`` is the declared time the work that depends on this
     consumption still needs. A new consumption without it, or that does not
@@ -127,6 +132,7 @@ class CurrentContext:
     revision: int
     plan: PlanAuthorization | None
     calls: Mapping[str, CallBinding]
+    targets: Mapping[str, TargetState]
     work_seconds: float | None = None
 
 
@@ -136,13 +142,20 @@ class ConsumptionRequest:
 
     The observation must come from the delivery boundary
     (``operation_delivery.deliver_correlated_observation``), which checks it
-    against the original journal correlation. ``effect`` and ``progress`` are
-    what the effect contract derives from the result for this unit.
+    against the original journal correlation. ``result``, ``effect`` and
+    ``progress`` are what the effect contract derives for this unit.
+
+    ``result`` is everything the contract holds material in the outcome, in a
+    form that every method shares. It includes what the effect does not show,
+    and leaves out what may differ between methods. It cannot be empty.
+    ``effect`` never names the target by the job's own ID, which a copy may
+    change.
     """
 
     consumption_id: str
     unit: ConsumptionUnit
     observation: CorrelatedObservation
+    result: JsonObject
     effect: JsonObject
     progress: JsonObject
 
@@ -242,6 +255,7 @@ def _evidence(request: ConsumptionRequest) -> DeliveryEvidence:
         context_fingerprint=call.context_fingerprint,
         request_fingerprint=call.request_fingerprint,
         outcome_sha256=outcome_sha256(request.observation),
+        result_sha256=json_sha256(request.result),
         effect_sha256=json_sha256(request.effect),
     )
 
@@ -255,6 +269,8 @@ def _envelope_problem(request: ConsumptionRequest) -> RejectReason | None:
         return "not_a_result"
     if not request.unit.accepts_call(request.observation.call):
         return "binding_mismatch"
+    if not request.result:
+        return "result_undeclared"
     return None
 
 
@@ -332,8 +348,12 @@ def _new_consumption_problem(request: ConsumptionRequest, context: CurrentContex
     if plan is None or request.unit.semantic_key() not in plan.units:
         return "unauthorized"
     current = context.calls.get(request.unit.target_id)
-    if current is None:
+    target = context.targets.get(request.unit.target_id)
+    if current is None or target is None:
         return "unauthorized"
+    if (request.unit.target_slot, request.unit.target_generation) != (target.slot, target.generation):
+        # The target did not change as the unit claims, or changed since.
+        return "stale_target"
     if request.observation.call != current:
         # Produced under another manifest revision, input or context.
         return "stale_observation"
@@ -391,8 +411,9 @@ def consume_observation(
     3. Conflict: different evidence for a recorded unit is recorded and
        reported; the committed decision and effect stay.
     4. New consumption: the declared work must fit in the window, the current
-       plan must authorize the unit and the observation must match the current
-       call binding, otherwise it is stale. The store commits decision, effect
+       plan must authorize the unit, the unit's slot and generation must be the
+       target's current ones and the observation must match the current call
+       binding, otherwise it is stale. The store commits decision, effect
        and progress against ``context.revision``. A competing commit of the
        same unit resolves to its decision. An unknown outcome suspends.
     """
@@ -520,6 +541,7 @@ __all__ = [
     "LookupKey",
     "NewSubmission",
     "PlanAuthorization",
+    "TargetState",
     "admission_problem",
     "consume_observation",
     "decide_continuation",

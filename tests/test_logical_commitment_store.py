@@ -65,7 +65,7 @@ def test_o2_1_commit_is_atomic_and_replay_after_revision_advance_returns_the_sam
     other = request_for(observation(target_id="formula-b", call_id="call-b"), "consumption-b")
     assert consume_observation(store, other, context_for(store, other)).kind == "accepted"
     late = request_for(observation("replay"))
-    replay = consume_observation(store, late, CurrentContext(TASK, 2, None, {}))
+    replay = consume_observation(store, late, CurrentContext(TASK, 2, None, {}, {}))
     assert replay.kind == "replay" and replay.decision == result.decision
     assert witness()["decisions"] == 2 and witness()["revision"] == 2
 

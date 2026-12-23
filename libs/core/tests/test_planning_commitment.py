@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import json
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,7 @@ from acessilia_core.planning.commitment import (
     CurrentContext,
     LineageState,
     PlanAuthorization,
+    TargetState,
     admission_problem,
     consume_observation,
     decide_continuation,
@@ -135,6 +137,7 @@ def unit_for(obs, **changes) -> ConsumptionUnit:
         "lineage_id": LINEAGE,
         "access_scope": SCOPE,
         "effect_kind": "formula.latex",
+        "target_slot": f"region-of-{call.target_id}",
         "target_id": call.target_id,
         "effect_contract": "set-formula-latex",
         "target_generation": "fixture-content-1",
@@ -148,19 +151,20 @@ def unit_for(obs, **changes) -> ConsumptionUnit:
     return ConsumptionUnit(**fields)
 
 
-def request_for(obs, consumption_id="consumption-a", unit=None) -> ConsumptionRequest:
+def request_for(obs, consumption_id="consumption-a", unit=None, equation_number="") -> ConsumptionRequest:
     unit = unit or unit_for(obs)
     return ConsumptionRequest(
         consumption_id=consumption_id,
         unit=unit,
         observation=obs,
-        effect={"target_id": unit.target_id, "latex": latex_of(obs)},
+        result={"latex": latex_of(obs), "equation_number": equation_number},
+        effect={"latex": latex_of(obs)},
         progress={"satisfied": [unit.target_id]},
     )
 
 
 def context_for(
-    store, *units, calls=None, plan_id="plan-1", basis=None, task_id=TASK, work_seconds=10.0
+    store, *units, calls=None, targets=None, plan_id="plan-1", basis=None, task_id=TASK, work_seconds=10.0
 ) -> CurrentContext:
     revision = store.revision
     return CurrentContext(
@@ -172,8 +176,14 @@ def context_for(
             units=frozenset(unit.semantic_key() for unit in units),
         ),
         calls=calls if calls is not None else {u.target_id: observation().call for u in units},
+        targets=targets if targets is not None else {u.target_id: current_target(u) for u in units},
         work_seconds=work_seconds,
     )
+
+
+def current_target(unit, generation="fixture-content-1") -> TargetState:
+    """The authoritative reading of the unit's target; never the unit's own claim."""
+    return TargetState(slot=f"region-of-{unit.target_id}", generation=generation)
 
 
 def accepted(store) -> tuple[ConsumptionRequest, ConsumptionResult]:
@@ -196,7 +206,7 @@ def test_semantic_key_ignores_plan_operation_attempt_result_and_obligation():
 
 @pytest.mark.parametrize(
     "change",
-    [{"target_id": "formula-b"}, {"effect_kind": "formula.mathml"}, {"effect_contract": "append-latex"},
+    [{"target_slot": "region-b"}, {"effect_kind": "formula.mathml"}, {"effect_contract": "append-latex"},
      {"target_generation": "content-2"}, {"declared_context": "ctx-2"}, {"lineage_id": "other-lineage"},
      {"access_scope": "other-scope"}],
 )
@@ -255,6 +265,27 @@ def test_o1_3_another_method_with_a_different_effect_is_a_conflict_not_a_second_
     assert store.conflicts[0]["evidence"]["delivered"]["capability_version"] == 2
 
 
+@pytest.mark.parametrize("method", [{}, OTHER_METHOD])
+def test_o2_6_a_material_difference_that_the_effect_hides_is_a_conflict(method):
+    store = MemoryCommitments()
+    first, _ = accepted(store)
+    obs = observation(operation_id="operation-b", **method)
+    request = request_for(obs, "consumption-b", equation_number="(3)")
+    assert request.effect == first.effect
+    result = consume_observation(store, request, context_for(store, request.unit, calls={"formula-a": obs.call}))
+    assert result.kind == "conflict" and len(store.records) == 1 and store.revision == 1
+    evidence = store.conflicts[0]["evidence"]
+    assert evidence["delivered"]["effect_sha256"] == evidence["recorded"]["effect_sha256"]
+    assert evidence["delivered"]["result_sha256"] != evidence["recorded"]["result_sha256"]
+
+
+def test_o2_6_a_delivery_that_does_not_declare_its_result_is_refused():
+    store = MemoryCommitments()
+    request = replace(request_for(observation()), result={})
+    result = consume_observation(store, request, context_for(store, request.unit))
+    assert result.reason == "result_undeclared" and store.records == {}
+
+
 def test_o1_3_an_undeclared_capability_does_not_satisfy_the_unit():
     store = MemoryCommitments()
     obs = observation(**OTHER_METHOD)
@@ -272,15 +303,47 @@ def test_o1_4_a_copied_job_uuid_is_the_same_unit():
     assert result.kind == "replay" and result.decision == first.decision and len(store.records) == 1
 
 
+def test_o1_4_a_copied_target_uuid_is_the_same_unit():
+    """The copy names the same place of the same document with an ID of its own."""
+    store = MemoryCommitments()
+    _, first = accepted(store)
+    store.jobs["copied-task"] = LINEAGE
+    obs = observation(
+        task_id="copied-task", operation_id="operation-of-the-copy", target_id="copied-uuid", call_id="copied-call")
+    unit = unit_for(obs, target_slot="region-of-formula-a")
+    result = _deliver(store, obs, "consumption-of-the-copy", unit)
+    assert result.kind == "replay" and result.decision == first.decision and len(store.records) == 1
+
+
 def test_o1_5_a_new_target_generation_under_a_valid_plan_is_a_distinct_unit():
     store = MemoryCommitments()
     accepted(store)
     obs = observation(operation_id="operation-b", latex="z")
     unit = unit_for(obs, target_generation="fixture-content-2")
     unplanned = request_for(obs, "consumption-b", unit)
-    refused = consume_observation(store, unplanned, context_for(store, calls={"formula-a": obs.call}))
+    changed = {"formula-a": current_target(unit, "fixture-content-2")}
+    refused = consume_observation(
+        store, unplanned, context_for(store, calls={"formula-a": obs.call}, targets=changed))
     assert refused.reason == "unauthorized" and len(store.records) == 1
-    assert _deliver(store, obs, "consumption-b", unit).kind == "accepted" and len(store.records) == 2
+    assert _deliver(store, obs, "consumption-b", unit, targets=changed).kind == "accepted"
+    assert len(store.records) == 2
+
+
+@pytest.mark.parametrize("claim", [{"target_generation": "fixture-content-2"}, {"target_slot": "elsewhere"}])
+def test_o1_5_a_renamed_generation_or_slot_of_an_unchanged_target_grants_nothing(claim):
+    """The plan lists the new key, but the target is still the one already decided."""
+    store = MemoryCommitments()
+    accepted(store)
+    obs = observation(operation_id="operation-b", latex="z")
+    result = _deliver(store, obs, "consumption-b", unit_for(obs, **claim))
+    assert result.kind == "rejected" and result.reason == "stale_target"
+    assert len(store.records) == 1 and store.revision == 1
+
+
+def test_o1_5_a_target_without_an_authoritative_reading_is_not_admitted():
+    store = MemoryCommitments()
+    assert _deliver(store, observation(), "consumption-a", targets={}).reason == "unauthorized"
+    assert store.records == {}
 
 
 @pytest.mark.parametrize("change", [{"lineage_id": "other"}, {"access_scope": "other"}])
@@ -385,7 +448,7 @@ def test_new_consumption_commits_decision_effect_and_progress_once():
     request, result = accepted(store)
     record = store.records["consumption-a"]
     assert result.revision == 1 and store.revision == 1
-    assert record.effect == {"target_id": "formula-a", "latex": "x + y"}
+    assert record.effect == {"latex": "x + y"}
     assert record.progress == {"satisfied": ["formula-a"]}
     assert result.decision == record.decision
     assert result.decision["plan_id"] == "plan-1" and result.decision["plan_basis_revision"] == 0
@@ -398,7 +461,7 @@ def test_identical_late_replay_returns_the_decision_after_revision_advance_and_p
     request, first = accepted(store)
     store.revision = 7  # later commitments advanced the state
     late = request_for(observation("replay"))  # new HTTP attempt, same result
-    stale_context = CurrentContext(task_id=TASK, revision=7, plan=None, calls={})
+    stale_context = CurrentContext(task_id=TASK, revision=7, plan=None, calls={}, targets={})
     result = consume_observation(store, late, stale_context)
     assert result.kind == "replay" and result.decision == first.decision
     assert len(store.records) == 1 and store.revision == 7
@@ -463,8 +526,8 @@ def test_one_operation_serves_two_authorized_units_with_partial_progress():
 @pytest.mark.parametrize(
     ("label", "mutate", "reason"),
     [
-        ("scope", lambda r: ConsumptionRequest(r.consumption_id, r.unit.model_copy(update={"access_scope": "x"}), r.observation, r.effect, r.progress), "scope"),
-        ("binding", lambda r: ConsumptionRequest(r.consumption_id, r.unit.model_copy(update={"target_id": "x"}), r.observation, r.effect, r.progress), "binding_mismatch"),
+        ("scope", lambda r: ConsumptionRequest(r.consumption_id, r.unit.model_copy(update={"access_scope": "x"}), r.observation, r.result, r.effect, r.progress), "scope"),
+        ("binding", lambda r: ConsumptionRequest(r.consumption_id, r.unit.model_copy(update={"target_id": "x"}), r.observation, r.result, r.effect, r.progress), "binding_mismatch"),
     ],
 )
 def test_scope_and_binding_are_checked_before_lookup(label, mutate, reason):
@@ -479,7 +542,7 @@ def test_non_result_outcome_grants_no_effect():
     payload["outcome"] = {"kind": "inconclusive", "code": "operation_wait_timeout"}
     obs = read_correlated_observation(payload)
     store = MemoryCommitments()
-    request = ConsumptionRequest("consumption-a", unit_for(obs), obs, {}, {})
+    request = ConsumptionRequest("consumption-a", unit_for(obs), obs, {}, {}, {})
     assert consume_observation(store, request, context_for(store, request.unit)).reason == "not_a_result"
     assert store.records == {}
 

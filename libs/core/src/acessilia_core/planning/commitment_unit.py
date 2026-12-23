@@ -21,7 +21,7 @@ from acessilia_core.planning.commitment_lineage import (
 UNIT_KEY_VERSION = "unit:v2:"
 
 _DISCRIMINATORS = frozenset({
-    "lineage_id", "access_scope", "effect_kind", "target_id",
+    "lineage_id", "access_scope", "effect_kind", "target_slot",
     "effect_contract", "target_generation", "declared_context",
 })
 
@@ -33,13 +33,28 @@ class CapabilityRef(FrozenModel):
     capability_version: int = Field(ge=1)
 
 
+class TargetState(FrozenModel):
+    """A target as the application reads it from its authoritative state now.
+
+    A unit only claims its slot and generation. A new consumption is admitted
+    when the claim matches this reading, so naming another generation, or
+    another slot, for an unchanged target grants nothing.
+    """
+
+    slot: NonEmpty
+    generation: NonEmpty
+
+
 class ConsumptionUnit(FrozenModel):
     """What may be applied once: one effect slot on one target generation.
 
-    Discriminators: the slot (``effect_kind``, ``target_id``), the effect
+    Discriminators: the slot (``effect_kind``, ``target_slot``), the effect
     contract, the lineage, the access scope, the target's semantic generation
     and the context that the contract declares.
 
+    - ``target_slot`` names the effect's location in the document, such as the
+      digest of its region. ``target_id`` is only the job's name for it: a copy
+      may rename it, and still addresses the same slot (O1.4).
     - ``effect_contract`` names the update, not the capability that computes it.
     - ``target_generation`` identifies the target's content before the effect,
       the same for every method; it is not a call's input fingerprint.
@@ -47,13 +62,14 @@ class ConsumptionUnit(FrozenModel):
       call's own ``context_fingerprint`` may include more than that.
 
     A unit is always one slot. A batch is several units, so regrouping
-    effects cannot rename one. ``satisfied_by`` and ``obligation_id`` are not
-    in the key: another method or obligation for the same update is the same unit.
+    effects cannot rename one. ``target_id``, ``satisfied_by`` and
+    ``obligation_id`` are not in the key: another name, method or obligation for the same update is the same unit.
     """
 
     lineage_id: NonEmpty
     access_scope: AccessScope
     effect_kind: NonEmpty
+    target_slot: NonEmpty
     target_id: NonEmpty
     effect_contract: NonEmpty
     target_generation: NonEmpty
@@ -66,7 +82,7 @@ class ConsumptionUnit(FrozenModel):
         return UNIT_KEY_VERSION + json_sha256(self.model_dump(mode="json", include=set(_DISCRIMINATORS)))
 
     def accepts_call(self, call: CallBinding) -> bool:
-        """Whether the sealed call targeted this slot with a declared capability."""
+        """Whether the sealed call read this target with a declared capability."""
         produced_by = CapabilityRef(
             capability_id=call.capability_id, capability_version=call.capability_version
         )
@@ -84,6 +100,7 @@ class DeliveryEvidence(FrozenModel):
     context_fingerprint: NonEmpty
     request_fingerprint: NonEmpty
     outcome_sha256: NonEmpty
+    result_sha256: NonEmpty
     effect_sha256: NonEmpty
 
     def equivalent_to(self, other: DeliveryEvidence) -> bool:
@@ -91,12 +108,16 @@ class DeliveryEvidence(FrozenModel):
 
         The same operation must match in full: a changed outcome, effect or
         binding is a conflict. Another operation (a second method, or a copied
-        job that ran again) agrees when it derives the same effect; its raw
-        result may differ in details that the effect contract leaves out.
+        job that ran again) agrees when its material result and its effect are
+        both the same. ``result_sha256`` is of the effect contract's projection
+        of the result, so a material difference is a conflict even when the
+        effect hides it, and a method's own shape or diagnostics are not. Its
+        call binding may differ: what must agree between methods (slot,
+        generation and declared context) is already the unit.
         """
         if self.operation_id == other.operation_id:
             return self == other
-        return self.effect_sha256 == other.effect_sha256
+        return (self.result_sha256, self.effect_sha256) == (other.result_sha256, other.effect_sha256)
 
 
 def outcome_sha256(observation: CorrelatedObservation) -> str:
@@ -109,5 +130,6 @@ __all__ = [
     "CapabilityRef",
     "ConsumptionUnit",
     "DeliveryEvidence",
+    "TargetState",
     "outcome_sha256",
 ]
