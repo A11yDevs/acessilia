@@ -15,6 +15,9 @@ from pydantic import (
 
 OBSERVATION_SCHEMA_ID = "urn:a11y-devs:schema:correlated-observation:1.0.0"
 OBSERVATION_SCHEMA_VERSION = "1.0.0"
+#: The envelope of ``math.recognize@2``, whose results declare their own contract.
+RECOGNITION_OBSERVATION_SCHEMA_ID = "urn:a11y-devs:schema:correlated-observation:1.1.0"
+RECOGNITION_OBSERVATION_SCHEMA_VERSION = "1.1.0"
 LATEX_SCHEMA_ID = "urn:a11y-devs:schema:latex:1.0.0"
 LATEX_VALIDATOR_ID = "acessilia_sdk.toolbox.results.LatexResult"
 NonEmpty = Annotated[str, Field(min_length=1, pattern=r"\S")]
@@ -64,13 +67,13 @@ class OutcomeEvidence(ObservationModel):
         return self
 
 
-class PayloadContract(ObservationModel):
-    """Explicit first-slice contract and derived reader selection."""
+class DeclaredContract(ObservationModel):
+    """The payload contract and local validator that a result names."""
 
-    identity: Literal["urn:a11y-devs:schema:latex:1.0.0"]
-    version: Literal["1.0.0"]
-    validator_id: Literal["acessilia_sdk.toolbox.results.LatexResult"]
-    validator_version: Literal[1]
+    identity: str
+    version: str
+    validator_id: str
+    validator_version: int
 
     @field_validator("validator_version", mode="before")
     @classmethod
@@ -78,6 +81,31 @@ class PayloadContract(ObservationModel):
         if type(value) is not int:
             raise ValueError("validator_version must be an integer, not a boolean or float")
         return value
+
+
+class PayloadContract(DeclaredContract):
+    """Explicit first-slice contract and derived reader selection."""
+
+    identity: Literal["urn:a11y-devs:schema:latex:1.0.0"]
+    version: Literal["1.0.0"]
+    validator_id: Literal["acessilia_sdk.toolbox.results.LatexResult"]
+    validator_version: Literal[1]
+
+
+class MathRecognitionContract(DeclaredContract):
+    """The published ``math-recognition@2`` document and the SDK reader of it."""
+
+    identity: Literal["urn:a11y-devs:schema:math-recognition-result:2.0.0"]
+    version: Literal["2.0.0"]
+    validator_id: Literal["acessilia_sdk.toolbox.clients.math.recognition_payload"]
+    validator_version: Literal[1]
+
+
+#: What the producer of a ``math.recognize@2`` result declares.
+MATH_RECOGNITION_CONTRACT = MathRecognitionContract(
+    identity="urn:a11y-devs:schema:math-recognition-result:2.0.0", version="2.0.0",
+    validator_id="acessilia_sdk.toolbox.clients.math.recognition_payload", validator_version=1,
+)
 
 
 class BaseOutcome(ObservationModel):
@@ -95,20 +123,30 @@ class BaseOutcome(ObservationModel):
         return self
 
 
-class ResultOutcome(BaseOutcome):
+class DeliveredResult(BaseOutcome):
+    """A result of either envelope version; each version closes its contract."""
+
     kind: Literal["result"]
-    contract: PayloadContract
+    contract: DeclaredContract
     payload: JsonObject | None = None
     reference: JsonObject | None = None
     digest: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")] | None = None
 
     @model_validator(mode="after")
-    def available_result(self) -> ResultOutcome:
+    def available_result(self) -> DeliveredResult:
         if self.payload is None and self.reference is None:
             raise ValueError("a result requires an available payload or reference")
         if self.digest is not None and self.reference is None:
             raise ValueError("digest describes a supplied artifact reference, not invented payload bytes")
         return self
+
+
+class ResultOutcome(DeliveredResult):
+    contract: PayloadContract
+
+
+class RecognitionResultOutcome(DeliveredResult):
+    contract: MathRecognitionContract
 
 
 class FailureOutcome(BaseOutcome):
@@ -129,6 +167,10 @@ Outcome = Annotated[
     ResultOutcome | FailureOutcome | CancelledOutcome | InconclusiveOutcome,
     Field(discriminator="kind"),
 ]
+RecognitionOutcome = Annotated[
+    RecognitionResultOutcome | FailureOutcome | CancelledOutcome | InconclusiveOutcome,
+    Field(discriminator="kind"),
+]
 
 
 class PlanBinding(ObservationModel):
@@ -139,12 +181,14 @@ class PlanBinding(ObservationModel):
 
 
 class CorrelatedObservation(ObservationModel):
-    schema_ref: Literal["urn:a11y-devs:schema:correlated-observation:1.0.0"] = Field(alias="$schema")
-    schema_version: Literal["1.0.0"]
+    """What every envelope version shares; the reader returns one of the versions."""
+
+    schema_ref: str = Field(alias="$schema")
+    schema_version: str
     task_id: NonEmpty
     call: CallBinding
     operation: OperationBinding
-    outcome: Outcome
+    outcome: BaseOutcome
     plan_binding: PlanBinding | None = None
 
     @model_validator(mode="after")
@@ -170,11 +214,50 @@ class CorrelatedObservation(ObservationModel):
             raise ValueError("outcome kind contradicts the published operational code")
         return self
 
+
+_DIALECT = "https://json-schema.org/draft/2020-12/schema"
+_DESCRIPTION = (
+    "Core correlated observation boundary; use the full reader for payload and binding "
+    "validation. No logical effect is applied."
+)
+
+
+class CorrelatedObservationV1_0(CorrelatedObservation):  # noqa: N801 - the envelope version
+    """The first envelope: a result is an ``artifact/latex@1`` of ``math.recognize@1``."""
+
+    schema_ref: Literal["urn:a11y-devs:schema:correlated-observation:1.0.0"] = Field(alias="$schema")
+    schema_version: Literal["1.0.0"]
+    outcome: Outcome
+
     model_config = ConfigDict(
-        extra="forbid", strict=True, frozen=True, allow_inf_nan=False,
+        title="CorrelatedObservation",
         json_schema_extra={
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "$id": OBSERVATION_SCHEMA_ID,
-            "description": "Core correlated observation boundary; use the full reader for payload and binding validation. No logical effect is applied.",
+            "$schema": _DIALECT, "$id": OBSERVATION_SCHEMA_ID, "description": _DESCRIPTION,
+        },
+    )
+
+
+class CorrelatedObservationV1_1(CorrelatedObservation):  # noqa: N801 - the envelope version
+    """The envelope of ``math.recognize@2`` and of no other capability version."""
+
+    schema_ref: Literal["urn:a11y-devs:schema:correlated-observation:1.1.0"] = Field(alias="$schema")
+    schema_version: Literal["1.1.0"]
+    outcome: RecognitionOutcome
+
+    @model_validator(mode="after")
+    def recognition_call(self) -> CorrelatedObservationV1_1:
+        if (self.call.capability_id, self.call.capability_version) != ("math.recognize", 2):
+            raise ValueError("this envelope version does not bind this capability version")
+        return self
+
+    model_config = ConfigDict(
+        title="CorrelatedObservation",
+        json_schema_extra={
+            "$schema": _DIALECT, "$id": RECOGNITION_OBSERVATION_SCHEMA_ID,
+            "description": _DESCRIPTION,
+            "allOf": [{"properties": {"call": {"properties": {
+                "capability_id": {"const": "math.recognize"},
+                "capability_version": {"const": 2},
+            }}}}],
         },
     )

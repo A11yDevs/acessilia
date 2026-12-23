@@ -38,6 +38,59 @@ During automatic recovery:
 - Content-addressed, unidentified artifact staging remains available for the
   existing verified extraction path. Other REST submissions are refused.
 
+### The one submission a recovery may make
+
+Identified formula recognition (`backend/services/identified_recognition.py`,
+#1068) runs on the durable profile, whose client does not consult the automatic
+recovery scope. Its adapter is therefore the guard, and the journal row decides:
+
+| Row | Allowed during recovery |
+| --- | --- |
+| `reserved`, with no `submitted_at` | One `:submit`, with the original identity, authority and command |
+| `submitted`, `started`, `unresolved`, `cancel_requested` or terminal | `status` and `result` reads, polled within the local wait; no new POST |
+| Absent, unreadable or conflicting | Nothing: the run suspends |
+
+The submission intent is committed before the first byte leaves, so the first
+row is positive proof that nothing was sent. It is the only exception to the
+rules above; absence still never authorizes admission. The crop and its
+original binding are retained with the job's checkpoints before any identity is
+reserved, and a recovery that finds neither suspends without rendering again.
+A formula that has no crop has no call: the preparation retains the reason with
+the same integrity checks, and the recovery goes on without reading it.
+
+The run that sent a command may repeat it, under the same identity, only after
+a refusal **before admission** (503 with `admission_committed: false` and
+`refusal_stage: pre_admission`, for example a full queue), which proves that the
+attempt wrote nothing. It repeats at growing intervals within the one local wait
+and then suspends. Any other 503 is uncertain and suspends at once. A recovery
+never repeats: its row already says `submitted`.
+
+The local wait of a formula is `TOOLBOX_TIMEOUT_SECONDS` for all its calls
+together: storing the crop, `:submit`, `status` and `result`. Each call gets only
+the time that is left, whatever its own HTTP timeout is. What the end of the
+wait leaves behind depends on when it comes:
+
+| The wait ends | Row | Recovery |
+| --- | --- | --- |
+| before `:submit` | `reserved` | makes the one submission |
+| during or after `:submit` | `submitted`, same identity | only reads |
+
+A `:submit` cut short may never have been sent, and a recovery could then only
+suspend again. The adapter therefore starts no `:submit`, first or repeated,
+with less than 30 seconds left (`MIN_SUBMIT_SECONDS`), so a
+`TOOLBOX_TIMEOUT_SECONDS` of 30 or less submits nothing.
+
+The request to cancel the operation of a cancelled job is outside this wait. It is
+sent once, with its own total limit of 30 seconds (`CANCEL_REQUEST_SECONDS`), so
+a job cancelled at the end of the wait still frees its place in the Toolbox.
+
+Before the first write, the adapter checks that the Toolbox accepts durable
+submissions by sending a `:submit` without an operation identity, which the
+Toolbox refuses before reading the command. This is a stopgap until the Toolbox
+publishes whether `:submit` is enabled.
+
+No setting enables this adapter.
+
 Suspension is persisted as the existing local `error` status with an explicit
 `recovery_required` reason, and the attempt is marked `interrupted`. This is
 not a remote failure, cancellation or proof of physical drain. It stops the
