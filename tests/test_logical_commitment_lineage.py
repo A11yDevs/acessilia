@@ -226,7 +226,7 @@ def test_s3_unknown_profile_version_or_layout_is_refused_without_writing(corrupt
     for write in (
         lambda: store.enroll("task-b", SUBMISSION), store.collect_expired, lambda: store.forget_job(TASK),
         lambda: store.record_conflict("any", "c", "k", {}), lambda: store.lineage(TASK),
-        lambda: store.find_by_id(request.unit.lineage_id, "consumption-a"),
+        lambda: store.find(request.unit.lineage_id, "consumption_id", "consumption-a"),
     ):
         with pytest.raises(CommitmentProfileError):
             write()
@@ -288,7 +288,7 @@ def test_s2_collection_leaves_a_marker_without_content_and_never_recreates_the_u
     for store in (late, store_at(START)):
         assert consume_observation(store, request, context).kind == "expired"
         assert reconcile(store, request).kind == "expired"
-        assert store.find_by_id(request.unit.lineage_id, "consumption-a").status == "expired"
+        assert store.find(request.unit.lineage_id, "consumption_id", "consumption-a").status == "expired"
         assert store.record_conflict(request.unit.lineage_id, "c", "k", {}) is False
         for task_id, origin in ((TASK, SUBMISSION), (TASK, inherited()), (COPY, inherited())):
             with pytest.raises(CommitmentExpired):

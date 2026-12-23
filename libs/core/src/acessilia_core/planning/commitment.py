@@ -169,6 +169,8 @@ class CommitmentLookup:
     error: str | None = None
 
 
+#: The two unique names of a committed record inside its lineage.
+LookupKey = Literal["consumption_id", "semantic_key"]
 CommitOutcome = Literal["committed", "duplicate", "revision_conflict", "expired"]
 
 
@@ -192,11 +194,8 @@ class LogicalCommitments(Protocol):
     def lineage(self, task_id: str) -> LineageState:
         """The job's lineage, expired or not; raises when unknown or not enrolled."""
 
-    def find_by_id(self, lineage_id: str, consumption_id: str) -> CommitmentLookup:
-        """The committed record named by ``consumption_id``."""
-
-    def find_by_unit(self, lineage_id: str, semantic_key: str) -> CommitmentLookup:
-        """The committed record of the unit with ``semantic_key``."""
+    def find(self, lineage_id: str, by: LookupKey, value: str) -> CommitmentLookup:
+        """The committed record with this consumption ID, or of this unit."""
 
     def commit(self, lineage_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
         """Commit decision, effect and progress atomically, or write nothing."""
@@ -298,6 +297,8 @@ def _from_record(
         )
         if not recorded:
             return _EXPIRED
+    except CommitmentProfileError:
+        return ConsumptionResult("rejected", reason="profile")
     except CommitmentStoreUnavailable:
         # Still a conflict: nothing is applied; only its evidence is missing.
         reason = "conflicting_evidence_unrecorded"
@@ -308,8 +309,8 @@ def _recorded_decision(store: LogicalCommitments, request: ConsumptionRequest) -
     """The recorded outcome of this consumption, or ``None`` on proven absence."""
     lineage_id = request.unit.lineage_id
     try:
-        by_id = store.find_by_id(lineage_id, request.consumption_id)
-        by_unit = store.find_by_unit(lineage_id, request.unit.semantic_key())
+        by_id = store.find(lineage_id, "consumption_id", request.consumption_id)
+        by_unit = store.find(lineage_id, "semantic_key", request.unit.semantic_key())
     except CommitmentProfileError:
         return ConsumptionResult("rejected", reason="profile")
     except CommitmentStoreUnavailable:
@@ -390,10 +391,10 @@ def consume_observation(
     3. Conflict: different evidence for a recorded unit is recorded and
        reported; the committed decision and effect stay.
     4. New consumption: the declared work must fit in the window, the current
-       plan must authorize the unit and the observation must match the current call binding, otherwise it is
-       stale. The store commits decision, effect and progress against
-       ``context.revision``. A competing commit of the same unit resolves to
-       its decision. An unknown outcome suspends.
+       plan must authorize the unit and the observation must match the current
+       call binding, otherwise it is stale. The store commits decision, effect
+       and progress against ``context.revision``. A competing commit of the
+       same unit resolves to its decision. An unknown outcome suspends.
     """
     problem = _envelope_problem(request)
     if problem is None and context.task_id != request.observation.task_id:
@@ -516,6 +517,7 @@ __all__ = [
     "LineageOrigin",
     "LineageState",
     "LogicalCommitments",
+    "LookupKey",
     "NewSubmission",
     "PlanAuthorization",
     "admission_problem",

@@ -78,7 +78,7 @@ def test_o2_6_conflict_is_recorded_without_touching_the_committed_effect():
     result = consume_observation(store, conflict, context_for(store, conflict))
     assert result.kind == "conflict"
     assert witness() == {**ONE, "conflicts": 1}
-    assert store.find_by_id(request.unit.lineage_id, "consumption-a").record.effect["latex"] == "x + y"
+    assert store.find(request.unit.lineage_id, "consumption_id", "consumption-a").record.effect["latex"] == "x + y"
 
 
 def test_committed_records_are_immutable():
@@ -142,18 +142,18 @@ def test_o2_2_competing_deliveries_overlap_and_commit_one_effect():
     store = enrolled(failpoint=overlap)
     requests = [request_for(observation(), "delivery-a"), request_for(observation("replay"), "delivery-b")]
     context = context_for(store, requests[0])
-    original_find = store.find_by_unit
+    original_find = store.find
 
     waited = threading.local()
 
-    def find_then_wait(lineage_id, key):
-        found = original_find(lineage_id, key)
-        if not getattr(waited, "done", False):
+    def find_then_wait(lineage_id, by, value):
+        found = original_find(lineage_id, by, value)
+        if by == "semantic_key" and not getattr(waited, "done", False):
             waited.done = True
             barrier.wait(timeout=5)  # both looked up (absent) before either commits
         return found
 
-    store.find_by_unit = find_then_wait
+    store.find = find_then_wait
     results = {}
     threads = [threading.Thread(name=r.consumption_id, target=lambda r=r: results.__setitem__(
         r.consumption_id, consume_observation(store, r, context))) for r in requests]

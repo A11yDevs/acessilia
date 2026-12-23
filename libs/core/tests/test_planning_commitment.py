@@ -64,21 +64,15 @@ class MemoryCommitments:
             raise CommitmentProfileError(task_id)
         return LineageState(self.jobs[task_id], SCOPE, self.revision, WINDOW, self.now)
 
-    def _find(self, predicate):
+    def find(self, lineage_id, by, value):
         if self.fail_lookup:
             raise CommitmentStoreUnavailable("lookup failed")
         if self.now >= WINDOW:
             return CommitmentLookup("expired")
         for record in self.records.values():
-            if predicate(record):
+            if getattr(record, by) == value:
                 return CommitmentLookup("found", record=record)
         return CommitmentLookup("absent")
-
-    def find_by_id(self, lineage_id, consumption_id):
-        return self._find(lambda record: record.consumption_id == consumption_id)
-
-    def find_by_unit(self, lineage_id, semantic_key):
-        return self._find(lambda record: record.semantic_key == semantic_key)
 
     def commit(self, lineage_id, record, *, expected_revision):
         with self.lock:
@@ -427,6 +421,20 @@ def test_conflicting_result_is_recorded_and_the_committed_effect_stays():
     assert result.kind == "conflict" and result.decision == first.decision
     assert store.records["consumption-a"].effect["latex"] == "x + y"
     assert store.revision == 1 and len(store.conflicts) == 1
+
+
+def test_s3_store_that_becomes_unsupported_before_the_conflict_is_recorded_is_refused():
+    store = MemoryCommitments()
+    accepted(store)
+
+    def refuse(*_args):
+        raise CommitmentProfileError("unsupported profile")
+
+    store.record_conflict = refuse
+    conflicting = request_for(observation("conflict"))
+    result = consume_observation(store, conflicting, context_for(store, conflicting.unit))
+    assert result == ConsumptionResult("rejected", reason="profile")
+    assert store.records["consumption-a"].effect["latex"] == "x + y" and store.revision == 1
 
 
 def test_same_id_for_another_unit_is_a_binding_collision():

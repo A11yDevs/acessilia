@@ -109,9 +109,9 @@ CHILD = textwrap.dedent(
             os._exit(17)
     class Overlapping(SqliteLogicalCommitments):
         # Report the lookup that found nothing, then wait for the other process.
-        def find_by_unit(self, *key):
-            found = super().find_by_unit(*key)
-            if args["overlap"] and not getattr(self, "waited", False):
+        def find(self, lineage_id, by, value):
+            found = super().find(lineage_id, by, value)
+            if args["overlap"] and by == "semantic_key" and not getattr(self, "waited", False):
                 self.waited = True
                 print(found.status, flush=True)
                 sys.stdin.readline()

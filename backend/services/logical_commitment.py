@@ -56,6 +56,7 @@ from acessilia_core.planning.commitment import (
     InheritedLineage,
     LineageOrigin,
     LineageState,
+    LookupKey,
     NewSubmission,
 )
 from backend.config.settings import settings
@@ -325,7 +326,7 @@ class SqliteLogicalCommitments:
 
     # --- lookup and commitment ----------------------------------------------
 
-    def _find(self, lineage_id: str, column: str, value: str) -> CommitmentLookup:
+    def find(self, lineage_id: str, by: LookupKey, value: str) -> CommitmentLookup:
         try:
             with _snapshot() as connection:
                 state = None
@@ -336,7 +337,7 @@ class SqliteLogicalCommitments:
                     return CommitmentLookup("unknown", error="lineage missing from the store")
                 if state.expired:
                     return CommitmentLookup("expired")
-                row = connection.execute(_SELECT_RECORD.format(column=column), (lineage_id, value)).fetchone()
+                row = connection.execute(_SELECT_RECORD.format(column=by), (lineage_id, value)).fetchone()
         except CommitmentStoreUnavailable as exc:
             return CommitmentLookup("unknown", error=str(exc))
         if row is None:
@@ -345,12 +346,6 @@ class SqliteLogicalCommitments:
         if record is None:
             return CommitmentLookup("unknown", error="incomplete committed record")
         return CommitmentLookup("found", record=record)
-
-    def find_by_id(self, lineage_id: str, consumption_id: str) -> CommitmentLookup:
-        return self._find(lineage_id, "consumption_id", consumption_id)
-
-    def find_by_unit(self, lineage_id: str, semantic_key: str) -> CommitmentLookup:
-        return self._find(lineage_id, "semantic_key", semantic_key)
 
     def commit(self, lineage_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
         with _transaction() as connection:
