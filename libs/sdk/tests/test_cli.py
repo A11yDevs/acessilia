@@ -37,6 +37,20 @@ DIGEST = hashlib.sha256(CONTENT).hexdigest()
 ARTIFACT_ID = f"sha256:{DIGEST}"
 
 
+FORMULA_NOTICE = (
+    "warning: the 'formula' command is deprecated and will be removed in the next major "
+    "version of the SDK; call these capabilities with the SDK's Python clients instead "
+    "(see 'Deprecated commands' in its README): "
+    "pdf.render@3, math.recognize@2, math.convert, math.verbalize\n"
+)
+JUDGE_NOTICE = (
+    "warning: the 'judge' command is deprecated and will be removed in the next major "
+    "version of the SDK; call these capabilities with the SDK's Python clients instead "
+    "(see 'Deprecated commands' in its README): "
+    "pdf.render@2, document.adjudicate.page\n"
+)
+
+
 def _run(*argv: str, stdin: str = "") -> tuple[int, str, str]:
     out, err = io.StringIO(), io.StringIO()
     status = cli.main(list(argv), stdin=io.StringIO(stdin), stdout=out, stderr=err)
@@ -881,7 +895,7 @@ def test_formula_runs_the_chain_and_prints_every_step(pdf, tmp_path) -> None:
             "--recognize-provider", "rapid-latex-ocr", "--crop-output", str(crop),
         )
 
-    assert (status, err) == (0, "")
+    assert (status, err) == (0, FORMULA_NOTICE)
     document = json.loads(out)
     assert document["crop"] == {
         "page_number": 2, "clip": [100, 200, 300, 240], "size_bytes": len(CROP), "reason": None
@@ -897,9 +911,9 @@ def test_formula_runs_the_chain_and_prints_every_step(pdf, tmp_path) -> None:
     assert 'filename="source.pdf"' in _form(routes["render"].calls.last.request)
 
 
-def test_formula_does_not_warn_about_the_deprecated_alias(pdf) -> None:
+def test_formula_warns_about_itself_and_not_about_the_deprecated_alias(pdf) -> None:
     """``formula_chain`` is deprecated as a function (#1136); the command that
-    runs the same composition prints what it printed, and nothing else."""
+    runs the same composition prints its own notice, and nothing else."""
     with warnings.catch_warnings(), respx.mock() as router:
         warnings.filterwarnings("error", r"acessilia_sdk\.", DeprecationWarning)
         _serve_formula_chain(router)
@@ -909,7 +923,7 @@ def test_formula_does_not_warn_about_the_deprecated_alias(pdf) -> None:
             "--recognize-provider", "rapid-latex-ocr",
         )
 
-    assert (status, err) == (0, "")
+    assert (status, err) == (0, FORMULA_NOTICE)
     assert json.loads(out)["latex"] == "x^2"
 
 
@@ -942,7 +956,7 @@ def test_formula_checks_its_arguments_before_any_request(pdf, arguments, message
         assert not router.calls
 
     assert status == 2
-    assert err.startswith(f"error: {message}")
+    assert err.startswith(f"{FORMULA_NOTICE}error: {message}")
 
 
 def test_a_failed_recognition_is_reported_typed_with_status_1(pdf) -> None:
@@ -954,8 +968,73 @@ def test_a_failed_recognition_is_reported_typed_with_status_1(pdf) -> None:
         )
 
     assert (status, out) == (1, "")
-    assert err.startswith("error: ToolboxProviderUnavailable: ")
+    assert err.startswith(f"{FORMULA_NOTICE}error: ToolboxProviderUnavailable: ")
     assert not routes["convert"].called
+
+
+# deprecated commands
+
+
+@pytest.mark.parametrize(
+    ("command", "notice"), [("formula", FORMULA_NOTICE), ("judge", JUDGE_NOTICE)]
+)
+def test_the_help_of_a_deprecated_command_shows_its_notice(capsys, command, notice) -> None:
+    with pytest.raises(SystemExit) as info:
+        _run("--endpoint", A, command, "--help")
+
+    assert info.value.code == 0
+    assert notice.strip() in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.parametrize(
+    ("command", "notice"), [("formula", FORMULA_NOTICE), ("judge", JUDGE_NOTICE)]
+)
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("--page", "1"),
+        ("--file", "doc.pdf", "--page", "one"),
+        ("--file", "doc.pdf", "--artifact", "x", "--page", "1"),
+    ],
+    ids=["missing", "not an integer", "exclusive"],
+)
+def test_a_deprecated_command_with_invalid_arguments_still_warns(
+    capsys, command, notice, arguments
+) -> None:
+    err = io.StringIO()
+    with pytest.raises(SystemExit) as info:
+        cli.main(["--endpoint", A, command, *arguments], stderr=err)
+
+    assert info.value.code == 2
+    assert err.getvalue() == notice
+    assert capsys.readouterr().out == ""
+
+
+def test_the_command_list_translates_the_deprecated_summaries(capsys) -> None:
+    with _locale("pt_BR"), pytest.raises(SystemExit):
+        _run("--help")
+
+    printed = " ".join(capsys.readouterr().out.split())
+    assert "(descontinuado) recorta a caixa de uma fórmula" in printed
+    assert "(descontinuado) renderiza uma página" in printed
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("catalog",),
+        ("run", "document.ocr", "--file", "doc.pdf"),
+        ("upload", "doc.pdf"),
+        ("download", ARTIFACT_ID, "doc.pdf"),
+        ("dataset", "items", "d", "dev"),
+    ],
+    ids=lambda arguments: arguments[0],
+)
+def test_the_other_commands_show_no_deprecation_notice(arguments) -> None:
+    """Each stops at the invalid timeout, which is checked after the notice."""
+    status, out, err = _run("--endpoint", A, "--timeout", "0", *arguments)
+
+    assert (status, out, err) == (2, "", "error: --timeout must be positive\n")
 
 
 # judge
@@ -1034,7 +1113,7 @@ def test_judge_runs_the_chain_with_inline_candidates_and_saves_page(pdf, tmp_pat
             "--page-output", str(page_out), "--no-cache",
         )
 
-    assert (status, err) == (0, "")
+    assert (status, err) == (0, JUDGE_NOTICE)
     document = json.loads(out)
     assert document["page"] == {"page_number": 2, "size_bytes": len(JUDGE_PAGE)}
     assert document["p_b"] == pytest.approx(0.83)
@@ -1072,9 +1151,9 @@ def test_judge_runs_the_chain_with_inline_candidates_and_saves_page(pdf, tmp_pat
     assert JUDGE_PAGE in judge_req.content
 
 
-def test_judge_does_not_warn_about_the_deprecated_alias(pdf) -> None:
+def test_judge_warns_about_itself_and_not_about_the_deprecated_alias(pdf) -> None:
     """``page_judgement`` is deprecated as a function (#1136); the command that
-    runs the same composition prints what it printed, and nothing else."""
+    runs the same composition prints its own notice, and nothing else."""
     with warnings.catch_warnings(), respx.mock() as router:
         warnings.filterwarnings("error", r"acessilia_sdk\.", DeprecationWarning)
         _serve_page_judge(router)
@@ -1083,7 +1162,7 @@ def test_judge_does_not_warn_about_the_deprecated_alias(pdf) -> None:
             "--candidate-a", "A", "--candidate-b", "B",
         )
 
-    assert (status, err) == (0, "")
+    assert (status, err) == (0, JUDGE_NOTICE)
     assert json.loads(out)["p_b"] == pytest.approx(0.83)
 
 
@@ -1099,7 +1178,7 @@ def test_judge_reads_candidate_files_and_accepts_a_stored_artifact(tmp_path) -> 
             "--candidate-a-file", str(cand_a), "--candidate-b-file", str(cand_b),
         )
 
-    assert (status, err) == (0, "")
+    assert (status, err) == (0, JUDGE_NOTICE)
     document = json.loads(out)
     assert document["p_b"] == pytest.approx(0.83)
     render_body = _form(routes["render"].calls.last.request)
@@ -1120,7 +1199,7 @@ def test_judge_reports_invalid_pb_as_null_without_deciding(pdf) -> None:
             "--candidate-a", "A", "--candidate-b", "B",
         )
 
-    assert (status, err) == (0, "")
+    assert (status, err) == (0, JUDGE_NOTICE)
     document = json.loads(out)
     assert document["p_b"] is None
     assert document["document"] == {"pB": "n/a", "model": "qwen3-vl-8b"}
@@ -1144,7 +1223,7 @@ def test_judge_checks_its_arguments_before_any_request(pdf, arguments, message) 
         assert not router.calls
 
     assert (status, out) == (2, "")
-    assert err.startswith(f"error: {message}")
+    assert err.startswith(f"{JUDGE_NOTICE}error: {message}")
 
 
 def test_judge_rejects_missing_candidate_file_before_any_request(pdf) -> None:
@@ -1156,7 +1235,7 @@ def test_judge_rejects_missing_candidate_file_before_any_request(pdf) -> None:
         assert not router.calls
 
     assert (status, out) == (2, "")
-    assert err.startswith("error: not a file: ")
+    assert err.startswith(f"{JUDGE_NOTICE}error: not a file: ")
 
 
 def test_judge_requires_exactly_one_source_and_each_candidate(pdf) -> None:
@@ -1186,7 +1265,7 @@ def test_judge_reports_render_and_adjudication_failures_typed(pdf) -> None:
         )
 
     assert (status, out) == (1, "")
-    assert err.startswith("error: ToolboxInvalidInput: ")
+    assert err.startswith(f"{JUDGE_NOTICE}error: ToolboxInvalidInput: ")
     assert not routes["judge"].called
 
     with respx.mock() as router:
@@ -1198,7 +1277,7 @@ def test_judge_reports_render_and_adjudication_failures_typed(pdf) -> None:
         )
 
     assert (status, out) == (1, "")
-    assert err.startswith("error: ToolboxProviderUnavailable: ")
+    assert err.startswith(f"{JUDGE_NOTICE}error: ToolboxProviderUnavailable: ")
 
 
 def test_judge_closes_its_clients_on_success_and_on_failure(pdf, monkeypatch) -> None:
@@ -1249,6 +1328,18 @@ def _locale(name: str) -> Iterator[None]:
         reset_request_locale(token)
 
 
+PT_BR_NOTICES = {
+    "formula": "aviso: o comando 'formula' está descontinuado e será removido na próxima "
+    "versão principal do SDK; chame estas capacidades pelos clientes Python do SDK no "
+    "lugar (veja 'Comandos descontinuados' no README dele): "
+    "pdf.render@3, math.recognize@2, math.convert, math.verbalize",
+    "judge": "aviso: o comando 'judge' está descontinuado e será removido na próxima "
+    "versão principal do SDK; chame estas capacidades pelos clientes Python do SDK no "
+    "lugar (veja 'Comandos descontinuados' no README dele): "
+    "pdf.render@2, document.adjudicate.page",
+}
+
+
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
@@ -1272,8 +1363,10 @@ def test_formula_and_judge_argument_checks_pin_their_pt_br_wording(pdf, argument
         )
         assert not router.calls
 
+    notice, error = err.splitlines()
     assert status == 2
-    assert err.startswith(f"erro: {message}")
+    assert notice == PT_BR_NOTICES[command]
+    assert error.startswith(f"erro: {message}")
 
 
 @pytest.mark.parametrize(
