@@ -3,6 +3,7 @@
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](0027-mcp-core-toolbox-contract.pt-br.md)
 
 - **Status:** Proposed
+- **Disposition:** kept Proposed until 2027-03-31, by maintainer decision of 2026-12-14 ([#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7705518056)). It conflicts with DN-04 (REST as the primary transport) and remote MCP is not available. When there is an implementation, amend it to "MCP as an evolution" or replace it with a new ADR.
 - **Date:** 2026-11-22
 - **Components:** core, SDK, Toolbox
 - **Issues:** [#735](https://github.com/A11yDevs/acessilia/issues/735), [#639](https://github.com/A11yDevs/acessilia/issues/639), [#632](https://github.com/A11yDevs/acessilia/issues/632)
