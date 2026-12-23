@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -172,10 +173,8 @@ async def process(monkeypatch, source, *, scope, resumed=False, failure=None):
     monkeypatch.setattr(service, "_salvar_json_canonico", lambda *_args: None)
     monkeypatch.setattr(service, "get_model_calls", lambda: None)
     config = core_config(toolbox={"base_url": URL, "base_urls": "", "retries": 0})
-    try:
+    with nullcontext() if failure is None else pytest.raises(type(failure)):
         await service.process(source, task_id=TASK, config=config, commitment_scope=scope, resumed=resumed)
-    except type(failure) if failure is not None else ():
-        pass
     return seen
 
 
