@@ -36,7 +36,8 @@ as they are for derived results; this is not a universal validity proof.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+import inspect
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import NamedTuple
@@ -52,6 +53,15 @@ from acessilia_core.manifest.models import (
 )
 
 
+def takes_step(handler: Callable[..., object]) -> bool:
+    """Whether ``handler`` declares the keyword-only ``step`` (``StepContext``)."""
+    try:
+        parameter = inspect.signature(handler).parameters.get("step")
+    except (TypeError, ValueError):
+        return False
+    return parameter is not None and parameter.kind is inspect.Parameter.KEYWORD_ONLY
+
+
 class Applicability(NamedTuple):
     """What made a step's method applicable to its obligation in the plan's
     manifest (#832, #843)."""
@@ -61,6 +71,17 @@ class Applicability(NamedTuple):
     types: frozenset[str]
     #: The obligation's target ids.
     targets: tuple[str, ...]
+
+
+def by_kind(obligations: list[Obligation]) -> str:
+    """The ids grouped by kind, e.g.
+    ``verbalize-formula (o-1, o-2); describe-image (o-3)``."""
+    kinds: dict[str, list[str]] = {}
+    for item in obligations:
+        kinds.setdefault(item.kind, []).append(item.id)
+    return "; ".join(
+        f"{kind} ({', '.join(sorted(ids))})" for kind, ids in sorted(kinds.items())
+    )
 
 
 def applicability(manifest: ProcessingManifest, obligation: Obligation) -> Applicability:
@@ -224,8 +245,10 @@ __all__ = [
     "ContextLog",
     "ContextRevisions",
     "applicability",
+    "by_kind",
     "changed",
     "context_revisions",
     "planned_applicability",
     "retargeted",
+    "takes_step",
 ]

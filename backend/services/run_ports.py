@@ -10,6 +10,7 @@ from acessilia_core.ports import RunOutcome, RunPorts
 from backend.config.settings import settings
 from backend.services import job_store
 from backend.services.cache import ContentCache
+from backend.services.commitment_pilot import PilotPorts
 from backend.services.job_checkpoint import FileJobCheckpoints
 from backend.services.model_call_metrics import model_call_metrics
 from backend.services.operation_registry import JobOperations
@@ -49,6 +50,7 @@ def service_run_ports(
     *,
     attempt_id: str | None = None,
     outcome: RunOutcome | None = None,
+    pilot: PilotPorts | None = None,
 ) -> RunPorts:
     """The ports of a run the service hosts: the region cache on its file
     cache and, inside a job (``task_id``), that job's checkpoints and
@@ -64,6 +66,9 @@ def service_run_ports(
     durable capability records would be attributed to a run that did not make
     them (#1130 AR-01). Without it there is no attempt to attach a record to and
     the port is absent, so the write is omitted rather than misattributed.
+
+    ``pilot`` is what ``enroll_job`` returned, ``None`` for a job outside the
+    commitment pilot.
     """
     return RunPorts(
         region_cache=ContentCache(),
@@ -76,6 +81,8 @@ def service_run_ports(
             if task_id and attempt_id
             else None
         ),
+        identified_recognitions=pilot.recognitions if pilot else None,
+        logical_commitments=pilot.commitments if pilot else None,
     )
 
 

@@ -39,6 +39,13 @@ class TargetState(FrozenModel):
     A unit only claims its slot and generation. A new consumption is admitted
     when the claim matches this reading, so naming another generation, or
     another slot, for an unchanged target grants nothing.
+
+    The reading's contract: it comes from the authoritative state when the
+    decision is taken, never from the unit or the plan, and names the target by
+    its place, never by the job's own ID. A committed effect is not a new
+    generation: while the content is the one its projection left, the reading
+    returns the original generation, so asking again is a replay. A change
+    from any other cause is a new generation, which only a new plan authorizes.
     """
 
     slot: NonEmpty

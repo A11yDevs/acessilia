@@ -220,6 +220,14 @@ class LogicalCommitments(Protocol):
 
 
 @dataclass(frozen=True)
+class JobCommitments:
+    """An enrolled job's own view of the store (``RunPorts.logical_commitments``)."""
+
+    task_id: str
+    store: LogicalCommitments
+
+
+@dataclass(frozen=True)
 class ConsumptionResult:
     """What the Core decided about one delivery.
 
@@ -471,6 +479,11 @@ def reconcile(store: LogicalCommitments, request: ConsumptionRequest) -> Consump
     return recorded
 
 
+class CommitmentRefused(RuntimeError):
+    """A pilot job cannot take this decision, for a definite reason. The step
+    fails without another method or plan, and nothing uncommitted replaces it."""
+
+
 ContinuationKind = Literal["replan", "continue", "no_plan", "terminate", "suspend"]
 
 
@@ -526,6 +539,7 @@ __all__ = [
     "CommitmentLookup",
     "CommitmentOriginError",
     "CommitmentProfileError",
+    "CommitmentRefused",
     "CommitmentStoreUnavailable",
     "CommittedConsumption",
     "ConsumptionRequest",
@@ -535,6 +549,7 @@ __all__ = [
     "CurrentContext",
     "DeliveryEvidence",
     "InheritedLineage",
+    "JobCommitments",
     "LineageOrigin",
     "LineageState",
     "LogicalCommitments",

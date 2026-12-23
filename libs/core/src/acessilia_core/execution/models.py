@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
@@ -45,6 +46,21 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+@dataclass(frozen=True)
+class StepContext:
+    """The plan and step a method runs in, and the discovery budget left.
+
+    The executor passes it to a handler that declares a keyword ``step``, and to
+    no other. A handler that takes logical decisions needs it as an argument:
+    the plan is what authorizes them (ADR-0041).
+    """
+
+    plan_id: str
+    step_index: int
+    replans: int = 0
+    max_replans: int = 0
+
+
 class MethodResult(StrictModel):
     success: bool
     validated: bool = False
@@ -53,6 +69,9 @@ class MethodResult(StrictModel):
     #: Set only with ``success=False``: a retryable failure the executor must
     #: not count as the method having been tried.
     failure_kind: MethodFailureKind | None = None
+    #: The method's effects changed the state the plan was made from: the
+    #: obligations still to run are left to a new plan (ADR-0041).
+    replan: bool = False
 
     @model_validator(mode="after")
     def success_requires_validation(self) -> "MethodResult":

@@ -1,0 +1,83 @@
+# Piloto de compromisso lógico para fórmulas
+
+Você também pode ler esta documentação em **inglês**: [English](logical-commitment-pilot.md).
+
+`LOGICAL_COMMITMENT_PILOT` (padrão `false`) faz um job **novo** gravar cada
+reconhecimento de fórmula como um compromisso lógico: a decisão, o efeito e o
+progresso, em uma só transação SQLite
+([ADR-0041](adr/0041-pilot-logical-commitment.md), #1068). É experimental.
+Não ligue em produção.
+
+## O que é preciso
+
+- Uma Toolbox que aceite envio durável de `math.recognize@2`: armazenamento
+  durável configurado e opção assíncrona ligada. Sem isso, o job é recusado antes
+  de qualquer gravação ou envio.
+- `PDDL_PLANNING_PROFILE=obligations@2.4`. O serviço não inicia com a opção e
+  outro perfil.
+
+## Quando a opção vale
+
+Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o modo.
+
+- Desligar a opção não muda um job que já a tem.
+- Ligar a opção não inscreve um job antigo nem retomado.
+- Um job do piloto que não pode seguir falha ou é suspenso, com o motivo. Ele
+  nunca passa para o caminho comum.
+
+## O que garante
+
+- Cada fórmula tem no máximo um efeito, mesmo que o processo termine em qualquer
+  ponto, a resposta de uma gravação se perca ou o job seja retomado.
+- O manifesto e o checkpoint nunca contêm um LaTeX do piloto que não esteja
+  gravado. O checkpoint pode estar atrasado; a retomada aplica de novo o efeito
+  **gravado**.
+- Mudar o provedor ou o limiar de concordância antes da retomada não cria um
+  segundo efeito.
+- A leitura de uma fórmula que mudou nesse intervalo é recusada.
+- A fórmula é identificada pelo lugar e pelo conteúdo no documento, não pelo ID que o
+  job lhe dá. A mesma fórmula com outro ID não recebe um segundo efeito.
+- Um efeito aceito que muda uma fórmula deixa o resto do documento para um novo
+  plano, dentro de `PDDL_MAX_DISCOVERY_REPLANS`. Sem replanejamento disponível, o
+  plano atual segue.
+
+## O que não garante
+
+- **Não há reserva pelo modelo de visão.** O caminho comum consulta o modelo de
+  visão quando `math.recognize` não dá uma leitura aproveitável. Esse modelo não
+  tem operação identificada, então o job do piloto não o consulta: a fórmula fica
+  com o texto e o motivo. **Um job do piloto pode entregar menos fórmulas com
+  LaTeX.**
+- Cobre só o LaTeX das fórmulas. Os demais passos funcionam como antes.
+- Não é execução exatamente única no provedor. Um job cujo envio não pode ser
+  provado é suspenso (`recovery_required`) em vez de enviar de novo.
+- A janela de recuperação é de sete dias a partir da criação da linhagem do job.
+  Depois dela, a retomada recebe `expired` e nada é aplicado.
+- Não cobre a restauração de um backup do banco.
+
+## O tempo que o job declara
+
+Antes do primeiro envio, o trabalho que falta precisa caber na janela. O passo
+declara o maior tempo que os limites configurados permitem:
+
+```text
+teto(fórmulas / VISION_CONCURRENCY) x (2 x (TOOLBOX_RETRIES + 1) + 1) x TOOLBOX_TIMEOUT_SECONDS
+```
+
+Cada fórmula pode usar todas as tentativas de gerar o recorte, todas as de
+armazená-lo e uma espera pela operação. Com os padrões (2, 1 e 3600 s), uma
+obrigação de até 66 fórmulas cabe em sete dias. Uma maior é recusada com
+`window_exceeded`; reduza `TOOLBOX_TIMEOUT_SECONDS` para aceitá-la.
+
+## Outros efeitos
+
+- O job não lê nem grava o cache do documento inteiro, porque um acerto de cache
+  não prova uma decisão.
+- O journal de operações de um job que não terminou é mantido até o fim dos seus
+  sete dias.
+- A limpeza periódica remove o conteúdo das linhagens expiradas. Ela só apaga o
+  ponteiro de um job quando a linhagem foi recolhida e não há registro do job nem
+  checkpoint. Não libera capacidade na Toolbox.
+
+O tratamento de cada operação remota na retomada está em
+[Automatic recovery](f9-automatic-recovery.md), em inglês.

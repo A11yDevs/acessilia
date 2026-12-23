@@ -3,8 +3,9 @@
 The service side of ``acessilia_core.identified_recognition``: the crop and
 the original binding are retained with the job's checkpoints, the identity
 lives in the existing operation journal and the call runs on the Toolbox's
-durable profile, always at the authority the journal names. Nothing enables
-this adapter yet, and it takes no logical decision.
+durable profile, always at the authority the journal names. Only a
+job of the commitment pilot receives this adapter, and it takes no logical
+decision.
 
 **What the journal row allows** is decided in one place,
 :meth:`JobIdentifiedRecognitions.recognize`, in a first run and in an
@@ -178,6 +179,11 @@ class JobIdentifiedRecognitions:
                 )
             except journal.OperationJournalError as exc:
                 raise ToolboxRecoveryRequired("journal_correlation_unavailable") from exc
+
+    async def confirm_supported(self) -> None:
+        """Raise ``IdentifiedRecognitionUnsupported`` unless the Toolbox accepts
+        durable submissions; admits and writes nothing."""
+        await self._submission_authority()
 
     async def _submission_authority(self) -> str:
         client = self._client(ToolboxDurableClient)
