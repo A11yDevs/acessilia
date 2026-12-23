@@ -9,10 +9,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from acessilia_core.execution.schema import write_execution_report_schema  # noqa: E402
-from acessilia_core.manifest.schema import (  # noqa: E402
-    write_core_planning_manifest_schema,
-    write_processing_manifest_schema,
-)
+from acessilia_core.manifest.contracts import CorePlanningManifest  # noqa: E402
+from acessilia_core.manifest.schema import write_processing_manifest_schema  # noqa: E402
 from acessilia_core.planning.schema import (  # noqa: E402
     write_causal_checkpoint_schema,
     write_causal_plan_schema,
@@ -25,8 +23,8 @@ if __name__ == "__main__":
         write_processing_manifest_schema(
             ROOT / "schemas" / "processing_manifest.schema.json"
         ),
-        write_core_planning_manifest_schema(
-            ROOT / "schemas" / "core_planning_manifest.schema.json"
+        write_processing_manifest_schema(
+            ROOT / "schemas" / "core_planning_manifest.schema.json", CorePlanningManifest
         ),
         write_nominal_plan_schema(ROOT / "schemas" / "nominal_plan.schema.json"),
         write_causal_plan_schema(ROOT / "schemas" / "causal_plan.schema.json"),

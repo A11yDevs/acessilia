@@ -9,10 +9,8 @@ import pytest
 
 import acessilia_core.i18n as i8n
 from acessilia_core.execution.schema import execution_report_schema
-from acessilia_core.manifest.schema import (
-    core_planning_manifest_schema,
-    processing_manifest_schema,
-)
+from acessilia_core.manifest.contracts import CorePlanningManifest
+from acessilia_core.manifest.schema import processing_manifest_schema
 from acessilia_core.planning.schema import (
     causal_checkpoint_schema,
     causal_plan_schema,
@@ -26,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS = {
     "causal_checkpoint.schema.json": causal_checkpoint_schema,
     "causal_plan.schema.json": causal_plan_schema,
-    "core_planning_manifest.schema.json": core_planning_manifest_schema,
+    "core_planning_manifest.schema.json": lambda: processing_manifest_schema(CorePlanningManifest),
     "execution_report.schema.json": execution_report_schema,
     "nominal_plan.schema.json": nominal_plan_schema,
     "planning_comparison.schema.json": planning_comparison_schema,

@@ -8,7 +8,6 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from acessilia_core.manifest.contracts import (
-    CorePlanningManifest,
     ManifestContractError,
     ManifestOrigin,
     read_planning_manifest,
@@ -17,23 +16,17 @@ from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.schema_files import write_schema
 
 
-def processing_manifest_schema() -> dict[str, Any]:
-    return ProcessingManifest.model_json_schema(
-        by_alias=True,
-        mode="validation",
-    )
+def processing_manifest_schema(
+    contract: type[ProcessingManifest] = ProcessingManifest,
+) -> dict[str, Any]:
+    """The published schema of one of the manifest's contracts, the historical one by default (#908)."""
+    return contract.model_json_schema(by_alias=True, mode="validation")
 
 
-def write_processing_manifest_schema(destination: Path) -> Path:
-    return write_schema(processing_manifest_schema(), destination)
-
-
-def core_planning_manifest_schema() -> dict[str, Any]:
-    return CorePlanningManifest.model_json_schema(by_alias=True, mode="validation")
-
-
-def write_core_planning_manifest_schema(destination: Path) -> Path:
-    return write_schema(core_planning_manifest_schema(), destination)
+def write_processing_manifest_schema(
+    destination: Path, contract: type[ProcessingManifest] = ProcessingManifest
+) -> Path:
+    return write_schema(processing_manifest_schema(contract), destination)
 
 
 def validate_manifest(
