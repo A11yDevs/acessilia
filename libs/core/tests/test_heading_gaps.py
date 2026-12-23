@@ -1,9 +1,10 @@
-"""The heading-gap source: F1a facts while they correlate, else the capability.
+"""The heading-gap source: the arrangement's facts, else the capability.
 
 ``manifest/heading_gaps.py`` is the one place that decides it, so these tests
-pin the decision and its guards: facts retired only by the correlation check
-(#804 F1a, RV-02), the capability asked otherwise (#1119 follow-on), no local
-computation left, and no need manufactured from a stale or refused answer.
+pin the decision and its guards: the facts verified with the document they came
+with (#804 F1a), the capability asked for a document changed since (#1119
+follow-on), no local computation left, and no need manufactured from a stale or
+refused answer.
 """
 
 from __future__ import annotations
@@ -19,7 +20,6 @@ from acessilia_core.manifest.heading_gaps import (
     headings_in_reading_order,
 )
 from acessilia_core.manifest.structure_repair_wire import HeadingGap
-from acessilia_core.manifest.toolbox_bootstrap_facts import HeadingGapFact
 from acessilia_sdk.toolbox.errors import (
     ToolboxInvalidInput,
     ToolboxOperationCancelled,
@@ -46,8 +46,8 @@ def test_the_heading_sequence_is_the_headings_in_reading_order() -> None:
     ] == ["h", "t"]
 
 
-def test_correlating_facts_are_projected_without_asking(structure_repair) -> None:
-    facts = (HeadingGapFact("element-000002", 1, 3),)
+def test_known_gaps_are_projected_without_asking(structure_repair) -> None:
+    facts = (HeadingGap("element-000002", 1, 3),)
 
     gaps = heading_gap_evidence(_elements(), facts, toolbox=structure_toolbox())
 
@@ -60,24 +60,6 @@ def test_an_empty_fact_list_is_an_answer_not_an_absence(structure_repair) -> Non
 
     assert gaps == ()
     assert structure_repair.requests == []
-
-
-def test_facts_naming_an_unknown_element_ask_the_capability(structure_repair) -> None:
-    facts = (HeadingGapFact("element-nope", 1, 3),)
-
-    gaps = heading_gap_evidence(_elements(), facts, toolbox=structure_toolbox())
-
-    assert structure_repair.operations("detect_heading_gaps")
-    assert [gap.element_id for gap in gaps] == ["element-000002"]
-
-
-def test_facts_with_a_level_mismatch_ask_the_capability(structure_repair) -> None:
-    facts = (HeadingGapFact("element-000002", 1, 2),)
-
-    gaps = heading_gap_evidence(_elements(), facts, toolbox=structure_toolbox())
-
-    assert structure_repair.operations("detect_heading_gaps")
-    assert [(gap.previous_level, gap.current_level) for gap in gaps] == [(1, 3)]
 
 
 def test_without_a_toolbox_there_is_no_gap_and_no_local_computation() -> None:

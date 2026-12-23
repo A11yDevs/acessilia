@@ -481,7 +481,8 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   `PddlAccessibilityOrchestrator.execute()` roda primeiro) chama `inspect_source_media()` **antes** da extração e usa três sinais:
   - `document_genre` (`pure-media-inspect` 1.1.0+): um PDF informado como
     `presentation` é extraído só pelo provider configurado (sem fusão dual) e
-    estruturado slide a slide (`libs/core/src/acessilia_core/manifest/slides.py`): um H1 para a
+    estruturado slide a slide pela `document.structure.arrange@1`
+    (`libs/core/src/acessilia_core/manifest/toolbox_structure_arrange.py`): um H1 para a
     apresentação, um H2 "Slide N de T: <título>" (ou "Slide N de T") por slide,
     ordem de leitura restrita a cada slide. Um slide cujas imagens cobrem ao
     menos `SLIDE_VISUAL_COVERAGE` (0,5) dele (a união delas, sem contar um fundo

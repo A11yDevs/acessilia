@@ -136,12 +136,8 @@
   "docstruct.fusion.payload": {
     "class": "operation",
     "files": {
-      "libs/core/src/acessilia_core/manifest/builder.py": [
-        "normalize_element_ids"
-      ],
       "libs/core/src/acessilia_core/pipeline/fusion.py": [
-        "fuse_extraction_payloads",
-        "route_pages"
+        "fuse_extraction_payloads"
       ]
     }
   },
@@ -150,14 +146,6 @@
     "files": {
       "libs/core/src/acessilia_core/agents/vision_agent.py": [
         "collapse"
-      ]
-    }
-  },
-  "docstruct.fusion.similarity": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/manifest/slides.py": [
-        "area"
       ]
     }
   },
@@ -172,17 +160,8 @@
   "docstruct.geometry": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/manifest/builder.py": [
-        "ReadingItem",
-        "order_reading_items",
-        "reading_role"
-      ],
       "libs/core/src/acessilia_core/manifest/detectors/types.py": [
         "OrientedBox"
-      ],
-      "libs/core/src/acessilia_core/manifest/slides.py": [
-        "is_bottom_left",
-        "union"
       ],
       "libs/core/src/acessilia_core/pipeline/elements.py": [
         "OrientedBox"
@@ -195,15 +174,6 @@
   "docstruct.geometry.boxes": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/manifest/slides.py": [
-        "box_contains_center",
-        "box_distance",
-        "boxes_overlap",
-        "boxes_side_by_side",
-        "expand_box",
-        "spans_horizontally",
-        "union_area"
-      ],
       "libs/core/src/acessilia_core/pipeline/enrichment/common.py": [
         "best_effort_clip"
       ],

@@ -87,7 +87,8 @@ so nothing is duplicated there:
   `validate_canonical_document`, `validate_export_profile`,
   `validate_output_text`) and `pipeline/table_ast.py`
   (`linearize_table_for_text`);
-- `pipeline/fusion.py` (`apply_page_routes`, `fuse_extraction_payloads`);
+- `pipeline/fusion.py` (`fuse_extraction_payloads`; `apply_page_routes` was
+  removed when the routing moved to the Toolbox, #804);
 - `is_unstructured_page_placeholder` in the manifest builder;
 - `wrap_latex` in `formula_tools.py`.
 
@@ -97,7 +98,7 @@ The rest, with the duplicates already on record:
 |---|---|---|
 | `_table_ast_from_rows` (orchestrator) | `docstruct.tables.ast.table_ast_from_rows` | Near-duplicate with different behaviour: `{"body": []}` against `None` for no rows. Recorded in the orchestrator inventory; merging it is a behaviour decision. **Resolved:** the core uses docstruct's (#470, phase 4); the blank-row contract is pinned in `libs/docstruct/tests/test_table_ast_from_rows.py`, and the core's integration in `libs/core/tests/test_table_ast_from_rows_integration.py`. |
 | `_block_kind` (orchestrator) | `docstruct.fusion.convert.classify_kind` | Near-duplicate with different behaviour. Recorded in the orchestrator inventory. |
-| `_area` (`libs/core/src/acessilia_core/manifest/slides.py`) | `docstruct.fusion.similarity.area` | The same computation, for a box that is present. **Resolved:** `slides.py` uses docstruct's (#470, phase 4). |
+| `_area` (`libs/core/src/acessilia_core/manifest/slides.py`) | `docstruct.fusion.similarity.area` | The same computation, for a box that is present. **Resolved:** `slides.py` used docstruct's (#470, phase 4) and moved to the Toolbox (#804). |
 | `_overlaps`, `_union_area` (`slides.py`) | none | Pure box geometry. **Moved** to `docstruct.geometry.boxes` as `boxes_overlap` and `union_area` (docstruct 0.5.6, #470, phase 4). (docstruct's `_overlaps` compares text spans, not boxes.) |
 | `decide` (`planning/toolbox_gate.py`) | `docstruct.fusion.adjudication.decide` | Same name only; unrelated. |
 | `_bbox` (`pipeline/elements.py`) | `docstruct.manifest_cases._bbox` | Same name only; `_bbox` in `manifest_cases` is a test-fixture constructor. |

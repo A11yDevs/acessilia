@@ -1,7 +1,7 @@
 """Reading-order refinement must honour boxes whose y axis grows upwards.
 
 Staging regression: Docling/Toolbox boxes for `001.pdf` use a bottom-left origin
-(`top` > `bottom`). `_refine_reading_order` sorted them by `top` ascending as if
+(`top` > `bottom`). The refinement sorted them by `top` ascending as if
 y grew downwards, so every page came out bottom to top, footers aside.
 """
 
@@ -9,11 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 from fusion_compare_support import _normalised_box
+from structure_arrange_support import refined_reading_order
 
-from acessilia_core.manifest.builder import (
-    _normalized_element_bbox,
-    _refine_reading_order,
-)
+from acessilia_core.manifest.detectors import normalized_element_bbox
 from acessilia_core.manifest.models import (
     BoundingBox,
     ManifestElement,
@@ -86,7 +84,7 @@ def _page(rows, origin, *, flip=False, shuffle=False):
 
 
 def _order(elements):
-    return [int(element.id[-6:]) for element in _refine_reading_order(elements)]
+    return [int(element.id[-6:]) for element in refined_reading_order(elements)]
 
 
 @pytest.mark.parametrize("origin", ["BOTTOMLEFT", "UNKNOWN"])
@@ -122,7 +120,7 @@ def test_bottom_left_two_columns_read_column_by_column(origin):
 def test_normalized_bbox_converts_bottom_left_once(origin):
     element = _element(1, "paragraph", "text", (56.0, 735.27, 108.40, 723.82), origin)
 
-    left, top, right, bottom = _normalized_element_bbox(
+    left, top, right, bottom = normalized_element_bbox(
         element, {1: (595.0, PAGE_HEIGHT)}
     )
 
@@ -135,7 +133,7 @@ def test_normalized_bbox_converts_bottom_left_once(origin):
 def test_normalized_bbox_keeps_top_left_boxes():
     element = _element(1, "paragraph", "text", (56.0, 106.73, 108.40, 118.18), "TOPLEFT")
 
-    _, top, _, bottom = _normalized_element_bbox(element, {1: (595.0, PAGE_HEIGHT)})
+    _, top, _, bottom = normalized_element_bbox(element, {1: (595.0, PAGE_HEIGHT)})
 
     assert top == pytest.approx(106.73 / PAGE_HEIGHT)
     assert bottom == pytest.approx(118.18 / PAGE_HEIGHT)

@@ -2,6 +2,26 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.68 — the initial structure is arranged by the Toolbox (#804)
+
+The Core no longer routes pages, repairs ids, orders the elements or structures
+the slides. One `document.structure.arrange@1` call, between the extraction and
+the obligations, returns the final document with its reading order and heading
+gaps, and the Core verifies it before building the manifest.
+
+- `manifest/slides.py`, `manifest/toolbox_bootstrap_facts.py`,
+  `pipeline.fusion.apply_page_routes` and the builder's local ordering and id
+  repair were removed. `build_processing_manifest` takes an arranged extraction.
+- There is no local fallback. A failed or invalid call ends the job with an
+  error that names `document.structure.arrange`. A Toolbox that does not serve
+  the capability cannot process a document.
+- The call is journaled. An automatic recovery that finds no row for it suspends
+  before the manifest, where it used to rebuild the manifest locally.
+- `TOOLBOX_STRUCTURE_ARRANGE_PROVIDER` selects the provider
+  (`docstruct-arrange`).
+- A slide element whose parent was folded away has a null `parent_id`, instead
+  of naming an absent element. Integer element ids are refused.
+
 ## 0.3.67 — the MP3 export is spoken by the Toolbox (#643)
 
 `audio_exporter.export_mp3` no longer synthesizes speech in process with

@@ -477,7 +477,8 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   - `document_genre` (`pure-media-inspect` 1.1.0+): a PDF reported as a
     `presentation` is extracted by the configured provider alone (no
     dual-provider fusion) and structured slide by slide
-    (`libs/core/src/acessilia_core/manifest/slides.py`): one H1 for the deck, an H2
+    by `document.structure.arrange@1`
+    (`libs/core/src/acessilia_core/manifest/toolbox_structure_arrange.py`): one H1 for the deck, an H2
     "Slide N of T: <title>" (or "Slide N of T") per slide, reading order kept
     within each slide. A slide whose pictures cover at least
     `SLIDE_VISUAL_COVERAGE` (0.5) of it (their union, a full-page background

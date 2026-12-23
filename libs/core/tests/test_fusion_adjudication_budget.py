@@ -16,10 +16,14 @@ import pytest
 from acessilia_core.manifest.builder import inspect_document_needs
 from acessilia_core.manifest.detectors import MAX_ID_SUFFIX, VLM_JUDGE_METHODS
 from acessilia_core.manifest.models import ManifestElement
-from acessilia_core.pipeline.fusion import apply_page_routes, fuse_extraction_payloads
+from acessilia_core.pipeline.fusion import fuse_extraction_payloads
 from docstruct.fusion.judge import should_judge
 from docstruct.fusion.page_select import page_norm, ratio
-from docstruct.fusion.payload import page_similarity as _similarity
+from docstruct.fusion.payload import (
+    apply_page_routes,
+    page_similarity as _similarity,
+    route_pages,
+)
 
 PROSE = (
     "The reaction rate depends on the concentration of the reactants and on the "
@@ -358,11 +362,13 @@ class TestPageRoutes:
     def test_the_routed_page_takes_the_secondary_elements(self):
         evidence = _routes("docling", "mineru", "docling")
 
-        payload, replaced = apply_page_routes(
+        routed = route_pages(
             self.PRIMARY, self.SECONDARY, evidence, secondary_provider="mineru"
         )
 
-        document = payload["document"]
+        document, replaced, evidence = (
+            routed.payload["document"], routed.replaced, routed.page_evidence
+        )
         assert [(e["id"], e["text"], e["reading_order"]) for e in document["elements"]] == [
             ("element-000001", "docling page 1", 1),
             ("mineru-element-000002", "mineru caption page 2", 2),

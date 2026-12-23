@@ -20,14 +20,16 @@ from core_config_support import (
     paths_config,
     toolbox_config,
 )
+from operations_support import FakeOperations
+from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.agents.informational_structural import InformationalStructuralAgent
 from acessilia_core.agents.model_calls import current_model_calls
-from acessilia_core.manifest.builder import build_processing_manifest
 from acessilia_core.manifest.schema import processing_manifest_schema, validate_manifest
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
+from acessilia_sdk.toolbox.errors import ToolboxInvalidInput
 
 
 @pytest.fixture(autouse=True)
@@ -111,7 +113,7 @@ def test_obligations_come_from_the_core_policy_not_the_payload(tmp_path: Path):
     assert all(o.kind != "toolbox-only" for o in manifest.obligations)
 
 
-@pytest.mark.parametrize("unusable_id", ["absent", "", 123])
+@pytest.mark.parametrize("unusable_id", ["absent", "", None])
 def test_an_element_without_a_usable_id_is_normalized_before_validation(
     tmp_path: Path, unusable_id: object
 ) -> None:
@@ -139,38 +141,17 @@ def test_an_element_without_a_usable_id_is_normalized_before_validation(
     ]
     assert validate_manifest(manifest.model_dump(mode="json", by_alias=True)) == []
     # The Toolbox response is input; normalization works on a copy.
-    assert element.get("id") == (None if unusable_id == "absent" else unusable_id)
+    assert element.get("id", "absent") == unusable_id
     assert response["document"]["pages"][0]["element_ids"][3] == "element-000004"
 
 
-def test_a_dual_payload_where_nothing_is_routed_is_normalized_too(tmp_path: Path) -> None:
-    """#679: the no-route identity return still reaches a validating manifest."""
-    from acessilia_core.pipeline.fusion import apply_page_routes
-
-    response = json.loads(TOOLBOX_RESPONSE.read_text(encoding="utf-8"))
-    response["document"]["elements"][3].pop("id")
-    secondary = {"status": "succeeded", "document": {"pages": [], "elements": []}}
-    evidence = [{"page_number": 1, "stats": {"route": "docling"}}]
-
-    unrouted, replaced = apply_page_routes(
-        response, secondary, evidence, secondary_provider="mineru"
-    )
-
-    assert unrouted is response
-    assert replaced == {}
-    manifest = _build_from_response(tmp_path, unrouted)
-    assert any(item.id == "element-p1-4" for item in manifest.elements)
-
-
-def test_a_malformed_pages_value_still_fails_validation(tmp_path: Path) -> None:
-    """#679: preserving a malformed envelope keeps rejection in the model."""
-    from pydantic import ValidationError
-
+def test_a_malformed_pages_value_is_refused(tmp_path: Path) -> None:
+    """#679: a malformed envelope is refused, never repaired on the way."""
     response = json.loads(TOOLBOX_RESPONSE.read_text(encoding="utf-8"))
     response["document"]["pages"] = None
     response["document"]["elements"][3].pop("id")
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ToolboxInvalidInput):
         _build_from_response(tmp_path, response)
 
 
@@ -267,7 +248,7 @@ def test_the_legacy_unicode_mode_reaches_the_needs(tmp_path, mode, obligation):
     assert ("repair-legacy-unicode" in kinds) is obligation
 
 
-def test_process_passes_the_run_document_config_to_the_builder(tmp_path, monkeypatch):
+def test_process_passes_the_run_document_config_on(tmp_path, monkeypatch, structure_arrange):
     """Each of the three fields arrives under its own name."""
     from acessilia_core.agents import informational_structural
 
@@ -286,11 +267,12 @@ def test_process_passes_the_run_document_config_to_the_builder(tmp_path, monkeyp
 
     InformationalStructuralAgent(extractor=FakeExtractor()).process(
         source, document=document, fusion=fusion_config(), toolbox=toolbox_config(),
-        paths=paths_config(), operations=None
+        paths=paths_config(), operations=None, presentation=True
     )
 
-    assert received["slide_visual_coverage"] == 0.25
-    assert received["slide_fold_figure_labels"] is False
+    [sent] = structure_arrange.requests
+    assert sent["presentation"]["visual_coverage"] == 0.25
+    assert sent["presentation"]["fold_figure_labels"] is False
     assert received["legacy_unicode_repair"] == "detect"
 
 
@@ -331,7 +313,7 @@ def test_process_passes_the_run_fusion_config_to_the_extractor_and_the_builder(
     from acessilia_core.agents import informational_structural
 
     built: dict = {}
-    operations = SimpleNamespace(job_id="job-1")  # the job's registry, passed through
+    operations = FakeOperations()  # the job's registry, passed through
     extracted: dict = {}
 
     class RecordingExtractor(FakeExtractor):
@@ -360,4 +342,5 @@ def test_process_passes_the_run_fusion_config_to_the_extractor_and_the_builder(
         "dual_fusion": False,
     }
     assert extracted["operations"] is operations
+    assert [begin["kind"] for begin in operations.begins] == ["structure_arrange"]
     assert built["fusion_judge_max_pages"] == 3

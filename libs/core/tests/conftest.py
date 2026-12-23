@@ -12,6 +12,7 @@ from typing import TypeVar
 import pytest
 from fusion_compare_support import fusion_compare  # noqa: F401 - a fixture (#1130)
 from reading_support import toolbox  # noqa: F401 - a fixture (#934 PR 3c-2)
+from structure_arrange_support import StructureArrangeRecorder, structure_arrange  # noqa: F401 - a fixture (#804)
 from structure_repair_support import structure_repair  # noqa: F401 - a fixture (#1119)
 from table_normalize_support import TableNormalizeRecorder, table_normalize  # noqa: F401 - a fixture (#1135)
 from visual_context_support import VisualContextRecorder, visual_context  # noqa: F401 - a fixture (#1135)
@@ -60,7 +61,8 @@ def model_calls() -> Iterator[TestModelCallRunner]:
 
 @pytest.fixture(scope="session", autouse=True)
 def _docstruct_capabilities_are_answered():
-    """The two C-10 capabilities answer with their docstruct stand-ins (#1135).
+    """The structure arrangement (#804) and the two C-10 capabilities (#1135)
+    answer with their docstruct stand-ins.
 
     The picture and table methods ask the Toolbox for the visual-text and table
     decisions the Core used to compute in process, so every core test that runs
@@ -76,6 +78,7 @@ def _docstruct_capabilities_are_answered():
     with pytest.MonkeyPatch.context() as patch:
         VisualContextRecorder().install(patch)
         TableNormalizeRecorder().install(patch)
+        StructureArrangeRecorder().install(patch)
         yield
 
 

@@ -5,20 +5,21 @@ recovery from persisted state on the supported path, including the case in
 which the durable operation's result is already available at the Toolbox but
 the Core has not confirmed its progress.
 
-The fault boundary is the extraction: a Core process reaches
-``document.structure.extract`` over the SDK, the Toolbox answers and retains
-the result, and the process is killed with ``SIGKILL`` when it is about to
+The fault boundary is the manifest: a Core process reaches
+``document.structure.extract`` and then ``document.structure.arrange`` (#804)
+over the SDK, the Toolbox answers and retains both results, and the process is
+killed with ``SIGKILL`` when it is about to
 commit the manifest checkpoint (``PHASE_MANIFEST``). Nothing runs in
 ``finally``, and no in-memory state survives: the media checkpoint, the SQLite
 operation journal and the Toolbox's retained result are the only evidence.
 
 A second OS process then resumes the same task in ``automatic_recovery``, as
 the worker does for a job reconstructed from its durable request
-(``docs/f9-automatic-recovery.md``). It must recover that result through the
+(``docs/f9-automatic-recovery.md``). It must recover those results through the
 original operational authority and identity -- the journal's operation id and
 bound authority, never a fresh admission -- and it must neither lose the
 progress the killed process committed nor duplicate an effect: one provider
-execution, one result read, the same journal row, and the committed media
+execution and one result read each, the same journal rows, and the committed media
 checkpoint untouched. Where the next work has no durable correlation the run
 suspends instead of inventing one, which is the documented behaviour, so the
 proof ends there rather than completing the document: the resumed run reaches
@@ -60,7 +61,7 @@ import pytest
 import tests.differential.fake_toolbox as fake_module
 import tests.differential.runner as runner
 from acessilia_core.ports import PHASE_MANIFEST, PHASE_MEDIA
-from tests.differential import build_cases
+from tests.differential import build_cases, structure_arrange_fake
 from tests.differential.fake_toolbox import FakeToolbox
 from tests.differential.runner import run_case
 
@@ -80,6 +81,12 @@ ATTEMPT_ID_HEADER = "X-Acessilia-Attempt-Id"
 
 AUTHORITY_SURFACE = "/v1/operations/authority"
 EXTRACT = "/v1/capabilities/document.structure.extract:execute"
+ARRANGE = "/v1/capabilities/document.structure.arrange:execute"
+#: What the manifest is made of: path -> (journal slot, capability, provider).
+RETAINED = {
+    EXTRACT: ("primary", "document.structure.extract", "docling"),
+    ARRANGE: ("structure_arrange", "document.structure.arrange", "docstruct-arrange"),
+}
 
 #: Why the recovery run stops: it reaches a capability the killed run never
 #: submitted (``document.visual.context@1``, journalized since #1135), which has
@@ -106,8 +113,8 @@ CASE = {
 class _Store(FakeToolbox):
     """The differential Toolbox with the operations surface of Toolbox #259.
 
-    It retains the extraction's result under the operation id the caller sent,
-    discloses its authority, and answers a retained result by id. ``requests``
+    It retains the two results of the manifest under the operation id the
+    caller sent, discloses its authority, and answers a retained result by id. ``requests``
     is the transport evidence: what each process asked for, with the headers
     the Core attached.
     """
@@ -153,14 +160,15 @@ class _Store(FakeToolbox):
         response = super().handle(request)
         # A verified caller checks the authority every answer discloses (AR-02).
         response.headers[AUTHORITY_HEADER] = AUTHORITY
-        if request.method == "POST" and path == EXTRACT:
+        if request.method == "POST" and path in RETAINED:
             self._retain(request, response)
         return response
 
     def _retain(self, request: httpx.Request, response: httpx.Response) -> None:
-        """One admission of the extraction, whose result the Toolbox keeps."""
+        """One admission, whose result the Toolbox keeps."""
         operation_id = request.headers.get(OPERATION_ID_HEADER)
-        assert operation_id, "the extraction carried no operation id"
+        assert operation_id, f"{request.url.path} carried no operation id"
+        _, capability, provider = RETAINED[request.url.path]
         self.executions[operation_id] = self.executions.get(operation_id, 0) + 1
         if response.status_code == 200:
             self.retained[operation_id] = {
@@ -169,8 +177,8 @@ class _Store(FakeToolbox):
                 "authority_id": AUTHORITY,
                 "operation_id": operation_id,
                 "capability_version": 1,
-                "capability": "document.structure.extract@1",
-                "provider": "docling",
+                "capability": f"{capability}@1",
+                "provider": provider,
                 "task_id": request.headers.get(TASK_ID_HEADER),
             }
 
@@ -271,6 +279,7 @@ def _killed_core(config_path: str) -> None:
     """Child process that dies by ``SIGKILL`` with the answer uncommitted."""
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     _qualify_sqlite()
+    structure_arrange_fake.install()
     from backend.config.settings import settings
     from backend.services.job_checkpoint import FileJobCheckpoints
     from backend.services.run_ports import checkpoint_options
@@ -301,6 +310,7 @@ def _resumed_core(config_path: str) -> None:
     """Fresh process that resumes the task in the worker's recovery scope."""
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     _qualify_sqlite()
+    structure_arrange_fake.install()
     from acessilia_sdk.toolbox.recovery import (
         ToolboxRecoveryRequired,
         automatic_recovery,
@@ -418,6 +428,16 @@ def job_data(tmp_path, monkeypatch):
     journal.reset_migration_cache()
 
 
+def _check_journal(entries: Any, slots: dict[str, str]) -> None:
+    """One finished row per call, still bound to its operation and authority."""
+    assert {entry.slot: entry.operation_id for entry in entries} == slots
+    assert len(entries) == len(slots)
+    for entry in entries:
+        assert (entry.state, entry.authority, entry.verify_authority, entry.attempt_count) == (
+            "finished", AUTHORITY, True, 1
+        )
+
+
 def test_abruptly_killed_core_recovers_the_retained_result_in_a_new_process(
     tmp_path, job_data
 ) -> None:
@@ -453,27 +473,32 @@ def test_abruptly_killed_core_recovers_the_retained_result_in_a_new_process(
     assert killed.returncode == -signal.SIGKILL, killed.stderr.decode(errors="replace")
     assert not sentinel_path.exists(), "finally must not run when the OS kills the process"
 
-    # What the Toolbox kept: one admission, retained under the Core's id.
+    # What the Toolbox kept: one admission of each call, under the Core's ids.
     answered = json.loads(state_path.read_text(encoding="utf-8"))
-    [operation_id] = list(answered["retained"])
-    assert answered["executions"] == {operation_id: 1}
-    [admission] = [
+    operation_ids = list(answered["retained"])
+    assert len(operation_ids) == len(RETAINED)
+    assert answered["executions"] == dict.fromkeys(operation_ids, 1)
+    admissions = [
         request for request in answered["requests"]
-        if request["method"] == "POST" and request["path"] == EXTRACT
+        if request["method"] == "POST" and request["path"] in RETAINED
     ]
-    assert admission["headers"][OPERATION_ID_HEADER.lower()] == operation_id
-    assert admission["headers"][TASK_ID_HEADER.lower()] == TASK
-    assert admission["headers"][ATTEMPT_ID_HEADER.lower()]
-    assert admission["headers"][EXPECTED_AUTHORITY_HEADER.lower()] == AUTHORITY
+    assert [admission["path"] for admission in admissions] == list(RETAINED)
+    for operation_id, admission in zip(operation_ids, admissions, strict=True):
+        assert admission["headers"][OPERATION_ID_HEADER.lower()] == operation_id
+        assert admission["headers"][TASK_ID_HEADER.lower()] == TASK
+        assert admission["headers"][ATTEMPT_ID_HEADER.lower()]
+        assert admission["headers"][EXPECTED_AUTHORITY_HEADER.lower()] == AUTHORITY
+    slots = {
+        slot: operation_id
+        for (slot, _, _), operation_id in zip(RETAINED.values(), operation_ids, strict=True)
+    }
 
     # What the Core committed: the media inspection, not the extraction's
-    # progress, and one journal row bound to the authority it reached.
+    # progress, and one journal row per call, bound to the authority it reached.
     media_before = checkpoints().load(PHASE_MEDIA)
     assert media_before is not None, "the killed run committed no progress to keep"
     assert checkpoints().load(PHASE_MANIFEST) is None, "the killed run must not have confirmed the extraction"
-    [entry] = journal.list_task_entries(TASK)
-    assert (entry.slot, entry.operation_id, entry.state) == ("primary", operation_id, "finished")
-    assert (entry.authority, entry.verify_authority, entry.attempt_count) == (AUTHORITY, True, 1)
+    _check_journal(journal.list_task_entries(TASK), slots)
     assert answered["calls"].count("media.inspect") == 1
 
     # A new process resumes the same task in the worker's recovery scope.
@@ -512,19 +537,20 @@ def test_abruptly_killed_core_recovers_the_retained_result_in_a_new_process(
     assert report["outcome"] == "suspended", report
     assert report["reason"] == SUSPENSION, report["reason"]
 
-    # The result was recovered through the original identity and authority,
-    # by reading it: no admission, no provider execution.
+    # The results were recovered through the original identities and authority,
+    # by reading them: no admission, no provider execution.
     assert toolbox["executions"] == {}
     assert "document.structure.extract" not in toolbox["calls"]
-    [read] = toolbox["reads"]
-    assert read["operation_id"] == operation_id
-    assert read["headers"][OPERATION_ID_HEADER.lower()] == operation_id
-    assert read["headers"][EXPECTED_AUTHORITY_HEADER.lower()] == AUTHORITY
-    assert read["headers"][TASK_ID_HEADER.lower()] == TASK
-    assert read["headers"][ATTEMPT_ID_HEADER.lower()] != admission["headers"][ATTEMPT_ID_HEADER.lower()]
+    assert "document.structure.arrange" not in toolbox["calls"]
+    assert [read["operation_id"] for read in toolbox["reads"]] == operation_ids
+    for read, admission in zip(toolbox["reads"], admissions, strict=True):
+        assert read["headers"][OPERATION_ID_HEADER.lower()] == read["operation_id"]
+        assert read["headers"][EXPECTED_AUTHORITY_HEADER.lower()] == AUTHORITY
+        assert read["headers"][TASK_ID_HEADER.lower()] == TASK
+        assert read["headers"][ATTEMPT_ID_HEADER.lower()] != admission["headers"][ATTEMPT_ID_HEADER.lower()]
     assert not [
         request for request in toolbox["requests"]
-        if request["method"] == "POST" and request["path"] == EXTRACT
+        if request["method"] == "POST" and request["path"] in RETAINED
     ]
 
     # Committed progress was kept, not repeated; the recovered manifest is the
@@ -535,8 +561,6 @@ def test_abruptly_killed_core_recovers_the_retained_result_in_a_new_process(
     assert manifest is not None, "the resumed run recovered no manifest"
     assert [element["id"] for element in manifest["manifest"]["elements"]] == ["p1", "pic1", "p2"]
 
-    # And the journal kept its one row: no replacement identity was minted for
+    # And the journal kept its rows: no replacement identity was minted for
     # the work the run could not recover.
-    [after] = journal.list_task_entries(TASK)
-    assert (after.slot, after.operation_id, after.state) == ("primary", operation_id, "finished")
-    assert (after.authority, after.verify_authority, after.attempt_count) == (AUTHORITY, True, 1)
+    _check_journal(journal.list_task_entries(TASK), slots)

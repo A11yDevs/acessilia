@@ -706,6 +706,34 @@
       }
     },
     {
+      "id": "document.structure.arrange",
+      "version": 1,
+      "providers": [
+        "docstruct-arrange"
+      ],
+      "input": {
+        "schema": "artifact/structure-arrange-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/structure-arrange-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30,
+        "pre_cache_validation": true
+      }
+    },
+    {
       "id": "document.structure.extract",
       "version": 1,
       "providers": [
@@ -783,6 +811,34 @@
       },
       "output": {
         "schema": "artifact/table-normalize-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30,
+        "pre_cache_validation": true
+      }
+    },
+    {
+      "id": "document.table.normalize",
+      "version": 2,
+      "providers": [
+        "docstruct-tables"
+      ],
+      "input": {
+        "schema": "artifact/table-normalize-request@2",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/table-normalize-result@2",
         "media_types": [
           "application/json"
         ],
@@ -1358,6 +1414,34 @@
       }
     },
     {
+      "id": "pdf.validate.pdf_ua",
+      "version": 2,
+      "providers": [
+        "verapdf"
+      ],
+      "input": {
+        "schema": "artifact/document@1",
+        "media_types": [
+          "application/pdf"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/pdf-validation-report@2",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 300,
+        "pre_cache_validation": false
+      }
+    },
+    {
       "id": "table.recognize",
       "version": 1,
       "providers": [
@@ -1476,6 +1560,12 @@
       "id": "docling-ocr",
       "capabilities": [
         "document.ocr"
+      ]
+    },
+    {
+      "id": "docstruct-arrange",
+      "capabilities": [
+        "document.structure.arrange"
       ]
     },
     {
@@ -1964,6 +2054,12 @@
       "note": null
     },
     {
+      "ref": "artifact/pdf-validation-report@2",
+      "status": "published",
+      "file": "schemas/pdf-validation-report@2.json",
+      "note": null
+    },
+    {
       "ref": "artifact/processed-text@1",
       "status": "published",
       "file": "schemas/processed-text@1.json",
@@ -2000,6 +2096,18 @@
       "note": null
     },
     {
+      "ref": "artifact/structure-arrange-request@1",
+      "status": "published",
+      "file": "schemas/structure-arrange-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/structure-arrange-result@1",
+      "status": "published",
+      "file": "schemas/structure-arrange-result@1.json",
+      "note": null
+    },
+    {
       "ref": "artifact/structure-repair-request@1",
       "status": "published",
       "file": "schemas/structure-repair-request@1.json",
@@ -2030,9 +2138,21 @@
       "note": null
     },
     {
+      "ref": "artifact/table-normalize-request@2",
+      "status": "published",
+      "file": "schemas/table-normalize-request@2.json",
+      "note": null
+    },
+    {
       "ref": "artifact/table-normalize-result@1",
       "status": "published",
       "file": "schemas/table-normalize-result@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/table-normalize-result@2",
+      "status": "published",
+      "file": "schemas/table-normalize-result@2.json",
       "note": null
     },
     {

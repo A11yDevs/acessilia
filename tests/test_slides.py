@@ -1,4 +1,4 @@
-"""A presentation is structured slide by slide (acessilia_core.manifest.slides).
+"""A presentation is structured slide by slide (by the Toolbox, #804).
 
 Every user-visible heading is resolved through acessilia_core.i18n.t, so the
 assertions hold under any supported server locale.
@@ -10,6 +10,7 @@ import copy
 from datetime import UTC, datetime
 
 import pytest
+from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.i18n import t
@@ -17,9 +18,8 @@ from acessilia_core.i18n.log_messages import (
     MSG_SLIDE_HEADING,
     MSG_SLIDE_HEADING_WITH_TITLE,
 )
-from acessilia_core.manifest.builder import build_processing_manifest
+from acessilia_core.manifest.detectors.layout import is_slide_heading
 from acessilia_core.manifest.models import ProcessingManifest
-from acessilia_core.manifest.slides import is_slide_heading
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
 from acessilia_core.pipeline import preflight as pipeline_preflight
 from acessilia_core.pipeline.enrichment import pictures as picture_stage

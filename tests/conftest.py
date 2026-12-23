@@ -14,6 +14,7 @@ from tests.differential import (  # noqa: F401
     fusion_compare_fake,
     inline_math_fake,
     render_v3_math_v2_fake,
+    structure_arrange_fake,
     structure_repair_fake,
     table_normalize_fake,
     visual_context_fake,
@@ -131,8 +132,21 @@ def _differential_fake_answers_inline_math():
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_structure_arrange():
+    """The differential Toolbox also serves ``document.structure.arrange@1``.
+
+    Since #804 (G02/G03) every manifest is built from the Toolbox's
+    arrangement of the extraction
+    (``tests/differential/structure_arrange_fake.py``); installed here so the
+    recorded references keep their ``harness_sha256``.
+    """
+    structure_arrange_fake.install()
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _docstruct_capabilities_are_answered():
-    """The two C-10 capabilities answer with their docstruct stand-ins (#1135).
+    """The structure arrangement (#804) and the two C-10 capabilities (#1135)
+    answer with their docstruct stand-ins.
 
     The picture and table methods ask the Toolbox for the visual-text and table
     decisions the Core used to compute in process. A test that runs one with a
@@ -145,12 +159,14 @@ def _docstruct_capabilities_are_answered():
     from a module-scoped fixture, which pytest sets up before any function-scoped
     one.
     """
+    from structure_arrange_support import StructureArrangeRecorder
     from table_normalize_support import TableNormalizeRecorder
     from visual_context_support import VisualContextRecorder
 
     with pytest.MonkeyPatch.context() as patch:
         VisualContextRecorder().install(patch)
         TableNormalizeRecorder().install(patch)
+        StructureArrangeRecorder().install(patch)
         yield
 
 

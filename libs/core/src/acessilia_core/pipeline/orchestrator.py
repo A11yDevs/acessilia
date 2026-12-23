@@ -641,7 +641,7 @@ class PddlAccessibilityOrchestrator:
         paths: PathsConfig,
         operations: RemoteOperations | None,
     ) -> ProcessingManifest:
-        """The document's manifest from ``document.structure.extract``.
+        """The document's manifest from the extraction and its arrangement.
 
         A Toolbox failure becomes a ``StructuralExtractionError`` whose message
         names only the capability and the kind of failure.
@@ -661,7 +661,7 @@ class PddlAccessibilityOrchestrator:
             logger.error("Structural extraction failed on the Toolbox: {}", exc)
             raise StructuralExtractionError(
                 t(STAGE_STRUCTURAL_EXTRACTION_FAILED).format(
-                    capability="document.structure.extract", error=type(exc).__name__
+                    capability=exc.capability or "document.structure.extract", error=type(exc).__name__
                 )
             ) from exc
 

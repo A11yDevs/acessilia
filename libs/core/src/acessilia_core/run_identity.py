@@ -112,6 +112,9 @@ PROCESSING_PROVIDERS: frozenset[str] = frozenset({
     # the document became, so another provider must not reuse its record.
     "toolbox_fusion_compare_provider",
     "toolbox_structure_repair_provider",
+    # #804 F1a: the pages, order and slide structure of the manifest come from
+    # this call, so another provider must not reuse its record.
+    "toolbox_structure_arrange_provider",
     # #1135: the ownership, the deduplicated description and the table
     # normalization are part of what the document became, so another provider
     # must not reuse its record.

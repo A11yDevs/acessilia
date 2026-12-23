@@ -7,6 +7,7 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Added** `ToolboxStructureArrangeClient` for `document.structure.arrange@1` (#804), with the `toolbox_structure_arrange_provider` setting (default `docstruct-arrange`), and `ToolboxError.capability`, which a caller of several capabilities may set to say which one failed.
 - **Fixed** `make_client` passes `toolbox_math_recognize_v2_provider` from
   `ToolboxClientConfig.providers` to `ToolboxMathClient`, which ignored it and
   always asked for the default. A configuration that already names a provider
