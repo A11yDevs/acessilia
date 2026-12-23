@@ -34,6 +34,11 @@
 | A17 | Contract identity | ADR-0031 exception; #908 | #908 (U2) | Planning envelope has no distinct identity | 0.3.0 | Normative + verification | ADR-0031 Accepted with a narrow exception; #908 OPEN | **Open decision** (E2). Closed by approved identity, adapters and read/upgrade evidence under #908, ending the ADR-0031 exception. |
 | A18 | Boundary | #914, #816, #818, ADR-0030 | U2/U4/U5 | Materialized inputs vs reference-only control plane | 0.3.0 (boundary text) / 0.4.0 (#914, #818) | Normative + deferral | #914, #816, #818 OPEN; ADR-0030 Proposed | **Proposed:** document the 0.3.0 boundary; record reference-only operation, bootstrap reconsideration and provider competition as later work. Deferral of ADR-0030 needs maintainer confirmation (E6). |
 
+**Note, 2026-12-23 (A01).** Constitution 5.0.0 resolves this finding: sections 4.7
+and 5.5 now forbid execution without a valid plan
+([#1237](https://github.com/A11yDevs/acessilia/pull/1237), [#1212](https://github.com/A11yDevs/acessilia/issues/1212)).
+The row above keeps its original text, valid at the revisions it was checked against.
+
 ## ADRs referenced by the ledger
 
 Statuses read from each ADR file on Core `develop` `73281846`; the index agrees.

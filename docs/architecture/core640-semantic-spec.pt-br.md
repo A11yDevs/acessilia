@@ -1,8 +1,27 @@
-# Propostas de especificação semântica do consumo lógico (#640)
+# Especificação semântica do consumo lógico (#640)
 
 [English](core640-semantic-spec.md)
 
-**Status: propostas em Draft para decisão dos mantenedores; sem implementação da PL-02.**
+**Status: S1–S5 ratificados pelo mantenedor em 2026-12-14; qualificação O1–O7 pendente.**
+
+| Seção | Ratificação (2026-12-14) |
+| --- | --- |
+| S1 — unicidade semântica | Opção A, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711215209) |
+| S2 — retenção e recuperação | Opção A, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711571297) |
+| S3 — perfil de adoção e compatibilidade | [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711522266) |
+| S4 — domínio de restore | [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711662015) |
+| S5 — fronteira de artefatos | [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711691721) |
+
+Cada seção abaixo abre com sua **decisão ratificada**. O texto seguinte é a análise
+que apoiou a decisão e mantém a redação de proposta. Onde os dois divergirem,
+prevalece a decisão ratificada, e o comentário vinculado prevalece sobre este
+resumo. Ratificação não é implementação, qualificação nem ativação.
+
+**A implementação da PL-02 foi autorizada em 2026-12-23** pelo mantenedor
+([#1237](https://github.com/A11yDevs/acessilia/pull/1237)): somente
+para jobs novos, opcional e desligada por padrão, depois de alinhar o código piloto
+existente a S1–S5. Isso não autoriza ligar a opção em produção.
+
 Escopo: o agregado mínimo do piloto de decisão lógica, efeito e progresso de
 recuperação, conforme a direção D1–D7 fornecida pelo mantenedor. Este documento
 detalha a [#640](https://github.com/A11yDevs/acessilia/issues/640), não é uma nova ADR.
@@ -23,8 +42,8 @@ pina as seguintes revisões de documentação emendada:
 
 Essas referências estabelecem incorporação nas revisões de fonte citadas, não
 merge, deploy ou qualificação de runtime. Esta especificação não edita as fontes
-nem a ADR. Ratificação de D1–D7/A01–A05 não resolve S1–S5, não seleciona protocolo
-nem autoriza implementação da PL-02.
+nem a ADR. A ratificação de D1–D7/A01–A05 não resolveu S1–S5 nem autorizou a
+implementação da PL-02; ambas têm decisões próprias e posteriores, listadas acima.
 
 ## 1. Fronteiras fixadas e autoridade de decisão
 
@@ -49,14 +68,29 @@ as salvaguardas F8/F9, `observe` e o padrão durável off de produção permanec
 inalterados. Em particular, o fim da espera local não é falha terminal, drain
 físico ou permissão para novo trabalho.
 
-As seções S1–S5 são **propostas**, inclusive suas regras sugeridas de recusa/
-suspensão e alternativas. Os mantenedores escolhem e ratificam após consulta
-técnica aos owners e avaliação arquitetural independente. Nenhuma opção é
-aprovada por este texto. Aceitação arquitetural, autorização de implementação,
+O mantenedor ratificou S1–S5 em 2026-12-14. O que cada ratificação deixa em
+aberto está listado em sua seção e na seção 3. Aceitação arquitetural, autorização de implementação,
 qualificação e decisões de release/gates continuam separadas. A #735 possui o
 G07/G08 integrado.
 
-## S1. Proposta de unicidade semântica do consumo autorizado
+## S1. Unicidade semântica do consumo autorizado
+
+**Decisão ratificada (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711215209)): opção A.**
+
+- **Escolhida:** uma unidade por alvo/efeito, com progresso comprometido
+  independentemente. Grupos sobrepostos compartilham uma guarda de equivalência.
+- **Rejeitada:** opção B, grupo autorizado explicitamente indivisível.
+- **Predicado:** slot do efeito, linhagem de workflow/documento, escopo de acesso,
+  geração semântica e o contexto declarado pelo contrato. A equivalência é definida
+  por este predicado, não por sua codificação (tupla serializada, hash ou UUID).
+- **Não são discriminadores:** UUID, plano, step, `attempt_id` e digest do resultado.
+- **Colisões:** um ID vinculado a outra unidade é negado e o estado é preservado.
+  Um ID novo para uma unidade existente resolve para ela ou é rejeitado.
+- **Guarda:** uma transação cobre o ID, a unicidade semântica e
+  decisão/efeito/progresso, inclusive com IDs concorrentes distintos.
+
+O comentário também lista os casos positivos e negativos de O1 e O2. Suas fixtures
+versionadas pertencem à #640 e não substituem a implementação.
 
 ### S1.1 Equivalência antes da codificação
 
@@ -120,16 +154,29 @@ a um alvo não autoriza retargeting arbitrário. Contrato multialvo ou derivaç�
 explicitamente revisada deve justificar cada consumidor. Progresso parcial deve
 preservar quais unidades foram comprometidas; repetir um lote não pode repeti-las.
 
-**Escolhas abertas S1:** (A) unidades por alvo/efeito com progresso comprometido
-independentemente, ou (B) grupo autorizado explicitamente indivisível. Grupos
-sobrepostos devem compartilhar uma guarda de equivalência para o mesmo efeito
-subjacente; mudar agrupamento não pode contornar unicidade. Os mantenedores devem
-escolher granularidade, equivalência de aliases de contratos de efeito, regras
-de linhagem/geração, projeção de contexto e vocabulário de colisão, inclusive
-quando trabalho realmente alterado é distinto. O predicado final aprovado precisa
-de exemplos positivos e negativos independentes de sua codificação.
+**Alternativas consideradas em S1:** (A) unidades por alvo/efeito com progresso
+comprometido independentemente (**escolhida**), ou (B) grupo autorizado
+explicitamente indivisível (**rejeitada**). Mudar o agrupamento não pode contornar a
+unicidade. A codificação da chave e a representação de um alias continuam sendo
+escolhas de implementação, limitadas pelo predicado ratificado.
 
-## S2. Proposta de retenção limitada e elegibilidade de recuperação
+## S2. Retenção limitada e elegibilidade de recuperação
+
+**Decisão ratificada (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711571297)): opção A.**
+
+- **Escolhida:** janela única de 7 dias no piloto, alinhada ao journal do Core
+  (`EXPIRY_SECONDS`), à retenção de resultado da Toolbox (D3,
+  [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7710017411)) e à retenção de cache.
+- **Rejeitada para o piloto:** opção B, janelas por dependência. Deve ser revista
+  quando houver medições por dependência.
+- **Admissão:** trabalho que não cabe na janela é recusado antecipadamente, em vez
+  de prometer recuperabilidade.
+- **Após a expiração:** disposição explícita de suspensão ou terminal. Sem
+  ressurreição, sem novo UUID ou POST, sem ausência fabricada.
+- **Readers** distinguem histórico não suportado de estado desconhecido.
+- **Oráculo obrigatório:** GC concorrente com retomada, entrega tardia e commit.
+- Cancelamento não é consentimento de exclusão, e expiração lógica não libera
+  capacidade física (DO-03).
 
 ### S2.1 Horizontes de dependências, não TTL herdado
 
@@ -137,8 +184,9 @@ Propõe-se um grafo documentado de dependências para cada unidade retida: decis
 efeito/progresso lógicos e evidência de comparação; correlação original do journal;
 planos/checkpoints retomáveis e readers compatíveis; outcome/resultado/marker da
 Toolbox; bytes/referências de artefatos; e pontos de recuperação suportados de
-restore/rollback. Os stores mantêm ownership e limites próprios. Nenhum TTL único
-os sincroniza e nenhuma duração numérica é selecionada aqui.
+restore/rollback. Os stores mantêm ownership e limites próprios. A janela
+ratificada de 7 dias alinha seus horizontes no piloto; não unifica ownership nem
+ciclos de vida.
 
 Para cada dependência, os owners devem declarar horizonte necessário, condições
 de admissão e retomada, sinal de expiração, escopo máximo retido e disposição
@@ -148,13 +196,11 @@ histórica/rollback, disponibilidade de artefato e obrigações de vida física
 operacional. Replay de decisão lógica já materializada pode exigir menos evidência
 que nova aplicação, mas esse conjunto reduzido também precisa de aprovação.
 
-**Escolhas abertas S2:** (A) uma janela limitada de recuperação suportada com todas
-as dependências garantidas e recusa antecipada de trabalho que não caiba; ou
-(B) janelas limitadas por dependência, com elegibilidade mais restrita por ação.
-Ambas exigem orçamentos/limites explícitos e disposição para expiração ou incerteza
-prolongada. Medições de infraestrutura e garantias dos owners devem justificar
-os limites escolhidos; prazo herdado de cache não os justifica. A admissão não
-pode prometer recuperabilidade além da evidência efetivamente retível.
+**Alternativas consideradas em S2:** (A) uma janela limitada de recuperação suportada
+com todas as dependências garantidas e recusa antecipada de trabalho que não caiba
+(**escolhida**, 7 dias); ou (B) janelas limitadas por dependência, com elegibilidade
+mais restrita por ação (**rejeitada para o piloto**). As medições por dependência
+continuam pendentes e são a condição para rever B. A admissão não pode prometer recuperabilidade além da evidência efetivamente retível.
 
 ### S2.2 Propostas de elegibilidade, GC e comportamento após expiração
 
@@ -185,13 +231,33 @@ horizonte de retenção **não prova drain físico nem libera capacidade física
 Nenhuma política de retenção lógica sobrepõe essa contabilização ou autoriza
 execução substituta enquanto a original puder continuar ativa.
 
-## S3. Proposta de perfil de adoção, representação e compatibilidade
+## S3. Perfil de adoção, representação e compatibilidade
+
+**Decisão ratificada (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711522266)).** A proposta não tinha
+opções com letra.
+
+- **Perfil escolhido:** identificador `logical-commitment-pilot`, versão 1, imutável
+  para cada job opt-in. Restart, mudança de configuração ou flag não podem
+  promovê-lo, rebaixá-lo ou apagá-lo.
+- **Representação mínima:** o agregado lógico (decisão, efeito, progresso,
+  correlação original, binding e witness mínimo), sem payload nem bytes.
+- **Witness mínimo:** owner/referência, tipo de mídia, tamanho, digest e
+  proveniência, quando realmente disponíveis.
+- **Adapters:** a leitura vem antes da escrita. Adapter de escrita só é permitido
+  após evidência aprovada de round-trip e ausência de perda.
+- **Padrão:** combinações não qualificadas são recusadas antes de qualquer mutação.
+  Store misto exige compatibilidade do store inteiro.
+- **Rejeitados:** backfill de checkpoints, upgrade ou downgrade por flag e confiar
+  apenas no roteamento por job em store misto.
+
+A evidência O5/O6 continua obrigatória. A ratificação não certifica nenhuma
+combinação binário/schema/perfil.
 
 Propõe-se identidade e versão explícitas e imutáveis do perfil de adoção/
 persistência registradas para cada **novo job opt-in**. São distintas de
 `obligations@2.4`, contrato de observação, perfil operacional da Toolbox, versão
-de schema de banco e release da aplicação. Nome/versão concretos e intervalo de
-compatibilidade continuam abertos. Restarts, configuração alterada ou troca de
+de schema de banco e release da aplicação. Nome e versão são os ratificados acima; o
+intervalo de compatibilidade ainda precisa ser qualificado. Restarts, configuração alterada ou troca de
 flag não podem promover, rebaixar ou apagar o perfil registrado. Sem backfill a
 partir de checkpoints ou HTTP bem-sucedido.
 
@@ -215,8 +281,8 @@ por planos mutáveis. Artefatos imutáveis referenciados mantêm owner e limites
 disponibilidade. Representar apenas o agregado lógico selecionado, não o manifest
 inteiro ou cada resultado operacional. Checkpoints em arquivo são projeções compatíveis, não outra
 autoridade de compromisso. O estado lógico pode descrever *observação incerta de
-uma transação*, sem inventar linhas SQL parcialmente comprometidas. A evidência
-mínima exata para cada ação suportada continua sendo uma decisão.
+uma transação*, sem inventar linhas SQL parcialmente comprometidas. O witness
+mínimo é o ratificado acima.
 
 Readers/adapters devem preservar valores/hashes históricos e identidades de
 origem, conforme #908, validar o perfil registrado antes do uso e recusar dados
@@ -239,12 +305,25 @@ de persistência.
 | Perfis mistos no mesmo `history.db` | Binário anterior ou rollback de schema | Exige qualificação de compatibilidade de leitura/escrita de todo o store, não apenas roteamento de job; caso contrário parar acesso incompatível. |
 | Perfil desabilitado para jobs futuros | Reader compatível para jobs piloto existentes | Manter os jobs registrados recuperáveis ou explicitamente suspensos; não reinterpretá-los como legados. |
 
-**Escolhas abertas S3:** identidade/versão de perfil, representação mínima, janela
-histórica suportada, adapters somente de leitura versus leitura/escrita,
-compatibilidade de todo o store/schema e matriz exata de rollback. Nenhuma
-combinação é certificada aqui.
+**Ainda a qualificar em S3:** o intervalo histórico suportado, cada adapter de
+leitura/escrita, a compatibilidade de todo o store/schema e a matriz exata de
+rollback. Nenhuma combinação é certificada aqui.
 
-## S4. Proposta de domínio de restore e regra do snapshot antigo
+## S4. Domínio de restore e regra do snapshot antigo
+
+**Decisão ratificada (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711662015)).** A proposta não tinha
+opções com letra.
+
+- **Escopo escolhido:** ponto de recuperação declarado, aquisição consistente com
+  WAL, isolamento de escritas/retomada durante a avaliação e inventário do trabalho
+  posterior ao snapshot.
+- **Snapshots antigos:** ausência no snapshot não prova não compromisso. Recusar ou
+  suspender quando não for possível estabelecê-lo.
+- **Replay:** somente no escopo aprovado, após reconciliação.
+- **Restore:** somente com perfil/reader compatível (S3) e evidência O6.
+- **Rejeitado:** tratar unidades ausentes de um snapshot como não comprometidas.
+- **Não prometidos:** perda de host ou disco, RPO/RTO, failover, disaster recovery e
+  snapshot atômico Core/Toolbox.
 
 O suporte inicial candidato limita-se a aquisição e restore qualificados e
 consistentes com WAL do agregado do Core em ponto de recuperação declarado,
@@ -267,16 +346,30 @@ ausência de compromissos posteriores, recusar/suspender o trabalho afetado em v
 de reaplicar ou reenviar. Não expor stores restaurados divergentes como a mesma
 autoridade ativa. Nova autoridade ou UUID não elimina ambiguidade.
 
-**Escolhas abertas S4:** quais pontos de recuperação são suportados, como admissão/
-escritas são pausadas ou isoladas durante avaliação e qual evidência reconcilia
-atividade posterior ao snapshot sem outro journal ou infraestrutura. Se as fontes
+**Ainda a definir e qualificar em S4:** quais pontos de recuperação são suportados,
+como o isolamento ratificado é implementado e qual evidência reconcilia atividade posterior ao snapshot sem outro journal ou infraestrutura. Se as fontes
 retidas existentes não a fornecerem, retomada de snapshot antigo continua não
 suportada. Perda de host/disco, durabilidade contra falta de energia, failover
 entre hosts, disaster recovery, RPO/RTO e viagem arbitrária no tempo **não são
 prometidos**. Exigem qualificação autorizada e medida separadamente; SQLite/WAL/
 FULL por si não basta.
 
-## S5. Proposta de fronteira de artefatos e evidência de disponibilidade
+## S5. Fronteira de artefatos e evidência de disponibilidade
+
+**Decisão ratificada (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711691721)).** A proposta não tinha
+opções com letra.
+
+- **Escolhido para replay:** somente evidência lógica retida. O provider não é
+  executado de novo, nada é reenviado e nenhum novo acesso é concedido.
+- **Escolhido para efeito novo:** bytes verificados são exigidos, com autorização,
+  integridade e adequação ao contrato conferidas na fronteira.
+- **Witness mínimo:** owner/referência, tipo de mídia, tamanho, digest e
+  proveniência, quando disponíveis.
+- **Retenção:** a retenção de artefatos é coordenada com S2/D3 (7 dias).
+- **Publicação externa** fica fora da transação SQL (ADR-0035).
+- **Bytes indisponíveis:** recusa ou suspensão explícita.
+- **Rejeitados:** inferir desfecho da presença de cache, recomputar localmente e
+  alegar efeito somente por metadados.
 
 Bytes permanecem no store de artefatos do seu owner; o agregado lógico retém
 somente dados lógicos e metadados/bindings necessários (como owner/referência,
@@ -295,18 +388,16 @@ ou buscar artefatos, sujeito ao contrato mínimo de replay aprovado. Publicaçã
 externa de artefatos/email permanece fora da transação SQL e mantém garantias
 próprias de ciclo de vida, idempotência, cancelamento e retenção (ADR-0035).
 
-**Escolhas abertas S5:** quais efeitos precisam de bytes versus valores lógicos
-em cada ação, metadados/evidência de disponibilidade mínimos retidos, coordenação
-de retenção de artefatos e reconciliação de publicação externa. Não se seleciona
+**Ainda a definir em S5:** o mecanismo que coordena a retenção de artefatos e a
+reconciliação de publicação externa. Não se seleciona
 layout de BLOB, workflow totalmente por referência ou garantia atômica SQL+artefato.
 
 ## 2. Oráculos independentes e evidência necessária
 
 O [corpus privado da PL-02](core640-pl02-oracles.pt-br.md) e o
 [contrato de observação correlacionada](correlated-observation-contract.pt-br.md)
-são entradas, não prova de protocolo de produção. Estender a especificação com
-fixtures versionadas somente após aprovação das escolhas semânticas; aliases de
-consumo continuam rótulos opacos de cenário. Os readers de observação existentes
+são entradas, não prova de protocolo de produção. As escolhas semânticas já foram
+aprovadas, então a #640 pode acrescentar fixtures versionadas; aliases de consumo continuam rótulos opacos de cenário. Os readers de observação existentes
 e a entrega da #639 preservam o binding original, mas não fornecem autoridade
 de compromisso lógico.
 
@@ -330,34 +421,32 @@ HTTP, execuções de provider, reentregas, aplicações lógicas e criação de 
 `operation.finished`, HTTP 200 e sucesso de fixture sintética não provam efeito
 lógico comprometido ou G07/G08. Drain físico possui oráculo próprio.
 
-## 3. Aceite e decisões ainda abertas
+## 3. Decisões tomadas e o que continua aberto
 
-**Aceite desta especificação:** os mantenedores dispõem explicitamente sobre S1–S5
-(opções, alternativas rejeitadas e itens não resolvidos), documentam consistência
-com a direção ratificada da ADR-0041/escopo limitado da ADR-0020 e obtêm consulta
-aos owners de Core/aplicação, SDK, Toolbox e storage, além de avaliação arquitetural
-independente. A ratificação de D1–D7/A01–A05 está registrada acima, não é escolha
-semântica aberta. Cada regra escolhida deve ter exemplos positivos, negativos,
-concorrentes e de expiração/restore; EN/PT devem concordar. Nenhuma escolha não resolvida vira padrão por
-meio deste documento.
+**Decisões semânticas:** o mantenedor ratificou S1–S5 em 2026-12-14, nos comentários
+vinculados no topo. Os comentários de ratificação não registram a consulta aos
+owners nem a avaliação arquitetural independente que este documento pedia; este
+texto não alega que ocorreram. Cada regra ratificada ainda precisa de exemplos
+positivos, negativos, concorrentes e de expiração/restore; EN/PT devem concordar.
+Nenhuma escolha não resolvida vira padrão por meio deste documento.
 
-**Antes de qualquer autorização de implementação afetada:** os mantenedores
-devem aprovar predicado de equivalência semântica e granularidade de fan-out;
-horizontes de dependência e disposição pós-expiração; matriz perfil/representação/
-reader/rollback; domínio de restore; e evidência de artefatos. A01–A05 já
-ratificados não resolvem esses pré-requisitos nem concedem autorização de
-implementação. Nenhuma escolha semântica não resolvida é padrão implícito de
-implementação.
+**Autorização de implementação:** concedida pelo mantenedor em 2026-12-23
+([#1237](https://github.com/A11yDevs/acessilia/pull/1237)), com estes
+limites:
 
-**Aceite posterior de implementação:** qualificar O1–O7 contra a transação/adapter
+- jobs novos que ativem a opção, desligada por padrão;
+- o código piloto existente é alinhado a S1–S5 antes de ser ligado ao fluxo real;
+- sem ativação em produção, que exige decisão própria.
+
+**Aceite da implementação, ainda pendente:** qualificar O1–O7 contra a transação/adapter
 real e fixtures históricas retidas, preservando ports de domínio e bancos
 independentes. Limitar contenção, tamanho de transação, resolução de incerteza,
 admissão e storage com limites medidos e justificados. Aprovar provider/corpus
 representativo e caso complementar de replan decorrente de consequência
 separadamente. Fixtures privadas e este PR docs-only não satisfazem esses requisitos.
 
-**Ainda abertos:** todas as escolhas concretas S1–S5 acima, limites numéricos,
+**Ainda abertos:** a qualificação O1–O7, limites numéricos além da janela de 7 dias,
 codificação de chave/registro/API, estratégia de migração, combinações suportadas
-de binário/schema/versão, ferramentas e implementação de backup e a matriz final
-de qualificação #640/#735. Esta especificação não autoriza implementação da PL-02,
-ativação, merge, deploy ou declaração de gates.
+de binário/schema/versão, ferramentas e implementação de backup, o provider do
+piloto e a matriz final de qualificação #640/#735. Esta especificação não declara
+ativação, deploy, conclusão de gate nem aceite de AEP.

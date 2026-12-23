@@ -1,8 +1,27 @@
-# Semantic specification proposals for logical consumption (#640)
+# Semantic specification for logical consumption (#640)
 
 [Brazilian Portuguese](core640-semantic-spec.pt-br.md)
 
-**Status: Draft proposals for maintainer decision; no PL-02 implementation.**
+**Status: S1–S5 ratified by the maintainer on 2026-12-14; O1–O7 qualification pending.**
+
+| Section | Ratification (2026-12-14) |
+| --- | --- |
+| S1 — semantic uniqueness | Option A, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711215209) |
+| S2 — retention and recovery | Option A, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711571297) |
+| S3 — adoption profile and compatibility | [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711522266) |
+| S4 — restore domain | [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711662015) |
+| S5 — artifact boundary | [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711691721) |
+
+Each section below opens with its **ratified decision**. The text after it is the
+analysis that supported the decision and keeps the wording of a proposal. Where
+the two differ, the ratified decision prevails, and the linked comment prevails
+over this summary. Ratification is not implementation, qualification or activation.
+
+**PL-02 implementation was authorized on 2026-12-23** by the maintainer
+([#1237](https://github.com/A11yDevs/acessilia/pull/1237)): for new
+jobs only, opt-in and off by default, after the existing pilot code is aligned
+with S1–S5. This does not authorize turning the option on in production.
+
 Scope: the minimum pilot aggregate of logical decision, effect and recovery
 progress, under the D1–D7 direction supplied by the maintainer. This document
 elaborates [#640](https://github.com/A11yDevs/acessilia/issues/640), not a new ADR.
@@ -23,8 +42,8 @@ pins the following amended documentation revisions:
 
 These references establish incorporation in the cited source revisions, not
 merge, deployment or runtime qualification. This specification edits neither
-source nor ADR. Ratification of D1–D7/A01–A05 does not settle S1–S5, select a
-protocol or authorize PL-02 implementation.
+source nor ADR. Ratification of D1–D7/A01–A05 did not settle S1–S5 or authorize
+PL-02 implementation; both have their own later decisions, listed above.
 
 ## 1. Fixed boundaries and decision authority
 
@@ -47,13 +66,28 @@ RocksDB, PostgreSQL or additional infrastructure. `PlanningEngine`,
 `observe` and production durable-off defaults remain unchanged. In particular,
 local wait expiry is not terminal failure, physical drain or a new-work permit.
 
-Sections S1–S5 are **proposals**, including their suggested rejection/suspension
-rules and alternatives. Maintainers choose and ratify them after technical owner
-consultation and independent architectural assessment. No option is approved by
-this text. Architectural acceptance, implementation authorization, qualification
+The maintainer ratified S1–S5 on 2026-12-14. What each ratification leaves
+open is listed in its section and in section 3. Architectural acceptance, implementation authorization, qualification
 and release/gate decisions remain separate. #735 owns integrated G07/G08.
 
-## S1. Proposed semantic uniqueness of authorized consumption
+## S1. Semantic uniqueness of authorized consumption
+
+**Ratified decision (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711215209)): option A.**
+
+- **Chosen:** one unit per target/effect, with independently committed progress.
+  Overlapping groups share one equivalence guard.
+- **Rejected:** option B, an explicitly indivisible authorized group.
+- **Predicate:** effect slot, workflow/document lineage, access scope, semantic
+  generation and the context declared by the contract. Equivalence is defined by
+  this predicate, not by its encoding (serialized tuple, hash or UUID).
+- **Not discriminators:** UUID, plan, step, `attempt_id` and result digest.
+- **Collisions:** an ID bound to another unit is denied and the state is
+  preserved. A new ID for an existing unit resolves to that unit or is rejected.
+- **Guard:** one transaction covers the ID, semantic uniqueness and
+  decision/effect/progress, including different concurrent IDs.
+
+The comment also lists the positive and negative cases of O1 and O2. Their
+versioned fixtures belong to #640 and do not replace the implementation.
 
 ### S1.1 Equivalence before encoding
 
@@ -113,15 +147,29 @@ one target does not authorize arbitrary retargeting. A multi-target contract or
 an explicitly reviewed derivation must justify each consumer. Partial progress
 must retain which units committed; retrying a batch must not repeat them.
 
-**Open choices S1:** (A) per-target/effect units with independently committed
-progress, or (B) an explicitly indivisible authorized group. Overlapping groups
-must share an equivalence guard for the same underlying effect; changing grouping
-cannot bypass uniqueness. Maintainers must choose granularity, effect-contract
-alias equivalence, lineage/generation rules, context projection and collision
-vocabulary, including when genuinely changed work is distinct. The final approved
-predicate needs positive and negative examples independent of its encoding.
+**Alternatives considered in S1:** (A) per-target/effect units with independently
+committed progress (**chosen**), or (B) an explicitly indivisible authorized group
+(**rejected**). Changing the grouping cannot bypass uniqueness. The encoding of the
+key and the representation of an alias remain implementation choices, bound by the
+ratified predicate.
 
-## S2. Proposed bounded retention and recovery eligibility
+## S2. Bounded retention and recovery eligibility
+
+**Ratified decision (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711571297)): option A.**
+
+- **Chosen:** a single 7-day window in the pilot, aligned with the Core journal
+  (`EXPIRY_SECONDS`), the Toolbox result retention (D3,
+  [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7710017411)) and cache retention.
+- **Rejected for the pilot:** option B, windows per dependency. It is to be
+  revisited when there are measurements per dependency.
+- **Admission:** work that does not fit in the window is refused early, instead
+  of promising recoverability.
+- **After expiry:** an explicit suspension or terminal disposition. No
+  resurrection, no new UUID or POST, no fabricated absence.
+- **Readers** distinguish unsupported history from unknown state.
+- **Mandatory oracle:** GC concurrent with resume, late delivery and commit.
+- Cancellation is not consent to delete, and logical expiry does not release
+  physical capacity (DO-03).
 
 ### S2.1 Dependency horizons, not an inherited TTL
 
@@ -129,8 +177,8 @@ Propose a documented dependency graph for every retained unit: logical
 decision/effect/progress and comparison evidence; original journal correlation;
 resumable plans/checkpoints and compatible readers; Toolbox outcome/result/marker;
 artifact bytes/references; and any supported restore/rollback recovery points.
-The stores retain their own ownership and limits. No single TTL synchronizes
-them, and no numerical duration is selected here.
+The stores retain their own ownership and limits. The ratified 7-day window aligns
+their horizons in the pilot; it does not merge their ownership or lifecycles.
 
 For each dependency, owners must declare its required horizon, admission and
 resume conditions, expiry signal, maximum retained scope and disposition when it
@@ -140,13 +188,11 @@ artifact availability, and operational physical-lifetime obligations. A replay
 of an already materialized logical decision may need less evidence than new
 application, but that reduced witness set must itself be approved.
 
-**Open choices S2:** (A) one bounded supported recovery window whose dependencies
-are all guaranteed, with earlier refusal of work that cannot fit; or (B)
-dependency-specific bounded windows with narrower per-action eligibility.
-Either requires explicit budgets/limits and a disposition for expiry or prolonged
-uncertainty. Infrastructure measurements and owner guarantees must justify the
-chosen bounds; an inherited cache deadline is not justification. Admission must
-not promise recoverability beyond the evidence that can actually be retained.
+**Alternatives considered in S2:** (A) one bounded supported recovery window whose
+dependencies are all guaranteed, with earlier refusal of work that cannot fit
+(**chosen**, 7 days); or (B) dependency-specific bounded windows with narrower
+per-action eligibility (**rejected for the pilot**). Measurements per dependency are
+still pending and are the condition for revisiting B. Admission must not promise recoverability beyond the evidence that can actually be retained.
 
 ### S2.2 Proposed eligibility, GC and post-expiry behavior
 
@@ -176,13 +222,33 @@ horizon **does not prove physical drain or release physical capacity**. No
 logical retention policy overrides that accounting or authorizes a replacement
 execution while the original may still be active.
 
-## S3. Proposed adoption profile, representation and compatibility
+## S3. Adoption profile, representation and compatibility
+
+**Ratified decision (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711522266)).** The proposal had no
+lettered options.
+
+- **Chosen profile:** identifier `logical-commitment-pilot`, version 1, immutable
+  for each opt-in job. A restart, configuration change or flag cannot upgrade,
+  downgrade or erase it.
+- **Minimum representation:** the logical aggregate (decision, effect, progress,
+  original correlation, binding and minimum witness), without payload or bytes.
+- **Minimum witness:** owner/reference, media type, size, digest and provenance,
+  when actually available.
+- **Adapters:** reading comes before writing. A write adapter is allowed only
+  after approved round-trip and losslessness evidence.
+- **Default:** unqualified combinations are refused before any mutation. A mixed
+  store requires whole-store compatibility.
+- **Rejected:** backfill from checkpoints, upgrade or downgrade by flag, and
+  relying on per-job routing alone in a mixed store.
+
+O5/O6 evidence remains mandatory. The ratification certifies no
+binary/schema/profile combination.
 
 Propose an explicit immutable adoption/persistence profile identity and version
 recorded for each **new opt-in job**. It is distinct from `obligations@2.4`, the
 observation contract, the Toolbox operational profile, a DB schema version and
-an application release. The concrete name/version and compatibility range remain
-open. Restarts, changed configuration or a flag toggle cannot upgrade, downgrade
+an application release. The name and version are the ratified ones above; the
+compatibility range remains to be qualified. Restarts, changed configuration or a flag toggle cannot upgrade, downgrade
 or erase the recorded profile. No backfill from checkpoints or successful HTTP.
 
 **Candidate minimum logical representation (concepts, not columns):**
@@ -205,8 +271,8 @@ plans. Referenced immutable artifacts retain their owner and availability limits
 Represent only the selected logical aggregate, not the entire manifest or every
 operational result. File checkpoints are compatible projections, not another
 commitment authority. Logical state may describe an uncertain *observation of a
-transaction* without inventing partially committed SQL rows. The exact minimal
-witness for each supported action remains a decision.
+transaction* without inventing partially committed SQL rows. The minimum witness
+is the ratified one above.
 
 Readers/adapters must preserve historical values/hashes and source identities,
 per #908, validate the recorded profile before use, and refuse unsupported or
@@ -228,11 +294,24 @@ text adds no API or second persistence abstraction.
 | Mixed job profiles in one `history.db` | Older binary or schema rollback | Requires whole-store read/write compatibility qualification, not just job routing; otherwise stop incompatible access. |
 | Profile disabled for future jobs | Compatible reader for existing pilot jobs | Keep existing recorded jobs recoverable or explicitly suspended; do not reinterpret them as legacy. |
 
-**Open choices S3:** profile identity/version, minimum representation, supported
-historical window, read-only versus read/write adapters, whole-store/schema
-compatibility, and the exact rollback matrix. No combination is certified here.
+**Still to be qualified in S3:** the supported historical range, each read/write
+adapter, whole-store/schema compatibility and the exact rollback matrix. No
+combination is certified here.
 
-## S4. Proposed restore domain and older-snapshot rule
+## S4. Restore domain and older-snapshot rule
+
+**Ratified decision (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711662015)).** The proposal had no
+lettered options.
+
+- **Chosen scope:** a declared recovery point, WAL-consistent acquisition, a fence
+  on writes/resume during the assessment and an inventory of post-snapshot work.
+- **Older snapshots:** absence from the snapshot does not prove noncommitment.
+  Refuse or suspend when it cannot be established.
+- **Replay:** only in the approved scope, after reconciliation.
+- **Restore:** only with a compatible profile/reader (S3) and O6 evidence.
+- **Rejected:** treating units missing from a snapshot as uncommitted.
+- **Not promised:** host or disk loss, RPO/RTO, failover, disaster recovery and an
+  atomic Core/Toolbox snapshot.
 
 Candidate initial support is limited to a qualified, WAL-consistent acquisition
 and restore of the Core aggregate at a declared recovery point, compatible with
@@ -253,15 +332,30 @@ If absence of later commitments cannot be established, refuse/suspend affected
 work rather than replay or resubmit. Do not expose divergent restored stores as
 the same active authority. A fresh authority or UUID does not erase ambiguity.
 
-**Open choices S4:** which recovery points are supported, how admission/writes
-are quiesced or fenced during assessment, and the evidence that reconciles
+**Still to be defined and qualified in S4:** which recovery points are supported,
+how the ratified fence is implemented, and the evidence that reconciles
 post-snapshot activity without another journal or infrastructure. If the existing
 retained sources cannot supply it, older-snapshot resume remains unsupported.
 Host/disk loss, power-loss durability, cross-host failover, disaster recovery,
 RPO/RTO and arbitrary time travel are **not promised**. They require separately
 authorized and measured qualification; SQLite/WAL/FULL alone is insufficient.
 
-## S5. Proposed artifact boundary and availability evidence
+## S5. Artifact boundary and availability evidence
+
+**Ratified decision (2026-12-14, [#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7711691721)).** The proposal had no
+lettered options.
+
+- **Chosen for replay:** only retained logical evidence. The provider is not run
+  again, nothing is resent and no new access is granted.
+- **Chosen for a new effect:** verified bytes are required, with authorization,
+  integrity and contract suitability checked at the boundary.
+- **Minimum witness:** owner/reference, media type, size, digest and provenance,
+  when available.
+- **Retention:** artifact retention is coordinated with S2/D3 (7 days).
+- **External publication** stays outside the SQL transaction (ADR-0035).
+- **Unavailable bytes:** explicit refusal or suspension.
+- **Rejected:** inferring an outcome from cache presence, recomputing locally and
+  claiming an effect from metadata alone.
 
 Bytes remain in their owner artifact store; the logical aggregate retains only
 logical data and necessary metadata/bindings (such as owner/reference, media type,
@@ -280,18 +374,16 @@ or refetch artifacts, subject to the approved minimum replay contract. External
 artifact publication/email remains outside the SQL transaction and retains its
 own lifecycle, idempotency, cancellation and retention guarantees (ADR-0035).
 
-**Open choices S5:** which effects need bytes versus logical values at each
-action, the minimal retained metadata/availability witness, artifact-retention
-coordination, and external publication reconciliation. No BLOB layout, full
+**Still to be defined in S5:** the mechanism that coordinates artifact retention
+and the reconciliation of external publication. No BLOB layout, full
 reference-only workflow or atomic SQL-plus-artifact guarantee is selected.
 
 ## 2. Independent oracles and required evidence
 
 The [private PL-02 corpus](core640-pl02-oracles.md) and
 [correlated-observation contract](correlated-observation-contract.md) are inputs,
-not proof of a production protocol. Extend the specification with versioned
-fixtures only after the semantic choices are approved; consumption aliases stay
-opaque scenario labels. Existing observation readers and #639 delivery preserve
+not proof of a production protocol. The semantic choices are now approved, so
+#640 may add versioned fixtures; consumption aliases stay opaque scenario labels. Existing observation readers and #639 delivery preserve
 original binding but supply no logical commitment authority.
 
 | Oracle family | Required independent distinction/evidence |
@@ -314,25 +406,25 @@ HTTP attempts, provider executions, redeliveries, logical applications and plan
 creation. `operation.finished`, HTTP 200 and synthetic fixture success do not
 prove a committed logical effect or G07/G08. Physical drain has its own oracle.
 
-## 3. Acceptance and decisions still open
+## 3. Decisions made and what is still open
 
-**Acceptance of this specification:** maintainers explicitly dispose of S1–S5
-(options, rejected alternatives and unresolved items), document consistency with
-ADR-0041's ratified direction/limited ADR-0020 scope, and obtain Core/application,
-SDK, Toolbox and storage owner consultation plus independent architectural
-assessment. D1–D7/A01–A05 ratification is recorded above, not an open semantic
-choice. Every chosen rule must have positive, negative, concurrency and
-expiry/restore examples; EN/PT
-must agree. No unresolved choice becomes a default through this document.
+**Semantic decisions:** the maintainer ratified S1–S5 on 2026-12-14, in the
+comments linked at the top. The ratification comments do not record the owner
+consultation or the independent architectural assessment that this document asked
+for; this text does not claim that they happened. Every ratified rule still needs
+positive, negative, concurrency and expiry/restore examples; EN/PT must agree. No
+unresolved choice becomes a default through this document.
 
-**Before any affected implementation authorization:** maintainers must approve
-the semantic equivalence predicate and fan-out granularity; dependency horizons
-and post-expiry disposition; profile/representation/reader/rollback matrix;
-restore domain; and artifact evidence. The already ratified A01–A05 do not
-resolve these prerequisites or grant implementation authorization. No unresolved
-semantic choice is an implicit implementation default.
+**Implementation authorization:** granted by the maintainer on 2026-12-23
+([#1237](https://github.com/A11yDevs/acessilia/pull/1237)), with these
+limits:
 
-**Subsequent implementation acceptance:** qualify O1–O7 against the real
+- new jobs that opt in, with the option off by default;
+- the existing pilot code is aligned with S1–S5 before it is connected to the real
+  flow;
+- no activation in production, which needs its own decision.
+
+**Implementation acceptance, still pending:** qualify O1–O7 against the real
 transaction/adapter and retained historical fixtures, preserving domain ports and
 independent databases. Bound
 contention, transaction size, uncertainty resolution, admission and storage with
@@ -340,8 +432,8 @@ measured justified limits. Approve the representative provider/corpus and the
 complementary consequence-driven replan case separately. Private fixtures and
 this docs-only PR cannot satisfy those requirements.
 
-**Still open:** all concrete S1–S5 choices above, numerical bounds, key/record/API
-encoding, migration strategy, supported binary/schema/version combinations,
-backup tooling and implementation, and the final #640/#735 qualification matrix.
-No PL-02 implementation, activation, merge, deployment or gate declaration is
-authorized by this specification.
+**Still open:** O1–O7 qualification, numerical bounds other than the 7-day window,
+key/record/API encoding, migration strategy, supported binary/schema/version
+combinations, backup tooling and implementation, the pilot provider, and the final
+#640/#735 qualification matrix. This specification declares no activation,
+deployment, gate completion or AEP acceptance.
