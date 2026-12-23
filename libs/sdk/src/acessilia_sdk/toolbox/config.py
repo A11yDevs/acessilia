@@ -28,6 +28,11 @@ ClientT = TypeVar("ClientT", bound=ToolboxCapabilityClient)
 #: verbalization), passed as ``transform_provider``.
 MATH_TRANSFORM_PROVIDER_KEY = "toolbox_math_provider"
 
+#: The provider key of ``math.recognize@2``, passed as ``recognize_v2_provider``.
+#: The math client's ``provider_key`` is the one of version 1; neither key
+#: changes the other's provider.
+MATH_RECOGNIZE_V2_PROVIDER_KEY = "toolbox_math_recognize_v2_provider"
+
 
 @dataclass(frozen=True)
 class ToolboxClientConfig:
@@ -78,6 +83,7 @@ def _client_kwargs(
     }
     if issubclass(client_cls, ToolboxMathClient):
         kwargs["transform_provider"] = config.providers.get(MATH_TRANSFORM_PROVIDER_KEY)
+        kwargs["recognize_v2_provider"] = config.providers.get(MATH_RECOGNIZE_V2_PROVIDER_KEY)
     if client_cls.timeout_key:
         # Exports that render in seconds have their own timeout: the shared
         # one is far too long for them.
@@ -104,4 +110,9 @@ def make_client(
     return client_cls(**kwargs)
 
 
-__all__ = ["MATH_TRANSFORM_PROVIDER_KEY", "ToolboxClientConfig", "make_client"]
+__all__ = [
+    "MATH_RECOGNIZE_V2_PROVIDER_KEY",
+    "MATH_TRANSFORM_PROVIDER_KEY",
+    "ToolboxClientConfig",
+    "make_client",
+]

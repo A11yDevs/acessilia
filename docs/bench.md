@@ -291,7 +291,12 @@ uv run python -m scripts.bench.math_case score --canonical doc.json --txt doc.tx
 `--recognize-provider`, else `TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER`, else the
 SDK's default, and the run's configuration records the one used. A provider
 that does not serve version 2 fails with the Toolbox's typed error; the harness
-never switches to another one. `TOOLBOX_MATH_RECOGNIZE_PROVIDER` selects the
+never switches to another one. A Toolbox error does not fail the command: the
+result is partial, the formula keeps the extractor's text and records the error,
+`technical_warnings` lists it, and the exit code is still 0. Unless the Toolbox
+only refused that input, the remaining formulas are skipped and marked
+`skipped_after_outage`.
+`TOOLBOX_MATH_RECOGNIZE_PROVIDER` selects the
 provider of version 1, which the harness does not call.
 
 The dataset clone is read from `tests/dataset` or `ACESSILIA_TEST_DATASET_DIR`.
