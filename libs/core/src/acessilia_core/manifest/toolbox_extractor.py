@@ -724,6 +724,7 @@ class ToolboxManifestExtractor:
         envelope = {
             **result,
             "fusion_reuse": reuse,
+            "fusion_candidate": candidate,
             "fusion": {
                 "status": "complete",
                 "providers": [primary_provider, secondary_provider],
@@ -738,8 +739,6 @@ class ToolboxManifestExtractor:
                 data_dir=data_dir,
             ),
         }
-        if candidate is not None:
-            envelope["fusion_candidate"] = candidate
         return envelope
 
     def _build_extraction_configuration(

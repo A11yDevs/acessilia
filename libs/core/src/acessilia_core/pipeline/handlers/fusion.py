@@ -47,7 +47,10 @@ from acessilia_core.manifest.toolbox_fusion_candidate import (
     FusionCandidateError,
     FusionCandidateStrategyUnsupportedError,
 )
-from acessilia_core.manifest.toolbox_fusion_candidate_records import TOOLBOX_PRODUCER
+from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+    TOOLBOX_PRODUCER,
+    storing_fusion_evidence,
+)
 from acessilia_core.pipeline.fusion_compare_answers import TableSelection
 from acessilia_core.pipeline.fusion_compare_evidence import decide, failure_result
 from acessilia_core.pipeline.fusion_compare_wire import (
@@ -574,7 +577,7 @@ def _handle_dual_provider_fusion_method(
     extraction (#804 F1b, MG-07).
 
     ``ToolboxRecoveryRequired`` suspends the job: automatic recovery admits no
-    new call. ``ToolboxOperationCancelled``, ``ToolboxProviderOutputInvalid``
+    new call, and evidence that cannot be written is not adopted. ``ToolboxOperationCancelled``, ``ToolboxProviderOutputInvalid``
     and ``FusionCandidateError`` propagate uncaught below: each is the
     input's own evidence failing on its own terms (cancellation, a provider's
     output failing its own published schema, a retained candidate failing its
@@ -627,27 +630,20 @@ def _handle_dual_provider_fusion_method(
     except (TypeError, ValueError) as exc:
         return MethodResult(success=False, validated=False, message=str(exc))
 
-    artifact = _persist_fusion_payload(
-        manifest,
-        payload,
-        obligation_id,
-        kind="fusion-payload",
-        data_dir=config.paths.data_dir,
-    )
-    _replace_manifest_with_fused_elements(manifest, elements)
-    artifacts = [artifact]
-    if source.candidate is not None:
-        # Distinct adoption evidence: the candidate identity is above, the
-        # adoption records which obligation consumed which verified candidate.
-        artifacts.append(
-            persist_fusion_adoption(
-                manifest,
-                source,
-                obligation_id,
-                payload_artifact=artifact,
-                data_dir=config.paths.data_dir,
-            )
+    # Every record is written before the manifest changes, so a failed write
+    # suspends the run without an adoption nobody could verify (#1254).
+    data_dir = config.paths.data_dir
+    with storing_fusion_evidence():
+        artifact = _persist_fusion_payload(
+            manifest, payload, obligation_id, kind="fusion-payload", data_dir=data_dir
         )
+        artifacts = [artifact]
+        if source.candidate is not None:
+            # Distinct adoption evidence: which obligation consumed which candidate.
+            artifacts.append(persist_fusion_adoption(
+                manifest, source, obligation_id, payload_artifact=artifact, data_dir=data_dir
+            ))
+    _replace_manifest_with_fused_elements(manifest, elements)
     return MethodResult(
         success=True,
         validated=True,

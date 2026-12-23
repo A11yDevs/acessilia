@@ -178,8 +178,13 @@ def persist_fusion_adoption(
     This is distinct from the candidate evidence the extractor published: the
     candidate says what the Toolbox produced, the adoption says Core consumed
     it for this obligation and payload. The fusion computation is not repeated;
-    only the verified retained candidate is referenced.
+    only the verified retained candidate is referenced. A candidate without a
+    retained record is refused, since nobody could verify the adoption later.
     """
+    if not (source.candidate or {}).get("record"):
+        raise FusionCandidateBindingError(
+            "A fusion candidate without a retained record cannot be adopted"
+        )
     content = json.dumps({
         "contract": "fusion-candidate@1",
         "producer": TOOLBOX_PRODUCER,

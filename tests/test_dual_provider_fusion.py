@@ -20,6 +20,9 @@ from acessilia_core.manifest.models import (
     SourceDocument,
 )
 from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
+from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+    FusionEvidenceNotStored,
+)
 from acessilia_core.pipeline.handlers.common import _missing_obligation
 from acessilia_core.pipeline.handlers.fusion import (
     _handle_dual_provider_fusion_method,
@@ -440,6 +443,36 @@ def test_pddl_does_not_replan_a_refused_dual_fusion_to_single_provider(
     assert [step.method for step in fusion_steps] == ["dual-provider-fusion"]
     assert fusion_steps[0].status == "failed"
     assert error.__name__ in (fusion_steps[0].message or "")
+
+
+def test_evidence_that_was_not_written_suspends_without_an_alternative_method(
+    tmp_path, monkeypatch
+):
+    """The typed error crosses the executor: no attempt, replan or fallback (#1254)."""
+    source = tmp_path / "source.pdf"
+    source.write_bytes(b"%PDF-test")
+    manifest = _make_manifest(tmp_path, source_path=source)
+    obligation = manifest.obligations[0]
+    obligation.admissible_methods.append("single-provider")
+    obligation.method_costs["single-provider"] = 20
+
+    def not_written(path, **_kwargs):
+        raise FusionEvidenceNotStored
+
+    monkeypatch.setattr(
+        "acessilia_core.pipeline.handlers.fusion._run_extract_fused", not_written
+    )
+    manifest.extractor.configuration["toolbox_provider"] = "docling"
+    executor = PddlAccessibilityOrchestrator._build_executor()
+    executor.registry = bind_run(executor.registry, core_config(), RunPorts.none())
+    _, plan = PlannerAgent().plan(manifest, selected_roots=["o-fuse"])
+    snapshots: list[dict] = []
+
+    with pytest.raises(FusionEvidenceNotStored):
+        executor.execute(plan, manifest, dry_run=False, on_step=snapshots.append)
+
+    assert manifest.obligations[0].attempts == []
+    assert all(not snapshot["replan_required"] for snapshot in snapshots)
 
 
 @pytest.mark.skipif(find_spec("agno") is None, reason="Agno não instalado")

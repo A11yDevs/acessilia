@@ -26,6 +26,7 @@ from fusion_candidate_support import (
     PUBLISHED_DOCSTRUCT_VERSION,
     case as fixture_case,
     extraction_envelope,
+    refuse_writes,
     result_for,
 )
 from operations_support import FakeOperations as _FakeOperations
@@ -42,6 +43,9 @@ from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
     _build_request as _production_request_for,
     acquire_fusion_candidate,
+)
+from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+    FusionEvidenceNotStored,
 )
 from acessilia_core.ports import operation_fingerprint
 from acessilia_sdk.toolbox import PROVIDER_DEFAULTS, ToolboxTimeout
@@ -271,6 +275,42 @@ def test_automatic_recovery_retrieves_the_retained_candidate_without_execution(
     # The producer's version is kept, and the journal identity does not depend on it.
     assert result["fusion_candidate"]["binding"]["versions"]["docstruct"] == docstruct
     assert operations.begins[0]["request_fingerprint"] == _expected_fingerprint()
+
+
+@pytest.mark.parametrize("refused", ["candidate-", "inputs-"])
+def test_a_run_whose_record_was_not_written_recovers_the_same_operation(
+    tmp_path, respx_mock, monkeypatch, refused
+):
+    """The answer arrived and only its local record failed (#1254): the journal
+    row is finished, so the recovery reads the same operation back, with no new
+    admission, and keeps the candidate's fingerprints and producer version."""
+    config = _config(tmp_path, verify_authority=True)
+    respx_mock.get(f"{BASE}/v1/operations/authority").respond(
+        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json={"authority_id": AUTHORITY}
+    )
+    execute = respx_mock.post(ENDPOINT).respond(
+        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json=_envelope("0.6.3")
+    )
+    read = respx_mock.get(RESULT).respond(
+        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json=_retained_payload("0.6.3")
+    )
+    first = FakeOperations()
+    with monkeypatch.context() as patch:
+        refuse_writes(patch, refused)
+        with pytest.raises(FusionEvidenceNotStored):
+            _run(tmp_path, config, operations=first)
+    assert first.finished == [(OPERATION, "finished", True)]
+
+    recovered = FakeOperations(authority=AUTHORITY, verify_authority=True)
+    with automatic_recovery():
+        result = _run(tmp_path, config, operations=recovered)
+
+    assert (execute.call_count, read.call_count) == (1, 1)
+    assert (
+        recovered.begins[0]["request_fingerprint"] == first.begins[0]["request_fingerprint"]
+    )
+    assert result["fusion_candidate"]["binding"] == _envelope("0.6.3")["document"]["binding"]
+    assert Path(result["fusion_reuse"]["path"]).is_file()
 
 
 @pytest.mark.parametrize(

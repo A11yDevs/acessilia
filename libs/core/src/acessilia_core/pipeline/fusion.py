@@ -83,7 +83,8 @@ async def extract_fused(
     for ``target_id`` (the obligation) and the request's content, so the same
     request is one operation however often the step runs. A fused payload
     carries ``fusion_candidate``: the verified candidate's evidence and, with
-    ``data_dir``, its retained record.
+    ``data_dir``, its retained record; a record that cannot be written raises
+    :class:`~acessilia_core.manifest.toolbox_fusion_candidate_records.FusionEvidenceNotStored`.
 
     Fallback: if one provider reports a Toolbox error, returns the other result
     and logs which provider failed. If both fail, logs both errors and raises
@@ -172,13 +173,13 @@ async def _fuse_in_toolbox(
     record = (
         persist_fusion_candidate(source_path, exchange, candidate, data_dir=data_dir)
         if data_dir is not None
-        else {}
+        else None
     )
     return {
         **fusion_payload_from_candidate(candidate),
         "fusion_candidate": {
             "evidence": fusion_candidate_evidence(candidate),
-            "record": record or None,
+            "record": record,
         },
     }
 

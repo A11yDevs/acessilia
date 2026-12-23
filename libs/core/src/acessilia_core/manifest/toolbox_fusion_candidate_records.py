@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from acessilia_core.config import FusionConfig, ToolboxConfig
 from acessilia_core.hashing import file_sha256
-from acessilia_core.logger import logger
 from acessilia_core.manifest.toolbox_fusion_candidate import (
     CONTRACT,
     canonical_json,
@@ -28,10 +29,33 @@ from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
     fusion_payload_from_candidate,
 )
 from acessilia_core.run_identity import fusion_reuse_identity
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 #: Who built the payload of a reuse record. A record without a producer was
 #: written by the local fusion the Core no longer has, and is never reused.
 TOOLBOX_PRODUCER = "toolbox-fusion-candidate"
+
+
+class FusionEvidenceNotStored(ToolboxRecoveryRequired):
+    """A verified fusion candidate, or evidence of its use, was not written.
+
+    The Toolbox's answer is good and only the local evidence is missing, so
+    this is neither a provider failure nor a reason to extract again or to use
+    another method: the run suspends with its journal, checkpoints and input
+    kept (#1254).
+    """
+
+    def __init__(self) -> None:
+        super().__init__("fusion_evidence_not_stored")
+
+
+@contextmanager
+def storing_fusion_evidence() -> Iterator[None]:
+    """Turn a failed local write into :class:`FusionEvidenceNotStored`."""
+    try:
+        yield
+    except OSError as exc:
+        raise FusionEvidenceNotStored from exc
 
 
 def candidate_result_bytes(result: bytes | str | dict[str, Any]) -> bytes:
@@ -54,8 +78,10 @@ def persist_fusion_candidate(
     The record is evidence for a later authorized consumption; writing it does
     not adopt the candidate. The raw result text is kept so the handler can
     recheck the retained digest without recomputing fusion (PR #266's warm
-    path). A write failure leaves the extraction without a candidate record,
-    and the planned fusion step then asks for a new candidate.
+    path).
+
+    Raises:
+        FusionEvidenceNotStored: The record could not be written.
     """
     result_bytes = candidate_result_bytes(exchange.result)
     evidence = fusion_candidate_evidence(candidate)
@@ -69,14 +95,9 @@ def persist_fusion_candidate(
     }).encode("utf-8")
     digest = hashlib.sha256(content).hexdigest()
     path = data_dir / "artifacts" / "fusion" / f"candidate-{digest[:16]}.json"
-    try:
+    with storing_fusion_evidence():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    except OSError:
-        logger.warning(
-            "Could not persist the fusion candidate; the run will need a new one"
-        )
-        return {}
     return {
         "path": str(path),
         "sha256": digest,
@@ -102,6 +123,9 @@ def persist_fusion_reuse(
 
     ``candidate`` is the :func:`persist_fusion_candidate` reference of the
     Toolbox candidate the payload came from.
+
+    Raises:
+        FusionEvidenceNotStored: The record could not be written.
     """
     record: dict[str, Any] = {
         "source_sha256": file_sha256(source_path),
@@ -113,12 +137,9 @@ def persist_fusion_reuse(
     content = json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8")
     digest = hashlib.sha256(content).hexdigest()
     path = data_dir / "artifacts" / "fusion" / f"inputs-{digest}.json"
-    try:
+    with storing_fusion_evidence():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    except OSError:
-        logger.warning("Could not persist fusion evidence; extraction will need to run again")
-        return {}
     return {"path": str(path), "sha256": digest}
 
 
@@ -134,7 +155,7 @@ def produce_dual_fusion(
     data_dir: Path,
     fusion_candidate_provider: Any,
     candidate_exchange: Any = None,
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """The fused payload, its reuse record and the retained candidate's claim.
 
     Nothing here adopts the candidate: bootstrap keeps the primary/routed
@@ -142,10 +163,9 @@ def produce_dual_fusion(
     caller already acquired under its own deadline (#1123); without it,
     ``fusion_candidate_provider`` is called once.
 
-    A candidate that was verified but could not be written still gives this
-    run its evidence, but no claim and no reuse record: a manifest must not
-    record a candidate it cannot later verify. The planned fusion step then
-    asks the Toolbox again.
+    The candidate and its reuse record are one unit: if either cannot be
+    written, :class:`FusionEvidenceNotStored` ends the extraction before any
+    manifest names a candidate that the planned step could not adopt.
     """
     invocation = FusionCandidateInvocation(
         primary_res=primary_result,
@@ -159,8 +179,6 @@ def produce_dual_fusion(
     record = persist_fusion_candidate(
         source_path, exchange, candidate, data_dir=data_dir
     )
-    if not record:
-        return fusion, {}, None
     reuse = persist_fusion_reuse(
         source_path,
         fusion,

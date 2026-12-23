@@ -24,6 +24,7 @@ from fusion_candidate_support import (
     case as fixture_case,
     exchange_for,
     extraction_envelope,
+    refuse_writes,
     result_for,
 )
 
@@ -45,6 +46,9 @@ from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
 )
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
     _build_request as _production_request_for,
+)
+from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+    FusionEvidenceNotStored,
 )
 from acessilia_core.pipeline.handlers import fusion as fusion_handlers
 from acessilia_core.ports import RunPorts
@@ -180,25 +184,31 @@ def test_extractor_prefers_the_candidate_and_never_runs_local_fusion(
 
 
 
-def test_a_candidate_that_cannot_be_written_is_used_but_not_claimed(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize("refused", ["candidate-", "inputs-"])
+def test_a_record_that_cannot_be_written_ends_the_extraction(
+    tmp_path, monkeypatch, refused
 ):
-    """The verified candidate still gives this run its evidence. The manifest
-    must not claim a record nobody can verify later, so the planned step asks
-    the Toolbox again."""
-    from acessilia_core.manifest import toolbox_fusion_candidate_records as records
+    """The candidate and its reuse record are one unit: whichever write fails,
+    no envelope reaches the manifest, so none names a candidate that the
+    planned step could not adopt. Once the disk works, the same answer does."""
+    config = _config(tmp_path)
+    with monkeypatch.context() as patch:
+        written = refuse_writes(patch, refused)
+        with pytest.raises(FusionEvidenceNotStored) as raised:
+            _run_extractor(tmp_path, config, _provider())
 
-    def forbidden(*_args, **_kwargs):
-        pytest.fail("the Core fused after a write failure")
+    assert raised.value.reason == "fusion_evidence_not_stored"
+    assert isinstance(raised.value.__cause__, OSError)
+    # The second case fails after the candidate itself was written.
+    assert [name.split("-")[0] for name in written] == (
+        [] if refused == "candidate-" else ["candidate"]
+    )
 
-    monkeypatch.setattr("docstruct.fusion.payload.fuse_extraction_payloads", forbidden)
-    monkeypatch.setattr(records, "persist_fusion_candidate", lambda *_a, **_k: {})
-    _, result = _run_extractor(tmp_path, _config(tmp_path), _provider())
-
-    assert result["fusion_stats"] == ITEM["expected_candidate"]["fusion_stats"]
-    assert result["fusion_evidence"] == ITEM["expected_candidate"]["fusion_evidence"]
-    assert "fusion_candidate" not in result
-    assert result["fusion_reuse"] == {}
+    source, result = _run_extractor(tmp_path, config, _provider())
+    outcome = fusion_handlers._handle_dual_provider_fusion_method(
+        _manifest(source, result, config), "o-fuse", config=config, ports=RunPorts.none()
+    )
+    assert outcome.success and outcome.validated
 
 
 def test_bootstrap_does_not_adopt_the_candidate(tmp_path):

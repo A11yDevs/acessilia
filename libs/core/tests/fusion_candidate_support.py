@@ -21,6 +21,26 @@ from acessilia_core.manifest import toolbox_fusion_candidate as fc
 from acessilia_sdk.toolbox.clients import ToolboxFusionCandidateClient
 from docstruct.fusion.payload import fuse_extraction_payloads
 
+
+def refuse_writes(monkeypatch, prefix: str) -> list[str]:
+    """Fail every ``Path.write_bytes`` to a file named ``prefix*``.
+
+    Returns the fusion records written meanwhile, by name.
+    """
+    written: list[str] = []
+    original = Path.write_bytes
+
+    def write_bytes(self, data):
+        if self.name.startswith(prefix):
+            raise OSError(28, "No space left on device")
+        if self.parent.name == "fusion":
+            written.append(self.name)
+        return original(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", write_bytes)
+    return written
+
+
 FIXTURES = Path(__file__).parent / "fixtures" / "fusion_candidate"
 
 #: The Docstruct version the current Toolbox publishes in ``binding.versions``.

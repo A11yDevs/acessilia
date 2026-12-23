@@ -1,9 +1,10 @@
 """The planned fusion step without a retained candidate (#804, 12D).
 
 ``dual-provider-fusion`` normally adopts the candidate the bootstrap retained.
-When there is none -- a manifest from an older version, or a candidate that
-could not be written -- both providers extract again and the Toolbox fuses, as
-one journaled operation per request. The Core never fuses in process.
+When there is none -- a manifest from an older version -- both providers extract
+again and the Toolbox fuses, as one journaled operation per request. The Core
+never fuses in process, and never adopts a candidate whose evidence it could not
+write.
 """
 
 from __future__ import annotations
@@ -15,7 +16,12 @@ from pathlib import Path
 import httpx
 import pytest
 from core_config_support import core_config
-from fusion_candidate_support import case, extraction_envelope, fake_fusion_candidate
+from fusion_candidate_support import (
+    case,
+    extraction_envelope,
+    fake_fusion_candidate,
+    refuse_writes,
+)
 from operations_support import FakeOperations
 
 from acessilia_core.hashing import file_sha256
@@ -29,6 +35,13 @@ from acessilia_core.manifest.models import (
     SourceDocument,
 )
 from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateError
+from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+    FusionEvidenceNotStored,
+)
+from acessilia_core.pipeline.handlers import (
+    fusion as fusion_handlers,
+    fusion_candidates,
+)
 from acessilia_core.pipeline.handlers.fusion import _handle_dual_provider_fusion_method
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox import ToolboxOperationCancelled, ToolboxProviderUnavailable
@@ -167,6 +180,38 @@ def test_a_refused_or_cancelled_candidate_keeps_its_type(
 
     assert [item.text for item in manifest.elements] == before
     assert len(fusion_candidate.requests) == 1
+
+
+@pytest.mark.parametrize("refused", ["candidate", "fusion-payload", "fusion-adoption"])
+def test_evidence_that_cannot_be_written_is_not_adopted(
+    tmp_path, respx_mock, monkeypatch, fusion_candidate, refused
+):
+    """No record, no adoption: the step suspends before the manifest changes,
+    without another method or a second request, and works once the disk does."""
+    _extraction(respx_mock)
+    manifest = _manifest(tmp_path)
+    before = manifest.model_dump()
+
+    with monkeypatch.context() as patch:
+        if refused == "candidate":
+            refuse_writes(patch, "candidate-")
+        else:
+            for module in (fusion_handlers, fusion_candidates):
+                original = module.write_atomic_artifact
+
+                def write(content, *, kind, _original=original, **options):
+                    if kind == refused:
+                        raise OSError(28, "No space left on device")
+                    return _original(content, kind=kind, **options)
+
+                patch.setattr(module, "write_atomic_artifact", write)
+        with pytest.raises(FusionEvidenceNotStored) as raised:
+            _run(tmp_path, manifest)
+
+    assert isinstance(raised.value.__cause__, OSError)
+    assert manifest.model_dump() == before
+    assert len(fusion_candidate.requests) == 1
+    assert _run(tmp_path, manifest).success
 
 
 def test_an_unavailable_capability_fails_the_method_without_an_effect(
