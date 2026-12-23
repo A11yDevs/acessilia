@@ -10,13 +10,10 @@ submissions and executions the fake saw, and the row the journal kept.
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 from contextlib import contextmanager
 from dataclasses import replace
 from types import SimpleNamespace
 
-import httpx
 import pytest
 import respx
 
@@ -47,128 +44,16 @@ from backend.services import (
 from backend.services.identified_recognition import JobIdentifiedRecognitions
 from backend.services.run_ports import service_run_ports
 from tests.core_config_support import toolbox_config
+from tests.identified_toolbox_support import IMAGES, URL, Toolbox, no_time, recognition
 from tests.journal_fault_support import COMMIT, READ, journal_fault
 from tests.pddl_support import build_element, build_manifest
 
-URL = "http://identified.test"
-AUTH = "tbx-identified-01"
 TASK = "identified-task"
-OPERATION = "X-Acessilia-Operation-Id"
-HEADERS = {"X-Acessilia-Authority-Id": AUTH}
-IMAGES = {name: b"\x89PNG\r\n\x1a\n" + name.encode() for name in ("formula-a", "formula-b")}
 SUSPENDED = pytest.raises(ToolboxRecoveryRequired)
 
 
 class Crash(BaseException):
     """The process ended here."""
-
-
-def recognition(latex: str) -> dict:
-    return {
-        "contract": "math-recognition@2", "outcome": "recognized",
-        "candidates": [{"latex": latex, "confidence": 0.7, "text_layer_agreement": None}],
-        "equation_number": {"label": "", "stripped_latex": ""},
-        "provenance": {
-            "capability": "math.recognize", "capability_version": 2, "provider": "fixture",
-            "provider_version": "1", "docstruct_version": "1", "cache_hit": False,
-            "recognition_mode": "remote_ocr",
-        },
-    }
-
-
-async def _no_time(_call: str) -> None:
-    """The answer comes at once."""
-
-
-class Toolbox:
-    """The durable profile: authority, artifacts, ``:submit``, status, result, cancel."""
-
-    def __init__(self, router: respx.MockRouter) -> None:
-        self.asynchronous = True
-        self.refusals = 0
-        self.refusal = {"admission_committed": False, "refusal_stage": "pre_admission"}
-        self.attempts: list[str] = []
-        self.lose_submit_response = False
-        self.pending_reads = 0
-        self.final = "finished"
-        self.error: dict | None = None
-        self.document = recognition("x + y")
-        self.before_submit = lambda: None
-        self.spend = _no_time
-        self.stored: set[str] = set()
-        self.submissions: list[str] = []
-        self.commands: dict[str, dict] = {}
-        self.cancelled: set[str] = set()
-        router.route(host="identified.test").mock(side_effect=self._answer)
-
-    async def _answer(self, request: httpx.Request) -> httpx.Response:
-        """The request takes effect when it arrives; the answer may be slow."""
-        response = self._handle(request)
-        name = request.url.path.replace(":", "/").rpartition("/")[2]
-        await self.spend(name if name in {"artifacts", "submit", "result", "cancel", "authority"} else "status")
-        return response
-
-    def _handle(self, request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        if path == "/v1/operations/authority":
-            return httpx.Response(200, headers=HEADERS, json={"authority_id": AUTH})
-        if path == "/v1/artifacts":
-            image = next(item for item in IMAGES.values() if item in request.read())
-            artifact = "sha256:" + hashlib.sha256(image).hexdigest()
-            self.stored.add(artifact)
-            return httpx.Response(200, json={"artifact_id": artifact})
-        if path.endswith(":submit"):
-            return self._submit(request)
-        operation = path.split("/")[3].split(":")[0]
-        if operation not in self.commands:
-            return self._refuse(404, "operation_not_found")
-        if path.endswith(":cancel"):
-            self.cancelled.add(operation)
-            return self._status(operation, 200)
-        if path.endswith("/result"):
-            return httpx.Response(200, headers=HEADERS, json={
-                **self._identity(operation), "status": "succeeded", "document": self.document,
-                "provenance": {"provider_version": "1"},
-            })
-        self.pending_reads -= 1
-        return self._status(operation, 200)
-
-    def _refuse(self, status: int, code: str, **details) -> httpx.Response:
-        return httpx.Response(status, headers=HEADERS, json={"code": code, "message": code, "details": details})
-
-    def _identity(self, operation: str) -> dict:
-        return {"contract_version": "operations.v1-candidate", "authority_id": AUTH, "operation_id": operation}
-
-    def _status(self, operation: str, http_status: int, **extra) -> httpx.Response:
-        state = "running" if self.pending_reads >= 0 and http_status == 200 else self.final
-        if operation in self.cancelled:
-            state = "cancelled"
-        if http_status == 202:
-            state = "queued"
-        return httpx.Response(http_status, headers=HEADERS, json={
-            **self._identity(operation), "state": state,
-            "terminal": state in {"finished", "failed", "cancelled"},
-            "cancel_requested": operation in self.cancelled, "error": self.error, **extra,
-        })
-
-    def _submit(self, request: httpx.Request) -> httpx.Response:
-        if not self.asynchronous:
-            return self._refuse(503, "operation_authority_unavailable")
-        operation = request.headers.get(OPERATION)
-        if operation is None:
-            return self._refuse(400, "invalid_input", field="operation_id")
-        self.before_submit()
-        self.attempts.append(operation)
-        if len(self.attempts) <= self.refusals:
-            return self._refuse(503, "operation_authority_unavailable", **self.refusal)
-        body = json.loads(request.content)
-        assert body["artifact_id"] in self.stored
-        self.submissions.append(operation)
-        replayed = operation in self.commands
-        assert self.commands.setdefault(operation, body) == body
-        if self.lose_submit_response:
-            raise httpx.ReadTimeout("response lost after admission")
-        return self._status(operation, 200 if replayed else 202, poll_after_ms=1)
 
 
 @pytest.fixture(autouse=True)
@@ -195,7 +80,7 @@ def port(cancelled=lambda: False, **config) -> JobIdentifiedRecognitions:
     return JobIdentifiedRecognitions(TASK, toolbox_config(**config), cancelled=cancelled)
 
 
-ELEMENTS = [build_element(name, "formula", text="s(t) = s0") for name in IMAGES]
+ELEMENTS = [build_element(name, "formula", text="s(t) = s0") for name in ("formula-a", "formula-b")]
 MANIFEST = build_manifest(ELEMENTS, [])
 
 
@@ -652,7 +537,7 @@ def test_a_slow_call_ends_with_the_wait_and_keeps_the_identity(
     assert row().operation_id == reserved and row().state == state
     assert len(toolbox.submissions) == submissions
 
-    toolbox.spend = _no_time
+    toolbox.spend = no_time
     with restarted() as recovered:
         (observation,) = recognize(recovered, prepare(recovered, no_render, ELEMENTS[:1]))
     assert toolbox.submissions == [observation.operation.operation_id] == [reserved]
@@ -684,7 +569,7 @@ def test_a_submission_is_not_started_at_the_end_of_the_wait(toolbox, monkeypatch
     assert suspended.value.reason == "operation_wait_timeout"
     assert toolbox.attempts == [] and row().state == "reserved" and row().submitted_at is None
 
-    toolbox.spend = _no_time
+    toolbox.spend = no_time
     with restarted() as recovered:
         recognize(recovered, prepare(recovered, no_render, ELEMENTS[:1]))
     assert len(toolbox.submissions) == 1

@@ -92,8 +92,8 @@ def recognize_provider_in_use(override: str | None = None) -> str:
     """The ``math.recognize@2`` provider a formula chain calls.
 
     ``override`` wins over ``TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER``, which wins
-    over the SDK's default. The SDK's ``make_client`` does not read this key
-    from the configuration, so the harness passes the result explicitly.
+    over the SDK's default, as in the client ``make_client`` builds from
+    :func:`client_config`. A run records this value.
     """
     return (
         override
@@ -220,7 +220,7 @@ def run_formula_chain(
         math = make_client(
             ToolboxMathClient,
             config,
-            recognize_v2_provider=recognize_provider_in_use(recognize_provider),
+            recognize_v2_provider=recognize_provider or None,
             transform_provider=transform_provider,
         )
         try:

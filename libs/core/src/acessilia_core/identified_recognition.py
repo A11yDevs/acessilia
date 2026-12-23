@@ -228,6 +228,15 @@ def _region(element: ManifestElement) -> dict[str, Any] | None:
     return element.provenance[0].model_dump(mode="json") if element.provenance else None
 
 
+def recognition_generation(manifest: ProcessingManifest, element: ManifestElement) -> str:
+    """The generation of the formula a recognition reads: source, content and region."""
+    return json_sha256({
+        "source_sha256": manifest.source.sha256,
+        "content_revision": content_revision(element),
+        "region": _region(element),
+    })
+
+
 def recognition_call_id(element: ManifestElement) -> str:
     """The stable identity of recognizing this formula as it is now.
 
@@ -272,11 +281,7 @@ def identified_recognition(
         target_id=element.id,
         manifest_id=manifest.manifest_id,
         manifest_revision=manifest.revision,
-        context_fingerprint=json_sha256({
-            "source_sha256": manifest.source.sha256,
-            "content_revision": content_revision(element),
-            "region": _region(element),
-        }),
+        context_fingerprint=recognition_generation(manifest, element),
         input_fingerprint=crop.artifact_id,
         capability_id=RECOGNIZE_CAPABILITY,
         capability_version=RECOGNIZE_V2_VERSION,
@@ -349,10 +354,20 @@ async def recognize_prepared(
     *,
     concurrency: int,
     plan_binding: PlanBinding | None = None,
+    on_observation: Callable[
+        [IdentifiedRecognition, CorrelatedObservation], Awaitable[None]
+    ] | None = None,
 ) -> list[CorrelatedObservation]:
-    """The observation of every prepared call, in order."""
+    """The observation of every prepared call, in order.
+
+    ``on_observation`` receives each one as soon as it arrives, whatever happens
+    to the others.
+    """
     async def recognize(request: IdentifiedRecognition) -> CorrelatedObservation:
-        return await run_blocking(port.recognize, request, plan_binding=plan_binding)
+        observation = await run_blocking(port.recognize, request, plan_binding=plan_binding)
+        if on_observation is not None:
+            await on_observation(request, observation)
+        return observation
 
     return await _bounded(requests, recognize, concurrency)
 
@@ -368,6 +383,7 @@ __all__ = [
     "identified_recognition",
     "prepare_recognitions",
     "recognition_call_id",
+    "recognition_generation",
     "recognize_prepared",
     "retained_preparation",
 ]

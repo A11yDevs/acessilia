@@ -10,7 +10,7 @@ import time
 import uuid
 import zipfile
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Coroutine, cast
@@ -262,6 +262,20 @@ class ApiJob:
     object_markers: bool | None = None
     #: Trusted restart recovery; a new user submission keeps its own identity.
     recovery: bool = False
+    #: Access scope of a job of the commitment pilot (ADR-0041), decided when the
+    #: job is created; None for every other job.
+    commitment_scope: str | None = None
+
+
+def durable_request(job: ApiJob) -> dict[str, Any]:
+    """What the job's durable record keeps; :func:`_job_from_record` reads it."""
+    payload = asdict(job)
+    payload["file_path"] = str(job.file_path)
+    payload["output_dir"] = str(job.output_dir) if job.output_dir else None
+    if job.commitment_scope is None:
+        # Absent, not null: a version without the pilot still reads the record.
+        del payload["commitment_scope"]
+    return payload
 
 
 def _job_from_record(record: dict[str, Any]) -> ApiJob:
@@ -766,7 +780,7 @@ class JobExecutor:
                 resumed=resumed,
                 config=job_config,
                 settings_snapshot=run_settings,
-                outcome=outcome, attempt_id=attempt_id)
+                outcome=outcome, attempt_id=attempt_id, commitment_scope=job.commitment_scope)
             state_manager.verificar_cancelamento(task_id)
 
             # Ensures the task exists in the state_manager even if

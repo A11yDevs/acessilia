@@ -854,6 +854,13 @@ msgstr ""
 "Skipped: obligation {obligation_id} now depends on {waiting}, still open;"
 " the replan orders them"
 
+msgid ""
+"Skipped: an accepted effect changed the state this plan was made from; "
+"the replan orders what is left"
+msgstr ""
+"Skipped: an accepted effect changed the state this plan was made from; "
+"the replan orders what is left"
+
 #, python-brace-format
 msgid ""
 "Obligation {obligation_id} depends on {missing}, removed during this "

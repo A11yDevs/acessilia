@@ -4,7 +4,7 @@
   "max_complexity": 15,
   "functions": {
     "backend/api/routes/jobs.py::submit_job": {
-      "complexity": 17
+      "complexity": 16
     },
     "backend/api/worker.py::JobExecutor.run": {
       "lines": 197,

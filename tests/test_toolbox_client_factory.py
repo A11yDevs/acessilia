@@ -147,8 +147,9 @@ def test_retries_come_from_settings(monkeypatch):
 # ── Parity with the factory before the move to the SDK (#402, step 1) ──────
 #
 # ``_legacy_kwargs`` is the constructor-argument logic make_toolbox_client had
-# before it delegated to acessilia_sdk.toolbox.make_client, kept here verbatim
-# as the reference. Every SDK client class is built both ways, under settings
+# before it delegated to acessilia_sdk.toolbox.make_client, kept here as the
+# reference; only the provider key of math.recognize@2, which is newer than the
+# move, was added. Every SDK client class is built both ways, under settings
 # that cover the cases the review of #402 listed, and must come out the same.
 
 import inspect  # noqa: E402
@@ -183,6 +184,7 @@ def _legacy_kwargs(client_cls, **overrides):
     }
     if issubclass(client_cls, ToolboxMathClient):
         kwargs["transform_provider"] = settings.toolbox_math_provider
+        kwargs["recognize_v2_provider"] = settings.toolbox_math_recognize_v2_provider
     if client_cls.timeout_key:
         kwargs["timeout_seconds"] = getattr(settings, client_cls.timeout_key)
     overrides = {key: value for key, value in overrides.items() if value is not None}

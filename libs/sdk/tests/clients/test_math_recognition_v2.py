@@ -11,15 +11,22 @@ tied to exactly one field and an empty or malformed answer can never be read as
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
 
-from acessilia_sdk.toolbox import ToolboxProviderOutputInvalid
+from acessilia_sdk.toolbox import (
+    PROVIDER_DEFAULTS,
+    ToolboxClientConfig,
+    ToolboxProviderOutputInvalid,
+    make_client,
+)
 from acessilia_sdk.toolbox.clients.math import (
     RECOGNIZE_LEGITIMATE_ABSENCE,
     RECOGNIZE_MAX_CANDIDATES,
@@ -198,6 +205,50 @@ def test_legitimate_absence_is_the_explicit_empty_result() -> None:
     assert result.recognized is False
     assert result.candidates == ()
     assert result.equation_number == {"label": "", "stripped_latex": ""}
+
+
+V1_KEY = "toolbox_math_recognize_provider"
+V2_KEY = "toolbox_math_recognize_v2_provider"
+
+
+@pytest.mark.parametrize(
+    ("providers", "option", "expected"),
+    [
+        ({V2_KEY: "configured"}, None, "configured"),
+        ({}, None, PROVIDER_DEFAULTS[V2_KEY]),
+        ({V2_KEY: ""}, None, PROVIDER_DEFAULTS[V2_KEY]),
+        ({V2_KEY: "configured"}, "explicit", "explicit"),
+        ({V1_KEY: "version-1", V2_KEY: "configured"}, None, "configured"),
+        ({V1_KEY: "version-1"}, None, PROVIDER_DEFAULTS[V2_KEY]),
+    ],
+    ids=["set", "missing", "empty", "explicit-option", "both-keys", "only-version-1-key"],
+)
+@pytest.mark.asyncio
+async def test_the_configured_provider_is_the_one_requested(
+    respx_mock, providers, option, expected
+) -> None:
+    route = respx_mock.post("http://localhost:8002/v1/capabilities/math.recognize:execute")
+    route.return_value = httpx.Response(200, json=RECOGNIZED)
+    config = ToolboxClientConfig(endpoints="http://localhost:8002", providers=providers)
+    client = make_client(ToolboxMathClient, config, recognize_v2_provider=option)
+    try:
+        await client.recognize_v2_result(artifact_id="sha256:abc123")
+    finally:
+        await client.close()
+
+    form = parse_qs(route.calls.last.request.content.decode())
+    assert (form["provider"], form["version"]) == ([expected], ["2"])
+
+
+def test_the_version_2_key_does_not_move_the_version_1_provider() -> None:
+    config = ToolboxClientConfig(
+        endpoints="http://localhost:8002", providers={V2_KEY: "configured"}
+    )
+
+    client = make_client(ToolboxMathClient, config)
+
+    assert client.provider == PROVIDER_DEFAULTS[V1_KEY]
+    asyncio.run(client.close())
 
 
 @pytest.mark.asyncio
