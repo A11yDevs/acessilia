@@ -29,25 +29,28 @@ follows.
 
 ## Reference point (#1106, D1)
 
-**Decision.** `reading_order` and `heading_gaps` describe the **extracted
-document, before** page routing, the split into slides and any other layout
-pass. Maintainer decision of 2026-12-23 on D1 of
-[#1106](https://github.com/A11yDevs/acessilia/issues/1106), recorded in
-[#1237](https://github.com/A11yDevs/acessilia/pull/1237). The
-rejected alternative was to describe the document after routing and layout.
+**Decision.** `reading_order` and `heading_gaps` describe the **final document,
+after** page routing, the split into slides and the other layout passes. This is
+D-F2-5, ratified by the maintainer on 2026-12-08 (cited as ratified in
+[#1117](https://github.com/A11yDevs/acessilia/issues/1117) and applied to
+[#1106](https://github.com/A11yDevs/acessilia/issues/1106) D1 in
+[#1130](https://github.com/A11yDevs/acessilia/issues/1130)) and confirmed on
+2026-12-23, recorded in
+[#1237](https://github.com/A11yDevs/acessilia/pull/1237). The rejected
+alternative was to describe the extracted document, before routing and layout.
 
-The Core already assumes this point, so its guards stay as they are: facts are
-dropped when routing replaces an element, reading order is refined locally in a
-presentation, and a heading-gap fact must still match the manifest when it is
-projected
-([correlation section](#correlation-with-the-final-representation-rv-01-rv-02-rv-03-rv-06)).
-
-**Pending on the Toolbox, before any publication.** Its private composition
+**The Toolbox already uses this point.** Its private composition
 ([`operations/bootstrap_facts.py` at `694179ec`](https://github.com/A11yDevs/acessilia-toolbox/blob/694179ec6d21c927fbefc62f1e54a07bb4b646c2/src/acessilia_toolbox/operations/bootstrap_facts.py))
-uses the opposite point: it only accepts the `final-elements` stage and is meant
-to run after routing and layout. It must change to the reference point above
-before a Toolbox revision publishes these facts. This decision neither publishes
-nor activates them.
+only accepts the `final-elements` stage, after routing and layout.
+
+**Pending on the Core, before any activation.** The Core reader does not meet the
+decided point: it receives the facts in the extraction envelope, before its own
+routing and layout passes run. It must obtain them through a call made after
+layout. Until then the current guards stay: facts are dropped when routing
+replaces an element, reading order is refined locally in a presentation, and a
+heading-gap fact must still match the manifest when it is projected
+([correlation section](#correlation-with-the-final-representation-rv-01-rv-02-rv-03-rv-06)).
+This decision neither publishes nor activates the facts.
 
 ## Inventory
 
@@ -82,9 +85,11 @@ sibling of `document`/`provenance`, the same placement `fusion_evidence`,
 Each field is independent and optional. `read_bootstrap_facts` never raises:
 a missing, version-mismatched or malformed block parses to the same `None`
 as an absent one, and the builder keeps today's local computation as the
-transitional fallback. This is the **minimal, explicit shape Core derives
-from what it needs**, proposed for the Toolbox team's publication; it is not
-itself a published contract and no shipped Toolbox revision emits it.
+transitional fallback. This is the **current state of the Core code**, not the
+target: facts carried by the extraction envelope describe the document before
+routing and layout, so this placement does not meet the
+[decided reference point](#reference-point-1106-d1). The shape is not a published
+contract and no shipped Toolbox revision emits it.
 
 ### Consumer change
 
@@ -143,9 +148,10 @@ For each of the three facts: one test with facts absent proves the default
 today, since no Toolbox response carries `bootstrap_facts` yet. A second
 test with facts present monkeypatches the matching `docstruct` function to
 raise on any call and proves the manifest still builds correctly from the
-facts alone -- this is the forward-looking proof that, once the Toolbox
-publishes the contract above, the local computation is retired without a
-code change here. A third test for reading order proves a facts/document
+facts alone -- this proves that the builder can retire the local computation
+when it is given the facts. Obtaining them at the
+[decided reference point](#reference-point-1106-d1) still needs a change to
+the Core reader. A third test for reading order proves a facts/document
 mismatch is rejected rather than silently applied.
 
 A fourth test proves the **cache/resume** boundary: reloading a manifest
@@ -264,8 +270,9 @@ default behavior with facts absent.
   merge groups, cross-slide split offsets) needs its own design pass with
   the Toolbox team. Treat this as an open decision for a follow-up slice of
   #804, not as settled scope here.
-- **Toolbox publication.** Blocked until the Toolbox composition follows the
-  [reference point](#reference-point-1106-d1) decided in #1106. No capability contract change has shipped in
+- **Toolbox publication and Core activation.** Activation is blocked until the
+  Core reader obtains the facts after layout, as the
+  [reference point](#reference-point-1106-d1) requires. No capability contract change has shipped in
   `acessilia-toolbox` for any of the three facts in this document. Until one
   does, every real run takes the facts-absent path exercised by this suite's
   first guard in each pair. This PR does not claim F1a complete; it is the
