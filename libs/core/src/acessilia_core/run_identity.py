@@ -160,7 +160,23 @@ def processing_identity(config: CoreConfig) -> dict[str, Any]:
     values = config_fields(config)
     identity = {name: _json_value(values[name]) for name in sorted(PROCESSING_FIELDS)}
     identity["toolbox.providers"] = _processing_providers(config.toolbox)
+    identity["fusion.candidate_enabled"] = _toolbox_fusion(config.fusion)
     return identity
+
+
+def _toolbox_fusion(fusion: FusionConfig) -> bool:
+    """Whether the Toolbox makes this run's fusion, as the identities record it.
+
+    ``candidate_enabled`` no longer chooses the producer (#804, 12D): in dual
+    mode the Toolbox always fuses, so the identity says so whatever the option
+    holds. A dual run stored while the option was false was fused by the Core
+    and stops matching; one stored while it was true still matches. A run in
+    another mode never fuses, so it keeps the configured value and everything
+    it stored before stays valid.
+    """
+    if fusion.mode == "dual":
+        return True
+    return fusion.candidate_enabled
 
 
 #: The deployment and providers every stage that calls the Toolbox depends on.
@@ -223,9 +239,9 @@ def fusion_reuse_identity(fusion: FusionConfig, toolbox: ToolboxConfig) -> dict[
     """What a stored fused extraction depends on: the fusion options, the
     deployment and providers that extracted it, and the strategy version.
 
-    ``candidate_enabled`` and ``fusion_candidate_provider`` (#1117) are part of
-    this identity so that toggling the Toolbox candidate seam, or changing its
-    provider, never reuses a record the other configuration produced: a
+    ``candidate_enabled`` (:func:`_toolbox_fusion`) and
+    ``fusion_candidate_provider`` (#1117) are part of this identity so that a
+    record the Core fused locally, or another provider's, is never reused: a
     mismatch simply misses the cache (``_reusable_fusion_payload_source``),
     the same way any other identity change does.
     """
@@ -236,7 +252,7 @@ def fusion_reuse_identity(fusion: FusionConfig, toolbox: ToolboxConfig) -> dict[
             "secondary_provider": fusion.secondary_provider,
             "apply_page_routes": fusion.apply_page_routes,
             "judge_max_pages": fusion.judge_max_pages,
-            "candidate_enabled": fusion.candidate_enabled,
+            "candidate_enabled": _toolbox_fusion(fusion),
         },
         "toolbox": {
             "base_url": toolbox.base_url,

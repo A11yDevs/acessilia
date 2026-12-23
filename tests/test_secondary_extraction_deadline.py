@@ -118,7 +118,7 @@ def test_without_a_primary_result_a_hung_secondary_still_fails(monkeypatch):
     assert time.monotonic() - started < 3
 
 
-def test_a_secondary_that_answers_in_time_is_fused(monkeypatch):
+def test_a_secondary_that_answers_in_time_is_fused(monkeypatch, fusion_candidate):
     payload = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
     payload["provider"] = "mineru"
     primary, _ = _clients(

@@ -2,6 +2,29 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.68 — every dual-provider fusion is made by the Toolbox (#804)
+
+With `FUSION_MODE=dual` the Core no longer fuses the two extractions in
+process: `document.fusion.candidate@1` is the only producer, for the bootstrap
+and for the `dual-provider-fusion` step. `FUSION_MODE=single`, the default, does
+not change.
+
+- There is no local fallback. A Toolbox without the capability, a failure, a
+  cancellation or an answer outside the contract is a typed error. The existing
+  degradation when one of the two extractions is missing does not change.
+- `FUSION_CANDIDATE_TOOLBOX_ENABLED` is deprecated and has no effect; setting it
+  to `false` logs a warning at startup.
+- A dual-provider job that an earlier version fused locally does not reuse that
+  fusion: resumed, it runs the extraction again; restarted automatically, it
+  suspends, since recovery admits no new call. Jobs in single mode, and dual
+  jobs the Toolbox had fused, keep every checkpoint.
+- The contract's limits now apply to every dual-provider document: 8 MiB per
+  request, 20,000 elements and 2,000 pages per provider.
+- `pipeline.fusion.fuse_extraction_payloads`, `fusion_policy_dict` and the
+  extractor's `fusion_policy` were removed: the contract runs only its default
+  strategy. The candidate's exchange types moved to
+  `manifest.toolbox_fusion_candidate_exchange`.
+
 ## 0.3.67 — the MP3 export is spoken by the Toolbox (#643)
 
 `audio_exporter.export_mp3` no longer synthesizes speech in process with

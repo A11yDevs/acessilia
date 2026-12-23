@@ -8,6 +8,14 @@ the Core's local fusion, comparison and normalizers are **not retired**. This
 slice prepares and guards the consumer so the switch is a bounded change once a
 maintainer-authorized capability is published.
 
+> **Status, 2026-12-23 (#804, 12D).** This is the record of the preparatory
+> slice. Since then the capability was published (#1117) and the Core's local
+> fusion was removed: with `FUSION_MODE=dual`, `document.fusion.candidate@1` is
+> the only producer, `FUSION_CANDIDATE_TOOLBOX_ENABLED` has no effect, and every
+> "local fallback" below is history. A missing capability, a failure, a
+> cancellation or an invalid answer is a typed error. The exchange types moved
+> from `pipeline/fusion.py` to `manifest/toolbox_fusion_candidate_exchange.py`.
+
 ## Baselines
 
 | Item | Revision |

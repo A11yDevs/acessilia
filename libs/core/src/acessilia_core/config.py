@@ -115,9 +115,9 @@ class FusionConfig:
     secondary_provider: str
     apply_page_routes: bool
     judge_max_pages: int
-    # Enable only after the Toolbox's document.fusion.candidate@1 capability
-    # (#804 F1b/C-01) is deployed; while False the dual-provider bootstrap
-    # keeps the local docstruct fusion as its only producer.
+    # Deprecated, without effect: in dual mode the Toolbox always fuses (#804).
+    # Outside dual mode the run identities still record it, so that what was
+    # stored before keeps matching (``run_identity._toolbox_fusion``).
     candidate_enabled: bool = False
 
 

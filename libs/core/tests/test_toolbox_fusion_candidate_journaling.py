@@ -6,9 +6,9 @@ headers reached the wire, ``verify_authority`` (ADR-0041) was bypassed, and an
 F9 automatic restart could never recover a retained candidate outcome -- it
 suspended with ``ToolboxRecoveryRequired("unverified_correlation")`` instead.
 
-The tests drive ``ToolboxManifestExtractor._fuse_dual_extractions`` with
-``candidate_enabled=True`` and a journal port double (the core suite cannot
-import the backend's implementation, ADR-0016). Where the SDK's own routing
+The tests drive ``ToolboxManifestExtractor._fuse_dual_extractions`` with a
+journal port double (the core suite cannot import the backend's
+implementation, ADR-0016). Where the SDK's own routing
 matters -- the ADR-0019 headers and the recovery GET -- the real
 ``ToolboxFusionCandidateClient`` runs against ``respx``.
 """
@@ -30,12 +30,13 @@ from fusion_candidate_support import (
 from operations_support import FakeOperations as _FakeOperations
 
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
+from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
+    FusionCandidateInvocation,
+)
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
     _build_request as _production_request_for,
     acquire_fusion_candidate,
 )
-from acessilia_core.pipeline import fusion as fusion_module
-from acessilia_core.pipeline.fusion import FusionCandidateInvocation
 from acessilia_core.ports import operation_fingerprint
 from acessilia_sdk.toolbox import PROVIDER_DEFAULTS, ToolboxTimeout
 from acessilia_sdk.toolbox.operation import (
@@ -73,7 +74,6 @@ def _config(tmp_path: Path, *, verify_authority: bool):
             "mode": "dual",
             "secondary_provider": "mineru",
             "apply_page_routes": False,
-            "candidate_enabled": True,
         },
         toolbox={"verify_authority": verify_authority},
         paths={"data_dir": tmp_path},
@@ -130,7 +130,7 @@ def _forbid_local_fusion(monkeypatch) -> None:
     def forbidden(*_args, **_kwargs):
         pytest.fail("the local fusion ran even though the candidate seam owed a result")
 
-    monkeypatch.setattr(fusion_module, "fuse_extraction_payloads", forbidden)
+    monkeypatch.setattr("docstruct.fusion.payload.fuse_extraction_payloads", forbidden)
 
 
 def _retained_payload() -> dict[str, Any]:
@@ -322,7 +322,6 @@ def _acquire(tmp_path: Path, *, budget: float, operations: FakeOperations):
             invocation.secondary_res,
             invocation.primary_provider,
             invocation.secondary_provider,
-            config.fusion,
             config.toolbox,
             budget=budget,
             operations=operations,

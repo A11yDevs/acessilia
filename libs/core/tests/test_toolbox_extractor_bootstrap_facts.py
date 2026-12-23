@@ -10,10 +10,8 @@ so it no longer correlates with the document actually being returned.
 These tests exercise the real ``apply_page_routes`` (``docstruct.fusion.payload.route_pages``)
 against small, controllable primary/secondary payloads, mirroring
 ``test_apply_page_routes_merges_routed_pages_unpaged_elements_and_summary``
-in ``test_core_simplification_characterization.py``. ``fuse_extraction_payloads``
-is monkeypatched so the result's ``fusion_evidence`` is exactly the page
-routing decisions each test cares about, without needing a full docstruct
-fusion computation unrelated to this guard.
+in ``test_core_simplification_characterization.py``. The Toolbox's candidate
+answers with exactly the page routing decisions each test cares about.
 """
 
 from __future__ import annotations
@@ -22,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from core_config_support import fusion_config, toolbox_config
+from fusion_candidate_support import FusionCandidateRecorder
 
-import acessilia_core.pipeline.fusion as fusion_module
 from acessilia_core.manifest.toolbox_bootstrap_facts import BOOTSTRAP_FACTS_KEY
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 
@@ -42,8 +40,8 @@ def _primary_result(*, with_bootstrap_facts: bool) -> dict[str, Any]:
                 {"page_number": 2, "width": 600.0, "height": 800.0, "element_ids": ["p-2"]},
             ],
             "elements": [
-                {"id": "p-1", "type": "paragraph", "text": "P1", "page_number": 1, "reading_order": 1},
-                {"id": "p-2", "type": "paragraph", "text": "P2 primary", "page_number": 2, "reading_order": 2},
+                {"id": "p-1", "type": "paragraph", "raw_label": "paragraph", "hierarchy_level": 0, "text": "P1", "page_number": 1, "reading_order": 1},
+                {"id": "p-2", "type": "paragraph", "raw_label": "paragraph", "hierarchy_level": 0, "text": "P2 primary", "page_number": 2, "reading_order": 2},
             ],
             "summary": {"page_count": 2, "element_count": 2, "element_types": {"paragraph": 2}},
         },
@@ -55,7 +53,7 @@ def _primary_result(*, with_bootstrap_facts: bool) -> dict[str, Any]:
 
 def _secondary_result(*, page_2_elements: bool) -> dict[str, Any]:
     elements = (
-        [{"id": "s-2", "type": "table", "text": "P2 secondary", "page_number": 2, "reading_order": 1}]
+        [{"id": "s-2", "type": "table", "raw_label": "table", "hierarchy_level": 0, "text": "P2 secondary", "page_number": 2, "reading_order": 1}]
         if page_2_elements
         else []
     )
@@ -64,18 +62,10 @@ def _secondary_result(*, page_2_elements: bool) -> dict[str, Any]:
 
 
 def _fuse(monkeypatch, *, evidence: list[dict[str, Any]]) -> None:
-    """Stand in for ``fuse_extraction_payloads``: only the routing decisions
-    in ``evidence`` matter to this guard, not a real fusion computation.
+    """The Toolbox's candidate with ``evidence`` as its page evidence: only the
+    routing decisions matter to this guard.
     """
-
-    def _fake(primary_res, secondary_res, *, primary_provider, secondary_provider, policy=None):
-        return {
-            "document": primary_res["document"],
-            "fusion_stats": {},
-            "fusion_evidence": {"pages": evidence},
-        }
-
-    monkeypatch.setattr(fusion_module, "fuse_extraction_payloads", _fake)
+    FusionCandidateRecorder(evidence=evidence).install(monkeypatch)
 
 
 def test_fuse_dual_extractions_strips_stale_bootstrap_facts_when_a_page_is_routed(

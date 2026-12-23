@@ -36,8 +36,9 @@ single, higher-quality block sequence.
 
 ### 1.2 Pipeline (`libs/core/src/acessilia_core/pipeline/fusion.py`)
 
-`extract_fused()` orchestrates the two providers and calls the pure
-`docstruct.fusion.merge_blocks()`:
+`extract_fused()` orchestrates the two providers and asks the Toolbox's
+`document.fusion.candidate@1` for the fusion (#804), which runs the pure
+`docstruct.fusion.merge_blocks()`. Steps 3 to 6 happen in the Toolbox:
 
 1. Extract with the **primary** provider (default `docling`).
 2. Extract with the **secondary** provider (default `mineru`), in parallel.
@@ -319,7 +320,7 @@ _handle_dual_provider_fusion_method (libs/core/src/acessilia_core/pipeline/handl
 acessilia_core.pipeline.fusion.extract_fused
    │  extracts with docling + mineru (parallel)
    ▼
-docstruct.fusion.merge_blocks (Tree Differ)
+Toolbox document.fusion.candidate@1: docstruct.fusion.merge_blocks (Tree Differ)
    │  returns fused markdown blocks
    ▼
 handler persists payload to data_dir/artifacts/fusion/<obligation_id>.json

@@ -23,21 +23,20 @@ from acessilia_core.manifest.toolbox_fusion_candidate import (
     fusion_candidate_evidence,
     verify_fusion_candidate,
 )
+from acessilia_core.manifest.toolbox_fusion_candidate_records import TOOLBOX_PRODUCER
 from acessilia_core.pipeline.handlers.common import write_atomic_artifact
 
 
 @dataclass(frozen=True)
 class FusionPayloadSource:
-    """A fused payload and the producer that built it.
+    """A payload and the Toolbox candidate it came from.
 
-    ``producer`` is ``"toolbox-fusion-candidate"`` when the payload came from
-    the published Toolbox contract or the transitional ``"core-local"`` when
-    Core's own fusion built it. ``candidate`` holds the candidate evidence and
-    its retained record for the adoption artifact; it is ``None`` locally.
+    ``candidate`` holds the candidate evidence and its retained record for the
+    adoption artifact; it is ``None`` when only one provider answered and there
+    was nothing to fuse.
     """
 
     payload: dict[str, Any]
-    producer: str
     candidate: dict[str, Any] | None = None
 
 
@@ -49,8 +48,8 @@ def reusable_fusion_record(manifest: ProcessingManifest) -> dict | None:
     """The retained fusion record, or ``None`` when this run never had one.
 
     A manifest that records a Toolbox candidate but no usable record is a
-    broken linkage, not permission to recompute fusion locally: the typed
-    failure is kept for the caller (MG-07). The local-producer path keeps its
+    broken linkage, not permission to fuse again: the typed failure is kept for
+    the caller (MG-07). A manifest without a recorded candidate keeps the
     historic ``None`` (run again) behavior.
     """
     ref = manifest.extractor.configuration.get("fusion_reuse") or {}
@@ -124,7 +123,7 @@ def verified_candidate_source(
     """Verify a retained Toolbox candidate without recomputing fusion.
 
     A corrupt, incompatible or stale candidate is refused with the contract's
-    typed failure; this never returns the local producer as a substitute.
+    typed failure.
     """
     data = read_candidate_record(record.get("candidate"))
     if data.get("source_sha256") != manifest.source.sha256:
@@ -162,7 +161,6 @@ def verified_candidate_source(
         raise FusionCandidateBindingError("The fusion candidate evidence is inconsistent")
     return FusionPayloadSource(
         payload=payload,
-        producer="toolbox-fusion-candidate",
         candidate={"evidence": evidence, "record": record.get("candidate")},
     )
 
@@ -184,7 +182,7 @@ def persist_fusion_adoption(
     """
     content = json.dumps({
         "contract": "fusion-candidate@1",
-        "producer": source.producer,
+        "producer": TOOLBOX_PRODUCER,
         "obligation_id": obligation_id,
         "candidate": source.candidate,
         "payload_artifact": payload_artifact.id,

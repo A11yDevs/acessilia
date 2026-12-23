@@ -1,13 +1,12 @@
 """Production ``FusionCandidateProvider``: the Toolbox ``document.fusion.candidate@1``
 capability (#804 F1b, C-01, issue #1117).
 
-This is the real cross-process binding :mod:`acessilia_core.manifest.toolbox_fusion_candidate`'s
-module docstring described as missing: :func:`make_toolbox_fusion_candidate_provider`
-builds a :data:`~acessilia_core.pipeline.fusion.FusionCandidateProvider` that sends
-the two already-extracted sources to the published capability and returns the
-exchange for :func:`~acessilia_core.pipeline.fusion.consume_fusion_candidate` to
-verify. It never adopts the candidate itself: the caller (``ToolboxManifestExtractor``)
-decides whether and when to retain or adopt it, same as any other injected provider.
+The only producer of a dual-provider fusion (#804, 12D).
+:class:`ToolboxFusionCandidateProvider` sends the two already-extracted sources
+to the published capability and returns the exchange for
+:func:`~acessilia_core.manifest.toolbox_fusion_candidate_exchange.consume_fusion_candidate` to verify. It
+never adopts the candidate itself: bootstrap only retains it, and the planned
+``dual-provider-fusion`` step decides whether to adopt it.
 
 The call is a journaled remote operation like the extraction calls (#1124):
 its slot, sealed request fingerprint and authority binding come from
@@ -24,19 +23,13 @@ not affect verification, which rebinds strictly to the retained request object
 (``consume_fusion_candidate``); they only need to be stable, non-empty strings.
 
 A Toolbox transport or client construction/configuration failure (timeout,
-unavailable instance, invalid client config, contract violation, cancellation)
-propagates with its original exception type, unconverted:
-:func:`~acessilia_core.manifest.toolbox_fusion_candidate_records.produce_dual_fusion`
-catches nothing from this seam, and any provider failure while enabled stays
-terminal, never a silent local fallback (#804 MG-07; confirmed by
-``test_provider_error_does_not_fall_back_to_local_fusion`` and
-``test_cancellation_propagates_without_local_fusion``, #1108). A malformed
-envelope -- the one failure genuinely internal to this module, not the
-transport -- is reported as
-:class:`~acessilia_core.manifest.toolbox_fusion_candidate.FusionCandidateError`,
-which is just as terminal here: nothing in this seam ever returns ``None``
-after a failed attempt, since ``None`` is reserved for "no provider injected
-with ``FusionConfig.candidate_enabled=False``" (absent/disabled).
+unavailable instance, missing capability, invalid client config, contract
+violation, cancellation) propagates with its original exception type. A
+malformed envelope -- the one failure genuinely internal to this module, not
+the transport -- is reported as
+:class:`~acessilia_core.manifest.toolbox_fusion_candidate.FusionCandidateError`.
+Every one of them is terminal: the Core has no local fusion to fall back to
+(#804 MG-07), and nothing in this seam answers ``None``.
 
 Since #1123 the provider has two forms. :meth:`ToolboxFusionCandidateProvider.fetch`
 awaits the request on the caller's loop, so the extraction-wide deadline and a
@@ -53,7 +46,7 @@ import inspect
 from dataclasses import dataclass
 from typing import Any
 
-from acessilia_core.config import FusionConfig, ToolboxConfig
+from acessilia_core.config import ToolboxConfig
 from acessilia_core.deadline import within
 from acessilia_core.manifest.toolbox_fusion_candidate import (
     CONTRACT,
@@ -62,7 +55,7 @@ from acessilia_core.manifest.toolbox_fusion_candidate import (
     digest,
     fingerprint_bytes,
 )
-from acessilia_core.pipeline.fusion import (
+from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
     FusionCandidateExchange,
     FusionCandidateInvocation,
     FusionCandidateProvider,
@@ -73,6 +66,7 @@ from acessilia_core.ports import (
     operation_fingerprint,
     remote_operation,
 )
+from acessilia_core.remote_call_correlation import call_target_slot
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxFusionCandidateClient
@@ -84,9 +78,9 @@ _REVISION = "1"
 #: The capability id the SDK client and the operation journal name.
 _CAPABILITY = "document.fusion.candidate"
 
-#: The journal slot of the one candidate call per extraction (ADR-0019). Fixed,
-#: not per-request: a retry or a resumed job must find the row the original
-#: attempt reserved, and one extraction makes at most one candidate call.
+#: The journal slot of the bootstrap's one candidate call per extraction
+#: (ADR-0019). Fixed, not per-request: a retry or a resumed job must find the
+#: row the original attempt reserved.
 _CANDIDATE_OPERATION_SLOT = CallOperationSlot("fusion_candidate")
 
 
@@ -119,10 +113,26 @@ def _build_request(invocation: FusionCandidateInvocation) -> dict[str, Any]:
     }
 
 
+def _slot(request: dict[str, Any], target_id: str | None) -> CallOperationSlot:
+    """The call's journal slot: the bootstrap's, or a planned step's own.
+
+    A planned step that extracts both providers again is another logical call
+    (#804, 12D): its slot names the obligation and the request's content, so it
+    neither meets the bootstrap's row nor conflicts with an earlier attempt of
+    the same step that read different extractions.
+    """
+    if target_id is None:
+        return _CANDIDATE_OPERATION_SLOT
+    return call_target_slot(
+        f"{_CAPABILITY}@1:{target_id}", request["context"]["input_digest"]
+    )
+
+
 async def _fetch_candidate(
     toolbox: ToolboxConfig,
     request: dict[str, Any],
     operations: RemoteOperations | None,
+    target_id: str | None,
 ) -> dict[str, Any]:
     client = make_toolbox_client(ToolboxFusionCandidateClient, toolbox)
     try:
@@ -141,7 +151,7 @@ async def _fetch_candidate(
         # confirmation runs when the run opted into it.
         with remote_operation(
             operations,
-            _CANDIDATE_OPERATION_SLOT,
+            _slot(request, target_id),
             authority=getattr(client, "authority_id", None),
             capability=_CAPABILITY,
             request_fingerprint=fingerprint,
@@ -173,16 +183,20 @@ class ToolboxFusionCandidateProvider:
     """The production provider bound to one Toolbox config (#1117, #1123).
 
     It is callable, so it satisfies
-    :data:`~acessilia_core.pipeline.fusion.FusionCandidateProvider` for direct
+    :data:`~acessilia_core.manifest.toolbox_fusion_candidate_exchange.FusionCandidateProvider` for direct
     synchronous callers: ``__call__`` bridges the request through
     :func:`~acessilia_sdk.runtime.run_sync`. :meth:`fetch` is the awaitable
     form the extractor uses inside its running event loop: it awaits the HTTP
     request directly, so a deadline or cancellation interrupts it instead of
-    blocking the loop until a worker thread answers.
+    blocking the loop until a worker thread answers. ``operations`` is the
+    job's registry of remote calls (ADR-0019), ``None`` outside a job;
+    ``target_id`` is the obligation a planned step fuses for, ``None`` for the
+    bootstrap.
     """
 
     toolbox: ToolboxConfig
     operations: RemoteOperations | None = None
+    target_id: str | None = None
 
     def __call__(self, invocation: FusionCandidateInvocation) -> FusionCandidateExchange:
         """The synchronous protocol; blocks the caller's loop, if any, until done."""
@@ -194,54 +208,28 @@ class ToolboxFusionCandidateProvider:
         """Await the capability once; every failure keeps its original type."""
         request = _build_request(invocation)
         return _exchange(
-            request, await _fetch_candidate(self.toolbox, request, self.operations)
+            request,
+            await _fetch_candidate(
+                self.toolbox, request, self.operations, self.target_id
+            ),
         )
-
-
-def make_toolbox_fusion_candidate_provider(
-    toolbox: ToolboxConfig,
-    operations: RemoteOperations | None = None,
-) -> FusionCandidateProvider:
-    """A :data:`FusionCandidateProvider` bound to ``toolbox`` for one extraction call.
-
-    Builds and closes its own Toolbox client per invocation, matching the
-    extractor's existing per-call client lifecycle (``extract()``'s primary
-    and secondary structure clients). ``operations`` is the job's registry of
-    remote calls (ADR-0019): the candidate call is journaled in it like the
-    extraction calls, so F9 automatic recovery can retrieve a retained
-    outcome and the call carries the correlation headers. ``None`` (outside a
-    job) keeps the call journal-free. Never returns ``None`` once called: a
-    failing or unavailable capability raises instead, with its original SDK
-    exception type for a transport failure, so a provider error stays
-    terminal rather than a silent local fallback (module docstring, #804
-    MG-07). ``None`` is only ever produced by the *caller* choosing not to
-    build this provider at all (absent/disabled, #1117).
-    """
-    return ToolboxFusionCandidateProvider(toolbox, operations)
 
 
 def effective_fusion_candidate_provider(
     explicit: FusionCandidateProvider | None,
-    fusion_config: FusionConfig,
     toolbox_config: ToolboxConfig,
     operations: RemoteOperations | None = None,
-) -> FusionCandidateProvider | None:
-    """The seam ``_fuse_dual_extractions`` passes to the candidate producer.
+) -> FusionCandidateProvider:
+    """The provider of a dual run's fusion: ``explicit``, or the Toolbox's.
 
     An explicit ``fusion_candidate_provider`` (tests, advanced callers) always
-    wins. Otherwise the run's own ``fusion_config`` -- not a value fixed at
-    construction -- decides: only a dual-provider bootstrap run with
-    ``candidate_enabled`` set (#804 F1b/C-01, #1117) gets a real Toolbox-backed
-    provider, built fresh from this call's ``toolbox_config`` the same way the
-    primary/secondary structure clients are, and bound to the job's
-    ``operations`` registry (#1124). ``None`` (the default) keeps today's
-    local fusion as the only producer, unchanged.
+    wins. Otherwise the run's own ``toolbox_config`` gets a provider bound to
+    the job's ``operations`` registry (#1124), built fresh like the structure
+    clients. ``FusionConfig.candidate_enabled`` no longer takes part (#804).
     """
     if explicit is not None:
         return explicit
-    if not fusion_config.candidate_enabled:
-        return None
-    return make_toolbox_fusion_candidate_provider(toolbox_config, operations)
+    return ToolboxFusionCandidateProvider(toolbox_config, operations)
 
 
 async def acquire_fusion_candidate(
@@ -250,32 +238,25 @@ async def acquire_fusion_candidate(
     secondary_result: dict[str, Any],
     primary_provider: str,
     secondary_provider: str,
-    fusion_config: FusionConfig,
     toolbox_config: ToolboxConfig,
     *,
     budget: float,
     operations: RemoteOperations | None = None,
-) -> FusionCandidateExchange | None:
+) -> FusionCandidateExchange:
     """Acquire one candidate for an async extraction, bounded by ``budget`` (#1123).
 
     ``explicit`` is ``ToolboxManifestExtractor.fusion_candidate_provider``;
-    :func:`effective_fusion_candidate_provider` decides whether a candidate is
-    acquired at all: ``None`` (absent or disabled) returns ``None`` without any
-    I/O, the only case that yields no candidate. The production provider awaits
+    :func:`effective_fusion_candidate_provider` resolves it. The production
+    provider awaits
     its request directly and an injected async provider is awaited, so
     expiring ``budget`` (or cancelling the extraction) interrupts the wait
     instead of blocking the event loop; an injected synchronous provider runs
     on a worker thread, never on the loop (a thread cannot be interrupted, so
     on expiry it is left to finish while the caller raises ``ToolboxTimeout``).
-    A failure raises: nothing here
-    falls back to the local ``fuse_extraction_payloads`` / ``extract_fused``
-    producer (#804 MG-07), and ``budget`` expiring is a ``ToolboxTimeout``.
+    A failure raises: nothing else fuses (#804 MG-07), and ``budget`` expiring
+    is a ``ToolboxTimeout``.
     """
-    provider = effective_fusion_candidate_provider(
-        explicit, fusion_config, toolbox_config, operations
-    )
-    if provider is None:
-        return None
+    provider = effective_fusion_candidate_provider(explicit, toolbox_config, operations)
     invocation = FusionCandidateInvocation(
         primary_res=primary_result,
         secondary_res=secondary_result,
@@ -304,5 +285,4 @@ __all__ = [
     "ToolboxFusionCandidateProvider",
     "acquire_fusion_candidate",
     "effective_fusion_candidate_provider",
-    "make_toolbox_fusion_candidate_provider",
 ]

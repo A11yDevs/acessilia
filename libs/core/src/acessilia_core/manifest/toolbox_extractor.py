@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import json
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -30,9 +30,9 @@ from acessilia_core.manifest.toolbox_extractor_outcomes import (
 )
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
     acquire_fusion_candidate,
+    effective_fusion_candidate_provider,
 )
 from acessilia_core.manifest.toolbox_fusion_candidate_records import (
-    CANDIDATE_NOT_ACQUIRED as _CANDIDATE_NOT_ACQUIRED,
     produce_dual_fusion as _produce_dual_fusion_record,
 )
 from acessilia_core.ports import (
@@ -58,8 +58,9 @@ from acessilia_sdk.toolbox import (
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
 
 if TYPE_CHECKING:
-    from acessilia_core.pipeline.fusion import FusionCandidateProvider
-    from docstruct.policy import FusionPolicy
+    from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
+        FusionCandidateProvider,
+    )
 
 
 @dataclass(frozen=True)
@@ -175,7 +176,6 @@ class ToolboxManifestExtractor:
         client: ToolboxStructureClient | None = None,
         artifact_client: ToolboxArtifactClient | None = None,
         enable_ocr: bool = True,
-        fusion_policy: FusionPolicy | None = None,
         fusion_candidate_provider: FusionCandidateProvider | None = None,
     ) -> None:
         # Clients passed in are reused and left open. Otherwise each extraction
@@ -184,12 +184,8 @@ class ToolboxManifestExtractor:
         self._client = client
         self._artifact_client = artifact_client
         self.enable_ocr = enable_ocr
-        # Policy for FUSION_MODE=dual; None keeps the fusion stack's default.
-        self.fusion_policy = fusion_policy
         # The ``fusion-candidate@1`` seam (#804 F1b/C-01, #1117). An explicit
-        # value always wins (tests, advanced callers); otherwise the per-call
-        # ``fusion_config.candidate_enabled`` decides, via
-        # ``effective_fusion_candidate_provider`` (same-named module).
+        # value wins (tests, advanced callers); otherwise the Toolbox fuses.
         self.fusion_candidate_provider = fusion_candidate_provider
 
     def extract(
@@ -548,7 +544,6 @@ class ToolboxManifestExtractor:
                 secondary_result,
                 primary_provider,
                 secondary_provider,
-                fusion_config,
                 toolbox_config,
                 budget=_secondary_budget(toolbox_config, started_clock),
                 operations=operations,
@@ -693,14 +688,11 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         data_dir: Path,
         operations: RemoteOperations | None = None,
-        candidate_exchange: Any = _CANDIDATE_NOT_ACQUIRED,
+        candidate_exchange: Any = None,
     ) -> dict[str, Any]:
-        from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
-            effective_fusion_candidate_provider,
-        )
-        from acessilia_core.pipeline.fusion import apply_page_routes, fusion_policy_dict
+        from acessilia_core.pipeline.fusion import apply_page_routes
 
-        fusion, reuse, candidate, candidate_ref = _produce_dual_fusion_record(
+        fusion, reuse, candidate = _produce_dual_fusion_record(
             primary_result,
             secondary_result,
             source_path=source_path,
@@ -709,11 +701,8 @@ class ToolboxManifestExtractor:
             fusion_config=fusion_config,
             toolbox_config=toolbox_config,
             data_dir=data_dir,
-            fusion_policy=self.fusion_policy,
-            fusion_policy_record=fusion_policy_dict(self.fusion_policy),
             fusion_candidate_provider=effective_fusion_candidate_provider(
                 self.fusion_candidate_provider,
-                fusion_config,
                 toolbox_config,
                 operations,
             ),
@@ -746,14 +735,7 @@ class ToolboxManifestExtractor:
             ),
         }
         if candidate is not None:
-            from acessilia_core.manifest.toolbox_fusion_candidate import (
-                fusion_candidate_evidence,
-            )
-
-            envelope["fusion_candidate"] = {
-                **fusion_candidate_evidence(candidate),
-                "record": candidate_ref,
-            }
+            envelope["fusion_candidate"] = candidate
         return envelope
 
     def _build_extraction_configuration(
@@ -773,7 +755,9 @@ class ToolboxManifestExtractor:
         config: dict[str, Any] = {
             "fusion": result.get("fusion"),
             "fusion_reuse": result.get("fusion_reuse"),
-            "fusion_policy": asdict(self.fusion_policy) if self.fusion_policy else None,
+            # The contract runs only its default strategy; the key stays for
+            # the readers of older manifests.
+            "fusion_policy": None,
             "ocr": self.enable_ocr,
             "table_structure": True,
             "remote_services": True,

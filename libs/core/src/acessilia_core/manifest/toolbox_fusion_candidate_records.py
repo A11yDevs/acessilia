@@ -2,9 +2,8 @@
 
 Kept separate from :mod:`acessilia_core.manifest.toolbox_extractor` so the
 extractor stays within the module-size limit and the candidate evidence has one
-cohesive home. Nothing here adopts a candidate or registers a transport: when
-the injected provider is absent the local producer is the explicit transitional
-fallback.
+cohesive home. Nothing here adopts a candidate, registers a transport or fuses:
+the Toolbox is the only producer (#804).
 """
 
 from __future__ import annotations
@@ -17,12 +16,25 @@ from typing import Any
 from acessilia_core.config import FusionConfig, ToolboxConfig
 from acessilia_core.hashing import file_sha256
 from acessilia_core.logger import logger
+from acessilia_core.manifest.toolbox_fusion_candidate import (
+    CONTRACT,
+    canonical_json,
+    fingerprint_bytes,
+    fusion_candidate_evidence,
+)
+from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
+    FusionCandidateInvocation,
+    consume_fusion_candidate,
+    fusion_payload_from_candidate,
+)
 from acessilia_core.run_identity import fusion_reuse_identity
+
+#: Who built the payload of a reuse record. A record without a producer was
+#: written by the local fusion the Core no longer has, and is never reused.
+TOOLBOX_PRODUCER = "toolbox-fusion-candidate"
 
 
 def candidate_result_bytes(result: bytes | str | dict[str, Any]) -> bytes:
-    from acessilia_core.manifest.toolbox_fusion_candidate import canonical_json
-
     if isinstance(result, bytes):
         return result
     if isinstance(result, str):
@@ -42,16 +54,9 @@ def persist_fusion_candidate(
     The record is evidence for a later authorized consumption; writing it does
     not adopt the candidate. The raw result text is kept so the handler can
     recheck the retained digest without recomputing fusion (PR #266's warm
-    path). A write failure leaves the extraction without a candidate record:
-    the run then behaves as it did before the candidate seam existed.
+    path). A write failure leaves the extraction without a candidate record,
+    and the planned fusion step then asks for a new candidate.
     """
-    from acessilia_core.manifest.toolbox_fusion_candidate import (
-        CONTRACT,
-        canonical_json,
-        fingerprint_bytes,
-        fusion_candidate_evidence,
-    )
-
     result_bytes = candidate_result_bytes(exchange.result)
     evidence = fusion_candidate_evidence(candidate)
     content = canonical_json({
@@ -83,12 +88,10 @@ def persist_fusion_candidate(
 def persist_fusion_reuse(
     source_path: Path,
     payload: dict,
-    policy: dict,
     *,
     data_dir: Path,
     identity: dict,
-    candidate: dict | None = None,
-    producer: str = "core-local",
+    candidate: dict,
 ) -> dict:
     """Store a fused extraction for the dual-provider fusion handler to reuse.
 
@@ -97,21 +100,16 @@ def persist_fusion_reuse(
     the deployment and providers, the strategy version), and the handler
     reuses the payload only for a run with the same identity (#544).
 
-    ``candidate`` is the :func:`persist_fusion_candidate` reference when the
-    payload came from the Toolbox contract; ``producer`` names which producer
-    built it (``"toolbox-fusion-candidate"`` or the transitional
-    ``"core-local"``). A local record keeps its historic exact shape; the
-    additive fields appear only for the candidate producer.
+    ``candidate`` is the :func:`persist_fusion_candidate` reference of the
+    Toolbox candidate the payload came from.
     """
     record: dict[str, Any] = {
         "source_sha256": file_sha256(source_path),
         "identity": identity,
-        "policy": policy,
         "payload": payload,
+        "producer": TOOLBOX_PRODUCER,
+        "candidate": candidate,
     }
-    if candidate is not None or producer != "core-local":
-        record["producer"] = producer
-        record["candidate"] = candidate
     content = json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8")
     digest = hashlib.sha256(content).hexdigest()
     path = data_dir / "artifacts" / "fusion" / f"inputs-{digest}.json"
@@ -124,13 +122,6 @@ def persist_fusion_reuse(
     return {"path": str(path), "sha256": digest}
 
 
-#: The caller acquired the candidate already (possibly none) on its own event
-#: loop, bounded by the extraction deadline (#1123). The synchronous producer
-#: must then not acquire it again -- a second call would repeat the remote work
-#: -- while ``None`` still means "acquisition ran and there is no candidate".
-CANDIDATE_NOT_ACQUIRED = object()
-
-
 def produce_dual_fusion(
     primary_result: dict[str, Any],
     secondary_result: dict[str, Any],
@@ -141,84 +132,40 @@ def produce_dual_fusion(
     fusion_config: FusionConfig,
     toolbox_config: ToolboxConfig,
     data_dir: Path,
-    fusion_policy: Any,
-    fusion_policy_record: dict,
     fusion_candidate_provider: Any,
-    candidate_exchange: Any = CANDIDATE_NOT_ACQUIRED,
-) -> tuple[dict[str, Any], dict[str, Any], Any | None, dict[str, Any] | None]:
-    """Build the candidate/payload and its reuse record for one dual run.
+    candidate_exchange: Any = None,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
+    """The fused payload, its reuse record and the retained candidate's claim.
 
-    The Toolbox candidate is preferred when the injected seam returns one; the
-    local producer is the explicit transitional fallback otherwise. Neither
-    path adopts the candidate: both only return payload and evidence for the
-    caller, and bootstrap keeps the primary/routed result authoritative.
+    Nothing here adopts the candidate: bootstrap keeps the primary/routed
+    result authoritative. ``candidate_exchange`` is the exchange an async
+    caller already acquired under its own deadline (#1123); without it,
+    ``fusion_candidate_provider`` is called once.
 
-    ``candidate_exchange`` is the already-acquired exchange from an async
-    caller: when given (even ``None``), ``fusion_candidate_provider`` is not
-    called, so the remote acquisition happens once, under the caller's
-    deadline (#1123).
+    A candidate that was verified but could not be written still gives this
+    run its evidence, but no claim and no reuse record: a manifest must not
+    record a candidate it cannot later verify. The planned fusion step then
+    asks the Toolbox again.
     """
-    from acessilia_core.pipeline.fusion import (
-        FusionCandidateInvocation,
-        consume_fusion_candidate,
-        fuse_extraction_payloads,
-        fusion_payload_from_candidate,
-    )
-
     invocation = FusionCandidateInvocation(
         primary_res=primary_result,
         secondary_res=secondary_result,
         primary_provider=primary_provider,
         secondary_provider=secondary_provider,
     )
-    if candidate_exchange is CANDIDATE_NOT_ACQUIRED:
-        exchange = (
-            fusion_candidate_provider(invocation)
-            if fusion_candidate_provider is not None
-            else None
-        )
-    else:
-        exchange = candidate_exchange
-    candidate = None
-    candidate_ref: dict[str, Any] | None = None
-    if exchange is not None:
-        candidate = consume_fusion_candidate(exchange, invocation)
-        candidate_ref = persist_fusion_candidate(
-            source_path, exchange, candidate, data_dir=data_dir
-        )
-        if not candidate_ref:
-            # The candidate was verified but could not be retained. Use the
-            # explicit local producer rather than leave a manifest that
-            # records a candidate it cannot later verify.
-            candidate = None
-    identity = fusion_reuse_identity(fusion_config, toolbox_config)
-    if candidate is not None:
-        fusion = fusion_payload_from_candidate(candidate)
-        reuse = persist_fusion_reuse(
-            source_path,
-            fusion,
-            fusion_policy_record,
-            data_dir=data_dir,
-            identity=identity,
-            candidate=candidate_ref,
-            producer="toolbox-fusion-candidate",
-        )
-        return fusion, reuse, candidate, candidate_ref
-    # Transitional producer: no public Toolbox fusion capability exists yet, so
-    # the local composition remains the only real path.
-    fusion = fuse_extraction_payloads(
-        primary_result,
-        secondary_result,
-        primary_provider=primary_provider,
-        secondary_provider=secondary_provider,
-        policy=fusion_policy,
+    exchange = candidate_exchange or fusion_candidate_provider(invocation)
+    candidate = consume_fusion_candidate(exchange, invocation)
+    fusion = fusion_payload_from_candidate(candidate)
+    record = persist_fusion_candidate(
+        source_path, exchange, candidate, data_dir=data_dir
     )
+    if not record:
+        return fusion, {}, None
     reuse = persist_fusion_reuse(
         source_path,
         fusion,
-        fusion_policy_record,
         data_dir=data_dir,
-        identity=identity,
-        producer="core-local",
+        identity=fusion_reuse_identity(fusion_config, toolbox_config),
+        candidate=record,
     )
-    return fusion, reuse, None, None
+    return fusion, reuse, {**fusion_candidate_evidence(candidate), "record": record}
