@@ -152,6 +152,32 @@ def test_a_toolbox_without_durable_submission_is_refused_before_any_write(toolbo
     assert row() is None and not list(settings.data_dir.glob("jobs/**/call-input-*"))
 
 
+def test_a_provider_the_toolbox_does_not_bind_is_refused_before_any_write(toolbox):
+    toolbox.bound = ["rapid-latex-ocr"]
+    with pytest.raises(IdentifiedRecognitionUnsupported, match="provider pp-formulanet"):
+        prepare(port(), lambda element: command(element, provider="pp-formulanet"))
+    assert row() is None and not list(settings.data_dir.glob("jobs/**/call-input-*"))
+    assert toolbox.attempts == []
+
+    requests = prepare(port(), lambda element: command(element, provider="rapid-latex-ocr"))
+    assert [row(item).state for item in requests] == ["reserved"] * 2
+
+
+@pytest.mark.parametrize("configured, bound, refused", [
+    ("", ["rapid-latex-ocr"], True),
+    ("", ["pp-formulanet"], False),
+    ("rapid-latex-ocr", ["rapid-latex-ocr"], False),
+])
+def test_the_selected_provider_is_confirmed_before_the_job_is_enrolled(toolbox, configured, bound, refused):
+    toolbox.bound = bound
+    confirming = port(providers={"toolbox_math_recognize_v2_provider": configured})
+    if not refused:
+        run_sync(confirming.confirm_supported())
+        return
+    with pytest.raises(IdentifiedRecognitionUnsupported, match="provider pp-formulanet"):
+        run_sync(confirming.confirm_supported())
+
+
 def test_every_input_is_retained_before_the_first_identity_exists(toolbox, monkeypatch):
     def crash(*_args, **_kwargs):
         raise Crash

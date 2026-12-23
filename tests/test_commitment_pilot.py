@@ -255,6 +255,17 @@ async def test_an_unsupported_toolbox_never_reaches_the_pipeline(toolbox, monkey
     assert toolbox.submissions == []
 
 
+@pytest.mark.asyncio
+async def test_a_toolbox_without_the_selected_provider_never_reaches_the_pipeline(toolbox, monkeypatch, source):
+    """It serves ``math.recognize@2``, and the default provider only at version 1."""
+    from backend.services.identified_recognition import IdentifiedRecognitionUnsupported
+
+    toolbox.bound = ["rapid-latex-ocr"]
+    with pytest.raises(IdentifiedRecognitionUnsupported, match="math.recognize@2 with provider pp-formulanet"):
+        await process(monkeypatch, source, scope="scope-1")
+    assert toolbox.attempts == [] and not settings.db_path.exists()
+
+
 # -- the periodic sweep ------------------------------------------------------
 
 
