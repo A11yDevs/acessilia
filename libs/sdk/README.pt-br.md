@@ -84,7 +84,8 @@ as substitui.
 | `page_judgement` | as duas chamadas acima, nessa ordem |
 
 - **Consumidores conhecidos:** `python -m acessilia_sdk judge`, que roda a mesma
-  composição e não avisa, e os testes do alias neste repositório. O core chama
+  composição e imprime o próprio aviso de descontinuação, e os testes do alias
+  neste repositório. O core chama
   os dois clientes por conta própria. Não se conhecem consumidores fora do
   repositório.
 - **Critério de saída:** o alias é removido quando não restar nenhum chamador do
@@ -109,7 +110,8 @@ comportam como antes e emitem um `DeprecationWarning` quando aguardadas
 | `formula_chain` | as quatro chamadas acima, nessa ordem |
 
 - **Consumidores conhecidos:** `python -m acessilia_sdk formula`, que roda a
-  mesma composição e não avisa, e os testes do alias neste repositório. O
+  mesma composição e imprime o próprio aviso de descontinuação, e os testes do
+  alias neste repositório. O
   harness de benchmark (`scripts/bench/formula_chain.py`) e o core chamam os
   clientes e leitores por conta própria, cada um com os próprios tipos de
   resultado. Não se conhecem consumidores fora do repositório.
@@ -267,8 +269,15 @@ python -m acessilia_sdk $TB formula --file doc.pdf --page 3 --box 72,410,310,438
 python -m acessilia_sdk $TB judge --file doc.pdf --page 2 --candidate-a-file a.md --candidate-b-file b.md --page-output page2.png
 ```
 
+**O `formula` e o `judge` estão descontinuados** e serão removidos na próxima
+versão principal do SDK. Até lá, os dois ainda rodam a composição aqui, mantêm a
+saída JSON e os códigos de saída e imprimem na saída de erro uma linha com as
+capacidades a chamar no lugar: `pdf.render@3`, `math.recognize@2`,
+`math.convert` e `math.verbalize` para o `formula`; `pdf.render@2` e
+`document.adjudicate.page` para o `judge`.
+
 **O `formula` roda a composição do `acessilia_sdk.operations.formula`**
-(`formula_chain`, descontinuada como função; o comando não)
+(`formula_chain`, descontinuada como função)
 ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) e
 imprime cada passo em JSON: o recorte (página, recorte aplicado, tamanho, ou
 por que não há recorte), os candidatos ordenados, o LaTeX escolhido

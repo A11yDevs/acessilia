@@ -83,8 +83,8 @@ capabilities (#1136, decision D-F3-5 Option A). `render_judge_page`,
 | `page_judgement` | both calls above, in that order |
 
 - **Known consumers:** `python -m acessilia_sdk judge`, which runs the same
-  composition and does not warn, and this repository's tests of the alias. The
-  core calls the two clients itself. Consumers outside the repository are not
+  composition and prints its own deprecation notice, and this repository's
+  tests of the alias. The core calls the two clients itself. Consumers outside the repository are not
   known.
 - **Exit criterion:** the alias is removed when no first-party caller remains
   and at least one SDK minor release has shipped carrying the deprecation, or at
@@ -108,8 +108,8 @@ replaces them.
 | `formula_chain` | the four calls above, in that order |
 
 - **Known consumers:** `python -m acessilia_sdk formula`, which runs the same
-  composition and does not warn, and this repository's tests of the alias. The
-  benchmark harness (`scripts/bench/formula_chain.py`) and the core call the
+  composition and prints its own deprecation notice, and this repository's
+  tests of the alias. The benchmark harness (`scripts/bench/formula_chain.py`) and the core call the
   clients and readers themselves, each with its own result types. Consumers
   outside the repository are not known.
 - **Exit criterion:** the alias is removed when no first-party caller remains
@@ -262,8 +262,15 @@ python -m acessilia_sdk $TB formula --file doc.pdf --page 3 --box 72,410,310,438
 python -m acessilia_sdk $TB judge --file doc.pdf --page 2 --candidate-a-file a.md --candidate-b-file b.md --page-output page2.png
 ```
 
+**`formula` and `judge` are deprecated** and will be removed in the next major
+version of the SDK. Until then both still run their composition here, keep their
+JSON output and exit codes, and print one line on standard error naming the
+capabilities to call instead: `pdf.render@3`, `math.recognize@2`,
+`math.convert` and `math.verbalize` for `formula`; `pdf.render@2` and
+`document.adjudicate.page` for `judge`.
+
 **`formula` runs the composition of `acessilia_sdk.operations.formula`**
-(`formula_chain`, deprecated as a function; the command is not)
+(`formula_chain`, deprecated as a function)
 ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) and
 prints every step as JSON: the crop (page, clip applied, size, or why there is
 none), the ranked candidates, the chosen LaTeX (`--candidate`, 1-based), its

@@ -189,3 +189,7 @@ msgstr "error: {error_type}: {error}"
 #, python-brace-format
 msgid "error: {error}"
 msgstr "error: {error}"
+
+#, python-brace-format
+msgid "warning: the '{command}' command is deprecated and will be removed in the next major version of the SDK; call these capabilities instead: {capabilities}"
+msgstr "warning: the '{command}' command is deprecated and will be removed in the next major version of the SDK; call these capabilities instead: {capabilities}"
