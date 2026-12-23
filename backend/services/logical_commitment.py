@@ -2,23 +2,31 @@
 
 The application side of :class:`acessilia_core.planning.commitment.LogicalCommitments`.
 One SQLite transaction holds a consumption's decision, its effect, its
-progress and the job's logical revision. These are domain tables of the
+progress and the lineage's logical revision. These are domain tables of the
 logical aggregate, in the same database as the operation journal. They are
 not a second journal: the operation journal stays the only correlation
 between a call and its remote operation, and the Toolbox keeps the outcome.
 
-- Opt-in per new job (:meth:`SqliteLogicalCommitments.enroll`). The job's
-  profile is stored with it and is never upgraded, downgraded or backfilled.
-  A job that was not enrolled cannot commit.
+- Opt-in per new job (:meth:`SqliteLogicalCommitments.enroll`), which must say
+  where the job comes from. Only a new submission creates a lineage; a resumed
+  or copied job points at the original's, so both share one uniqueness guard
+  (S1, #1068). A job that was not enrolled cannot commit.
+- The lineage keeps its profile and version. An unknown one, or an unknown
+  layout, is refused before any write; there is no backfill or migration (S3).
+- The recovery window is the journal's ``EXPIRY_SECONDS`` from the submission,
+  and nothing extends it (S2). :meth:`SqliteLogicalCommitments.collect_expired`
+  is the only deletion. It leaves a marker without document content, so a
+  later delivery reads ``expired`` and never absence. It frees no physical
+  capacity and does not touch the operation journal.
 - ``BEGIN IMMEDIATE`` under WAL and ``synchronous=FULL``, as the journal.
-- The decision, effect and progress rows are immutable: triggers refuse any
-  ``UPDATE``. Deletion belongs to the retention policy that S2 has yet to
-  decide; this module deletes nothing.
+  Enrollment, commit and collection check the window inside it, so they
+  serialize in either order.
 - Any SQLite or OS error is :class:`CommitmentStoreUnavailable`: unknown
   state, never absence.
 
-``failpoint`` is a test seam: it is called by name at each boundary inside
-and just after the transaction, so a test can interrupt the commit there.
+No flow uses this module yet. ``failpoint`` and ``clock`` are test seams. The
+failpoint is called by name at each boundary inside and just after a
+transaction, so a test can interrupt it there.
 """
 
 from __future__ import annotations
@@ -28,22 +36,36 @@ import os
 import sqlite3
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from acessilia_core.planning.commitment import (
     PILOT_PROFILE,
+    PILOT_PROFILE_VERSION,
+    CommitmentExpired,
     CommitmentLookup,
+    CommitmentOriginError,
     CommitmentProfileError,
     CommitmentStoreUnavailable,
     CommitOutcome,
     CommittedConsumption,
+    DeliveryEvidence,
+    InheritedLineage,
+    LineageOrigin,
+    LineageState,
+    LookupKey,
+    NewSubmission,
 )
 from backend.config.settings import settings
-from backend.services import operation_journal as journal
+from backend.services import (
+    logical_commitment_schema as schema,
+    operation_journal as journal,
+)
 
-#: Boundaries where :class:`SqliteLogicalCommitments` calls its failpoint.
+#: Boundaries of ``commit`` where the failpoint is called.
 FAILPOINTS: tuple[str, ...] = (
     "before-decision",
     "after-decision",
@@ -52,74 +74,21 @@ FAILPOINTS: tuple[str, ...] = (
     "before-commit",
     "after-commit",
 )
-
-_SCHEMA = (
-    """CREATE TABLE IF NOT EXISTS logical_aggregate (
-           task_id TEXT PRIMARY KEY,
-           profile TEXT NOT NULL,
-           revision INTEGER NOT NULL CHECK (revision >= 0),
-           created_at REAL NOT NULL,
-           updated_at REAL NOT NULL
-       )""",
-    """CREATE TABLE IF NOT EXISTS logical_decision (
-           task_id TEXT NOT NULL REFERENCES logical_aggregate (task_id),
-           consumption_id TEXT NOT NULL,
-           semantic_key TEXT NOT NULL,
-           operation_id TEXT NOT NULL,
-           authority_id TEXT NOT NULL,
-           outcome_sha256 TEXT NOT NULL,
-           effect_sha256 TEXT NOT NULL,
-           decision_json TEXT NOT NULL,
-           committed_revision INTEGER NOT NULL,
-           committed_at REAL NOT NULL,
-           PRIMARY KEY (task_id, consumption_id),
-           UNIQUE (task_id, semantic_key)
-       )""",
-    """CREATE TABLE IF NOT EXISTS logical_effect (
-           task_id TEXT NOT NULL,
-           consumption_id TEXT NOT NULL,
-           effect_json TEXT NOT NULL,
-           PRIMARY KEY (task_id, consumption_id),
-           FOREIGN KEY (task_id, consumption_id)
-               REFERENCES logical_decision (task_id, consumption_id)
-       )""",
-    """CREATE TABLE IF NOT EXISTS logical_progress (
-           task_id TEXT NOT NULL,
-           consumption_id TEXT NOT NULL,
-           progress_json TEXT NOT NULL,
-           PRIMARY KEY (task_id, consumption_id),
-           FOREIGN KEY (task_id, consumption_id)
-               REFERENCES logical_decision (task_id, consumption_id)
-       )""",
-    """CREATE TABLE IF NOT EXISTS logical_conflict (
-           id INTEGER PRIMARY KEY AUTOINCREMENT,
-           task_id TEXT NOT NULL,
-           consumption_id TEXT NOT NULL,
-           semantic_key TEXT NOT NULL,
-           evidence_json TEXT NOT NULL,
-           recorded_at REAL NOT NULL
-       )""",
-    *(
-        f"""CREATE TRIGGER IF NOT EXISTS {table}_immutable
-            BEFORE UPDATE ON {table}
-            BEGIN SELECT RAISE(ABORT, 'committed logical records are immutable'); END"""
-        for table in ("logical_decision", "logical_effect", "logical_progress")
-    ),
-)
+#: Boundaries of ``collect_expired`` where the failpoint is called.
+COLLECTION_FAILPOINTS: tuple[str, ...] = ("collect-after-mark", "collect-before-commit")
 
 _SELECT_RECORD = """
-    SELECT d.consumption_id, d.semantic_key, d.operation_id, d.authority_id,
-           d.outcome_sha256, d.effect_sha256, d.decision_json,
+    SELECT d.consumption_id, d.semantic_key, d.evidence_json, d.decision_json,
            e.effect_json, p.progress_json, d.committed_revision
       FROM logical_decision d
       LEFT JOIN logical_effect e
-        ON e.task_id = d.task_id AND e.consumption_id = d.consumption_id
+        ON e.lineage_id = d.lineage_id AND e.consumption_id = d.consumption_id
       LEFT JOIN logical_progress p
-        ON p.task_id = d.task_id AND p.consumption_id = d.consumption_id
-     WHERE d.task_id = ? AND d.{column} = ?
+        ON p.lineage_id = d.lineage_id AND p.consumption_id = d.consumption_id
+     WHERE d.lineage_id = ? AND d.{column} = ?
 """
 
-_MIGRATED: set[str] = set()
+_MIGRATED: set[tuple[str, int, int]] = set()
 _MIGRATION_LOCK = threading.Lock()
 
 
@@ -134,20 +103,20 @@ def _dumps(value: Any) -> str:
 
 
 def _ensure_schema(connection: sqlite3.Connection) -> None:
-    key = str(settings.db_path)
     with _MIGRATION_LOCK:
-        if key in _MIGRATED:
+        if journal._db_identity() in _MIGRATED:
             return
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("BEGIN IMMEDIATE")
         try:
-            for statement in _SCHEMA:
-                connection.execute(statement)
+            schema.create(connection)
             connection.execute("COMMIT")
         except BaseException:
             journal._rollback_quietly(connection)
             raise
-        _MIGRATED.add(key)
+        identity = journal._db_identity()
+        if identity is not None:
+            _MIGRATED.add(identity)
 
 
 @contextmanager
@@ -162,6 +131,7 @@ def _connection(*, write: bool) -> Iterator[sqlite3.Connection]:
         raise CommitmentStoreUnavailable(f"logical commitment store unavailable: {exc}") from exc
     try:
         journal._apply_connection_pragmas(connection, write=write)
+        schema.refuse_incompatible(connection)
         if write:
             _ensure_schema(connection)
         yield connection
@@ -186,79 +156,188 @@ def _store_exists() -> bool:
     return True
 
 
-def _has_schema(connection: sqlite3.Connection) -> bool:
-    row = connection.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'logical_decision'"
-    ).fetchone()
-    return row is not None
+@contextmanager
+def _transaction() -> Iterator[sqlite3.Connection]:
+    """One write transaction on a store that is still of this profile."""
+    with _connection(write=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        schema.refuse_incompatible(connection)
+        yield connection
+        connection.execute("COMMIT")
+
+
+@contextmanager
+def _snapshot() -> Iterator[sqlite3.Connection | None]:
+    """One consistent read, or ``None`` when no logical table was ever created."""
+    if not _store_exists():
+        yield None
+        return
+    with _connection(write=False) as connection:
+        connection.execute("BEGIN")
+        yield connection if schema.has_schema(connection) else None
+        connection.execute("ROLLBACK")
 
 
 def _record(row: tuple[Any, ...]) -> CommittedConsumption | None:
-    if row[7] is None or row[8] is None:
+    if row[4] is None or row[5] is None:
         return None  # cannot happen in one transaction; refuse to read it as complete
     return CommittedConsumption(
         consumption_id=row[0],
         semantic_key=row[1],
-        operation_id=row[2],
-        authority_id=row[3],
-        outcome_sha256=row[4],
-        effect_sha256=row[5],
-        decision=json.loads(row[6]),
-        effect=json.loads(row[7]),
-        progress=json.loads(row[8]),
-        committed_revision=int(row[9]),
+        evidence=DeliveryEvidence.model_validate_json(row[2]),
+        decision=json.loads(row[3]),
+        effect=json.loads(row[4]),
+        progress=json.loads(row[5]),
+        committed_revision=int(row[6]),
     )
+
+
+@dataclass(frozen=True)
+class CollectionResult:
+    """What one expiry collection did."""
+
+    lineages_retired: int
+    markers_removed: int
 
 
 class SqliteLogicalCommitments:
     """The pilot ``LogicalCommitments`` port on the application's ``history.db``."""
 
-    def __init__(self, *, profile: str = PILOT_PROFILE, failpoint: Callable[[str], None] | None = None) -> None:
-        self.profile = profile
+    def __init__(
+        self,
+        *,
+        failpoint: Callable[[str], None] | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self._failpoint = failpoint or (lambda _name: None)
+        self._clock = clock
 
-    def enroll(self, task_id: str) -> int:
-        """Opt a NEW job into the profile; idempotent. Returns its revision.
+    # --- lineage ------------------------------------------------------------
 
-        A job already enrolled under another profile is refused, never moved.
+    def enroll(self, task_id: str, origin: LineageOrigin) -> LineageState:
+        """Point a job at its lineage; idempotent for the same job and origin.
+
+        A :class:`NewSubmission` creates a lineage, and its window starts now.
+        An :class:`InheritedLineage` (resumption or copy) joins the original's,
+        with the window that is left. Raises :class:`CommitmentOriginError`
+        when the origin is missing or contradicts what is recorded,
+        :class:`CommitmentProfileError` when the original was never enrolled
+        and :class:`CommitmentExpired` after the window. None of them writes.
         """
-        now = time.time()
-        with _connection(write=True) as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        if not isinstance(origin, (NewSubmission, InheritedLineage)):
+            raise CommitmentOriginError(f"job {task_id} does not say where it comes from")
+        if not task_id.strip():
+            raise CommitmentOriginError("a job needs an identifier")
+        with _transaction() as connection:
+            now = self._clock()
+            lineage_id = self._recorded_lineage(connection, task_id, origin)
+            if lineage_id is None:
+                lineage_id = self._join(connection, task_id, origin, now)
+            state = self._state(connection, lineage_id, now)
+            if state is None:
+                raise sqlite3.IntegrityError(f"job {task_id} points at a missing lineage")
+            self._check_origin(connection, state, origin)
+            return state
+
+    @staticmethod
+    def _recorded_lineage(
+        connection: sqlite3.Connection, task_id: str, origin: LineageOrigin
+    ) -> str | None:
+        """The lineage this job already has, if ``origin`` agrees with it."""
+        row = connection.execute(
+            "SELECT lineage_id, source_task_id FROM logical_job WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        if isinstance(origin, NewSubmission):
+            agrees = row[1] is None  # a copy cannot become a submission of its own
+        else:
+            agrees = origin.source_task_id in (task_id, row[1])
+        if not agrees:
+            raise CommitmentOriginError(f"job {task_id} is already enrolled with another origin")
+        return str(row[0])
+
+    @staticmethod
+    def _join(connection: sqlite3.Connection, task_id: str, origin: LineageOrigin, now: float) -> str:
+        source = None
+        if isinstance(origin, NewSubmission):
+            lineage_id = uuid.uuid4().hex
             connection.execute(
-                "INSERT OR IGNORE INTO logical_aggregate (task_id, profile, revision, created_at, updated_at) "
-                "VALUES (?, ?, 0, ?, ?)",
-                (task_id, self.profile, now, now),
+                "INSERT INTO logical_lineage (lineage_id, document_sha256, access_scope, profile, "
+                "profile_version, revision, enrolled_at, expires_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+                (
+                    lineage_id, origin.document_sha256, origin.access_scope, PILOT_PROFILE,
+                    PILOT_PROFILE_VERSION, now, now + journal.EXPIRY_SECONDS,
+                ),
             )
-            profile, revision = connection.execute(
-                "SELECT profile, revision FROM logical_aggregate WHERE task_id = ?", (task_id,)
+        else:
+            source = origin.source_task_id
+            row = connection.execute(
+                "SELECT lineage_id FROM logical_job WHERE task_id = ?", (source,)
             ).fetchone()
-            connection.execute("COMMIT")
-        if profile != self.profile:
-            raise CommitmentProfileError(f"job {task_id} is enrolled in {profile!r}, not {self.profile!r}")
-        return int(revision)
+            if row is None:
+                raise CommitmentProfileError(f"original job {source} is not enrolled")
+            lineage_id = str(row[0])
+        connection.execute(
+            "INSERT INTO logical_job (task_id, lineage_id, source_task_id, enrolled_at) VALUES (?, ?, ?, ?)",
+            (task_id, lineage_id, source, now),
+        )
+        return lineage_id
 
-    def revision(self, task_id: str) -> int:
-        row = None
-        if not _store_exists():
-            raise CommitmentProfileError(f"job {task_id} is not enrolled in {self.profile!r}")
-        with _connection(write=False) as connection:
-            if _has_schema(connection):
+    @staticmethod
+    def _check_origin(connection: sqlite3.Connection, state: LineageState, origin: LineageOrigin) -> None:
+        """Scope first, so that another scope learns nothing about the lineage."""
+        if origin.access_scope != state.access_scope:
+            raise CommitmentOriginError("the lineage belongs to another access scope")
+        if state.expired:
+            raise CommitmentExpired(f"lineage {state.lineage_id} is past its recovery window")
+        (digest,) = connection.execute(
+            "SELECT document_sha256 FROM logical_lineage WHERE lineage_id = ?", (state.lineage_id,)
+        ).fetchone()
+        if origin.document_sha256 != digest:
+            raise CommitmentOriginError("the lineage belongs to another document")
+
+    @staticmethod
+    def _state(connection: sqlite3.Connection, lineage_id: str, now: float) -> LineageState | None:
+        row = connection.execute(
+            "SELECT access_scope, revision, expires_at, retired_at FROM logical_lineage WHERE lineage_id = ?",
+            (lineage_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return LineageState(
+            lineage_id=lineage_id, access_scope=row[0], revision=int(row[1]),
+            expires_at=float(row[2]), observed_at=now, retired=row[3] is not None,
+        )
+
+    def lineage(self, task_id: str) -> LineageState:
+        with _snapshot() as connection:
+            row = None
+            if connection is not None:
                 row = connection.execute(
-                    "SELECT profile, revision FROM logical_aggregate WHERE task_id = ?", (task_id,)
+                    "SELECT lineage_id FROM logical_job WHERE task_id = ?", (task_id,)
                 ).fetchone()
-        if row is None or row[0] != self.profile:
-            raise CommitmentProfileError(f"job {task_id} is not enrolled in {self.profile!r}")
-        return int(row[1])
+            if connection is None or row is None:
+                raise CommitmentProfileError(f"job {task_id} is not enrolled in {PILOT_PROFILE!r}")
+            state = self._state(connection, row[0], self._clock())
+        if state is None:
+            raise CommitmentStoreUnavailable(f"job {task_id} points at a missing lineage")
+        return state
 
-    def _find(self, task_id: str, column: str, value: str) -> CommitmentLookup:
+    # --- lookup and commitment ----------------------------------------------
+
+    def find(self, lineage_id: str, by: LookupKey, value: str) -> CommitmentLookup:
         try:
-            if not _store_exists():
-                return CommitmentLookup("absent")
-            with _connection(write=False) as connection:
-                if not _has_schema(connection):
-                    return CommitmentLookup("absent")
-                row = connection.execute(_SELECT_RECORD.format(column=column), (task_id, value)).fetchone()
+            with _snapshot() as connection:
+                state = None
+                if connection is not None:
+                    state = self._state(connection, lineage_id, self._clock())
+                if connection is None or state is None:
+                    # The lineage itself is missing: that proves nothing about its units.
+                    return CommitmentLookup("unknown", error="lineage missing from the store")
+                if state.expired:
+                    return CommitmentLookup("expired")
+                row = connection.execute(_SELECT_RECORD.format(column=by), (lineage_id, value)).fetchone()
         except CommitmentStoreUnavailable as exc:
             return CommitmentLookup("unknown", error=str(exc))
         if row is None:
@@ -268,22 +347,14 @@ class SqliteLogicalCommitments:
             return CommitmentLookup("unknown", error="incomplete committed record")
         return CommitmentLookup("found", record=record)
 
-    def find_by_id(self, task_id: str, consumption_id: str) -> CommitmentLookup:
-        return self._find(task_id, "consumption_id", consumption_id)
-
-    def find_by_unit(self, task_id: str, semantic_key: str) -> CommitmentLookup:
-        return self._find(task_id, column="semantic_key", value=semantic_key)
-
-    def commit(self, task_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
-        with _connection(write=True) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            outcome = self._guard(connection, task_id, record, expected_revision)
-            if outcome is not None:
-                connection.execute("ROLLBACK")
-                return outcome
-            self._write(connection, task_id, record, expected_revision)
+    def commit(self, lineage_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
+        with _transaction() as connection:
+            now = self._clock()
+            refusal = self._guard(connection, lineage_id, record, expected_revision, now)
+            if refusal is not None:
+                return refusal
+            self._write(connection, lineage_id, record, expected_revision, now)
             self._failpoint("before-commit")
-            connection.execute("COMMIT")
         try:
             self._failpoint("after-commit")
         except Exception as exc:
@@ -292,66 +363,131 @@ class SqliteLogicalCommitments:
         return "committed"
 
     def _guard(
-        self, connection: sqlite3.Connection, task_id: str, record: CommittedConsumption, expected_revision: int
-    ) -> CommitOutcome | None:
-        state = connection.execute(
-            "SELECT profile, revision FROM logical_aggregate WHERE task_id = ?", (task_id,)
-        ).fetchone()
-        if state is None or state[0] != self.profile:
-            connection.execute("ROLLBACK")
-            raise CommitmentProfileError(f"job {task_id} is not enrolled in {self.profile!r}")
+        self,
+        connection: sqlite3.Connection,
+        lineage_id: str,
+        record: CommittedConsumption,
+        expected_revision: int,
+        now: float,
+    ) -> Literal["expired", "duplicate", "revision_conflict"] | None:
+        state = self._state(connection, lineage_id, now)
+        if state is None:
+            raise CommitmentProfileError(f"lineage {lineage_id} is not enrolled in {PILOT_PROFILE!r}")
+        if state.expired:
+            return "expired"
         existing = connection.execute(
-            "SELECT 1 FROM logical_decision WHERE task_id = ? AND (consumption_id = ? OR semantic_key = ?)",
-            (task_id, record.consumption_id, record.semantic_key),
+            "SELECT 1 FROM logical_decision WHERE lineage_id = ? AND (consumption_id = ? OR semantic_key = ?)",
+            (lineage_id, record.consumption_id, record.semantic_key),
         ).fetchone()
         if existing is not None:
             return "duplicate"
-        if int(state[1]) != expected_revision or record.committed_revision != expected_revision + 1:
+        if state.revision != expected_revision or record.committed_revision != expected_revision + 1:
             return "revision_conflict"
         return None
 
     def _write(
-        self, connection: sqlite3.Connection, task_id: str, record: CommittedConsumption, expected_revision: int
+        self,
+        connection: sqlite3.Connection,
+        lineage_id: str,
+        record: CommittedConsumption,
+        expected_revision: int,
+        now: float,
     ) -> None:
-        now = time.time()
         self._failpoint("before-decision")
         connection.execute(
-            "INSERT INTO logical_decision (task_id, consumption_id, semantic_key, operation_id, authority_id, "
-            "outcome_sha256, effect_sha256, decision_json, committed_revision, committed_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO logical_decision (lineage_id, consumption_id, semantic_key, evidence_json, "
+            "decision_json, committed_revision, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
-                task_id, record.consumption_id, record.semantic_key, record.operation_id, record.authority_id,
-                record.outcome_sha256, record.effect_sha256, _dumps(record.decision),
+                lineage_id, record.consumption_id, record.semantic_key,
+                _dumps(record.evidence.model_dump(mode="json")), _dumps(record.decision),
                 record.committed_revision, now,
             ),
         )
         self._failpoint("after-decision")
         connection.execute(
-            "INSERT INTO logical_effect (task_id, consumption_id, effect_json) VALUES (?, ?, ?)",
-            (task_id, record.consumption_id, _dumps(record.effect)),
+            "INSERT INTO logical_effect (lineage_id, consumption_id, effect_json) VALUES (?, ?, ?)",
+            (lineage_id, record.consumption_id, _dumps(record.effect)),
         )
         self._failpoint("after-effect")
         connection.execute(
-            "INSERT INTO logical_progress (task_id, consumption_id, progress_json) VALUES (?, ?, ?)",
-            (task_id, record.consumption_id, _dumps(record.progress)),
+            "INSERT INTO logical_progress (lineage_id, consumption_id, progress_json) VALUES (?, ?, ?)",
+            (lineage_id, record.consumption_id, _dumps(record.progress)),
         )
         self._failpoint("after-progress")
         updated = connection.execute(
-            "UPDATE logical_aggregate SET revision = ?, updated_at = ? WHERE task_id = ? AND revision = ?",
-            (record.committed_revision, now, task_id, expected_revision),
+            "UPDATE logical_lineage SET revision = ? WHERE lineage_id = ? AND revision = ?",
+            (record.committed_revision, lineage_id, expected_revision),
         ).rowcount
         if updated != 1:
             raise sqlite3.IntegrityError("logical revision changed inside the transaction")
 
-    def record_conflict(self, task_id: str, consumption_id: str, semantic_key: str, evidence: dict[str, Any]) -> None:
-        with _connection(write=True) as connection:
-            connection.execute("BEGIN IMMEDIATE")
+    def record_conflict(
+        self, lineage_id: str, consumption_id: str, semantic_key: str, evidence: dict[str, Any]
+    ) -> bool:
+        with _transaction() as connection:
+            now = self._clock()
+            state = self._state(connection, lineage_id, now)
+            if state is None or state.expired:
+                return False
             connection.execute(
-                "INSERT INTO logical_conflict (task_id, consumption_id, semantic_key, evidence_json, recorded_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (task_id, consumption_id, semantic_key, _dumps(evidence), time.time()),
+                "INSERT INTO logical_conflict (lineage_id, consumption_id, semantic_key, evidence_json, "
+                "recorded_at) VALUES (?, ?, ?, ?, ?)",
+                (lineage_id, consumption_id, semantic_key, _dumps(evidence), now),
             )
-            connection.execute("COMMIT")
+        return True
+
+    # --- retention ----------------------------------------------------------
+
+    def collect_expired(self) -> CollectionResult:
+        """Delete the content of expired lineages and leave their markers (S2).
+
+        One transaction: a concurrent commit or enrollment happens entirely
+        before it, or reads ``expired`` after it. Only the window counts, so a
+        cancelled or finished job loses nothing earlier. A marker is removed
+        once no job points at it.
+        """
+        if not _store_exists():
+            return CollectionResult(0, 0)
+        with _transaction() as connection:
+            now = self._clock()
+            expired = connection.execute(
+                "SELECT lineage_id FROM logical_lineage WHERE retired_at IS NULL AND expires_at <= ?", (now,)
+            ).fetchall()
+            connection.executemany(
+                "UPDATE logical_lineage SET retired_at = ?, document_sha256 = NULL WHERE lineage_id = ?",
+                [(now, lineage_id) for (lineage_id,) in expired],
+            )
+            self._failpoint("collect-after-mark")
+            for table in ("logical_conflict", "logical_progress", "logical_effect", "logical_decision"):
+                connection.executemany(f"DELETE FROM {table} WHERE lineage_id = ?", expired)
+            removed = connection.execute(
+                "DELETE FROM logical_lineage WHERE retired_at IS NOT NULL AND NOT EXISTS "
+                "(SELECT 1 FROM logical_job j WHERE j.lineage_id = logical_lineage.lineage_id)"
+            ).rowcount
+            self._failpoint("collect-before-commit")
+        return CollectionResult(lineages_retired=len(expired), markers_removed=removed)
+
+    def forget_job(self, task_id: str) -> bool:
+        """Drop the pointer of a job that no longer exists, so its marker can go.
+
+        ``False``, and nothing is written, while the lineage was not collected:
+        the end or cancellation of a job is not consent to delete earlier.
+        """
+        if not _store_exists():
+            return False
+        with _transaction() as connection:
+            deleted = connection.execute(
+                "DELETE FROM logical_job WHERE task_id = ? AND EXISTS (SELECT 1 FROM logical_lineage l "
+                "WHERE l.lineage_id = logical_job.lineage_id AND l.retired_at IS NOT NULL)",
+                (task_id,),
+            ).rowcount
+        return deleted == 1
 
 
-__all__ = ["FAILPOINTS", "SqliteLogicalCommitments", "reset_migration_cache"]
+__all__ = [
+    "COLLECTION_FAILPOINTS",
+    "FAILPOINTS",
+    "CollectionResult",
+    "SqliteLogicalCommitments",
+    "reset_migration_cache",
+]

@@ -24,10 +24,13 @@ from acessilia_core.operation_delivery import (
     operation_call_binding,
 )
 from acessilia_core.planning.commitment import (
+    CapabilityRef,
     ConsumptionRequest,
     ConsumptionUnit,
     CurrentContext,
+    NewSubmission,
     PlanAuthorization,
+    TargetState,
     consume_observation,
 )
 from backend.config.settings import settings
@@ -83,22 +86,28 @@ def _restart(task=TASK) -> JobOperations:
     return JobOperations(task, OperationRegistry())
 
 
-def _request(observation, consumption_id="consumption-a"):
+def _request(store, observation, consumption_id="consumption-a"):
     call = observation.call
     unit = ConsumptionUnit(
-        task_id=observation.task_id, effect_kind="formula.latex", target_id=call.target_id,
-        capability_id=call.capability_id, capability_version=call.capability_version,
-        input_fingerprint=call.input_fingerprint, context_fingerprint=call.context_fingerprint,
+        lineage_id=store.lineage(observation.task_id).lineage_id, access_scope="fixture-scope",
+        effect_kind="formula.latex",
+        target_slot=f"region-of-{call.target_id}", target_id=call.target_id,
+        effect_contract="set-formula-latex", target_generation="fixture-content-1",
+        declared_context="fixture-declared-context",
+        satisfied_by=frozenset({
+            CapabilityRef(capability_id=call.capability_id, capability_version=call.capability_version),
+        }),
     )
     return ConsumptionRequest(
         consumption_id, unit, observation,
-        effect={"target_id": call.target_id, "latex": observation.outcome.payload["latex"]},
+        result={"latex": observation.outcome.payload["latex"]},
+        effect={"latex": observation.outcome.payload["latex"]},
         progress={"satisfied": [call.target_id]},
     )
 
 
 def _context(store, request):
-    revision = store.revision(TASK)
+    revision = store.lineage(TASK).revision
     return CurrentContext(
         task_id=TASK, revision=revision,
         plan=PlanAuthorization(
@@ -106,6 +115,9 @@ def _context(store, request):
             units=frozenset({request.unit.semantic_key()}),
         ),
         calls={request.unit.target_id: request.observation.call},
+        targets={request.unit.target_id: TargetState(
+            slot=f"region-of-{request.unit.target_id}", generation="fixture-content-1")},
+        work_seconds=60.0,
     )
 
 
@@ -116,7 +128,7 @@ def _effects() -> int:
 
 def _store() -> SqliteLogicalCommitments:
     store = SqliteLogicalCommitments()
-    store.enroll(TASK)
+    store.enroll(TASK, NewSubmission(document_sha256="a" * 64, access_scope="fixture-scope"))
     return store
 
 
@@ -127,7 +139,7 @@ def test_recovered_correlation_keeps_the_same_operation_through_commitment():
 
     observation = deliver_correlated_observation(operations, payload)
     store = _store()
-    request = _request(observation)
+    request = _request(store, observation)
     result = consume_observation(store, request, _context(store, request))
 
     assert result.kind == "accepted" and _effects() == 1
@@ -156,11 +168,11 @@ def test_unknown_correlation_blocks_the_effect_and_recovers_the_same_identity(mo
         with pytest.raises(CallCorrelationUnavailable):
             deliver_correlated_observation(operations, payload)
     store = _store()
-    assert _effects() == 0 and store.revision(TASK) == 0
+    assert _effects() == 0 and store.lineage(TASK).revision == 0
     assert journal.lookup(TASK, slot) == before  # no replacement identity was minted
 
     observation = deliver_correlated_observation(_restart(), payload)
-    request = _request(observation)
+    request = _request(store, observation)
     assert consume_observation(store, request, _context(store, request)).kind == "accepted"
     assert [row.operation_id for row in journal.list_task_entries(TASK)] == ["fixture-operation-a"]
 
@@ -188,7 +200,7 @@ def test_expired_correlation_suspends_delivery_but_committed_replay_survives():
     slot = _retain(payload)
     store = _store()
     observation = deliver_correlated_observation(_restart(), payload)
-    request = _request(observation)
+    request = _request(store, observation)
     assert consume_observation(store, request, _context(store, request)).kind == "accepted"
 
     sweep = journal.expire_with_policy(
@@ -203,7 +215,7 @@ def test_expired_correlation_suspends_delivery_but_committed_replay_survives():
     assert journal.list_task_entries(TASK) == [] and journal.lookup(TASK, slot).status == "absent"
 
     # A committed decision stays replayable from the logical store alone.
-    replay = consume_observation(store, request, CurrentContext(TASK, 1, None, {}))
+    replay = consume_observation(store, request, CurrentContext(TASK, 1, None, {}, {}))
     assert replay.kind == "replay" and _effects() == 1
 
 

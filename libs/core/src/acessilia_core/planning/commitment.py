@@ -25,23 +25,26 @@ leaves the committed effect in place. A new consumption commits only against
 the expected logical revision. Storage uncertainty suspends acceptance; it
 never grants a new effect, a new identity or a replan.
 
-Semantic choices this pilot makes, pending S1–S5 ratification (Decision 1,
-2026-12-12): one unit per target and effect (S1 option A). The equivalence
-discriminator is the scope, effect kind, target, effect contract and
-input/context fingerprints. Plan, step, operation, HTTP attempt and result
-digest are evidence, not discriminators. A fresh ID for the same unit with
-equivalent evidence resolves to the recorded decision; with different
-evidence it is a conflict. Retention (S2), restore (S4) and artifact bytes
-(S5) are outside this module: it stores no bytes and deletes nothing.
+The choices follow what the maintainer ratified on 2026-12-14 (#1068), with
+the implementation authorized on 2026-12-23:
+
+- S1, option A: one unit per target and effect
+  (:mod:`~acessilia_core.planning.commitment_unit`). Job UUID, method, plan,
+  step, operation, attempt and result digest are evidence, not discriminators.
+- S2, option A: one fixed recovery window, and an explicit ``expired`` after it
+  (:mod:`~acessilia_core.planning.commitment_lineage`).
+- S3: an immutable profile identifier and version; anything else is refused.
+
+Restore (S4) and artifact bytes (S5) are outside this module.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Literal, Protocol
+from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import Field, JsonValue
 
 from acessilia_core.hashing import json_sha256
 from acessilia_core.observations import (
@@ -49,19 +52,35 @@ from acessilia_core.observations import (
     CorrelatedObservation,
     ResultOutcome,
 )
+from acessilia_core.planning.commitment_lineage import (
+    PILOT_PROFILE,
+    PILOT_PROFILE_VERSION,
+    CommitmentExpired,
+    CommitmentOriginError,
+    CommitmentProfileError,
+    CommitmentStoreUnavailable,
+    FrozenModel,
+    InheritedLineage,
+    LineageOrigin,
+    LineageState,
+    NewSubmission,
+    NonEmpty,
+    admission_problem,
+)
+from acessilia_core.planning.commitment_unit import (
+    UNIT_KEY_VERSION,
+    CapabilityRef,
+    ConsumptionUnit,
+    DeliveryEvidence,
+    TargetState,
+    outcome_sha256,
+)
 
-#: The opt-in adoption/persistence profile of a new job (ADR-0041 §1). It is
-#: not a planning domain, an observation contract or a Toolbox profile. A job
-#: keeps the profile it was enrolled with; there is no backfill or downgrade.
-PILOT_PROFILE = "core640.logical-commitment.pilot@1"
-
-#: Version of the equivalence predicate behind :meth:`ConsumptionUnit.semantic_key`.
-UNIT_KEY_VERSION = "unit:v1:"
-
-NonEmpty = Annotated[str, Field(min_length=1, pattern=r"\S")]
 JsonObject = dict[str, JsonValue]
 
-ResultKind = Literal["accepted", "replay", "conflict", "rejected", "suspended", "not_committed"]
+ResultKind = Literal[
+    "accepted", "replay", "conflict", "rejected", "suspended", "expired", "not_committed"
+]
 RejectReason = Literal[
     "scope",
     "not_a_result",
@@ -69,59 +88,16 @@ RejectReason = Literal[
     "binding_collision",
     "unauthorized",
     "stale_observation",
+    "stale_target",
+    "result_undeclared",
     "revision_conflict",
+    "window_undeclared",
+    "window_exceeded",
     "profile",
 ]
 
 
-class CommitmentStoreUnavailable(RuntimeError):
-    """The store could not be read or committed: the state is unknown, not absent."""
-
-
-class CommitmentProfileError(RuntimeError):
-    """The job was not enrolled in this profile, or was enrolled in another one."""
-
-
-class _Frozen(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
-
-
-class ConsumptionUnit(_Frozen):
-    """What may be applied once: an authorized effect on one target generation.
-
-    ``task_id`` is the authorized scope (the job's lineage). ``effect_kind``
-    and ``target_id`` locate the effect. ``capability_id`` and
-    ``capability_version`` name the effect contract. The fingerprints are the
-    relevant input and context that the contract declares. ``obligation_id``
-    is context: two obligations that would apply the same update to the same
-    place are the same unit, so it is not part of the key.
-    """
-
-    task_id: NonEmpty
-    effect_kind: NonEmpty
-    target_id: NonEmpty
-    capability_id: NonEmpty
-    capability_version: int = Field(ge=1)
-    input_fingerprint: NonEmpty
-    context_fingerprint: NonEmpty
-    obligation_id: NonEmpty | None = None
-
-    def semantic_key(self) -> str:
-        """The transactional uniqueness guard; never a plan, operation or digest."""
-        return UNIT_KEY_VERSION + json_sha256(self.model_dump(mode="json", exclude={"obligation_id"}))
-
-    def matches_call(self, call: CallBinding) -> bool:
-        """Whether the sealed call binding produced input for this unit."""
-        return (
-            call.target_id == self.target_id
-            and call.capability_id == self.capability_id
-            and call.capability_version == self.capability_version
-            and call.input_fingerprint == self.input_fingerprint
-            and call.context_fingerprint == self.context_fingerprint
-        )
-
-
-class PlanAuthorization(_Frozen):
+class PlanAuthorization(FrozenModel):
     """The valid plan step that authorizes new consumptions, and its state basis.
 
     ``basis_revision`` is the logical revision the plan was generated from.
@@ -142,14 +118,22 @@ class CurrentContext:
 
     ``revision`` is the logical revision read from the store; the commit is
     conditional on it. ``calls`` maps each target to its current call binding.
-    An observation whose binding differs is stale. A replay is never checked
-    against this context.
+    An observation whose binding differs is stale. ``targets`` maps each target
+    to its slot and generation, read from the authoritative state and never
+    copied from the unit: a unit that claims others is refused. A replay is
+    never checked against this context.
+
+    ``work_seconds`` is the declared time the work that depends on this
+    consumption still needs. A new consumption without it, or that does not
+    fit in what is left of the recovery window, is refused (S2).
     """
 
     task_id: str
     revision: int
     plan: PlanAuthorization | None
     calls: Mapping[str, CallBinding]
+    targets: Mapping[str, TargetState]
+    work_seconds: float | None = None
 
 
 @dataclass(frozen=True)
@@ -158,13 +142,20 @@ class ConsumptionRequest:
 
     The observation must come from the delivery boundary
     (``operation_delivery.deliver_correlated_observation``), which checks it
-    against the original journal correlation. ``effect`` and ``progress`` are
-    what the effect contract derives from the result for this unit.
+    against the original journal correlation. ``result``, ``effect`` and
+    ``progress`` are what the effect contract derives for this unit.
+
+    ``result`` is everything the contract holds material in the outcome, in a
+    form that every method shares. It includes what the effect does not show,
+    and leaves out what may differ between methods. It cannot be empty.
+    ``effect`` never names the target by the job's own ID, which a copy may
+    change.
     """
 
     consumption_id: str
     unit: ConsumptionUnit
     observation: CorrelatedObservation
+    result: JsonObject
     effect: JsonObject
     progress: JsonObject
 
@@ -175,10 +166,7 @@ class CommittedConsumption:
 
     consumption_id: str
     semantic_key: str
-    operation_id: str
-    authority_id: str
-    outcome_sha256: str
-    effect_sha256: str
+    evidence: DeliveryEvidence
     decision: JsonObject
     effect: JsonObject
     progress: JsonObject
@@ -187,43 +175,48 @@ class CommittedConsumption:
 
 @dataclass(frozen=True)
 class CommitmentLookup:
-    """Proven absence and unknown state stay distinct, as in the journal."""
+    """Proven absence, unknown state and an expired lineage stay distinct."""
 
-    status: Literal["found", "absent", "unknown"]
+    status: Literal["found", "absent", "unknown", "expired"]
     record: CommittedConsumption | None = None
     error: str | None = None
 
 
-CommitOutcome = Literal["committed", "duplicate", "revision_conflict"]
+#: The two unique names of a committed record inside its lineage.
+LookupKey = Literal["consumption_id", "semantic_key"]
+CommitOutcome = Literal["committed", "duplicate", "revision_conflict", "expired"]
 
 
 class LogicalCommitments(Protocol):
     """The application port for the pilot aggregate (ADR-0041 §2).
 
-    ``commit`` must, in ONE transaction: check that the job is enrolled in
-    ``profile`` and that its logical revision equals ``expected_revision``;
-    refuse a second record with the same consumption ID or semantic key;
-    store the decision, effect and progress; and advance the revision by one.
-    It returns ``duplicate`` or ``revision_conflict`` without writing anything.
-    It raises :class:`CommitmentStoreUnavailable` when the outcome is unknown,
-    including a commit whose acknowledgement was lost. Committed records are
-    immutable.
+    The aggregate, its revision and its uniqueness belong to the lineage. A
+    job only points at one, so an original and its copy share one guard.
+
+    ``commit`` must, in ONE transaction: check that the lineage is of a
+    supported profile, is inside its recovery window and has
+    ``expected_revision``; refuse a second record with the same consumption ID
+    or semantic key; store the decision, effect and progress; and advance the
+    revision by one. It returns ``duplicate``, ``revision_conflict`` or
+    ``expired`` without writing anything. It raises
+    :class:`CommitmentStoreUnavailable` when the outcome is unknown, including
+    a commit whose acknowledgement was lost. Committed records are immutable;
+    only the expiry collection deletes them.
     """
 
-    def revision(self, task_id: str) -> int:
-        """The job's current logical revision; raises when unknown or not enrolled."""
+    def lineage(self, task_id: str) -> LineageState:
+        """The job's lineage, expired or not; raises when unknown or not enrolled."""
 
-    def find_by_id(self, task_id: str, consumption_id: str) -> CommitmentLookup:
-        """The committed record named by ``consumption_id``."""
+    def find(self, lineage_id: str, by: LookupKey, value: str) -> CommitmentLookup:
+        """The committed record with this consumption ID, or of this unit."""
 
-    def find_by_unit(self, task_id: str, semantic_key: str) -> CommitmentLookup:
-        """The committed record of the unit with ``semantic_key``."""
-
-    def commit(self, task_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
+    def commit(self, lineage_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
         """Commit decision, effect and progress atomically, or write nothing."""
 
-    def record_conflict(self, task_id: str, consumption_id: str, semantic_key: str, evidence: JsonObject) -> None:
-        """Keep the evidence of a conflicting delivery; never touch the committed record."""
+    def record_conflict(
+        self, lineage_id: str, consumption_id: str, semantic_key: str, evidence: JsonObject
+    ) -> bool:
+        """Keep the evidence of a conflicting delivery; ``False`` if the lineage expired."""
 
 
 @dataclass(frozen=True)
@@ -233,7 +226,9 @@ class ConsumptionResult:
     Only ``accepted`` applied an effect. ``replay`` returns the recorded
     decision unchanged. ``conflict``, ``rejected`` and ``not_committed``
     changed no state. ``suspended`` means the outcome is unknown: no
-    acceptance, dependent work or new plan until it is reconciled.
+    acceptance, dependent work or new plan until it is reconciled. ``expired``
+    is terminal: the recovery window is over, so the store no longer answers
+    for this unit and never applies it again.
     """
 
     kind: ResultKind
@@ -246,64 +241,80 @@ class ConsumptionResult:
         return self.kind == "accepted"
 
 
-def outcome_sha256(observation: CorrelatedObservation) -> str:
-    """Digest of the delivered result, without volatile operational diagnostics."""
-    return json_sha256(observation.outcome.model_dump(mode="json", exclude={"evidence"}))
+_EXPIRED = ConsumptionResult("expired", reason="recovery_window_expired")
 
 
-def _evidence(request: ConsumptionRequest) -> dict[str, str]:
-    operation = request.observation.operation
-    return {
-        "semantic_key": request.unit.semantic_key(),
-        "operation_id": operation.operation_id,
-        "authority_id": operation.authority_id,
-        "outcome_sha256": outcome_sha256(request.observation),
-        "effect_sha256": json_sha256(request.effect),
-    }
+def _evidence(request: ConsumptionRequest) -> DeliveryEvidence:
+    operation, call = request.observation.operation, request.observation.call
+    return DeliveryEvidence(
+        operation_id=operation.operation_id,
+        authority_id=operation.authority_id,
+        capability_id=call.capability_id,
+        capability_version=call.capability_version,
+        input_fingerprint=call.input_fingerprint,
+        context_fingerprint=call.context_fingerprint,
+        request_fingerprint=call.request_fingerprint,
+        outcome_sha256=outcome_sha256(request.observation),
+        result_sha256=json_sha256(request.result),
+        effect_sha256=json_sha256(request.effect),
+    )
 
 
-_EVIDENCE_FIELDS = ("semantic_key", "operation_id", "authority_id", "outcome_sha256", "effect_sha256")
-
-
-def _recorded_evidence(record: CommittedConsumption) -> dict[str, str]:
-    return {name: getattr(record, name) for name in _EVIDENCE_FIELDS}
-
-
-def _scope_problem(request: ConsumptionRequest, context: CurrentContext) -> RejectReason | None:
-    """Step 1: envelope, scope and decision access, before any lookup."""
-    observation = request.observation
+def _envelope_problem(request: ConsumptionRequest) -> RejectReason | None:
+    """Step 1, before the store is read: the envelope belongs to this unit."""
     if not request.consumption_id.strip():
         return "binding_mismatch"
-    if not (request.unit.task_id == observation.task_id == context.task_id):
-        return "scope"
-    if not isinstance(observation.outcome, ResultOutcome):
+    if not isinstance(request.observation.outcome, ResultOutcome):
         # Failure, cancellation and inconclusive outcomes grant no effect.
         return "not_a_result"
-    if not request.unit.matches_call(observation.call):
+    if not request.unit.accepts_call(request.observation.call):
         return "binding_mismatch"
+    if not request.result:
+        return "result_undeclared"
     return None
+
+
+def _resolve_lineage(
+    store: LogicalCommitments, request: ConsumptionRequest
+) -> LineageState | ConsumptionResult:
+    """Step 1, on the store: the delivering job's own lineage, scope and window."""
+    try:
+        state = store.lineage(request.observation.task_id)
+    except CommitmentProfileError:
+        return ConsumptionResult("rejected", reason="profile")
+    except CommitmentStoreUnavailable:
+        return ConsumptionResult("suspended", reason="lookup_unknown")
+    if (request.unit.lineage_id, request.unit.access_scope) != (state.lineage_id, state.access_scope):
+        return ConsumptionResult("rejected", reason="scope")
+    return _EXPIRED if state.expired else state
 
 
 def _from_record(
     store: LogicalCommitments, request: ConsumptionRequest, record: CommittedConsumption
 ) -> ConsumptionResult:
-    """Step 2/3: replay an identical decision or preserve it against a conflict."""
-    evidence = _evidence(request)
-    if record.semantic_key != evidence["semantic_key"]:
+    """Step 2/3: replay an equivalent decision or preserve it against a conflict."""
+    evidence, semantic_key = _evidence(request), request.unit.semantic_key()
+    if record.semantic_key != semantic_key:
         # The same opaque ID already names another unit.
         return ConsumptionResult("rejected", reason="binding_collision", revision=record.committed_revision)
-    if _recorded_evidence(record) == evidence:
+    if evidence.equivalent_to(record.evidence):
         return ConsumptionResult("replay", decision=record.decision, revision=record.committed_revision)
     reason = "conflicting_evidence"
-    recorded: JsonObject = {**_recorded_evidence(record)}
-    delivered: JsonObject = {**evidence}
     try:
-        store.record_conflict(
-            request.unit.task_id,
+        recorded = store.record_conflict(
+            request.unit.lineage_id,
             request.consumption_id,
-            evidence["semantic_key"],
-            {"recorded": recorded, "delivered": delivered},
+            semantic_key,
+            {
+                "task_id": request.observation.task_id,
+                "recorded": record.evidence.model_dump(mode="json"),
+                "delivered": evidence.model_dump(mode="json"),
+            },
         )
+        if not recorded:
+            return _EXPIRED
+    except CommitmentProfileError:
+        return ConsumptionResult("rejected", reason="profile")
     except CommitmentStoreUnavailable:
         # Still a conflict: nothing is applied; only its evidence is missing.
         reason = "conflicting_evidence_unrecorded"
@@ -312,13 +323,18 @@ def _from_record(
 
 def _recorded_decision(store: LogicalCommitments, request: ConsumptionRequest) -> ConsumptionResult | None:
     """The recorded outcome of this consumption, or ``None`` on proven absence."""
-    task_id = request.unit.task_id
+    lineage_id = request.unit.lineage_id
     try:
-        by_id = store.find_by_id(task_id, request.consumption_id)
-        by_unit = store.find_by_unit(task_id, request.unit.semantic_key())
+        by_id = store.find(lineage_id, "consumption_id", request.consumption_id)
+        by_unit = store.find(lineage_id, "semantic_key", request.unit.semantic_key())
+    except CommitmentProfileError:
+        return ConsumptionResult("rejected", reason="profile")
     except CommitmentStoreUnavailable:
         return ConsumptionResult("suspended", reason="lookup_unknown")
-    if by_id.status == "unknown" or by_unit.status == "unknown":
+    statuses = {by_id.status, by_unit.status}
+    if "expired" in statuses:
+        return _EXPIRED
+    if "unknown" in statuses:
         return ConsumptionResult("suspended", reason="lookup_unknown")
     record = by_id.record or by_unit.record
     if record is None:
@@ -332,8 +348,12 @@ def _new_consumption_problem(request: ConsumptionRequest, context: CurrentContex
     if plan is None or request.unit.semantic_key() not in plan.units:
         return "unauthorized"
     current = context.calls.get(request.unit.target_id)
-    if current is None:
+    target = context.targets.get(request.unit.target_id)
+    if current is None or target is None:
         return "unauthorized"
+    if (request.unit.target_slot, request.unit.target_generation) != (target.slot, target.generation):
+        # The target did not change as the unit claims, or changed since.
+        return "stale_target"
     if request.observation.call != current:
         # Produced under another manifest revision, input or context.
         return "stale_observation"
@@ -341,18 +361,22 @@ def _new_consumption_problem(request: ConsumptionRequest, context: CurrentContex
 
 
 def _decision_for(request: ConsumptionRequest, context: CurrentContext) -> CommittedConsumption:
-    evidence = _evidence(request)
+    evidence, unit = _evidence(request), request.unit
+    observation = request.observation
     plan = context.plan
     if plan is None:  # _new_consumption_problem refuses this first
         raise ValueError("a new consumption requires an authorizing plan")
-    observed_plan = request.observation.plan_binding
+    observed_plan = observation.plan_binding
     decision: JsonObject = {
         "kind": "accepted",
         "profile": PILOT_PROFILE,
+        "profile_version": PILOT_PROFILE_VERSION,
         "consumption_id": request.consumption_id,
-        **evidence,
-        "target_id": request.unit.target_id,
-        "effect_kind": request.unit.effect_kind,
+        "semantic_key": unit.semantic_key(),
+        "unit": {**unit.model_dump(mode="json", exclude={"satisfied_by"})},
+        "task_id": observation.task_id,
+        "call": observation.call.model_dump(mode="json"),
+        **evidence.model_dump(mode="json"),
         "plan_id": plan.plan_id,
         "step_index": plan.step_index,
         "plan_basis_revision": plan.basis_revision,
@@ -362,11 +386,8 @@ def _decision_for(request: ConsumptionRequest, context: CurrentContext) -> Commi
     }
     return CommittedConsumption(
         consumption_id=request.consumption_id,
-        semantic_key=evidence["semantic_key"],
-        operation_id=evidence["operation_id"],
-        authority_id=evidence["authority_id"],
-        outcome_sha256=evidence["outcome_sha256"],
-        effect_sha256=evidence["effect_sha256"],
+        semantic_key=unit.semantic_key(),
+        evidence=evidence,
         decision=decision,
         effect=request.effect,
         progress=request.progress,
@@ -381,36 +402,47 @@ def consume_observation(
 ) -> ConsumptionResult:
     """Decide one delivery in the PL-02 acceptance order, committing at most once.
 
-    1. Scope: the unit, the observation and the context name the same job; the
-       observation is a result and was produced for this unit.
+    1. Scope: the observation is a result produced for this unit, the context
+       is of the same job, and the unit is of that job's own lineage and
+       access scope. After the recovery window the answer is ``expired``.
     2. Lookup: an identical committed replay returns its recorded decision,
        even after the revision advanced; a fresh ID for the same unit and
        equivalent evidence resolves to the same decision.
     3. Conflict: different evidence for a recorded unit is recorded and
        reported; the committed decision and effect stay.
-    4. New consumption: the current plan must authorize the unit and the
-       observation must match the current call binding, otherwise it is
-       stale. The store commits decision, effect and progress against
-       ``context.revision``. A competing commit of the same unit resolves to
-       its decision. An unknown outcome suspends.
+    4. New consumption: the declared work must fit in the window, the current
+       plan must authorize the unit, the unit's slot and generation must be the
+       target's current ones and the observation must match the current call
+       binding, otherwise it is stale. The store commits decision, effect
+       and progress against ``context.revision``. A competing commit of the
+       same unit resolves to its decision. An unknown outcome suspends.
     """
-    problem = _scope_problem(request, context)
+    problem = _envelope_problem(request)
+    if problem is None and context.task_id != request.observation.task_id:
+        problem = "scope"
     if problem is not None:
         return ConsumptionResult("rejected", reason=problem)
+    state = _resolve_lineage(store, request)
+    if isinstance(state, ConsumptionResult):
+        return state
     recorded = _recorded_decision(store, request)
     if recorded is not None:
         return recorded
-    problem = _new_consumption_problem(request, context)
+    window = admission_problem(state, context.work_seconds)
+    problem = window if window != "expired" else None  # answered above
+    problem = problem or _new_consumption_problem(request, context)
     if problem is not None:
         return ConsumptionResult("rejected", reason=problem, revision=context.revision)
     record = _decision_for(request, context)
     try:
-        outcome = store.commit(request.unit.task_id, record, expected_revision=context.revision)
+        outcome = store.commit(request.unit.lineage_id, record, expected_revision=context.revision)
     except CommitmentProfileError:
         return ConsumptionResult("rejected", reason="profile")
     except CommitmentStoreUnavailable:
         # Lost acknowledgement or storage failure: reconcile the same identity.
         return ConsumptionResult("suspended", reason="commit_unknown")
+    if outcome == "expired":
+        return _EXPIRED
     if outcome == "duplicate":
         return _recorded_decision(store, request) or ConsumptionResult("suspended", reason="duplicate_unseen")
     if outcome == "revision_conflict":
@@ -424,8 +456,15 @@ def reconcile(store: LogicalCommitments, request: ConsumptionRequest) -> Consump
     Found and identical: the commitment happened, return its decision.
     Proven absent: it did not commit (``not_committed``); the caller may decide
     the SAME consumption again with :func:`consume_observation`. Unknown: stay
-    suspended. This never allocates an identity or submits remote work.
+    suspended. Past the window: ``expired``, which proves nothing about a past
+    commitment. This never allocates an identity or submits remote work.
     """
+    problem = _envelope_problem(request)
+    if problem is not None:
+        return ConsumptionResult("rejected", reason=problem)
+    state = _resolve_lineage(store, request)
+    if isinstance(state, ConsumptionResult):
+        return state
     recorded = _recorded_decision(store, request)
     if recorded is None:
         return ConsumptionResult("not_committed", reason="absent")
@@ -460,12 +499,15 @@ def decide_continuation(
     Only an accepted effect that changed the symbolic state can ask for a new
     plan, and only within ``max_replans``. Past it, the loop terminates
     explicitly. A stale, conflicting, unauthorized or replayed delivery changes
-    nothing, so no plan is generated. An unknown outcome suspends.
+    nothing, so no plan is generated. An unknown outcome suspends. An expired
+    lineage terminates: it can accept nothing more.
     """
     if not isinstance(replans, int) or not isinstance(max_replans, int) or replans < 0 or max_replans < 0:
         raise ValueError("replans and max_replans must be nonnegative integers")
     if result.kind == "suspended":
         return Continuation("suspend", result.reason or "unknown")
+    if result.kind == "expired":
+        return Continuation("terminate", result.reason or "expired")
     if result.kind != "accepted":
         return Continuation("no_plan", str(result.reason or result.kind))
     if not state_changed:
@@ -477,8 +519,12 @@ def decide_continuation(
 
 __all__ = [
     "PILOT_PROFILE",
+    "PILOT_PROFILE_VERSION",
     "UNIT_KEY_VERSION",
+    "CapabilityRef",
+    "CommitmentExpired",
     "CommitmentLookup",
+    "CommitmentOriginError",
     "CommitmentProfileError",
     "CommitmentStoreUnavailable",
     "CommittedConsumption",
@@ -487,8 +533,16 @@ __all__ = [
     "ConsumptionUnit",
     "Continuation",
     "CurrentContext",
+    "DeliveryEvidence",
+    "InheritedLineage",
+    "LineageOrigin",
+    "LineageState",
     "LogicalCommitments",
+    "LookupKey",
+    "NewSubmission",
     "PlanAuthorization",
+    "TargetState",
+    "admission_problem",
     "consume_observation",
     "decide_continuation",
     "outcome_sha256",
