@@ -20,14 +20,14 @@ from acessilia_core.run_identity import (
 KEY = "toolbox_structure_arrange_provider"
 
 #: ``stage_identity`` of the deterministic test configuration at develop
-#: ``e2a31f96``, before the capability. Another field that takes part in the
+#: ``f52b7055``, before the capability. Another field that takes part in the
 #: identity changes these on purpose; this key alone must not.
 BEFORE = {
-    "media": "9a09a0616ea6e256",
-    "extraction": "34edca0e0219b5ed",
-    "enrichment": "e57200d4c547ade8",
-    "planning": "2768767613a17645",
-    "execution": "a20d386f26ef23c5",
+    "media": "16f3d3b70e50d976",
+    "extraction": "9619bbd470fa7a10",
+    "enrichment": "835ad377d3cbdd9c",
+    "planning": "5620b40dc523879b",
+    "execution": "30debfa542026bd4",
 }
 
 

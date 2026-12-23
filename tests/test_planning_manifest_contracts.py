@@ -19,13 +19,13 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
+from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.execution.binding import validate_binding
 from acessilia_core.execution.executor import ExecutionResume
 from acessilia_core.execution.models import ExecutionStepResult, MethodResult
 from acessilia_core.hashing import json_sha256
-from acessilia_core.manifest.builder import build_processing_manifest
 from acessilia_core.manifest.contracts import (
     CORE_PLANNING_SCHEMA_ID,
     HISTORICAL_SCHEMA_ID,
