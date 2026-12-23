@@ -23,6 +23,7 @@ from acessilia_core.identified_recognition import (
     IdentifiedRecognitionUnsupported,
     RecognitionInput,
     RecognitionInputMismatch,
+    RecognitionUnavailable,
     identified_recognition,
     prepare_recognitions,
     recognize_prepared,
@@ -78,6 +79,9 @@ class Toolbox:
 
     def __init__(self, router: respx.MockRouter) -> None:
         self.asynchronous = True
+        self.refusals = 0
+        self.refusal = {"admission_committed": False, "refusal_stage": "pre_admission"}
+        self.attempts: list[str] = []
         self.lose_submit_response = False
         self.pending_reads = 0
         self.final = "finished"
@@ -140,6 +144,9 @@ class Toolbox:
         if operation is None:
             return self._refuse(400, "invalid_input", field="operation_id")
         self.before_submit()
+        self.attempts.append(operation)
+        if len(self.attempts) <= self.refusals:
+            return self._refuse(503, "operation_authority_unavailable", **self.refusal)
         body = json.loads(request.content)
         assert body["artifact_id"] in self.stored
         self.submissions.append(operation)
@@ -154,6 +161,7 @@ class Toolbox:
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(adapter, "DEFAULT_POLL_SECONDS", 0.001)
+    monkeypatch.setattr(adapter, "REFUSED_RETRY_SECONDS", 0.001)
     journal.reset_migration_cache()
     # The job's extraction already used the journal: the table exists.
     journal.reserve(TASK, "primary", candidate_operation_id="extraction")
@@ -183,7 +191,7 @@ def command(element=ELEMENTS[0], provider="fixture"):
 
 
 def prepare(adapter_port, build=command, elements=ELEMENTS):
-    return run_sync(prepare_recognitions(adapter_port, elements, build, concurrency=2))
+    return run_sync(prepare_recognitions(adapter_port, elements, build, concurrency=2))[0]
 
 
 def recognize(adapter_port, requests):
@@ -265,9 +273,43 @@ def test_recovery_without_a_retained_input_suspends_and_does_not_render(toolbox)
     assert suspended.value.reason == RECOGNITION_NOT_PREPARED
 
 
-def test_a_formula_without_a_crop_is_left_out(toolbox):
-    requests = prepare(port(), lambda item: None if item is ELEMENTS[0] else command(item))
-    assert [item.call.target_id for item in requests] == ["formula-b"]
+def without_crop(element):
+    return RecognitionUnavailable(command(element).call.call_id, element.id, "no_crop")
+
+
+def test_a_formula_without_a_crop_does_not_suspend_the_recovery(toolbox):
+    first = run_sync(prepare_recognitions(
+        port(), ELEMENTS,
+        lambda item: without_crop(item) if item is ELEMENTS[0] else command(item), concurrency=2,
+    ))
+    with restarted() as recovered:
+        again = run_sync(prepare_recognitions(recovered, ELEMENTS, no_render, concurrency=2))
+        recognize(recovered, again[0])
+    assert again == first
+    assert [item.call.target_id for item in again[0]] == ["formula-b"]
+    assert again[1] == [without_crop(ELEMENTS[0])]
+    assert row() is None and len(toolbox.submissions) == 1
+
+
+def test_an_obligation_without_any_crop_asks_nothing_of_the_toolbox(toolbox):
+    toolbox.asynchronous = False
+    assert prepare(port(), without_crop) == []
+    with restarted() as recovered:
+        assert prepare(recovered, no_render) == []
+
+
+@pytest.mark.parametrize("reseal", [False, True])
+def test_a_damaged_reason_suspends(toolbox, reseal):
+    prepare(port(), without_crop, ELEMENTS[:1])
+    (path,) = settings.data_dir.glob("jobs/**/call-input-*")
+    if reseal:  # intact on disk, but it names another formula
+        payload = without_crop(ELEMENTS[1]).as_payload()
+        job_checkpoint.save(TASK, path.stem, payload)
+    else:
+        path.write_text(path.read_text().replace("no_crop", "another"))
+    with restarted() as recovered, SUSPENDED as suspended:
+        prepare(recovered, no_render, ELEMENTS[:1])
+    assert suspended.value.reason == "recognition_input_unreadable"
 
 
 # -- what each journal state allows during recovery --------------------------
@@ -356,6 +398,62 @@ def test_a_lost_response_suspends_and_recovery_reads_the_same_operation(toolbox)
     with restarted() as recovered:
         (observation,) = recognize(recovered, prepare(recovered, no_render, ELEMENTS[:1]))
     assert toolbox.submissions == [observation.operation.operation_id]
+
+
+def test_a_full_queue_is_asked_again_under_the_same_identity(toolbox):
+    toolbox.refusals = 3
+    (request,) = prepare(port(), elements=ELEMENTS[:1])
+    (observation,) = recognize(port(), [request])
+    assert toolbox.attempts == [observation.operation.operation_id] * 4
+    assert len(toolbox.submissions) == 1 and row().state == "finished"
+
+
+def test_the_intervals_between_refused_attempts_grow_up_to_a_limit(toolbox, monkeypatch):
+    toolbox.refusals = 5
+    monkeypatch.setattr(adapter, "MAX_REFUSED_RETRY_SECONDS", 0.004)
+    pauses = []
+
+    async def pause(_self, seconds):
+        pauses.append(seconds)
+
+    monkeypatch.setattr(JobIdentifiedRecognitions, "_pause", pause)
+    recognize(port(), prepare(port(), elements=ELEMENTS[:1]))
+    assert pauses[:5] == [0.001, 0.002, 0.004, 0.004, 0.004]
+
+
+def test_a_queue_full_until_the_end_of_the_wait_suspends_and_recovery_only_reads(toolbox):
+    toolbox.refusals = 10_000
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    with SUSPENDED as suspended:
+        recognize(port(timeout_seconds=0.05), requests)
+    assert suspended.value.reason == "submission_attempt_refused"
+    assert suspended.value.http_status == 503 and row().state == "submitted"
+
+    attempts, toolbox.refusals = len(toolbox.attempts), 0
+    assert attempts > 1
+    with restarted() as recovered, SUSPENDED as suspended:
+        recognize(recovered, prepare(recovered, no_render, ELEMENTS[:1]))
+    assert suspended.value.reason == "operation_not_found"
+    assert len(toolbox.attempts) == attempts and toolbox.submissions == []
+
+
+@pytest.mark.parametrize("refusal", [
+    {}, {"admission_committed": True, "refusal_stage": "pre_admission"}, {"admission_committed": False},
+])
+def test_another_503_is_uncertain_and_not_repeated(toolbox, refusal):
+    toolbox.refusals, toolbox.refusal = 1, refusal
+    with SUSPENDED as suspended:
+        recognize(port(), prepare(port(), elements=ELEMENTS[:1]))
+    assert suspended.value.reason == "submission_unresolved"
+    assert len(toolbox.attempts) == 1 and row().state == "unresolved"
+
+
+def test_a_job_cancelled_while_the_queue_is_full_stops_asking(toolbox):
+    toolbox.refusals = 10_000
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    with pytest.raises(ToolboxOperationCancelled):
+        recognize(port(cancelled=lambda: len(toolbox.attempts) >= 2), requests)
+    assert len(toolbox.attempts) == 2 and toolbox.submissions == []
 
 
 def test_a_journal_that_cannot_record_the_intent_sends_nothing(toolbox, monkeypatch):

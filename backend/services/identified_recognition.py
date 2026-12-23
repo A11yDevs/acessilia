@@ -24,6 +24,12 @@ reservation is the only submission an automatic recovery may make**; the
 durable client does not consult ``automatic_recovery``, so this adapter is the
 guard. New identities are created only by :meth:`prepare`, which a recovery is
 refused when a row is missing.
+
+A refusal **before admission** (``attempt_refused`` with 503, a full queue)
+proves that the attempt wrote nothing, so the run that sent it repeats the same
+command under the same identity, at growing intervals and within the one local
+wait. Any other 503 is uncertain and suspends, and a recovery never repeats a
+command whose row says it may have been sent.
 """
 
 from __future__ import annotations
@@ -40,6 +46,8 @@ from acessilia_core.config import ToolboxConfig
 from acessilia_core.identified_recognition import (
     IdentifiedRecognition,
     IdentifiedRecognitionUnsupported,
+    RecognitionUnavailable,
+    retained_preparation,
 )
 from acessilia_core.logger import logger
 from acessilia_core.observations import (
@@ -77,6 +85,9 @@ from backend.services.operation_registry import JobOperations
 
 #: How often a status is read when the Toolbox does not say.
 DEFAULT_POLL_SECONDS = 1.0
+#: First and longest intervals between two attempts at a full Toolbox.
+REFUSED_RETRY_SECONDS = 1.0
+MAX_REFUSED_RETRY_SECONDS = 30.0
 #: Longest sleep between two checks of the job's own cancellation.
 CANCEL_CHECK_SECONDS = 1.0
 
@@ -119,31 +130,44 @@ class JobIdentifiedRecognitions:
 
     # -- preparation ---------------------------------------------------------
 
-    def retained(self, call_id: str, target_id: str) -> IdentifiedRecognition | None:
-        """The command retained before its identity was reserved, verified."""
+    def retained(
+        self, call_id: str, target_id: str
+    ) -> IdentifiedRecognition | RecognitionUnavailable | None:
+        """The command retained before its identity was reserved, or the reason
+        why the formula has none, verified."""
         slot = str(call_target_slot(call_id, target_id))
         try:
             payload = job_checkpoint.load(self.job_id, _input_name(slot))
-            request = None if payload is None else IdentifiedRecognition.from_payload(payload)
+            found = None if payload is None else retained_preparation(payload)
         except (job_checkpoint.CheckpointError, ValueError) as exc:
             raise ToolboxRecoveryRequired("recognition_input_unreadable") from exc
-        if request is not None and (request.call.call_id, request.call.target_id) != (call_id, target_id):
+        named = found.call if isinstance(found, IdentifiedRecognition) else found
+        if named is not None and (named.call_id, named.target_id) != (call_id, target_id):
             raise ToolboxRecoveryRequired("recognition_input_unreadable")
-        return request
+        return found
 
-    def prepare(self, requests: Sequence[IdentifiedRecognition]) -> None:
-        """Retain every command and then reserve every identity; submit nothing."""
+    def _retain(
+        self, slot: str, prepared: IdentifiedRecognition | RecognitionUnavailable
+    ) -> None:
+        job_checkpoint.save(self.job_id, _input_name(slot), prepared.as_payload())
+
+    def prepare(
+        self, requests: Sequence[IdentifiedRecognition],
+        unavailable: Sequence[RecognitionUnavailable] = (),
+    ) -> None:
+        """Retain every command and reason, then reserve every identity; submit nothing."""
         for request in requests:
             request.verify()
         missing = [request for request in requests if self._row(request) is None]
-        if not missing:
+        if not missing and not unavailable:
             return
         if is_automatic_recovery():
             raise ToolboxRecoveryRequired("journal_correlation_unavailable")
-        authority = run_sync(self._submission_authority())
+        authority = run_sync(self._submission_authority()) if missing else None
+        for reason in unavailable:
+            self._retain(str(call_target_slot(reason.call_id, reason.target_id)), reason)
         for request in missing:
-            slot, _ = operation_call_binding(request.call)
-            job_checkpoint.save(self.job_id, _input_name(str(slot)), request.as_payload())
+            self._retain(str(operation_call_binding(request.call)[0]), request)
         for request in missing:
             slot, fingerprint = operation_call_binding(request.call)
             try:
@@ -210,29 +234,38 @@ class JobIdentifiedRecognitions:
         self, request: IdentifiedRecognition, entry: journal.JournalEntry
     ) -> dict[str, Any]:
         client = self._client(ToolboxDurableClient)
+        # One local wait covers the submission and the operation it starts.
+        deadline = time.monotonic() + self._toolbox.timeout_seconds
         try:
             poll = DEFAULT_POLL_SECONDS
             if entry.state == "reserved" and entry.submitted_at is None:
-                if self._cancelled():
-                    raise ToolboxOperationCancelled("the job was cancelled before submission")
-                poll = _poll_seconds(await self._submit(client, request, entry), poll)
-            return await self._follow(client, entry, poll)
+                poll = _poll_seconds(await self._submit(client, request, entry, deadline), poll)
+            return await self._follow(client, entry, poll, deadline)
         finally:
             await client.close()
 
     async def _submit(
         self, client: ToolboxDurableClient, request: IdentifiedRecognition,
-        entry: journal.JournalEntry,
+        entry: journal.JournalEntry, deadline: float,
     ) -> DurableOutcome:
+        """Submit until it is admitted, repeating only what was proven not to be."""
+        self._stop_if_cancelled()
         await self._store_input(request)
         assert entry.authority is not None  # _row refuses a row without one
-        outcome = await submit_with_journal(
-            client, request.call.capability_id, task_id=self.job_id, slot=entry.slot,
-            artifact_id=request.input.artifact_id, expected_authority_id=entry.authority,
-            request_fingerprint=entry.request_fingerprint, provider=request.provider,
-            version=request.call.capability_version, parameters=request.parameters,
-            language=request.language,
-        )
+        pause = REFUSED_RETRY_SECONDS
+        while True:
+            self._stop_if_cancelled()
+            outcome = await submit_with_journal(
+                client, request.call.capability_id, task_id=self.job_id, slot=entry.slot,
+                artifact_id=request.input.artifact_id, expected_authority_id=entry.authority,
+                request_fingerprint=entry.request_fingerprint, provider=request.provider,
+                version=request.call.capability_version, parameters=request.parameters,
+                language=request.language,
+            )
+            if not _refused_before_admission(outcome) or time.monotonic() + pause >= deadline:
+                break
+            await self._pause(pause)
+            pause = min(pause * 2, MAX_REFUSED_RETRY_SECONDS)
         if outcome.disposition not in {"admitted", "replayed"}:
             logger.warning(
                 "Job {}: submission of {} is {} ({}: {}); suspending with its identity",
@@ -242,6 +275,10 @@ class JobIdentifiedRecognitions:
                 f"submission_{outcome.disposition}", http_status=outcome.http_status
             )
         return outcome
+
+    def _stop_if_cancelled(self) -> None:
+        if self._cancelled():
+            raise ToolboxOperationCancelled("the job was cancelled before submission")
 
     async def _store_input(self, request: IdentifiedRecognition) -> None:
         """Put the verified crop in the authority's store; nothing is submitted yet."""
@@ -260,12 +297,12 @@ class JobIdentifiedRecognitions:
             raise ToolboxRecoveryRequired("recognition_input_digest_mismatch")
 
     async def _follow(
-        self, client: ToolboxDurableClient, entry: journal.JournalEntry, poll: float
+        self, client: ToolboxDurableClient, entry: journal.JournalEntry, poll: float,
+        deadline: float,
     ) -> dict[str, Any]:
         """Read the operation until it is terminal, the job is cancelled or the
         local wait ends. The end of the wait says nothing about the operation."""
         assert entry.authority is not None  # _row refuses a row without one
-        deadline = time.monotonic() + self._toolbox.timeout_seconds
         while True:
             if self._cancelled():
                 await self._cancel(client, entry)
@@ -341,6 +378,12 @@ def _poll_seconds(outcome: DurableOutcome, current: float) -> float:
     """The interval the Toolbox asked for, or the one already in use."""
     asked = outcome.poll_after_ms
     return asked / 1000 if asked is not None and asked > 0 else current
+
+
+def _refused_before_admission(outcome: DurableOutcome) -> bool:
+    """The Toolbox's explicit proof that this attempt wrote nothing. The client
+    gives a 503 this disposition only when the answer carries that proof."""
+    return outcome.disposition == "attempt_refused" and outcome.http_status == 503
 
 
 def _worth_reading_again(outcome: DurableOutcome) -> bool:

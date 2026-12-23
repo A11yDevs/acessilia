@@ -11,10 +11,12 @@ from acessilia_core.identified_recognition import (
     RECOGNITION_NOT_PREPARED,
     IdentifiedRecognition,
     RecognitionInputMismatch,
+    RecognitionUnavailable,
     identified_recognition,
     prepare_recognitions,
     recognition_call_id,
     recognize_prepared,
+    retained_preparation,
 )
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
@@ -39,8 +41,9 @@ class Port:
     def retained(self, call_id, target_id):
         return self.kept.get(target_id)
 
-    def prepare(self, requests):
+    def prepare(self, requests, unavailable=()):
         assert self.recognized == []
+        self.unavailable = [item.target_id for item in unavailable]
         self.prepared.append([item.call.target_id for item in requests])
 
     def recognize(self, request, *, plan_binding=None):
@@ -84,18 +87,43 @@ def test_a_changed_retained_command_is_refused(field, value):
         IdentifiedRecognition.from_payload({**command(ELEMENTS[0]).as_payload(), field: value})
 
 
+def without_crop(element):
+    return RecognitionUnavailable(recognition_call_id(element), element.id, "no_crop")
+
+
+def test_a_retained_reason_reads_back_equal_and_a_changed_one_is_refused():
+    reason = without_crop(ELEMENTS[0])
+    stored = json.loads(json.dumps(reason.as_payload()))
+    assert retained_preparation(stored) == reason
+    assert retained_preparation(command(ELEMENTS[0]).as_payload()) == command(ELEMENTS[0])
+    for damaged in (None, {}, {**stored["unavailable"], "reason": ""}, {**stored["unavailable"], "x": "y"}):
+        with pytest.raises(RecognitionInputMismatch):
+            retained_preparation({"unavailable": damaged})
+
+
 @pytest.mark.asyncio
 async def test_all_calls_are_prepared_at_once_and_only_missing_ones_are_built():
     built = []
 
     def build(element):
         built.append(element.id)
-        return None if element.id == "c" else command(element)
+        return without_crop(element) if element.id == "c" else command(element)
 
     port = Port(retained=[command(ELEMENTS[0])])
-    requests = await prepare_recognitions(port, ELEMENTS, build, concurrency=2)
+    requests, unavailable = await prepare_recognitions(port, ELEMENTS, build, concurrency=2)
+    assert unavailable == [without_crop(ELEMENTS[2])] and port.unavailable == ["c"]
     assert sorted(built) == ["b", "c"] and port.prepared == [["a", "b"]]
     assert await recognize_prepared(port, requests, concurrency=2) == ["a", "b"]
+
+
+@pytest.mark.asyncio
+async def test_a_retained_reason_is_not_built_or_retained_again():
+    port = Port(retained=[command(ELEMENTS[0])])
+    port.kept["b"] = without_crop(ELEMENTS[1])
+    with automatic_recovery():
+        requests, unavailable = await prepare_recognitions(port, ELEMENTS[:2], command, concurrency=2)
+    assert [item.call.target_id for item in requests] == ["a"]
+    assert unavailable == [without_crop(ELEMENTS[1])] and port.unavailable == []
 
 
 @pytest.mark.asyncio

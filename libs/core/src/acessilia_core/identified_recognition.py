@@ -9,7 +9,8 @@ imports the service, reads its journal or applies an effect (ADR-0016).
 
 The obligation's calls are **prepared** together, then submitted:
 
-1. every crop is obtained and retained with its original ``CallBinding``;
+1. every crop is obtained and retained with its original ``CallBinding``, and
+   a formula that has none is retained with the reason;
 2. every identity is reserved in the journal;
 3. only then is the first one submitted.
 
@@ -25,7 +26,7 @@ import base64
 import binascii
 import hashlib
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Protocol, TypeVar
 
 from acessilia_core.blocking import run_blocking
@@ -154,6 +155,44 @@ class IdentifiedRecognition:
         return request
 
 
+@dataclass(frozen=True)
+class RecognitionUnavailable:
+    """A formula that has no crop, so it has no call; ``reason`` says why.
+
+    It is retained like a command, so a resumed run knows that the preparation
+    decided this formula and goes on without reading it.
+    """
+
+    call_id: str
+    target_id: str
+    reason: str
+
+    def as_payload(self) -> dict[str, Any]:
+        """The JSON-ready form the service retains; :meth:`from_payload` reads it."""
+        return {"unavailable": asdict(self)}
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> RecognitionUnavailable:
+        """Read a retained reason; raises ``ValueError`` when it is not one."""
+        stored = payload.get("unavailable")
+        names = {item.name for item in fields(cls)}
+        if (
+            not isinstance(stored, Mapping) or set(stored) != names
+            or not all(isinstance(value, str) and value for value in stored.values())
+        ):
+            raise RecognitionInputMismatch("unreadable retained reason")
+        return cls(**stored)
+
+
+def retained_preparation(
+    payload: Mapping[str, Any],
+) -> IdentifiedRecognition | RecognitionUnavailable:
+    """What a preparation retained for one formula; raises ``ValueError`` if unreadable."""
+    if "unavailable" in payload:
+        return RecognitionUnavailable.from_payload(payload)
+    return IdentifiedRecognition.from_payload(payload)
+
+
 class IdentifiedRecognitions(Protocol):
     """Submits and recovers one job's identified recognitions. Blocking.
 
@@ -162,11 +201,18 @@ class IdentifiedRecognitions(Protocol):
     local wait are not failures of the remote operation.
     """
 
-    def retained(self, call_id: str, target_id: str) -> IdentifiedRecognition | None:
-        """The command retained for this call, ``None`` only when there is none."""
+    def retained(
+        self, call_id: str, target_id: str
+    ) -> IdentifiedRecognition | RecognitionUnavailable | None:
+        """What was retained for this call, ``None`` only when there is nothing."""
 
-    def prepare(self, requests: Sequence[IdentifiedRecognition]) -> None:
-        """Retain every command, then reserve every identity; submits nothing.
+    def prepare(
+        self, requests: Sequence[IdentifiedRecognition],
+        unavailable: Sequence[RecognitionUnavailable] = (),
+    ) -> None:
+        """Retain every command and every new reason, then reserve every identity.
+
+        Submits nothing. ``unavailable`` holds only reasons not retained yet.
 
         Raises ``IdentifiedRecognitionUnsupported`` before writing anything
         when the Toolbox does not accept durable submissions.
@@ -266,31 +312,35 @@ async def _bounded(
 async def prepare_recognitions(
     port: IdentifiedRecognitions,
     elements: Sequence[ManifestElement],
-    build: Callable[[ManifestElement], IdentifiedRecognition | None],
+    build: Callable[[ManifestElement], IdentifiedRecognition | RecognitionUnavailable],
     *,
     concurrency: int,
-) -> list[IdentifiedRecognition]:
+) -> tuple[list[IdentifiedRecognition], list[RecognitionUnavailable]]:
     """Prepare the calls of one obligation, before any of them is submitted.
 
-    ``build`` renders the crop and returns the command, or ``None`` for a
-    formula without one, which is left out. It is blocking and runs only for a
-    call with nothing retained, never during an automatic recovery.
+    ``build`` renders the crop and returns the command, or the reason why the
+    formula has none. It is blocking and runs only for a call with nothing
+    retained, never during an automatic recovery. Returns the commands and the
+    formulas without one, each in the order of ``elements``.
     """
-    async def obtain(element: ManifestElement) -> IdentifiedRecognition | None:
+    built: list[RecognitionUnavailable] = []
+
+    async def obtain(element: ManifestElement) -> IdentifiedRecognition | RecognitionUnavailable:
         retained = await run_blocking(port.retained, recognition_call_id(element), element.id)
         if retained is not None:
             return retained
         if is_automatic_recovery():
             raise ToolboxRecoveryRequired(RECOGNITION_NOT_PREPARED)
-        return await run_blocking(build, element)
+        answer = await run_blocking(build, element)
+        if isinstance(answer, RecognitionUnavailable):
+            built.append(answer)
+        return answer
 
-    requests = [
-        request for request in await _bounded(elements, obtain, concurrency)
-        if request is not None
-    ]
-    if requests:
-        await run_blocking(port.prepare, requests)
-    return requests
+    prepared = await _bounded(elements, obtain, concurrency)
+    requests = [item for item in prepared if isinstance(item, IdentifiedRecognition)]
+    if requests or built:
+        await run_blocking(port.prepare, requests, built)
+    return requests, [item for item in prepared if isinstance(item, RecognitionUnavailable)]
 
 
 async def recognize_prepared(
@@ -314,8 +364,10 @@ __all__ = [
     "IdentifiedRecognitions",
     "RecognitionInput",
     "RecognitionInputMismatch",
+    "RecognitionUnavailable",
     "identified_recognition",
     "prepare_recognitions",
     "recognition_call_id",
     "recognize_prepared",
+    "retained_preparation",
 ]

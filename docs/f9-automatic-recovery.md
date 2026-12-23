@@ -55,6 +55,21 @@ row is positive proof that nothing was sent. It is the only exception to the
 rules above; absence still never authorizes admission. The crop and its
 original binding are retained with the job's checkpoints before any identity is
 reserved, and a recovery that finds neither suspends without rendering again.
+A formula that has no crop has no call: the preparation retains the reason with
+the same integrity checks, and the recovery goes on without reading it.
+
+The run that sent a command may repeat it, under the same identity, only after
+a refusal **before admission** (503 with `admission_committed: false` and
+`refusal_stage: pre_admission`, for example a full queue), which proves that the
+attempt wrote nothing. It repeats at growing intervals within the one local wait
+(`TOOLBOX_TIMEOUT_SECONDS`) and then suspends. Any other 503 is uncertain and
+suspends at once. A recovery never repeats: its row already says `submitted`.
+
+Before the first write, the adapter checks that the Toolbox accepts durable
+submissions by sending a `:submit` without an operation identity, which the
+Toolbox refuses before reading the command. This is a stopgap until the Toolbox
+publishes whether `:submit` is enabled.
+
 No setting enables this adapter.
 
 Suspension is persisted as the existing local `error` status with an explicit
