@@ -2,7 +2,7 @@
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](constitution.pt-br.md)
 
-- **Version:** 4.0.0 (2026-12-14). See the [changelog](#9-changelog) for how
+- **Version:** 5.0.0 (2026-12-23). See the [changelog](#9-changelog) for how
   versions are numbered.
 
 ## 1. Purpose
@@ -99,8 +99,8 @@ Deliver document and image conversion to accessible formats through:
 6. Renderers must only consume validated canonical data.
 7. Planner invariants:
    - PDDL problem generation is deterministic (no LLM involvement)
-   - Plan validation must succeed before execution
-   - Fallback mode (deterministic extraction only) triggers on planner failure
+   - No valid plan, no execution: work within planning scope runs only under a plan that passed validation. A planning failure fails the job (section 5.5)
+   - Bootstrap (acquiring the facts that formulate the problem) precedes planning and is outside this rule. Exceptions recorded in an accepted ADR, such as [ADR-0036](adr/0036-formula-conversion-invalidation.md), keep their own scope (DN-01, [#1068](https://github.com/A11yDevs/acessilia/issues/1068))
 
 ## 5. Resilience and operational safety
 1. Network retry for external channels (Telegram/OpenRouter/Ollama).
@@ -108,9 +108,11 @@ Deliver document and image conversion to accessible formats through:
 3. Periodic temporary file cleanup to avoid uncontrolled disk growth.
 4. Consistent shutdown with task status and history updates.
 5. PDDL planning resilience:
-   - Planner timeout: configurable TTL for plan generation; fallback to execution-without-plan if exceeded
-   - Invalid problem: if manifesto → PDDL generation fails, log error and skip planning phase; execute deterministically
-   - Planner crash: if external planner (fast-downward) fails, switch to internal planner backend
+   - Without a valid plan there is no execution. Each failure below fails the job explicitly, with the cause recorded in the job
+   - Planner timeout: a call to the external planner (fast-downward) has a time limit; exceeding it fails the job
+   - Invalid problem: if manifesto → PDDL generation or validation fails, the job fails
+   - Planner crash: if the configured planner backend fails, the job fails; there is no automatic switch to another backend
+   - Bounded recovery may produce a new valid plan within the replanning budgets; it never authorizes execution without one
 6. Toolbox unavailability: availability comes from Toolbox replicas behind a load balancer, with bounded SDK retries for idempotent calls ([ADR-0006](adr/0006-availability-and-failover.md)). When a capability stays unavailable, the step fails or degrades visibly, and the cause is recorded in the job; there is no local fallback.
 
 ## 6. Architectural evolution
@@ -253,6 +255,16 @@ Versions follow `MAJOR.MINOR.PATCH`:
 
 The unversioned text before 2026-10-18 counts as **1.0.0**.
 
+- **5.0.0 (2026-12-23):** contract 4.7 and resilience 5.5 forbid execution
+  without a valid plan ([#1212](https://github.com/A11yDevs/acessilia/issues/1212),
+  DN-01 in [#1068](https://github.com/A11yDevs/acessilia/issues/1068); maintainer
+  decision of 2026-12-23, recorded in
+  [#1237](https://github.com/A11yDevs/acessilia/pull/1237)).
+  A planner timeout, an invalid problem or a planner crash now fails the job,
+  with the cause recorded. This removes the three previous ways out: execution
+  without a plan, deterministic execution and the automatic switch to the
+  internal planner. The rule changes meaning and therefore requires a major
+  version. The code already behaved this way; no code changes.
 - **4.0.0 (2026-12-14):** P2, P3 and principle 2.5 are amended by
   [ADR-0028](adr/0028-operational-execution-in-the-toolbox.md) (#1219, #1068):
   the Toolbox owns the operational runtime, the SDK keeps contracts and access,
