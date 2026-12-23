@@ -2,7 +2,6 @@ import asyncio
 import secrets
 import sqlite3
 import uuid
-from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -28,11 +27,13 @@ from backend.api.worker import (
     ApiJob,
     JobExecutor,
     cancel_job_status,
+    durable_request,
     get_job_status,
     get_job_status_async,
     register_queued_job,
 )
 from backend.config.settings import settings
+from backend.services.commitment_pilot import new_commitment_scope
 from backend.services.job_store import delete_request, save_request, save_status
 from backend.services.operation_registry import operation_registry
 from backend.services.queue_service import QueueItem, unified_queue
@@ -128,6 +129,7 @@ async def submit_job(
         email=email or None,
         source=source,
         object_markers=object_markers,
+        commitment_scope=new_commitment_scope(),
     )
     item = QueueItem(
         file_path=file_path,
@@ -138,11 +140,8 @@ async def submit_job(
         callback_args={"job": job},
     )
     register_queued_job(task_id, filename, unified_queue.qsize() + 1, source)
-    payload = asdict(job)
-    payload["file_path"] = str(file_path)
-    payload["output_dir"] = str(job.output_dir) if job.output_dir else None
     try:
-        await run_blocking(save_request, task_id, job_token, payload, get_job_status(task_id))
+        await run_blocking(save_request, task_id, job_token, durable_request(job), get_job_status(task_id))
         position = await unified_queue.enqueue(item)
     except (Exception, asyncio.CancelledError):
         worker.queued_jobs.pop(task_id, None)

@@ -391,7 +391,7 @@ class PddlAccessibilityOrchestrator:
         ports.services.progress = _thread_status(status_callback, loop)
         manifest, execution_report = await self._run_plan(
             planning.plan, planning.planning_manifest, execution_state, ctx.checkpoints, status_callback, loop,
-            executor=executor, inline_math_detection=ctx.config.document.inline_math_detection,
+            executor=executor, inline_math_detection=ctx.config.document.inline_math_detection, discoveries=planning.discoveries,
         )
         manifest, execution_report, plan, comparison, availability = await self._replan_until_done(
             manifest,
@@ -599,7 +599,7 @@ class PddlAccessibilityOrchestrator:
         loop: asyncio.AbstractEventLoop,
         *,
         executor: ExecutorAgent,
-        inline_math_detection: str,
+        inline_math_detection: str, discoveries: int = 0,
     ) -> tuple[ProcessingManifest, ExecutionReport]:
         """Execute ``plan``; the executor's copy carries the job policy (#1054)."""
         # ``planning_manifest`` is the binding and the goals/applicability
@@ -628,7 +628,7 @@ class PddlAccessibilityOrchestrator:
             dry_run=self.execute_dry_run,
             progress=_plan_progress(planning_manifest, status_callback, loop),
             resume=resume,
-            on_step=on_step,
+            on_step=on_step, replan_budget=(discoveries, self.max_discovery_replans),
         )
 
     async def _extract_structure(
@@ -801,7 +801,7 @@ class PddlAccessibilityOrchestrator:
                 checkpoints,
                 status_callback,
                 loop,
-                executor=executor,
+                executor=executor, discoveries=discoveries,
                 inline_math_detection=config.document.inline_math_detection,
             )
         log_replan_stop(stopped, (replans, self.max_replans), (discoveries, self.max_discovery_replans), deferred_ids)

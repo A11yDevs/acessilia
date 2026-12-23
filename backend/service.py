@@ -41,6 +41,7 @@ from backend.config.processing_identity import processing_cache_configuration
 from backend.config.settings import Settings, settings
 from backend.services import shutdown
 from backend.services.cache import drop_cache, get_cached, set_cache
+from backend.services.commitment_pilot import enroll_job
 from backend.services.history_service import finalizar_conversao, registrar_conversao
 from backend.services.model_call_metrics import record_payload_metadata
 from backend.services.model_calls import get_model_calls
@@ -235,9 +236,14 @@ def _usable_cache(cached: Any, service_settings: Settings) -> dict[str, Any] | N
 
 
 async def _lookup_cache(
-    file_path: Path, cache_variant: str, *, task_id: str, service_settings: Settings
+    file_path: Path, cache_variant: str, *, task_id: str, service_settings: Settings,
+    commitment_scope: str | None = None,
 ) -> dict[str, Any] | None:
-    """The usable cached payload of the document, timed as a ``cache_lookup`` stage (#370)."""
+    """The usable cached payload of the document, timed as a ``cache_lookup`` stage (#370).
+
+    A job of the commitment pilot never reads it: a hit proves no decision."""
+    if commitment_scope is not None:
+        return None
     with Span(
         "cache_lookup", task_id=task_id, bytes=file_bytes(file_path)
     ) as lookup:
@@ -296,8 +302,13 @@ async def _store_processed_result(
     cache_variant: str,
     *,
     task_id: str,
+    commitment_scope: str | None = None,
 ) -> None:
-    """Store the canonical payload, or drop a degraded entry (#544), as a ``cache_store``."""
+    """Store the canonical payload, or drop a degraded entry (#544), as a ``cache_store``.
+
+    A job of the commitment pilot leaves the cache as it is."""
+    if commitment_scope is not None:
+        return
     with Span("cache_store", task_id=task_id):
         if not isinstance(processed_result, dict) or processed_result.get("cacheable", True):
             await set_cache(file_path, processed_result, cache_variant)
@@ -381,6 +392,7 @@ async def _execute_pipeline(
     file_path: Path, status_callback: Callable[[str], Coroutine[Any, Any, None]] | None, mode: str,
     custom_prompt: str | None, thinking_mode: bool, config: CoreConfig,
     task_id: str, run_outcome: RunOutcome, attempt_id: str | None = None,
+    commitment_scope: str | None = None, resumed: bool = False,
 ) -> str | dict[str, Any]:
     with Span(
         "pipeline",
@@ -388,6 +400,13 @@ async def _execute_pipeline(
         provider=str(config.models.ai_client),
         bytes=file_bytes(file_path),
     ) as pipeline:
+        pilot = None if commitment_scope is None else await enroll_job(
+            task_id, commitment_scope, file_path, config.toolbox,
+            planning_profile=agente.planning_profile, resumed=resumed,
+        )
+        # The journal is what lets a pilot job that stopped recover its operations,
+        # so only a finished pipeline forgets it; the sweep retires the others.
+        keep_journal = pilot is not None
         try:
             resultado = await agente.execute(
                 file_path,
@@ -400,9 +419,10 @@ async def _execute_pipeline(
                 config=config,
                 model_calls=get_model_calls(),
                 ports=service_run_ports(
-                    task_id, attempt_id=attempt_id, outcome=run_outcome
+                    task_id, attempt_id=attempt_id, outcome=run_outcome, pilot=pilot
                 ),
             )
+            keep_journal = False
         except Exception as error:
             # A cancellation that arrives while the extraction thread is
             # running must win over the timeout/error it produces when it ends.
@@ -414,7 +434,7 @@ async def _execute_pipeline(
             state_manager.verificar_cancelamento(task_id)
             raise
         finally:
-            if is_automatic_recovery():
+            if keep_journal or is_automatic_recovery():
                 operation_registry.release_task(task_id)
             else:
                 _cleanup_task_operations(task_id)
@@ -440,6 +460,7 @@ async def process(
     settings_snapshot: Settings | None = None,
     outcome: RunOutcome | None = None,
     attempt_id: str | None = None,
+    commitment_scope: str | None = None,
 ) -> dict[str, Any]:
     """Process one document and return its canonical document.
 
@@ -471,6 +492,7 @@ async def process(
     ``attempt_id`` is the attempt this execution persisted, when there is one:
     it reaches the ``CapabilityRecords`` port, so a record is never attached to
     the job's pointer, which a failed attempt-start leaves stale (#1130 AR-01).
+    ``commitment_scope`` marks a job of the commitment pilot (ADR-0041).
     """
     config, service_settings = _resolve_processing_configuration(config, settings_snapshot)
     run_outcome = outcome if outcome is not None else RunOutcome()
@@ -503,7 +525,7 @@ async def process(
         cache_variant = _cache_version(
             config, mode, custom_prompt, thinking_mode, settings_snapshot=service_settings
         )
-        cached = await _lookup_cache(file_path, cache_variant, task_id=task_id, service_settings=service_settings)
+        cached = await _lookup_cache(file_path, cache_variant, task_id=task_id, service_settings=service_settings, commitment_scope=commitment_scope)
         if cached is not None:
             canonical_document = await _serve_cached(
                 cached,
@@ -523,21 +545,19 @@ async def process(
             return canonical_document
 
         if not resumed:
-            state_manager.atualizar(
-                task_id, etapa=t(STAGE_PREPARING_FILE), progresso=0.1)
+            state_manager.atualizar(task_id, etapa=t(STAGE_PREPARING_FILE), progresso=0.1)
         state_manager.verificar_cancelamento(task_id)
 
         if status_callback and not resumed:
             await status_callback(t(STAGE_ANALYZING_FILE))
 
         if not resumed:
-            state_manager.atualizar(
-                task_id, etapa=t(STAGE_PROCESSING_WITH_AI), progresso=0.3)
+            state_manager.atualizar(task_id, etapa=t(STAGE_PROCESSING_WITH_AI), progresso=0.3)
         state_manager.verificar_cancelamento(task_id)
 
         resultado = await _execute_pipeline(
             file_path, status_callback, mode, custom_prompt, thinking_mode,
-            config, task_id, run_outcome, attempt_id)
+            config, task_id, run_outcome, attempt_id, commitment_scope, resumed)
 
         processed_result, raw_text, canonical_metadata, technical_warnings = (
             _prepare_processed_result(resultado)
@@ -567,7 +587,7 @@ async def process(
             )
 
         await _store_processed_result(
-            processed_result, file_path, cache_variant, task_id=task_id
+            processed_result, file_path, cache_variant, task_id=task_id, commitment_scope=commitment_scope
         )
         _salvar_json_canonico(canonical_document, file_path.name)
 

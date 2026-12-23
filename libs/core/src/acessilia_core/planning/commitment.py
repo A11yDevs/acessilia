@@ -210,6 +210,10 @@ class LogicalCommitments(Protocol):
     def find(self, lineage_id: str, by: LookupKey, value: str) -> CommitmentLookup:
         """The committed record with this consumption ID, or of this unit."""
 
+    def plan_basis(self, lineage_id: str, plan_id: str) -> int | None:
+        """The basis revision this plan's decisions recorded, ``None`` when it took none;
+        raises when unknown."""
+
     def commit(self, lineage_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
         """Commit decision, effect and progress atomically, or write nothing."""
 
@@ -217,6 +221,14 @@ class LogicalCommitments(Protocol):
         self, lineage_id: str, consumption_id: str, semantic_key: str, evidence: JsonObject
     ) -> bool:
         """Keep the evidence of a conflicting delivery; ``False`` if the lineage expired."""
+
+
+@dataclass(frozen=True)
+class JobCommitments:
+    """An enrolled job's own view of the store (``RunPorts.logical_commitments``)."""
+
+    task_id: str
+    store: LogicalCommitments
 
 
 @dataclass(frozen=True)
@@ -471,6 +483,11 @@ def reconcile(store: LogicalCommitments, request: ConsumptionRequest) -> Consump
     return recorded
 
 
+class CommitmentRefused(RuntimeError):
+    """A pilot job cannot take this decision, for a definite reason. The step
+    fails without another method or plan, and nothing uncommitted replaces it."""
+
+
 ContinuationKind = Literal["replan", "continue", "no_plan", "terminate", "suspend"]
 
 
@@ -526,6 +543,7 @@ __all__ = [
     "CommitmentLookup",
     "CommitmentOriginError",
     "CommitmentProfileError",
+    "CommitmentRefused",
     "CommitmentStoreUnavailable",
     "CommittedConsumption",
     "ConsumptionRequest",
@@ -535,6 +553,7 @@ __all__ = [
     "CurrentContext",
     "DeliveryEvidence",
     "InheritedLineage",
+    "JobCommitments",
     "LineageOrigin",
     "LineageState",
     "LogicalCommitments",

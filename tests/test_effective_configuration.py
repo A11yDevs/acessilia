@@ -312,6 +312,9 @@ BOOLEAN_CASES: dict[str, tuple[str, str, str | None, str]] = {
     "job_resume_on_restart": (
         "job_resume_on_restart", "operational", "service", "job_resume_on_restart",
     ),
+    "logical_commitment_pilot": (
+        "logical_commitment_pilot", "operational", "service", "logical_commitment_pilot",
+    ),
     "queue_multi_job_experimental": (
         "queue_multi_job_experimental", "operational", "service",
         "queue_multi_job_experimental",

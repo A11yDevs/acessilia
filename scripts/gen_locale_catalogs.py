@@ -41,6 +41,7 @@ from acessilia_core.execution.messages import (
     EXE_PLAN_DOMAIN_VERSION_INCOMPATIBLE,
     EXE_PLAN_OTHER_MANIFEST,
     EXE_PLAN_REVISION_MISMATCH,
+    EXE_PLAN_SUPERSEDED,
     EXE_PLAN_UNKNOWN_OBLIGATIONS,
     EXE_PREDECESSORS_UNSATISFIED,
     EXE_RESULT_REJECTED,
@@ -742,6 +743,7 @@ MESSAGES: tuple[str, ...] = (
     EXE_OBLIGATION_NOT_FOUND,
     EXE_OBLIGATION_REMOVED,
     EXE_OBLIGATION_WAITS_FOR_OPEN,
+    EXE_PLAN_SUPERSEDED,
     EXE_DEPENDENCY_REMOVED,
     EXE_DISCOVERED_OBLIGATIONS_OPEN,
     EXE_DRY_RUN_SIMULATED,
@@ -1464,6 +1466,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         EXE_OBLIGATION_WAITS_FOR_OPEN: (
             "Pulado: a obrigação {obligation_id} agora depende de {waiting}, ainda abertas; o replanejamento as ordena"
+        ),
+        EXE_PLAN_SUPERSEDED: (
+            "Pulado: um efeito aceito mudou o estado de que este plano partiu; o replanejamento ordena o que falta"
         ),
         EXE_DEPENDENCY_REMOVED: (
             "A obrigação {obligation_id} depende de {missing}, removida durante esta execução sem religar as dependentes"

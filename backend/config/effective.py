@@ -89,6 +89,7 @@ SECRET_CORE_FIELDS: frozenset[str] = frozenset({
 #: Service settings recorded as operational: what bounds or retries the run.
 OPERATIONAL_SETTINGS: tuple[str, ...] = (
     "job_resume_on_restart",
+    "logical_commitment_pilot",
     "model_call_max_pending",
     "model_call_workers",
     "pdf_ua_audit_max_rules",

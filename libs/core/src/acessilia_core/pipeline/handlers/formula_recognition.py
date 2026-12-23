@@ -66,7 +66,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from acessilia_core.config import CoreConfig
-from acessilia_core.execution.models import MethodResult
+from acessilia_core.execution.models import MethodResult, StepContext
 from acessilia_core.i18n import n, t
 from acessilia_core.i18n.stage_messages import STAGE_ENRICHING_FORMULAS
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
@@ -76,6 +76,9 @@ from acessilia_core.operation_delivery import (
     deliver_operation_outcome,
 )
 from acessilia_core.pipeline.enrichment.common import run_breaker
+from acessilia_core.pipeline.enrichment.formula_commitment import (
+    recognize_with_commitment,
+)
 from acessilia_core.pipeline.enrichment.formulas import _enrich_formula_latex
 from acessilia_core.pipeline.handlers.common import (
     record_deferred_step,
@@ -104,13 +107,22 @@ async def _recognize_formulas(
     ports: RunPorts,
     targets: frozenset[str],
     obligation_id: str,
-) -> None:
+    step: StepContext | None,
+) -> bool:
     """Recognize the obligation's ``targets``: a second obligation
     (``obligation-recognize-formulas-2``, #832) never reads again a formula
-    an earlier one owns."""
+    an earlier one owns. A job enrolled in the commitment pilot applies only
+    committed readings (ADR-0041); returns whether they ask for a new plan."""
     status = run_status(ports)
     if status is not None:
         await status(t(STAGE_ENRICHING_FORMULAS))
+    if ports.logical_commitments is not None:
+        return await recognize_with_commitment(
+            manifest, source, config=config, commitments=ports.logical_commitments,
+            recognitions=ports.identified_recognitions, step=step, targets=targets,
+            obligation_id=obligation_id,
+            on_progress=step_checkpoint(ports, manifest, obligation_id),
+        )
     await _enrich_formula_latex(
         manifest,
         source,
@@ -126,6 +138,7 @@ async def _recognize_formulas(
         # Each finished object is saved into the execution checkpoint (#836).
         on_progress=step_checkpoint(ports, manifest, obligation_id),
     )
+    return False
 
 
 def _snapshot(element: ManifestElement) -> tuple[Any, Any]:
@@ -188,26 +201,30 @@ def _deliver_formula_observations(
 
 
 def _handle_formula_recognizer_method(
-    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig, ports: RunPorts
+    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig, ports: RunPorts,
+    step: StepContext | None = None,
 ) -> MethodResult:
     """Run legacy recognition, or opt into read-only retained-outcome delivery."""
     delivery = ports.formula_recognition_delivery
     if delivery is not None:
         return _deliver_formula_observations(delivery, ports.operations, obligation_id)
-    return _recognize_formula_obligation(manifest, obligation_id, config=config, ports=ports)
+    return _recognize_formula_obligation(manifest, obligation_id, config=config, ports=ports, step=step)
 
 
 def _recognize_formula_obligation(
-    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig, ports: RunPorts
+    manifest: ProcessingManifest, obligation_id: str, *, config: CoreConfig, ports: RunPorts,
+    step: StepContext | None = None,
 ) -> MethodResult:
-    """Run the legacy formula recognition step for the obligation's targets."""
+    """Run the formula recognition step for the obligation's targets."""
     obligation = next((item for item in manifest.obligations if item.id == obligation_id), None)
     targets = frozenset(obligation.target_ids) if obligation is not None else frozenset()
     formulas = [element for element in manifest.elements if element.id in targets]
     if not formulas:
         return MethodResult(success=False, validated=False, message=t(MSG_MATH_NO_FORMULA))
     before = {element.id: _snapshot(element) for element in formulas}
-    run_sync(_recognize_formulas(manifest, Path(manifest.source.path), config, ports, targets, obligation_id))
+    replan = run_sync(
+        _recognize_formulas(manifest, Path(manifest.source.path), config, ports, targets, obligation_id, step)
+    )
     outcomes = Counter(_outcome(element, before[element.id]) for element in formulas)
     numbered = sum(
         element.metadata.get("equation_number") is not None and before[element.id][1] is None
@@ -225,6 +242,7 @@ def _recognize_formula_obligation(
         # method available and let the replan retry it (#828).
         success=not rejected,
         validated=not rejected,
+        replan=bool(replan),
         failure_kind="admission_rejected" if rejected else None,
         message=n(*MSG_FORMULAS_RECOGNIZED, len(formulas)).format(
             count=len(formulas),

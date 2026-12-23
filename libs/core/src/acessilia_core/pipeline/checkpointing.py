@@ -332,6 +332,7 @@ def execution_resume(
         remaps=list(execution_state.get("remaps") or []),
         # Absent from a checkpoint before PL-01: its changes stay unattributed.
         context_changes=execution_state.get("context_changes"),
+        superseded=bool(execution_state.get("superseded")),
     )
 
 

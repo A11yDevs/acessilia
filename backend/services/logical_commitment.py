@@ -24,7 +24,8 @@ between a call and its remote operation, and the Toolbox keeps the outcome.
 - Any SQLite or OS error is :class:`CommitmentStoreUnavailable`: unknown
   state, never absence.
 
-No flow uses this module yet. ``failpoint`` and ``clock`` are test seams. The
+Only a job of the pilot uses this module (``backend/services/commitment_pilot.py``).
+``failpoint`` and ``clock`` are test seams. The
 failpoint is called by name at each boundary inside and just after a
 transaction, so a test can interrupt it there.
 """
@@ -176,6 +177,11 @@ def _snapshot() -> Iterator[sqlite3.Connection | None]:
         connection.execute("BEGIN")
         yield connection if schema.has_schema(connection) else None
         connection.execute("ROLLBACK")
+
+
+def _has_tables() -> bool:
+    with _snapshot() as connection:
+        return connection is not None
 
 
 def _record(row: tuple[Any, ...]) -> CommittedConsumption | None:
@@ -347,6 +353,17 @@ class SqliteLogicalCommitments:
             return CommitmentLookup("unknown", error="incomplete committed record")
         return CommitmentLookup("found", record=record)
 
+    def plan_basis(self, lineage_id: str, plan_id: str) -> int | None:
+        with _snapshot() as connection:
+            if connection is None or self._state(connection, lineage_id, self._clock()) is None:
+                raise CommitmentStoreUnavailable("lineage missing from the store")
+            row = connection.execute(
+                "SELECT json_extract(decision_json, '$.plan_basis_revision') FROM logical_decision "
+                "WHERE lineage_id = ? AND json_extract(decision_json, '$.plan_id') = ? LIMIT 1",
+                (lineage_id, plan_id),
+            ).fetchone()
+        return None if row is None else int(row[0])
+
     def commit(self, lineage_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
         with _transaction() as connection:
             now = self._clock()
@@ -444,9 +461,9 @@ class SqliteLogicalCommitments:
         One transaction: a concurrent commit or enrollment happens entirely
         before it, or reads ``expired`` after it. Only the window counts, so a
         cancelled or finished job loses nothing earlier. A marker is removed
-        once no job points at it.
+        once no job points at it. A store without these tables stays without them.
         """
-        if not _store_exists():
+        if not _has_tables():
             return CollectionResult(0, 0)
         with _transaction() as connection:
             now = self._clock()
@@ -467,13 +484,24 @@ class SqliteLogicalCommitments:
             self._failpoint("collect-before-commit")
         return CollectionResult(lineages_retired=len(expired), markers_removed=removed)
 
+    def retired_jobs(self) -> list[str]:
+        """The jobs that still point at a collected lineage."""
+        with _snapshot() as connection:
+            if connection is None:
+                return []
+            rows = connection.execute(
+                "SELECT j.task_id FROM logical_job j JOIN logical_lineage l ON l.lineage_id = j.lineage_id "
+                "WHERE l.retired_at IS NOT NULL ORDER BY j.task_id"
+            ).fetchall()
+        return [str(task_id) for (task_id,) in rows]
+
     def forget_job(self, task_id: str) -> bool:
         """Drop the pointer of a job that no longer exists, so its marker can go.
 
         ``False``, and nothing is written, while the lineage was not collected:
         the end or cancellation of a job is not consent to delete earlier.
         """
-        if not _store_exists():
+        if not _has_tables():
             return False
         with _transaction() as connection:
             deleted = connection.execute(
