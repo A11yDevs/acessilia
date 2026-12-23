@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import shutil
@@ -223,6 +224,86 @@ exit 0
     assert "pull ghcr.io/a11ydevs/acessilia:sha-" not in docker_calls
     assert "compose -f docker-compose.staging.yml up -d --no-deps acessilia" in docker_calls
     assert cache_file.read_text().strip() == "release/0.0.1 1234567890abcdef"
+
+
+def _up_to_date_install(tmp_path, *, named: bool, leftover: str) -> tuple[Path, dict[str, str]]:
+    """A deployment with no new commit, whose containers are what ``docker`` reports."""
+    staging_dir = tmp_path / "staging"
+    bin_dir = tmp_path / "bin"
+    (staging_dir / "var" / "data").mkdir(parents=True)
+    bin_dir.mkdir()
+    (staging_dir / "docker-compose.staging.yml").write_text("services: {}\n")
+    (staging_dir / ".env").write_text("COMPOSE_PROJECT_NAME=staging\n")
+    (staging_dir / "var" / "data" / ".last_sha").write_text("develop 1234567890abcdef")
+    _write_executable(bin_dir / "curl", "#!/usr/bin/env bash\nprintf '{\"sha\":\"1234567890abcdef\"}'\n")
+    _write_executable(
+        bin_dir / "docker",
+        f"""#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$STAGING_DIR/docker-args.txt"
+case "$*" in
+  "ps -a"*) echo "{leftover}" ;;
+  "inspect acessilia-staging") exit {0 if named else 1} ;;
+esac
+exit 0
+""",
+    )
+    env = os.environ | {
+        "GHCR_TOKEN": "token",
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "STAGING_DIR": str(staging_dir),
+    }
+    env.pop("TRACK_BRANCH", None)
+    env.pop("COMPOSE_PROJECT_NAME", None)
+    return staging_dir, env
+
+
+@pytest.mark.parametrize(
+    ("named", "leftover", "expected"),
+    [
+        (False, "e9511265530f_acessilia-staging", "rename e9511265530f_acessilia-staging acessilia-staging"),
+        # A manual `docker compose up` in progress looks like this: hands off.
+        (True, "e9511265530f_acessilia-staging", None),
+        (True, "acessilia-staging", None),
+        (False, "other_acessilia-staging", None),
+    ],
+)
+def test_staging_update_repairs_an_interrupted_recreation(tmp_path, named, leftover, expected):
+    """Without a new commit too: the only container of the service keeps running, renamed."""
+    staging_dir, env = _up_to_date_install(tmp_path, named=named, leftover=leftover)
+
+    subprocess.run([str(ROOT_DIR / "scripts" / "staging-update.sh")], env=env, check=True, capture_output=True)
+
+    calls = (staging_dir / "docker-args.txt").read_text().splitlines()
+    changes = [call for call in calls if call.startswith(("rename", "rm", "compose"))]
+    assert changes == ([expected] if expected else [])
+
+
+def test_staging_update_removes_an_unstarted_replacement_before_its_own_up(tmp_path):
+    staging_dir, env = _up_to_date_install(tmp_path, named=True, leftover="e9511265530f_acessilia-staging")
+    (staging_dir / "var" / "data" / ".last_sha").unlink()
+
+    subprocess.run([str(ROOT_DIR / "scripts" / "staging-update.sh")], env=env, check=True, capture_output=True)
+
+    calls = (staging_dir / "docker-args.txt").read_text().splitlines()
+    changes = [call for call in calls if call.startswith(("rename", "rm", "compose"))]
+    assert changes == [
+        "rm e9511265530f_acessilia-staging",
+        "compose -f docker-compose.staging.yml up -d --no-deps acessilia",
+    ]
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is not installed")
+def test_staging_update_skips_while_another_update_runs(tmp_path):
+    staging_dir, env = _up_to_date_install(tmp_path, named=True, leftover="")
+    with (staging_dir / "var" / "data" / ".update.lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        result = subprocess.run(
+            [str(ROOT_DIR / "scripts" / "staging-update.sh")],
+            env=env, check=True, capture_output=True, text=True,
+        )
+
+    assert "Another update is already running" in result.stdout
+    assert not (staging_dir / "docker-args.txt").exists()
 
 
 def test_staging_update_retries_a_transient_pull_failure(tmp_path):

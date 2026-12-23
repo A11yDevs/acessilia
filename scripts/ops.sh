@@ -20,6 +20,7 @@
 #     ./scripts/ops.sh auto-update check              verify timer, recent runs and deployment
 #                                                     (exit status 1 on a problem)
 #     ./scripts/ops.sh auto-update start              update now (what the timer runs)
+#     ./scripts/ops.sh auto-update recreate           recreate the container with the current .env
 #     ./scripts/ops.sh auto-update migrate <old dir>  move an /opt/.../staging install here
 #
 # First install on the server:
@@ -54,6 +55,9 @@ LEGACY_DESCRIPTION="Update acessilia staging container"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$ROOT/.env"
 STATUS_FILE="$ROOT/var/data/staging-status.json"
+# Taken by staging-update.sh too (LOCK_FILE there), so the timer never runs
+# `compose up` at the same time as a command of this script.
+UPDATE_LOCK="$ROOT/var/data/.update.lock"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 # Seconds between timer runs; `check` reports a last check older than three
 # intervals as stale. Keep UPDATE_CHECK_STALE_SECONDS in
@@ -72,7 +76,7 @@ fi
 cd "$ROOT"
 
 _usage() {
-  sed -n '8,24p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '8,25p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 _die() {
@@ -515,6 +519,33 @@ _check_project() {
   _die "${CONTAINER_NAME} belongs to compose project '${running}' (${dir:-unknown dir}), not to '${project}': move that install here with ./scripts/ops.sh auto-update migrate ${dir:-<its dir>}, or set COMPOSE_PROJECT_NAME=${running} in .env if it is this clone's."
 }
 
+# Name of the service's container when an interrupted recreation left it as
+# <old-container-id[:12]>_<name>; empty otherwise.
+_temporary_container() {
+  docker ps -a \
+    --filter "label=com.docker.compose.project=$(_env_get COMPOSE_PROJECT_NAME)" \
+    --format '{{.Names}}' 2>/dev/null \
+    | grep -xE "[0-9a-f]{12}_${CONTAINER_NAME}" | head -1 || true
+}
+
+_with_update_lock() {
+  # Runs "$@" once no update is running (the timer's skips meanwhile).
+  mkdir -p "$(dirname "$UPDATE_LOCK")"
+  (
+    if command -v flock >/dev/null 2>&1 && ! flock -n 9; then
+      _info "Waiting for the running update to finish..."
+      flock -w "${OPS_LOCK_TIMEOUT:-600}" 9 || _die "an update is still running; try again later."
+    fi
+    "$@"
+  ) 9>"$UPDATE_LOCK"
+}
+
+_auto_update_recreate() {
+  _require_project
+  _info "Recreating ${CONTAINER_NAME} with the current .env (a running job resumes from its last checkpoint)..."
+  _with_update_lock docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate acessilia
+}
+
 _auto_update_setup() {
   local tracked
   _need docker jq git curl systemctl
@@ -544,7 +575,7 @@ _auto_update_setup() {
   _info "Starting the stack (${tracked})..."
   export TRACK_TAG="${tracked//\//-}"
   docker compose -f "$COMPOSE_FILE" pull
-  docker compose -f "$COMPOSE_FILE" up -d
+  _with_update_lock docker compose -f "$COMPOSE_FILE" up -d
 
   mkdir -p "$UNIT_DIR"
   cat > "$UNIT_DIR/${UNIT}.service" <<SERVICE
@@ -603,7 +634,7 @@ _unit_property() {
 # verdict, and the exit status is 1 when anything needs fixing.
 _auto_update_check() {
   local user exec_start enabled active result code exited checked age latest running
-  local head tracked project image tag behind
+  local head tracked project image tag behind temporary
   user="$(id -un)"
   tracked="$(_tracked_branch)"
 
@@ -691,7 +722,10 @@ _auto_update_check() {
     fi
   fi
   project="$(_env_get COMPOSE_PROJECT_NAME)"
-  if [ -z "$(_container_label com.docker.compose.project)" ]; then
+  temporary="$(_temporary_container)"
+  if [ -z "$(_container_label com.docker.compose.project)" ] && [ -n "$temporary" ]; then
+    _check_problem "container ${CONTAINER_NAME} is named ${temporary} (interrupted recreation); the next timer run renames it, or: docker rename ${temporary} ${CONTAINER_NAME}"
+  elif [ -z "$(_container_label com.docker.compose.project)" ]; then
     _check_problem "container ${CONTAINER_NAME} does not exist: ./scripts/ops.sh auto-update setup"
   else
     if [ "$(_container_label com.docker.compose.project)" = "$project" ] && [ -n "$project" ]; then
@@ -893,6 +927,7 @@ case "${1:-help}" in
       status) _auto_update_status ;;
       check) _auto_update_check ;;
       start) _auto_update_start ;;
+      recreate) _auto_update_recreate ;;
       migrate) _auto_update_migrate "${3:-}" ;;
       *) _usage; exit 1 ;;
     esac

@@ -59,6 +59,19 @@ GITHUB_REPO="A11yDevs/acessilia"
 CACHE_FILE="${STAGING_UPDATE_CACHE:-$STAGING_DIR/var/data/.last_sha}"
 STATUS_FILE="${STAGING_STATUS_FILE:-$STAGING_DIR/var/data/$DEPLOY_ENV-status.json}"
 
+# One update at a time: two `compose up` calls recreating the same container can
+# leave it with a temporary name. `ops.sh auto-update recreate` and `setup` take
+# the same lock (UPDATE_LOCK there).
+LOCK_FILE="$STAGING_DIR/var/data/.update.lock"
+if command -v flock >/dev/null 2>&1; then
+  mkdir -p "$(dirname "$LOCK_FILE")"
+  exec 9>"$LOCK_FILE"
+  if ! flock -n 9; then
+    echo "[staging-update] ⏭️  Another update is already running. Skipping."
+    exit 0
+  fi
+fi
+
 # ──────────────────────────────────────────────
 # Helpers de status
 # ──────────────────────────────────────────────
@@ -136,8 +149,44 @@ _start_container() {
       return 1
     fi
   else
+    _repair_interrupted_recreation before-up
     docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps acessilia
   fi
+}
+
+# Repairs what an interrupted recreation leaves behind. Compose creates the
+# replacement as <old-container-id[:12]>_<name>, removes the old container and
+# only then renames and starts the new one. Interrupted
+# - after the removal, the replacement is the service's only container, possibly
+#   already serving jobs: it gets its name back and is not recreated;
+# - before the removal, the replacement never started and its name makes the next
+#   `up` fail with a conflict: it is removed, but only right before an `up` of
+#   this script, because a manual `docker compose up` in progress looks the
+#   same. Without -f, docker refuses to remove a running one.
+# $1 = "before-up" when an `up` follows.
+_repair_interrupted_recreation() {
+  local project="${COMPOSE_PROJECT_NAME:-}" name
+  local -a temporary=()
+  [ -n "$project" ] || return 0
+  while read -r name; do
+    if [[ "$name" =~ ^[0-9a-f]{12}_ ]] && [ "${name:13}" = "$CONTAINER_NAME" ]; then
+      temporary+=("$name")
+    fi
+  done < <(docker ps -a \
+    --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=acessilia" \
+    --format '{{.Names}}' 2>/dev/null || true)
+  [ "${#temporary[@]}" -eq 1 ] || return 0
+  if docker inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
+    [ "${1:-}" = before-up ] || return 0
+    echo "[staging-update] 🧹 Removing ${temporary[0]}, left by an interrupted recreation."
+    docker rm "${temporary[0]}" >/dev/null || true
+    return 0
+  fi
+  echo "[staging-update] 🏷️  Renaming ${temporary[0]}, left by an interrupted recreation, to $CONTAINER_NAME."
+  docker rename "${temporary[0]}" "$CONTAINER_NAME"
+  # Interrupted before its first start; this is a no-op on a running container.
+  docker start "$CONTAINER_NAME" >/dev/null
 }
 
 _production_activation_failed() {
@@ -221,6 +270,10 @@ if [ -n "$ENV_TRACK_BRANCH" ]; then
 fi
 if [ -n "$ENV_PRODUCTION_IMAGE" ]; then
   PRODUCTION_IMAGE="$ENV_PRODUCTION_IMAGE"
+fi
+
+if [ "$DEPLOY_ENV" != production ]; then
+  _repair_interrupted_recreation
 fi
 
 # Branch/tag rastreada: DEFAULT_TRACK_BRANCH por padrao, ou TRACK_BRANCH

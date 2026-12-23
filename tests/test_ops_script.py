@@ -1,6 +1,7 @@
 """scripts/ops.sh against a local git origin and stubbed system commands."""
 
 import datetime
+import fcntl
 import os
 import shutil
 import subprocess
@@ -545,6 +546,37 @@ def test_check_reports_each_problem(server, extra, expected):
 
     assert result.returncode == 1
     assert expected in result.stdout
+
+
+def test_check_recognizes_the_temporary_name_of_an_interrupted_recreation(server):
+    env = _healthy_install(server, DOCKER_PROJECT="", DOCKER_PS="e9511265530f_acessilia-staging\\n")
+
+    result = server["run"]("auto-update", "check", check=False, **env)
+
+    assert result.returncode == 1
+    assert "docker rename e9511265530f_acessilia-staging acessilia-staging" in result.stdout
+    assert "auto-update setup" not in result.stdout
+
+
+def test_recreate_applies_env_without_pulling(server):
+    server["run"]("auto-update", "recreate", DOCKER_PROJECT="test-staging")
+
+    calls = server["log"].read_text()
+    assert "compose -f docker-compose.staging.yml up -d --no-deps --force-recreate acessilia" in calls
+    assert " pull" not in calls
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is not installed")
+def test_recreate_does_not_run_beside_an_update(server):
+    lock = server["clone"] / "var" / "data" / ".update.lock"
+    lock.parent.mkdir(parents=True)
+    with lock.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        result = server["run"]("auto-update", "recreate", check=False, OPS_LOCK_TIMEOUT="1")
+
+    assert result.returncode == 1
+    assert "an update is still running" in result.stderr
+    assert "--force-recreate" not in server["log"].read_text()
 
 
 def test_check_reports_a_stale_last_check(server):

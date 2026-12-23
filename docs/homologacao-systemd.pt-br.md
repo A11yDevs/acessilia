@@ -111,6 +111,7 @@ para que o servidor nunca se afaste do repositório.
 ./scripts/ops.sh auto-update status          # visão geral
 ./scripts/ops.sh auto-update check           # veredito sobre o timer e suas execuções
 ./scripts/ops.sh auto-update start           # atualiza agora
+./scripts/ops.sh auto-update recreate        # aplica uma mudança no .env
 journalctl --user -u acessilia-staging-update.service -n 50 --no-pager
 systemctl --user stop acessilia-staging-update.timer     # pausa as atualizações
 systemctl --user start acessilia-staging-update.timer    # retoma
@@ -152,12 +153,12 @@ sed -i 's/^MAX_PAGES=.*/MAX_PAGES=50/' .env
 grep -q '^FUSION_MODE=' .env && sed -i 's/^FUSION_MODE=.*/FUSION_MODE=dual/' .env \
   || echo 'FUSION_MODE=dual' >> .env
 grep -nE '^(MAX_PAGES|FUSION_MODE|FUSION_SECONDARY_PROVIDER)=' .env   # uma linha de cada
-docker compose -f docker-compose.staging.yml up -d --force-recreate acessilia
+./scripts/ops.sh auto-update recreate
 docker exec acessilia-staging printenv MAX_PAGES FUSION_MODE
 ./scripts/ops.sh auto-update check
 ```
 
-Rode a partir do clone: o `.env` define o `COMPOSE_PROJECT_NAME` (`acessilia-staging` numa instalação nova; uma migrada pode manter o nome anterior, que o `auto-update check` mostra), e o compose só o lê no diretório do projeto. Quando uma variável aparece duas vezes no `.env`, vale a última linha. Recriar o container interrompe o job em andamento, que é retomado do último checkpoint; quando der, espere a fila esvaziar. O timer de atualização roda `docker compose up -d` com o mesmo `.env`, então mantém a alteração.
+Rode a partir do clone: o `.env` define o `COMPOSE_PROJECT_NAME` (`acessilia-staging` numa instalação nova; uma migrada pode manter o nome anterior, que o `auto-update check` mostra), e o compose só o lê no diretório do projeto. Quando uma variável aparece duas vezes no `.env`, vale a última linha. Use o `recreate` em vez de um `docker compose up` manual: ele espera uma atualização em andamento, e o timer não roda enquanto ele recria. Recriar o container interrompe o job em andamento, que é retomado do último checkpoint; quando der, espere a fila esvaziar. O timer de atualização roda `docker compose up -d` com o mesmo `.env`, então mantém a alteração.
 
 - **Decisão do preflight:** a checagem antecipada recusa apenas PDF cuja contagem veio do `pymupdf` (`page_count_source == "pymupdf"`). Sem contagem confiável — inspeção falhou, varredura de content stream, formato não-PDF — recusar antes da extração rejeitaria documentos digitalizados legítimos, então o limite vale de forma autoritativa depois da extração (`_check_page_limit` em `libs/core/src/acessilia_core/pipeline/preflight.py`). Não há teto separado para extração dual: o mesmo limite vale para o manifesto extraído e os timeouts dos providers limitam o trabalho remoto.
 - **Decisão do limite de páginas:** a homologação usa `MAX_PAGES=50`, o padrão do `.env.example`. Em 2026-11-18 o container tinha `MAX_PAGES=2000`. Um documento desse tamanho passa pela checagem antecipada e, no modo dual, ocupa os dois providers até o prazo da extração (`TOOLBOX_EXTRACTION_TIMEOUT_SECONDS`, 1500 s): a falha de 30/10, com 201 páginas. Aumente o limite só depois de medir, no modo dual, quantas páginas uma extração completa dentro do prazo com folga.
@@ -174,3 +175,4 @@ Rode a partir do clone: o `.env` define o `COMPOSE_PROJECT_NAME` (`acessilia-sta
 | `image sha-xxxxxxx not yet published` | O CI ainda está construindo o commit | aguarde a próxima checagem |
 | API falha (fallback ativado) | API do GitHub indisponível | o script cai num `docker pull` direto |
 | `acessilia-staging belongs to compose project '…' (dir)` | Outra instalação é dona do container | `./scripts/ops.sh auto-update migrate <dir>` |
+| `acessilia-staging is named <id>_acessilia-staging` | Uma recriação foi interrompida antes de o Compose renomear o container novo | espere a próxima execução do timer, ou `docker rename <id>_acessilia-staging acessilia-staging` |
