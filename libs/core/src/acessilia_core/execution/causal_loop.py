@@ -88,6 +88,11 @@ from acessilia_core.execution.causal_executor import (
     execute_causal_plan,
 )
 from acessilia_core.hashing import json_sha256
+from acessilia_core.manifest.contracts import (
+    ManifestOrigin,
+    read_planning_manifest,
+    require_same_contract,
+)
 from acessilia_core.manifest.derived import content_revision
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.planning.causal_engine import CausalPlanningResult
@@ -455,7 +460,8 @@ def _free_decline(record: RoundRecord) -> bool:
 
 def _adopt(manifest: ProcessingManifest, payload: Mapping[str, Any]) -> None:
     """Replace ``manifest``'s contents with the saved one, keeping the caller's object."""
-    restored = ProcessingManifest.model_validate(payload)
+    restored = read_planning_manifest(payload, origin=ManifestOrigin.CORE_CHECKPOINT)
+    require_same_contract(manifest, restored)
     for name in type(manifest).model_fields:
         setattr(manifest, name, getattr(restored, name))
 

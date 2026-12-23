@@ -33,4 +33,4 @@ def with_structured_document(
     """
     payload = manifest.model_dump(mode="json", by_alias=True)
     payload.update(structured_document_to_payload(document))
-    return ProcessingManifest.model_validate(payload)
+    return type(manifest).model_validate(payload)
