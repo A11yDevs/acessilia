@@ -188,7 +188,7 @@ TOOLBOX_VARIABLES = (
     "TOOLBOX_RETRY_BACKOFF_SECONDS",
     "TOOLBOX_PROVIDER",
     "TOOLBOX_PDF_PROVIDER",
-    "TOOLBOX_MATH_RECOGNIZE_PROVIDER",
+    "TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER",
     "TOOLBOX_MATH_PROVIDER",
 )
 
@@ -207,13 +207,13 @@ ENVIRONMENTS = {
     "provider": {
         "TOOLBOX_PROVIDER": "mineru",
         "TOOLBOX_PDF_PROVIDER": "custom-pdf",
-        "TOOLBOX_MATH_RECOGNIZE_PROVIDER": "rapid-latex-ocr",
+        "TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER": "custom-recognizer",
         "TOOLBOX_MATH_PROVIDER": "custom-math",
     },
     "empty provider": {
         "TOOLBOX_PROVIDER": "",
         "TOOLBOX_PDF_PROVIDER": "",
-        "TOOLBOX_MATH_RECOGNIZE_PROVIDER": "",
+        "TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER": "",
         "TOOLBOX_MATH_PROVIDER": "",
     },
 }
@@ -255,6 +255,21 @@ async def test_the_harness_configures_clients_like_the_core(
     finally:
         await core.close()
         await harness.close()
+
+
+@pytest.mark.parametrize("environment", ENVIRONMENTS.values(), ids=ENVIRONMENTS.keys())
+def test_the_harness_recognizes_with_the_core_s_configured_provider(
+    monkeypatch, environment
+) -> None:
+    for variable in TOOLBOX_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
+    for variable, value in environment.items():
+        monkeypatch.setenv(variable, value)
+    key = toolbox.RECOGNIZE_PROVIDER_KEY
+    configured = core_config_from_settings(Settings()).toolbox.providers[key]
+
+    # The core reads an empty value as "the SDK's default" (enrichment/formulas.py).
+    assert toolbox.recognize_provider_in_use() == (configured or provider_default(key))
 
 
 def test_a_failover_is_reported_on_stderr(capsys) -> None:

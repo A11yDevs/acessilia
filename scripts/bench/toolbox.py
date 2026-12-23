@@ -24,6 +24,7 @@ from acessilia_sdk.toolbox import (
     ToolboxEndpoint,
     ToolboxError,
     make_client,
+    provider_default,
 )
 from acessilia_sdk.toolbox.clients import (
     ToolboxDatasetClient,
@@ -37,10 +38,13 @@ from scripts.bench.formula_chain import FormulaChain
 # The same .env the core's settings load; variables already set win.
 load_dotenv()
 
+#: The provider key of ``math.recognize@2``, the only version the harness calls.
+RECOGNIZE_PROVIDER_KEY = "toolbox_math_recognize_v2_provider"
+
 _PROVIDER_VARS: dict[str, str] = {
     "toolbox_provider": "TOOLBOX_PROVIDER",
     "toolbox_pdf_provider": "TOOLBOX_PDF_PROVIDER",
-    "toolbox_math_recognize_provider": "TOOLBOX_MATH_RECOGNIZE_PROVIDER",
+    RECOGNIZE_PROVIDER_KEY: "TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER",
     "toolbox_math_provider": "TOOLBOX_MATH_PROVIDER",
 }
 
@@ -59,7 +63,7 @@ def client_config() -> ToolboxClientConfig:
     ``TOOLBOX_BASE_URLS`` (comma-separated, tried in order) wins over
     ``TOOLBOX_BASE_URL``; the key, timeout, retries and backoff use the core's
     variable names and defaults. Provider variables (``TOOLBOX_PROVIDER``,
-    ``TOOLBOX_PDF_PROVIDER``, ``TOOLBOX_MATH_RECOGNIZE_PROVIDER``,
+    ``TOOLBOX_PDF_PROVIDER``, ``TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER``,
     ``TOOLBOX_MATH_PROVIDER``), when set and not empty, override the SDK's
     defaults.
     """
@@ -81,6 +85,20 @@ def client_config() -> ToolboxClientConfig:
             )
         },
         on_failover=_report_failover,
+    )
+
+
+def recognize_provider_in_use(override: str | None = None) -> str:
+    """The ``math.recognize@2`` provider a formula chain calls.
+
+    ``override`` wins over ``TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER``, which wins
+    over the SDK's default. The SDK's ``make_client`` does not read this key
+    from the configuration, so the harness passes the result explicitly.
+    """
+    return (
+        override
+        or client_config().providers.get(RECOGNIZE_PROVIDER_KEY)
+        or provider_default(RECOGNIZE_PROVIDER_KEY)
     )
 
 
@@ -202,7 +220,7 @@ def run_formula_chain(
         math = make_client(
             ToolboxMathClient,
             config,
-            provider=recognize_provider,
+            recognize_v2_provider=recognize_provider_in_use(recognize_provider),
             transform_provider=transform_provider,
         )
         try:

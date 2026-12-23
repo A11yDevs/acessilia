@@ -51,7 +51,7 @@ The Toolbox must be reachable. The harness configures its SDK clients itself
 variable names and defaults: `TOOLBOX_BASE_URLS` (else `TOOLBOX_BASE_URL`),
 `TOOLBOX_API_KEY`, `TOOLBOX_TIMEOUT_SECONDS`, `TOOLBOX_RETRIES`,
 `TOOLBOX_RETRY_BACKOFF_SECONDS`, `TOOLBOX_PROVIDER`, `TOOLBOX_PDF_PROVIDER`,
-`TOOLBOX_MATH_RECOGNIZE_PROVIDER` and `TOOLBOX_MATH_PROVIDER`. Formula
+`TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER` and `TOOLBOX_MATH_PROVIDER`. Formula
 enrichment and evaluation call the SDK's atomic clients
 (`scripts/bench/formula_chain.py`), without importing the core.
 
@@ -286,6 +286,13 @@ uv run python -m scripts.bench.math_case formulas --out var/bench/math-reference
 # optionally the PDF/UA (needs pdftotext)
 uv run python -m scripts.bench.math_case score --canonical doc.json --txt doc.txt --pdf-ua doc.pdf_ua.pdf
 ```
+
+`formulas` recognizes with `math.recognize@2`. Its provider is
+`--recognize-provider`, else `TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER`, else the
+SDK's default, and the run's configuration records the one used. A provider
+that does not serve version 2 fails with the Toolbox's typed error; the harness
+never switches to another one. `TOOLBOX_MATH_RECOGNIZE_PROVIDER` selects the
+provider of version 1, which the harness does not call.
 
 The dataset clone is read from `tests/dataset` or `ACESSILIA_TEST_DATASET_DIR`.
 The scorecard (`scorecard.md`, `scorecard.json`) reports:

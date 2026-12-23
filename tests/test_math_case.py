@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+from acessilia_sdk.toolbox import provider_default
 from scripts.bench import math_case
 from scripts.bench.dataset_reference import EvaluationSelection
 from scripts.bench.formula_chain import Crop, FormulaChain, Recognition, Speech, Step
@@ -783,6 +784,8 @@ def test_formulas_command_evaluates_display_formulas_via_the_atomic_capabilities
     assert "| Display formulas found | 100.0% |" in output
     assert "| Display CDM (mean) | 100.0 |" in output
     report = json.loads((out_dir / "scorecard.json").read_text(encoding="utf-8"))
+    config = json.loads((out_dir / "run-metadata.json").read_text(encoding="utf-8"))
+    assert config["configuration"]["recognize_provider"] == "rapid-latex-ocr"
     assert report["summary"]["display_with_mathml"] == 50.0
     assert report["summary"]["display_with_speech"] == 50.0
     assert report["summary"]["display_methods"] == {"math.recognize": 1, "extractor": 1}
@@ -792,6 +795,36 @@ def test_formulas_command_evaluates_display_formulas_via_the_atomic_capabilities
         step["capability"]
         for step in canonical["sections"][0]["blocks"][0]["metadata"]["formula_recognition"]["steps"]
     ] == ["pdf.render", "math.recognize", "math.convert", "math.verbalize"]
+
+
+@pytest.mark.parametrize(
+    ("option", "variable", "expected"),
+    [
+        ("from-option", "from-variable", "from-option"),
+        (None, "from-variable", "from-variable"),
+        (None, None, provider_default("toolbox_math_recognize_v2_provider")),
+    ],
+    ids=["option", "variable", "default"],
+)
+def test_formulas_command_records_the_provider_it_used(
+    tmp_path, monkeypatch, option, variable, expected
+) -> None:
+    monkeypatch.delenv("TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER", raising=False)
+    if variable is not None:
+        monkeypatch.setenv("TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER", variable)
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.7\n")
+    monkeypatch.setattr(math_case, "resolve_case", lambda *_args, **_kwargs: ([], {}, {}))
+    monkeypatch.setattr(
+        math_case, "run_formula_evaluation", lambda *_args, **_kwargs: {"sections": []}
+    )
+    out = tmp_path / "out"
+    override = ["--recognize-provider", option] if option else []
+
+    math_case.main(["formulas", "--pdf", str(pdf), "--out", str(out), *override])
+
+    metadata = json.loads((out / "run-metadata.json").read_text(encoding="utf-8"))
+    assert metadata["configuration"]["recognize_provider"] == expected
 
 
 def test_run_formula_evaluation_handles_provenance_shapes_and_page_coercion(
