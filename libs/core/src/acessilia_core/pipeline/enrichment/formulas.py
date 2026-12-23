@@ -448,6 +448,17 @@ class _VisionReading:
     reclassified: bool
 
 
+def _recognize_provider(toolbox: ToolboxConfig) -> str:
+    """The ``math.recognize@2`` provider, resolved like ``ToolboxCapabilityClient``:
+    an empty setting means the registry default, which is the provider the
+    request actually asked. The version-2 key is its own setting, so choosing
+    the ``@2`` provider cannot move the ``@1`` default (#1131, C-08)."""
+    from acessilia_sdk.toolbox.capabilities import provider_default
+
+    key = "toolbox_math_recognize_v2_provider"
+    return toolbox.providers[key] or provider_default(key)
+
+
 async def _enrich_formula_latex(
     manifest: ProcessingManifest,
     source_file: Path,
@@ -472,8 +483,6 @@ async def _enrich_formula_latex(
     outage, breaker, and concurrency semantics). ``targets`` keeps both to an
     obligation's formulas (``None``: the whole document).
     """
-    from acessilia_sdk.toolbox.capabilities import provider_default
-
     _separate_equation_numbers(manifest, targets)
     # The same selection as the obligation's, after the labels are separated
     # (a label written as LaTeX marks the formula as LaTeX). Without a page to
@@ -487,14 +496,6 @@ async def _enrich_formula_latex(
         return 0
     # The step announces itself (the ``formula-recognizer`` method, once per
     # obligation); each formula then reports its own progress.
-
-    # Resolved like ``ToolboxCapabilityClient``: an empty setting means the
-    # registry default, which is the provider the request actually asked.
-    # The version-2 key is its own setting, so choosing the ``@2`` provider
-    # cannot move the ``@1`` default (#1131, C-08).
-    recognize_provider = toolbox.providers[
-        "toolbox_math_recognize_v2_provider"
-    ] or provider_default("toolbox_math_recognize_v2_provider")
     enrichment = _FormulaEnrichment(
         manifest=manifest,
         source_file=source_file,
@@ -506,7 +507,7 @@ async def _enrich_formula_latex(
         breaker=breaker or ProviderBreaker(vision.breaker_threshold),
         slots=asyncio.Semaphore(max(1, vision.concurrency)),
         total=len(formulas),
-        recognize_provider=recognize_provider,
+        recognize_provider=_recognize_provider(toolbox),
         toolbox=toolbox,
         agreement_min=document.formula_text_agreement_min,
         on_progress=on_progress,

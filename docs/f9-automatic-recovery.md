@@ -89,7 +89,8 @@ submissions by sending a `:submit` without an operation identity, which the
 Toolbox refuses before reading the command. This is a stopgap until the Toolbox
 publishes whether `:submit` is enabled.
 
-No setting enables this adapter.
+Only a job of the [logical commitment pilot](logical-commitment-pilot.md), off by
+default, uses this adapter.
 
 Suspension is persisted as the existing local `error` status with an explicit
 `recovery_required` reason, and the attempt is marked `interrupted`. This is

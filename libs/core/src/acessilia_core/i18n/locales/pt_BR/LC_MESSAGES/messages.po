@@ -868,6 +868,13 @@ msgstr ""
 "Pulado: a obrigação {obligation_id} agora depende de {waiting}, ainda "
 "abertas; o replanejamento as ordena"
 
+msgid ""
+"Skipped: an accepted effect changed the state this plan was made from; "
+"the replan orders what is left"
+msgstr ""
+"Pulado: um efeito aceito mudou o estado de que este plano partiu; o "
+"replanejamento ordena o que falta"
+
 #, python-brace-format
 msgid ""
 "Obligation {obligation_id} depends on {missing}, removed during this "

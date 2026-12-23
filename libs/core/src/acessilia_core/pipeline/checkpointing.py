@@ -22,6 +22,11 @@ from acessilia_core.config import CoreConfig
 from acessilia_core.execution.executor import ExecutionResume
 from acessilia_core.execution.models import ExecutionStepResult
 from acessilia_core.logger import logger
+from acessilia_core.manifest.contracts import (
+    ManifestOrigin,
+    read_planning_manifest,
+    require_same_contract,
+)
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.manifest.retired import RetiredObligationsAudit
 from acessilia_core.planning import toolbox_gate
@@ -60,6 +65,18 @@ class CheckpointPersistenceError(RuntimeError):
 
 def manifest_payload(manifest: ProcessingManifest) -> dict[str, Any]:
     return manifest.model_dump(mode="json", by_alias=True)
+
+
+def checkpoint_manifest(payload: Any, previous: ProcessingManifest | None) -> ProcessingManifest:
+    """The manifest a checkpoint holds, under the contract it was written in (#908).
+
+    ``previous`` is the manifest of the phase before it, ``None`` only for the
+    first one: a job ends in the contract it started with, so a phase saved
+    in another one is refused, even when each record is valid by itself."""
+    manifest = read_planning_manifest(payload, origin=ManifestOrigin.CORE_CHECKPOINT)
+    if previous is not None:
+        require_same_contract(previous, manifest)
+    return manifest
 
 
 class RunCheckpoints:
@@ -332,6 +349,7 @@ def execution_resume(
         remaps=list(execution_state.get("remaps") or []),
         # Absent from a checkpoint before PL-01: its changes stay unattributed.
         context_changes=execution_state.get("context_changes"),
+        superseded=bool(execution_state.get("superseded")),
     )
 
 
@@ -475,6 +493,7 @@ __all__ = [
     "PHASE_STAGES",
     "CheckpointPersistenceError",
     "RunCheckpoints",
+    "checkpoint_manifest",
     "manifest_payload",
     "load_execution_state",
     "restored_admission_deferred_ids",

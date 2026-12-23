@@ -8,6 +8,7 @@ from typing import Any, Iterable, Mapping, cast
 from acessilia_core.agents.agno_support import build_agent
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import LOG_PDDL_PREFERRED_PLAN_MISSING
+from acessilia_core.manifest.contracts import ManifestOrigin, read_planning_manifest
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.planning.comparison import build_planning_comparison
 from acessilia_core.planning.domain_bundle import (
@@ -125,8 +126,8 @@ class PlannerAgent:
     ) -> dict[str, str]:
         """Compila um manifesto JSON validado em um problem.pddl."""
         safe_manifest = self._sandboxed(manifest_path)
-        manifest = ProcessingManifest.model_validate_json(
-            safe_manifest.read_text(encoding="utf-8")
+        manifest = read_planning_manifest(
+            json.loads(safe_manifest.read_text(encoding="utf-8")), origin=ManifestOrigin.FILE
         )
         compiled = self.compile_problem(
             manifest,
@@ -151,8 +152,8 @@ class PlannerAgent:
     ) -> dict[str, str]:
         """Gera problema, plano(s) e comparação opcional."""
         safe_manifest = self._sandboxed(manifest_path)
-        manifest = ProcessingManifest.model_validate_json(
-            safe_manifest.read_text(encoding="utf-8")
+        manifest = read_planning_manifest(
+            json.loads(safe_manifest.read_text(encoding="utf-8")), origin=ManifestOrigin.FILE
         )
         destination = self._sandboxed(output_directory)
         destination.mkdir(parents=True, exist_ok=True)

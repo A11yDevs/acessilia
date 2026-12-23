@@ -83,8 +83,8 @@ capabilities (#1136, decision D-F3-5 Option A). `render_judge_page`,
 | `page_judgement` | both calls above, in that order |
 
 - **Known consumers:** `python -m acessilia_sdk judge`, which runs the same
-  composition and does not warn, and this repository's tests of the alias. The
-  core calls the two clients itself. Consumers outside the repository are not
+  composition and prints its own deprecation notice, and this repository's
+  tests of the alias. The core calls the two clients itself. Consumers outside the repository are not
   known.
 - **Exit criterion:** the alias is removed when no first-party caller remains
   and at least one SDK minor release has shipped carrying the deprecation, or at
@@ -108,14 +108,48 @@ replaces them.
 | `formula_chain` | the four calls above, in that order |
 
 - **Known consumers:** `python -m acessilia_sdk formula`, which runs the same
-  composition and does not warn, and this repository's tests of the alias. The
-  benchmark harness (`scripts/bench/formula_chain.py`) and the core call the
+  composition and prints its own deprecation notice, and this repository's
+  tests of the alias. The benchmark harness (`scripts/bench/formula_chain.py`) and the core call the
   clients and readers themselves, each with its own result types. Consumers
   outside the repository are not known.
 - **Exit criterion:** the alias is removed when no first-party caller remains
   and at least one SDK minor release has shipped carrying the deprecation, or at
   the next SDK major, whichever comes first. `FormulaCrop` and `Step`
   are removed with it. The removal is announced in the [changelog](CHANGELOG.md).
+
+### Deprecated commands
+
+The `formula` and `judge` commands of `python -m acessilia_sdk` are deprecated
+(#639, #804). Each keeps its JSON output and exit codes and prints one line on
+standard error naming the capabilities to call instead, also when its arguments
+are invalid.
+
+| Deprecated | Capabilities | Clients to call |
+|---|---|---|
+| `formula` | `pdf.render@3`, `math.recognize@2`, `math.convert`, `math.verbalize` | the four calls under [Deprecated formula chain](#deprecated-formula-chain) |
+| `judge` | `pdf.render@2`, `document.adjudicate.page` | the two calls under [Deprecated page judge](#deprecated-page-judge) |
+
+Migrate to the Python clients. The `run` command is not a replacement: it takes
+a capability id without a version and calls the version in the SDK's registry,
+which is `pdf.render@2` and `math.recognize@1`, while `formula` needs
+`pdf.render@3` and `math.recognize@2`.
+
+They leave in two steps, which need not happen in the same version:
+
+1. **The local composition.** Both commands still compose the calls inside the
+   SDK. No operational composition of `acessilia_sdk.operations`, these two or
+   `fusion`, may be left in the distributed SDK when gate G04 of the Core 0.3.0
+   release is accepted ([AEP-0001](../../docs/aep/AEP-0001-client-sdk.md)). It
+   leaves after at least one SDK minor release has shipped carrying the
+   deprecation, and before that Core release. G04 is open until then.
+2. **The commands.** Their names are removed in the next major version of the
+   SDK. Between the two steps the commands call no Toolbox: they say what to
+   call instead and exit with a non-zero status, so that no script takes the
+   notice for a result.
+
+The command line prints in English: it has no option for another language, and a
+program that calls `acessilia_sdk.cli.main` sets one with
+`acessilia_sdk.i18n.context`. The help of the arguments is in English only.
 
 ## Configuring a client
 
@@ -262,8 +296,11 @@ python -m acessilia_sdk $TB formula --file doc.pdf --page 3 --box 72,410,310,438
 python -m acessilia_sdk $TB judge --file doc.pdf --page 2 --candidate-a-file a.md --candidate-b-file b.md --page-output page2.png
 ```
 
+**`formula` and `judge` are deprecated**: see
+[Deprecated commands](#deprecated-commands).
+
 **`formula` runs the composition of `acessilia_sdk.operations.formula`**
-(`formula_chain`, deprecated as a function; the command is not)
+(`formula_chain`, deprecated as a function)
 ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.md)) and
 prints every step as JSON: the crop (page, clip applied, size, or why there is
 none), the ranked candidates, the chosen LaTeX (`--candidate`, 1-based), its

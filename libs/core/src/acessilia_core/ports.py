@@ -47,6 +47,7 @@ if TYPE_CHECKING:
         CorrelatedObservation,
         PlanBinding,
     )
+    from acessilia_core.planning.commitment import JobCommitments
 
 
 @dataclass(frozen=True)
@@ -349,8 +350,12 @@ class RunPorts:
     #: ``None`` outside a job, where there is no record to attach it to.
     capability_records: CapabilityRecords | None = None
     #: Default-off submission and recovery of identified ``math.recognize@2``
-    #: calls (``acessilia_core.identified_recognition``). No setting enables it.
+    #: calls (``acessilia_core.identified_recognition``), for the pilot below.
     identified_recognitions: IdentifiedRecognitions | None = None
+    #: The commitment store of a job enrolled in the pilot (ADR-0041), ``None``
+    #: for every other job. With it, the formula recognition applies only
+    #: committed effects (``pipeline.enrichment.formula_commitment``).
+    logical_commitments: JobCommitments | None = None
 
     @classmethod
     def none(cls) -> RunPorts:
