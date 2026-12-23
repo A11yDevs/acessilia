@@ -225,6 +225,22 @@ Os slots cobertos são os que o core já nomeia: o upload do artefato, a extraç
 primária e a secundária. Ampliar a cobertura para outras chamadas à Toolbox não
 muda esta ADR.
 
+### Entrega de um job retomado
+
+*Nota de 2026-12-23 (AEP-0028, tarefa 12A-2).* Um job retomado roda no modo de
+recuperação automática do SDK, que recusa toda execução nova na Toolbox. Esse
+modo cobre só o processamento do documento (`process()`). A entrega que vem
+depois (as exportações, a auditoria do PDF/UA e o áudio) roda fora dele:
+recomeça do documento pronto e pode chamar a Toolbox de novo.
+
+Isso segue a regra acima, de que repetir uma fase é seguro quando toda
+capacidade que ela chama é idempotente, e o
+`tests/test_canonical_export_delivery.py` verifica isso para cada capacidade
+que a entrega chama. No modo de recuperação, um job retomado já perdia DOCX,
+PDF/UA e áudio como erros opcionais; com TXT e HTML na Toolbox, ele falharia.
+O processamento mantém o modo, então um job retomado continua sem admitir
+execução nova ali.
+
 ## Consequências
 
 <!-- ADR-0041-PROPOSAL C14 -->

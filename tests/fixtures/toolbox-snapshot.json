@@ -1,8 +1,8 @@
 {
   "repository": "A11yDevs/acessilia-toolbox",
-  "commit": "5b202e53f38b18e8abaa8ddb58ad1d095f5ecc8e",
+  "commit": "6bd7aea1c71e37c2fa9244db590fd5ed8b8817fb",
   "sha256": {
-    "toolbox-contract.json": "facb16b717c2f9b2077070b3abca41bd099ae9b9a9e6f478bd8db391b99bfb9d",
+    "toolbox-contract.json": "9a064e8cd0afec2490c0febe3db95981bdc186a4d0f221817c536a2cc9b92137",
     "toolbox-schemas/audio-export@1.json": "b505c7fb498696a1c993ee9dcc7786dcaeac1181bde31103d952d20588c1160b",
     "toolbox-schemas/dataset-artifact@1.json": "3fa307b48f9624d178f1545ed4852534afcb7f4d918ed07daebff673dd580fc7",
     "toolbox-schemas/dataset-info@1.json": "975142318878caf680f3aee366d7d646afe071a9837af2a384af9ed608e17691",
@@ -12,8 +12,8 @@
     "toolbox-schemas/dataset-item@1.json": "03d43538fd7aad9bf7062f7079bf59630e9e6ae57fd2b4a4492f3f2b3c924910",
     "toolbox-schemas/dataset-list@1.json": "e113331e6796457a8661f4c5882db6fd1a9584e011ee38802c92a339d2a5b9ee",
     "toolbox-schemas/dataset-sample@1.json": "fb3b5fabb6d5333cdfbf012e65dd482d0e2b5034175b63cbb7c889abc102fe93",
-    "toolbox-schemas/dataset-split@1.json": "f1c00a43719018cfac46dca175c8fbaf5042fbf228ebf6ffe9e37de0e8391a0a",
-    "toolbox-schemas/dataset-splits@1.json": "3284ecaf9d2a70c3ed1c65162079597f36e0822bd80c8b71358a89bf351c2d80",
+    "toolbox-schemas/dataset-split@1.json": "6cf2e3f14516518b0111367652b957d5070202aa1adc6b17b59a9f9ae50755d4",
+    "toolbox-schemas/dataset-splits@1.json": "88fb827537b9d8660f578a9aa5c37ac9e19aeae5963ad759aee89bc43121094d",
     "toolbox-schemas/dataset-sync-entry@1.json": "e634af13e0e4a9cccc27df2b0a1910911ac8bdb2d7214036157d697f1a483785",
     "toolbox-schemas/dataset-sync-report@1.json": "e1180b7ffcbc8ec21cd9f22fdc814edf4b9c521cd3efeebbdc9d165f4f2f5ef8",
     "toolbox-schemas/image@2.json": "95b97337289374f6414976c432b5a186e6fff0d835009a114a7e14033bad400f",

@@ -60,19 +60,18 @@ note over Builder, Export
 end note
 
 Orchestrator -> Export: render formats
-loop requested pure exports (TXT, HTML, Pandoc AST, benchmark Markdown)
+loop requested pure exports (Pandoc AST, benchmark Markdown)
   Export -> PureExport: canonical document, format options
   PureExport -> Walker: walk(document, visitor, select)
   Walker -> PureExport: section hooks and per-type/default callbacks
   PureExport --> Walker: rendered values (no I/O)
   Walker --> PureExport: ordered results
-  PureExport --> Export: text / HTML / AST / Markdown
+  PureExport --> Export: AST / Markdown
 end
 note over PureExport, Walker
   Each serializer keeps its current omission/filter policy.
-  HTML filters the collected blocks before rendering.
 end note
-Export -> Toolbox: PDF/UA render
+Export -> Toolbox: TXT, HTML (document.export.canonical@1),\nDOCX and PDF/UA render
 Export --> Front: accessible files (TXT, DOCX, PDF, PDF/UA, HTML, MP3)
 Front --> User: deliver the accessible document
 

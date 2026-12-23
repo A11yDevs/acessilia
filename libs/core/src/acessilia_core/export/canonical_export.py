@@ -1,0 +1,161 @@
+"""TXT and HTML through the Toolbox's ``document.export.canonical@1``.
+
+The Core renders neither format and has no local fallback (docs/adr/0003). It
+sends the normalized document, which its own gate has accepted, checks what
+answered and only then puts the file in place. The Toolbox repeats the
+normalization, which changes nothing the second time, and applies the profile's
+filter, so the document goes unfiltered.
+"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
+
+from acessilia_core.config import ToolboxConfig
+from acessilia_core.export.messages import (
+    MSG_CANONICAL_EXPORT_VERSION,
+    MSG_HTML_IMAGE_DESCRIPTION,
+    MSG_HTML_TABLE_OF_CONTENTS,
+    MSG_HTML_TABLE_REGION,
+)
+from acessilia_core.i18n import t
+from acessilia_core.logger import logger
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client
+from acessilia_sdk.runtime import run_sync
+from acessilia_sdk.toolbox.clients.canonical_export import (
+    CanonicalFormat,
+    ToolboxCanonicalExportClient,
+    document_digest,
+)
+from acessilia_sdk.toolbox.errors import ToolboxContractViolation
+
+#: The ``(provider, composition, docstruct)`` versions whose files the Core
+#: delivers. A closed set: a new version enters after its output is compared.
+SUPPORTED_EXPORT_VERSIONS = (("1.0.0", "canonical-export/1.1.0", "0.6.4"),)
+
+
+def _html_labels() -> dict[str, str]:
+    """The text the HTML page adds to the document, in the active locale."""
+    return {
+        "table_of_contents": t(MSG_HTML_TABLE_OF_CONTENTS),
+        "image_description": t(MSG_HTML_IMAGE_DESCRIPTION),
+        "table_region": t(MSG_HTML_TABLE_REGION),
+    }
+
+
+def outbound_document(document: dict[str, Any]) -> dict[str, Any]:
+    """``document`` without its top-level ``metadata``.
+
+    It holds a copy of every page and the run's workflow data, which must not
+    leave the Core. No renderer reads it and the schema does not require it.
+    """
+    return {key: value for key, value in document.items() if key != "metadata"}
+
+
+def _check_versions(envelope: dict[str, Any]) -> None:
+    """Refuse a file made by versions outside :data:`SUPPORTED_EXPORT_VERSIONS`.
+
+    A missing version is refused too. This capability names its provider's
+    version only in ``provider_version``; if ``model_versions`` also names it,
+    both must agree.
+    """
+    provenance = envelope.get("provenance")
+    provenance = provenance if isinstance(provenance, dict) else {}
+    models = provenance.get("model_versions")
+    models = models if isinstance(models, dict) else {}
+    provider = provenance.get("provider_version")
+    versions = (provider, models.get("composition"), models.get("docstruct"))
+    if versions not in SUPPORTED_EXPORT_VERSIONS or models.get("provider", provider) != provider:
+        named = {
+            "provider": models.get("provider", provider),
+            "composition": versions[1],
+            "docstruct": versions[2],
+        }
+        raise ToolboxContractViolation(
+            t(MSG_CANONICAL_EXPORT_VERSION).format(
+                versions=", ".join(f"{name}={value}" for name, value in named.items())
+            )
+        )
+
+
+def export_canonical(
+    document: dict[str, Any],
+    output_path: Path,
+    *,
+    format_name: str,
+    toolbox: ToolboxConfig,
+    check_cancelled: Callable[[], None] | None = None,
+    on_receipt: Callable[[str], None] | None = None,
+) -> Path:
+    """Render the normalized ``document`` on the Toolbox and write it to ``output_path``.
+
+    The file is downloaded to a temporary directory next to ``output_path`` and
+    moved into place after every check, so a refused, failed or cancelled export
+    leaves nothing and keeps a file that was already there.
+
+    Args:
+        document (dict): Normalized canonical document that passed the Core's gate, not filtered by profile.
+        output_path (Path): Destination file path.
+        format_name (str): "txt" or "html"; the profile is the same.
+        toolbox (ToolboxConfig): The run's Toolbox configuration.
+        check_cancelled (Callable[[], None] | None): Checked before the call and before the file is put in place; raising aborts the export.
+        on_receipt (Callable[[str], None] | None): Receives the ``artifact_id`` of the receipt, the digest of the export's evidence.
+
+    Returns:
+        Path: The output_path where the file was written.
+
+    Raises:
+        acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot render or deliver the file, or answers something other than what was asked.
+    """
+    content = outbound_document(document)
+    labels = _html_labels() if format_name == "html" else None
+
+    async def call(destination: Path) -> dict[str, Any]:
+        client = make_toolbox_client(ToolboxCanonicalExportClient, toolbox)
+        try:
+            return await client.export(
+                content,
+                destination,
+                format_name=cast(CanonicalFormat, format_name),
+                # The content's own identity, so the Toolbox cache is shared by
+                # equal documents and no job or plan id leaves the Core.
+                revision=document_digest(content),
+                lang=content["language"],
+                labels=labels,
+                use_remote_cache=toolbox.use_remote_cache,
+            )
+        finally:
+            await client.close()
+
+    if check_cancelled is not None:
+        check_cancelled()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output_path.parent, prefix=".export-") as staging:
+        staged = Path(staging) / "file"
+        envelope = run_sync(call(staged))
+        _check_versions(envelope)
+        if check_cancelled is not None:
+            check_cancelled()
+        os.replace(staged, output_path)
+    result = envelope["document"]
+    receipt_id = result["receipt"]["artifact_id"]
+    if on_receipt is not None:
+        on_receipt(receipt_id)
+    provenance = envelope["provenance"]
+    logger.info(
+        "Toolbox: {} finished ({}, {} bytes, cache_hit={}, {} ms, receipt {})",
+        ToolboxCanonicalExportClient.capability,
+        format_name,
+        result["artifact"]["size_bytes"],
+        provenance.get("cache_hit", False),
+        provenance.get("duration_ms", "?"),
+        receipt_id,
+    )
+    return output_path
+
+
+__all__ = ["SUPPORTED_EXPORT_VERSIONS", "export_canonical", "outbound_document"]

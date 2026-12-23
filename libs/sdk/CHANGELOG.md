@@ -7,6 +7,18 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Added** `ToolboxCanonicalExportClient` for `document.export.canonical@1`
+  (AEP-0028, task 12A-2): it sends a canonical document with the profile its
+  caller authorizes, checks that the answer names the same source, revision,
+  digest, format and profile, and downloads the verified TXT or HTML. The
+  receipt is not downloaded, and the runtime versions stay in the envelope's
+  `provenance` for the caller to accept. `toolbox_canonical_export_provider`
+  defaults to `docstruct-export`, and `toolbox_canonical_export_timeout_seconds`
+  is the client's own timeout. `document_digest` computes `source.digest`.
+- **Added** `download_artifact(size_bytes=...)` refuses a file whose length is
+  not the declared one, before it replaces the destination.
+- **Added** `SplitInfo.deprecated` in the dataset results, an optional field the
+  Toolbox now publishes.
 - **Changed** The default provider of `math.recognize@2` (`toolbox_math_recognize_v2_provider`) is `pp-formulanet` instead of `rapid-latex-ocr` (#1068, D5). It needs a Toolbox that binds `pp-formulanet` to version 2 (A11yDevs/acessilia-toolbox#339); an older one refuses the request. A caller that sets the provider is not affected.
 - **Fixed** `read_normalization` accepts the runtimes the Toolbox publishes for
   `document.text.normalize@1`: `docstruct-text` 1.1.1 with Docstruct 0.6.3 or

@@ -2,6 +2,29 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.68 — TXT and HTML are rendered by the Toolbox (AEP-0028, task 12A-2)
+
+`export_accessible_document` no longer renders TXT and HTML in process: after
+its own audit, schema and profile gate it calls `document.export.canonical@1`
+through `ToolboxCanonicalExportClient`. There is no local fallback (ADR-0003).
+The delivered files are the same, byte for byte.
+
+- **Breaking** `acessilia_core.export.renderers` (`render_txt`, `render_html`)
+  is removed. `export_txt` requires `toolbox`, and `export_accessible_document`
+  requires it for `txt` and `html` as it did for the other formats.
+- **Breaking** `txt` and `html` accept only the profile of the same name.
+- The Core sends the normalized document unfiltered and without its top-level
+  `metadata`, which holds a copy of every page and the run's workflow data.
+- Only the versions in `SUPPORTED_EXPORT_VERSIONS` are accepted: provider
+  1.0.0, composition `canonical-export/1.1.0`, Docstruct 0.6.4. Any other, or a
+  missing one, is refused.
+- A refused, failed or cancelled export leaves no file and keeps the one that
+  was there. `check_cancelled` is honoured before the call and before the file
+  is put in place, and `on_receipt` receives the receipt's artifact id.
+- The TXT and HTML catalogue entries are remote bindings. The Toolbox accepts
+  requests of up to 32 MiB, so a document with more embedded images than that
+  is refused.
+
 ## 0.3.67 — the MP3 export is spoken by the Toolbox (#643)
 
 `audio_exporter.export_mp3` no longer synthesizes speech in process with

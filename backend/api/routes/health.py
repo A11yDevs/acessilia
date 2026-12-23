@@ -25,13 +25,14 @@ router = APIRouter(tags=["health"])
 
 @router.get("/ready")
 async def ready() -> JSONResponse:
-    """Readiness follows the mandatory extraction chain, without inference.
+    """Readiness follows what every job needs, without inference.
 
-    Ready when one Toolbox endpoint reports every structural provider the
-    extraction needs healthy (``/v1/providers/{provider}/health``, the probe
-    the VLM health check uses too).
+    Ready when one Toolbox endpoint reports healthy every structural provider
+    the extraction needs and the one that exports TXT and HTML
+    (``/v1/providers/{provider}/health``, the probe the VLM health check uses
+    too). An older Toolbox has no such provider, so it is not ready.
     """
-    providers = {settings.toolbox_provider}
+    providers = {settings.toolbox_provider, settings.toolbox_canonical_export_provider}
     if settings.fusion_mode == "dual":
         providers.add(settings.fusion_secondary_provider)
     for endpoint in toolbox_endpoints(core_config_from_settings().toolbox):

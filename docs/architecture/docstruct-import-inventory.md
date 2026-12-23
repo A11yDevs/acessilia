@@ -23,8 +23,10 @@ numbers below are re-measured after #636 removed the core's last direct import
 of `docstruct.imaging` (`toolbox/vision_payload` now asks the SDK for the
 downscale plan).
 
-- **43 files** import **50 docstruct modules**.
-- **37 files** import computation (algorithm or operation), measured after
+- **41 files** import **48 docstruct modules**, after TXT and HTML moved to
+  `document.export.canonical@1` and the core's two renderers were removed
+  (AEP-0028, task 12A-2).
+- **35 files** import computation (algorithm or operation), measured after
   [#1138](https://github.com/A11yDevs/acessilia/issues/1138) retired the four
   agents without a pipeline caller, and after
   [#1119](https://github.com/A11yDevs/acessilia/issues/1119) moved the layout
@@ -47,7 +49,7 @@ downscale plan).
 | contract | 2 | Interoperability models, messages and schemas | Importable anywhere, until the contracts ADR decides where they live |
 | validation | 1 | Checks of a document against a schema or rules | Transitional, pinned: schema validation stays near the interoperability layer; the document audit becomes a capability |
 | policy | 2 | Decision rules the core uses to coordinate | Transitional, pinned: the strategic part moves into the core (ADR-0029); the algorithms' parameters stay with the Toolbox |
-| operation | 9 | Compositions: canonical assembly, export rendering, payload fusion | A composite Toolbox capability, backing a planned action |
+| operation | 7 | Compositions: canonical assembly, export rendering, payload fusion | A composite Toolbox capability, backing a planned action |
 | algorithm | 36 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
 
 Every class but contract is pinned: each importer and each name it imports
@@ -157,7 +159,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | Plan-method handlers (`pipeline/handlers/*`) | text, content, formula, structure, order, rescue, unicode repair, inspection, fusion, judge | One capability per method, the per-method migration of ADR-0028 |
 | Enrichment (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Image clipping, formula and inline math, picture context, table recovery. These are also the semantic stages ADR-0029 plans |
 | Payload and canonical assembly | `pipeline/payload`, `pipeline/canonical_builder`, `pipeline/elements`, `pipeline/obligations` | Canonical assembly and page text: the composite behind accessible export |
-| Accessible export (`export/*`) | renderers, exporters, Pandoc exporter, markers, catalog | Rendering, behind the export capability (`document.export.*`) |
+| Accessible export (`export/*`) | exporters, Pandoc exporter, markers, catalog | The Pandoc AST, the benchmark Markdown and the markers, behind the export capability (`document.export.*`). TXT and HTML are `document.export.canonical@1` calls |
 | Manifest construction (`manifest/*`) | builder, layout and text detectors, slides | Normalization, ids and heading gaps while building the manifest; the layout detections (XY-cut order, tail join, verse, marginal line numbers) and the heading repair are `document.structure.repair@1` calls since #1119 |
 | Coordination and boundary | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Payload fusion, region clipping and the judge's threshold; the fusion policy is policy |
 | Compatibility shims | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Re-exports kept for old imports (`import docstruct.x`); removed when their callers move |
@@ -173,12 +175,10 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.profiles` | policy | `verbosity_for_mode` | `backend/service` |
 | `docstruct.canonical` | operation | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `payload_math_variables`, `sanitize_canonical_document` | `pipeline/canonical_builder` (`_ToolboxMathEnricher` opts into `MathEnricher.handles_wire_preparation = True` so `@2` wire calls skip local `bare_latex` and `named_operators`, #1128), `pipeline/formula_conversions` |
 | `docstruct.export.filters` | operation | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
-| `docstruct.export.html` | operation | `HtmlLabels`, `_all_blocks`, `_collect_section`, `_render_block`, `_render_html_table_row`, `document_to_html` | `export/renderers/html_renderer` |
 | `docstruct.export.markdown` | operation | `document_to_markdown` | `export/exporters/drbench_md_exporter` |
 | `docstruct.export.markers` | operation | `wrap_object_markers` | `export/markers` |
 | `docstruct.export.page_text` | operation | `blocks_text`, `pages_text` | `pipeline/payload` |
 | `docstruct.export.pandoc_ast` | operation | `build_pandoc_ast`, `count_math_nodes`, `degrade_math_to_text`, `unconverted_math_indices` | `export/pandoc_exporter` |
-| `docstruct.export.txt` | operation | `_render_block`, `_render_section`, `document_to_txt_lines` | `export/renderers/txt_renderer` |
 | `docstruct.fusion.payload` | operation | `fuse_extraction_payloads`, `normalize_element_ids`, `route_pages` | `manifest/builder`, `pipeline/fusion` |
 | `docstruct.blocks.callouts` | algorithm | `callout_titles`, `dedupe_callout_titles` | `pipeline/payload` |
 | `docstruct.blocks.lists` | algorithm | `marker_numbering`, `merge_list_blocks`, `recover_empty_lettered_list_items` | `pipeline/elements`, `pipeline/payload` |

@@ -315,9 +315,12 @@ async def test_core_readiness_follows_toolbox(monkeypatch, healthy):
     )
     response = await health.ready()
     assert response.status_code == (200 if healthy else 503)
-    assert len(requests) == 1
-    assert requests[0].url.path == "/v1/providers/docling/health"
-    assert requests[0].headers["Authorization"] == "Bearer test-key"
+    # The first unhealthy provider already decides; both are needed when healthy.
+    providers = ["docling", "docstruct-export"] if healthy else ["docling"]
+    assert [request.url.path for request in requests] == [
+        f"/v1/providers/{provider}/health" for provider in providers
+    ]
+    assert {request.headers["Authorization"] for request in requests} == {"Bearer test-key"}
 
 
 @pytest.mark.asyncio

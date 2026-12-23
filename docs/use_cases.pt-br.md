@@ -18,7 +18,7 @@ Também disponível em **inglês (EUA)**: [English version](use_cases.md)
 - Implementação:
   - entrada/validação: [frontend/telegram/handlers/document.py](../frontend/telegram/handlers/document.py), [backend/services/validators.py](../backend/services/validators.py)
   - processamento: [backend/service.py](../backend/service.py) executa o orquestrador PDDL [libs/core/src/acessilia_core/pipeline/orchestrator.py](../libs/core/src/acessilia_core/pipeline/orchestrator.py) (`PIPELINE_ENGINE=pddl`; o motor legado está desativado), que alimenta o [libs/core/src/acessilia_core/pipeline/canonical_builder.py](../libs/core/src/acessilia_core/pipeline/canonical_builder.py)
-  - exportação: [libs/core/src/acessilia_core/export/pandoc_exporter.py](../libs/core/src/acessilia_core/export/pandoc_exporter.py), [libs/core/src/acessilia_core/export/exporters](../libs/core/src/acessilia_core/export/exporters), [libs/core/src/acessilia_core/export/renderers](../libs/core/src/acessilia_core/export/renderers)
+  - exportação: [libs/core/src/acessilia_core/export/pandoc_exporter.py](../libs/core/src/acessilia_core/export/pandoc_exporter.py), [libs/core/src/acessilia_core/export/exporters](../libs/core/src/acessilia_core/export/exporters), [libs/core/src/acessilia_core/export/canonical_export.py](../libs/core/src/acessilia_core/export/canonical_export.py)
 
 ## UC-02 Selecionar nível de descrição
 - Ator principal: Usuário final.

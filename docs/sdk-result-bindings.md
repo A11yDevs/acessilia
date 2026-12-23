@@ -77,6 +77,7 @@ reader justifies generating its whole result family in this change.
 | `pdf.split@1` | `page-collection@1` | PDF client's `split` returns the envelope with page images; SDK/CLI expose it | **Published, deferred**: arrays of nested page metadata/base64 payloads |
 | `document.export.pdf_ua@1` | `pdf-export@1` | [export base](../libs/sdk/src/acessilia_sdk/toolbox/clients/pandoc_export.py) verifies/downloads the artifact and returns the envelope; [core exporter](../libs/core/src/acessilia_core/export/pandoc_exporter.py) calls it | **Published, deferred**: existing artifact checks cover the currently read fields; metadata generation can follow separately |
 | `document.export.docx@1` | `docx-export@1` | Same export base, configured by the [DOCX client](../libs/sdk/src/acessilia_sdk/toolbox/clients/docx.py) | **Published, deferred**: same bounded metadata family as PDF export |
+| `document.export.canonical@1` | `canonical-export-result@1` | [canonical export client](../libs/sdk/src/acessilia_sdk/toolbox/clients/canonical_export.py) checks source, format, profile and both references, downloads the file and returns the envelope; [core exporter](../libs/core/src/acessilia_core/export/canonical_export.py) calls it | **Published, deferred**: the client checks every field it reads against the request |
 
 `structured-document@1.json` identifies itself as
 `processing-manifest:1.1.0`. Its structural fields belong to

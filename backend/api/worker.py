@@ -290,21 +290,16 @@ def _job_from_record(record: dict[str, Any]) -> ApiJob:
 
 
 def _required_export_fields(step: ExportStep) -> tuple[str, str, float]:
-    """The non-optional fields every remote export step must carry."""
+    """The non-optional fields every export step with a switch must carry."""
     assert step.requires_flag is not None
     assert step.stage_msgid is not None
     assert step.progress is not None
     return step.requires_flag, step.stage_msgid, step.progress
 
 
-def _recovery_scope(
-    run: Callable[..., Coroutine[Any, Any, JobOutcome]],
-) -> Callable[..., Coroutine[Any, Any, JobOutcome]]:
-    @functools.wraps(run)
-    async def scoped(self: JobExecutor, job: ApiJob) -> JobOutcome:
-        with automatic_recovery(job.recovery):
-            return await run(self, job)
-    return scoped
+def _receipt_recorder(span: Span) -> Callable[[str], None]:
+    """Keeps the export's evidence digest in the phase's record."""
+    return lambda receipt_id: span.annotate(receipt=receipt_id)
 
 
 class JobExecutor:
@@ -345,15 +340,22 @@ class JobExecutor:
         completed_formats: list[str] = []
         optional_errors: list[str] = []
         delivered = canonical
-        local_exports = {
-            TXT.spec.id: lambda path: self._run_in_executor(export_txt, delivered, path, job.filename),
-            DRBENCH_MD.spec.id: lambda path: self._run_in_executor(export_drbench_md, canonical, path, job.filename),
-            HTML.spec.id: lambda path: self._run_in_executor(
+        check_cancelled = functools.partial(state_manager.verificar_cancelamento, task_id)
+        always_exports = {
+            TXT.spec.id: lambda path, span: self._run_in_executor(
+                export_txt, delivered, path, job.filename, toolbox=toolbox,
+                check_cancelled=check_cancelled, on_receipt=_receipt_recorder(span),
+            ),
+            DRBENCH_MD.spec.id: lambda path, _span: self._run_in_executor(
+                export_drbench_md, canonical, path, job.filename
+            ),
+            HTML.spec.id: lambda path, span: self._run_in_executor(
                 export_accessible_document, delivered, path,
-                format_name=HTML.spec.id, title=base, profile_name=HTML.spec.id,
+                format_name=HTML.spec.id, title=base, profile_name=HTML.spec.id, toolbox=toolbox,
+                check_cancelled=check_cancelled, on_receipt=_receipt_recorder(span),
             ),
         }
-        remote_exports: dict[str, tuple[Callable[..., Path], str, str]] = {
+        switched_exports: dict[str, tuple[Callable[..., Path], str, str]] = {
             DOCX.spec.id: (export_docx, LOG_DOCX_GENERATION_FAILED, LOG_DOCX_SKIPPED_DISABLED),
             PDF_UA.spec.id: (export_pdf_ua, LOG_PDF_UA_GENERATION_FAILED, LOG_PDF_UA_SKIPPED_DISABLED),
         }
@@ -362,14 +364,14 @@ class JobExecutor:
         for step in SERIAL_EXPORT_STEPS:
             delivery = CATALOG[step.format_id]
             path = out_dir / delivery.output_filename(base)
-            if delivery.spec.execution == "remote":
+            # A format with a switch may be skipped or fail on its own; where it
+            # renders does not decide that (TXT and HTML are remote, no switch).
+            if step.requires_flag is not None:
                 requires_flag, stage, progress = _required_export_fields(step)
-                exporter, failed_log, skipped_log = remote_exports[step.format_id]
+                exporter, failed_log, skipped_log = switched_exports[step.format_id]
                 export_kwargs: dict[str, Any] = {"export": export, "toolbox": toolbox}
                 if step.format_id == PDF_UA.spec.id:
-                    export_kwargs["check_cancelled"] = functools.partial(
-                        state_manager.verificar_cancelamento, task_id
-                    )
+                    export_kwargs["check_cancelled"] = check_cancelled
                 with Span("export", task_id=task_id, format=step.format_id) as export_span:
                     paths[step.format_id] = await self._optional_toolbox_export(
                         task_id, span=export_span, enabled=getattr(export, requires_flag),
@@ -387,8 +389,12 @@ class JobExecutor:
                     # original canonical; delivered formats carry markers.
                     delivered = with_object_markers(canonical, job.object_markers, export)
                 try:
-                    with Span("export", task_id=task_id, format=step.format_id):
-                        await local_exports[step.format_id](path)
+                    with Span("export", task_id=task_id, format=step.format_id) as export_span:
+                        try:
+                            await always_exports[step.format_id](path, export_span)
+                        except TaskCancelledError:
+                            export_span.finish(outcome="cancelled")
+                            raise
                 except Exception as exc:
                     if not step.optional:
                         raise
@@ -747,7 +753,27 @@ class JobExecutor:
 
         return status_callback
 
-    @_recovery_scope
+    async def _process_document(self, job: ApiJob, **run: Any) -> dict[str, Any]:
+        """The document's processing, the only part of a job under its recovery mode.
+
+        A resumed job admits no new execution here. Its delivery is outside: it
+        starts again from the finished document, and every capability it calls
+        is idempotent (ADR-0020).
+        """
+        from backend.service import process
+
+        with automatic_recovery(job.recovery):
+            return await process(
+                job.file_path,
+                mode=job.mode,
+                custom_prompt=job.custom_prompt,
+                thinking_mode=job.thinking_mode,
+                task_id=job.task_id,
+                display_filename=job.filename,
+                commitment_scope=job.commitment_scope,
+                **run,
+            )
+
     async def run(self, job: ApiJob) -> JobOutcome:
         task_id = job.task_id
         started_at = time.time()
@@ -762,25 +788,15 @@ class JobExecutor:
         try:
             resumed = await self._begin_job(task_id, job)
 
-            from backend.service import process
-
             # One snapshot for the whole job (ADR-0016, step 3); it also
             # feeds the effective record (#380).
             run_settings, job_config, audit_max_rules, attempt_id = (
                 await self._prepare_run(task_id, job, resumed=resumed)
             )
-            canonical = await process(
-                job.file_path,
-                status_callback=status_callback,
-                mode=job.mode,
-                custom_prompt=job.custom_prompt,
-                thinking_mode=job.thinking_mode,
-                task_id=task_id,
-                display_filename=job.filename,
-                resumed=resumed,
-                config=job_config,
-                settings_snapshot=run_settings,
-                outcome=outcome, attempt_id=attempt_id, commitment_scope=job.commitment_scope)
+            canonical = await self._process_document(
+                job, status_callback=status_callback, resumed=resumed, config=job_config,
+                settings_snapshot=run_settings, outcome=outcome, attempt_id=attempt_id,
+            )
             state_manager.verificar_cancelamento(task_id)
 
             # Ensures the task exists in the state_manager even if

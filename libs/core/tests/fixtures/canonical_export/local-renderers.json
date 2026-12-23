@@ -1,0 +1,178 @@
+{
+  "_comment": "Files the core's own renderers wrote at commit f52b7055 (Docstruct 0.6.4), before the Toolbox took TXT and HTML over (AEP-0028, task 12A-2). Synthetic documents. Keys: locale, object markers, format.",
+  "cases": {
+    "varied": {
+      "document": {
+        "schema_version": "1.0.0",
+        "id": "doc-varied-1",
+        "title": "Varied canonical sample",
+        "language": "en",
+        "verbosity": "detailed",
+        "audience": [
+          "reader"
+        ],
+        "metadata": {
+          "fixture": "issue-256-v1-varied"
+        },
+        "sections": [
+          {
+            "id": "s1",
+            "title": "Varied canonical sample",
+            "level": 1,
+            "blocks": [
+              {
+                "id": "h1",
+                "type": "heading",
+                "text": "Intro heading",
+                "level": 2
+              },
+              {
+                "id": "p1",
+                "type": "paragraph",
+                "text": "Hello world."
+              },
+              {
+                "id": "l1",
+                "type": "list",
+                "items": [
+                  "First",
+                  "Second",
+                  "Third"
+                ]
+              },
+              {
+                "id": "t1",
+                "type": "table",
+                "rows": [
+                  [
+                    "Name",
+                    "Count"
+                  ],
+                  [
+                    "Apples",
+                    3
+                  ],
+                  [
+                    "Pears",
+                    5
+                  ]
+                ]
+              },
+              {
+                "id": "img1",
+                "type": "image",
+                "alt_text": "A chart"
+              },
+              {
+                "id": "img2",
+                "type": "image"
+              },
+              {
+                "id": "c1",
+                "type": "code",
+                "text": "print('hi')",
+                "language": "python"
+              },
+              {
+                "id": "m1",
+                "type": "math",
+                "text": "E = mc^2"
+              },
+              {
+                "id": "q1",
+                "type": "quote",
+                "text": "To be or not to be."
+              },
+              {
+                "id": "n1",
+                "type": "note",
+                "text": "See the appendix."
+              }
+            ],
+            "children": []
+          }
+        ]
+      },
+      "files": {
+        "pt_BR.plain.txt": "Varied canonical sample\nIntro heading\nHello world.\n- First\n- Second\n- Third\nRow 1: Name: Apples; Count: 3\nRow 2: Name: Pears; Count: 5\nA chart\n\nprint('hi')\nFórmula: E = mc^2\nTo be or not to be.\nSee the appendix.",
+        "pt_BR.plain.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Varied canonical sample</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"Varied canonical sample\">\n<nav class=\"toc\" aria-label=\"Sumário\"><strong>Sumário</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s1\">Varied canonical sample</a></li>\n<li class=\"lvl-2\"><a href=\"#h1\">Intro heading</a></li>\n</ul></nav>\n<h1 id=\"s1\">Varied canonical sample</h1>\n<h2 id=\"h1\">Intro heading</h2>\n<p id=\"p1\">Hello world.</p>\n<ul id=\"l1\"><li>First</li><li>Second</li><li>Third</li></ul>\n<div class=\"table-wrap\" tabindex=\"0\" role=\"region\" aria-label=\"Tabela 1\"><table id=\"t1\"><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">Count</th></tr></thead><tbody><tr><td>Apples</td><td>3</td></tr><tr><td>Pears</td><td>5</td></tr></tbody></table></div>\n<figure id=\"img1\"><img alt=\"A chart\" src=\"\"></figure>\n<figure id=\"img2\"><img alt=\"\" src=\"\"></figure>\n<pre id=\"c1\"><code>print(&#x27;hi&#x27;)</code></pre>\n<p id=\"m1\" role=\"math\" aria-label=\"\">E = mc^2</p>\n<blockquote id=\"q1\" class=\"quote\"><p>To be or not to be.</p></blockquote>\n<aside id=\"n1\" class=\"note\" role=\"note\"><p>See the appendix.</p></aside>\n</main></body></html>\n",
+        "pt_BR.markers.txt": "Varied canonical sample\nIntro heading\nHello world.\n- First\n- Second\n- Third\n[tabela]\nRow 1: Name: Apples; Count: 3\nRow 2: Name: Pears; Count: 5\n[/tabela]\n[imagem]\nA chart\n[/imagem]\n[imagem]\n\n[/imagem]\nprint('hi')\n[fórmula]\nFórmula: E = mc^2\n[/fórmula]\nTo be or not to be.\nSee the appendix.",
+        "pt_BR.markers.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Varied canonical sample</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"Varied canonical sample\">\n<nav class=\"toc\" aria-label=\"Sumário\"><strong>Sumário</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s1\">Varied canonical sample</a></li>\n<li class=\"lvl-2\"><a href=\"#h1\">Intro heading</a></li>\n</ul></nav>\n<h1 id=\"s1\">Varied canonical sample</h1>\n<h2 id=\"h1\">Intro heading</h2>\n<p id=\"p1\">Hello world.</p>\n<ul id=\"l1\"><li>First</li><li>Second</li><li>Third</li></ul>\n<p id=\"t1-marker-open\">[tabela]</p>\n<div class=\"table-wrap\" tabindex=\"0\" role=\"region\" aria-label=\"Tabela 1\"><table id=\"t1\"><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">Count</th></tr></thead><tbody><tr><td>Apples</td><td>3</td></tr><tr><td>Pears</td><td>5</td></tr></tbody></table></div>\n<p id=\"t1-marker-close\">[/tabela]</p>\n<p id=\"img1-marker-open\">[imagem]</p>\n<figure id=\"img1\"><img alt=\"A chart\" src=\"\"></figure>\n<p id=\"img1-marker-close\">[/imagem]</p>\n<p id=\"img2-marker-open\">[imagem]</p>\n<figure id=\"img2\"><img alt=\"\" src=\"\"></figure>\n<p id=\"img2-marker-close\">[/imagem]</p>\n<pre id=\"c1\"><code>print(&#x27;hi&#x27;)</code></pre>\n<p id=\"m1-marker-open\">[fórmula]</p>\n<p id=\"m1\" role=\"math\" aria-label=\"\">E = mc^2</p>\n<p id=\"m1-marker-close\">[/fórmula]</p>\n<blockquote id=\"q1\" class=\"quote\"><p>To be or not to be.</p></blockquote>\n<aside id=\"n1\" class=\"note\" role=\"note\"><p>See the appendix.</p></aside>\n</main></body></html>\n",
+        "en.plain.txt": "Varied canonical sample\nIntro heading\nHello world.\n- First\n- Second\n- Third\nRow 1: Name: Apples; Count: 3\nRow 2: Name: Pears; Count: 5\nA chart\n\nprint('hi')\nFórmula: E = mc^2\nTo be or not to be.\nSee the appendix.",
+        "en.plain.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Varied canonical sample</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"Varied canonical sample\">\n<nav class=\"toc\" aria-label=\"Contents\"><strong>Contents</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s1\">Varied canonical sample</a></li>\n<li class=\"lvl-2\"><a href=\"#h1\">Intro heading</a></li>\n</ul></nav>\n<h1 id=\"s1\">Varied canonical sample</h1>\n<h2 id=\"h1\">Intro heading</h2>\n<p id=\"p1\">Hello world.</p>\n<ul id=\"l1\"><li>First</li><li>Second</li><li>Third</li></ul>\n<div class=\"table-wrap\" tabindex=\"0\" role=\"region\" aria-label=\"Table 1\"><table id=\"t1\"><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">Count</th></tr></thead><tbody><tr><td>Apples</td><td>3</td></tr><tr><td>Pears</td><td>5</td></tr></tbody></table></div>\n<figure id=\"img1\"><img alt=\"A chart\" src=\"\"></figure>\n<figure id=\"img2\"><img alt=\"\" src=\"\"></figure>\n<pre id=\"c1\"><code>print(&#x27;hi&#x27;)</code></pre>\n<p id=\"m1\" role=\"math\" aria-label=\"\">E = mc^2</p>\n<blockquote id=\"q1\" class=\"quote\"><p>To be or not to be.</p></blockquote>\n<aside id=\"n1\" class=\"note\" role=\"note\"><p>See the appendix.</p></aside>\n</main></body></html>\n",
+        "en.markers.txt": "Varied canonical sample\nIntro heading\nHello world.\n- First\n- Second\n- Third\n[table]\nRow 1: Name: Apples; Count: 3\nRow 2: Name: Pears; Count: 5\n[/table]\n[image]\nA chart\n[/image]\n[image]\n\n[/image]\nprint('hi')\n[formula]\nFórmula: E = mc^2\n[/formula]\nTo be or not to be.\nSee the appendix.",
+        "en.markers.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Varied canonical sample</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"Varied canonical sample\">\n<nav class=\"toc\" aria-label=\"Contents\"><strong>Contents</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s1\">Varied canonical sample</a></li>\n<li class=\"lvl-2\"><a href=\"#h1\">Intro heading</a></li>\n</ul></nav>\n<h1 id=\"s1\">Varied canonical sample</h1>\n<h2 id=\"h1\">Intro heading</h2>\n<p id=\"p1\">Hello world.</p>\n<ul id=\"l1\"><li>First</li><li>Second</li><li>Third</li></ul>\n<p id=\"t1-marker-open\">[table]</p>\n<div class=\"table-wrap\" tabindex=\"0\" role=\"region\" aria-label=\"Table 1\"><table id=\"t1\"><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">Count</th></tr></thead><tbody><tr><td>Apples</td><td>3</td></tr><tr><td>Pears</td><td>5</td></tr></tbody></table></div>\n<p id=\"t1-marker-close\">[/table]</p>\n<p id=\"img1-marker-open\">[image]</p>\n<figure id=\"img1\"><img alt=\"A chart\" src=\"\"></figure>\n<p id=\"img1-marker-close\">[/image]</p>\n<p id=\"img2-marker-open\">[image]</p>\n<figure id=\"img2\"><img alt=\"\" src=\"\"></figure>\n<p id=\"img2-marker-close\">[/image]</p>\n<pre id=\"c1\"><code>print(&#x27;hi&#x27;)</code></pre>\n<p id=\"m1-marker-open\">[formula]</p>\n<p id=\"m1\" role=\"math\" aria-label=\"\">E = mc^2</p>\n<p id=\"m1-marker-close\">[/formula]</p>\n<blockquote id=\"q1\" class=\"quote\"><p>To be or not to be.</p></blockquote>\n<aside id=\"n1\" class=\"note\" role=\"note\"><p>See the appendix.</p></aside>\n</main></body></html>\n"
+      }
+    },
+    "code-in-note": {
+      "document": {
+        "schema_version": "1.0.0",
+        "id": "cc",
+        "title": "T",
+        "language": "pt-BR",
+        "sections": [
+          {
+            "id": "s",
+            "title": "S",
+            "level": 1,
+            "blocks": [
+              {
+                "id": "n",
+                "type": "note",
+                "text": "def f(x):\n    return  x$a$",
+                "metadata": {
+                  "content_type": "code"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "pt_BR.plain.txt": "S\ndef f(x):\n    return  x$a$",
+        "pt_BR.plain.html": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>T</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"T\">\n<nav class=\"toc\" aria-label=\"Sumário\"><strong>Sumário</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s\">S</a></li>\n</ul></nav>\n<h1 id=\"s\">S</h1>\n<aside id=\"n\" class=\"note\" role=\"note\"><pre><code>def f(x):\n    return  x$a$</code></pre></aside>\n</main></body></html>\n",
+        "pt_BR.markers.txt": "S\ndef f(x):\n    return  x$a$",
+        "pt_BR.markers.html": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>T</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"T\">\n<nav class=\"toc\" aria-label=\"Sumário\"><strong>Sumário</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s\">S</a></li>\n</ul></nav>\n<h1 id=\"s\">S</h1>\n<aside id=\"n\" class=\"note\" role=\"note\"><pre><code>def f(x):\n    return  x$a$</code></pre></aside>\n</main></body></html>\n",
+        "en.plain.txt": "S\ndef f(x):\n    return  x$a$",
+        "en.plain.html": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>T</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"T\">\n<nav class=\"toc\" aria-label=\"Contents\"><strong>Contents</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s\">S</a></li>\n</ul></nav>\n<h1 id=\"s\">S</h1>\n<aside id=\"n\" class=\"note\" role=\"note\"><pre><code>def f(x):\n    return  x$a$</code></pre></aside>\n</main></body></html>\n",
+        "en.markers.txt": "S\ndef f(x):\n    return  x$a$",
+        "en.markers.html": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>T</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"T\">\n<nav class=\"toc\" aria-label=\"Contents\"><strong>Contents</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s\">S</a></li>\n</ul></nav>\n<h1 id=\"s\">S</h1>\n<aside id=\"n\" class=\"note\" role=\"note\"><pre><code>def f(x):\n    return  x$a$</code></pre></aside>\n</main></body></html>\n"
+      }
+    },
+    "tabs-in-note": {
+      "document": {
+        "schema_version": "1.0.0",
+        "id": "cc",
+        "title": "T",
+        "language": "pt-BR",
+        "sections": [
+          {
+            "id": "s",
+            "title": "S",
+            "level": 1,
+            "blocks": [
+              {
+                "id": "n",
+                "type": "note",
+                "text": "\tif a:\n\t\tb = '$x$  y'",
+                "metadata": {
+                  "content_type": "code"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "pt_BR.plain.txt": "S\n\tif a:\n\t\tb = '$x$  y'",
+        "pt_BR.plain.html": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>T</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"T\">\n<nav class=\"toc\" aria-label=\"Sumário\"><strong>Sumário</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s\">S</a></li>\n</ul></nav>\n<h1 id=\"s\">S</h1>\n<aside id=\"n\" class=\"note\" role=\"note\"><pre><code>\tif a:\n\t\tb = &#x27;$x$  y&#x27;</code></pre></aside>\n</main></body></html>\n",
+        "pt_BR.markers.txt": "S\n\tif a:\n\t\tb = '$x$  y'",
+        "pt_BR.markers.html": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>T</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"T\">\n<nav class=\"toc\" aria-label=\"Sumário\"><strong>Sumário</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s\">S</a></li>\n</ul></nav>\n<h1 id=\"s\">S</h1>\n<aside id=\"n\" class=\"note\" role=\"note\"><pre><code>\tif a:\n\t\tb = &#x27;$x$  y&#x27;</code></pre></aside>\n</main></body></html>\n",
+        "en.plain.txt": "S\n\tif a:\n\t\tb = '$x$  y'",
+        "en.plain.html": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>T</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"T\">\n<nav class=\"toc\" aria-label=\"Contents\"><strong>Contents</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s\">S</a></li>\n</ul></nav>\n<h1 id=\"s\">S</h1>\n<aside id=\"n\" class=\"note\" role=\"note\"><pre><code>\tif a:\n\t\tb = &#x27;$x$  y&#x27;</code></pre></aside>\n</main></body></html>\n",
+        "en.markers.txt": "S\n\tif a:\n\t\tb = '$x$  y'",
+        "en.markers.html": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>T</title>\n<style>\nbody{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;max-width:980px;margin:0 auto;padding:2rem;background:#fafafa;color:#1c1c1c}\nnav.toc{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}\nnav.toc ul{margin:0;padding-left:1.2rem}\npre{overflow:auto;background:#111;color:#f4f4f4;padding:1rem;border-radius:10px}\ncode{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\ndetails,aside.note,aside.warning,blockquote.quote{background:#fff;border:1px solid #ddd;border-radius:10px;padding:.75rem 1rem;margin:1rem 0}\n.table-wrap{overflow-x:auto;margin:1rem 0}\ntable{border-collapse:collapse;background:#fff}\nth,td{border:1px solid #999;padding:.35rem .75rem;text-align:left;vertical-align:top}\nth{background:#f3f4f6}\n.equation{display:flex;align-items:center}\n.equation>math{flex:1 1 auto}\n.equation-number{margin-left:1em;white-space:nowrap}\n</style>\n</head>\n<body>\n<main aria-label=\"T\">\n<nav class=\"toc\" aria-label=\"Contents\"><strong>Contents</strong><ul>\n<li class=\"lvl-1\"><a href=\"#s\">S</a></li>\n</ul></nav>\n<h1 id=\"s\">S</h1>\n<aside id=\"n\" class=\"note\" role=\"note\"><pre><code>\tif a:\n\t\tb = &#x27;$x$  y&#x27;</code></pre></aside>\n</main></body></html>\n"
+      }
+    }
+  }
+}

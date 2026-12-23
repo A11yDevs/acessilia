@@ -12,6 +12,7 @@ from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
 from acessilia_sdk.toolbox.clients.adjudicate import ToolboxAdjudicateClient
 from acessilia_sdk.toolbox.clients.artifact import ToolboxArtifactClient
 from acessilia_sdk.toolbox.clients.audio import ToolboxAudioClient
+from acessilia_sdk.toolbox.clients.canonical_export import ToolboxCanonicalExportClient
 from acessilia_sdk.toolbox.clients.dataset import ToolboxDatasetClient
 from acessilia_sdk.toolbox.clients.docx import ToolboxDocxClient
 from acessilia_sdk.toolbox.clients.durable import ToolboxDurableClient
@@ -40,6 +41,7 @@ __all__ = [
     "ToolboxAdjudicateClient",
     "ToolboxArtifactClient",
     "ToolboxAudioClient",
+    "ToolboxCanonicalExportClient",
     "ToolboxDatasetClient",
     "ToolboxDocxClient",
     "ToolboxDurableClient",

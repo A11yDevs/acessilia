@@ -119,6 +119,7 @@ candidatos a operações do SDK, com a parte da decisão ficando no core:
 | Auditoria PDF/UA | `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py` | `pdf.validate.pdf_ua` | o que uma auditoria reprovada faz com o job |
 | Text spans | `libs/core/src/acessilia_core/toolbox/text_spans.py` | já é `ToolboxPdfClient.text_spans_by_page` (#455) | quais páginas, o cache por documento |
 | Exportação Pandoc | `libs/core/src/acessilia_core/export/pandoc_exporter.py` | `document.export.pdf_ua`, `document.export.docx` | qual perfil, quais formatos |
+| Exportação canônica (TXT, HTML) | `libs/core/src/acessilia_core/export/canonical_export.py` | `document.export.canonical` | qual formato, o gate de exportação antes da chamada, as versões de runtime aceitas |
 
 **Resultado da fase 4 (#470).** Duas destas viraram operações do SDK, e o core
 chama os passos delas: a cadeia de fórmula (#504, #507, #509) e o juiz de

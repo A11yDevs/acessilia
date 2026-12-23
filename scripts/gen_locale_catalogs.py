@@ -59,16 +59,15 @@ from acessilia_core.export.markers import (
 )
 from acessilia_core.export.messages import (
     MSG_AUDIT_FAILED,
+    MSG_CANONICAL_EXPORT_VERSION,
     MSG_CANONICAL_SCHEMA_FAILED,
     MSG_DEFAULT_ACCESSIBLE_TITLE,
     MSG_DOCX_DISABLED,
-    MSG_PDF_UA_DISABLED,
-    MSG_UNSUPPORTED_EXPORT_FORMAT,
-)
-from acessilia_core.export.renderers.html_renderer import (
     MSG_HTML_IMAGE_DESCRIPTION,
     MSG_HTML_TABLE_OF_CONTENTS,
     MSG_HTML_TABLE_REGION,
+    MSG_PDF_UA_DISABLED,
+    MSG_UNSUPPORTED_EXPORT_FORMAT,
 )
 from acessilia_core.i18n.log_messages import (
     API_AUDIT_NOT_CONFIGURED,
@@ -834,9 +833,10 @@ MESSAGES: tuple[str, ...] = (
     MSG_DOCX_DISABLED,
     MSG_PDF_UA_DISABLED,
     MSG_AUDIT_FAILED,
+    MSG_CANONICAL_EXPORT_VERSION,
     MSG_CANONICAL_SCHEMA_FAILED,
     MSG_UNSUPPORTED_EXPORT_FORMAT,
-    # HTML renderer UI chrome (libs/core/src/acessilia_core/export/renderers/html_renderer.py).
+    # Labels the HTML export adds to the page (libs/core/src/acessilia_core/export/messages.py).
     MSG_HTML_TABLE_OF_CONTENTS,
     MSG_UNDESCRIBED_PICTURE_ALT,
     MSG_LETTERHEAD_TEXT,
@@ -1867,11 +1867,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "A exportação PDF/UA está desativada (TOOLBOX_PDF_UA_ENABLED=false)"
         ),
         MSG_AUDIT_FAILED: "Auditoria falhou: {findings}",
+        MSG_CANONICAL_EXPORT_VERSION: (
+            "A Toolbox exportou o documento com versões que esta release não aceita: {versions}"
+        ),
         MSG_CANONICAL_SCHEMA_FAILED: "O documento canônico não corresponde ao seu schema em {path} ({rule})",
         MSG_UNSUPPORTED_EXPORT_FORMAT: (
             "Formato de exportação não suportado: {format_name}"
         ),
-        # HTML renderer UI chrome (pt-BR mirrors of the MSG_HTML_* ids above).
+        # Labels of the HTML export (pt-BR mirrors of the MSG_HTML_* ids above).
         MSG_HTML_TABLE_OF_CONTENTS: "Sumário",
         MSG_UNDESCRIBED_PICTURE_ALT: "Imagem sem descrição textual.",
         MSG_LETTERHEAD_TEXT: "Logotipo. {lines}.",

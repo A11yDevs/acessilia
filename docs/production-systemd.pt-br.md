@@ -106,8 +106,13 @@ docker compose -p production --env-file .deploy.env -f docker-compose.production
 python3 ops/production_deploy.py verify-running --image "$PRODUCTION_IMAGE"
 ```
 
+Antes de atualizar, a Toolbox precisa servir `document.export.canonical@1`
+(`docstruct-export`): TXT e HTML são obrigatórios em todo job e só são
+renderizados lá, então uma Toolbox mais antiga deixa o `/ready` em 503 e falha
+todos os jobs na exportação.
+
 A verificação confere a imagem efetiva, `/api/v1/ready` para os dois extratores
-em modo dual e `model_reachable=true` em `/api/v1/health`, dentro do container.
+em modo dual e para o provider da exportação TXT/HTML, e `model_reachable=true` em `/api/v1/health`, dentro do container.
 HTTP 200 isoladamente não comprova prontidão do modelo. Completar com documento
 real, interfaces/exportações, downloads preservados e rejeição de expirados.
 Evitar imprimir tokens ou o Compose completo com credenciais resolvidas.

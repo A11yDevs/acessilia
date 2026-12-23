@@ -78,7 +78,7 @@ Each diagram is a visual aid; the linked description summarizes its content in t
   - `core/` — the planning layer: `manifest/` (Informational-Structural extraction through the Toolbox → `processing-manifest.json`), `planning/` (PlannerAgent → PDDL problem and `nominal-plan.json`), `execution/` (Executor via Agno Workflow → `execution-report.json`).
   - `agents/` — the PDDL orchestrator and the agents it uses (`VisionAgent`, `DataAgent`).
   - `api/` — the standalone REST API (jobs, download, history, health).
-  - `pipeline/` + `export/` — canonical document construction, validation, and format renderers.
+  - `pipeline/` + `export/` — canonical document construction, validation, and export through the Toolbox.
   - `ai/`, `services/`, `tools/` — Agno model registry and prompts, infrastructure services (cache, queue, history, cleanup, email, tokens), and shared utilities.
 - **`frontend/`** — Clients of the API: Telegram bot (`frontend/telegram/`), Web panel (`frontend/web/`), CLI (`frontend/cli/`), the shared `frontend/clients/api_client.py`, and the AgentOS runtime (`frontend/agent_os.py`).
 - **`infra/`** — Dockerfile and Docker Compose configurations.

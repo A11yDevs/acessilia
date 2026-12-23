@@ -29,7 +29,7 @@ async def test_readiness_rejects_invalid_contract_and_tries_next_endpoint(
         return httpx.Response(
             200,
             content=json.dumps(
-                {"provider": settings.toolbox_provider, "healthy": True}
+                {"provider": request.url.path.split("/")[-2], "healthy": True}
                 if request.url.host == "second.test"
                 else body
             ).encode(),
@@ -55,7 +55,8 @@ async def test_readiness_rejects_invalid_contract_and_tries_next_endpoint(
     ) as client:
         response = await client.get("/ready")
     assert response.status_code == (200 if fallback else 503)
-    assert seen == (["first.test", "second.test"] if fallback else ["first.test"])
+    # The second endpoint answers for the extraction and the TXT/HTML export.
+    assert seen == (["first.test", "second.test", "second.test"] if fallback else ["first.test"])
 
 
 @pytest.mark.asyncio
@@ -88,6 +89,7 @@ async def test_readiness_probes_each_structural_provider_with_the_toolbox_key(mo
     assert response.status_code == 200
     assert seen == [
         ("/v1/providers/docling/health", "Bearer global-key"),
+        ("/v1/providers/docstruct-export/health", "Bearer global-key"),
         ("/v1/providers/mineru/health", "Bearer global-key"),
     ]
 

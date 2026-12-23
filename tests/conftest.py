@@ -131,6 +131,24 @@ def _differential_fake_answers_inline_math():
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _canonical_export_is_answered():
+    """TXT and HTML exports answer with the core suite's docstruct stand-in."""
+    from canonical_export_support import CanonicalExportRecorder
+
+    with pytest.MonkeyPatch.context() as patch:
+        CanonicalExportRecorder().install(patch)
+        yield
+
+
+@pytest.fixture
+def canonical_export(monkeypatch):
+    """The ``document.export.canonical@1`` stand-in, recording what the Core sent."""
+    from canonical_export_support import CanonicalExportRecorder
+
+    return CanonicalExportRecorder().install(monkeypatch)
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _docstruct_capabilities_are_answered():
     """The two C-10 capabilities answer with their docstruct stand-ins (#1135).
 

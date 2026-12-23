@@ -2,6 +2,30 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.68 — TXT e HTML são renderizados pela Toolbox (AEP-0028, tarefa 12A-2)
+
+O `export_accessible_document` não renderiza mais TXT e HTML em processo: depois
+do próprio gate de auditoria, schema e perfil, chama
+`document.export.canonical@1` pelo `ToolboxCanonicalExportClient`. Não há
+fallback local (ADR-0003). Os arquivos entregues são os mesmos, byte a byte.
+
+- **Incompatível** `acessilia_core.export.renderers` (`render_txt`,
+  `render_html`) foi removido. O `export_txt` exige `toolbox`, e o
+  `export_accessible_document` o exige em `txt` e `html`, como já fazia nos
+  outros formatos.
+- **Incompatível** `txt` e `html` aceitam só o perfil de mesmo nome.
+- O Core envia o documento normalizado sem filtro e sem o `metadata` do topo,
+  que guarda uma cópia de cada página e os dados de workflow da execução.
+- Só são aceitas as versões em `SUPPORTED_EXPORT_VERSIONS`: provider 1.0.0,
+  composição `canonical-export/1.1.0`, Docstruct 0.6.4. Qualquer outra, ou uma
+  versão ausente, é recusada.
+- Uma exportação recusada, com falha ou cancelada não deixa arquivo e mantém o
+  que já existia. O `check_cancelled` é respeitado antes da chamada e antes de o
+  arquivo ir para o lugar, e o `on_receipt` recebe o id de artefato do recibo.
+- As entradas TXT e HTML do catálogo são vínculos remotos. A Toolbox aceita
+  requisições de até 32 MiB, então um documento com mais imagens embutidas do
+  que isso é recusado.
+
 ## 0.3.67 — a exportação MP3 é falada pela Toolbox (#643)
 
 `audio_exporter.export_mp3` não sintetiza mais a fala em processo com o

@@ -1175,7 +1175,7 @@ async def test_job_executor_stops_exports_after_cancellation(api_paths, monkeypa
         )
         return {"title": "Documento", "sections": []}
 
-    def export_txt_and_cancel(canonical, destination, filename):
+    def export_txt_and_cancel(canonical, destination, filename, **_kwargs):
         destination.write_text("conteudo", encoding="utf-8")
         state_manager.cancelar(task_id)
 

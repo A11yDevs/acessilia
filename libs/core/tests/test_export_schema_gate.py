@@ -68,8 +68,7 @@ def test_strict_gate_compatibility_matrix(case, format_name, tmp_path, monkeypat
             pytest.fail('Rejected input reached a serializer or AST builder')
 
         monkeypatch.setattr(pandoc_exporter, 'build_pandoc_ast', unexpected)
-        monkeypatch.setattr('acessilia_core.export.renderers.html_renderer.render_html', unexpected)
-        monkeypatch.setattr('acessilia_core.export.renderers.txt_renderer.render_txt', unexpected)
+        monkeypatch.setattr(pandoc_exporter, 'export_canonical', unexpected)
         if case['strict_outcome'] == 'schema-rejected':
             path = '/' + '/'.join(str(part) for part in case['schema_path'])
             expected = t(MSG_CANONICAL_SCHEMA_FAILED).format(path=path, rule=case['schema_rule'])

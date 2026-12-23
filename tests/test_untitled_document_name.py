@@ -60,9 +60,11 @@ async def test_untitled_document_takes_the_uploaded_name(
 
     assert document["title"] == "51-pages"
     assert document["source"]["name"] == UPLOADED
-    from acessilia_core.export.renderers.html_renderer import render_html
+    from acessilia_core.export.pandoc_exporter import export_accessible_document
 
-    html = render_html(document, tmp_path / "result.html").read_text(encoding="utf-8")
+    html = export_accessible_document(
+        document, tmp_path / "result.html", format_name="html", toolbox=toolbox_config()
+    ).read_text(encoding="utf-8")
     assert "<title>51-pages</title>" in html
     assert '<main aria-label="51-pages"' in html
     assert STORED.removesuffix(".pdf") not in str(document["title"])

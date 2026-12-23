@@ -223,6 +223,22 @@ The slots covered are the ones the core already names: the artifact upload, the
 primary extraction and the secondary extraction. Extending coverage to other
 Toolbox calls does not change this ADR.
 
+### Delivery of a resumed job
+
+*Note of 2026-12-23 (AEP-0028, task 12A-2).* A resumed job runs in the SDK's
+automatic recovery mode, which refuses every new Toolbox execution. That mode
+covers only the document's processing (`process()`). The delivery that follows
+(the exports, the PDF/UA audit and the audio) runs outside it: it starts again
+from the finished document and may call the Toolbox again.
+
+This follows the rule above, that repeating a phase is safe when every
+capability it calls is idempotent, and
+`tests/test_canonical_export_delivery.py` checks that for each capability the
+delivery calls. Under the recovery mode a resumed job already lost DOCX, PDF/UA
+and audio as optional errors; with TXT and HTML on the Toolbox it would have
+failed. Processing keeps the mode, so a resumed job still admits no new
+execution there.
+
 ## Consequences
 
 <!-- ADR-0041-PROPOSAL C14 -->
