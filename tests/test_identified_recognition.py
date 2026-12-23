@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 import respx
@@ -318,7 +319,15 @@ def test_the_intervals_between_refused_attempts_grow_up_to_a_limit(toolbox, monk
     assert pauses[:5] == [0.001, 0.002, 0.004, 0.004, 0.004]
 
 
-def test_a_queue_full_until_the_end_of_the_wait_suspends_and_recovery_only_reads(toolbox):
+def test_a_queue_full_until_the_end_of_the_wait_suspends_and_recovery_only_reads(toolbox, monkeypatch):
+    # Only the pauses spend the wait, so the attempts do not depend on the machine.
+    clock = [0.0]
+
+    async def pause(_self, seconds):
+        clock[0] += seconds
+
+    monkeypatch.setattr(JobIdentifiedRecognitions, "_pause", pause)
+    monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     toolbox.refusals = 10_000
     requests = prepare(port(), elements=ELEMENTS[:1])
     with SUSPENDED as suspended:
@@ -327,7 +336,7 @@ def test_a_queue_full_until_the_end_of_the_wait_suspends_and_recovery_only_reads
     assert suspended.value.http_status == 503 and row().state == "submitted"
 
     attempts, toolbox.refusals = len(toolbox.attempts), 0
-    assert attempts > 1
+    assert attempts == 6  # at 0, 1, 3, 7, 15 and 31 ms of the 50 ms
     with restarted() as recovered, SUSPENDED as suspended:
         recognize(recovered, prepare(recovered, no_render, ELEMENTS[:1]))
     assert suspended.value.reason == "operation_not_found"
