@@ -80,7 +80,7 @@ def vision(monkeypatch):
 @pytest.fixture(autouse=True)
 def cropped(monkeypatch):
     """A rendered crop per formula: bytes for the fallback, an artifact to reference."""
-    from acessilia_sdk.operations.formula import FormulaCrop
+    from acessilia_core.pipeline.formula_crop import FormulaCrop
 
     monkeypatch.setattr(
         formula_stage,

@@ -109,15 +109,14 @@ comportam como antes e emitem um `DeprecationWarning` quando aguardadas
 | `formula_chain` | as quatro chamadas acima, nessa ordem |
 
 - **Consumidores conhecidos:** `python -m acessilia_sdk formula`, que roda a
-  mesma composição e não avisa; o harness de benchmark
-  (`scripts/bench/toolbox.py`); e os testes do alias neste repositório. O core
-  chama os clientes e leitores por conta própria, mantendo `FormulaCrop` como o
-  tipo de resultado que o enriquecimento lê. Não se conhecem consumidores fora
-  do repositório.
+  mesma composição e não avisa, e os testes do alias neste repositório. O
+  harness de benchmark (`scripts/bench/formula_chain.py`) e o core chamam os
+  clientes e leitores por conta própria, cada um com os próprios tipos de
+  resultado. Não se conhecem consumidores fora do repositório.
 - **Critério de saída:** o alias é removido quando não restar nenhum chamador do
   próprio projeto e pelo menos uma versão minor do SDK tiver sido lançada com a
   descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro.
-  `FormulaCrop` e `Step` então passam a módulos próprios. A remoção é anunciada
+  `FormulaCrop` e `Step` são removidos com ele. A remoção é anunciada
   no [changelog](CHANGELOG.pt-br.md).
 
 ## Configurar um cliente

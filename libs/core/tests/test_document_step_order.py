@@ -146,7 +146,7 @@ def _provider(monkeypatch, answered: int = 2) -> list[str]:
         "acessilia_core.pipeline.enrichment.pictures._extract_picture_bytes",
     ):
         monkeypatch.setattr(crop_user, lambda *_args, **_kwargs: (b"image-bytes", 1))
-    from acessilia_sdk.operations.formula import FormulaCrop
+    from acessilia_core.pipeline.formula_crop import FormulaCrop
 
     monkeypatch.setattr(
         "acessilia_core.pipeline.enrichment.formulas._formula_recognition_crop",

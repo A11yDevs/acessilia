@@ -54,7 +54,8 @@ mesmos nomes de variáveis e padrões do core: `TOOLBOX_BASE_URLS` (ou então
 `TOOLBOX_RETRIES`, `TOOLBOX_RETRY_BACKOFF_SECONDS`, `TOOLBOX_PROVIDER`,
 `TOOLBOX_PDF_PROVIDER`, `TOOLBOX_MATH_RECOGNIZE_PROVIDER` e
 `TOOLBOX_MATH_PROVIDER`. O enriquecimento e a avaliação de fórmulas chamam
-`acessilia_sdk.operations.formula` diretamente, sem importar o core.
+os clientes atômicos do SDK (`scripts/bench/formula_chain.py`), sem importar o
+core.
 
 ```bash
 # 1. Materializa um split localmente: var/bench/<dataset>/<split>/data
@@ -287,7 +288,7 @@ integral fica fora dessa avaliação.
 # Processa o PDF no core e pontua (precisa do Toolbox e do provedor de modelo)
 uv run python -m scripts.bench.math_case run --out var/bench/math-reference/<run>
 
-# Avalia fórmulas display diretamente pela operação formula_chain do SDK (só Toolbox, sem core)
+# Avalia fórmulas display com as capacidades atômicas (só Toolbox, sem core)
 uv run python -m scripts.bench.math_case formulas --out var/bench/math-reference/<run>
 
 # Pontua saídas que você já tem: o JSON do documento canônico e o TXT,

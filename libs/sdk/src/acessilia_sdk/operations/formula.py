@@ -12,10 +12,9 @@ read with ``verbalization_text``. No composite capability replaces them.
 
 Exit criterion: the alias is removed when no first-party caller remains and at
 least one SDK minor release has shipped carrying the deprecation, or at the
-next SDK major, whichever comes first. The first-party callers are the
+next SDK major, whichever comes first. The only first-party caller left is the
 ``formula`` command (``python -m acessilia_sdk formula``), which still runs the
-composition, and the benchmark harness (``scripts/bench/toolbox.py``). The
-removal is announced in the SDK changelog.
+composition. The removal is announced in the SDK changelog.
 
 ADR-0017's first operation. Each step is a function of its own, so a caller can
 stop after any of them, and each reports a :class:`Step` with the capability,

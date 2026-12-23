@@ -3,8 +3,8 @@
 Port of the conversion in ``scripts/drbench/run_pipeline.py`` (tag
 drbench-2026-snapshot). The payload is ``structured-document@1``: a flat
 ``elements`` list in reading order. Builds canonical documents with
-``docstruct.canonical`` and enriches formulas directly through the SDK's
-``acessilia_sdk.operations.formula`` operation (ADR-0017, #614), without
+``docstruct.canonical`` and enriches formulas through the SDK's
+atomic math client (:mod:`scripts.bench.toolbox`, #614, #804), without
 importing ``acessilia_core`` or ``backend``.
 """
 
@@ -29,9 +29,9 @@ _HEADER_SCOPES = {"row", "col", "rowgroup", "colgroup"}
 
 
 class _SdkMathEnricher(MathEnricher):
-    """Enrich math blocks directly via ``acessilia_sdk.operations.formula``.
+    """Enrich math blocks with ``math.convert`` and ``math.verbalize``.
 
-    Calls ``convert_formula`` and ``verbalize_formula`` through
+    Calls ``convert_latex`` and ``verbalize_latex`` of
     :mod:`scripts.bench.toolbox`. Normalization uses ``bare_latex``
     (``docstruct.text.latex.bare_latex``: delimiters and whitespace only).
     Display-formula speech intentionally keeps the raw ``math.verbalize``
