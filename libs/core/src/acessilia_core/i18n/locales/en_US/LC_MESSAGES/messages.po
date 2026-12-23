@@ -2497,6 +2497,14 @@ msgstr ""
 "Pages {pages} came from {provider}, but the extraction does not keep the "
 "primary page they replaced"
 
+#, python-brace-format
+msgid ""
+"Rescue-omitted found {count} unreadable primary row(s); no pages were "
+"changed"
+msgstr ""
+"Rescue-omitted found {count} unreadable primary row(s); no pages were "
+"changed"
+
 msgid "Secondary provider extraction missing from the manifest"
 msgstr "Secondary provider extraction missing from the manifest"
 

@@ -27,11 +27,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pydantic import TypeAdapter, ValidationError
+
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.builder import SECONDARY_EXTRACTION_KIND
-from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.handlers.messages import (
     MSG_PROVIDER_PAIR_UNCALIBRATED,
     MSG_SECONDARY_CHANGED,
@@ -41,6 +43,9 @@ from acessilia_core.pipeline.handlers.messages import (
 )
 
 _CALIBRATED_PAIR = ("docling", "mineru")
+_READING_ORDER_ADAPTER: TypeAdapter[int] = TypeAdapter(
+    ManifestElement.model_fields["reading_order"].rebuild_annotation()
+)
 
 
 @dataclass(frozen=True)
@@ -51,7 +56,9 @@ class _SecondaryExtraction:
     sizes: dict[int, tuple[float, float]]
     #: page number -> primary elements of a page the manifest took from the
     #: secondary provider (fusion.apply_page_routes), in reading order.
-    replaced_primary: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
+    replaced_primary: dict[int, list[Any]] = field(default_factory=dict)
+    #: Unfiltered artifact rows for rescue-omitted's source-index diagnostics.
+    raw_replaced_primary: dict[int, list[Any]] = field(default_factory=dict)
 
 
 def _page_number(value: Any) -> int | None:
@@ -116,11 +123,42 @@ def _extract_replaced_primary(
     for key, rows in (data.get("replaced_primary_pages") or {}).items():
         page = _page_number(key)
         if page is not None and isinstance(rows, list):
-            replaced[page] = sorted(
-                (row for row in rows if isinstance(row, dict)),
-                key=lambda row: row.get("reading_order") or 0,
+            ordered = sorted(
+                (
+                    (index, row)
+                    for index, row in enumerate(rows)
+                    if isinstance(row, dict)
+                ),
+                key=lambda item: _replaced_primary_sort_key(*item),
             )
+            replaced[page] = [row for _, row in ordered]
     return replaced
+
+
+def _replaced_primary_sort_key(index: int, row: dict[str, Any]) -> tuple[int, int]:
+    """Sort accepted reading orders numerically; keep invalid values stable last.
+
+    The reusable adapter is built from ``ManifestElement``'s field definition,
+    so coercions and constraints match rescue validation. Raw rows are retained
+    separately for diagnostics; rejected values sort by their source index.
+    """
+    try:
+        order = _READING_ORDER_ADAPTER.validate_python(row.get("reading_order"))
+    except ValidationError:
+        pass
+    else:
+        return 0, order
+    return 1, index
+
+
+def _extract_raw_replaced_primary(data: dict[str, Any]) -> dict[int, list[Any]]:
+    """Keep original row sequences for rescue-omitted preflight only."""
+    raw: dict[int, list[Any]] = {}
+    for key, rows in (data.get("replaced_primary_pages") or {}).items():
+        page = _page_number(key)
+        if page is not None and isinstance(rows, list):
+            raw[page] = list(rows)
+    return raw
 
 
 def _load_secondary_extraction(
@@ -149,6 +187,7 @@ def _load_secondary_extraction(
             _extract_page_elements(document),
             _extract_page_sizes(document),
             _extract_replaced_primary(data),
+            _extract_raw_replaced_primary(data),
         ),
         "",
     )

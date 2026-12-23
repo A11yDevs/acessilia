@@ -2,6 +2,43 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## Unreleased
+
+### Rescue-omitted rejects unreadable replaced-primary evidence (#1231)
+
+- `rescue-omitted` now distinguishes a readable page with no omitted content
+  from unreadable rows in `replaced_primary`. Non-dictionary rows and
+  dictionaries rejected as `ManifestElement` are reported as unreadable
+  evidence instead of being silently treated as no content to restore.
+- All routed pages are checked before calling the Toolbox. If any page has an
+  invalid row, the method makes no Toolbox call and changes no page, preserving
+  the rescue's atomicity.
+- Diagnostics retain each invalid row's index in the original page sequence
+  and include its ID only when it is a bounded, safe string. The failure
+  message is localized in English and Brazilian Portuguese.
+- The existing filtered `replaced_primary` view remains compatible with other
+  consumers: it continues to remove non-dictionary rows and sort dictionaries
+  by reading order. Rescue alone uses the raw rows to diagnose invalid
+  dictionaries and their original indices.
+- An unreadable-evidence failure leaves the critical obligation unsatisfied,
+  allowing the existing execution flow to replan to `human-review`; escalation
+  does not count as content recovery or satisfy the obligation.
+- Public contracts and schemas are unchanged.
+
+### Rescue-omitted restores selected hierarchy links (#1230)
+
+- Rescued elements now rebuild parent links in a second pass, limited to
+  donors selected in the same rescue batch and page. The donor-to-rescued map
+  uses the generated element IDs, including collision suffixes.
+- Self references and edges that would create a cycle are rejected. A parent
+  that was not selected in the batch remains unresolved, so its `parent_id`
+  and `parent_ref` stay null. Reconnecting parents rescued by an earlier or
+  separate batch remains outside this change (#1229).
+- The rescued child's `parent_ref` follows the donor value. When the rescued
+  parent has a different `source_ref`, the reference is aligned and the prior
+  value is retained as `metadata["original_parent_ref"]`.
+- The `document.fusion.compare@1` contract is unchanged.
+
 ## 0.3.67 — the MP3 export is spoken by the Toolbox (#643)
 
 `audio_exporter.export_mp3` no longer synthesizes speech in process with

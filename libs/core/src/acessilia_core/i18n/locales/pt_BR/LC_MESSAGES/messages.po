@@ -2538,6 +2538,14 @@ msgstr ""
 "As páginas {pages} vieram de {provider}, mas a extração não guarda a "
 "página primária que elas substituíram"
 
+#, python-brace-format
+msgid ""
+"Rescue-omitted found {count} unreadable primary row(s); no pages were "
+"changed"
+msgstr ""
+"O rescue-omitted encontrou {count} linha(s) primária(s) ilegível(is); "
+"nenhuma página foi alterada"
+
 msgid "Secondary provider extraction missing from the manifest"
 msgstr "Extração do provider secundário ausente do manifesto"
 
