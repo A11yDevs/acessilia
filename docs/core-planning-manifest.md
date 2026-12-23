@@ -53,6 +53,10 @@ another plan. The experimental causal checkpoint keeps its own integrity check.
 
 In the other order, an older process can pick up a job it cannot read.
 
+Do not turn it on together with the causal profile (`PDDL_PLANNING_PROFILE=causal@1`)
+until a test shows that a causal checkpoint whose manifest has an unknown contract
+suspends the job, instead of restarting it under the `incompatible` policy.
+
 ## Going back
 
 **Turning the option off** is safe at any time. New jobs use the historical

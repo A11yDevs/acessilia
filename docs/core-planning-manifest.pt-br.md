@@ -54,6 +54,10 @@ integridade.
 
 Na ordem contrária, um processo antigo pode pegar um job que não consegue ler.
 
+Não ligue a opção junto com o perfil causal (`PDDL_PLANNING_PROFILE=causal@1`) enquanto
+não houver um teste de que um checkpoint causal cujo manifesto tem contrato desconhecido
+suspende o job, em vez de reiniciá-lo pela política `incompatible`.
+
 ## Como voltar
 
 **Desligar a opção** é seguro a qualquer momento. Os jobs novos usam o contrato
