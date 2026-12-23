@@ -79,7 +79,8 @@ The rest of this document records the F1b slice; this section is kept current.
   `ToolboxRecoveryRequired`: the job suspends with its input, checkpoints and
   journal kept, and no other method, provider or local fusion takes over. A
   recovery of the bootstrap, which needs a verified authority, reads the same
-  operations back from the Toolbox and submits nothing. As with every suspension, no job resumes by itself (see
+  operations back from the Toolbox and submits nothing. As with every
+  suspension, no job resumes by itself (see
   [automatic recovery](../f9-automatic-recovery.md)).
 - **Limit of the planned step (G04).** Without a retained candidate, the planned
   step extracts again with both providers, and only its fusion call is journaled.
