@@ -262,6 +262,7 @@ def test_the_core_does_not_import_the_renderers():
                 names = {node.module} | {f"{node.module}.{alias.name}" for alias in node.names}
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 names = {node.value}  # importlib and patch paths
-            found += [f"{path.relative_to(root)}:{node.lineno}" for name in names & forbidden]
+            if names & forbidden:
+                found.append(f"{path.relative_to(root)}:{node.lineno}")
     assert not found
     assert not list((root / "export" / "renderers").glob("*.py"))
