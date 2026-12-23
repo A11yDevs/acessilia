@@ -5,8 +5,11 @@ Inglês, versão normativa: [English version](README.md).
 `compatibility.json` captura o comportamento anterior em `9845d84d` (#576
 mesclado). Documento sintético compartilhado e operações explícitas de caminho,
 valor/remoção definem 17 entradas. `baseline_by_format` registra os 68 resultados
-TXT/HTML/DOCX/PDF/UA; `baseline_text`, o TXT exato em UTF-8. Renderers DOCX/PDF/UA
-foram simulados, sem providers. `baseline_commit` identifica o código;
+TXT/HTML/DOCX/PDF/UA; `baseline_text` é a expectativa TXT exata em UTF-8. A
+entrada `numeric-table-rows` usa intencionalmente `Linha 1`: o documento sintético
+base está em pt-BR e o renderer do Core agora respeita esse idioma. O serializer
+puro do docstruct mantém o fallback em inglês. Renderers DOCX/PDF/UA foram
+simulados, sem providers. `baseline_commit` identifica o código;
 `normalized_schema_valid` verifica o documento sanitizado contra o schema
 empacotado inalterado. O JSON é sintético, sem dados de documentos reais.
 

@@ -5,8 +5,11 @@ Brazilian Portuguese: [português brasileiro](README.pt-br.md).
 `compatibility.json` captures the pre-gate behavior at `9845d84d` (merged #576).
 A shared synthetic document plus explicit path/value/removal operations defines
 17 inputs. `baseline_by_format` records all 68 TXT/HTML/DOCX/PDF/UA outcomes;
-`baseline_text` retains exact TXT bytes as UTF-8 text. DOCX/PDF/UA renderers were
-mocked, so the capture used no providers. `baseline_commit` identifies the code;
+`baseline_text` is the exact UTF-8 TXT expectation. The `numeric-table-rows`
+expectation deliberately uses `Linha 1`: its synthetic base document is pt-BR,
+and the Core renderer now follows that language. The pure docstruct serializer
+keeps its English fallback. DOCX/PDF/UA renderers were mocked, so the capture
+used no providers. `baseline_commit` identifies the code;
 `normalized_schema_valid` checks the existing sanitized document against the
 unchanged packaged schema. Input JSON is synthetic, without real document data.
 
