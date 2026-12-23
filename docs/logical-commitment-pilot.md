@@ -13,6 +13,11 @@ Do not turn it on in production.
 - A Toolbox that accepts durable submissions of `math.recognize@2`: durable
   storage configured and the asynchronous option on. Otherwise the job is refused
   before anything is written or submitted.
+- The provider named by `TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER` (default `pp-formulanet`)
+  served by that Toolbox at version 2, which for the default needs
+  A11yDevs/acessilia-toolbox#339. The job is refused in the same way, both when it
+  is created and before new calls are reserved. If the Toolbox stops serving the
+  provider after the calls were reserved, the job suspends.
 - `TOOLBOX_TIMEOUT_SECONDS` above 30. With less, no submission would ever start, so
   the job is refused in the same way.
 - `PDDL_PLANNING_PROFILE=obligations@2.4`. The service does not start with the

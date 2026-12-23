@@ -13,6 +13,11 @@ Não ligue em produção.
 - Uma Toolbox que aceite envio durável de `math.recognize@2`: armazenamento
   durável configurado e opção assíncrona ligada. Sem isso, o job é recusado antes
   de qualquer gravação ou envio.
+- O provider de `TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER` (padrão `pp-formulanet`) atendido
+  por essa Toolbox na versão 2, o que para o padrão exige a
+  A11yDevs/acessilia-toolbox#339. O job é recusado do mesmo modo, tanto na criação
+  quanto antes de reservar chamadas novas. Se a Toolbox deixar de atender o provider
+  depois de as chamadas serem reservadas, o job é suspenso.
 - `TOOLBOX_TIMEOUT_SECONDS` acima de 30. Com menos, nenhum envio começaria, então o
   job é recusado do mesmo modo.
 - `PDDL_PLANNING_PROFILE=obligations@2.4`. O serviço não inicia com a opção e
