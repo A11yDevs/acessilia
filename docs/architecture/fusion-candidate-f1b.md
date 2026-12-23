@@ -94,8 +94,10 @@ The three MG-02 concepts stay distinct:
    `fusion_stats`, `fusion_evidence`). The contract's own candidate status is
    preserved separately in the evidence, so candidate and adoption remain
    distinguishable.
-2. The reader requires the published composition and Docstruct versions
-   (`fusion-candidate/1.0.0`, `0.6.0`). A future revision needs a consumer
+2. The reader requires the published composition version
+   (`fusion-candidate/1.0.1`) and one of a closed set of Docstruct versions
+   (`0.6.3`, `0.6.4`), and records the one it received. The set lets the Core
+   and the Toolbox be deployed separately. Another revision needs a consumer
    update; silently accepting another runtime would weaken the contract.
 3. The request's `document_id`/`revision` are caller-supplied context. The
    preparatory provider seam is test-injected; production supplies no such
