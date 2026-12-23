@@ -37,11 +37,13 @@ from backend.services import (
     logical_commitment,
     operation_journal as journal,
 )
+from backend.services.commitment_pilot import PilotPorts
 from backend.services.identified_recognition import IdentifiedRecognitionUnsupported
 from backend.services.run_ports import service_run_ports
 from tests.formula_commitment_support import (
     FORMULAS,
     RECOGNIZE,
+    SCOPE,
     TASK,
     Job,
     end_first_attempt_at,
@@ -376,6 +378,67 @@ def test_content_changed_by_another_cause_is_a_new_generation_for_a_new_plan(too
     assert len({unit["target_slot"] for unit in units}) == 1
 
 
+def _consume_again(job, document):
+    """Another operation of a unit already decided, delivered to the same store."""
+    from acessilia_core.planning import commitment
+
+    delivered = []
+    consume = commitment.consume_observation
+
+    def twice(store, proposed, context):
+        first = consume(store, proposed, context)
+        operation = proposed.observation.operation.model_copy(update={"operation_id": "operation-b"})
+        reading = formula_commitment._derive(element(job.manifest), document, agreement_min=0.5)
+        again = replace(
+            proposed, observation=proposed.observation.model_copy(update={"operation": operation}),
+            result=reading.result, effect=reading.effect,
+            progress={**proposed.progress, "recognition": reading.provenance})
+        delivered.append(consume(store, again, context))
+        return first
+    return twice, delivered
+
+
+@pytest.mark.parametrize(("change", "kind"), [
+    ("provenance", "replay"), ("latex", "conflict"), ("number", "conflict"),
+])
+def test_only_the_latex_and_the_number_decide_equivalence(toolbox, monkeypatch, change, kind):
+    """S1, O1 items 3 and 4: how a formula was read is not part of its effect."""
+    job = Job(formulas=FORMULAS[:1])
+    job.enroll()
+    other = recognition(r"\frac{b}{a}" if change == "latex" else LATEX, agreement=0.95)
+    if change == "provenance":
+        other["provenance"].update(provider="another-provider", cache_hit=True)
+        other["candidates"][0]["confidence"] = 0.123
+    elif change == "number":
+        other["equation_number"] = {"label": "7", "stripped_latex": LATEX}
+    twice, delivered = _consume_again(job, other)
+    monkeypatch.setattr(formula_commitment, "consume_observation", twice)
+    manifest, _ = job.run()
+    assert [result.kind for result in delivered] == [kind]
+    assert applied(manifest) == list(FORMULAS[:1]) and len(rows("logical_effect")) == 1
+
+
+def test_a_recorded_effect_replaces_what_an_older_checkpoint_holds(toolbox):
+    job = Job(formulas=FORMULAS[:1])
+    job.enroll()
+    straight, _ = job.run()
+    older = job.manifest.model_copy(deep=True)
+    element(older).metadata.update(
+        formula_recognition_failure="recognizer_unavailable", mathml={"of": "the old text"})
+    _recognize_again(job, older, job.plan.plan_id)
+    assert element(older).model_dump() == element(straight).model_dump()
+
+
+def test_a_formula_without_a_box_is_never_submitted(toolbox):
+    job = Job(formulas=FORMULAS[:2])
+    job.enroll()
+    element(job.manifest).provenance = []
+    manifest = job.manifest
+    _recognize_again(job, manifest, job.plan.plan_id)
+    assert element(manifest).metadata["formula_recognition_failure"] == "region_unavailable"
+    assert applied(manifest) == [FORMULAS[1]] and len(toolbox.submissions) == 1
+
+
 # -- stale observations (acceptance 7) ---------------------------------------
 
 
@@ -419,33 +482,68 @@ def test_an_accepted_effect_leaves_the_rest_to_a_new_plan(toolbox):
     assert RECOGNIZE not in {item.obligation_id for item in plan.steps}
 
 
-@pytest.mark.parametrize("limit", [0, 1, 3])
-def test_the_run_plans_again_within_its_limit_and_finishes(toolbox, limit):
-    """The orchestrator's own loop: one more plan, made from the new state."""
+async def _orchestrate(job, pilot, *, replans=0, discoveries=3):
+    """The orchestrator's own loop and verdict, from the job's plan on."""
     from tests.pddl_support import build_orchestrator
 
+    orchestrator = build_orchestrator(max_replans=replans)
+    orchestrator.max_discovery_replans = discoveries
+    executor, loop = job.executor(pilot), asyncio.get_running_loop()
+    manifest, report = await orchestrator._run_plan(
+        job.plan, job.manifest, None, job.checkpoints, None, loop,
+        executor=executor, inline_math_detection="off")
+    manifest, report, plan, _, _ = await orchestrator._replan_until_done(
+        manifest, report, job.plan, None, [], None, loop, checkpoints=job.checkpoints,
+        planning_manifest=job.manifest, availability=None, config=job.config, replans=0, executor=executor)
+    orchestrator._check_unsatisfied(manifest, report)
+    return manifest, report, plan
+
+
+@pytest.mark.parametrize("limit", [0, 1, 3])
+def test_the_run_plans_again_within_its_limit_and_finishes(toolbox, limit):
     job = Job()
     job.enroll()
-    orchestrator = build_orchestrator(max_replans=0)
-    orchestrator.max_discovery_replans = limit
-    executor = job.executor(job.pilot())
-    plans = [job.plan.plan_id]
-
-    async def run():
-        loop = asyncio.get_running_loop()
-        manifest, report = await orchestrator._run_plan(
-            job.plan, job.manifest, None, job.checkpoints, None, loop,
-            executor=executor, inline_math_detection="off")
-        manifest, report, plan, _, _ = await orchestrator._replan_until_done(
-            manifest, report, job.plan, None, [], None, loop, checkpoints=job.checkpoints,
-            planning_manifest=job.manifest, availability=None, config=job.config, replans=0, executor=executor)
-        plans.append(plan.plan_id)
-        return manifest, report
-
-    manifest, report = asyncio.run(run())
+    manifest, report, plan = asyncio.run(_orchestrate(job, job.pilot(), discoveries=limit))
     assert report.status == "completed" and applied(manifest) == list(FORMULAS)
     assert len(job.verbalized) == 3 and len(toolbox.submissions) == 3
-    assert (plans[0] != plans[1]) is (limit > 0)
+    assert (plan.plan_id != job.plan.plan_id) is (limit > 0)
+
+
+@pytest.mark.parametrize("replans", [0, 2])
+def test_one_refused_formula_fails_the_job_and_keeps_its_journal(toolbox, monkeypatch, replans):
+    """From the service to the store: nothing is delivered another way."""
+    from types import SimpleNamespace
+
+    from backend import service
+
+    job, derive, read = Job(), formula_commitment._derive, []
+
+    def second_is_stale(target, *args, **kwargs):
+        reading = derive(target, *args, **kwargs)
+        read.append(target.id)
+        if len(read) == 2:
+            target.text = "another content"
+        return reading
+
+    async def execute(*_args, ports, **_kwargs):
+        await _orchestrate(
+            job, PilotPorts(ports.logical_commitments, ports.identified_recognitions), replans=replans)
+        delivered.append("payload")
+
+    delivered: list[str] = []
+    monkeypatch.setattr(formula_commitment, "_derive", second_is_stale)
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute))
+    monkeypatch.setattr(service, "get_model_calls", lambda: None)
+    monkeypatch.setattr(service, "_salvar_json_canonico", lambda *_args: delivered.append("document"))
+    monkeypatch.setattr(
+        "acessilia_core.pipeline.handlers.formula_recognition._enrich_formula_latex",
+        lambda *_args, **_kwargs: delivered.append("ordinary path"))
+    with pytest.raises(RuntimeError):
+        asyncio.run(service.process(job.source, task_id=TASK, config=job.config, commitment_scope=SCOPE))
+    assert delivered == [] and job.verbalized == []
+    assert len(toolbox.submissions) == 3 and 1 <= len(rows("logical_decision")) <= 2
+    kept = {entry.operation_id for entry in journal.list_task_entries(TASK)}
+    assert set(toolbox.submissions) <= kept
 
 
 @pytest.mark.parametrize("budget", [(3, 3), (0, 0)])
@@ -457,13 +555,47 @@ def test_without_a_replan_left_the_plan_goes_on(toolbox, budget):
     assert len(job.verbalized) == 3
 
 
-def test_a_replay_asks_for_no_plan(toolbox):
+def test_a_replay_of_another_plans_decision_asks_for_no_plan(toolbox):
     job = Job()
     job.enroll()
     job.run(budget=(0, 3))
-    job.checkpoints.remove("execution")
-    _, report = job.resume(budget=(0, 3))
-    assert report.status == "completed" and len(job.verbalized) == 3
+    assert _recognize_again(job, job.manifest.model_copy(deep=True), "another-plan") is False
+    assert len(toolbox.submissions) == 3
+
+
+@pytest.mark.parametrize("boundary", ["after-commit", "after-projection", "after-checkpoint"])
+@pytest.mark.parametrize("budget", [(0, 3), (3, 3)])
+def test_a_process_that_ends_after_the_commit_still_asks_for_the_plan(boundary, budget):
+    """The step had not ended, so its request for a new plan was never recorded."""
+    toolbox = Toolbox()
+    toolbox.document = recognition(LATEX, agreement=0.95)
+    with toolbox.serve() as url:
+        end_first_attempt_at(url, boundary)
+        job = Job(url, FORMULAS[:1])
+        manifest, report = job.resume(budget=budget)
+    assert applied(manifest) == list(FORMULAS[:1]) and len(rows("logical_decision")) == 1
+    asks = budget == (0, 3)
+    assert report.replan_required is asks and len(job.verbalized) == (0 if asks else 1)
+
+
+def test_a_resumed_step_keeps_the_revision_its_plan_was_made_from(toolbox, monkeypatch):
+    job = Job()
+    job.enroll()
+    lose_after = {"left": 1}
+
+    def failpoint(name):
+        if name == "after-commit":
+            lose_after["left"] -= 1
+            if lose_after["left"] == 0:
+                raise OSError("acknowledgement lost")
+
+    with SUSPENDED:
+        job.run(job.pilot(failpoint=failpoint))
+    assert rows("logical_lineage")[0]["revision"] >= 1
+    job.resume()
+    decisions = [json.loads(row["decision_json"]) for row in rows("logical_decision")]
+    assert len(decisions) == 3 and {item["plan_basis_revision"] for item in decisions} == {0}
+    assert {item["expected_revision"] for item in decisions} == {0, 1, 2}
 
 
 def test_the_superseded_plan_stays_superseded_after_a_restart(toolbox):

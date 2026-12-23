@@ -37,8 +37,9 @@ It is read once, when the job is created. The job's record then keeps its mode.
 - A formula is identified by its place and content in the document, not by the ID the
   job gives it. The same formula under another ID gets no second effect.
 - An accepted effect that changes a formula leaves the rest of the document to a
-  new plan, within `PDDL_MAX_DISCOVERY_REPLANS`. Without a replan left, the current
-  plan goes on.
+  new plan, within `PDDL_MAX_DISCOVERY_REPLANS`. This is the same limit that the
+  discoveries of the document spend. Without a replan left, only the replanning ends:
+  the current plan goes on, and the job with it.
 
 ## What it does not guarantee
 
@@ -46,7 +47,11 @@ It is read once, when the job is created. The job's record then keeps its mode.
   `math.recognize` gives no usable reading. That model has no identified operation,
   so a pilot job does not ask it: the formula keeps its text and the reason. **A
   pilot job may deliver fewer formulas with LaTeX.**
+- A formula without a box on its page (`bbox`) is not submitted, because nothing
+  would name its place reliably. It keeps its text and the reason `region_unavailable`.
 - It covers only the LaTeX of formulas. Every other step works as before.
+- A definite refusal (for example, a conflict or an expired window) fails the job.
+  Nothing is delivered by the ordinary path.
 - It is not exactly-once execution at the provider. A job whose submission cannot
   be proven suspends (`recovery_required`) instead of submitting again.
 - The recovery window is seven days from the creation of the job's lineage. After
@@ -66,6 +71,9 @@ Each formula may use every attempt to render its crop, every attempt to store it
 and one wait for its operation. With the defaults (2, 1 and 3600 s), an obligation
 of up to 66 formulas fits in seven days. A larger one is refused with
 `window_exceeded`; lower `TOOLBOX_TIMEOUT_SECONDS` to accept it.
+
+A resumption repeats the account for the formulas still undecided, against the time
+left in the window. It may therefore refuse a job that was accepted when it started.
 
 ## Other effects
 

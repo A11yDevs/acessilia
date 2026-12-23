@@ -353,6 +353,17 @@ class SqliteLogicalCommitments:
             return CommitmentLookup("unknown", error="incomplete committed record")
         return CommitmentLookup("found", record=record)
 
+    def plan_basis(self, lineage_id: str, plan_id: str) -> int | None:
+        with _snapshot() as connection:
+            if connection is None or self._state(connection, lineage_id, self._clock()) is None:
+                raise CommitmentStoreUnavailable("lineage missing from the store")
+            row = connection.execute(
+                "SELECT json_extract(decision_json, '$.plan_basis_revision') FROM logical_decision "
+                "WHERE lineage_id = ? AND json_extract(decision_json, '$.plan_id') = ? LIMIT 1",
+                (lineage_id, plan_id),
+            ).fetchone()
+        return None if row is None else int(row[0])
+
     def commit(self, lineage_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
         with _transaction() as connection:
             now = self._clock()

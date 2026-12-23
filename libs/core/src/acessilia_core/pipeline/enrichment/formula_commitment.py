@@ -30,6 +30,7 @@ suspends the run (``ToolboxRecoveryRequired``) and a refusal fails the step
 from __future__ import annotations
 
 import asyncio
+import copy
 import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -55,6 +56,7 @@ from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import (
     content_revision,
     derived_write_log,
+    invalidate_derived_results,
     record_derived,
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
@@ -109,6 +111,8 @@ DECLARED_CONTEXT = "formula-latex-context:none@1"
 #: Element metadata a projection leaves: the generation its unit was decided
 #: on and the content it produced (:func:`_target_state`).
 PROJECTION_KEY = "formula_commitment"
+#: Why a formula without a box is not read: its place would have no stable name.
+REGION_UNAVAILABLE = "region_unavailable"
 #: How many times the same request is decided again after another decision of
 #: the lineage advanced the revision.
 MAX_REVISION_RETRIES = 3
@@ -130,15 +134,27 @@ def work_seconds(formulas: int, config: CoreConfig) -> float:
     return float(rounds * calls * config.toolbox.timeout_seconds)
 
 
+@dataclass(frozen=True)
+class _Reading:
+    """An accepted reading, split by what decides equivalence (S1, #1068).
+
+    ``result`` is the accepted LaTeX as it was read and the separated equation
+    number, before any rule of this contract; ``effect`` is the content the
+    formula gets. Another operation that differs in either conflicts.
+    ``provenance`` is how it was read (provider, cache, confidence, rank and
+    agreement) and the text it replaced. It is recorded with the progress, and
+    a difference in it alone is a replay.
+    """
+
+    result: dict[str, Any]
+    effect: dict[str, Any]
+    provenance: dict[str, Any]
+
+
 def _derive(
     element: ManifestElement, payload: dict[str, Any] | None, *, agreement_min: float
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """The material result of the reading and its effect on ``element``;
-    ``None`` when it has no LaTeX to apply.
-
-    The result is the accepted LaTeX as it was read and the separated equation
-    number, before any rule of this contract. Another operation that differs in
-    either conflicts, even if the element would end up the same.
+) -> _Reading | None:
+    """What the reading gives ``element``; ``None`` when it has no LaTeX to apply.
 
     The effect is computed on a copy, so nothing reaches the manifest before it
     is committed. Without one, ``element`` keeps the reason it has today.
@@ -154,7 +170,7 @@ def _derive(
     )
     target = element.model_copy(deep=True) if latex else element
     # A log of its own: what the copy records must not reach the step's log.
-    with derived_write_log() as written:
+    with derived_write_log():
         _record_formula_recognition(
             target, latex=latex, method="math.recognize", confidence=confidence, rank=rank,
             original_text=original, gate=gate, page_number=element.page_number or 0,
@@ -162,42 +178,48 @@ def _derive(
         )
     if not latex:
         return None
-    result = {
-        "outcome": recognition.outcome, "latex": latex,
-        "equation_number": dict(recognition.equation_number),
-    }
-    before, after = element.metadata, target.metadata
-    return result, {
-        "contract": EFFECT_CONTRACT,
-        "text": target.text,
-        "metadata": {key: value for key, value in after.items() if before.get(key) != value},
-        "removed": sorted(before.keys() - after.keys()),
-        "derived": sorted(key for _element_id, key in written),
-    }
+    return _Reading(
+        result={
+            "outcome": recognition.outcome, "latex": latex,
+            "equation_number": dict(recognition.equation_number),
+        },
+        effect={
+            "contract": EFFECT_CONTRACT, "text": target.text,
+            "equation_number": target.metadata.get("equation_number"),
+        },
+        provenance={
+            key: target.metadata[key] for key in ("formula_recognition", "formula_text_layer")
+            if key in target.metadata
+        },
+    )
+
+
+def _content_generation(manifest: ProcessingManifest, element: ManifestElement) -> str:
+    return json_sha256({
+        "source_sha256": manifest.source.sha256, "content_revision": content_revision(element),
+    })
+
+
+def _has_place(element: ManifestElement) -> bool:
+    """Whether the formula has the box that names its slot."""
+    return bool(element.provenance) and element.provenance[0].bbox is not None
 
 
 def _target_state(manifest: ProcessingManifest, element: ManifestElement) -> TargetState:
     """The formula's slot and generation, read from the manifest at this moment.
 
-    The slot is the place in the source, never the element's ID. A formula
-    without a box can only be read from a saved crop; its reading order keeps
-    it apart from the others of the page.
-
-    A committed effect does not make a generation of its own: while the content
-    is still the one the projection left, the generation is the original.
+    The slot is the box in the source, never the element's ID or its reading
+    order, which another routing may change. A committed effect does not make a
+    generation of its own: while the content is still the one the projection
+    left, the generation is the original.
     """
-    region = element.provenance[0] if element.provenance else None
-    place: dict[str, Any] = {"page_number": element.page_number}
-    if region is not None:
-        place["region"] = region.model_dump(mode="json")
-    if region is None or region.bbox is None:
-        place["reading_order"] = element.reading_order
-    source, projected = manifest.source.sha256, element.metadata.get(PROJECTION_KEY)
-    generation = (
-        projected["generation"] if _is_projected(element) and projected
-        else json_sha256({"source_sha256": source, "content_revision": content_revision(element)})
-    )
-    return TargetState(slot=json_sha256({"source_sha256": source, **place}), generation=generation)
+    slot = json_sha256({
+        "source_sha256": manifest.source.sha256,
+        "region": element.provenance[0].model_dump(mode="json"),
+    })
+    if _is_projected(element):
+        return TargetState(slot=slot, generation=element.metadata[PROJECTION_KEY]["generation"])
+    return TargetState(slot=slot, generation=_content_generation(manifest, element))
 
 
 def _is_projected(element: ManifestElement) -> bool:
@@ -207,20 +229,40 @@ def _is_projected(element: ManifestElement) -> bool:
 
 
 def _project(element: ManifestElement, record: CommittedConsumption) -> None:
-    """Apply a recorded effect. Applying it again leaves the same element."""
+    """Apply a recorded effect. Applying it again leaves the same element.
+
+    It depends only on the record and on the element as it is now: an older
+    checkpoint may still hold a failure, or results of the replaced text.
+    """
     effect: dict[str, Any] = record.effect
     if effect.get("contract") != EFFECT_CONTRACT:
         raise CommitmentRefused(f"unsupported effect contract {effect.get('contract')!r}")
-    unit = cast(dict[str, Any], record.decision["unit"])
+    before, metadata = content_revision(element), element.metadata
     element.text = effect["text"]
-    for key in effect["removed"]:
-        element.metadata.pop(key, None)
-    element.metadata.update(effect["metadata"])
-    for key in effect["derived"]:
-        record_derived(element, key)
-    element.metadata[PROJECTION_KEY] = {
-        "generation": unit["target_generation"], "content_revision": content_revision(element),
+    invalidate_derived_results(element, before=before)
+    metadata.pop("formula_recognition_failure", None)
+    number = effect["equation_number"]
+    provenance = cast(dict[str, Any], record.progress["recognition"])
+    for key, value in {
+        "formula_text_layer": provenance.get("formula_text_layer"),
+        "equation_number": number,
+        "formula_recognition": provenance["formula_recognition"],
+    }.items():
+        if value is None:
+            metadata.pop(key, None)
+        else:
+            metadata[key] = copy.deepcopy(value)
+    record_derived(element, "formula_recognition")
+    if number is not None:
+        record_derived(element, "equation_number")
+    metadata[PROJECTION_KEY] = {
+        "generation": _decided_unit(record)["target_generation"],
+        "content_revision": content_revision(element),
     }
+
+
+def _decided_unit(record: CommittedConsumption) -> dict[str, Any]:
+    return cast(dict[str, Any], record.decision["unit"])
 
 
 @dataclass
@@ -249,12 +291,19 @@ class _FormulaCommitments:
     # -- lookup ----------------------------------------------------------------
 
     async def replay_committed(self) -> list[ManifestElement]:
-        """Project every unit already decided; return the ones proven absent."""
+        """Project every unit already decided; return the ones proven absent.
+
+        A unit this same plan decided was accepted by an attempt that stopped
+        before the step ended, so its request for a new plan is made again.
+        One decided under another plan asks for nothing.
+        """
         absent = []
         for target_id, element in self.formulas.items():
             found = await self._find(self.units[target_id])
             if found.record is not None:
                 _project(element, found.record)
+                if found.record.decision["plan_id"] == self.step.plan_id:
+                    self._continue_after(element, found.record, ConsumptionResult("accepted"))
             elif _is_projected(element):
                 raise ToolboxRecoveryRequired("commitment_record_missing")
             else:
@@ -325,7 +374,7 @@ class _FormulaCommitments:
 
     def _reading(
         self, element: ManifestElement, observation: CorrelatedObservation
-    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    ) -> _Reading | None:
         outcome = observation.outcome
         if outcome.kind == "cancelled":
             raise ToolboxOperationCancelled("the formula recognition was cancelled")
@@ -356,12 +405,12 @@ class _FormulaCommitments:
         reading = self._reading(element, observation)
         if reading is None:
             return
-        material, effect = reading
         unit = self.units[element.id]
         proposed = ConsumptionRequest(
             consumption_id="formula-latex:v1:" + json_sha256({"unit": unit.semantic_key()}),
-            unit=unit, observation=observation, result=material, effect=effect,
-            progress={"obligation_id": self.obligation_id, "target_slot": unit.target_slot, "status": "recognized"},
+            unit=unit, observation=observation, result=reading.result, effect=reading.effect,
+            progress={"obligation_id": self.obligation_id, "target_slot": unit.target_slot, "status": "recognized",
+                      "recognition": reading.provenance},
         )
         result = await self._commit(element, request, proposed)
         if result.kind == "suspended":
@@ -371,10 +420,18 @@ class _FormulaCommitments:
         found = await self._find(unit)
         if found.record is None:
             raise ToolboxRecoveryRequired("commitment_record_missing")
-        before = content_revision(element)
         _project(element, found.record)
+        self._continue_after(element, found.record, result)
+
+    def _continue_after(
+        self, element: ManifestElement, record: CommittedConsumption, result: ConsumptionResult
+    ) -> None:
+        """Ask for a new plan when the decided effect changed the formula's content."""
         continuation = decide_continuation(
-            result, state_changed=content_revision(element) != before,
+            result,
+            state_changed=(
+                _content_generation(self.manifest, element) != _decided_unit(record)["target_generation"]
+            ),
             replans=self.step.replans, max_replans=self.step.max_replans,
         )
         self.replan = self.replan or continuation.kind == "replan"
@@ -411,6 +468,27 @@ async def _on_store(read: Callable[..., Any], *args: Any) -> Any:
         raise CommitmentRefused(str(exc)) from exc
 
 
+def _formulas_to_decide(
+    manifest: ProcessingManifest, targets: frozenset[str]
+) -> dict[str, ManifestElement]:
+    """The obligation's formulas that have a unit, by ID.
+
+    One that already shows its committed effect is among them: repeating the
+    obligation reads the store again and is a replay. One without a box is not,
+    because nothing names its slot for good; it keeps the reason.
+    """
+    needing = {element.id for element in formulas_needing_recognition(manifest)}
+    formulas = {}
+    for element in manifest.elements:
+        if element.id not in targets or not (element.id in needing or _is_projected(element)):
+            continue
+        if _has_place(element):
+            formulas[element.id] = element
+        else:
+            element.metadata["formula_recognition_failure"] = REGION_UNAVAILABLE
+    return formulas
+
+
 async def recognize_with_commitment(
     manifest: ProcessingManifest,
     source: Path,
@@ -427,24 +505,20 @@ async def recognize_with_commitment(
 
     ``True`` when an accepted effect changed a formula and the discovery budget
     allows one more plan. ``basis_revision`` is the lineage's revision when the
-    step starts: only this step commits, so it is the one the plan was made from,
-    except in a resumed step, which already committed part of its units.
+    plan's first decision was taken: only this step commits, so it is the one
+    the plan was made from. A resumed step, or another step of the same plan,
+    reads it from what the plan already recorded.
     """
     if step is None or recognitions is None:
         raise CommitmentRefused("a logical decision requires a plan step and identified calls")
     _separate_equation_numbers(manifest, targets)
-    needing = {element.id for element in formulas_needing_recognition(manifest)}
-    # A formula that already shows its committed effect is read again from the
-    # store: repeating the obligation is a replay, not a second effect.
-    formulas = {
-        element.id: element for element in manifest.elements
-        if element.id in targets and (element.id in needing or _is_projected(element))
-    }
+    formulas = _formulas_to_decide(manifest, targets)
     if not formulas:
         return False
     lineage = await _on_store(commitments.store.lineage, commitments.task_id)
     if lineage.expired:
         raise CommitmentRefused("recovery_window_expired")
+    basis = await _on_store(commitments.store.plan_basis, lineage.lineage_id, step.plan_id)
     states = {target_id: _target_state(manifest, element) for target_id, element in formulas.items()}
     units = {
         target_id: ConsumptionUnit(
@@ -461,7 +535,8 @@ async def recognize_with_commitment(
         recognitions=recognitions, step=step, obligation_id=obligation_id, lineage=lineage,
         formulas=formulas, units=units, on_progress=on_progress,
         plan=PlanAuthorization(
-            plan_id=step.plan_id, step_index=step.step_index, basis_revision=lineage.revision,
+            plan_id=step.plan_id, step_index=step.step_index,
+            basis_revision=lineage.revision if basis is None else basis,
             units=frozenset(unit.semantic_key() for unit in units.values()),
         ),
     )

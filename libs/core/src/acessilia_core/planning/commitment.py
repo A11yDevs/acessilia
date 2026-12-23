@@ -210,6 +210,10 @@ class LogicalCommitments(Protocol):
     def find(self, lineage_id: str, by: LookupKey, value: str) -> CommitmentLookup:
         """The committed record with this consumption ID, or of this unit."""
 
+    def plan_basis(self, lineage_id: str, plan_id: str) -> int | None:
+        """The basis revision this plan's decisions recorded, ``None`` when it took none;
+        raises when unknown."""
+
     def commit(self, lineage_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
         """Commit decision, effect and progress atomically, or write nothing."""
 

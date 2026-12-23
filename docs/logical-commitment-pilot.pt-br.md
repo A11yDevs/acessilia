@@ -38,8 +38,9 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
 - A fórmula é identificada pelo lugar e pelo conteúdo no documento, não pelo ID que o
   job lhe dá. A mesma fórmula com outro ID não recebe um segundo efeito.
 - Um efeito aceito que muda uma fórmula deixa o resto do documento para um novo
-  plano, dentro de `PDDL_MAX_DISCOVERY_REPLANS`. Sem replanejamento disponível, o
-  plano atual segue.
+  plano, dentro de `PDDL_MAX_DISCOVERY_REPLANS`. É o mesmo limite que as descobertas do
+  documento gastam. Sem replanejamento disponível, só o replanejamento termina: o plano
+  atual segue, e o job também.
 
 ## O que não garante
 
@@ -48,7 +49,11 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
   tem operação identificada, então o job do piloto não o consulta: a fórmula fica
   com o texto e o motivo. **Um job do piloto pode entregar menos fórmulas com
   LaTeX.**
+- Uma fórmula sem caixa na página (`bbox`) não é enviada, porque nada identificaria o
+  seu lugar com segurança. Ela fica com o texto e o motivo `region_unavailable`.
 - Cobre só o LaTeX das fórmulas. Os demais passos funcionam como antes.
+- Uma recusa definitiva (por exemplo, um conflito ou a janela expirada) faz o job
+  falhar. Nada é entregue pelo caminho comum.
 - Não é execução exatamente única no provedor. Um job cujo envio não pode ser
   provado é suspenso (`recovery_required`) em vez de enviar de novo.
 - A janela de recuperação é de sete dias a partir da criação da linhagem do job.
@@ -68,6 +73,9 @@ Cada fórmula pode usar todas as tentativas de gerar o recorte, todas as de
 armazená-lo e uma espera pela operação. Com os padrões (2, 1 e 3600 s), uma
 obrigação de até 66 fórmulas cabe em sete dias. Uma maior é recusada com
 `window_exceeded`; reduza `TOOLBOX_TIMEOUT_SECONDS` para aceitá-la.
+
+A retomada refaz a conta para as fórmulas ainda sem decisão, com o tempo que resta na
+janela. Por isso, pode recusar um job que foi aceito quando começou.
 
 ## Outros efeitos
 
