@@ -9,7 +9,8 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 asking two providers and deciding what to do when one fails is coordination. The
 parallel calls, the upload of a missing artifact, cancellation and failure
 classification do not change. `DualExtraction.steps`, which the core never read,
-is gone. The core imports nothing from the SDK's operations, which are removed.
+is gone. The core imports nothing from the SDK's operations, which are removed,
+and now requires `acessilia-sdk>=0.9.0,<0.10`.
 
 ## 0.3.70 — the delivered document no longer tells about the machine that made it (#804)
 

@@ -42,7 +42,9 @@ def _operational(names: set[str]) -> set[str]:
 
 
 def test_no_operational_composition_is_left_in_the_sources() -> None:
-    assert not list((SRC / "acessilia_sdk").glob("operations*"))
+    # Source files only: a clone that ran an older version keeps ``__pycache__``.
+    package = SRC / "acessilia_sdk"
+    assert not [*package.glob("operations*.py"), *package.glob("operations/**/*.py")]
     assert {_rel(path) for path in SRC.rglob("*.py") if _operational(_imports(path))} == set()
 
 

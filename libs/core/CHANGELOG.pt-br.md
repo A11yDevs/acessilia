@@ -10,7 +10,7 @@ pedir a dois provedores e decidir o que fazer quando um falha é coordenação. 
 chamadas em paralelo, o envio de um artefato ausente, o cancelamento e a
 classificação de falhas não mudam. `DualExtraction.steps`, que o core nunca leu,
 deixa de existir. O core não importa nada das operações do SDK, que foram
-removidas.
+removidas, e passa a exigir `acessilia-sdk>=0.9.0,<0.10`.
 
 ## 0.3.70 — o documento entregue não descreve mais a máquina que o gerou (#804)
 
