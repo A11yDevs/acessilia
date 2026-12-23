@@ -27,6 +27,28 @@ facts, and the
 now states the failure mode and proportionality rule each correlated fact type
 follows.
 
+## Reference point (#1106, D1)
+
+**Decision.** `reading_order` and `heading_gaps` describe the **extracted
+document, before** page routing, the split into slides and any other layout
+pass. Maintainer decision of 2026-12-23 on D1 of
+[#1106](https://github.com/A11yDevs/acessilia/issues/1106), recorded in
+[#1237](https://github.com/A11yDevs/acessilia/pull/1237). The
+rejected alternative was to describe the document after routing and layout.
+
+The Core already assumes this point, so its guards stay as they are: facts are
+dropped when routing replaces an element, reading order is refined locally in a
+presentation, and a heading-gap fact must still match the manifest when it is
+projected
+([correlation section](#correlation-with-the-final-representation-rv-01-rv-02-rv-03-rv-06)).
+
+**Pending on the Toolbox, before any publication.** Its private composition
+([`operations/bootstrap_facts.py` at `694179ec`](https://github.com/A11yDevs/acessilia-toolbox/blob/694179ec6d21c927fbefc62f1e54a07bb4b646c2/src/acessilia_toolbox/operations/bootstrap_facts.py))
+uses the opposite point: it only accepts the `final-elements` stage and is meant
+to run after routing and layout. It must change to the reference point above
+before a Toolbox revision publishes these facts. This decision neither publishes
+nor activates them.
+
 ## Inventory
 
 | Symbol | File:line (reviewed baseline) | What it computes | Classification |
@@ -242,7 +264,8 @@ default behavior with facts absent.
   merge groups, cross-slide split offsets) needs its own design pass with
   the Toolbox team. Treat this as an open decision for a follow-up slice of
   #804, not as settled scope here.
-- **Toolbox publication.** No capability contract change has shipped in
+- **Toolbox publication.** Blocked until the Toolbox composition follows the
+  [reference point](#reference-point-1106-d1) decided in #1106. No capability contract change has shipped in
   `acessilia-toolbox` for any of the three facts in this document. Until one
   does, every real run takes the facts-absent path exercised by this suite's
   first guard in each pair. This PR does not claim F1a complete; it is the
