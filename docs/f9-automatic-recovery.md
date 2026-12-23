@@ -38,6 +38,25 @@ During automatic recovery:
 - Content-addressed, unidentified artifact staging remains available for the
   existing verified extraction path. Other REST submissions are refused.
 
+### The one submission a recovery may make
+
+Identified formula recognition (`backend/services/identified_recognition.py`,
+#1068) runs on the durable profile, whose client does not consult the automatic
+recovery scope. Its adapter is therefore the guard, and the journal row decides:
+
+| Row | Allowed during recovery |
+| --- | --- |
+| `reserved`, with no `submitted_at` | One `:submit`, with the original identity, authority and command |
+| `submitted`, `started`, `unresolved`, `cancel_requested` or terminal | `status` and `result` reads, polled within the local wait; no new POST |
+| Absent, unreadable or conflicting | Nothing: the run suspends |
+
+The submission intent is committed before the first byte leaves, so the first
+row is positive proof that nothing was sent. It is the only exception to the
+rules above; absence still never authorizes admission. The crop and its
+original binding are retained with the job's checkpoints before any identity is
+reserved, and a recovery that finds neither suspends without rendering again.
+No setting enables this adapter.
+
 Suspension is persisted as the existing local `error` status with an explicit
 `recovery_required` reason, and the attempt is marked `interrupted`. This is
 not a remote failure, cancellation or proof of physical drain. It stops the

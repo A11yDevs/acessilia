@@ -31,7 +31,11 @@ from urllib.parse import quote
 
 import httpx
 
-from acessilia_sdk.toolbox.authority import check_response_authority
+from acessilia_sdk.toolbox.authority import (
+    check_response_authority,
+    confirm_authority,
+    probe_authority,
+)
 from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
 from acessilia_sdk.toolbox.clients._durable_cancel import (
     DURABLE_STATES,
@@ -41,7 +45,7 @@ from acessilia_sdk.toolbox.clients._durable_cancel import (
     CancelEvidence,
     cancel_bound_operation,
 )
-from acessilia_sdk.toolbox.errors import ToolboxError
+from acessilia_sdk.toolbox.errors import ToolboxAuthorityUnconfirmed, ToolboxError
 from acessilia_sdk.toolbox.operation import (
     ATTEMPT_ID_HEADER,
     AUTHORITY_ID_HEADER,
@@ -127,6 +131,42 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
             ATTEMPT_ID_HEADER: new_attempt_id(),
             PROFILE_HEADER: PROFILE,
         }
+
+    async def submission_authority(self, capability_id: str) -> str:
+        """The authority of an endpoint that accepts durable submissions of ``capability_id``.
+
+        Admits nothing. The authority surface says that a durable store exists,
+        not that ``:submit`` is enabled, so a submission **without an operation
+        identity** follows it: a Toolbox that accepts submissions refuses it for
+        the missing ``operation_id`` (400) before looking at the command, and any
+        other one answers that the route is missing or disabled. Raises
+        :class:`ToolboxAuthorityUnconfirmed` unless both are confirmed.
+        """
+        http, base_url = self._bound()
+        profile = {PROFILE_HEADER: PROFILE}
+        probe = await probe_authority(http, request_headers=profile)
+        authority = confirm_authority(probe, expected=None, base_url=base_url).authority_id
+        path = f"/v1/capabilities/{quote(capability_id, safe='.')}:submit"
+        try:
+            response = await http.post(
+                path, headers={**profile, EXPECTED_AUTHORITY_ID_HEADER: authority}, json={}
+            )
+        except httpx.RequestError as exc:
+            raise ToolboxAuthorityUnconfirmed(
+                f"{base_url}: could not confirm durable submission ({type(exc).__name__})"
+            ) from exc
+        code, details = _error(json_object(response))
+        answering = response.headers.get(AUTHORITY_ID_HEADER)
+        if (
+            (response.status_code, code) != (400, "invalid_input")
+            or details.get("field") != "operation_id"
+            or not authority_ids_match(authority, answering)
+        ):
+            raise ToolboxAuthorityUnconfirmed(
+                f"{base_url} does not accept durable submissions of {capability_id} "
+                f"(http {response.status_code} {code or ''})"
+            )
+        return authority
 
     async def submit(
         self,
