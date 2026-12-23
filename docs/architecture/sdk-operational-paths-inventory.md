@@ -6,7 +6,7 @@ This is the static inventory for [#639, SDK-05 item 1](https://github.com/A11yDe
 
 **Update, 2026-12-22.** Rows B1 and C2–C5 describe the state after the benchmark harness and the Core stopped using `acessilia_sdk.operations.formula` (#639, #804). Every other row, line number and statement below keeps the scanned revision, including mentions of those former consumers.
 
-**Update, 2026-12-23.** The commands in rows E1 and E2 are deprecated: they print a notice on standard error and leave in the next SDK major. They still run their compositions locally, so G04 stays open until they are removed.
+**Update, 2026-12-23.** The commands in rows E1 and E2 are deprecated: they print a notice on standard error and leave in the next SDK major. They still run their compositions locally, and G04 stays open while they do. These compositions, and the others of `acessilia_sdk.operations`, therefore have to leave the distributed SDK before G04 can be accepted for Core 0.3.0, whether or not the next SDK major, which removes the command names, has shipped by then.
 
 ## Evidence and scope
 

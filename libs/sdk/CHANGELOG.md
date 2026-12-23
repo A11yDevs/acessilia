@@ -55,11 +55,13 @@ can see are recorded here, newest first.
   `upload_too_large` semantics, and the SDK contract fixture now pins the pair.
 - **Deprecated** the `formula` and `judge` commands of `python -m acessilia_sdk`
   (#639, #804). They will be removed in the next major version. Each prints one
-  line on standard error, also shown in its help, naming the capabilities to
-  call instead: `pdf.render@3`, `math.recognize@2`, `math.convert` and
+  line on standard error, also shown in its help and when its arguments are
+  invalid, naming the capabilities to call with the Python clients instead: `pdf.render@3`, `math.recognize@2`, `math.convert` and
   `math.verbalize` for `formula`; `pdf.render@2` and `document.adjudicate.page`
   for `judge`. The JSON on standard output and the exit codes do not change, and
-  both still run their composition in the SDK until they are removed.
+  both still run their composition in the SDK. That composition leaves
+  after a minor version has shipped this notice and before gate G04 of the Core
+  0.3.0 release, which may come before the major version; the README's "Deprecated commands" states both steps.
 - **Deprecated** `acessilia_sdk.operations.formula`: `crop_formula_region`,
   `recognize_formula`, `convert_formula`, `verbalize_formula`, `speak_formula`
   and `formula_chain` emit a `DeprecationWarning` when awaited, and otherwise

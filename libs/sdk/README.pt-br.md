@@ -121,6 +121,40 @@ comportam como antes e emitem um `DeprecationWarning` quando aguardadas
   `FormulaCrop` e `Step` são removidos com ele. A remoção é anunciada
   no [changelog](CHANGELOG.pt-br.md).
 
+### Comandos descontinuados
+
+Os comandos `formula` e `judge` do `python -m acessilia_sdk` estão
+descontinuados (#639, #804). Cada um mantém a saída JSON e os códigos de saída e
+imprime na saída de erro uma linha com as capacidades a chamar no lugar, também
+quando os argumentos são inválidos.
+
+| Descontinuado | Capacidades | Clientes a chamar |
+|---|---|---|
+| `formula` | `pdf.render@3`, `math.recognize@2`, `math.convert`, `math.verbalize` | as quatro chamadas em [Alias descontinuado da cadeia de fórmulas](#alias-descontinuado-da-cadeia-de-fórmulas) |
+| `judge` | `pdf.render@2`, `document.adjudicate.page` | as duas chamadas em [Alias descontinuado do juiz de página](#alias-descontinuado-do-juiz-de-página) |
+
+Migre para os clientes Python. O comando `run` não os substitui: ele recebe o id
+da capacidade sem versão e chama a versão do registro do SDK, que é
+`pdf.render@2` e `math.recognize@1`, enquanto o `formula` precisa de
+`pdf.render@3` e `math.recognize@2`.
+
+Eles saem em dois passos, que não precisam acontecer na mesma versão:
+
+1. **A composição local.** Os dois comandos ainda compõem as chamadas dentro do
+   SDK. Nenhuma composição operacional de `acessilia_sdk.operations`, essas duas
+   ou a de `fusion`, pode restar no SDK distribuído quando o gate G04 da release
+   0.3.0 do Core for aceito ([AEP-0001](../../docs/aep/AEP-0001-client-sdk.md)).
+   Ela sai depois que ao menos uma versão minor do SDK tiver sido lançada com a
+   descontinuação, e antes dessa release do Core. O G04 fica aberto até lá.
+2. **Os comandos.** Os nomes são removidos na próxima versão principal do SDK.
+   Entre os dois passos, os comandos não chamam a Toolbox: informam o que chamar
+   no lugar e terminam com código diferente de zero, para que nenhum script tome
+   o aviso por resultado.
+
+A linha de comando imprime em inglês: não há opção para outro idioma, e um
+programa que chama `acessilia_sdk.cli.main` o define com
+`acessilia_sdk.i18n.context`. A ajuda dos argumentos existe só em inglês.
+
 ## Configurar um cliente
 
 Quem chama monta um `ToolboxClientConfig` a partir da própria fonte de

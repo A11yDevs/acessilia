@@ -6,7 +6,7 @@ Este é o inventário estático de [#639, SDK-05 item 1](https://github.com/A11y
 
 **Atualização, 2026-12-22.** As linhas B1 e C2–C5 descrevem o estado depois que o harness de benchmark e o Core deixaram de usar `acessilia_sdk.operations.formula` (#639, #804). As demais linhas, números de linha e afirmações abaixo conservam a revisão examinada, inclusive as menções a esses antigos consumidores.
 
-**Atualização, 2026-12-23.** Os comandos das linhas E1 e E2 estão obsoletos: imprimem um aviso na saída de erro e saem na próxima versão principal do SDK. Eles ainda executam as composições localmente, então G04 continua aberto até a remoção.
+**Atualização, 2026-12-23.** Os comandos das linhas E1 e E2 estão obsoletos: imprimem um aviso na saída de erro e saem na próxima versão principal do SDK. Eles ainda executam as composições localmente, e G04 continua aberto enquanto for assim. Por isso, essas composições e as demais de `acessilia_sdk.operations` precisam sair do SDK distribuído antes que G04 possa ser aceito para o Core 0.3.0, tenha ou não saído até lá a próxima versão principal do SDK, que remove os nomes dos comandos.
 
 ## Evidência e escopo
 

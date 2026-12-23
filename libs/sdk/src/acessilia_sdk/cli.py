@@ -50,8 +50,9 @@ Providers are the registry's unless ``--provider`` or ``--render-provider`` say
 otherwise; ``--page-output`` keeps the rendered PNG.
 
 ``formula`` and ``judge`` are deprecated and leave in the next SDK major
-(``DEPRECATED_COMMANDS``). Until then each still runs its composition here and
-prints one line on standard error naming the capabilities to call instead;
+(``DEPRECATED_COMMANDS``). Each still runs its composition here and prints one
+line on standard error, before anything else and also when its arguments are
+invalid, naming the capabilities to call with the SDK's Python clients instead;
 standard output and the exit status are what they were.
 
 Exit status: 0 on success, 1 when the Toolbox or the file system fails
@@ -69,7 +70,7 @@ import tempfile
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, NoReturn, TextIO
 
 from acessilia_sdk.operations.formula import (
     FORMULA_CROP_DPI,
@@ -122,7 +123,31 @@ EXIT_FAILED = 1
 EXIT_USAGE = 2
 
 
-def _parser() -> argparse.ArgumentParser:
+class _CommandParser(argparse.ArgumentParser):
+    """A command's parser; a deprecated command's prints ``notice`` when used.
+
+    The notice comes before the errors argparse reports, which end the process
+    without returning any arguments. ``--help`` shows it in the description.
+    """
+
+    notice = ""
+    notice_stream: TextIO | None = None
+
+    def _warn(self) -> None:
+        if self.notice:
+            print(self.notice, file=self.notice_stream or sys.stderr)
+
+    def parse_known_args(self, args=None, namespace=None):
+        parsed = super().parse_known_args(args, namespace)
+        self._warn()
+        return parsed
+
+    def error(self, message: str) -> NoReturn:
+        self._warn()
+        super().error(message)
+
+
+def _parser(stderr: TextIO) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m acessilia_sdk",
         description="Reach the Acessilia Toolbox through its published HTTP contract.",
@@ -148,7 +173,9 @@ def _parser() -> argparse.ArgumentParser:
             "other commands: the SDK clients' default)"
         ),
     )
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(
+        dest="command", required=True, parser_class=_CommandParser
+    )
     commands.add_parser("catalog", help="print the first endpoint's catalogue as JSON")
 
     run = commands.add_parser(
@@ -178,12 +205,14 @@ def _parser() -> argparse.ArgumentParser:
     download.add_argument("artifact_id", help="sha256:<64 hex> or <64 hex>")
     download.add_argument("output", type=Path, help="file to write; its directory must exist")
     _dataset_parser(commands)
-    _formula_parser(commands)
-    _judge_parser(commands)
+    _formula_parser(commands, stderr)
+    _judge_parser(commands, stderr)
     return parser
 
 
-#: The deprecated commands, each with the capabilities to call instead.
+#: The deprecated commands, each with the capabilities to call instead. ``run``
+#: does not replace them: it calls the registry's version of a capability, and
+#: ``formula`` needs another one of ``pdf.render`` and ``math.recognize``.
 DEPRECATED_COMMANDS: dict[str, tuple[str, ...]] = {
     "formula": ("pdf.render@3", "math.recognize@2", "math.convert", "math.verbalize"),
     "judge": ("pdf.render@2", "document.adjudicate.page"),
@@ -193,16 +222,27 @@ DEPRECATED_COMMANDS: dict[str, tuple[str, ...]] = {
 def _deprecation_notice(command: str) -> str:
     return t(
         "warning: the '{command}' command is deprecated and will be removed in the next "
-        "major version of the SDK; call these capabilities instead: {capabilities}"
+        "major version of the SDK; call these capabilities with the SDK's Python "
+        "clients instead (see 'Deprecated commands' in its README): {capabilities}"
     ).format(command=command, capabilities=", ".join(DEPRECATED_COMMANDS[command]))
 
 
-def _formula_parser(commands) -> None:
-    formula = commands.add_parser(
+def _deprecated_parser(commands, command: str, stderr: TextIO, *, summary: str) -> _CommandParser:
+    notice = _deprecation_notice(command)
+    parser = commands.add_parser(command, help=summary, description=notice)
+    parser.notice, parser.notice_stream = notice, stderr
+    return parser
+
+
+def _formula_parser(commands, stderr: TextIO) -> None:
+    formula = _deprecated_parser(
+        commands,
         "formula",
-        help="(deprecated) crop a formula's box, recognize it, convert and verbalize it; "
-        "prints each step",
-        description=_deprecation_notice("formula"),
+        stderr,
+        summary=t(
+            "(deprecated) crop a formula's box, recognize it, convert and verbalize it; "
+            "prints each step"
+        ),
     )
     source = formula.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", type=Path, metavar="PATH", help="PDF, PNG or JPEG to upload")
@@ -231,12 +271,15 @@ def _formula_parser(commands) -> None:
     )
 
 
-def _judge_parser(commands) -> None:
-    judge = commands.add_parser(
+def _judge_parser(commands, stderr: TextIO) -> None:
+    judge = _deprecated_parser(
+        commands,
         "judge",
-        help="(deprecated) render a page and ask which of two transcriptions it holds; "
-        "prints each step",
-        description=_deprecation_notice("judge"),
+        stderr,
+        summary=t(
+            "(deprecated) render a page and ask which of two transcriptions it holds; "
+            "prints each step"
+        ),
     )
     source = judge.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", type=Path, metavar="PATH", help="PDF, PNG or JPEG to upload")
@@ -697,14 +740,6 @@ async def _download(ctx: _Context, artifact_id: str, output: Path) -> None:
     ctx.stdout.write(f"{output}\n")
 
 
-def _arguments(argv: Sequence[str] | None, stderr: TextIO) -> argparse.Namespace:
-    """Parse ``argv``; a deprecated command says so on ``stderr``."""
-    args = _parser().parse_args(argv)
-    if args.command in DEPRECATED_COMMANDS:
-        stderr.write(_deprecation_notice(args.command) + "\n")
-    return args
-
-
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -716,7 +751,7 @@ def main(
     stdin = stdin or sys.stdin
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
-    args = _arguments(argv, stderr)
+    args = _parser(stderr).parse_args(argv)
     try:
         # Every argument is checked before the first request.
         if args.timeout is not None and args.timeout <= 0:

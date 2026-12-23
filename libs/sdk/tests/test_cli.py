@@ -39,12 +39,14 @@ ARTIFACT_ID = f"sha256:{DIGEST}"
 
 FORMULA_NOTICE = (
     "warning: the 'formula' command is deprecated and will be removed in the next major "
-    "version of the SDK; call these capabilities instead: "
+    "version of the SDK; call these capabilities with the SDK's Python clients instead "
+    "(see 'Deprecated commands' in its README): "
     "pdf.render@3, math.recognize@2, math.convert, math.verbalize\n"
 )
 JUDGE_NOTICE = (
     "warning: the 'judge' command is deprecated and will be removed in the next major "
-    "version of the SDK; call these capabilities instead: "
+    "version of the SDK; call these capabilities with the SDK's Python clients instead "
+    "(see 'Deprecated commands' in its README): "
     "pdf.render@2, document.adjudicate.page\n"
 )
 
@@ -985,6 +987,39 @@ def test_the_help_of_a_deprecated_command_shows_its_notice(capsys, command, noti
 
 
 @pytest.mark.parametrize(
+    ("command", "notice"), [("formula", FORMULA_NOTICE), ("judge", JUDGE_NOTICE)]
+)
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("--page", "1"),
+        ("--file", "doc.pdf", "--page", "one"),
+        ("--file", "doc.pdf", "--artifact", "x", "--page", "1"),
+    ],
+    ids=["missing", "not an integer", "exclusive"],
+)
+def test_a_deprecated_command_with_invalid_arguments_still_warns(
+    capsys, command, notice, arguments
+) -> None:
+    err = io.StringIO()
+    with pytest.raises(SystemExit) as info:
+        cli.main(["--endpoint", A, command, *arguments], stderr=err)
+
+    assert info.value.code == 2
+    assert err.getvalue() == notice
+    assert capsys.readouterr().out == ""
+
+
+def test_the_command_list_translates_the_deprecated_summaries(capsys) -> None:
+    with _locale("pt_BR"), pytest.raises(SystemExit):
+        _run("--help")
+
+    printed = " ".join(capsys.readouterr().out.split())
+    assert "(descontinuado) recorta a caixa de uma fórmula" in printed
+    assert "(descontinuado) renderiza uma página" in printed
+
+
+@pytest.mark.parametrize(
     "arguments",
     [
         ("catalog",),
@@ -1295,10 +1330,12 @@ def _locale(name: str) -> Iterator[None]:
 
 PT_BR_NOTICES = {
     "formula": "aviso: o comando 'formula' está descontinuado e será removido na próxima "
-    "versão principal do SDK; chame estas capacidades no lugar: "
+    "versão principal do SDK; chame estas capacidades pelos clientes Python do SDK no "
+    "lugar (veja 'Comandos descontinuados' no README dele): "
     "pdf.render@3, math.recognize@2, math.convert, math.verbalize",
     "judge": "aviso: o comando 'judge' está descontinuado e será removido na próxima "
-    "versão principal do SDK; chame estas capacidades no lugar: "
+    "versão principal do SDK; chame estas capacidades pelos clientes Python do SDK no "
+    "lugar (veja 'Comandos descontinuados' no README dele): "
     "pdf.render@2, document.adjudicate.page",
 }
 

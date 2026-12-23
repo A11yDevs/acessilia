@@ -191,5 +191,11 @@ msgid "error: {error}"
 msgstr "error: {error}"
 
 #, python-brace-format
-msgid "warning: the '{command}' command is deprecated and will be removed in the next major version of the SDK; call these capabilities instead: {capabilities}"
-msgstr "warning: the '{command}' command is deprecated and will be removed in the next major version of the SDK; call these capabilities instead: {capabilities}"
+msgid "warning: the '{command}' command is deprecated and will be removed in the next major version of the SDK; call these capabilities with the SDK's Python clients instead (see 'Deprecated commands' in its README): {capabilities}"
+msgstr "warning: the '{command}' command is deprecated and will be removed in the next major version of the SDK; call these capabilities with the SDK's Python clients instead (see 'Deprecated commands' in its README): {capabilities}"
+
+msgid "(deprecated) crop a formula's box, recognize it, convert and verbalize it; prints each step"
+msgstr "(deprecated) crop a formula's box, recognize it, convert and verbalize it; prints each step"
+
+msgid "(deprecated) render a page and ask which of two transcriptions it holds; prints each step"
+msgstr "(deprecated) render a page and ask which of two transcriptions it holds; prints each step"
