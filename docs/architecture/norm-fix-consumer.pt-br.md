@@ -33,8 +33,11 @@ no detector também foi retirado. O wrapper de fusão segue inventariado como d�
 
 `TOOLBOX_TEXT_NORMALIZE_PROVIDER` tem padrão `docstruct-text` e participa da
 identidade de processamento/checkpoint. O gate exige capacidade versionada e
-vínculo do provider selecionado. A resposta também precisa provar provider 1.0.0
-e Docstruct/`norm_fix` 0.5.8. Capacidade ausente/antiga, falha remota ou runtime
+vínculo do provider selecionado. A resposta também precisa provar uma combinação de
+um conjunto fechado: provider 1.0.0 com Docstruct 0.5.8, ou provider 1.1.1 com
+Docstruct 0.6.3 ou 0.6.4. `docstruct` e `norm_fix` precisam ser iguais, e a
+proveniência registra as versões recebidas. As três versões do Docstruct trazem o
+módulo `norm_fix` idêntico. Capacidade ausente/antiga, falha remota ou runtime
 incompatível falha explicitamente, sem reparo local. A classificação existente do
 SDK que trata HTTP 404 de capacidade como erro de artefato está registrada
 separadamente na [#949](https://github.com/A11yDevs/acessilia/issues/949); o handler
@@ -75,8 +78,10 @@ reais do novo detector padrão.
   contexto obsoleto mantém texto/metadados da obrigação intactos. A memória cresce
   com snapshots/observações da obrigação; o teto por requisição não é teto de
   memória de toda a obrigação ou da resposta HTTP.
-- O Core deriva um slot de contexto semântico, versões de contrato/provider/
-  componentes, política de cache e lote imutável. O diário existente fornece ids
+- O Core deriva um slot de contexto semântico, contrato/provider, política de cache
+  e lote imutável. As versões do provider e do Docstruct no slot ficam congeladas em
+  1.0.0 e 0.5.8: fazem parte da identidade, não indicam quem respondeu, e assim uma
+  operação pendente é reencontrada depois de um upgrade. O diário existente fornece ids
   estáveis entre retries/reinícios; o registro existente permite cancelar lotes
   ativos. Ids de tentativa mudam por HTTP. Sem a porta de job, ids são novos por
   invocação.

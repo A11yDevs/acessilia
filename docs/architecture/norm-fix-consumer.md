@@ -34,7 +34,10 @@ removed too. The legacy fusion wrapper remains inventoried migration debt.
 `TOOLBOX_TEXT_NORMALIZE_PROVIDER` defaults to `docstruct-text` and enters the
 processing/checkpoint identity. The availability gate requires the versioned
 capability and selected provider binding. Runtime responses must additionally
-prove provider 1.0.0 / Docstruct and `norm_fix` 0.5.8. An absent/older capability,
+prove one of a closed set of runtimes: provider 1.0.0 with Docstruct 0.5.8, or
+provider 1.1.1 with Docstruct 0.6.3 or 0.6.4. `docstruct` and `norm_fix` must be
+equal, and the provenance records the versions received. The three Docstruct
+releases ship an identical `norm_fix` module. An absent/older capability,
 remote failure or incompatible runtime fails explicitly, without local repair.
 The existing SDK classification of capability HTTP 404 as an artifact error is
 tracked separately in [#949](https://github.com/A11yDevs/acessilia/issues/949);
@@ -76,7 +79,10 @@ default detector's real plans.
   Memory scales with the obligation's snapshots/observations; the per-request
   ceiling is not a whole-obligation or HTTP-response memory ceiling.
 - Core creates a separate operation slot from semantic context, selected
-  contract/provider/component versions, cache policy and the immutable batch.
+  contract/provider, cache policy and the immutable batch. The provider and
+  Docstruct versions in the slot are frozen at 1.0.0 and 0.5.8: they are part of
+  its identity, not the runtime that answered, so pending operations are found
+  again after an upgrade.
   The existing job operation journal supplies stable ids across retries/restart
   and the existing registry makes active batches cancellable. Attempt ids change
   per HTTP attempt. Without a hosting job port, ids are fresh per invocation.

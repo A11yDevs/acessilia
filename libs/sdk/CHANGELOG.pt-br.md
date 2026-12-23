@@ -7,6 +7,12 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Corrigido** O `read_normalization` aceita as versões que a Toolbox publica para
+  `document.text.normalize@1`: `docstruct-text` 1.1.1 com Docstruct 0.6.3 ou
+  0.6.4, além de 1.0.0 com 0.5.8. `SUPPORTED_RUNTIMES` lista os pares aceitos, e
+  qualquer outro continua recusado. `NormalizationProvenance.provider_version` é a
+  versão recebida. `PROVIDER_VERSION` e `DOCSTRUCT_VERSION` mantêm seus valores e
+  agora nomeiam só a primeira combinação aceita.
 - **Corrigido** O `make_client` leva `toolbox_math_recognize_v2_provider` de
   `ToolboxClientConfig.providers` para o `ToolboxMathClient`, que ignorava a
   chave e sempre pedia o padrão. Uma configuração que já define um provider ali
