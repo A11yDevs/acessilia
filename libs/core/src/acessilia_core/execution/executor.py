@@ -4,6 +4,7 @@ import hashlib
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from typing import Any, Callable
 
 from acessilia_core.agents.agno_support import require_workflow_classes
@@ -29,6 +30,7 @@ from acessilia_core.execution.messages import (
     EXE_OBLIGATION_NOT_SELECTED,
     EXE_OBLIGATION_REMOVED,
     EXE_OBLIGATION_WAITS_FOR_OPEN,
+    EXE_PLAN_SUPERSEDED,
     EXE_PREDECESSORS_UNSATISFIED,
     EXE_RESULT_REJECTED,
     EXE_START_JOB_INVALID_STATE,
@@ -41,13 +43,17 @@ from acessilia_core.execution.models import (
     MethodResult,
     ReportMode,
     ReportStatus,
+    StepContext,
     StepStatus,
 )
 from acessilia_core.execution.plan_context import (
     Applicability,
     ContextLog,
+    by_kind,
     changed,
+    goals_left,
     planned_applicability,
+    takes_step,
 )
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
@@ -65,6 +71,7 @@ from acessilia_core.manifest.models import (
     structural_remaps,
 )
 from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
+from acessilia_core.planning.commitment import CommitmentRefused
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import NominalPlan, PlanStep
 from acessilia_sdk.toolbox import (
@@ -105,6 +112,7 @@ class ExecutionResume:
     #: Who changed which target's context (``plan_context``, PL-01); ``None``
     #: for a checkpoint from before the record, whose changes are not attributed.
     context_changes: dict[str, list[str]] | None = None
+    superseded: bool = False
 
 
 class MethodRegistry:
@@ -155,6 +163,11 @@ class _ExecutionState:
     selected_obligations: frozenset[str] = field(default_factory=frozenset)
     #: The targets' context at planning and who changed it (PL-01).
     context: ContextLog | None = None
+    plan_id: str = ""
+    #: The discovery replans made and their limit, for ``StepContext``.
+    replan_budget: tuple[int, int] = (0, 0)
+    #: An accepted effect asked for a new plan (``MethodResult.replan``).
+    superseded: bool = False
 
 
 class _SkipStep(Exception):
@@ -254,6 +267,7 @@ class ExecutorAgent:
         progress: StepProgress | None = None,
         resume: ExecutionResume | None = None,
         on_step: StepCheckpoint | None = None,
+        replan_budget: tuple[int, int] = (0, 0),
     ) -> tuple[ProcessingManifest, ExecutionReport]:
         """Run ``plan`` against the manifest it was planned from.
 
@@ -262,7 +276,7 @@ class ExecutorAgent:
         when the caller passes the job's effective policy, so a legacy manifest
         without the field keeps its hash and still records the policy (#1054).
         """
-        validate_binding(self.domain, plan, manifest)
+        validate_binding(self.domain, plan, manifest, resumed=resume.manifest if resume is not None else None)
         if resume is not None and dry_run:
             raise ValueError("A dry run has no checkpoint to resume")
         working, results, replan_required = self._initial_working_state(
@@ -291,6 +305,8 @@ class ExecutorAgent:
             context=ContextLog.start(
                 manifest, resume.context_changes if resume is not None else None
             ),
+            plan_id=plan.plan_id, replan_budget=replan_budget,
+            superseded=resume is not None and resume.superseded,
         )
         if len(results) < len(plan.steps):
             workflow = self.build_workflow(
@@ -464,9 +480,7 @@ class ExecutorAgent:
             elif step.action == "complete-job":
                 self._execute_complete_job(state)
             else:
-                raise ValueError(
-                    t(EXE_UNKNOWN_ACTION).format(action=step.action)
-                )
+                raise ValueError(t(EXE_UNKNOWN_ACTION).format(action=step.action))
         except ToolboxRecoveryRequired:
             # Only the worker can persist this suspension. Do not turn it into
             # a failed step/report that could motivate another plan.
@@ -519,11 +533,7 @@ class ExecutorAgent:
     @staticmethod
     def _execute_start_job(state: _ExecutionState) -> None:
         if state.manifest.status not in {"extracted", "planned"}:
-            raise ValueError(
-                t(EXE_START_JOB_INVALID_STATE).format(
-                    status=state.manifest.status
-                )
-            )
+            raise ValueError(t(EXE_START_JOB_INVALID_STATE).format(status=state.manifest.status))
         state.manifest.status = "processing"
 
     @staticmethod
@@ -545,7 +555,7 @@ class ExecutorAgent:
             # roots (#594, #832). One the plan ran and left open is a failure.
             state.replan_required = True
             raise _SkipStep(
-                t(EXE_DISCOVERED_OBLIGATIONS_OPEN).format(open=_by_kind(open_items))
+                t(EXE_DISCOVERED_OBLIGATIONS_OPEN).format(open=by_kind(open_items))
             )
         unsatisfied = [item.id for item in open_items]
         if unsatisfied:
@@ -554,6 +564,11 @@ class ExecutorAgent:
                     unsatisfied=unsatisfied
                 )
             )
+        if state.superseded and goals_left(state.manifest):
+            # Every goal of this plan is met, but the accepted effect leaves the
+            # others to a new one. With none left, there is nothing to plan.
+            state.replan_required = True
+            raise _SkipStep(t(EXE_PLAN_SUPERSEDED))
         state.manifest.status = "completed"
 
     @staticmethod
@@ -654,24 +669,35 @@ class ExecutorAgent:
         assert step.obligation_id is not None
         assert step.obligation_kind is not None
         assert step.method is not None
+        if state.superseded:
+            state.replan_required = True
+            raise _SkipStep(t(EXE_PLAN_SUPERSEDED))
         obligation = self._planned_obligation(state, step)
         self._check_obligation_preconditions(obligation, step, state.manifest)
         if state.dry_run:
             obligation.status = "satisfied"
             return t(EXE_DRY_RUN_SIMULATED)
         with ContextLog.watch(state.context, state.manifest, obligation.id):
-            return self._run_obligation_handler(obligation, step.method, state, artifact_ids)
+            return self._run_obligation_handler(obligation, step.method, step.index, state, artifact_ids)
+
+    def _step_handler(self, method: str, step_index: int, state: _ExecutionState) -> MethodHandler:
+        """The method's handler, given this step when it declares ``step``."""
+        handler: Callable[..., MethodResult] | None = self.registry.get(method)
+        if handler is None:
+            raise RuntimeError(t(EXE_NO_HANDLER_REGISTERED).format(method=method))
+        if not takes_step(handler):
+            return handler
+        return partial(handler, step=StepContext(state.plan_id, step_index, *state.replan_budget))
 
     def _run_obligation_handler(
         self,
         obligation: Obligation,
         method: str,
+        step_index: int,
         state: _ExecutionState,
         artifact_ids: list[str],
     ) -> str | None:
-        handler = self.registry.get(method)
-        if handler is None:
-            raise RuntimeError(t(EXE_NO_HANDLER_REGISTERED).format(method=method))
+        handler = self._step_handler(method, step_index, state)
         attempt_started = datetime.now(timezone.utc)
         known = {item.id for item in state.manifest.obligations}
         derived = snapshot_derived_results(state.manifest)
@@ -709,7 +735,7 @@ class ExecutorAgent:
             if isinstance(exc, (
                 ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
                 ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
-                ToolboxProviderOutputInvalid, FusionCandidateBindingError,
+                ToolboxProviderOutputInvalid, FusionCandidateBindingError, CommitmentRefused,
             )):
                 # An authority refusal cannot authorize another method under
                 # an independent authority; preserve it without a replan.
@@ -759,6 +785,7 @@ class ExecutorAgent:
             self._mark_obligation_failed(obligation, state)
             raise RuntimeError(result.message or t(EXE_RESULT_REJECTED))
         obligation.status = "satisfied"
+        state.superseded = state.superseded or result.replan
         self._select_discovered(state, known)
         return result.message
 
@@ -857,17 +884,6 @@ def _check_context(state: _ExecutionState, obligation: Obligation) -> None:
         raise _SkipStep(t(EXE_OBLIGATION_CHANGED).format(obligation_id=obligation.id))
 
 
-def _by_kind(obligations: list[Obligation]) -> str:
-    """The ids grouped by kind, e.g.
-    ``verbalize-formula (o-1, o-2); describe-image (o-3)``."""
-    kinds: dict[str, list[str]] = {}
-    for item in obligations:
-        kinds.setdefault(item.kind, []).append(item.id)
-    return "; ".join(
-        f"{kind} ({', '.join(sorted(ids))})" for kind, ids in sorted(kinds.items())
-    )
-
-
 def _execution_snapshot(plan: NominalPlan, state: _ExecutionState) -> dict[str, Any]:
     """A JSON-ready snapshot after one plan step, for the job checkpoint (#407)."""
     return {
@@ -879,4 +895,5 @@ def _execution_snapshot(plan: NominalPlan, state: _ExecutionState) -> dict[str, 
         "remaps": structural_remaps(state.manifest),
         # Who changed which target's context, so a resume keeps it (PL-01).
         "context_changes": state.context.to_snapshot() if state.context is not None else {},
+        **({"superseded": True} if state.superseded else {}),
     }

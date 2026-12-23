@@ -688,6 +688,12 @@ class Settings:
         default_factory=lambda: os.getenv("PDDL_PLANNING_PROFILE", "").strip() or "obligations@2.4"
     )
 
+    # The logical commitment pilot (ADR-0041, #1068), read only when a job is
+    # created. See docs/logical-commitment-pilot.md before turning it on.
+    logical_commitment_pilot: bool = field(
+        default_factory=lambda: _bool_from_env_alias(("LOGICAL_COMMITMENT_PILOT",), False)
+    )
+
     # Interface Settings
     enabled_interfaces: str = field(
         default_factory=lambda: os.getenv("ENABLED_INTERFACES", "api,telegram,web")
@@ -786,6 +792,7 @@ class Settings:
         """
         if self.max_pages < 1:
             raise ValueError(f"MAX_PAGES must be positive, got {self.max_pages}")
+        self._validate_pilot()
         if self.toolbox_retries < 0:
             raise ValueError(f"TOOLBOX_RETRIES must be zero or positive, got {self.toolbox_retries}")
         if self.toolbox_retry_backoff_seconds < 0:
@@ -855,6 +862,10 @@ class Settings:
         """
         self._rederive_model_call_max_pending()
         self.validate()
+
+    def _validate_pilot(self) -> None:
+        if self.logical_commitment_pilot and self.pddl_planning_profile != "obligations@2.4":
+            raise ValueError("LOGICAL_COMMITMENT_PILOT requires PDDL_PLANNING_PROFILE=obligations@2.4")
 
     def validate_queue_concurrency(self) -> None:
         """Refuse multi-job queue execution without the explicit opt-in.

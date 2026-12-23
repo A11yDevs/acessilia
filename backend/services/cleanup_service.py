@@ -96,6 +96,16 @@ def _clean_operation_journal() -> None:
         )
 
 
+def _clean_logical_commitments() -> None:
+    """Retire the pilot's expired lineages (ADR-0041); a failure stays here."""
+    from backend.services.commitment_pilot import collect_commitments
+
+    try:
+        collect_commitments()
+    except Exception as exc:  # noqa: BLE001 - the other sweeps must still run
+        logger.warning("Logical commitment sweep failed: {}", exc)
+
+
 def _clean_job_checkpoints() -> None:
     """Drop pipeline checkpoints of jobs that no longer resume (#407)."""
     from backend.services import job_checkpoint
@@ -115,6 +125,7 @@ async def periodic_cleanup() -> None:
             await run_blocking(_clean_fusion_artifact_directory)
             await run_blocking(_clean_job_checkpoints)
             await run_blocking(_clean_operation_journal)
+            await run_blocking(_clean_logical_commitments)
             _clean_in_memory_statuses()
             await limpar_tokens_expirados()
         except Exception:

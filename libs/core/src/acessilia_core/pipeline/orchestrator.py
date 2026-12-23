@@ -52,6 +52,7 @@ from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_core.pipeline import causal_runtime
 from acessilia_core.pipeline.checkpointing import (
     RunCheckpoints,
+    checkpoint_manifest,
     execution_resume,
     load_execution_state,
     manifest_payload,
@@ -391,7 +392,7 @@ class PddlAccessibilityOrchestrator:
         ports.services.progress = _thread_status(status_callback, loop)
         manifest, execution_report = await self._run_plan(
             planning.plan, planning.planning_manifest, execution_state, ctx.checkpoints, status_callback, loop,
-            executor=executor, inline_math_detection=ctx.config.document.inline_math_detection,
+            executor=executor, inline_math_detection=ctx.config.document.inline_math_detection, discoveries=planning.discoveries,
         )
         manifest, execution_report, plan, comparison, availability = await self._replan_until_done(
             manifest,
@@ -459,7 +460,7 @@ class PddlAccessibilityOrchestrator:
         manifest_state = ctx.checkpoints.load(PHASE_MANIFEST)
         resumed_manifest = manifest_state is not None
         if manifest_state is not None:
-            manifest = ProcessingManifest.model_validate(manifest_state["manifest"])
+            manifest = checkpoint_manifest(manifest_state["manifest"], None)
         else:
             if ctx.status_callback:
                 await ctx.status_callback(t(STAGE_ANALYZING_STRUCTURAL))
@@ -488,7 +489,7 @@ class PddlAccessibilityOrchestrator:
         """The enriched manifest, from the checkpoint or the enrichment stages."""
         enriched_state = ctx.checkpoints.load(PHASE_ENRICHED)
         if enriched_state is not None:
-            manifest = ProcessingManifest.model_validate(enriched_state["manifest"])
+            manifest = checkpoint_manifest(enriched_state["manifest"], manifest)
             # An enrichment checkpoint is complete for the mode it ran in; the
             # configuration is re-applied so a changed default is still visible.
             manifest.extractor.configuration["region_inspection_mode"] = ctx.effective_mode
@@ -518,7 +519,7 @@ class PddlAccessibilityOrchestrator:
         plan_state = ctx.checkpoints.load(PHASE_PLAN)
         seed: PlanSeed | None = None
         if plan_state is not None:
-            saved = ProcessingManifest.model_validate(plan_state["manifest"])
+            saved = checkpoint_manifest(plan_state["manifest"], manifest)
             if media_configuration is not None:
                 saved.extractor.configuration.update(media_configuration)
             # A plan with a retired kind is migrated, not reused (#804).
@@ -599,14 +600,14 @@ class PddlAccessibilityOrchestrator:
         loop: asyncio.AbstractEventLoop,
         *,
         executor: ExecutorAgent,
-        inline_math_detection: str,
+        inline_math_detection: str, discoveries: int = 0,
     ) -> tuple[ProcessingManifest, ExecutionReport]:
         """Execute ``plan``; the executor's copy carries the job policy (#1054)."""
         # ``planning_manifest`` is the binding and the goals/applicability
         # baseline; every mutation happens on the executor's own copy.
         resume = None
         if execution_state is not None:
-            resumed = resumed_without_retired(ProcessingManifest.model_validate(resumed_manifest(execution_state, plan)), on_retired=getattr(checkpoints, "record_retired", None))
+            resumed = resumed_without_retired(checkpoint_manifest(resumed_manifest(execution_state, plan), planning_manifest), on_retired=getattr(checkpoints, "record_retired", None))
             # A checkpoint from before #847 gets the facts the plan's manifest records.
             if (facts := planning_manifest.extractor.configuration.get("media_facts")) is not None:
                 resumed.extractor.configuration["media_facts"] = dict(facts)
@@ -628,7 +629,7 @@ class PddlAccessibilityOrchestrator:
             dry_run=self.execute_dry_run,
             progress=_plan_progress(planning_manifest, status_callback, loop),
             resume=resume,
-            on_step=on_step,
+            on_step=on_step, replan_budget=(discoveries, self.max_discovery_replans),
         )
 
     async def _extract_structure(
@@ -801,7 +802,7 @@ class PddlAccessibilityOrchestrator:
                 checkpoints,
                 status_callback,
                 loop,
-                executor=executor,
+                executor=executor, discoveries=discoveries,
                 inline_math_detection=config.document.inline_math_detection,
             )
         log_replan_stop(stopped, (replans, self.max_replans), (discoveries, self.max_discovery_replans), deferred_ids)

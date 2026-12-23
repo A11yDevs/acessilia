@@ -61,6 +61,11 @@ EXE_OBLIGATION_REMOVED: str = (
 EXE_OBLIGATION_CHANGED: str = (
     "Skipped: obligation {obligation_id} changed during this execution; the replan decides again"
 )
+#: A plan step skipped because an accepted logical effect changed the state the
+#: plan was made from (ADR-0041). The replan orders what is left.
+EXE_PLAN_SUPERSEDED: str = (
+    "Skipped: an accepted effect changed the state this plan was made from; the replan orders what is left"
+)
 #: A plan step skipped because an earlier step of this execution made its
 #: obligation depend on open obligations this plan does not run before it:
 #: found during the execution, or planned and not run yet. The replan orders

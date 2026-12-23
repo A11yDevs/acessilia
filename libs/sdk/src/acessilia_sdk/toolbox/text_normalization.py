@@ -18,8 +18,20 @@ from acessilia_sdk.toolbox.results._text_normalization_generated import (
 )
 
 CAPABILITY = "document.text.normalize"
+# The first supported runtime. ``read_normalization`` accepts every pair in
+# ``SUPPORTED_RUNTIMES``; read the version that answered from the provenance.
 PROVIDER_VERSION = "1.0.0"
 DOCSTRUCT_VERSION = "0.5.8"
+#: Accepted (provider version, Docstruct version) pairs. The set is closed: a pair
+#: enters after its ``norm_fix`` is shown to give the same result as the others.
+#: These three ship the same ``docstruct/text/norm_fix.py``, byte for byte. They are
+#: the original pair, the one in use and the next one. Docstruct 0.6.0 has the same
+#: file; its pairs stay out by support policy, not because the result would differ.
+SUPPORTED_RUNTIMES = (
+    (PROVIDER_VERSION, DOCSTRUCT_VERSION),
+    ("1.1.1", "0.6.3"),
+    ("1.1.1", "0.6.4"),
+)
 MAX_TARGETS = TextNormalizationRequest._rule["properties"]["targets"]["maxItems"]
 # Published adapter limit; it covers the complete serialized request, not text length.
 MAX_PAYLOAD_BYTES = 1_048_576
@@ -176,7 +188,7 @@ def read_normalization(
         versions = envelope["provenance"]["model_versions"]
         provenance = NormalizationProvenance(
             provider,
-            PROVIDER_VERSION,
+            envelope["provenance"]["provider_version"],
             versions["runtime"],
             versions["docstruct"],
             versions["norm_fix"],
@@ -216,17 +228,23 @@ def _check_provenance(envelope: Any, batch: NormalizationBatch, provider: str) -
         provenance.get("capability"),
         provenance.get("capability_version"),
         provenance.get("provider"),
-        provenance.get("provider_version"),
-    ) != (CAPABILITY, 1, provider, PROVIDER_VERSION):
+    ) != (CAPABILITY, 1, provider):
         raise ValueError("unexpected normalization provenance identity/version")
     if type(provenance["capability_version"]) is not int:
         raise ValueError("normalization capability_version must be an integer")
     versions = provenance["model_versions"]
-    if not isinstance(versions, dict) or (
-        versions.get("docstruct"),
-        versions.get("norm_fix"),
-    ) != (DOCSTRUCT_VERSION, DOCSTRUCT_VERSION):
-        raise ValueError("unexpected normalization algorithm/component versions")
+    if (
+        not isinstance(versions, dict)
+        or versions.get("norm_fix") != versions.get("docstruct")
+        or (provenance.get("provider_version"), versions.get("docstruct"))
+        not in SUPPORTED_RUNTIMES
+    ):
+        raise ValueError("unexpected normalization provider/component versions")
+    # Older answers may omit the provider's own copy of its version.
+    if versions.get("provider", provenance["provider_version"]) != (
+        provenance["provider_version"]
+    ):
+        raise ValueError("normalization provider versions disagree")
     if not isinstance(versions.get("runtime"), str) or not versions["runtime"]:
         raise ValueError("missing normalization runtime version")
     if provenance.get("input_fingerprints") != [fingerprint(batch.payload)]:
@@ -243,6 +261,7 @@ __all__ = [
     "PROVIDER_VERSION",
     "MAX_PAYLOAD_BYTES",
     "MAX_TARGETS",
+    "SUPPORTED_RUNTIMES",
     "NormalizationBatch",
     "NormalizationProvenance",
     "NormalizedBatch",
