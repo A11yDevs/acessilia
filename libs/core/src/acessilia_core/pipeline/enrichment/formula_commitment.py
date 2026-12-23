@@ -60,7 +60,12 @@ from acessilia_core.manifest.derived import (
     record_derived,
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.observations import CallBinding, CorrelatedObservation, PlanBinding
+from acessilia_core.observations import (
+    CallBinding,
+    CorrelatedObservation,
+    DeliveredResult,
+    PlanBinding,
+)
 from acessilia_core.pipeline.enrichment.formula_recording import (
     _first_agreeing_candidate,
     _record_formula_recognition,
@@ -383,7 +388,7 @@ class _FormulaCommitments:
             logger.warning("Formula {}: recognition failed ({})", element.id, outcome.code)
             element.metadata["formula_recognition_failure"] = "recognizer_unavailable"
             return None
-        if outcome.kind != "result":
+        if not isinstance(outcome, DeliveredResult):
             raise ToolboxRecoveryRequired("unconfirmed_result")
         return _derive(
             element, outcome.payload, agreement_min=self.config.document.formula_text_agreement_min
