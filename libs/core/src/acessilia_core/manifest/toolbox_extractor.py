@@ -545,7 +545,11 @@ class ToolboxManifestExtractor:
                 primary_provider,
                 secondary_provider,
                 toolbox_config,
-                budget=_secondary_budget(toolbox_config, started_clock),
+                # The fusion spends the reserve the secondary left: a secondary
+                # that answers at the end of its budget is still fused (#804).
+                budget=_time_left(
+                    toolbox_config, started_clock, reserve=FUSION_RESERVE_SECONDS, share=0.01
+                ),
                 operations=operations,
             ),
         )
@@ -782,12 +786,16 @@ class ToolboxManifestExtractor:
         return config
 
 
-#: Time kept back from the extraction-wide deadline, when a later step has a
-#: complete result to fall back on, for the work after that step answers:
-#: fusing the payloads, routing pages and writing the evidence. That work is
-#: synchronous, so the deadline cannot interrupt it; at most this many seconds,
-#: and at most a tenth of the deadline.
+#: Time the secondary extraction leaves before the extraction-wide deadline for
+#: the fusion that follows it: at most this many seconds, and at most a tenth of
+#: the deadline.
 SECONDARY_RESERVE_SECONDS = 60.0
+
+#: Time the fusion leaves before the same deadline for verifying the candidate,
+#: routing pages and writing the evidence. That work is synchronous, so the
+#: deadline cannot interrupt it; at most this many seconds, and at most a
+#: hundredth of the deadline.
+FUSION_RESERVE_SECONDS = 5.0
 
 
 def _dual_enabled(fusion_config: FusionConfig, primary_provider: str, dual_fusion: bool) -> bool:
@@ -798,19 +806,22 @@ def _dual_enabled(fusion_config: FusionConfig, primary_provider: str, dual_fusio
     )
 
 
-def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
-    """Seconds left, now, for a step after the primary extraction (#603, #1123).
+def _time_left(
+    toolbox: ToolboxConfig, started_clock: float, *, reserve: float, share: float
+) -> float:
+    """Seconds left, now, before the deadline less what a later step needs.
 
-    The time left before the extraction-wide deadline, which counts from
-    ``started_clock``, minus the reserve for the fusion that follows. The name
-    predates #1123: the secondary extraction and the fusion candidate both read
-    it, each when it starts, so each must answer or time out before the
-    extraction-wide deadline, never after it. Zero or less means the time is
-    already spent.
+    The deadline counts from ``started_clock``. The part kept back is ``reserve``
+    seconds, and at most ``share`` of the deadline. Zero or less means the time
+    is already spent.
     """
     deadline = max(1, toolbox.extraction_timeout_seconds)
-    reserve = min(SECONDARY_RESERVE_SECONDS, deadline / 10)
-    return deadline - (perf_counter() - started_clock) - reserve
+    return deadline - (perf_counter() - started_clock) - min(reserve, deadline * share)
+
+
+def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
+    """Seconds the secondary extraction may take from now, with a primary (#603)."""
+    return _time_left(toolbox, started_clock, reserve=SECONDARY_RESERVE_SECONDS, share=0.1)
 
 
 def _provider_failure(exc: ToolboxError) -> bool:

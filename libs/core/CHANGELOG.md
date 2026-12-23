@@ -20,6 +20,9 @@ not change.
   jobs the Toolbox had fused, keep every checkpoint.
 - The contract's limits now apply to every dual-provider document: 8 MiB per
   request, 20,000 elements and 2,000 pages per provider.
+- The fusion may use all the time left before
+  `TOOLBOX_EXTRACTION_TIMEOUT_SECONDS`, less a small margin to record it, so a
+  secondary that answers at the end of its own budget is still fused.
 - `pipeline.fusion.fuse_extraction_payloads`, `fusion_policy_dict` and the
   extractor's `fusion_policy` were removed: the contract runs only its default
   strategy. The candidate's exchange types moved to

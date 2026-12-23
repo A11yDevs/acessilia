@@ -19,6 +19,9 @@ Com `FUSION_MODE=dual`, o Core não funde mais as duas extrações em processo:
   simples, e os duplos que a Toolbox havia fundido, mantêm todos os checkpoints.
 - Os limites do contrato passam a valer para todo documento em modo duplo:
   8 MiB por pedido, 20.000 elementos e 2.000 páginas por provedor.
+- A fusão pode usar todo o tempo que sobra até
+  `TOOLBOX_EXTRACTION_TIMEOUT_SECONDS`, menos uma pequena margem para gravá-la;
+  assim, um secundário que responde no fim do próprio prazo ainda é fundido.
 - `pipeline.fusion.fuse_extraction_payloads`, `fusion_policy_dict` e o
   `fusion_policy` do extrator foram removidos: o contrato só executa a sua
   estratégia padrão. Os tipos da troca do candidato passaram para
