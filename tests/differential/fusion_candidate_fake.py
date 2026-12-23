@@ -14,10 +14,15 @@ recorded against that fusion, and a run must still reach the same evidence.
 from __future__ import annotations
 
 import json
+import sys
 from typing import Any
 
-from tests.differential import fusion_compare_fake  # noqa: F401 - prepares the core suite's path
 from tests.differential.fake_toolbox import FakeToolbox, _Unanswerable
+from tests.differential.fusion_compare_fake import CORE_TESTS
+
+# ``fusion_candidate_support`` lives in the core suite.
+if str(CORE_TESTS) not in sys.path:
+    sys.path.insert(0, str(CORE_TESTS))
 
 
 def _document_fusion_candidate(

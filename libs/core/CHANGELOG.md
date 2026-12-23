@@ -18,6 +18,10 @@ not change.
   fusion: resumed, it runs the extraction again; restarted automatically, it
   suspends, since recovery admits no new call. Jobs in single mode, and dual
   jobs the Toolbox had fused, keep every checkpoint.
+- A verified candidate that cannot be written no longer leads to a local fusion.
+  For now, the planned step extracts again with both providers and asks the
+  Toolbox for a new fusion, whose result can differ from the one that produced
+  the plan; the write failure appears only in the log (#1254).
 - The contract's limits now apply to every dual-provider document: 8 MiB per
   request, 20,000 elements and 2,000 pages per provider.
 - The fusion may use all the time left before

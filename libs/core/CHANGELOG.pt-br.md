@@ -17,6 +17,10 @@ Com `FUSION_MODE=dual`, o Core não funde mais as duas extrações em processo:
   essa fusão: retomado, refaz a extração; reiniciado automaticamente, é
   suspenso, porque a recuperação não admite chamada nova. Os jobs em modo
   simples, e os duplos que a Toolbox havia fundido, mantêm todos os checkpoints.
+- Um candidato verificado que não pode ser gravado não leva mais a uma fusão
+  local. Por enquanto, o passo planejado refaz a extração com os dois provedores
+  e pede uma nova fusão à Toolbox, cujo resultado pode diferir do que originou o
+  plano; a falha de gravação aparece só no log (#1254).
 - Os limites do contrato passam a valer para todo documento em modo duplo:
   8 MiB por pedido, 20.000 elementos e 2.000 páginas por provedor.
 - A fusão pode usar todo o tempo que sobra até

@@ -71,6 +71,13 @@ The rest of this document records the F1b slice; this section is kept current.
 - **Recovery.** A retained candidate is verified and adopted without another
   execution, whichever accepted version produced it. Its fingerprints and
   producer version are kept in the evidence.
+- **A candidate that cannot be written.** Current behavior, not the final
+  policy: when a verified candidate cannot be stored, the run continues without
+  a candidate or reuse record. The planned step then runs both extractions again
+  and asks the Toolbox for a new fusion, as operations with their own identity;
+  an automatic recovery suspends instead. The new extraction can differ from the
+  one that produced the plan, and the write failure appears only in the log. The
+  Core does not fuse locally. #1254 will replace this with a typed, recoverable error.
 - **Provenance.** The versions in the answer's `provenance.model_versions` must
   match `binding.versions`. A disagreement is refused before anything is stored.
 - **Deployment.** The Core that accepts 0.6.4 must be running before the Toolbox
