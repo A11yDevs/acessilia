@@ -52,8 +52,9 @@ from acessilia_sdk.toolbox.text_normalization import (
 )
 
 #: Frozen parts of the journal slot's identity, not the versions the Core
-#: accepts (``SUPPORTED_RUNTIMES`` in the SDK). Changing them would make a job
-#: with a pending operation submit it again instead of finding it.
+#: accepts (``SUPPORTED_RUNTIMES`` in the SDK). Changing them would give a
+#: pending job a new operation id. They say nothing about the Toolbox, which
+#: binds the id to its own provider descriptor and can refuse it after an upgrade.
 _SCOPE_PROVIDER_VERSION = "1.0.0"
 _SCOPE_DOCSTRUCT_VERSION = "0.5.8"
 

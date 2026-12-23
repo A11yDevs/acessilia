@@ -24,7 +24,9 @@ PROVIDER_VERSION = "1.0.0"
 DOCSTRUCT_VERSION = "0.5.8"
 #: Accepted (provider version, Docstruct version) pairs. The set is closed: a pair
 #: enters after its ``norm_fix`` is shown to give the same result as the others.
-#: These three ship the same ``docstruct/text/norm_fix.py``, byte for byte.
+#: These three ship the same ``docstruct/text/norm_fix.py``, byte for byte. The
+#: pairs with Docstruct 0.6.0 stay out: they existed only on the Toolbox's
+#: ``develop``, never in a release, and are not supported for rollback.
 SUPPORTED_RUNTIMES = (
     (PROVIDER_VERSION, DOCSTRUCT_VERSION),
     ("1.1.1", "0.6.3"),
@@ -238,6 +240,11 @@ def _check_provenance(envelope: Any, batch: NormalizationBatch, provider: str) -
         not in SUPPORTED_RUNTIMES
     ):
         raise ValueError("unexpected normalization provider/component versions")
+    # Older answers may omit the provider's own copy of its version.
+    if versions.get("provider", provenance["provider_version"]) != (
+        provenance["provider_version"]
+    ):
+        raise ValueError("normalization provider versions disagree")
     if not isinstance(versions.get("runtime"), str) or not versions["runtime"]:
         raise ValueError("missing normalization runtime version")
     if provenance.get("input_fingerprints") != [fingerprint(batch.payload)]:

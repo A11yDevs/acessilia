@@ -36,7 +36,10 @@ identidade de processamento/checkpoint. O gate exige capacidade versionada e
 vínculo do provider selecionado. A resposta também precisa provar uma combinação de
 um conjunto fechado: provider 1.0.0 com Docstruct 0.5.8, ou provider 1.1.1 com
 Docstruct 0.6.3 ou 0.6.4. `docstruct` e `norm_fix` precisam ser iguais, e a
-proveniência registra as versões recebidas. As três versões do Docstruct trazem o
+proveniência registra as versões recebidas. Uma versão do provider repetida em
+`model_versions` precisa coincidir com ela. O Docstruct 0.6.0 está fora do conjunto:
+essas combinações só existiram na `develop` da Toolbox, nunca em uma release, e
+rollback para elas não é suportado. As três versões do Docstruct trazem o
 módulo `norm_fix` idêntico. Capacidade ausente/antiga, falha remota ou runtime
 incompatível falha explicitamente, sem reparo local. A classificação existente do
 SDK que trata HTTP 404 de capacidade como erro de artefato está registrada
@@ -80,8 +83,13 @@ reais do novo detector padrão.
   memória de toda a obrigação ou da resposta HTTP.
 - O Core deriva um slot de contexto semântico, contrato/provider, política de cache
   e lote imutável. As versões do provider e do Docstruct no slot ficam congeladas em
-  1.0.0 e 0.5.8: fazem parte da identidade, não indicam quem respondeu, e assim uma
-  operação pendente é reencontrada depois de um upgrade. O diário existente fornece ids
+  1.0.0 e 0.5.8: fazem parte da identidade, não indicam quem respondeu, e assim um
+  upgrade do Core ou do SDK mantém os ids do diário. Um upgrade da Toolbox é
+  diferente: a identidade da requisição lá inclui o descritor do provider e vive no
+  processo. Um reinício normalmente a perde, e o mesmo id executa de novo o lote
+  original. Se a identidade antiga ainda estiver retida, a Toolbox responde
+  `400 invalid_input`: a obrigação falha sem alterações e nenhum outro id é gerado
+  (ADR-0019). O diário existente fornece ids
   estáveis entre retries/reinícios; o registro existente permite cancelar lotes
   ativos. Ids de tentativa mudam por HTTP. Sem a porta de job, ids são novos por
   invocação.

@@ -36,7 +36,10 @@ processing/checkpoint identity. The availability gate requires the versioned
 capability and selected provider binding. Runtime responses must additionally
 prove one of a closed set of runtimes: provider 1.0.0 with Docstruct 0.5.8, or
 provider 1.1.1 with Docstruct 0.6.3 or 0.6.4. `docstruct` and `norm_fix` must be
-equal, and the provenance records the versions received. The three Docstruct
+equal, and the provenance records the versions received. A provider version
+repeated in `model_versions` must match it. Docstruct 0.6.0 is not in the set:
+those pairs existed only on the Toolbox's `develop`, never in a release, and a
+rollback to them is not supported. The three Docstruct
 releases ship an identical `norm_fix` module. An absent/older capability,
 remote failure or incompatible runtime fails explicitly, without local repair.
 The existing SDK classification of capability HTTP 404 as an artifact error is
@@ -81,8 +84,12 @@ default detector's real plans.
 - Core creates a separate operation slot from semantic context, selected
   contract/provider, cache policy and the immutable batch. The provider and
   Docstruct versions in the slot are frozen at 1.0.0 and 0.5.8: they are part of
-  its identity, not the runtime that answered, so pending operations are found
-  again after an upgrade.
+  its identity, not the runtime that answered, so an upgrade of the Core or SDK
+  keeps the operation ids in the journal. An upgrade of the Toolbox is different:
+  its request identity includes the provider descriptor and lives in the process.
+  A restart usually loses it, and the same id executes the original batch again.
+  If the old identity is still retained, the Toolbox answers `400 invalid_input`:
+  the obligation fails unchanged, and no other id is generated (ADR-0019).
   The existing job operation journal supplies stable ids across retries/restart
   and the existing registry makes active batches cancellable. Attempt ids change
   per HTTP attempt. Without a hosting job port, ids are fresh per invocation.

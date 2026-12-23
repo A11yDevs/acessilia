@@ -234,6 +234,18 @@ def test_other_runtime_combinations_are_refused(provider_version, docstruct, nor
         read_normalization(payload, batch, provider="docstruct-text")
 
 
+@pytest.mark.parametrize("reported", ["1.0.0", "", None, ["1.1.1"]])
+def test_a_provider_version_that_disagrees_with_the_provenance_is_refused(reported):
+    batch = normalization_batches([TextTarget("a", "text")])[0]
+    payload = runtime_response(batch, "1.1.1", "0.6.4", "0.6.4")
+    versions = payload["provenance"]["model_versions"]
+    versions["provider"] = "1.1.1"
+    read_normalization(payload, batch, provider="docstruct-text")
+    versions["provider"] = reported
+    with pytest.raises(ToolboxContractViolation, match="provider versions disagree"):
+        read_normalization(payload, batch, provider="docstruct-text")
+
+
 def test_empty_null_duplicate_missing_and_reordered_results():
     batch = normalization_batches(
         [TextTarget("a", None), TextTarget("b", ""), TextTarget("c", " ")]
