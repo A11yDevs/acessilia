@@ -22,6 +22,7 @@ from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
     ToolboxError,
     ToolboxOperationCancelled,
+    ToolboxProviderExecutionFailed,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     capabilities as registry,
@@ -29,6 +30,7 @@ from acessilia_sdk.toolbox import (
     parse_endpoints,
 )
 from acessilia_sdk.toolbox.clients import ToolboxDatasetClient
+from acessilia_sdk.toolbox.endpoints import FAILOVER_ERRORS
 
 PRIMARY = "http://toolbox-a.test"
 SECONDARY = "http://toolbox-b.test"
@@ -299,7 +301,8 @@ async def test_a_provider_that_failed_on_the_document_is_not_retried(sleeps) -> 
             )
             with pytest.raises(ToolboxError) as info:
                 await client._execute("document.ocr", artifact_id="a1")
-        assert type(info.value) is ToolboxError
+        assert type(info.value) is ToolboxProviderExecutionFailed
+        assert not isinstance(info.value, FAILOVER_ERRORS)
         assert "mineru-api rejected the document" in str(info.value)
         assert (primary.call_count, secondary.call_count) == (1, 0)
         assert sleeps == []

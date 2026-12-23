@@ -29,7 +29,10 @@ from acessilia_core.i18n.stage_messages import (
 )
 from acessilia_core.pipeline.enrichment import formulas as formula_stage
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
-from acessilia_sdk.toolbox import ToolboxProviderUnavailable
+from acessilia_sdk.toolbox import (
+    ToolboxProviderExecutionFailed,
+    ToolboxProviderUnavailable,
+)
 from tests.core_config_support import (
     document_config,
     model_config,
@@ -398,6 +401,75 @@ async def test_an_outage_is_paid_once_per_document(monkeypatch, cropped):
     assert calls == [b"png"]
     assert [element.text for element in manifest.elements] == ["x^2", "x^2"]
     assert len(FakeVision.calls) == 2
+
+
+@pytest.fixture
+def crop_per_formula(monkeypatch):
+    """Each formula's crop holds its own id, so a stand-in can fail on one of them."""
+    monkeypatch.setattr(
+        formula_stage, "_formula_recognition_crop",
+        lambda _source, element, **kwargs: (_crop(element.id.encode()), 1),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing", [0, 1, 2])
+@pytest.mark.parametrize("vision_reads", [True, False])
+async def test_a_provider_that_fails_on_one_crop_still_reads_the_others(
+    monkeypatch, crop_per_formula, failing, vision_reads
+):
+    """The first call, which the others wait for, included."""
+    from acessilia_core.logger import logger
+    from acessilia_core.pipeline.visual_failures import _visual_failures
+
+    manifest = _formula_manifest(None, None, None)
+    if vision_reads:
+        FakeVision.output = VisionOutput(kind="formula", formula_latex="v", language="und", confidence=0.7)
+    calls = []
+
+    def recognize(image, **kwargs):
+        calls.append(image)
+        if image == f"formula-{failing}".encode():
+            raise ToolboxProviderExecutionFailed("no_formula_recognized")
+        return [{"latex": "x", "confidence": 0.9}]
+
+    install_formula_recognizer(monkeypatch, recognize)
+    records, sink = _capture_logs("INFO")
+    try:
+        await formula_stage._enrich_formula_latex(manifest, Path("/tmp/doc.pdf"), mode="medio", document=document_config(), vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
+    finally:
+        logger.remove(sink)
+
+    assert sorted(calls) == [b"formula-0", b"formula-1", b"formula-2"]
+    assert len(FakeVision.calls) == 1
+    failed = manifest.elements.pop(failing)
+    assert [element.text for element in manifest.elements] == ["x", "x"]
+    assert all("formula_recognition_failure" not in element.metadata for element in manifest.elements)
+    # Neither an absence nor an answer without LaTeX, and the run is not cached.
+    if vision_reads:
+        assert failed.text == "v" and failed.metadata["formula_recognition_failure"] == "recognizer_failed"
+    else:
+        assert not failed.text and failed.metadata["formula_recognition_failure"] == "model_failed"
+    manifest.elements = [failed]
+    assert _visual_failures(manifest)["formulas"]
+    warnings = [message for level, message in records if level == "WARNING"]
+    assert sum(failed.id in message and "no_formula_recognized" in message for message in warnings) == 1
+    fell_back = t(LOG_PDDL_FORMULAS_FELL_BACK_TO_VISION).split("({provider})")[1]
+    assert not any(message.endswith(fell_back) for _, message in records)
+
+
+@pytest.mark.asyncio
+async def test_every_crop_failing_still_asks_for_each_one(monkeypatch, crop_per_formula):
+    manifest = _formula_manifest(None, None, None)
+    calls = []
+
+    def recognize(image, **kwargs):
+        calls.append(image)
+        raise ToolboxProviderExecutionFailed("failed")
+
+    install_formula_recognizer(monkeypatch, recognize)
+    await formula_stage._enrich_formula_latex(manifest, Path("/tmp/doc.pdf"), mode="medio", document=document_config(), vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
+    assert len(calls) == 3
 
 
 @pytest.mark.asyncio

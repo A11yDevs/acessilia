@@ -180,6 +180,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_PDDL_ELEMENT_CROP_FAILED,
     LOG_PDDL_EMPTY_LIST_ITEMS_DROPPED,
     LOG_PDDL_FORMULA_RECOGNIZE_EMPTY,
+    LOG_PDDL_FORMULA_RECOGNIZE_FAILED,
     LOG_PDDL_FORMULA_RECOGNIZE_UNAVAILABLE,
     LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES,
     LOG_PDDL_FORMULAS_FELL_BACK_TO_VISION,
@@ -947,6 +948,7 @@ MESSAGES: tuple[str, ...] = (
     LOG_PDDL_IGNORED_OPTIONS,
     LOG_PDDL_IMAGES_ENRICHED,
     LOG_PDDL_FORMULA_RECOGNIZE_UNAVAILABLE,
+    LOG_PDDL_FORMULA_RECOGNIZE_FAILED,
     LOG_PDDL_FORMULA_RECOGNIZE_EMPTY,
     LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES,
     LOG_PDDL_FORMULAS_RECOGNIZED,
@@ -2067,6 +2069,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         LOG_PDDL_FORMULA_RECOGNIZE_UNAVAILABLE: (
             "math.recognize indisponível no enriquecimento de fórmulas ({error}); "
             "usando o modelo de visão"
+        ),
+        LOG_PDDL_FORMULA_RECOGNIZE_FAILED: (
+            "Fórmula {element_id} (página {page}): o provider do math.recognize falhou neste recorte ({error}); "
+            "usando outro leitor"
         ),
         LOG_PDDL_FORMULA_RECOGNIZE_EMPTY: (
             "Fórmula {element_id} (página {page}): math.recognize ({provider}) não retornou LaTeX; "

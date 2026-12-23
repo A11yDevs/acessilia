@@ -591,6 +591,11 @@ LOG_PDDL_FORMULA_RECOGNIZE_UNAVAILABLE: str = (
     "math.recognize unavailable during formula enrichment ({error}); "
     "falling back to the vision model"
 )
+#: Warning logged per formula when the math.recognize provider failed on its crop; {element_id} is the formula, {page} its page and {error} the full failure message.
+LOG_PDDL_FORMULA_RECOGNIZE_FAILED: str = (
+    "Formula {element_id} (page {page}): the math.recognize provider failed on this crop ({error}); "
+    "falling back to another reader"
+)
 #: Debug logged per formula when math.recognize answered without LaTeX; {element_id} is the formula, {page} its page and {provider} the recognition provider asked.
 LOG_PDDL_FORMULA_RECOGNIZE_EMPTY: str = (
     "Formula {element_id} (page {page}): math.recognize ({provider}) returned no LaTeX; "
