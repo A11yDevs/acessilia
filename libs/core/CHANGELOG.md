@@ -7,8 +7,10 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 ### Rescue-omitted restores selected hierarchy links (#1230)
 
 - Rescued elements now rebuild parent links in a second pass, limited to
-  donors selected in the same rescue batch and page. The donor-to-rescued map
-  uses the generated element IDs, including collision suffixes.
+  donors selected in the same rescue batch and page. Ambiguous donor IDs are
+  detected per page across all donors, including donors not selected for
+  rescue. Rescued elements are preserved, but relationships that depend on an
+  ambiguous donor or parent ID are not rebuilt.
 - Self references and edges that would create a cycle are rejected. A parent
   that was not selected in the batch remains unresolved, so its `parent_id`
   and `parent_ref` stay null. Reconnecting parents rescued by an earlier or

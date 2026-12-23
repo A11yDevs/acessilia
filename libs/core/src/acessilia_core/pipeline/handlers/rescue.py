@@ -432,7 +432,7 @@ def _planned_rescues(
     existing = set(present)
     provider = str((manifest.extractor.configuration or {}).get("toolbox_provider") or "")
     planned: dict[int, dict[int, list[ManifestElement]]] = {}
-    selected: dict[int, dict[str, ManifestElement]] = {}
+    selected: dict[int, list[tuple[ManifestElement, ManifestElement]]] = {}
     for page in routed:
         current = _page_elements(manifest, page)
         index_by_id = {element.id: index for index, element in enumerate(current)}
@@ -454,7 +454,7 @@ def _planned_rescues(
             )
             existing.add(rescued.id)
             inserts.setdefault(anchor, []).append(rescued)
-            selected.setdefault(page, {})[donor.id] = rescued
+            selected.setdefault(page, []).append((donor, rescued))
         if inserts:
             planned[page] = inserts
     _rebuild_rescued_hierarchy(donors, selected)
@@ -463,7 +463,7 @@ def _planned_rescues(
 
 def _rebuild_rescued_hierarchy(
     donors: Mapping[int, list[ManifestElement]],
-    selected: Mapping[int, Mapping[str, ManifestElement]],
+    selected: Mapping[int, Sequence[tuple[ManifestElement, ManifestElement]]],
 ) -> None:
     """Restore parent links among donors selected in each rescue page batch.
 
@@ -471,31 +471,31 @@ def _rebuild_rescued_hierarchy(
     only when its parent is selected on the same page and following already
     accepted edges from that parent cannot reach the child.
     """
-    for page, rescued_by_donor in selected.items():
-        page_donors = {donor.id: donor for donor in donors.get(page, [])}
+    for page, selected_pairs in selected.items():
+        donor_counts: dict[str, int] = {}
+        for donor in donors.get(page, []):
+            donor_counts[donor.id] = donor_counts.get(donor.id, 0) + 1
+        selected_by_id = {
+            donor.id: rescued
+            for donor, rescued in selected_pairs
+            if donor_counts[donor.id] == 1
+        }
         accepted_parent: dict[str, str] = {}
-        for donor_id, child in sorted(
-            rescued_by_donor.items(),
-            key=lambda item: (page_donors[item[0]].reading_order, item[0]),
+        for donor, child in sorted(
+            selected_pairs,
+            key=lambda item: (item[0].reading_order, item[0].id),
         ):
-            donor = page_donors[donor_id]
-            parent_id = donor.parent_id
-            if parent_id is None:
+            donor_id = donor.id
+            if donor_counts[donor_id] != 1:
                 continue
-            parent = rescued_by_donor.get(parent_id)
+            parent_id = donor.parent_id
+            if parent_id is None or donor_counts.get(parent_id, 0) != 1:
+                continue
+            parent = selected_by_id.get(parent_id)
             if parent is None or parent.id == child.id:
                 continue
 
-            cursor: str | None = parent_id
-            creates_cycle = False
-            visited: set[str] = set()
-            while cursor is not None and cursor not in visited:
-                if cursor == donor_id:
-                    creates_cycle = True
-                    break
-                visited.add(cursor)
-                cursor = accepted_parent.get(cursor)
-            if creates_cycle:
+            if _rescued_parent_creates_cycle(donor_id, parent_id, accepted_parent):
                 continue
 
             child.parent_id = parent.id
@@ -508,6 +508,20 @@ def _rebuild_rescued_hierarchy(
                 child.metadata["original_parent_ref"] = child.parent_ref
                 child.parent_ref = parent.source_ref
             accepted_parent[donor_id] = parent_id
+
+
+def _rescued_parent_creates_cycle(
+    child_id: str, parent_id: str, accepted_parent: Mapping[str, str]
+) -> bool:
+    """Whether adding this parent edge reaches the child through accepted edges."""
+    cursor: str | None = parent_id
+    visited: set[str] = set()
+    while cursor is not None and cursor not in visited:
+        if cursor == child_id:
+            return True
+        visited.add(cursor)
+        cursor = accepted_parent.get(cursor)
+    return False
 
 
 def _add_restored_needs(

@@ -8,8 +8,10 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 - Os elementos resgatados agora reconstroem os vínculos com o pai em uma
   segunda passagem, limitada aos doadores selecionados no mesmo lote de
-  resgate e página. O mapa de doador para elemento resgatado usa o ID gerado,
-  inclusive quando recebe sufixo por colisão.
+  resgate e página. IDs ambíguos são detectados por página, considerando todos
+  os doadores, inclusive os que não foram selecionados para resgate. Os
+  elementos resgatados são preservados, mas vínculos dependentes de IDs
+  ambíguos não são reconstruídos.
 - Autorreferências e vínculos que criariam ciclos são rejeitados. Um pai que
   não foi selecionado no lote permanece sem resolução, com `parent_id` e
   `parent_ref` nulos. Reconectar pais resgatados em um lote anterior ou

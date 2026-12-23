@@ -39,8 +39,14 @@ from acessilia_core.manifest.models import (
     validate_delivered_manifest,
 )
 from acessilia_core.pipeline.enrichment import inline_math as inline_math_stage
+from acessilia_core.pipeline.fusion_compare_answers import RescueInsertion
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
-from acessilia_core.pipeline.handlers.rescue import _handle_rescue_omitted_method
+from acessilia_core.pipeline.handlers.rescue import (
+    _handle_rescue_omitted_method,
+    _planned_rescues,
+    _renumber,
+    _splice_rescued_elements,
+)
 from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
@@ -621,6 +627,92 @@ def test_rescued_multi_element_cycle_is_broken_before_delivery(tmp_path):
             assert node.id not in visited
             visited.add(node.id)
             node = by_id[node.parent_id]
+    validate_delivered_manifest(manifest)
+
+
+def test_duplicate_donor_id_selected_once_is_preserved_without_ambiguous_parent(tmp_path, fusion_compare):
+    rows = [
+        _row("d-dup", "list_item", "Selected duplicate", LOWER, 1, parent_id="d-parent-a", source_ref="source-selected"),
+        _row("d-dup", "list_item", "Unselected duplicate", BOTTOM, 2, parent_id="d-parent-b", source_ref="source-unselected"),
+        _row("d-parent-a", "list_item", "Parent A", FOOT, 3),
+        _row("d-parent-b", "list_item", "Parent B", (40, 740, 560, 750), 4),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 5),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows, targets=["m-1"])
+    def select_only_first_duplicate(document):
+        for page in document["pages"]:
+            if page["page_number"] != 1:
+                continue
+            page["insertions"] = [item for item in page["insertions"]
+                                  if item["secondary_source_index"] in {0, 2, 3}]
+    fusion_compare.mutate = select_only_first_duplicate
+    assert _rescue(manifest).success
+    rescued = [e for e in manifest.elements if e.metadata.get("rescued_by") == "rescue-omitted"]
+    assert len(rescued) == 3
+    by_text = {e.text: e for e in rescued}
+    assert set(by_text) == {"Selected duplicate", "Parent A", "Parent B"}
+    assert by_text["Selected duplicate"].parent_id is None
+    assert by_text["Parent A"].id != by_text["Parent B"].id
+    validate_delivered_manifest(manifest)
+
+
+def test_child_parent_id_ambiguous_on_page_is_not_rebuilt(tmp_path):
+    rows = [
+        _row("d-parent", "list_item", "Parent one", LOWER, 1, source_ref="parent-one"),
+        _row("d-parent", "list_item", "Parent two", BOTTOM, 2, source_ref="parent-two"),
+        _row("d-child", "list_item", "Child", FOOT, 3, parent_id="d-parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 4),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+    assert _rescue(manifest).success
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-child"].parent_id is None
+    assert rescued["d-child"].parent_ref is None
+    assert len([e for e in manifest.elements if e.metadata.get("rescued_by") == "rescue-omitted"]) == 3
+    validate_delivered_manifest(manifest)
+
+
+def test_duplicate_ids_on_separate_pages_do_not_make_parent_ambiguous(tmp_path):
+    page1 = [
+        _row("d-parent", "list_item", "Page one parent", LOWER, 1, page=1, source_ref="parent-page-one"),
+        _row("d-child", "list_item", "Page one child", BOTTOM, 2, page=1, parent_id="d-parent"),
+    ]
+    page2 = [
+        _row("d-parent", "list_item", "Page two parent", LOWER, 1, page=2, source_ref="parent-page-two"),
+        _row("d-child-2", "list_item", "Page two child", BOTTOM, 2, page=2, parent_id="d-parent"),
+    ]
+    page2_existing = _adopted("m-2", "paragraph", "Existing page two body.", MIDDLE, 4, page=2)
+    manifest = _hierarchy_manifest(
+        tmp_path, page1, pages={1: page1, 2: page2},
+        elements=[_adopted("m-1", "paragraph", "Existing page one body.", MIDDLE, 1), page2_existing],
+        targets=["m-1", "m-2"],
+    )
+    donors = {1: [ManifestElement.model_validate(row) for row in page1],
+              2: [ManifestElement.model_validate(row) for row in page2]}
+    answers = {
+        1: (RescueInsertion(after_primary_id=None, secondary_source_index=0, source_element_id="d-parent"),
+            RescueInsertion(after_primary_id=None, secondary_source_index=1, source_element_id="d-child")),
+        2: (RescueInsertion(after_primary_id=None, secondary_source_index=0, source_element_id="d-parent"),
+            RescueInsertion(after_primary_id=None, secondary_source_index=1, source_element_id="d-child-2")),
+    }
+    planned = _planned_rescues(manifest, [1, 2], donors, answers,
+                               {element.id for element in manifest.elements})
+    for page in (1, 2):
+        _splice_rescued_elements(manifest, [e for e in manifest.elements if e.page_number == page], planned[page])
+    _renumber(manifest, {1, 2})
+    rescued = [e for e in manifest.elements if e.metadata.get("rescued_by") == "rescue-omitted"]
+    assert len(rescued) == 4
+    first_parent = next(e for e in rescued if e.text == "Page one parent")
+    first_child = next(e for e in rescued if e.text == "Page one child")
+    second_parent = next(e for e in rescued if e.text == "Page two parent")
+    second_child = next(e for e in rescued if e.text == "Page two child")
+    assert first_child.parent_id == first_parent.id
+    assert second_child.parent_id == second_parent.id
+    assert second_parent.id != first_parent.id
+    assert first_child.parent_id != second_parent.id
+    assert second_child.parent_id != first_parent.id
+    assert len({e.id for e in rescued}) == 4
+    assert [e.reading_order for e in manifest.elements] == list(range(1, len(manifest.elements) + 1))
     validate_delivered_manifest(manifest)
 
 

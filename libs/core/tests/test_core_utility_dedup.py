@@ -308,3 +308,26 @@ def test_rescue_page_uses_unique_element_id_on_id_collisions() -> None:
     assert [
         element.id for element in planned[1][-1]
     ] == ["element-rescued-p1-orig-1-2"]
+
+
+def test_rescue_duplicate_donor_ids_do_not_rebuild_ambiguous_parent_links() -> None:
+    # The same donor id appears twice on one page with different parents.
+    donors = [
+        ManifestElement(id="dup", type="paragraph", raw_label="paragraph", reading_order=1,
+                        hierarchy_level=1, page_number=1, text="first", parent_id="p1"),
+        ManifestElement(id="dup", type="paragraph", raw_label="paragraph", reading_order=2,
+                        hierarchy_level=1, page_number=1, text="second", parent_id="p2"),
+        ManifestElement(id="p1", type="heading", raw_label="heading", reading_order=3,
+                        hierarchy_level=0, page_number=1, text="one"),
+        ManifestElement(id="p2", type="heading", raw_label="heading", reading_order=4,
+                        hierarchy_level=0, page_number=1, text="two"),
+    ]
+    manifest = build_manifest([], [])
+    planned = _planned_rescues(manifest, [1], {1: donors}, {1: tuple(
+        RescueInsertion(after_primary_id=None, secondary_source_index=i, source_element_id=d.id)
+        for i, d in enumerate(donors)
+    )}, set())
+    rescued = planned[1][-1]
+    assert len(rescued) == 4
+    assert all(item.parent_id is None for item in rescued[:2])
+    assert rescued[2].parent_id is None and rescued[3].parent_id is None
