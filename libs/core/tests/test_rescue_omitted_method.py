@@ -49,6 +49,7 @@ from acessilia_core.pipeline.handlers.rescue import (
     _renumber,
     _splice_rescued_elements,
 )
+from acessilia_core.pipeline.judge import _candidate_texts, _judge_candidates
 from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
 from acessilia_core.pipeline.secondary import _load_secondary_extraction
 from acessilia_core.planning.planner_agent import PlannerAgent
@@ -287,13 +288,70 @@ def test_secondary_keeps_raw_rows_and_filters_them_for_consumers(tmp_path):
     ]
 
 
+@pytest.mark.parametrize(
+    ("ordered_rows", "expected_ids", "expected_candidate"),
+    [
+        (
+            [("d-2", "2", "Second block"), ("d-1", "1", "First block")],
+            ["d-1", "d-2"],
+            "First block\n\nSecond block",
+        ),
+        (
+            [
+                ("d-10", "10", "Tenth block"),
+                ("d-2", "2", "Second block"),
+                ("d-1", "1", "First block"),
+            ],
+            ["d-1", "d-2", "d-10"],
+            "First block\n\nSecond block\n\nTenth block",
+        ),
+        (
+            [
+                ("d-2-int", 2, "Second integer block"),
+                ("d-10-string", "10", "Tenth string block"),
+                ("d-1-int", 1, "First integer block"),
+                ("d-2-string", "2", "Second string block"),
+            ],
+            ["d-1-int", "d-2-int", "d-2-string", "d-10-string"],
+            "First integer block\n\nSecond integer block\n\n"
+            "Second string block\n\nTenth string block",
+        ),
+    ],
+    ids=["textual-two-one", "textual-ten-two-one", "mixed-integer-and-text"],
+)
+def test_numeric_reading_order_strings_reach_vlm_in_numeric_order(
+    tmp_path, ordered_rows, expected_ids, expected_candidate
+):
+    rows = [
+        _row(element_id, "paragraph", text, MIDDLE, order)
+        for element_id, order, text in ordered_rows
+    ]
+    manifest = _manifest(
+        tmp_path,
+        [_adopted("m-1", "paragraph", "Adopted secondary text", MIDDLE, 1)],
+        replaced={1: rows},
+    )
+    secondary, problem = _load_secondary_extraction(manifest)
+
+    assert problem == ""
+    assert secondary is not None
+    candidates = _judge_candidates(manifest, secondary, 1)
+    assert candidates is not None
+    _, _, other_blocks = candidates
+    _, candidate_text = _candidate_texts(manifest.elements, other_blocks)
+
+    assert [row["id"] for row in other_blocks] == expected_ids
+    assert candidate_text == expected_candidate
+
+
 def test_rescue_diagnostics_keep_source_indices_after_valid_rows_are_sorted(tmp_path, fusion_compare):
     # The artifact keeps source order; valid donor extraction sorts by reading
     # order. The diagnostic index must still point at the original raw row.
     rows = [
-        _row("d-late", "paragraph", "Later block", LOWER, 8),
-        _invalid_primary_row("d-bad", 1),
-        _row("d-early", "paragraph", "Earlier block", TOP, 2),
+        _row("d-late", "paragraph", "Later block", LOWER, "8"),
+        _row("d-bad-first", "paragraph", LOST, MIDDLE, "bad"),
+        _row("d-early", "paragraph", "Earlier block", TOP, "2"),
+        _row("d-bad-second", "paragraph", LOST, BOTTOM, None),
     ]
     manifest = _hierarchy_manifest(tmp_path, rows)
     before = manifest.model_dump()
@@ -302,15 +360,16 @@ def test_rescue_diagnostics_keep_source_indices_after_valid_rows_are_sorted(tmp_
 
     _assert_unreadable_result(manifest, result, before, fusion_compare)
     detail = json.loads(Path(result.artifacts[0].path).read_text())["detail"]
-    assert detail["invalid_rows"][0]["index"] == 1
+    assert [row["index"] for row in detail["invalid_rows"]] == [1, 3]
+    assert [row["id"] for row in detail["invalid_rows"]] == [
+        "d-bad-first", "d-bad-second",
+    ]
     secondary, problem = _load_secondary_extraction(manifest)
     assert problem == ""
     assert secondary is not None
-    assert [row["id"] for row in secondary.raw_replaced_primary[1]] == [
-        "d-late", "d-bad", "d-early",
-    ]
+    assert secondary.raw_replaced_primary[1] == rows
     assert [row["id"] for row in secondary.replaced_primary[1]] == [
-        "d-bad", "d-early", "d-late",
+        "d-early", "d-late", "d-bad-first", "d-bad-second",
     ]
 
 
@@ -1076,7 +1135,7 @@ def test_ambiguous_ids_conflicting_reference_and_independent_hierarchy_coexist(
     tmp_path, fusion_compare
 ):
     invalid_duplicate = _row(
-        "d-ambiguous-parent", "unsupported-type", "Invalid duplicate parent", FOOT, 2
+        "d-ambiguous-parent", "list_item", "Duplicate parent", FOOT, 2
     )
     rows = [
         _row("d-ambiguous-parent", "list_item", "Valid ambiguous parent", LOWER, 1),
@@ -1183,86 +1242,34 @@ def test_child_parent_id_ambiguous_on_page_is_not_rebuilt(tmp_path):
 
 @pytest.mark.parametrize("duplicate_identity", ["parent", "child"])
 @pytest.mark.parametrize("invalid_first", [False, True])
-def test_invalid_rows_still_make_donor_ids_ambiguous(
+def test_invalid_duplicates_fail_before_hierarchy_reconstruction(
     tmp_path, fusion_compare, duplicate_identity, invalid_first
 ):
-    """Identity is counted from the artifact before invalid rows are filtered."""
-    invalid_parent = _row(
-        "d-parent", "unsupported-type", "Invalid duplicate parent", FOOT, 0
-    )
-    invalid_child = _row(
-        "d-child", "unsupported-type", "Invalid duplicate child", FOOT, 0
-    )
-    if duplicate_identity == "parent":
-        duplicate_rows = [
-            _row("d-parent", "list_item", "Valid parent", LOWER, 1),
-            invalid_parent,
-            _row("d-child", "list_item", "Child of ambiguous parent", BOTTOM, 3,
-                 parent_id="d-parent"),
-        ]
-    else:
-        duplicate_rows = [
-            _row("d-parent", "list_item", "Child parent", LOWER, 1),
-            _row("d-child", "list_item", "Valid ambiguous child", BOTTOM, 2,
-                 parent_id="d-parent"),
-            invalid_child,
-        ]
+    invalid_id = "d-parent" if duplicate_identity == "parent" else "d-child"
+    invalid = _row(invalid_id, "unsupported-type", "Invalid duplicate", FOOT, 1)
+    rows = [
+        _row("d-parent", "list_item", "Valid parent", LOWER, 1),
+        _row("d-child", "list_item", "Valid child", BOTTOM, 2, parent_id="d-parent"),
+        invalid,
+        _row("d-independent-parent", "list_item", "Independent parent", LOWER, 10),
+        _row("d-independent-child", "list_item", "Independent child", BOTTOM, 11,
+             parent_id="d-independent-parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 12),
+    ]
     if invalid_first:
-        invalid = invalid_parent if duplicate_identity == "parent" else invalid_child
-        duplicate_rows.remove(invalid)
-        duplicate_rows.insert(0, invalid)
-    for order, row in enumerate(duplicate_rows, start=1):
+        rows.remove(invalid)
+        rows.insert(0, invalid)
+    for order, row in enumerate(rows, start=1):
         row["reading_order"] = order
-
-    duplicate_rows.extend(
-        [
-            _row("d-independent-parent", "list_item", "Independent parent", LOWER, 10),
-            _row(
-                "d-independent-child", "list_item", "Independent child", BOTTOM, 11,
-                parent_id="d-independent-parent",
-            ),
-            _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 12),
-        ]
-    )
-    manifest = _hierarchy_manifest(tmp_path, duplicate_rows)
-    fusion_compare.mutate = lambda document: _select_rescue_sources(
-        document,
-        fusion_compare.requests[-1],
-        {1: {"d-parent", "d-child", "d-independent-parent", "d-independent-child"}},
-    )
+    invalid_index = rows.index(invalid)
+    manifest = _hierarchy_manifest(tmp_path, rows)
+    before = manifest.model_dump()
 
     result = _rescue(manifest)
 
-    assert result.success, result.message
-    rescued = {
-        element.text: element
-        for element in manifest.elements
-        if element.metadata.get("rescued_by") == "rescue-omitted"
-    }
-    ambiguous_child = next(
-        element
-        for element in rescued.values()
-        if element.text in {"Child of ambiguous parent", "Valid ambiguous child"}
-    )
-    independent_parent = rescued["Independent parent"]
-    independent_child = rescued["Independent child"]
-    assert ambiguous_child.parent_id is None
-    assert ambiguous_child.parent_ref is None
-    assert independent_child.parent_id == independent_parent.id
-    assert len([e for e in manifest.elements if e.metadata.get("rescued_by")]) == 4
-    assert len({e.id for e in manifest.elements}) == len(manifest.elements)
-    assert [e.reading_order for e in manifest.elements] == list(
-        range(1, len(manifest.elements) + 1)
-    )
-    assert manifest.pages[0].element_ids == [e.id for e in manifest.elements]
-    assert [e.text for e in manifest.elements] == [
-        "Valid parent" if duplicate_identity == "parent" else "Child parent",
-        "Child of ambiguous parent" if duplicate_identity == "parent" else "Valid ambiguous child",
-        "Independent parent",
-        "Independent child",
-        "Existing body text.",
-    ]
-    validate_delivered_manifest(manifest)
+    _assert_unreadable_result(manifest, result, before, fusion_compare)
+    detail = json.loads(Path(result.artifacts[0].path).read_text())["detail"]
+    assert detail["invalid_rows"][0]["index"] == invalid_index
 
 
 def test_duplicate_ids_on_separate_pages_do_not_make_parent_ambiguous(tmp_path):

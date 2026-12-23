@@ -295,8 +295,6 @@ EXEMPT_STRINGS: list[tuple[str, str]] = [
     ("libs/core/tests/test_letterhead_header.py", "À direita do logotipo"),
     ("libs/core/tests/test_letterhead_header.py", "serifada, seguido abaixo por"),
     ("libs/core/tests/test_letterhead_header.py", "vision_elements"),
-    # Localized table output is the contract under test.
-    ("libs/core/tests/test_table_ast.py", "Tabela: Dados"),
     # #1231: the localization test asserts the intended pt-BR failure wording.
     ("libs/core/tests/test_rescue_omitted_method.py", "ilegível"),
     ("docs/docstruct_algorithms.md", "→ `à`"),
