@@ -13,7 +13,7 @@ import re
 import sys
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import FrameType
@@ -27,7 +27,6 @@ import tests.differential.fake_toolbox as fake_module
 import tests.differential.runner as runner
 from acessilia_core.pipeline import orchestrator as pipeline
 from acessilia_core.planning.preparation import allowed_before_the_first_plan
-from tests.differential.fake_toolbox import FakeToolbox, _form
 
 #: The two ways of asking for a capability: a call and a durable submission.
 _CAPABILITY_CALL = re.compile(r"/v1/capabilities/(?P<capability>[^/]+):(?:execute|submit)")
@@ -70,12 +69,12 @@ class Preparation:
         ]
 
 
-def _request_body(fake: FakeToolbox, request: httpx.Request) -> dict[str, Any]:
+def _request_body(fake: fake_module.FakeToolbox, request: httpx.Request) -> dict[str, Any]:
     fields: dict[str, Any]
     if request.headers.get("content-type", "").startswith("application/json"):
         fields, files = json.loads(request.content), {}
     else:
-        form, files = _form(request)
+        form, files = fake_module._form(request)
         fields = dict(form)
     try:
         document = json.loads(fake._input(fields, files))
@@ -84,7 +83,7 @@ def _request_body(fake: FakeToolbox, request: httpx.Request) -> dict[str, Any]:
     return {**fields, **document} if isinstance(document, dict) else fields
 
 
-def _record(seen: Preparation, fake: FakeToolbox, request: httpx.Request) -> None:
+def _record(seen: Preparation, fake: fake_module.FakeToolbox, request: httpx.Request) -> None:
     path = unquote(request.url.path)
     if request.method == "GET":
         return
@@ -156,7 +155,7 @@ def preparation_of(
     """What the Core does with ``case`` until its first plan."""
     seen = Preparation()
 
-    class Watched(FakeToolbox):
+    class Watched(fake_module.FakeToolbox):
         def handle(self, request: httpx.Request) -> httpx.Response:
             _record(seen, self, request)
             return super().handle(request)
@@ -183,10 +182,8 @@ def preparation_of(
         if legacy_unicode:
             patch.setitem(runner.ENVIRONMENT, "LEGACY_UNICODE_REPAIR", "repair")
         with _watching_docstruct(seen):
-            try:
+            with suppress(FirstPlan):
                 runner.run_case(case)
-            except FirstPlan:
-                pass
     return seen
 
 
