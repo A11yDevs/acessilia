@@ -123,9 +123,33 @@ def test_render_txt_filters_technical_blocks_and_renders_tables():
         assert "Conteudo tecnico." not in text
         assert "Paragrafo simples." in text
         assert "- Item 1" in text
-        assert "Table: Resumo de valores" in text
-        assert "Row 1: Coluna A: 1; Coluna B: 2" in text
+        assert "Tabela: Resumo de valores" in text
+        assert "Linha 1: Coluna A: 1; Coluna B: 2" in text
         assert "Filho da seção." in text
+
+
+@pytest.mark.parametrize(
+    ("locale", "row_label"),
+    [("pt-BR", "Linha"), ("en-US", "Row")],
+)
+def test_render_txt_localizes_table_rows_for_document_language(locale, row_label):
+    document = _sample_document()
+    document["language"] = locale
+    table = document["sections"][0]["blocks"][3]["table_ast"]
+    table["body"][1]["cells"][1]["text"] = "4"
+    document["sections"][0]["blocks"][0]["text"] = (
+        "Texto original: Row 9: deve permanecer literal."
+    )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        output = Path(tmpdir) / "saida.txt"
+        text = render_txt(document, output, profile_name="txt").read_text(
+            encoding="utf-8"
+        )
+
+    assert f"{row_label} 1: Coluna A: 1; Coluna B: 2" in text
+    assert f"{row_label} 2: Coluna A: 3; Coluna B: 4" in text
+    assert "Texto original: Row 9: deve permanecer literal." in text
 
 
 def test_render_html_includes_toc_and_table_but_no_technical_metadata():

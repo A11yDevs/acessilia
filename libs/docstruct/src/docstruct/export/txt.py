@@ -5,6 +5,7 @@ stays in the backend; this module produces the lines only.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from docstruct.blocks.callouts import is_code_callout
@@ -23,9 +24,14 @@ def document_to_txt_lines(
     *,
     profile: str = "txt",
     formula_label: str = DEFAULT_FORMULA_LABEL,
+    table_linearizer: Callable[[dict[str, Any]], list[str]] | None = None,
 ) -> list[str]:
-    """Render the canonical document into plain-text lines (no file I/O)."""
-    lines = _document_lines(document, profile, formula_label)
+    """Render the canonical document into plain-text lines (no file I/O).
+
+    ``table_linearizer`` lets an application provide localized table labels
+    while keeping this library's default output language-independent.
+    """
+    lines = _document_lines(document, profile, formula_label, table_linearizer)
     return [line for line in lines if line is not None]
 
 
@@ -34,10 +40,15 @@ def _render_section(section: dict[str, Any], profile_name: str, formula_label: s
     return _document_lines({"sections": [section]}, profile_name, formula_label)
 
 
-def _document_lines(document: dict[str, Any], profile: str, formula_label: str) -> list[str]:
+def _document_lines(
+    document: dict[str, Any],
+    profile: str,
+    formula_label: str,
+    table_linearizer: Callable[[dict[str, Any]], list[str]] | None = None,
+) -> list[str]:
     allowed = set(normalize_profile(profile)["verbosity"])
     return [line for group in walk(
-        document, _visitor(formula_label),
+        document, _visitor(formula_label, table_linearizer),
         select=lambda block, ctx: not ctx.is_legacy_title and block.get("verbosity", "basic") in allowed,
     ) for line in group]
 
@@ -46,13 +57,21 @@ def _section_title(ctx: SectionContext) -> list[str]:
     return [ctx.data["title"]] if ctx.data.get("title") else []
 
 
-def _visitor(formula_label: str) -> Visitor[list[str]]:
+def _visitor(
+    formula_label: str,
+    table_linearizer: Callable[[dict[str, Any]], list[str]] | None = None,
+) -> Visitor[list[str]]:
+    linearize = (
+        table_linearizer
+        if table_linearizer is not None
+        else linearize_table_for_text
+    )
     return Visitor(
         default=lambda block, ctx: _fallback(block),
         heading=lambda block, ctx: _heading(block),
         paragraph=lambda block, ctx: _prose(block),
         list=lambda block, ctx: _list(block),
-        table=lambda block, ctx: _table(block),
+        table=lambda block, ctx: _table(block, linearize),
         image=lambda block, ctx: _image(block),
         code=lambda block, ctx: _plain(block),
         # Preserve the current child label policy until E1.8 (#161).
@@ -105,8 +124,16 @@ def _list(block: dict[str, Any]) -> list[str]:
     ]
 
 
-def _table(block: dict[str, Any]) -> list[str]:
-    return linearize_table_for_text(_spoken_table(block))
+def _table(
+    block: dict[str, Any],
+    table_linearizer: Callable[[dict[str, Any]], list[str]] | None = None,
+) -> list[str]:
+    linearize = (
+        table_linearizer
+        if table_linearizer is not None
+        else linearize_table_for_text
+    )
+    return linearize(_spoken_table(block))
 
 
 def _image(block: dict[str, Any]) -> list[str]:
