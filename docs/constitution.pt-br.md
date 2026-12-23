@@ -2,7 +2,7 @@
 
 Também disponível em **inglês (EUA)**: [English version](constitution.md)
 
-- **Versão:** 4.0.0 (2026-12-14). Veja no [histórico de alterações](#9-histórico-de-alterações)
+- **Versão:** 5.0.0 (2026-12-23). Veja no [histórico de alterações](#9-histórico-de-alterações)
   como as versões são numeradas.
 
 ## 1. Propósito
@@ -100,8 +100,8 @@ Entregar a conversão de documentos e imagens para formatos acessíveis por meio
 6. Os renderizadores só devem consumir dados canônicos validados.
 7. Invariantes do planejador:
    - A geração do problema PDDL é determinística (sem envolvimento de LLM)
-   - A validação do plano deve ter sucesso antes da execução
-   - O modo de fallback (apenas extração determinística) é acionado em falha do planejador
+   - Sem plano válido não há execução: o trabalho no escopo do planejamento só roda sob um plano que passou na validação. Uma falha de planejamento faz o job falhar (seção 5.5)
+   - O bootstrap (aquisição dos fatos que formulam o problema) antecede o planejamento e está fora desta regra. Exceções registradas em ADR aceita, como a [ADR-0036](adr/0036-formula-conversion-invalidation.pt-br.md), mantêm seu próprio escopo (DN-01, [#1068](https://github.com/A11yDevs/acessilia/issues/1068))
 
 ## 5. Resiliência e segurança operacional
 1. Retry de rede para canais externos (Telegram/OpenRouter/Ollama).
@@ -109,9 +109,11 @@ Entregar a conversão de documentos e imagens para formatos acessíveis por meio
 3. Limpeza periódica de arquivos temporários para evitar crescimento descontrolado do disco.
 4. Desligamento consistente, com atualização do status das tarefas e do histórico.
 5. Resiliência do planejamento PDDL:
-   - Timeout do planejador: TTL configurável para a geração do plano; fallback para execução sem plano se excedido
-   - Problema inválido: se a geração manifesto → PDDL falhar, registrar o erro e pular a fase de planejamento; executar de forma determinística
-   - Queda do planejador: se o planejador externo (fast-downward) falhar, trocar para o backend de planejamento interno
+   - Sem plano válido não há execução. Cada falha abaixo faz o job falhar de forma explícita, com a causa registrada no job
+   - Timeout do planejador: a chamada ao planejador externo (fast-downward) tem limite de tempo; excedê-lo faz o job falhar
+   - Problema inválido: se a geração manifesto → PDDL ou a validação falhar, o job falha
+   - Queda do planejador: se o backend de planejamento configurado falhar, o job falha; não há troca automática para outro backend
+   - A recuperação limitada pode produzir um novo plano válido dentro dos orçamentos de replanejamento; ela nunca autoriza execução sem plano
 6. Indisponibilidade da Toolbox: a disponibilidade vem de réplicas da Toolbox atrás de um balanceador, com retries limitados no SDK para chamadas idempotentes ([ADR-0006](adr/0006-availability-and-failover.pt-br.md)). Quando uma capacidade continua indisponível, a etapa falha ou se degrada de forma visível, e a causa é registrada no job; não há fallback local.
 
 ## 6. Evolução arquitetural
@@ -256,6 +258,16 @@ As versões seguem `MAJOR.MINOR.PATCH`:
 
 O texto sem versão anterior a 2026-10-18 conta como **1.0.0**.
 
+- **5.0.0 (2026-12-23):** o contrato 4.7 e a resiliência 5.5 proíbem a execução
+  sem plano válido ([#1212](https://github.com/A11yDevs/acessilia/issues/1212),
+  DN-01 na [#1068](https://github.com/A11yDevs/acessilia/issues/1068); decisão do
+  mantenedor de 2026-12-23, registrada em
+  [#1237](https://github.com/A11yDevs/acessilia/pull/1237)).
+  Timeout do planejador, problema inválido ou queda do planejador agora fazem o
+  job falhar, com a causa registrada. Isso retira as três saídas anteriores:
+  execução sem plano, execução determinística e troca automática para o
+  planejador interno. A regra muda de sentido e, portanto, exige uma versão
+  maior. O código já se comportava assim; nenhum código muda.
 - **4.0.0 (2026-12-14):** a P2, a P3 e o princípio 2.5 são emendados pela
   [ADR-0028](adr/0028-operational-execution-in-the-toolbox.pt-br.md) (#1219, #1068):
   a Toolbox passa a ser dona do runtime operacional, o SDK mantém contratos e

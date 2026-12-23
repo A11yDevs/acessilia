@@ -155,6 +155,19 @@ essa API no gate estrito, com motor injetado (E1.2b,
 [ADR 0026](../../docs/adr/0026-strict-canonical-export-gate.pt-br.md)).
 Serializadores puros mantêm fallback e snapshots dos exports inalterados.
 
+**Exclusão documentada: `block.children`** ([#1106](https://github.com/A11yDevs/acessilia/issues/1106),
+D2; decisão do mantenedor de 2026-12-23, registrada em
+[#1237](https://github.com/A11yDevs/acessilia/pull/1237)).
+
+- **O que não é verificado:** o schema declara o `children` de um bloco como um
+  array sem restrição sobre os itens, então o gate de exportação aceita qualquer
+  valor ali. Passar no gate não é evidência de que os blocos aninhados são válidos.
+- **Alcance:** somente este campo. O `children` de uma seção é validado como seções.
+- **Motivo:** restringir os itens agora poderia recusar documentos que hoje são
+  exportados.
+- **Condição de saída:** a versão 0.4.0 restringe os itens, com um plano de
+  compatibilidade. A versão 0.3.0 só documenta a exclusão; o schema não muda.
+
 ### Walker de exportação (`docstruct.export.walk`)
 
 Adicionado na 0.5.1 para a [#371, E1.6](https://github.com/A11yDevs/acessilia/issues/371).

@@ -154,6 +154,20 @@ uses this API as a strict export gate with its injected engine (E1.2b,
 [ADR 0026](../../docs/adr/0026-strict-canonical-export-gate.md)). Pure serializers
 retain their fallback behavior and existing export snapshots stay unchanged.
 
+**Documented exclusion: `block.children`** ([#1106](https://github.com/A11yDevs/acessilia/issues/1106),
+D2; maintainer decision of 2026-12-23, recorded in
+[#1237](https://github.com/A11yDevs/acessilia/pull/1237)).
+
+- **What is not checked:** the schema declares a block's `children` as an array
+  with no constraint on its items, so the export gate accepts any value there.
+  Passing the gate is not evidence that nested blocks are valid.
+- **Scope:** this field only. A section's `children` are validated as sections.
+- **Reason:** constraining the items now could reject documents that are
+  exported today.
+- **Exit condition:** the 0.4.0 release constrains the items, with a
+  compatibility plan. The 0.3.0 release only documents the exclusion; the schema
+  does not change.
+
 ### Export walker (`docstruct.export.walk`)
 
 Added in 0.5.1 for [#371, E1.6](https://github.com/A11yDevs/acessilia/issues/371).

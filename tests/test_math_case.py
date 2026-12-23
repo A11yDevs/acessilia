@@ -8,8 +8,10 @@ import json
 
 import pytest
 
+from acessilia_sdk.toolbox import provider_default
 from scripts.bench import math_case
 from scripts.bench.dataset_reference import EvaluationSelection
+from scripts.bench.formula_chain import Crop, FormulaChain, Recognition, Speech, Step
 
 ROWS = [
     {"id": "p1-d01", "page": "1", "kind": "display", "expected_latex": r"s(t) = \frac{1}{2} a t^2"},
@@ -654,19 +656,12 @@ def test_compare_exits_on_differences_only_and_writes_its_report(tmp_path, capsy
     assert "differences: **1**" in capsys.readouterr().out
 
 
-# ── formulas (SDK formula_chain) ──
+# ── formulas (atomic capabilities) ──
 
 
-def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
+def test_formulas_command_evaluates_display_formulas_via_the_atomic_capabilities(
     tmp_path, monkeypatch, capsys
 ) -> None:
-    from acessilia_sdk.operations.formula import (
-        FormulaChain,
-        FormulaCrop,
-        FormulaRecognition,
-        FormulaSpeech,
-        Step,
-    )
     from acessilia_sdk.toolbox.clients.math import (
         MathRecognition,
         RecognitionCandidate,
@@ -728,12 +723,12 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
     ):
         seen_calls.append((page_number, box, recognize_provider, transform_provider, language))
         if box is None:
-            return FormulaChain(FormulaCrop(None, page_number, reason="no usable box"), None, "", None)
-        crop = FormulaCrop(
+            return FormulaChain(Crop(None, page_number, reason="no usable box"), None, "", None)
+        crop = Crop(
             b"\x89PNG", page_number, (10.0, 20.0, 110.0, 60.0),
             step=Step("pdf.render", "pymupdf-pdf", {"page_number": page_number}),
         )
-        recognition = FormulaRecognition(
+        recognition = Recognition(
             MathRecognition(
                 outcome="recognized",
                 candidates=(
@@ -756,7 +751,7 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
                 {"language": language},
             ),
         )
-        speech = FormulaSpeech(
+        speech = Speech(
             "<math><mfrac/></math>",
             "s of t equals half a t squared",
             (
@@ -789,6 +784,8 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
     assert "| Display formulas found | 100.0% |" in output
     assert "| Display CDM (mean) | 100.0 |" in output
     report = json.loads((out_dir / "scorecard.json").read_text(encoding="utf-8"))
+    config = json.loads((out_dir / "run-metadata.json").read_text(encoding="utf-8"))
+    assert config["configuration"]["recognize_provider"] == "rapid-latex-ocr"
     assert report["summary"]["display_with_mathml"] == 50.0
     assert report["summary"]["display_with_speech"] == 50.0
     assert report["summary"]["display_methods"] == {"math.recognize": 1, "extractor": 1}
@@ -800,10 +797,39 @@ def test_formulas_command_evaluates_display_formulas_via_sdk_formula_chain(
     ] == ["pdf.render", "math.recognize", "math.convert", "math.verbalize"]
 
 
+@pytest.mark.parametrize(
+    ("option", "variable", "expected"),
+    [
+        ("from-option", "from-variable", "from-option"),
+        (None, "from-variable", "from-variable"),
+        (None, None, provider_default("toolbox_math_recognize_v2_provider")),
+    ],
+    ids=["option", "variable", "default"],
+)
+def test_formulas_command_records_the_provider_it_used(
+    tmp_path, monkeypatch, option, variable, expected
+) -> None:
+    monkeypatch.delenv("TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER", raising=False)
+    if variable is not None:
+        monkeypatch.setenv("TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER", variable)
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.7\n")
+    monkeypatch.setattr(math_case, "resolve_case", lambda *_args, **_kwargs: ([], {}, {}))
+    monkeypatch.setattr(
+        math_case, "run_formula_evaluation", lambda *_args, **_kwargs: {"sections": []}
+    )
+    out = tmp_path / "out"
+    override = ["--recognize-provider", option] if option else []
+
+    math_case.main(["formulas", "--pdf", str(pdf), "--out", str(out), *override])
+
+    metadata = json.loads((out / "run-metadata.json").read_text(encoding="utf-8"))
+    assert metadata["configuration"]["recognize_provider"] == expected
+
+
 def test_run_formula_evaluation_handles_provenance_shapes_and_page_coercion(
     tmp_path, monkeypatch
 ) -> None:
-    from acessilia_sdk.operations.formula import FormulaChain, FormulaCrop
     from scripts.bench import toolbox
 
     pdf = tmp_path / "doc.pdf"
@@ -844,7 +870,7 @@ def test_run_formula_evaluation_handles_provenance_shapes_and_page_coercion(
 
     def fake_chain(source, *, page_number, box, **_kwargs):
         seen_pages.append(page_number)
-        return FormulaChain(FormulaCrop(None, page_number, reason="stub"), None, "", None)
+        return FormulaChain(Crop(None, page_number, reason="stub"), None, "", None)
 
     monkeypatch.setattr(toolbox, "run_formula_chain", fake_chain)
 
@@ -861,7 +887,6 @@ def test_run_formula_evaluation_handles_provenance_shapes_and_page_coercion(
 def test_run_formula_evaluation_degrades_on_invalid_input_and_stops_after_outage(
     tmp_path, monkeypatch
 ) -> None:
-    from acessilia_sdk.operations.formula import FormulaChain, FormulaCrop
     from acessilia_sdk.toolbox.errors import (
         ToolboxInvalidInput,
         ToolboxProviderUnavailable,
@@ -898,7 +923,7 @@ def test_run_formula_evaluation_degrades_on_invalid_input_and_stops_after_outage
         if calls == 1:
             raise ToolboxInvalidInput("bad crop")
         if calls == 2:
-            return FormulaChain(FormulaCrop(b"\x89PNG", page_number, (10.0, 20.0, 110.0, 60.0)), None, "b_rec", None)
+            return FormulaChain(Crop(b"\x89PNG", page_number, (10.0, 20.0, 110.0, 60.0)), None, "b_rec", None)
         raise ToolboxProviderUnavailable("down")
 
     monkeypatch.setattr(toolbox, "run_formula_chain", fake_chain)

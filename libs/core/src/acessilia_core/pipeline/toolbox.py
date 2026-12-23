@@ -2,8 +2,8 @@
 
 ``_source_artifact_id`` decides whether the extractor's stored source can be
 referenced instead of uploaded; ``_toolbox_render`` binds the run's
-``ToolboxConfig`` to ``ToolboxPdfClient.render``, and ``_toolbox_formula_crop`` to the SDK's
-``crop_formula_region`` (ADR-0017, #470 phase 3). The pipeline also accepts
+``ToolboxConfig`` to ``ToolboxPdfClient.render``, and ``_toolbox_formula_crop`` does the
+same for a formula's region with ``pdf.render@3`` (#1131, #1136). The pipeline also accepts
 TIFF, BMP, GIF and WebP, which ``pdf.render@2`` does not open
 (``RENDER_MEDIA_TYPES``), and there is no local fallback (ADR-0003).
 
@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_sdk.toolbox.clients.pdf import check_renderable
 
 #: Resolution of a formula crop: chips read small subscripts better at 200 dpi.
@@ -28,7 +29,6 @@ _FORMULA_CROP_DPI = 200
 _FORMULA_CROP_MIN_SIDE = 4.0
 
 if TYPE_CHECKING:
-    from acessilia_sdk.operations.formula import FormulaCrop
     from acessilia_sdk.toolbox.clients.pdf import ClipOrigin, RenderedPage
     from docstruct.geometry.boxes import PageBox
 
@@ -134,11 +134,8 @@ def _toolbox_formula_crop(
     they are; the client resends a source the Toolbox lost (``_render_client``).
     What to do with a failure is the caller's decision.
 
-    ``FormulaCrop`` is the result type the enrichment reads (it stays in the
-    deprecated SDK alias until that module is removed); this function calls
-    no deprecated operation.
+    ``FormulaCrop`` is the core's own result type, which the enrichment reads.
     """
-    from acessilia_sdk.operations.formula import FormulaCrop
     from acessilia_sdk.runtime import run_sync
     from acessilia_sdk.toolbox.clients.pdf import RENDER_CLIP_POLICY
     from docstruct.geometry.boxes import best_effort_clip

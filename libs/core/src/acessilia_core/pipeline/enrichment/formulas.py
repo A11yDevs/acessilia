@@ -75,11 +75,11 @@ from acessilia_core.pipeline.enrichment.formula_recording import (
     _record_formula_recognition,
     _TextLayerGate,
 )
+from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
 from acessilia_core.ports import RegionCache
 from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
-from acessilia_sdk.operations.formula import FormulaCrop
 from acessilia_sdk.toolbox.clients.math import (
     RECOGNIZE_LEGITIMATE_ABSENCE,
     MathRecognition,
@@ -108,8 +108,8 @@ def _formula_recognition_crop(
     ``region_crop`` is reused when present, so a restored or resumed manifest
     does not pay another render; in the normal flow region inspection runs
     after planning, so a formula reaches this function without one (unless
-    its text normalizes to empty). Everything else is the SDK's
-    ``crop_formula_region`` on the element's provenance box (ADR-0017).
+    its text normalizes to empty). Everything else is
+    ``_toolbox_formula_crop`` on the element's provenance box.
 
     The crop carries the artifact the Toolbox stored, which is what
     ``math.recognize@2`` takes by reference, and the bytes as well, which is
