@@ -41,7 +41,20 @@ jobs:
             --output-file requirements-audit.txt
 
       - name: Audit known vulnerabilities
-        run: uvx pip-audit --requirement requirements-audit.txt
+        # The one recorded exception. CVE-2026-137940 (pillow) crashes an
+        # ImageMath division by -1 on a crafted image. No release fixes it, and
+        # this repository does not use ImageMath. After the date the advisory
+        # is reported again: upgrade pillow, or review the exception.
+        env:
+          IGNORED_ADVISORY: CVE-2026-137940
+          IGNORED_THROUGH: "2027-01-22"
+        run: |
+          ignore=()
+          if [[ ! "$(date -u +%F)" > "$IGNORED_THROUGH" ]]; then
+            echo "::warning::$IGNORED_ADVISORY is ignored through $IGNORED_THROUGH"
+            ignore=(--ignore-vuln "$IGNORED_ADVISORY")
+          fi
+          uvx pip-audit --requirement requirements-audit.txt "${ignore[@]}"
 
   container-scan:
     name: Container image scan
