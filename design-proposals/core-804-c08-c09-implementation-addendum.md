@@ -153,6 +153,7 @@ The Core SDK keeps its strict v2 client and adds an explicit v3 client/result ty
 
 - Capability `math.recognize@2`; `@1` remains unchanged with its existing three providers and 300-second hint.
 - `@2` default provider: `rapid-latex-ocr` per DQ-3. Core selects it through the new version-specific key `toolbox_math_recognize_v2_provider` (default `rapid-latex-ocr`) and passes that provider explicitly; the existing `toolbox_math_recognize_provider` remains the `@1` setting. This avoids changing the `@1` default. The provider registry’s flat `capabilities` list remains registration, not Core selection policy.
+  - *Superseded on 2026-12-23:* the `@2` default is `pp-formulanet`, chosen by the D5 provider comparison (#1068) after the Toolbox bound it to `@2` (A11yDevs/acessilia-toolbox#339). The separate key is unchanged.
 - Provider descriptor stays at configured version `0.1`; the adapter obtains `provider_version` from `/version` and falls back to the descriptor only if the endpoint supplies no verified value. Do not hard-code `1.0.0`.
 - Timeout hint and Rapid provider timeout are both 60 seconds.
 

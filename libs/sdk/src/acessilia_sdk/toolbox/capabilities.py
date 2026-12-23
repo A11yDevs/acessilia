@@ -62,9 +62,11 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_layout_provider": "docling-layout",
     "toolbox_pdf_provider": "pymupdf-pdf",
     "toolbox_math_recognize_provider": "pp-formulanet",
-    # ``math.recognize@2`` is served by rapid-latex-ocr only, and its own key
-    # keeps the ``@1`` default above from moving (#1131, C-08).
-    "toolbox_math_recognize_v2_provider": "rapid-latex-ocr",
+    # ``math.recognize@2`` is served by pp-formulanet and rapid-latex-ocr. Its own
+    # key keeps the ``@1`` default above independent (#1131, C-08). On the 16
+    # display formulas of the math reference case, pp-formulanet read all of them
+    # and rapid-latex-ocr read 10 (#1068, D5).
+    "toolbox_math_recognize_v2_provider": "pp-formulanet",
     "toolbox_math_provider": "math-speech",
     # ``document.math.mark_inline@1`` is served by the docstruct-math
     # composition, not by the formula OCR/convert providers (#1132, C-09).

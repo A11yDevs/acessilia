@@ -7,13 +7,21 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** The default provider of `math.recognize@2` (`toolbox_math_recognize_v2_provider`) is `pp-formulanet` instead of `rapid-latex-ocr` (#1068, D5). It needs a Toolbox that binds `pp-formulanet` to version 2 (A11yDevs/acessilia-toolbox#339); an older one refuses the request. A caller that sets the provider is not affected.
+- **Fixed** `read_normalization` accepts the runtimes the Toolbox publishes for
+  `document.text.normalize@1`: `docstruct-text` 1.1.1 with Docstruct 0.6.3 or
+  0.6.4, besides 1.0.0 with 0.5.8. `SUPPORTED_RUNTIMES` lists the accepted pairs
+  and any other one is still refused. `NormalizationProvenance.provider_version`
+  is the version received, and a different `model_versions.provider` is refused. `PROVIDER_VERSION` and `DOCSTRUCT_VERSION` keep their
+  values and now name only the first supported runtime.
 - **Fixed** `make_client` passes `toolbox_math_recognize_v2_provider` from
   `ToolboxClientConfig.providers` to `ToolboxMathClient`, which ignored it and
   always asked for the default. A configuration that already names a provider
   there now calls it: one that does not serve `math.recognize@2` fails with the
   Toolbox's typed error, and no other provider is tried. A missing or empty key
-  keeps the default (`rapid-latex-ocr`), an explicit `recognize_v2_provider`
+  keeps the default (`pp-formulanet`), an explicit `recognize_v2_provider`
   still wins, and `toolbox_math_recognize_provider` selects only version 1.
+- **Added** `ToolboxDurableClient.confirm_provider` and `toolbox.catalog.published_providers` (#1068): whether the primary endpoint serves one version of a capability with a provider, read from the catalogue. `/v1/providers` names no version, so a snapshot cannot tell.
 - **Added** `ToolboxDurableClient.submission_authority` (#1068): the authority of the primary endpoint when it accepts durable submissions of a capability, confirmed without admitting anything, and `ToolboxAuthorityUnconfirmed` otherwise.
 - **Added** `ToolboxAudioClient` for `audio.synthesize@1` (#643): it uploads the text, forwards the voice and the language, and downloads the verified MP3 artifact the Toolbox stores. The `toolbox_audio_provider` setting defaults to `edge-tts`, and `toolbox_audio_timeout_seconds` is the client's own timeout.
 - **Breaking** `acessilia_sdk.operations.fusion.extract_dual_fused` is a deprecated alias over `document.fusion.candidate@1` (#1136, D-F3-5): the `policy` keyword is removed and a keyword-only `candidate` (`ToolboxFusionCandidateClient`) is required; a call passing `policy=` or omitting `candidate` raises `TypeError`. The candidate runs its `default` strategy; a caller that needs a `FusionPolicy` calls `extract_dual_payloads` and fuses the two payloads itself. It emits `DeprecationWarning` when awaited and is removed when no first-party caller remains and at least one SDK minor release has shipped carrying the deprecation, or at the next SDK major, whichever comes first.
@@ -53,6 +61,15 @@ can see are recorded here, newest first.
   A11yDevs/acessilia-toolbox#311; classifying it keeps the mapping fixture in
   step with that release. No new public error, no change to the existing
   `upload_too_large` semantics, and the SDK contract fixture now pins the pair.
+- **Deprecated** the `formula` and `judge` commands of `python -m acessilia_sdk`
+  (#639, #804). They will be removed in the next major version. Each prints one
+  line on standard error, also shown in its help and when its arguments are
+  invalid, naming the capabilities to call with the Python clients instead: `pdf.render@3`, `math.recognize@2`, `math.convert` and
+  `math.verbalize` for `formula`; `pdf.render@2` and `document.adjudicate.page`
+  for `judge`. The JSON on standard output and the exit codes do not change, and
+  both still run their composition in the SDK. That composition leaves
+  after a minor version has shipped this notice and before gate G04 of the Core
+  0.3.0 release, which may come before the major version; the README's "Deprecated commands" states both steps.
 - **Deprecated** `acessilia_sdk.operations.formula`: `crop_formula_region`,
   `recognize_formula`, `convert_formula`, `verbalize_formula`, `speak_formula`
   and `formula_chain` emit a `DeprecationWarning` when awaited, and otherwise
@@ -60,8 +77,8 @@ can see are recorded here, newest first.
   `ToolboxMathClient.recognize_v2_result`, `convert` and `verbalize` instead;
   no composite capability replaces them. The module imports no docstruct any
   more: its box type is structural and its origin rule is local, pinned
-  against docstruct's own comparison by a test. The `formula` command is
-  unchanged and does not warn. The alias is removed when no first-party caller
+  against docstruct's own comparison by a test. The `formula` command
+  does not emit this warning; its own deprecation is above. The alias is removed when no first-party caller
   remains and at least one SDK minor release has shipped carrying the
   deprecation, or at the next SDK major, whichever comes first; `FormulaCrop`
   and `Step` then move to their own modules. The README states the known
@@ -74,7 +91,8 @@ can see are recorded here, newest first.
   `judge_page` and `page_judgement` emit a `DeprecationWarning` when awaited,
   and otherwise behave as before. Call `ToolboxPdfClient.render` and
   `ToolboxAdjudicateClient.judge_page` instead; no composite capability replaces
-  them. The `judge` command is unchanged and does not warn. The alias is
+  them. The `judge` command does not emit this warning; its own deprecation is
+  above. The alias is
   removed when no first-party caller remains and at least one SDK minor release
   has shipped carrying the deprecation, or at the next SDK major, whichever comes
   first. The README states the known consumers (#1136, D-F3-5).

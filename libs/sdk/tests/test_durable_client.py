@@ -15,7 +15,12 @@ import respx
 from acessilia_sdk.toolbox import parse_endpoints
 from acessilia_sdk.toolbox.clients import ToolboxDurableClient
 from acessilia_sdk.toolbox.clients.durable import DurableOutcome, DurableResult
-from acessilia_sdk.toolbox.errors import ToolboxAuthorityUnconfirmed
+from acessilia_sdk.toolbox.errors import (
+    ToolboxAuthorityUnconfirmed,
+    ToolboxContractViolation,
+    ToolboxError,
+    ToolboxProviderUnavailable,
+)
 
 PRIMARY = "http://durable-a.test"
 SECONDARY = "http://durable-b.test"
@@ -307,3 +312,57 @@ async def test_submission_authority_without_a_durable_store_sends_no_submission(
     with pytest.raises(ToolboxAuthorityUnconfirmed):
         await _client().submission_authority("math.recognize")
     assert route.call_count == 0
+
+
+# -- whether the endpoint serves the version with the provider (#1068) --------
+
+CATALOGUE = "/v1/capabilities"
+REGISTERED = ["docling-math", "pp-formulanet", "rapid-latex-ocr"]
+
+
+def _published(version: int, bound: list[str], registered: list[str] = REGISTERED) -> dict:
+    return {"id": "math.recognize", "version": version, "providers": registered,
+            "declared_providers": bound}
+
+
+async def _confirm(**kwargs) -> None:
+    await _client(**kwargs).confirm_provider(
+        "math.recognize", version=2, provider="pp-formulanet"
+    )
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_confirm_provider_reads_only_the_primary_catalogue() -> None:
+    route = respx.get(PRIMARY + CATALOGUE).respond(
+        200, json=[_published(1, ["docling-math"]), _published(2, ["pp-formulanet"])]
+    )
+    await _confirm(secondary=True)
+    assert route.call_count == 1 and len(respx.calls) == 1
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("entries", [
+    [_published(1, REGISTERED), _published(2, ["rapid-latex-ocr"])],
+    [_published(2, ["pp-formulanet"], ["rapid-latex-ocr"])],
+    [_published(1, REGISTERED)],
+    [{"id": "math.recognize", "version": 2}],
+    [],
+], ids=["bound-to-version-1", "not-registered", "no-version-2", "no-lists", "empty"])
+async def test_confirm_provider_refuses_what_the_version_does_not_serve(entries) -> None:
+    respx.get(PRIMARY + CATALOGUE).respond(200, json=entries)
+    with pytest.raises(ToolboxProviderUnavailable, match="math.recognize@2"):
+        await _confirm()
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("answer, error", [
+    (httpx.Response(200, json={}), ToolboxContractViolation),
+    (httpx.Response(500, json={"code": "internal_error"}), ToolboxError),
+], ids=["not-a-list", "unreadable"])
+async def test_confirm_provider_fails_closed_without_a_catalogue(answer, error) -> None:
+    respx.get(PRIMARY + CATALOGUE).mock(return_value=answer)
+    with pytest.raises(error):
+        await _confirm()

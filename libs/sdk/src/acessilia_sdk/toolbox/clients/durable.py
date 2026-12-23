@@ -36,6 +36,7 @@ from acessilia_sdk.toolbox.authority import (
     confirm_authority,
     probe_authority,
 )
+from acessilia_sdk.toolbox.catalog import published_providers
 from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
 from acessilia_sdk.toolbox.clients._durable_cancel import (
     DURABLE_STATES,
@@ -45,7 +46,11 @@ from acessilia_sdk.toolbox.clients._durable_cancel import (
     CancelEvidence,
     cancel_bound_operation,
 )
-from acessilia_sdk.toolbox.errors import ToolboxAuthorityUnconfirmed, ToolboxError
+from acessilia_sdk.toolbox.errors import (
+    ToolboxAuthorityUnconfirmed,
+    ToolboxError,
+    ToolboxProviderUnavailable,
+)
 from acessilia_sdk.toolbox.operation import (
     ATTEMPT_ID_HEADER,
     AUTHORITY_ID_HEADER,
@@ -167,6 +172,20 @@ class ToolboxDurableClient(ToolboxCapabilityClient):
                 f"(http {response.status_code} {code or ''})"
             )
         return authority
+
+    async def confirm_provider(self, capability_id: str, *, version: int, provider: str) -> None:
+        """Raise unless the primary endpoint serves ``capability_id@version`` with ``provider``.
+
+        Reads the published catalogue and submits nothing. Raises
+        :class:`ToolboxProviderUnavailable` when the provider is not one of
+        :func:`published_providers`, and another :class:`ToolboxError` when the
+        catalogue cannot be read.
+        """
+        http, base_url = self._bound()
+        if provider not in await published_providers(http, capability_id, version):
+            raise ToolboxProviderUnavailable(
+                f"{base_url} does not serve {capability_id}@{version} with provider {provider}"
+            )
 
     async def submit(
         self,
