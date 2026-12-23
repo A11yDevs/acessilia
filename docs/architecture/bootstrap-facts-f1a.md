@@ -63,6 +63,33 @@ the rescue of a lost block restores an element (RV-06).
 - **`separate_equation_number`,** which the enrichment still applies to the
   formulas it reads.
 
+## The closed list before the first plan
+
+`acessilia_core.planning.preparation` holds the only capabilities a run may
+execute before its first plan, and `tests/test_preparation_guard.py` runs the
+whole pipeline up to that point to check it:
+
+| Capability | Allowed requests |
+| --- | --- |
+| `media.inspect`, `document.fusion.candidate`, `document.structure.arrange` | any |
+| `document.structure.extract` | only the source, language, provider, version and cache option; no provider parameters, which could ask for recognition |
+| `document.structure.repair` | `dry_run: true` |
+| `document.text.repair_unicode` | `mode: detect` |
+| `document.visual.context` | `operation: analyze_ownership` |
+
+A durable submission (`:submit`) follows the same rules as a call. Reads,
+uploading the source and cancelling an operation execute nothing and are
+allowed; any other request fails. A model call fails. A
+Docstruct call in the Core fails too, unless its module only holds a contract or
+the call is in `tests/fixtures/preparation_docstruct_pending.json`, which names
+the caller and the task that removes it and only shrinks. The largest one is the
+local fusion of a dual run, used while
+`FUSION_CANDIDATE_TOOLBOX_ENABLED` is off.
+
+The rule for a new entry: before the plan only what obtains or represents the
+original content is allowed. Recognizing, describing, correcting or judging
+content takes a plan.
+
 ## Failure and resume
 
 There is no local fallback (ADR-0032, MG-07). A refused, cancelled, unavailable
@@ -110,5 +137,6 @@ out of the identities; any other provider takes part in them.
 - `libs/core/tests/test_manifest_characterization.py`,
   `test_manifest_slides_characterization.py` and `tests/test_slides.py`: the
   whole manifest.
+- `tests/test_preparation_guard.py`: the closed list.
 - `tests/test_core_process_recovery.py`, `tests/test_automatic_recovery.py` and
   `tests/test_differential_resume.py`: a killed, recovered and resumed job.
