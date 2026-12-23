@@ -868,6 +868,33 @@ def test_the_security_audit_pins_uv_and_checks_the_lock() -> None:
     assert "uv export --locked" in steps["Export locked dependencies"]["run"]
 
 
+@pytest.mark.parametrize(
+    ("today", "ignored"),
+    [("2026-12-23", True), ("2027-01-22", True), ("2027-01-23", False), ("2028-01-01", False)],
+)
+def test_the_audit_exception_covers_one_advisory_until_its_date(tmp_path, today, ignored) -> None:
+    """After the date the audit runs without the exception, so it fails again."""
+    workflow = yaml.safe_load(SECURITY.read_text(encoding="utf-8"))
+    (audit,) = [
+        step for step in workflow["jobs"]["dependency-audit"]["steps"]
+        if step.get("name") == "Audit known vulnerabilities"
+    ]
+    for name, body in {"date": f"echo {today}", "uvx": 'echo "uvx $*"; exit 7'}.items():
+        command = tmp_path / name
+        command.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        command.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", audit["run"]],
+        env={**audit["env"], "PATH": f"{tmp_path}:/usr/bin:/bin"},
+        capture_output=True, text=True, check=False,
+    )
+    expected = "uvx pip-audit --requirement requirements-audit.txt"
+    if ignored:
+        expected += " --ignore-vuln CVE-2026-137940"
+    assert result.stdout.splitlines()[-1] == expected, result.stderr
+    assert result.returncode == 7  # the audit's own verdict still decides
+
+
 def test_the_container_scan_runs_for_release_pulls_and_pushes() -> None:
     """The scan is scoped to release pulls; pushes and schedules still scan.
 
