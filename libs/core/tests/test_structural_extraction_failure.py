@@ -21,6 +21,7 @@ from acessilia_core.pipeline import (
     orchestrator as pddl,
     preflight as pipeline_preflight,
 )
+from acessilia_core.pipeline.extraction import StructuralExtractionError
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox import ToolboxProviderUnavailable, ToolboxUnavailable
 
@@ -52,7 +53,7 @@ async def test_toolbox_failure_becomes_an_explicit_job_error(monkeypatch, tmp_pa
 
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", must_not_run)
 
-    with pytest.raises(pddl.StructuralExtractionError) as info:
+    with pytest.raises(StructuralExtractionError) as info:
         await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
 
     message = str(info.value)
@@ -73,7 +74,7 @@ async def test_translated_message_keeps_both_placeholders(tmp_path):
 
     token = i18n.set_request_locale("pt_BR")
     try:
-        with pytest.raises(pddl.StructuralExtractionError) as info:
+        with pytest.raises(StructuralExtractionError) as info:
             await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
     finally:
         i18n.reset_request_locale(token)

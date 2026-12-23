@@ -57,10 +57,7 @@ from acessilia_core.pipeline.enrichment.pictures import (
     _prepare_pictures,
     media_facts_from_inspection,
 )
-from acessilia_core.pipeline.extraction import (  # noqa: F401  (the error is re-exported)
-    StructuralExtractionError,
-    extract_structure,
-)
+from acessilia_core.pipeline.extraction import extract_structure
 from acessilia_core.pipeline.handlers.registry import bind_run, build_method_registry
 from acessilia_core.pipeline.obligations import (
     _blocks_delivery,
