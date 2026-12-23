@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from core_config_support import core_config
 from fusion_candidate_support import (
+    PUBLISHED_DOCSTRUCT_VERSION,
     case as fixture_case,
     exchange_for,
     extraction_envelope,
@@ -70,9 +71,9 @@ def _config(tmp_path: Path):
     )
 
 
-def _provider(item=ITEM):
+def _provider(item=ITEM, docstruct=PUBLISHED_DOCSTRUCT_VERSION):
     def provide(invocation):
-        request, encoded = exchange_for(item)
+        request, encoded = exchange_for(item, docstruct=docstruct)
         return FusionCandidateExchange(
             request=request,
             result=encoded,
@@ -199,11 +200,12 @@ def test_bootstrap_does_not_adopt_the_candidate(tmp_path):
     assert result["fusion_candidate"]["status"] == "fused"
 
 
+@pytest.mark.parametrize("docstruct", fc.SUPPORTED_DOCSTRUCT_VERSIONS)
 def test_handler_adopts_the_verified_candidate_and_records_distinct_evidence(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, docstruct
 ):
     config = _config(tmp_path)
-    source, result = _run_extractor(tmp_path, config, _provider())
+    source, result = _run_extractor(tmp_path, config, _provider(docstruct=docstruct))
     manifest = _manifest(source, result, config)
 
     def forbidden(*_args, **_kwargs):
@@ -228,6 +230,29 @@ def test_handler_adopts_the_verified_candidate_and_records_distinct_evidence(
         "record"
     ]["evidence"]
     assert adoption["payload_artifact"] == outcome.artifacts[0].id
+    recorded = adoption["candidate"]["evidence"]["binding"]
+    assert recorded == result["fusion_candidate"]["binding"]
+    assert recorded["versions"]["docstruct"] == docstruct
+
+
+def test_a_core_without_the_producer_version_refuses_the_retained_candidate(
+    tmp_path, monkeypatch
+):
+    """A Core rolled back below 0.6.4 support fails the job; it never fuses again."""
+    config = _config(tmp_path)
+    source, result = _run_extractor(tmp_path, config, _provider(docstruct="0.6.4"))
+    manifest = _manifest(source, result, config)
+    monkeypatch.setattr(fc, "SUPPORTED_DOCSTRUCT_VERSIONS", ("0.6.3",))
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("a refused retained candidate fell back to local fusion")
+
+    monkeypatch.setattr(fusion_handlers, "_run_extract_fused", forbidden)
+    with pytest.raises(fc.FusionCandidateBindingError):
+        fusion_handlers._handle_dual_provider_fusion_method(
+            manifest, "o-fuse", config=config, ports=RunPorts.none()
+        )
+    assert manifest.elements[0].text == PRIMARY_TEXTS[0]
 
 
 def test_present_but_corrupt_candidate_never_falls_back_locally(

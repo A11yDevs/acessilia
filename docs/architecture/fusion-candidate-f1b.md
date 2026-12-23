@@ -29,7 +29,8 @@ transport or a public contract.
 The reader mirrors PR #266 rather than extending it:
 
 - contract `fusion-candidate@1`, composition revision `fusion-candidate/1.0.0`,
-  Docstruct `0.6.0`;
+  Docstruct `0.6.0`, as delivered in F1b (see
+  [Current compatibility](#current-compatibility) for the versions in force);
 - the single supported opaque strategy name `"default"`; Core never sees or
   chooses an individual `FusionPolicy` field;
 - `mode` `"mono"` or `"dual"`, candidate `status` `"single-source"` or
@@ -49,6 +50,29 @@ The reader mirrors PR #266 rather than extending it:
 its inner digests and shape, and `verify_fusion_candidate` additionally binds it
 to a request, its sources and an independently retained result digest. Warm
 verification never recomputes fusion.
+
+## Current compatibility
+
+The rest of this document records the F1b slice; this section is kept current.
+
+| Core | Composition | Candidate from Docstruct 0.6.3 | Candidate from Docstruct 0.6.4 |
+| --- | --- | --- | --- |
+| Before #1247 | `fusion-candidate/1.0.1` | accepted | refused |
+| From #1247 | `fusion-candidate/1.0.1` | accepted | accepted |
+
+- **Recovery.** A retained candidate is verified and adopted without another
+  execution, whichever accepted version produced it. Its fingerprints and
+  producer version are kept in the evidence.
+- **Provenance.** The versions in the answer's `provenance.model_versions` must
+  match `binding.versions`. A disagreement is refused before anything is stored.
+- **Deployment.** The Core that accepts 0.6.4 must be running before the Toolbox
+  moves to 0.6.4. Merging the pull requests does not ensure that.
+- **Rollback of the Toolbox** to 0.6.3 needs nothing from the Core.
+- **Rollback of the Core** below #1247 strands every job that retains a 0.6.4
+  candidate: the older reader refuses it, even if the Toolbox went back too. Roll
+  the Toolbox back first, finish or cancel the pending dual-provider jobs, and only
+  then roll the Core back. A job that the older reader refuses must be
+  processed again from its source.
 
 ## Candidate, primary result and adoption
 
