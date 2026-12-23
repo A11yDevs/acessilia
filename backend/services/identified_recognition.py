@@ -39,7 +39,7 @@ import asyncio
 import hashlib
 import tempfile
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -66,17 +66,16 @@ from acessilia_core.operation_delivery import (
 from acessilia_core.remote_call_correlation import call_target_slot
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client, toolbox_endpoints
 from acessilia_sdk.runtime import run_sync
-from acessilia_sdk.toolbox import (
-    ToolboxAuthorityUnconfirmed,
-    ToolboxError,
-    ToolboxOperationCancelled,
-)
+from acessilia_sdk.toolbox import ToolboxError, ToolboxOperationCancelled
+from acessilia_sdk.toolbox.capabilities import provider_default
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxDurableClient
 from acessilia_sdk.toolbox.clients.durable import DurableOutcome, DurableResult
 from acessilia_sdk.toolbox.clients.math import (
     RECOGNIZE_CAPABILITY,
+    RECOGNIZE_V2_VERSION,
     recognition_document,
 )
+from acessilia_sdk.toolbox.config import MATH_RECOGNIZE_V2_PROVIDER_KEY
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     is_automatic_recovery,
@@ -166,7 +165,10 @@ class JobIdentifiedRecognitions:
             return
         if is_automatic_recovery():
             raise ToolboxRecoveryRequired("journal_correlation_unavailable")
-        authority = run_sync(self._submission_authority()) if missing else None
+        authority = (
+            run_sync(self._submission_authority({request.provider for request in missing}))
+            if missing else None
+        )
         for reason in unavailable:
             self._retain(str(call_target_slot(reason.call_id, reason.target_id)), reason)
         for request in missing:
@@ -184,21 +186,34 @@ class JobIdentifiedRecognitions:
 
     async def confirm_supported(self) -> None:
         """Raise ``IdentifiedRecognitionUnsupported`` unless the Toolbox accepts
-        durable submissions and the job's local wait has room for one; admits
-        and writes nothing."""
+        durable submissions, serves the version with the job's provider and the
+        job's local wait has room for one; admits and writes nothing."""
         wait = self._toolbox.timeout_seconds
         if wait <= MIN_SUBMIT_SECONDS:
             raise IdentifiedRecognitionUnsupported(
                 f"TOOLBOX_TIMEOUT_SECONDS is {wait:g} and must be more than "
                 f"{MIN_SUBMIT_SECONDS:g}: a submission would never be started"
             )
-        await self._submission_authority()
+        provider = self._toolbox.providers.get(MATH_RECOGNIZE_V2_PROVIDER_KEY)
+        await self._submission_authority(
+            {provider or provider_default(MATH_RECOGNIZE_V2_PROVIDER_KEY)}
+        )
 
-    async def _submission_authority(self) -> str:
+    async def _submission_authority(self, providers: Collection[str]) -> str:
+        """The authority to submit to, once it is known to serve ``providers``.
+
+        A submission it refuses would leave a reserved identity and a suspended
+        job, and the pilot has no other reader to fall back to.
+        """
         client = self._client(ToolboxDurableClient)
         try:
-            return await client.submission_authority(RECOGNIZE_CAPABILITY)
-        except ToolboxAuthorityUnconfirmed as exc:
+            authority = await client.submission_authority(RECOGNIZE_CAPABILITY)
+            for provider in providers:
+                await client.confirm_provider(
+                    RECOGNIZE_CAPABILITY, version=RECOGNIZE_V2_VERSION, provider=provider
+                )
+            return authority
+        except ToolboxError as exc:
             raise IdentifiedRecognitionUnsupported(str(exc)) from exc
         finally:
             await client.close()
