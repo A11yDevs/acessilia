@@ -193,17 +193,23 @@ class RunCheckpoints:
         return start_in_contract(extracted, contract)
 
     def _recorded_contract(self) -> type[ProcessingManifest] | None:
-        """The contract of the job's first saved manifest, reusable or not."""
+        """The one contract of every manifest the job saved, reusable or not."""
         if self._checkpoints is None:
             return None
+        recorded: type[ProcessingManifest] | None = None
         for phase in MANIFEST_PHASES:
             payload = self._checkpoints.load(phase)
             if payload is not None:
                 try:
-                    return manifest_contract(payload.get("manifest"), origin=ManifestOrigin.CORE_CHECKPOINT)
+                    contract = manifest_contract(payload.get("manifest"), origin=ManifestOrigin.CORE_CHECKPOINT)
                 except ManifestContractError as exc:
                     raise CheckpointContractError(str(exc)) from exc
-        return None
+                if recorded is not None and contract is not recorded:
+                    raise CheckpointContractError(
+                        f"the {phase} checkpoint is a {contract.__name__}; the job uses {recorded.__name__}"
+                    )
+                recorded = contract
+        return recorded
 
     def accept(self, phase: str) -> None:
         """Record that the caller adopted the checkpoint of ``phase`` (#944).

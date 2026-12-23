@@ -182,16 +182,26 @@ async def test_a_job_that_ends_between_two_phases_resumes_in_one_contract(pipeli
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fusion", ["same", "changed"])
-async def test_an_unknown_recorded_contract_is_never_replaced(pipeline, fusion):
-    """Not even when the phase would be redone: a newer version may own the job."""
+@pytest.mark.parametrize("phase", MANIFEST_PHASES[:3])
+@pytest.mark.parametrize(
+    ("identity", "message"),
+    [
+        (("urn:a11y-devs:schema:core-planning-manifest:9.0.0", "9.0.0"), "unknown planning manifest contract"),
+        (IDENTITY[False], "the job uses"),
+    ],
+    ids=["unknown", "mixed"],
+)
+async def test_an_unknown_or_mixed_contract_is_never_replaced(pipeline, fusion, phase, identity, message):
+    """Not even when every phase would be redone: a newer version may own the job."""
     checkpoints = MemoryCheckpoints("job-908")
     first = _config(True)
     await pipeline(first, checkpoints)
-    checkpoints.phases[PHASE_MANIFEST]["manifest"]["$schema"] = "urn:a11y-devs:schema:core-planning-manifest:9.0.0"
+    schema, version = identity
+    checkpoints.phases[phase]["manifest"].update({"$schema": schema, "schema_version": version})
     before = copy.deepcopy(checkpoints.phases)
     other = "off" if first.fusion.mode != "off" else "observe"
 
-    with pytest.raises(CheckpointContractError, match="unknown planning manifest contract"):
+    with pytest.raises(CheckpointContractError, match=message):
         await pipeline(first if fusion == "same" else _changed(first, "fusion", mode=other), checkpoints)
     assert checkpoints.phases == before
 
