@@ -50,7 +50,7 @@ from acessilia_core.hashing import json_sha256
 from acessilia_core.observations import (
     CallBinding,
     CorrelatedObservation,
-    ResultOutcome,
+    DeliveredResult,
 )
 from acessilia_core.planning.commitment_lineage import (
     PILOT_PROFILE,
@@ -276,7 +276,7 @@ def _envelope_problem(request: ConsumptionRequest) -> RejectReason | None:
     """Step 1, before the store is read: the envelope belongs to this unit."""
     if not request.consumption_id.strip():
         return "binding_mismatch"
-    if not isinstance(request.observation.outcome, ResultOutcome):
+    if not isinstance(request.observation.outcome, DeliveredResult):
         # Failure, cancellation and inconclusive outcomes grant no effect.
         return "not_a_result"
     if not request.unit.accepts_call(request.observation.call):

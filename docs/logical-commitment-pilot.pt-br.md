@@ -70,7 +70,8 @@ teto(fórmulas / VISION_CONCURRENCY) x (2 x (TOOLBOX_RETRIES + 1) + 1) x TOOLBOX
 ```
 
 Cada fórmula pode usar todas as tentativas de gerar o recorte, todas as de
-armazená-lo e uma espera pela operação. Com os padrões (2, 1 e 3600 s), uma
+armazená-lo e uma espera pela operação. A espera já inclui armazenar o recorte;
+a conta é, de propósito, um limite superior. Com os padrões (2, 1 e 3600 s), uma
 obrigação de até 66 fórmulas cabe em sete dias. Uma maior é recusada com
 `window_exceeded`; reduza `TOOLBOX_TIMEOUT_SECONDS` para aceitá-la.
 

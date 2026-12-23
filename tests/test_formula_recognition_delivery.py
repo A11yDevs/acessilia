@@ -36,6 +36,7 @@ from tests.core_config_support import core_config
 from tests.pddl_support import build_element, build_manifest, build_obligation
 
 FIXTURES = Path(__file__).resolve().parents[1] / "libs/core/tests/fixtures/correlated-observation/v1/observations.json"
+FIXTURES_V1_1 = FIXTURES.parents[1] / "v1.1/observations.json"
 
 
 class Delivery:
@@ -52,8 +53,8 @@ class Delivery:
         self.observations.append(observation)
 
 
-def _retained(name="result"):
-    payload = json.loads(FIXTURES.read_text(encoding="utf-8"))[name]
+def _retained(name="result", fixtures=FIXTURES):
+    payload = json.loads(fixtures.read_text(encoding="utf-8"))[name]
     observation = read_correlated_observation(payload)
     return observation, RetainedOperationOutcome(
         observation.call, payload["outcome"], observation.operation.attempt_id, observation.plan_binding,
@@ -64,8 +65,8 @@ def _journal(observation):
     slot, fingerprint = operation_call_binding(observation.call)
     journal.reserve(
         observation.task_id, str(slot), authority=observation.operation.authority_id,
-        capability="math.recognize@1", request_fingerprint=fingerprint,
-        candidate_operation_id=observation.operation.operation_id, verify_authority=True,
+        capability=f"math.recognize@{observation.call.capability_version}",
+        request_fingerprint=fingerprint, candidate_operation_id=observation.operation.operation_id, verify_authority=True,
     )
     journal.mark_submitted(
         observation.task_id, str(slot), observation.operation.operation_id,
@@ -114,43 +115,19 @@ def _run(manifest, ports):
     )
 
 
-RECOGNITION_V2_PAYLOAD = {
-    "contract": "math-recognition@2",
-    "outcome": "recognized",
-    "candidates": [
-        {"latex": "x^2", "confidence": 0.9, "text_layer_agreement": None}
-    ],
-    "equation_number": {"label": "", "stripped_latex": ""},
-    "provenance": {
-        "capability": "math.recognize",
-        "capability_version": 2,
-        "provider": "rapid-latex-ocr",
-        "provider_version": "0.1",
-        "docstruct_version": "0.6.2",
-        "cache_hit": False,
-        "recognition_mode": "remote_ocr",
-    },
-}
-
-
-@pytest.mark.parametrize(
-    ("version", "payload"),
-    [(1, {"latex": "x^2", "confidence": 0.9}), (2, RECOGNITION_V2_PAYLOAD)],
-    ids=["v1-latex", "v2-recognition"],
-)
-def test_the_retained_reader_binds_both_recognition_versions(version, payload):
+@pytest.mark.parametrize("version", [1, 2], ids=["v1-latex", "v2-recognition"])
+def test_a_retained_result_of_both_versions_is_delivered_in_its_own_envelope(
+    version, manifest, monkeypatch
+):
     """A journal written before the ``@2`` migration stays readable (#1131)."""
-    from acessilia_core.observations.validation import _validate_result
+    original, retained = _retained(fixtures=FIXTURES if version == 1 else FIXTURES_V1_1)
+    delivery = Delivery((retained,))
+    _run(manifest, _ports(_journal(original), delivery, monkeypatch))
 
-    original, retained = _retained("result")
-    observation = original.model_copy(
-        update={
-            "call": retained.call.model_copy(update={"capability_version": version}),
-            "outcome": original.outcome.model_copy(update={"payload": payload}),
-        }
-    )
-
-    _validate_result(observation)  # Both versions, each with its own reader.
+    (observation,) = delivery.observations
+    assert observation.call.capability_version == version
+    assert observation.schema_version == {1: "1.0.0", 2: "1.1.0"}[version]
+    assert observation.outcome == original.outcome
 
 
 def test_the_retained_reader_refuses_another_recognition_version():
@@ -163,9 +140,6 @@ def test_the_retained_reader_refuses_another_recognition_version():
     observation = original.model_copy(
         update={
             "call": retained.call.model_copy(update={"capability_version": 3}),
-            "outcome": original.outcome.model_copy(
-                update={"payload": RECOGNITION_V2_PAYLOAD}
-            ),
         }
     )
 

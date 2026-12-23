@@ -128,6 +128,7 @@ def work_seconds(formulas: int, config: CoreConfig) -> float:
     ``VISION_CONCURRENCY`` formulas run at a time. Each one may use, in
     sequence, every attempt to render its crop, every attempt to store it and
     one local wait for its operation, each ``TOOLBOX_TIMEOUT_SECONDS`` long.
+    The local wait already covers storing the crop, so this is an upper bound.
     """
     rounds = math.ceil(formulas / max(1, config.vision.concurrency))
     calls = 2 * (config.toolbox.retries + 1) + 1

@@ -11,7 +11,9 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from acessilia_core.observations import (
+    MATH_RECOGNITION_CONTRACT,
     OBSERVATION_SCHEMA_ID,
+    RECOGNITION_OBSERVATION_SCHEMA_ID,
     CallBinding,
     ObservationBindingMismatch,
     ObservationContractError,
@@ -22,6 +24,11 @@ from acessilia_core.observations import (
 from acessilia_core.observations.schema import correlated_observation_schema
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/correlated-observation/v1/observations.json").read_text())
+FIXTURE_V1_1 = json.loads(
+    (Path(__file__).parent / "fixtures/correlated-observation/v1.1/observations.json").read_text()
+)
+LATEX_CONTRACT = FIXTURE["result"]["outcome"]["contract"]
+RECOGNITION_CONTRACT = FIXTURE_V1_1["result"]["outcome"]["contract"]
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -259,3 +266,91 @@ def test_result_comparison_distinguishes_json_boolean_from_number_in_received_pr
     payload["outcome"]["provenance"]["received_flag"] = 1
     delivered = read_correlated_observation(payload)
     assert compare_result_deliveries(recorded, delivered) == "conflict"
+
+
+# -- the envelope of ``math.recognize@2`` (1.1.0) ------------------------------
+
+
+def example_v1_1(name="result"):
+    return copy.deepcopy(FIXTURE_V1_1[name])
+
+
+@pytest.mark.parametrize("name", ["result", "reference_result", "failure", "cancelled", "inconclusive"])
+def test_the_recognition_envelope_round_trips_in_its_own_version(name):
+    payload = example_v1_1(name)
+    observation = read_correlated_observation(payload)
+    Draft202012Validator(correlated_observation_schema("1.1.0")).validate(payload)
+    assert observation.model_dump(mode="json", by_alias=True, exclude_unset=True) == payload
+    assert not Draft202012Validator(correlated_observation_schema()).is_valid(payload)
+    assert not Draft202012Validator(correlated_observation_schema("1.1.0")).is_valid(example(name))
+
+
+def test_the_recognition_schema_has_its_own_identity_and_is_synchronized():
+    schema = correlated_observation_schema("1.1.0")
+    assert schema["$id"] == RECOGNITION_OBSERVATION_SCHEMA_ID
+    path = ROOT / "schemas/correlated_observation.v1.1.schema.json"
+    assert json.loads(path.read_text()) == schema
+    assert MATH_RECOGNITION_CONTRACT.model_dump(mode="json") == RECOGNITION_CONTRACT
+
+
+@pytest.mark.parametrize("name", ["result", "reference_result"])
+@pytest.mark.parametrize("build,capability_version,contract", [
+    (example, 1, RECOGNITION_CONTRACT),
+    (example, 2, LATEX_CONTRACT),
+    (example, 2, RECOGNITION_CONTRACT),
+    (example, 3, LATEX_CONTRACT),
+    (example_v1_1, 1, LATEX_CONTRACT),
+    (example_v1_1, 1, RECOGNITION_CONTRACT),
+    (example_v1_1, 2, LATEX_CONTRACT),
+    (example_v1_1, 3, RECOGNITION_CONTRACT),
+])
+def test_an_incompatible_envelope_capability_and_contract_are_refused(
+    build, capability_version, contract, name
+):
+    """Also for a result by reference, where no reader looks at the content."""
+    payload = build(name)
+    payload["call"]["capability_version"] = capability_version
+    payload["outcome"]["contract"] = dict(contract)
+    with pytest.raises(ObservationContractError):
+        read_correlated_observation(payload)
+
+
+@pytest.mark.parametrize("path,value", [
+    ("$schema", OBSERVATION_SCHEMA_ID), ("schema_version", "1.0.0"), ("schema_version", "1.2.0"),
+    ("call.capability_id", "math.convert"),
+    ("outcome.contract.version", "1.0.0"), ("outcome.contract.validator_version", True),
+    ("outcome.contract.validator_id", LATEX_CONTRACT["validator_id"]),
+    ("outcome.payload", {"latex": "x + y"}), ("outcome.payload.outcome", "legitimate_absence"),
+])
+def test_a_recognition_envelope_with_a_wrong_identity_or_document_is_refused(path, value):
+    payload = example_v1_1()
+    change(payload, path, value)
+    with pytest.raises(ObservationContractError):
+        read_correlated_observation(payload)
+
+
+@pytest.mark.parametrize("name", ["failure", "cancelled", "inconclusive"])
+def test_the_recognition_envelope_binds_its_capability_in_every_outcome(name):
+    payload = example_v1_1(name)
+    payload["call"]["capability_version"] = 1
+    with pytest.raises(ObservationContractError):
+        read_correlated_observation(payload)
+    # The first envelope never restricted the call of an outcome without a result.
+    payload = example(name)
+    payload["call"]["capability_version"] = 2
+    assert read_correlated_observation(payload).outcome.kind == name
+
+
+def test_recognition_results_are_compared_only_with_their_own_version():
+    recorded = read_correlated_observation(example_v1_1())
+    assert compare_result_deliveries(recorded, read_correlated_observation(example_v1_1())) == "redelivery"
+    changed = example_v1_1()
+    changed["outcome"]["payload"]["candidates"][0]["latex"] = "x - y"
+    assert compare_result_deliveries(recorded, read_correlated_observation(changed)) == "conflict"
+    with pytest.raises(ObservationBindingMismatch):
+        compare_result_deliveries(recorded, read_correlated_observation(example()))
+    # A copy skips the reader; the comparison still refuses the pair.
+    forged = read_correlated_observation(example()).model_copy(update={"call": recorded.call})
+    for pair in [(recorded, forged), (forged, recorded)]:
+        with pytest.raises(ObservationContractError):
+            compare_result_deliveries(*pair)

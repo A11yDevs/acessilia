@@ -38,6 +38,10 @@ def recognition(latex: str, agreement: float | None = None) -> dict:
     }
 
 
+async def no_time(_call: str) -> None:
+    """The answer comes at once."""
+
+
 class Toolbox:
     """The durable profile: authority, artifacts, ``:submit``, status, result, cancel."""
 
@@ -52,12 +56,20 @@ class Toolbox:
         self.error: dict | None = None
         self.document = recognition("x + y")
         self.before_submit = lambda: None
+        self.spend = no_time
         self.stored: set[str] = set()
         self.submissions: list[str] = []
         self.commands: dict[str, dict] = {}
         self.cancelled: set[str] = set()
         if router is not None:
-            router.route(host="identified.test").mock(side_effect=self._handle)
+            router.route(host="identified.test").mock(side_effect=self._answer)
+
+    async def _answer(self, request: httpx.Request) -> httpx.Response:
+        """The request takes effect when it arrives; the answer may be slow."""
+        response = self._handle(request)
+        name = request.url.path.replace(":", "/").rpartition("/")[2]
+        await self.spend(name if name in {"artifacts", "submit", "result"} else "status")
+        return response
 
     @contextmanager
     def serve(self) -> Iterator[str]:

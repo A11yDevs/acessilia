@@ -77,7 +77,7 @@ class Job:
 
     def __init__(self, url: str = URL, formulas: tuple[str, ...] = FORMULAS, **config: dict[str, Any]) -> None:
         toolbox = {
-            "base_url": url, "base_urls": "", "retries": 0, "timeout_seconds": 5, **config.pop("toolbox", {}),
+            "base_url": url, "base_urls": "", "retries": 0, "timeout_seconds": 60, **config.pop("toolbox", {}),
         }
         self.config = core_config(toolbox=toolbox, **config)
         self.source = settings.data_dir / "upload.pdf"

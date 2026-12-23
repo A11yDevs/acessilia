@@ -9,6 +9,7 @@ submissions and executions the fake saw, and the row the journal kept.
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import contextmanager
 from dataclasses import replace
 from types import SimpleNamespace
@@ -26,7 +27,7 @@ from acessilia_core.identified_recognition import (
     prepare_recognitions,
     recognize_prepared,
 )
-from acessilia_core.observations import PlanBinding
+from acessilia_core.observations import MATH_RECOGNITION_CONTRACT, PlanBinding
 from acessilia_core.operation_delivery import operation_call_binding
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import (
@@ -43,7 +44,7 @@ from backend.services import (
 from backend.services.identified_recognition import JobIdentifiedRecognitions
 from backend.services.run_ports import service_run_ports
 from tests.core_config_support import toolbox_config
-from tests.identified_toolbox_support import IMAGES, URL, Toolbox, recognition
+from tests.identified_toolbox_support import IMAGES, URL, Toolbox, no_time, recognition
 from tests.journal_fault_support import COMMIT, READ, journal_fault
 from tests.pddl_support import build_element, build_manifest
 
@@ -60,6 +61,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(adapter, "DEFAULT_POLL_SECONDS", 0.001)
     monkeypatch.setattr(adapter, "REFUSED_RETRY_SECONDS", 0.001)
+    monkeypatch.setattr(adapter, "MIN_SUBMIT_SECONDS", 0.0)
     journal.reset_migration_cache()
     # The job's extraction already used the journal: the table exists.
     journal.reserve(TASK, "primary", candidate_operation_id="extraction")
@@ -125,6 +127,8 @@ def test_every_formula_is_recognized_once_under_its_journaled_identity(toolbox):
     assert {item.operation.operation_id for item in observations} == set(toolbox.submissions)
     assert len(toolbox.submissions) == 2
     assert all(item.plan_binding == binding for item in observations)
+    assert {item.schema_version for item in observations} == {"1.1.0"}
+    assert observations[0].outcome.contract == MATH_RECOGNITION_CONTRACT
     assert observations[0].outcome.payload["candidates"][0]["latex"] == "x + y"
     assert [row(item).state for item in requests] == ["finished"] * 2
     assert toolbox.commands[row().operation_id] == {
@@ -328,15 +332,17 @@ def test_a_queue_full_until_the_end_of_the_wait_suspends_and_recovery_only_reads
 
     monkeypatch.setattr(JobIdentifiedRecognitions, "_pause", pause)
     monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(adapter, "REFUSED_RETRY_SECONDS", 1.0)
+    monkeypatch.setattr(adapter, "MIN_SUBMIT_SECONDS", 10.0)
     toolbox.refusals = 10_000
     requests = prepare(port(), elements=ELEMENTS[:1])
     with SUSPENDED as suspended:
-        recognize(port(timeout_seconds=0.05), requests)
+        recognize(port(timeout_seconds=50), requests)
     assert suspended.value.reason == "submission_attempt_refused"
     assert suspended.value.http_status == 503 and row().state == "submitted"
 
     attempts, toolbox.refusals = len(toolbox.attempts), 0
-    assert attempts == 6  # at 0, 1, 3, 7, 15 and 31 ms of the 50 ms
+    assert attempts == 6  # at 0, 1, 3, 7, 15 and 31 s of the 50 s
     with restarted() as recovered, SUSPENDED as suspended:
         recognize(recovered, prepare(recovered, no_render, ELEMENTS[:1]))
     assert suspended.value.reason == "operation_not_found"
@@ -471,3 +477,106 @@ def test_retained_inputs_do_not_make_a_job_resumable_and_go_with_it(toolbox):
     assert job_checkpoint.inspect_resumability(TASK) == "absent"
     job_checkpoint.clear(TASK)
     assert port().retained(command().call.call_id, "formula-a") is None
+
+
+# -- one local wait for every call -------------------------------------------
+
+
+class ControlledWait:
+    """The adapter's clock and timeouts, moved only by what each answer costs."""
+
+    def __init__(self, monkeypatch, toolbox, **seconds):
+        self.now = 0.0
+        self.seconds = seconds
+        self.allowed: dict[str, float] = {}
+        monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=lambda: self.now))
+        monkeypatch.setattr(
+            adapter, "asyncio", SimpleNamespace(timeout=self._timeout, sleep=self._sleep)
+        )
+        monkeypatch.setattr(adapter, "MIN_SUBMIT_SECONDS", 10.0)
+        toolbox.spend = self._spend
+
+    def _timeout(self, seconds):
+        self._left, self._scope = seconds, asyncio.timeout(None)
+        return self._scope
+
+    async def _sleep(self, seconds):
+        self.now += seconds
+
+    async def _spend(self, call):
+        self.allowed[call] = self._left
+        cost = self.seconds.get(call, 0.0)
+        if cost < self._left:
+            self.now += cost
+            return
+        self.now += self._left
+        self._scope.reschedule(asyncio.get_running_loop().time())
+        await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize("slow,state,submissions", [
+    ("artifacts", "reserved", 0),
+    ("submit", "submitted", 1),
+    ("status", "submitted", 1),
+    ("result", "submitted", 1),
+])
+def test_a_slow_call_ends_with_the_wait_and_keeps_the_identity(
+    toolbox, monkeypatch, slow, state, submissions
+):
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    reserved = row().operation_id
+    with monkeypatch.context() as patch:
+        wait = ControlledWait(patch, toolbox, **{slow: 10_000.0})
+        with SUSPENDED as suspended:
+            recognize(port(timeout_seconds=100), requests)
+    assert suspended.value.reason == "operation_wait_timeout" and wait.now == 100
+    assert row().operation_id == reserved and row().state == state
+    assert len(toolbox.submissions) == submissions
+
+    toolbox.spend = no_time
+    with restarted() as recovered:
+        (observation,) = recognize(recovered, prepare(recovered, no_render, ELEMENTS[:1]))
+    assert toolbox.submissions == [observation.operation.operation_id] == [reserved]
+
+
+def test_each_call_gets_only_what_the_earlier_ones_left(toolbox, monkeypatch):
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    wait = ControlledWait(monkeypatch, toolbox, artifacts=40.0, submit=30.0, status=20.0, result=5.0)
+    recognize(port(timeout_seconds=100), requests)
+    assert wait.allowed == {"artifacts": 100, "submit": 60, "status": 30, "result": 10}
+    assert wait.now == 95 and row().state == "finished" and len(toolbox.submissions) == 1
+
+
+def test_calls_that_fit_alone_do_not_outlive_the_wait_together(toolbox, monkeypatch):
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    wait = ControlledWait(monkeypatch, toolbox, artifacts=40.0, submit=40.0, status=40.0)
+    with SUSPENDED as suspended:
+        recognize(port(timeout_seconds=100), requests)
+    assert suspended.value.reason == "operation_wait_timeout" and wait.now == 100
+    assert row().state == "submitted" and len(toolbox.submissions) == 1
+
+
+def test_a_submission_is_not_started_at_the_end_of_the_wait(toolbox, monkeypatch):
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    with monkeypatch.context() as patch:
+        ControlledWait(patch, toolbox, artifacts=91.0)  # 9 s left of the 10 s a submission needs
+        with SUSPENDED as suspended:
+            recognize(port(timeout_seconds=100), requests)
+    assert suspended.value.reason == "operation_wait_timeout"
+    assert toolbox.attempts == [] and row().state == "reserved" and row().submitted_at is None
+
+    toolbox.spend = no_time
+    with restarted() as recovered:
+        recognize(recovered, prepare(recovered, no_render, ELEMENTS[:1]))
+    assert len(toolbox.submissions) == 1
+
+
+def test_an_answer_in_slow_pieces_does_not_outlive_the_wait():
+    """An HTTP timeout is per phase, so every piece in time would keep a call open."""
+    async def trickle():
+        while True:
+            await asyncio.sleep(0.001)
+
+    with SUSPENDED as suspended:
+        run_sync(adapter._within(adapter.time.monotonic() + 0.02, trickle))
+    assert suspended.value.reason == "operation_wait_timeout"

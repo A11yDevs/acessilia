@@ -17,6 +17,8 @@ import pytest
 import respx
 
 from acessilia_core.execution.models import StepContext
+from acessilia_core.hashing import json_sha256
+from acessilia_core.observations import MATH_RECOGNITION_CONTRACT
 from acessilia_core.pipeline.enrichment import formula_commitment
 from acessilia_core.pipeline.enrichment.formula_commitment import (
     EFFECT_CONTRACT,
@@ -111,6 +113,14 @@ def test_every_formula_is_committed_once_and_the_manifest_shows_the_record(toolb
         assert (item["plan_id"], item["step_index"], item["plan_basis_revision"]) == (
             job.plan.plan_id, recognize.index, 0)
         assert (item["unit"]["effect_kind"], item["unit"]["effect_contract"]) == (EFFECT_KIND, EFFECT_CONTRACT)
+    # What was decided on is the ``math-recognition@2`` result under its own contract.
+    delivered = {
+        "kind": "result", "code": None, "contract": MATH_RECOGNITION_CONTRACT.model_dump(mode="json"),
+        "payload": toolbox.document, "provenance": {"provider_version": "1"},
+        "reference": None, "digest": None,
+    }
+    evidence = [json.loads(row["evidence_json"]) for row in rows("logical_decision")]
+    assert {item["outcome_sha256"] for item in evidence} == {json_sha256(delivered)}
     for row in [*rows("logical_effect"), *rows("logical_progress")]:
         content = row.get("effect_json") or row.get("progress_json")
         assert not any(name in content for name in FORMULAS)  # O1.4: never the job's own ID

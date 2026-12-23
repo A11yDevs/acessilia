@@ -68,7 +68,8 @@ ceil(formulas / VISION_CONCURRENCY) x (2 x (TOOLBOX_RETRIES + 1) + 1) x TOOLBOX_
 ```
 
 Each formula may use every attempt to render its crop, every attempt to store it
-and one wait for its operation. With the defaults (2, 1 and 3600 s), an obligation
+and one wait for its operation. The wait already includes storing the crop, so the
+account is an upper bound on purpose. With the defaults (2, 1 and 3600 s), an obligation
 of up to 66 formulas fits in seven days. A larger one is refused with
 `window_exceeded`; lower `TOOLBOX_TIMEOUT_SECONDS` to accept it.
 

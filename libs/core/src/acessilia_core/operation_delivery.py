@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from acessilia_core.observations import (
     OBSERVATION_SCHEMA_ID,
     OBSERVATION_SCHEMA_VERSION,
+    RECOGNITION_OBSERVATION_SCHEMA_ID,
+    RECOGNITION_OBSERVATION_SCHEMA_VERSION,
     CallBinding,
     CorrelatedObservation,
     ObservationBindingMismatch,
@@ -26,6 +28,10 @@ from acessilia_core.remote_call_correlation import (
     CorrelatedOperations,
     call_request_fingerprint,
     call_target_slot,
+)
+from acessilia_sdk.toolbox.clients.math import (
+    RECOGNIZE_CAPABILITY,
+    RECOGNIZE_V2_VERSION,
 )
 
 
@@ -44,6 +50,13 @@ def operation_call_binding(call: CallBinding) -> tuple[CallOperationSlot, str]:
         manifest_revision=call.manifest_revision,
         target_id=call.target_id,
     )
+
+
+def _envelope_version(call: CallBinding) -> tuple[str, str]:
+    """The envelope a call is observed in, whatever its outcome."""
+    if (call.capability_id, call.capability_version) == (RECOGNIZE_CAPABILITY, RECOGNIZE_V2_VERSION):
+        return RECOGNITION_OBSERVATION_SCHEMA_ID, RECOGNITION_OBSERVATION_SCHEMA_VERSION
+    return OBSERVATION_SCHEMA_ID, OBSERVATION_SCHEMA_VERSION
 
 
 def deliver_operation_outcome(
@@ -71,9 +84,10 @@ def deliver_operation_outcome(
     }
     if attempt_id is not None:
         operation["attempt_id"] = attempt_id
+    schema_id, schema_version = _envelope_version(call)
     envelope: dict[str, object] = {
-        "$schema": OBSERVATION_SCHEMA_ID,
-        "schema_version": OBSERVATION_SCHEMA_VERSION,
+        "$schema": schema_id,
+        "schema_version": schema_version,
         "task_id": operations.job_id,
         "call": call.model_dump(mode="json"),
         "operation": operation,

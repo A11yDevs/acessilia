@@ -39,9 +39,9 @@ import asyncio
 import hashlib
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.identified_recognition import (
@@ -52,6 +52,7 @@ from acessilia_core.identified_recognition import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.observations import (
+    MATH_RECOGNITION_CONTRACT,
     CorrelatedObservation,
     ObservationBindingMismatch,
     ObservationContractError,
@@ -91,13 +92,11 @@ REFUSED_RETRY_SECONDS = 1.0
 MAX_REFUSED_RETRY_SECONDS = 30.0
 #: Longest sleep between two checks of the job's own cancellation.
 CANCEL_CHECK_SECONDS = 1.0
+#: A submission is not started with less than this left of the local wait: one
+#: cut short may never have been sent, and its row could then only be read.
+MIN_SUBMIT_SECONDS = 30.0
 
-_RESULT_CONTRACT = {
-    "identity": "urn:a11y-devs:schema:latex:1.0.0",
-    "version": "1.0.0",
-    "validator_id": "acessilia_sdk.toolbox.results.LatexResult",
-    "validator_version": 1,
-}
+_Answer = TypeVar("_Answer")
 
 
 def _input_name(slot: str) -> str:
@@ -254,21 +253,30 @@ class JobIdentifiedRecognitions:
         self, client: ToolboxDurableClient, request: IdentifiedRecognition,
         entry: journal.JournalEntry, deadline: float,
     ) -> DurableOutcome:
-        """Submit until it is admitted, repeating only what was proven not to be."""
+        """Submit until it is admitted, repeating only what was proven not to be.
+
+        A wait with less than :data:`MIN_SUBMIT_SECONDS` left starts no attempt,
+        so the row is still reserved and a recovery may submit it. One that ends
+        during an attempt leaves the row submitted, and a recovery only reads.
+        """
         self._stop_if_cancelled()
-        await self._store_input(request)
-        assert entry.authority is not None  # _row refuses a row without one
+        await _within(deadline, lambda: self._store_input(request))
+        authority = entry.authority
+        assert authority is not None  # _row refuses a row without one
+        if deadline - time.monotonic() < MIN_SUBMIT_SECONDS:
+            raise _wait_ended()
         pause = REFUSED_RETRY_SECONDS
         while True:
             self._stop_if_cancelled()
-            outcome = await submit_with_journal(
+            outcome = await _within(deadline, lambda: submit_with_journal(
                 client, request.call.capability_id, task_id=self.job_id, slot=entry.slot,
-                artifact_id=request.input.artifact_id, expected_authority_id=entry.authority,
+                artifact_id=request.input.artifact_id, expected_authority_id=authority,
                 request_fingerprint=entry.request_fingerprint, provider=request.provider,
                 version=request.call.capability_version, parameters=request.parameters,
                 language=request.language,
-            )
-            if not _refused_before_admission(outcome) or time.monotonic() + pause >= deadline:
+            ))
+            left = deadline - time.monotonic() - pause
+            if not _refused_before_admission(outcome) or left < MIN_SUBMIT_SECONDS:
                 break
             await self._pause(pause)
             pause = min(pause * 2, MAX_REFUSED_RETRY_SECONDS)
@@ -308,19 +316,20 @@ class JobIdentifiedRecognitions:
     ) -> dict[str, Any]:
         """Read the operation until it is terminal, the job is cancelled or the
         local wait ends. The end of the wait says nothing about the operation."""
-        assert entry.authority is not None  # _row refuses a row without one
+        authority = entry.authority
+        assert authority is not None  # _row refuses a row without one
         while True:
             if self._cancelled():
-                await self._cancel(client, entry)
+                await self._cancel(client, entry, deadline)
                 raise ToolboxOperationCancelled("the job was cancelled")
-            status = await client.status(
-                entry.operation_id, task_id=self.job_id, expected_authority_id=entry.authority
-            )
+            status = await _within(deadline, lambda: client.status(
+                entry.operation_id, task_id=self.job_id, expected_authority_id=authority
+            ))
             answer: DurableOutcome | DurableResult = status
             if status.state == "finished":
-                answer = await client.result(
-                    entry.operation_id, task_id=self.job_id, expected_authority_id=entry.authority
-                )
+                answer = await _within(deadline, lambda: client.result(
+                    entry.operation_id, task_id=self.job_id, expected_authority_id=authority
+                ))
             if isinstance(answer, DurableResult) or answer.terminal:
                 return self._terminal(entry, status, answer)
             if answer.unresolved and not _worth_reading_again(answer):
@@ -329,18 +338,20 @@ class JobIdentifiedRecognitions:
                 )
             poll = _poll_seconds(answer, poll)
             if time.monotonic() + poll >= deadline:
-                raise ToolboxRecoveryRequired("operation_wait_timeout", http_status=504)
+                raise _wait_ended()
             await self._pause(poll)
 
-    async def _cancel(self, client: ToolboxDurableClient, entry: journal.JournalEntry) -> None:
+    async def _cancel(
+        self, client: ToolboxDurableClient, entry: journal.JournalEntry, deadline: float
+    ) -> None:
         """Ask the authority to cancel. The job's own cancellation may have read
         the journal before this operation was submitted, so it is asked again
         here; a failed request leaves the row as possibly active."""
         try:
-            await client.cancel_operation(
+            await _within(deadline, lambda: client.cancel_operation(
                 entry.operation_id, task_id=self.job_id,
                 expected_authority_id=entry.authority or "",
-            )
+            ))
         except Exception as exc:  # noqa: BLE001 - the job still ends as cancelled
             logger.warning(
                 "Job {}: could not cancel operation {}: {}", self.job_id, entry.operation_id, exc
@@ -371,13 +382,36 @@ class JobIdentifiedRecognitions:
             # never an observation of "no formula".
             recognition_document(envelope)
             return {
-                "kind": "result", "contract": _RESULT_CONTRACT,
+                "kind": "result", "contract": MATH_RECOGNITION_CONTRACT.model_dump(mode="json"),
                 "payload": envelope["document"], "evidence": evidence,
                 "provenance": envelope.get("provenance"),
             }
         if status.state == "cancelled":
             return {"kind": "cancelled", "code": "operation_cancelled", "evidence": evidence}
         return {"kind": "failure", "code": _error_code(status.payload), "evidence": evidence}
+
+
+def _wait_ended() -> ToolboxRecoveryRequired:
+    """The local wait is over, which says nothing about the operation."""
+    return ToolboxRecoveryRequired("operation_wait_timeout", http_status=504)
+
+
+async def _within(deadline: float, call: Callable[[], Awaitable[_Answer]]) -> _Answer:
+    """``call`` with only the time left of the one local wait.
+
+    The bound is on the whole call: an HTTP timeout is per phase, so an answer
+    that trickles in would outlive it. Nothing is started once the wait is over.
+    """
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise _wait_ended()
+    try:
+        async with asyncio.timeout(left) as wait:
+            return await call()
+    except TimeoutError as exc:
+        if not wait.expired():
+            raise
+        raise _wait_ended() from exc
 
 
 def _poll_seconds(outcome: DurableOutcome, current: float) -> float:
