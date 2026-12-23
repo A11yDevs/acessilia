@@ -78,7 +78,11 @@ wait leaves behind depends on when it comes:
 A `:submit` cut short may never have been sent, and a recovery could then only
 suspend again. The adapter therefore starts no `:submit`, first or repeated,
 with less than 30 seconds left (`MIN_SUBMIT_SECONDS`), so a
-`TOOLBOX_TIMEOUT_SECONDS` below 30 submits nothing.
+`TOOLBOX_TIMEOUT_SECONDS` of 30 or less submits nothing.
+
+The request to cancel the operation of a cancelled job is outside this wait. It is
+sent once, with its own total limit of 30 seconds (`CANCEL_REQUEST_SECONDS`), so
+a job cancelled at the end of the wait still frees its place in the Toolbox.
 
 Before the first write, the adapter checks that the Toolbox accepts durable
 submissions by sending a `:submit` without an operation identity, which the

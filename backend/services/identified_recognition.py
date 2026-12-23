@@ -95,6 +95,9 @@ CANCEL_CHECK_SECONDS = 1.0
 #: A submission is not started with less than this left of the local wait: one
 #: cut short may never have been sent, and its row could then only be read.
 MIN_SUBMIT_SECONDS = 30.0
+#: Total time to ask the authority to cancel. It is outside the local wait: a job
+#: cancelled at its end must still free the place its operation holds.
+CANCEL_REQUEST_SECONDS = 30.0
 
 _Answer = TypeVar("_Answer")
 
@@ -181,7 +184,14 @@ class JobIdentifiedRecognitions:
 
     async def confirm_supported(self) -> None:
         """Raise ``IdentifiedRecognitionUnsupported`` unless the Toolbox accepts
-        durable submissions; admits and writes nothing."""
+        durable submissions and the job's local wait has room for one; admits
+        and writes nothing."""
+        wait = self._toolbox.timeout_seconds
+        if wait <= MIN_SUBMIT_SECONDS:
+            raise IdentifiedRecognitionUnsupported(
+                f"TOOLBOX_TIMEOUT_SECONDS is {wait:g} and must be more than "
+                f"{MIN_SUBMIT_SECONDS:g}: a submission would never be started"
+            )
         await self._submission_authority()
 
     async def _submission_authority(self) -> str:
@@ -320,7 +330,7 @@ class JobIdentifiedRecognitions:
         assert authority is not None  # _row refuses a row without one
         while True:
             if self._cancelled():
-                await self._cancel(client, entry, deadline)
+                await self._cancel(client, entry)
                 raise ToolboxOperationCancelled("the job was cancelled")
             status = await _within(deadline, lambda: client.status(
                 entry.operation_id, task_id=self.job_id, expected_authority_id=authority
@@ -337,21 +347,20 @@ class JobIdentifiedRecognitions:
                     answer.code or "unconfirmed_result", http_status=answer.http_status
                 )
             poll = _poll_seconds(answer, poll)
-            if time.monotonic() + poll >= deadline:
+            if time.monotonic() + poll >= deadline and not self._cancelled():
                 raise _wait_ended()
             await self._pause(poll)
 
-    async def _cancel(
-        self, client: ToolboxDurableClient, entry: journal.JournalEntry, deadline: float
-    ) -> None:
+    async def _cancel(self, client: ToolboxDurableClient, entry: journal.JournalEntry) -> None:
         """Ask the authority to cancel. The job's own cancellation may have read
         the journal before this operation was submitted, so it is asked again
         here; a failed request leaves the row as possibly active."""
         try:
-            await _within(deadline, lambda: client.cancel_operation(
+            await client.cancel_operation(
                 entry.operation_id, task_id=self.job_id,
                 expected_authority_id=entry.authority or "",
-            ))
+                timeout_seconds=CANCEL_REQUEST_SECONDS,
+            )
         except Exception as exc:  # noqa: BLE001 - the job still ends as cancelled
             logger.warning(
                 "Job {}: could not cancel operation {}: {}", self.job_id, entry.operation_id, exc

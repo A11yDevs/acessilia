@@ -68,7 +68,7 @@ class Toolbox:
         """The request takes effect when it arrives; the answer may be slow."""
         response = self._handle(request)
         name = request.url.path.replace(":", "/").rpartition("/")[2]
-        await self.spend(name if name in {"artifacts", "submit", "result"} else "status")
+        await self.spend(name if name in {"artifacts", "submit", "result", "cancel", "authority"} else "status")
         return response
 
     @contextmanager

@@ -575,6 +575,29 @@ def test_a_submission_is_not_started_at_the_end_of_the_wait(toolbox, monkeypatch
     assert len(toolbox.submissions) == 1
 
 
+@pytest.mark.parametrize("poll", [0.001, 5.0], ids=["before-another-read", "no-time-for-another-read"])
+def test_a_job_cancelled_at_the_end_of_the_wait_still_cancels_the_operation(toolbox, monkeypatch, poll):
+    toolbox.pending_reads = 10_000
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    wait = ControlledWait(monkeypatch, toolbox, status=99.5)  # half a second left
+    monkeypatch.setattr(adapter, "_poll_seconds", lambda *_args: poll)
+    with pytest.raises(ToolboxOperationCancelled):
+        recognize(port(cancelled=lambda: "status" in wait.allowed, timeout_seconds=100), requests)
+    assert wait.now == 99.5 and toolbox.cancelled == {row().operation_id}
+
+
+def test_a_cancel_request_without_an_answer_has_its_own_limit(toolbox, monkeypatch):
+    async def no_answer(call):
+        if call == "cancel":
+            await asyncio.Event().wait()
+
+    toolbox.spend = no_answer
+    monkeypatch.setattr(adapter, "CANCEL_REQUEST_SECONDS", 0.05)
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    with pytest.raises(ToolboxOperationCancelled):
+        recognize(port(cancelled=lambda: bool(toolbox.submissions), timeout_seconds=3600), requests)
+
+
 def test_an_answer_in_slow_pieces_does_not_outlive_the_wait():
     """An HTTP timeout is per phase, so every piece in time would keep a call open."""
     async def trickle():

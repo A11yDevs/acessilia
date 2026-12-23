@@ -648,6 +648,15 @@ def test_a_toolbox_without_durable_submission_refuses_the_job_before_any_write(t
         assert not connection.execute("SELECT 1 FROM sqlite_master WHERE name LIKE 'logical_%'").fetchall()
 
 
+@pytest.mark.parametrize("seconds", [5, 30])
+def test_a_wait_too_short_to_submit_refuses_the_job_before_any_write(toolbox, seconds):
+    job = Job(toolbox={"timeout_seconds": seconds})
+    with pytest.raises(IdentifiedRecognitionUnsupported, match="TOOLBOX_TIMEOUT_SECONDS"):
+        job.enroll()
+    with sqlite3.connect(settings.db_path) as connection:
+        assert not connection.execute("SELECT 1 FROM sqlite_master WHERE name LIKE 'logical_%'").fetchall()
+
+
 def test_a_changed_file_or_scope_does_not_inherit_the_lineage(toolbox):
     job = Job()
     job.enroll()

@@ -13,6 +13,8 @@ Não ligue em produção.
 - Uma Toolbox que aceite envio durável de `math.recognize@2`: armazenamento
   durável configurado e opção assíncrona ligada. Sem isso, o job é recusado antes
   de qualquer gravação ou envio.
+- `TOOLBOX_TIMEOUT_SECONDS` acima de 30. Com menos, nenhum envio começaria, então o
+  job é recusado do mesmo modo.
 - `PDDL_PLANNING_PROFILE=obligations@2.4`. O serviço não inicia com a opção e
   outro perfil.
 

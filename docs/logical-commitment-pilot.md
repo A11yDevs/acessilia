@@ -13,6 +13,8 @@ Do not turn it on in production.
 - A Toolbox that accepts durable submissions of `math.recognize@2`: durable
   storage configured and the asynchronous option on. Otherwise the job is refused
   before anything is written or submitted.
+- `TOOLBOX_TIMEOUT_SECONDS` above 30. With less, no submission would ever start, so
+  the job is refused in the same way.
 - `PDDL_PLANNING_PROFILE=obligations@2.4`. The service does not start with the
   option and another profile.
 
