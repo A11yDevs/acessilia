@@ -50,6 +50,7 @@ from acessilia_core.config import ToolboxConfig
 from acessilia_core.deadline import within
 from acessilia_core.manifest.toolbox_fusion_candidate import (
     CONTRACT,
+    FusionCandidateBindingError,
     FusionCandidateError,
     canonical_json,
     digest,
@@ -164,6 +165,25 @@ async def _fetch_candidate(
         await client.close()
 
 
+def _check_envelope_versions(envelope: dict[str, Any], document: dict[str, Any]) -> None:
+    """Refuse an answer whose provenance and binding name different versions.
+
+    Only what both sides declare is compared: the reader still validates the
+    binding itself, and an envelope without provenance is not refused here.
+    """
+    provenance = envelope.get("provenance")
+    binding = document.get("binding")
+    reported = provenance.get("model_versions") if isinstance(provenance, dict) else None
+    bound = binding.get("versions") if isinstance(binding, dict) else None
+    if not isinstance(reported, dict) or not isinstance(bound, dict):
+        return
+    for name in ("composition", "docstruct"):
+        if name in reported and name in bound and reported[name] != bound[name]:
+            raise FusionCandidateBindingError(
+                f"The fusion candidate's {name} version disagrees with the answer's provenance."
+            )
+
+
 def _exchange(request: dict[str, Any], envelope: Any) -> FusionCandidateExchange:
     """The verified-shape exchange, or the terminal malformed-envelope error."""
     document = envelope.get("document") if isinstance(envelope, dict) else None
@@ -171,6 +191,7 @@ def _exchange(request: dict[str, Any], envelope: Any) -> FusionCandidateExchange
         raise FusionCandidateError(
             "The Toolbox fusion candidate capability answered without a document object"
         )
+    _check_envelope_versions(envelope, document)
     return FusionCandidateExchange(
         request=request,
         result=document,

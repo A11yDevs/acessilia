@@ -23,6 +23,9 @@ from docstruct.fusion.payload import fuse_extraction_payloads
 
 FIXTURES = Path(__file__).parent / "fixtures" / "fusion_candidate"
 
+#: The Docstruct version the current Toolbox publishes in ``binding.versions``.
+PUBLISHED_DOCSTRUCT_VERSION = "0.6.4"
+
 
 def load_positive() -> list[dict[str, Any]]:
     return json.loads((FIXTURES / "positive.json").read_text())["cases"]
@@ -70,8 +73,13 @@ def _sources(case: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def result_for(case: dict[str, Any], *, request: dict[str, Any]) -> dict[str, Any]:
-    versions = {"composition": fc.REVISION, "docstruct": fc.DOCSTRUCT_VERSION}
+def result_for(
+    case: dict[str, Any],
+    *,
+    request: dict[str, Any],
+    docstruct: str = PUBLISHED_DOCSTRUCT_VERSION,
+) -> dict[str, Any]:
+    versions = {"composition": fc.REVISION, "docstruct": docstruct}
     return {
         "contract": fc.CONTRACT,
         "binding": {
@@ -86,9 +94,11 @@ def result_for(case: dict[str, Any], *, request: dict[str, Any]) -> dict[str, An
     }
 
 
-def exchange_for(case: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+def exchange_for(
+    case: dict[str, Any], *, docstruct: str = PUBLISHED_DOCSTRUCT_VERSION
+) -> tuple[dict[str, Any], bytes]:
     request = request_for(case)
-    result = result_for(case, request=request)
+    result = result_for(case, request=request, docstruct=docstruct)
     encoded = fc.canonical_json(result).encode("utf-8")
     return request, encoded
 
@@ -138,7 +148,7 @@ def independent_exchange_for(case: dict[str, Any]) -> tuple[dict[str, Any], byte
             }
         ),
     }
-    versions = {"composition": fc.REVISION, "docstruct": fc.DOCSTRUCT_VERSION}
+    versions = {"composition": fc.REVISION, "docstruct": PUBLISHED_DOCSTRUCT_VERSION}
     result = {
         "contract": fc.CONTRACT,
         "binding": {

@@ -7,6 +7,12 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Fixed** `read_normalization` accepts the runtimes the Toolbox publishes for
+  `document.text.normalize@1`: `docstruct-text` 1.1.1 with Docstruct 0.6.3 or
+  0.6.4, besides 1.0.0 with 0.5.8. `SUPPORTED_RUNTIMES` lists the accepted pairs
+  and any other one is still refused. `NormalizationProvenance.provider_version`
+  is the version received, and a different `model_versions.provider` is refused. `PROVIDER_VERSION` and `DOCSTRUCT_VERSION` keep their
+  values and now name only the first supported runtime.
 - **Fixed** `make_client` passes `toolbox_math_recognize_v2_provider` from
   `ToolboxClientConfig.providers` to `ToolboxMathClient`, which ignored it and
   always asked for the default. A configuration that already names a provider

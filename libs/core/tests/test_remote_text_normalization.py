@@ -17,7 +17,11 @@ from pddl_support import build_element, build_manifest, build_obligation
 
 from acessilia_core.i18n import reset_request_locale, set_request_locale
 from acessilia_core.manifest.models import ProcessingManifest
-from acessilia_core.pipeline.handlers.text_normalization import _handle_norm_fix_method
+from acessilia_core.pipeline.handlers.text_normalization import (
+    _context,
+    _handle_norm_fix_method,
+    _scope,
+)
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.errors import (
     ToolboxAuthoritySubstituted,
@@ -333,6 +337,94 @@ def test_interrupt_and_rehydrate_retry_original_batches_with_durable_slot_identi
     ] == original
     assert all(e.text == "fi" and e.metadata["norm_fixed"] for e in resumed.elements)
     assert not restarted.active
+
+
+def test_operation_identity_is_unchanged_since_the_first_supported_runtime():
+    """Captured before the reader accepted newer runtimes; pending jobs rely on it."""
+    manifest = manifest_for(["ﬁrst", "second"])
+    manifest.manifest_id = "m-1"
+    manifest.source.sha256 = "0" * 64
+    scope = _scope(_context(manifest, "o-1"), core_config(), RunPorts.none())
+    assert scope == "sha256:ceb370834a87a5bf02a159b7dc2319bd925183e2a2c16ffc55ca14e965a85afa"
+
+
+@pytest.mark.parametrize(
+    "provider_version,docstruct,accepted",
+    [("1.1.1", "0.6.3", True), ("1.1.1", "0.6.4", True), ("1.0.0", "0.6.4", False)],
+)
+def test_the_method_applies_only_answers_of_supported_runtimes(
+    provider, provider_version, docstruct, accepted
+):
+    def answer_as(payload):
+        payload["provenance"]["provider_version"] = provider_version
+        payload["provenance"]["model_versions"].update(docstruct=docstruct, norm_fix=docstruct)
+
+    provider.change = answer_as
+    provider.outputs = {"e0": "fi"}
+    manifest = manifest_for(["ﬁ"])
+    assert normalize(manifest).success is accepted
+    assert manifest.elements[0].text == ("fi" if accepted else "ﬁ")
+
+
+def _answer_as(provider_version, docstruct):
+    def change(payload):
+        payload["provenance"]["provider_version"] = provider_version
+        payload["provenance"]["model_versions"].update(docstruct=docstruct, norm_fix=docstruct)
+
+    return change
+
+
+def test_a_toolbox_upgrade_between_batches_resumes_the_original_requests(provider):
+    """The restarted Toolbox lost the operations: each id executes its batch again."""
+    manifest = manifest_for(["ﬁ"] * 257)
+    checkpoint = manifest.model_dump_json()
+    journal = {}
+    provider.outputs = {e.id: "fi" for e in manifest.elements}
+    provider.change = _answer_as("1.1.1", "0.6.3")
+
+    def interrupt(number):
+        if number == 2:
+            raise Interrupted()
+
+    provider.before = interrupt
+    with pytest.raises(Interrupted):
+        normalize(manifest, replace(RunPorts.none(), operations=Operations(journal)))
+    assert manifest.model_dump_json() == checkpoint
+
+    provider.before = lambda _: None
+    provider.change = _answer_as("1.1.1", "0.6.4")
+    resumed = ProcessingManifest.model_validate_json(checkpoint)
+    assert normalize(resumed, replace(RunPorts.none(), operations=Operations(journal))).success
+    sent = [(req.headers["X-Acessilia-Operation-Id"], raw) for req, raw in provider.requests]
+    assert sent[2:] == sent[:2] and len(journal) == 2
+    # The first batch, already answered once, is sent as the original text, never as
+    # its normalized result.
+    assert {t["text"] for _, raw in sent for t in json.loads(raw)["targets"]} == {"ﬁ"}
+    assert all(e.text == "fi" for e in resumed.elements)
+
+
+def test_an_identity_the_upgraded_toolbox_refuses_is_not_replaced(respx_mock):
+    """The Toolbox still holds the id for the old descriptor: fail, no new id."""
+    route = respx_mock.post(ENDPOINT).respond(
+        400,
+        headers={AUTHORITY_ID_HEADER: "store-normalize"},
+        json={
+            "error": {
+                "code": "invalid_input",
+                "message": "operation_id is already used for another request",
+                "retryable": False,
+            }
+        },
+    )
+    journal = {}
+    for _ in range(2):
+        manifest = manifest_for(["ﬁ"])
+        before = manifest.model_dump()
+        ports = replace(RunPorts.none(), operations=Operations(journal))
+        assert not normalize(manifest, ports).success
+        assert manifest.model_dump() == before
+    ids = [call.request.headers["X-Acessilia-Operation-Id"] for call in route.calls]
+    assert ids == ["operation-0", "operation-0"] and len(journal) == 1
 
 
 def test_changed_input_and_cache_policy_use_distinct_journal_slots(provider):
