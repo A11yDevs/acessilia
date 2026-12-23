@@ -22,6 +22,8 @@ gaps, and the Core verifies it before building the manifest.
   existing checkpoints and cached results stay valid.
 - A slide element whose parent was folded away has a null `parent_id`, instead
   of naming an absent element. Integer element ids are refused.
+- A presentation whose file name is only an extension (`.pdf`) and whose first
+  slide has no title gets that name as its title, instead of an empty one.
 
 ## 0.3.67 — the MP3 export is spoken by the Toolbox (#643)
 

@@ -24,6 +24,8 @@ leitura e as lacunas de título, e o Core a confere antes de montar o manifesto.
   cache existentes continuam válidos.
 - Um elemento de slide cujo pai foi absorvido fica com `parent_id` nulo, em vez
   de citar um elemento ausente. Identidades inteiras são recusadas.
+- Uma apresentação cujo nome de arquivo é só a extensão (`.pdf`) e cujo primeiro
+  slide não tem título recebe esse nome como título, em vez de um título vazio.
 
 ## 0.3.67 — a exportação MP3 é falada pela Toolbox (#643)
 
