@@ -20,6 +20,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
+from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.execution.binding import validate_binding
 from acessilia_core.execution.executor import ExecutionResume
 from acessilia_core.execution.models import ExecutionStepResult, MethodResult
@@ -44,7 +45,7 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.manifest.schema import validate_manifest
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
-from acessilia_core.pipeline.checkpointing import execution_resume, manifest_payload
+from acessilia_core.pipeline.checkpointing import checkpoint_manifest, manifest_payload
 from acessilia_core.planning.models import NominalPlan
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import (
@@ -52,6 +53,8 @@ from acessilia_core.ports import (
     PHASE_EXECUTION,
     PHASE_MANIFEST,
     PHASE_PLAN,
+    NoRegionCache,
+    RunPorts,
 )
 from acessilia_sdk.toolbox.errors import ToolboxContractViolation
 from acessilia_sdk.toolbox.results.layout import read_manifest
@@ -301,8 +304,8 @@ def test_the_real_0_3_26_record_keeps_its_hash_and_its_plan_binding():
     digest = json_sha256(manifest_payload(manifest))
     assert digest == "cc9387f6fab0948665a8935b632c70a53a75f10685b742c42921404c27f79f22"
     assert digest == plan.manifest_sha256 == json_sha256(fixture["planning_manifest"])
-    saved = read_planning_manifest(fixture["execution"]["manifest"], origin=CHECKPOINT)
-    assert execution_resume(fixture["execution"], saved, planned=manifest).manifest is saved
+    saved = checkpoint_manifest(fixture["execution"]["manifest"], manifest)
+    validate_binding(PlannerAgent().domain, plan, manifest, resumed=saved)
 
 
 def test_the_core640_record_keeps_its_plan_binding():
@@ -354,12 +357,19 @@ def test_a_job_plans_runs_and_resumes_in_the_contract_it_started_with(payload):
 
 
 @pytest.mark.parametrize(("planned", "saved"), [(_historical(), _core()), (_core(), _historical())])
-def test_an_execution_saved_in_another_contract_is_not_resumed(planned, saved):
+def test_the_executor_refuses_to_resume_a_manifest_of_another_contract(planned, saved):
+    """A direct caller is checked too, before any handler runs."""
+    calls: list[str] = []
+    executor = build_orchestrator().executor
+    executor.registry.register("human-review", lambda _manifest, obligation_id: calls.append(obligation_id))
+    planning = read_planning_manifest(planned, origin=CHECKPOINT)
+    _, plan = PlannerAgent().plan(planning, selected_roots=["o-run"])
+
     with pytest.raises(ManifestContractError, match="the job uses"):
-        execution_resume(
-            {"results": []}, read_planning_manifest(saved, origin=CHECKPOINT),
-            planned=read_planning_manifest(planned, origin=CHECKPOINT),
-        )
+        executor.execute(plan, planning, resume=ExecutionResume(
+            manifest=read_planning_manifest(saved, origin=CHECKPOINT), results=[],
+        ))
+    assert calls == []
 
 
 def _relabel(checkpoints: MemoryCheckpoints, phase: str, **identity: str) -> None:
@@ -407,6 +417,63 @@ async def test_the_pipeline_refuses_an_unknown_contract_and_keeps_the_record(mon
 
     assert not any(counts[stage] for stage in ("media", "extraction", "enrichment", "planning"))
     assert checkpoints.phases == before
+
+
+CORE_IDENTITY = {"$schema": CORE_PLANNING_SCHEMA_ID, "schema_version": "1.0.0"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "core_phases",
+    [
+        pytest.param((PHASE_MANIFEST,), id="extraction-core-enrichment-historical"),
+        pytest.param((PHASE_ENRICHED, PHASE_PLAN), id="extraction-historical-enrichment-core"),
+        pytest.param((PHASE_MANIFEST, PHASE_ENRICHED), id="enrichment-core-plan-historical"),
+        pytest.param((PHASE_PLAN,), id="enrichment-historical-plan-core"),
+    ],
+)
+async def test_two_valid_phases_in_different_contracts_are_not_one_job(monkeypatch, tmp_path, core_phases):
+    orchestrator, checkpoints, counts = await _stopped_job(monkeypatch, tmp_path)
+    for phase in core_phases:
+        _relabel(checkpoints, phase, **CORE_IDENTITY)
+    for phase in (PHASE_MANIFEST, PHASE_ENRICHED, PHASE_PLAN):
+        assert read_planning_manifest(checkpoints.phases[phase]["manifest"], origin=CHECKPOINT)
+    before = copy.deepcopy(checkpoints.phases)
+
+    with pytest.raises(ManifestContractError, match="the job uses"):
+        await _run(orchestrator, tmp_path, core_config(), checkpoints)
+
+    assert not any(counts[stage] for stage in ("media", "extraction", "enrichment", "planning"))
+    assert checkpoints.phases == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("identity", [{}, CORE_IDENTITY], ids=["historical", "core"])
+async def test_phases_in_one_contract_resume_without_redoing_work(monkeypatch, tmp_path, identity):
+    orchestrator, checkpoints, counts = await _stopped_job(monkeypatch, tmp_path)
+    for phase in (PHASE_MANIFEST, PHASE_ENRICHED, PHASE_PLAN, PHASE_EXECUTION):
+        _relabel(checkpoints, phase, **identity)
+
+    await _run(orchestrator, tmp_path, core_config(), checkpoints)
+
+    assert not any(counts[stage] for stage in ("media", "extraction", "enrichment", "planning"))
+
+
+@pytest.mark.asyncio
+async def test_the_pipeline_refuses_an_execution_saved_in_another_contract(monkeypatch, tmp_path):
+    orchestrator, checkpoints, _counts = await _stopped_job(monkeypatch, tmp_path)
+    # The real plan run, not the stub the other phases stop at.
+    monkeypatch.setattr(orchestrator, "_run_plan", type(orchestrator)._run_plan.__get__(orchestrator))
+    _relabel(checkpoints, PHASE_EXECUTION, **CORE_IDENTITY)
+    before = copy.deepcopy(checkpoints.phases[PHASE_EXECUTION])
+
+    with pytest.raises(ManifestContractError, match="the job uses"):
+        await orchestrator.execute(
+            tmp_path / "doc.pdf", tmp_path, config=core_config(), model_calls=current_model_calls(),
+            ports=RunPorts(region_cache=NoRegionCache(), checkpoints=checkpoints, operations=None),
+        )
+
+    assert checkpoints.phases[PHASE_EXECUTION] == before
 
 
 # --- one definition per ``$id`` in a resolver ---------------------------------------------------

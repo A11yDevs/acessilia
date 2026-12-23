@@ -67,9 +67,16 @@ def manifest_payload(manifest: ProcessingManifest) -> dict[str, Any]:
     return manifest.model_dump(mode="json", by_alias=True)
 
 
-def checkpoint_manifest(payload: Any) -> ProcessingManifest:
-    """The manifest a checkpoint holds, under the contract it was written in (#908)."""
-    return read_planning_manifest(payload, origin=ManifestOrigin.CORE_CHECKPOINT)
+def checkpoint_manifest(payload: Any, previous: ProcessingManifest | None) -> ProcessingManifest:
+    """The manifest a checkpoint holds, under the contract it was written in (#908).
+
+    ``previous`` is the manifest of the phase before it, ``None`` only for the
+    first one: a job ends in the contract it started with, so a phase saved
+    in another one is refused, even when each record is valid by itself."""
+    manifest = read_planning_manifest(payload, origin=ManifestOrigin.CORE_CHECKPOINT)
+    if previous is not None:
+        require_same_contract(previous, manifest)
+    return manifest
 
 
 class RunCheckpoints:
@@ -332,12 +339,9 @@ def load_execution_state(
 
 
 def execution_resume(
-    execution_state: dict[str, Any], manifest: ProcessingManifest, *, planned: ProcessingManifest
+    execution_state: dict[str, Any], manifest: ProcessingManifest
 ) -> ExecutionResume:
-    """What the executor resumes from an execution checkpoint, on ``manifest``.
-
-    ``planned`` is the plan's own manifest: both must use the same contract (#908)."""
-    require_same_contract(planned, manifest)
+    """What the executor resumes from an execution checkpoint, on ``manifest``."""
     return ExecutionResume(
         manifest=manifest,
         results=[ExecutionStepResult.model_validate(item) for item in execution_state.get("results") or []],
