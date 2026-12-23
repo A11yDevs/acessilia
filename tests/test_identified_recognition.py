@@ -490,11 +490,15 @@ def test_a_journal_that_cannot_record_the_intent_sends_nothing(toolbox, monkeypa
     assert toolbox.submissions == [] and row().state == "reserved"
 
 
-def test_the_end_of_the_local_wait_is_not_the_end_of_the_operation(toolbox):
+def test_the_end_of_the_local_wait_is_not_the_end_of_the_operation(toolbox, monkeypatch):
     toolbox.pending_reads = 10_000
     requests = prepare(port(), elements=ELEMENTS[:1])
-    with SUSPENDED as suspended:
-        recognize(port(timeout_seconds=0.05), requests)
+    with monkeypatch.context() as patch:
+        # Only the pauses between two reads spend the wait.
+        ControlledWait(patch, toolbox)
+        patch.setattr(adapter, "MIN_SUBMIT_SECONDS", 0.0)
+        with SUSPENDED as suspended:
+            recognize(port(timeout_seconds=0.05), requests)
     assert suspended.value.reason == "operation_wait_timeout" and row().state == "submitted"
 
     toolbox.pending_reads = 3
