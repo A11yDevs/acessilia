@@ -400,7 +400,10 @@ async def _execute_pipeline(
         provider=str(config.models.ai_client),
         bytes=file_bytes(file_path),
     ) as pipeline:
-        pilot = await enroll_job(task_id, commitment_scope, file_path, config.toolbox, resumed=resumed)
+        pilot = None if commitment_scope is None else await enroll_job(
+            task_id, commitment_scope, file_path, config.toolbox,
+            planning_profile=agente.planning_profile, resumed=resumed,
+        )
         # The journal is what lets a pilot job that stopped recover its operations,
         # so only a finished pipeline forgets it; the sweep retires the others.
         keep_journal = pilot is not None

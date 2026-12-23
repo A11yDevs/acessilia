@@ -62,6 +62,11 @@ def takes_step(handler: Callable[..., object]) -> bool:
     return parameter is not None and parameter.kind is inspect.Parameter.KEYWORD_ONLY
 
 
+def goals_left(manifest: ProcessingManifest) -> bool:
+    """Whether a selected obligation, in the plan or not, can still be planned."""
+    return any(item.selected and item.status not in {"satisfied", "failed"} for item in manifest.obligations)
+
+
 class Applicability(NamedTuple):
     """What made a step's method applicable to its obligation in the plan's
     manifest (#832, #843)."""
@@ -248,6 +253,7 @@ __all__ = [
     "by_kind",
     "changed",
     "context_revisions",
+    "goals_left",
     "planned_applicability",
     "retargeted",
     "takes_step",

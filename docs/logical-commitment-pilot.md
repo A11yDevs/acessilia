@@ -24,6 +24,10 @@ It is read once, when the job is created. The job's record then keeps its mode.
 
 - Turning the option off does not change a job that already has it.
 - Turning it on does not enroll an older or resumed job.
+- A pilot job needs `PDDL_PLANNING_PROFILE=obligations@2.4` until it ends, even with
+  the option off. Resumed under another profile, it suspends before the pipeline
+  starts (`commitment_planning_profile`), because that profile writes LaTeX without
+  a commitment.
 - A pilot job that cannot go on fails or suspends, with a reason. It never moves
   to the ordinary path.
 
@@ -41,7 +45,8 @@ It is read once, when the job is created. The job's record then keeps its mode.
 - An accepted effect that changes a formula leaves the rest of the document to a
   new plan, within `PDDL_MAX_DISCOVERY_REPLANS`. This is the same limit that the
   discoveries of the document spend. Without a replan left, only the replanning ends:
-  the current plan goes on, and the job with it.
+  the current plan goes on, and the job with it. When no goal is left, there is nothing
+  to plan and the job completes.
 
 ## What it does not guarantee
 

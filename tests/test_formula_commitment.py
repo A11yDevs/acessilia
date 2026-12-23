@@ -542,7 +542,7 @@ def test_one_refused_formula_fails_the_job_and_keeps_its_journal(toolbox, monkey
 
     delivered: list[str] = []
     monkeypatch.setattr(formula_commitment, "_derive", second_is_stale)
-    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute))
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute, planning_profile="obligations@2.4"))
     monkeypatch.setattr(service, "get_model_calls", lambda: None)
     monkeypatch.setattr(service, "_salvar_json_canonico", lambda *_args: delivered.append("document"))
     monkeypatch.setattr(
@@ -628,12 +628,62 @@ def test_the_superseded_plan_stays_superseded_after_a_restart(toolbox):
     after_recognition = next(item for item in snapshots if item.get("superseded"))
     assert "superseded" not in snapshots[0]
     job.checkpoints.execution_saver = saver
+    report = _resume_from(job, after_recognition)
+    assert report.status == "replan-required" and job.verbalized == []
+
+
+def _resume_from(job, snapshot):
     from acessilia_core.manifest.models import ProcessingManifest
     from acessilia_core.pipeline.checkpointing import execution_resume
 
-    resume = execution_resume(after_recognition, ProcessingManifest.model_validate(after_recognition["manifest"]))
+    resume = execution_resume(snapshot, ProcessingManifest.model_validate(snapshot["manifest"]))
     _, report = job.executor(job.pilot()).execute(job.plan, job.manifest, resume=resume, replan_budget=(0, 3))
-    assert report.status == "replan-required" and job.verbalized == []
+    return report
+
+
+@pytest.mark.parametrize("limit", [0, 3])
+def test_a_plan_that_ends_with_the_recognition_leaves_the_other_goals_to_a_new_one(toolbox, limit):
+    """Only ``complete-job`` follows the recognition, so no skipped step asks for the plan."""
+    job = Job(roots=[RECOGNIZE])
+    assert [item.action for item in job.plan.steps][-2:] == ["execute-obligation", "complete-job"]
+    assert job.plan.steps[-2].obligation_id == RECOGNIZE
+    job.enroll()
+    manifest, report = job.run(budget=(0, limit))
+    assert applied(manifest) == list(FORMULAS) and job.verbalized == []
+    assert report.status == ("replan-required" if limit else "completed")
+    assert report.steps[-1].status == ("skipped" if limit else "succeeded")
+
+
+def test_the_new_plan_after_a_final_recognition_finishes_the_job(toolbox):
+    job = Job(roots=[RECOGNIZE])
+    job.enroll()
+    manifest, report, plan = asyncio.run(_orchestrate(job, job.pilot()))
+    assert report.status == "completed" and manifest.status == "completed"
+    assert plan.plan_id != job.plan.plan_id
+    assert len(job.verbalized) == 3 and len(toolbox.submissions) == 3
+
+
+def test_a_final_recognition_still_asks_for_the_plan_after_a_restart(toolbox):
+    """The process ends between the recognition's checkpoint and ``complete-job``."""
+    job = Job(roots=[RECOGNIZE])
+    job.enroll()
+    snapshots = []
+    job.executor(job.pilot()).execute(
+        job.plan, job.manifest, replan_budget=(0, 3),
+        on_step=lambda snapshot: snapshots.append(json.loads(json.dumps(snapshot))))
+    after_recognition = snapshots[-2]
+    assert after_recognition["superseded"] and not after_recognition["replan_required"]
+    report = _resume_from(job, after_recognition)
+    assert report.status == "replan-required" and len(toolbox.submissions) == 3
+
+
+def test_a_final_recognition_with_no_goal_left_completes_the_job(toolbox):
+    """There is nothing to plan, and a request for it would fail a finished job."""
+    job = Job(verbalize=False)
+    job.enroll()
+    manifest, report, plan = asyncio.run(_orchestrate(job, job.pilot()))
+    assert report.status == "completed" and manifest.status == "completed"
+    assert applied(manifest) == list(FORMULAS) and plan.plan_id == job.plan.plan_id
 
 
 # -- explicit refusals (acceptance 9) ----------------------------------------

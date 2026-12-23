@@ -28,6 +28,7 @@ from backend.services.run_ports import service_run_ports
 from tests.core_config_support import core_config
 from tests.identified_toolbox_support import URL, Toolbox
 
+PROFILE = "obligations@2.4"
 TASK = "service-task"
 LATE = 10**12
 
@@ -137,7 +138,8 @@ async def test_the_worker_hands_the_recorded_scope_to_the_run(monkeypatch, sourc
 @pytest.mark.parametrize("resumed", [True, False])
 async def test_a_job_outside_the_pilot_makes_no_call_and_no_table(toolbox, monkeypatch, source, resumed):
     monkeypatch.setattr(settings, "logical_commitment_pilot", True)  # turned on later
-    assert await commitment_pilot.enroll_job(TASK, None, source, core_config().toolbox, resumed=resumed) is None
+    assert await commitment_pilot.enroll_job(
+        TASK, None, source, core_config().toolbox, planning_profile="causal@1", resumed=resumed) is None
     ports = service_run_ports(TASK, pilot=None)
     assert ports.logical_commitments is None and ports.identified_recognitions is None
     journal.reserve(TASK, "primary")
@@ -148,7 +150,7 @@ async def test_a_job_outside_the_pilot_makes_no_call_and_no_table(toolbox, monke
 # -- one execution of the service --------------------------------------------
 
 
-async def process(monkeypatch, source, *, scope, resumed=False, failure=None):
+async def process(monkeypatch, source, *, scope, resumed=False, failure=None, profile=PROFILE):
     """Run ``service.process`` with a stand-in pipeline; what it saw."""
     from backend import service
 
@@ -167,7 +169,7 @@ async def process(monkeypatch, source, *, scope, resumed=False, failure=None):
     async def set_cache(*_args):
         seen.cache.append("write")
 
-    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute))
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute, planning_profile=profile))
     monkeypatch.setattr(service, "get_cached", get_cached)
     monkeypatch.setattr(service, "set_cache", set_cache)
     monkeypatch.setattr(service, "_salvar_json_canonico", lambda *_args: None)
@@ -205,6 +207,45 @@ async def test_a_pilot_job_that_stopped_keeps_its_journal(toolbox, monkeypatch, 
 
 
 @pytest.mark.asyncio
+async def test_a_job_resumed_under_another_profile_never_reaches_the_pipeline(toolbox, monkeypatch, source):
+    """The option is off by then, so only the job itself can ask for its profile."""
+    from backend import service
+    from backend.api.worker import JobExecutor
+
+    monkeypatch.setattr(settings, "logical_commitment_pilot", True)
+    job = ApiJob(TASK, source, "doc.pdf", commitment_scope=commitment_pilot.new_commitment_scope())
+    record = json.loads(json.dumps(durable_request(job)))
+    await process(monkeypatch, source, scope=job.commitment_scope, failure=ToolboxRecoveryRequired("uncertain"))
+    kept = SqliteLogicalCommitments().lineage(TASK)
+
+    async def never(*_args, **_kwargs):
+        pytest.fail("a pilot job reached a pipeline of another profile")
+
+    monkeypatch.setattr(settings, "logical_commitment_pilot", False)
+    monkeypatch.setattr(settings, "pddl_planning_profile", "causal@1")
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=never, planning_profile="causal@1"))
+    suspended = []
+
+    async def suspend(_self, _task_id, _attempt_id, _outcome, error):
+        suspended.append(error.reason)
+
+    monkeypatch.setattr(JobExecutor, "_suspend_recovery", suspend)
+    assert await JobExecutor().run(_job_from_record({"request": record})) == "interrupted"
+    assert suspended == ["commitment_planning_profile"] and toolbox.submissions == []
+    assert [entry.slot for entry in journal.list_task_entries(TASK)] == ["primary"]
+
+    seen = await process(monkeypatch, source, scope=job.commitment_scope, resumed=True)
+    assert seen.ports.logical_commitments.task_id == TASK
+    assert SqliteLogicalCommitments().lineage(TASK).lineage_id == kept.lineage_id
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_job_runs_under_any_profile(toolbox, monkeypatch, source):
+    seen = await process(monkeypatch, source, scope=None, profile="causal@1")
+    assert seen.ports is not None and logical_tables() == []
+
+
+@pytest.mark.asyncio
 async def test_an_unsupported_toolbox_never_reaches_the_pipeline(toolbox, monkeypatch, source):
     from backend.services.identified_recognition import IdentifiedRecognitionUnsupported
 
@@ -222,7 +263,7 @@ def enrolled(toolbox, source):
     import asyncio
 
     config = core_config(toolbox={"base_url": URL, "base_urls": "", "retries": 0})
-    asyncio.run(commitment_pilot.enroll_job(TASK, "scope-1", source, config.toolbox, resumed=False))
+    asyncio.run(commitment_pilot.enroll_job(TASK, "scope-1", source, config.toolbox, planning_profile=PROFILE, resumed=False))
     return config
 
 

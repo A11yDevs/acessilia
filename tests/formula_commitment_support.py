@@ -59,7 +59,9 @@ def _verbalize(target: str):
     return obligation
 
 
-def document(formulas: tuple[str, ...] = FORMULAS, text: str = "s(t) = s0") -> ProcessingManifest:
+def document(
+    formulas: tuple[str, ...] = FORMULAS, text: str = "s(t) = s0", *, verbalize: bool = True
+) -> ProcessingManifest:
     elements = [build_element("prose", "paragraph", text="Words enough to read the document as text. " * 3)]
     for index, name in enumerate(formulas):
         formula = build_element(name, "formula", text=text, metadata={"formula_classification": dict(_MATH)})
@@ -67,7 +69,7 @@ def document(formulas: tuple[str, ...] = FORMULAS, text: str = "s(t) = s0") -> P
         formula.provenance = [Provenance(page_number=1, bbox=BoundingBox(
             left=10, top=100 * index + 10, right=200, bottom=100 * index + 60, coord_origin="TOPLEFT"))]
         elements.append(formula)
-    manifest = build_manifest(elements, [_verbalize(name) for name in formulas])
+    manifest = build_manifest(elements, [_verbalize(name) for name in formulas if verbalize])
     reconcile_document_steps(manifest)
     return manifest
 
@@ -75,7 +77,8 @@ def document(formulas: tuple[str, ...] = FORMULAS, text: str = "s(t) = s0") -> P
 class Job:
     """The document's plan, kept on disk like a job's, and its runs."""
 
-    def __init__(self, url: str = URL, formulas: tuple[str, ...] = FORMULAS, **config: dict[str, Any]) -> None:
+    def __init__(self, url: str = URL, formulas: tuple[str, ...] = FORMULAS, *,
+                 roots: list[str] | None = None, verbalize: bool = True, **config: dict[str, Any]) -> None:
         toolbox = {
             "base_url": url, "base_urls": "", "retries": 0, "timeout_seconds": 60, **config.pop("toolbox", {}),
         }
@@ -86,8 +89,11 @@ class Job:
         if not self.kept.exists():
             settings.data_dir.mkdir(parents=True, exist_ok=True)
             self.source.write_bytes(b"%PDF-pilot")
-            manifest = document(formulas)
-            _, plan = PlannerAgent().plan(manifest)
+            manifest = document(formulas, verbalize=verbalize)
+            if roots is not None:  # a plan of some goals; the others stay goals of the job (#883)
+                for obligation in manifest.obligations:
+                    obligation.selected = True
+            _, plan = PlannerAgent().plan(manifest, selected_roots=roots)
             self.kept.write_text(json.dumps({
                 "manifest": manifest.model_dump(mode="json", by_alias=True),
                 "plan": plan.model_dump(mode="json", by_alias=True),
@@ -100,7 +106,8 @@ class Job:
         self.checkpoints = RunCheckpoints(service_run_ports(TASK).checkpoints, self.config)
 
     def enroll(self, *, resumed: bool = False, scope: str | None = SCOPE) -> PilotPorts | None:
-        return asyncio.run(enroll_job(TASK, scope, self.source, self.config.toolbox, resumed=resumed))
+        return asyncio.run(enroll_job(TASK, scope, self.source, self.config.toolbox,
+                                      planning_profile="obligations@2.4", resumed=resumed))
 
     def pilot(self, *, failpoint=None, cancelled=lambda: False) -> PilotPorts:
         """The ports of a job already enrolled."""

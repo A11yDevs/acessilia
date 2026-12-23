@@ -51,6 +51,7 @@ from acessilia_core.execution.plan_context import (
     ContextLog,
     by_kind,
     changed,
+    goals_left,
     planned_applicability,
     takes_step,
 )
@@ -479,9 +480,7 @@ class ExecutorAgent:
             elif step.action == "complete-job":
                 self._execute_complete_job(state)
             else:
-                raise ValueError(
-                    t(EXE_UNKNOWN_ACTION).format(action=step.action)
-                )
+                raise ValueError(t(EXE_UNKNOWN_ACTION).format(action=step.action))
         except ToolboxRecoveryRequired:
             # Only the worker can persist this suspension. Do not turn it into
             # a failed step/report that could motivate another plan.
@@ -534,11 +533,7 @@ class ExecutorAgent:
     @staticmethod
     def _execute_start_job(state: _ExecutionState) -> None:
         if state.manifest.status not in {"extracted", "planned"}:
-            raise ValueError(
-                t(EXE_START_JOB_INVALID_STATE).format(
-                    status=state.manifest.status
-                )
-            )
+            raise ValueError(t(EXE_START_JOB_INVALID_STATE).format(status=state.manifest.status))
         state.manifest.status = "processing"
 
     @staticmethod
@@ -569,6 +564,11 @@ class ExecutorAgent:
                     unsatisfied=unsatisfied
                 )
             )
+        if state.superseded and goals_left(state.manifest):
+            # Every goal of this plan is met, but the accepted effect leaves the
+            # others to a new one. With none left, there is nothing to plan.
+            state.replan_required = True
+            raise _SkipStep(t(EXE_PLAN_SUPERSEDED))
         state.manifest.status = "completed"
 
     @staticmethod

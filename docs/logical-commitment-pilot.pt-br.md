@@ -24,6 +24,10 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
 
 - Desligar a opção não muda um job que já a tem.
 - Ligar a opção não inscreve um job antigo nem retomado.
+- Um job do piloto precisa de `PDDL_PLANNING_PROFILE=obligations@2.4` até terminar,
+  mesmo com a opção desligada. Se for retomado com outro perfil, ele é suspenso antes
+  de o pipeline começar (`commitment_planning_profile`), porque esse perfil grava
+  LaTeX sem compromisso.
 - Um job do piloto que não pode seguir falha ou é suspenso, com o motivo. Ele
   nunca passa para o caminho comum.
 
@@ -42,7 +46,8 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
 - Um efeito aceito que muda uma fórmula deixa o resto do documento para um novo
   plano, dentro de `PDDL_MAX_DISCOVERY_REPLANS`. É o mesmo limite que as descobertas do
   documento gastam. Sem replanejamento disponível, só o replanejamento termina: o plano
-  atual segue, e o job também.
+  atual segue, e o job também. Quando não resta nenhum objetivo, não há o que planejar
+  e o job é concluído.
 
 ## O que não garante
 
