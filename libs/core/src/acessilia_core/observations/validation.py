@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from acessilia_core.observations.models import (
     CallBinding,
     CorrelatedObservation,
-    ResultOutcome,
+    CorrelatedObservationV1_0,
+    CorrelatedObservationV1_1,
+    DeclaredContract,
+    DeliveredResult,
+    MathRecognitionContract,
+    PayloadContract,
 )
-from acessilia_sdk.toolbox.clients.math import RECOGNIZE_V2_VERSION, recognition_payload
+from acessilia_sdk.toolbox.clients.math import (
+    RECOGNIZE_CAPABILITY,
+    RECOGNIZE_V2_VERSION,
+    recognition_payload,
+)
 from acessilia_sdk.toolbox.errors import ToolboxContractViolation
 from acessilia_sdk.toolbox.reference import ArtifactReference
 from acessilia_sdk.toolbox.results import LatexResult, read_result
@@ -26,25 +35,41 @@ class ObservationBindingMismatch(ValueError):
     """The supplied observation is not bound to the expected authorized work."""
 
 
+#: The envelope names its own version; it is never guessed from the shape.
+_ENVELOPE: TypeAdapter[CorrelatedObservationV1_0 | CorrelatedObservationV1_1] = TypeAdapter(
+    Annotated[
+        CorrelatedObservationV1_0 | CorrelatedObservationV1_1,
+        Field(discriminator="schema_version"),
+    ]
+)
+#: The one capability version whose results each envelope version carries, and
+#: the contract they declare. The contract names the reader.
+_RESULTS: dict[str, tuple[tuple[str, int], type[DeclaredContract]]] = {
+    "1.0.0": ((RECOGNIZE_CAPABILITY, 1), PayloadContract),
+    "1.1.0": ((RECOGNIZE_CAPABILITY, RECOGNIZE_V2_VERSION), MathRecognitionContract),
+}
+
+
+def _check_contract(observation: CorrelatedObservation, outcome: DeliveredResult) -> None:
+    """The envelope version, the capability version and the contract must agree."""
+    call = observation.call
+    capability, contract = _RESULTS[observation.schema_version]
+    if (call.capability_id, call.capability_version) != capability:
+        raise ObservationContractError("the selected result reader does not bind this capability version")
+    if not isinstance(outcome.contract, contract):
+        raise ObservationContractError("the declared contract is not the one of this capability version")
+
+
 def _validate_result(observation: CorrelatedObservation) -> None:
     outcome = observation.outcome
-    if not isinstance(outcome, ResultOutcome):
+    if not isinstance(outcome, DeliveredResult):
         return
-    call = observation.call
-    # ``@1`` and ``@2`` are both bindable: a journal written before the
-    # migration keeps its ``artifact/latex@1`` payload, one written after it
-    # carries the published ``artifact/math-recognition-result@2`` document, and
-    # each is read by its own reader (#1131).
-    if call.capability_id != "math.recognize" or call.capability_version not in (
-        1,
-        RECOGNIZE_V2_VERSION,
-    ):
-        raise ObservationContractError("the selected result reader does not bind this capability version")
+    _check_contract(observation, outcome)
     if outcome.payload is not None:
-        if call.capability_version == 1:
-            read_result(outcome.payload, LatexResult)
-        else:
+        if isinstance(outcome.contract, MathRecognitionContract):
             recognition_payload(outcome.payload)
+        else:
+            read_result(outcome.payload, LatexResult)
     if outcome.reference is not None:
         reference = ArtifactReference.from_dict(outcome.reference)
         if reference.artifact_id != reference.digest:
@@ -63,7 +88,7 @@ def read_correlated_observation(payload: object) -> CorrelatedObservation:
     try:
         # Reject non-JSON/non-finite values even inside optional provenance.
         json.dumps(payload, allow_nan=False)
-        observation = CorrelatedObservation.model_validate(payload)
+        observation = _ENVELOPE.validate_python(payload)
         _validate_result(observation)
     except (ValidationError, ToolboxContractViolation, TypeError, ValueError) as exc:
         raise ObservationContractError(str(exc)) from exc
@@ -104,8 +129,10 @@ def compare_result_deliveries(
     decision lookup; distinct authorized consumptions of one operation remain
     #640's responsibility. Inconclusive progress is not a conflicting result.
     """
-    if not isinstance(recorded.outcome, ResultOutcome) or not isinstance(delivered.outcome, ResultOutcome):
+    if not isinstance(recorded.outcome, DeliveredResult) or not isinstance(delivered.outcome, DeliveredResult):
         raise ObservationContractError("result comparison requires two result outcomes")
+    _check_contract(recorded, recorded.outcome)
+    _check_contract(delivered, delivered.outcome)
     if (
         recorded.task_id != delivered.task_id
         or recorded.call != delivered.call

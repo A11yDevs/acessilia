@@ -62,8 +62,23 @@ The run that sent a command may repeat it, under the same identity, only after
 a refusal **before admission** (503 with `admission_committed: false` and
 `refusal_stage: pre_admission`, for example a full queue), which proves that the
 attempt wrote nothing. It repeats at growing intervals within the one local wait
-(`TOOLBOX_TIMEOUT_SECONDS`) and then suspends. Any other 503 is uncertain and
-suspends at once. A recovery never repeats: its row already says `submitted`.
+and then suspends. Any other 503 is uncertain and suspends at once. A recovery
+never repeats: its row already says `submitted`.
+
+The local wait of a formula is `TOOLBOX_TIMEOUT_SECONDS` for all its calls
+together: storing the crop, `:submit`, `status` and `result`. Each call gets only
+the time that is left, whatever its own HTTP timeout is. What the end of the
+wait leaves behind depends on when it comes:
+
+| The wait ends | Row | Recovery |
+| --- | --- | --- |
+| before `:submit` | `reserved` | makes the one submission |
+| during or after `:submit` | `submitted`, same identity | only reads |
+
+A `:submit` cut short may never have been sent, and a recovery could then only
+suspend again. The adapter therefore starts no `:submit`, first or repeated,
+with less than 30 seconds left (`MIN_SUBMIT_SECONDS`), so a
+`TOOLBOX_TIMEOUT_SECONDS` below 30 submits nothing.
 
 Before the first write, the adapter checks that the Toolbox accepts durable
 submissions by sending a `:submit` without an operation identity, which the

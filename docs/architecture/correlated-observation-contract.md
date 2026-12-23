@@ -2,16 +2,33 @@
 
 [Brazilian Portuguese](correlated-observation-contract.pt-br.md)
 
-Status: candidate boundary, `correlated-observation:1.0.0`. This is an additive
+Status: candidate boundary, `correlated-observation:1.0.0` and `1.1.0`
+([versions](#envelope-versions)). This is an additive
 Core contract, coordinated under #632. It does not change a Toolbox endpoint,
 the operational wire contract, the historical manifest/plan/checkpoint schemas
 or an ADR's status. The first slice consumes the existing synchronous or
 retained-result path for `math.recognize@1`.
 
+## Envelope versions
+
+| Envelope | Capability | Contract of a result | Validator (version `1`) |
+| --- | --- | --- | --- |
+| `1.0.0` | results of `math.recognize@1` only | `urn:a11y-devs:schema:latex:1.0.0`, version `1.0.0` | `acessilia_sdk.toolbox.results.LatexResult` |
+| `1.1.0` | `math.recognize@2` only, in every outcome | `urn:a11y-devs:schema:math-recognition-result:2.0.0`, version `2.0.0` | `acessilia_sdk.toolbox.clients.math.recognition_payload` |
+
+The contract identity of `1.1.0` is the `$id` the Toolbox publishes for
+`artifact/math-recognition-result@2`. The reader refuses any other combination of
+envelope, capability version and contract, also for a result by reference, and
+`compare_result_deliveries` refuses it too. The two versions never describe the
+same delivery. Version `1.0.0` keeps its schema, fixtures and hashes, and its
+outcomes without a result are still read for any capability. A producer wraps
+every outcome of `math.recognize@2` in `1.1.0`.
+
 ## Ownership and validation
 
 The authoritative model is `acessilia_core.observations.models`; the generated
-JSON Schema is `schemas/correlated_observation.schema.json`. Regenerate it with
+JSON Schemas are `schemas/correlated_observation.schema.json` (`1.0.0`) and
+`schemas/correlated_observation.v1.1.schema.json` (`1.1.0`). Regenerate them with
 `python scripts/generate_observation_schema.py`; `--check` detects drift.
 The envelope identifies itself explicitly with `$schema` and `schema_version`.
 Missing or unsupported identity/version is rejected, without shape-based
@@ -22,7 +39,7 @@ JSON Schema alone checks the envelope structure; it does not select and execute
 payload readers, verify artifact-reference equality or prove context/authority.
 Direct model construction alone is also insufficient for those checks.
 
-The result selector explicitly binds the published
+In `1.0.0`, the result selector explicitly binds the published
 `urn:a11y-devs:schema:latex:1.0.0`, version `1.0.0`, to
 `acessilia_sdk.toolbox.results.LatexResult`, validator version `1`, for
 `math.recognize@1`. Validator version `1` identifies this local dispatch rule,
@@ -95,7 +112,8 @@ No provenance, provider version, digest, endpoint or wire state is invented.
 ## Fixtures, versioning and limits
 
 The synthetic versioned corpus and its independent oracles are in
-`libs/core/tests/fixtures/correlated-observation/v1`. It demonstrates correct
+`libs/core/tests/fixtures/correlated-observation/v1`, and that of `1.1.0` in
+`v1.1` beside it. It demonstrates correct
 reader selection, scope/binding refusal, contradictory signals, redelivery,
 conflict, stale context for new consumption, cancellation and uncertainty
 without logical mutation. It is not a real provider response or a historical
