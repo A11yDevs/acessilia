@@ -519,36 +519,65 @@ _check_project() {
   _die "${CONTAINER_NAME} belongs to compose project '${running}' (${dir:-unknown dir}), not to '${project}': move that install here with ./scripts/ops.sh auto-update migrate ${dir:-<its dir>}, or set COMPOSE_PROJECT_NAME=${running} in .env if it is this clone's."
 }
 
-# Name of the service's container when an interrupted recreation left it as
-# <old-container-id[:12]>_<name>; empty otherwise.
-_temporary_container() {
-  docker ps -a \
-    --filter "label=com.docker.compose.project=$(_env_get COMPOSE_PROJECT_NAME)" \
-    --format '{{.Names}}' 2>/dev/null \
-    | grep -xE "[0-9a-f]{12}_${CONTAINER_NAME}" | head -1 || true
+_container_state() {
+  # What the updater sees (_container_state there), so `check` never announces a
+  # recovery that the updater would not do.
+  STAGING_DIR="$ROOT" CONTAINER_NAME="$CONTAINER_NAME" COMPOSE_PROJECT_NAME="$(_env_get COMPOSE_PROJECT_NAME)" \
+    "$ROOT/scripts/staging-update.sh" container-state 2>/dev/null || echo unknown
 }
 
 _with_update_lock() {
-  # Runs "$@" once no update is running (the timer's skips meanwhile).
+  # Runs "$@" once no update is running (the timer's skips meanwhile), and not at
+  # all when the lock cannot be taken.
+  local busy=75
+  _need flock
   mkdir -p "$(dirname "$UPDATE_LOCK")"
   (
-    if command -v flock >/dev/null 2>&1 && ! flock -n 9; then
+    result=0
+    flock -n -E "$busy" 9 || result=$?
+    if [ "$result" -eq "$busy" ]; then
       _info "Waiting for the running update to finish..."
-      flock -w "${OPS_LOCK_TIMEOUT:-600}" 9 || _die "an update is still running; try again later."
+      result=0
+      flock -w "${OPS_LOCK_TIMEOUT:-600}" -E "$busy" 9 || result=$?
+      [ "$result" -ne "$busy" ] || _die "an update is still running; try again later."
     fi
+    [ "$result" -eq 0 ] || _die "could not lock ${UPDATE_LOCK} (flock exit ${result}); nothing was changed."
     "$@"
   ) 9>"$UPDATE_LOCK"
 }
 
 _auto_update_recreate() {
   _require_project
+  _with_update_lock _recreate_container
+}
+
+# The image is the local one of the tracked branch: applying .env never
+# downloads another.
+_recreate_container() {
+  local tracked
+  tracked="$(_tracked_branch)"
+  export TRACK_TAG="${tracked//\//-}"
+  docker image inspect "${IMAGE}:${TRACK_TAG}" >/dev/null 2>&1 \
+    || _die "${IMAGE}:${TRACK_TAG} is not on this machine and recreate does not pull: run ./scripts/ops.sh auto-update setup, which does."
   _info "Recreating ${CONTAINER_NAME} with the current .env (a running job resumes from its last checkpoint)..."
-  _with_update_lock docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate acessilia
+  docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate --pull never acessilia
+}
+
+# The pull moves the tag that the updater's `up` would start, so both are one
+# operation; the branch and the owner of the container are read again inside it.
+_deploy_stack() {
+  local tracked
+  _check_project "$1"
+  tracked="$(_tracked_branch)"
+  _info "Starting the stack (${tracked})..."
+  export TRACK_TAG="${tracked//\//-}"
+  docker compose -f "$COMPOSE_FILE" pull
+  docker compose -f "$COMPOSE_FILE" up -d
 }
 
 _auto_update_setup() {
   local tracked
-  _need docker jq git curl systemctl
+  _need docker jq git curl systemctl flock
   docker compose version >/dev/null 2>&1 || _die "Docker Compose not found."
   _require_env_file
   _check_host
@@ -571,11 +600,8 @@ _auto_update_setup() {
 
   _disable_legacy_unit
 
+  _with_update_lock _deploy_stack "$project"
   tracked="$(_tracked_branch)"
-  _info "Starting the stack (${tracked})..."
-  export TRACK_TAG="${tracked//\//-}"
-  docker compose -f "$COMPOSE_FILE" pull
-  _with_update_lock docker compose -f "$COMPOSE_FILE" up -d
 
   mkdir -p "$UNIT_DIR"
   cat > "$UNIT_DIR/${UNIT}.service" <<SERVICE
@@ -634,7 +660,7 @@ _unit_property() {
 # verdict, and the exit status is 1 when anything needs fixing.
 _auto_update_check() {
   local user exec_start enabled active result code exited checked age latest running
-  local head tracked project image tag behind temporary
+  local head tracked project image tag behind state detail status
   user="$(id -un)"
   tracked="$(_tracked_branch)"
 
@@ -722,20 +748,23 @@ _auto_update_check() {
     fi
   fi
   project="$(_env_get COMPOSE_PROJECT_NAME)"
-  temporary="$(_temporary_container)"
-  if [ -z "$(_container_label com.docker.compose.project)" ] && [ -n "$temporary" ]; then
-    _check_problem "container ${CONTAINER_NAME} is named ${temporary} (interrupted recreation); the next timer run renames it, or: docker rename ${temporary} ${CONTAINER_NAME}"
-  elif [ -z "$(_container_label com.docker.compose.project)" ]; then
-    _check_problem "container ${CONTAINER_NAME} does not exist: ./scripts/ops.sh auto-update setup"
-  else
-    if [ "$(_container_label com.docker.compose.project)" = "$project" ] && [ -n "$project" ]; then
-      _check_ok "container ${CONTAINER_NAME} belongs to compose project '${project}'"
-    else
-      _check_problem "container ${CONTAINER_NAME} belongs to project '$(_container_label com.docker.compose.project)', .env says '${project}'"
-    fi
-    if [ "$(docker inspect "$CONTAINER_NAME" --format '{{.State.Running}}' 2>/dev/null || true)" != true ]; then
-      _check_problem "container ${CONTAINER_NAME} is not running"
-    fi
+  read -r state detail status <<< "$(_container_state)"
+  case "$state" in
+    unknown) _check_problem "Docker did not list the containers of ${CONTAINER_NAME}" ;;
+    missing) _check_problem "container ${CONTAINER_NAME} does not exist: ./scripts/ops.sh auto-update setup" ;;
+    ambiguous) _check_problem "more than one container could be ${CONTAINER_NAME} (${detail} ${status}): the updater changes nothing until you compare them (docker ps -a --filter name=${CONTAINER_NAME}) and keep the one that serves the jobs" ;;
+    temporary)
+      if [ "$status" = running ] || [ "$status" = created ]; then
+        _check_problem "container ${CONTAINER_NAME} is named ${detail} (interrupted recreation): the next timer run recovers it, or run ./scripts/ops.sh auto-update start now"
+      else
+        _check_problem "container ${CONTAINER_NAME} is named ${detail} and is ${status}: ./scripts/ops.sh auto-update start gives it its name back, then ./scripts/ops.sh auto-update recreate starts it"
+      fi ;;
+    created | interrupted) _check_problem "container ${CONTAINER_NAME} is not running (interrupted recreation): the next timer run recovers it, or run ./scripts/ops.sh auto-update start now" ;;
+    stopped) _check_problem "container ${CONTAINER_NAME} is not running (${detail}); the timer does not start a container that was stopped: ./scripts/ops.sh auto-update recreate" ;;
+    foreign) _check_problem "container ${CONTAINER_NAME} belongs to project '${detail}', .env says '${project}'" ;;
+    running) _check_ok "container ${CONTAINER_NAME} runs in compose project '${project}'" ;;
+  esac
+  if [ "$state" = running ]; then
     tag="${tracked//\//-}"
     image="$(docker inspect "$CONTAINER_NAME" --format '{{.Config.Image}}' 2>/dev/null || true)"
     if [ "$image" = "${IMAGE}:${tag}" ]; then

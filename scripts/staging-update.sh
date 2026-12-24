@@ -9,8 +9,11 @@
 # (`auto-update start`, which the timer installed by `auto-update setup`
 # calls); production-update.sh reuses it with production defaults.
 #
-# Prerequisites: Docker + Docker Compose, jq, and a .env in the deployment
-# directory (GHCR_TOKEN raises the GitHub API rate limit).
+# Prerequisites: Docker + Docker Compose, jq, flock (util-linux) and a .env in the
+# deployment directory (GHCR_TOKEN raises the GitHub API rate limit).
+#
+# `staging-update.sh container-state` only prints the state of the container, as
+# `ops.sh auto-update check` reads it (see _container_state); it changes nothing.
 #
 # Tracked branch (Bug Hunting/Squashing):
 #   "develop" by default. During BHS `ops.sh track release/x.y.z` sets
@@ -59,17 +62,84 @@ GITHUB_REPO="A11yDevs/acessilia"
 CACHE_FILE="${STAGING_UPDATE_CACHE:-$STAGING_DIR/var/data/.last_sha}"
 STATUS_FILE="${STAGING_STATUS_FILE:-$STAGING_DIR/var/data/$DEPLOY_ENV-status.json}"
 
+# What the containers of the service look like, as "<state> [<detail>...]". The
+# recovery below and `ops.sh auto-update check` decide by this same answer.
+#
+#   running [<temporary>]        in use; a replacement may be left beside it
+#   created                      replacement already named, its first start failed
+#   temporary <name> <status>    the only container still has its temporary name
+#   interrupted <temporary>      stopped, and its replacement never started
+#   stopped <status>             someone stopped it (or it is paused, restarting)
+#   missing                      no container
+#   ambiguous <name>...          more temporary containers than one recreation leaves
+#   foreign <project>            the name belongs to another compose project
+#   unknown                      Docker did not answer
+#
+# Compose creates the replacement as <old-container-id[:12]>_<name>, stops and
+# removes the old container and only then renames and starts the new one. One
+# `docker ps` reads all of it, so the answer is of a single moment.
+_container_state() {
+  local project="${COMPOSE_PROJECT_NAME:-}" listed name status owner service
+  local named="" temporary_status=""
+  local -a temporary=()
+  listed=$(docker ps -a --filter "name=$CONTAINER_NAME" --format \
+    '{{.Names}}|{{.State}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}') \
+    || { echo unknown; return 0; }
+  while IFS='|' read -r name status owner service; do
+    if [ "$name" = "$CONTAINER_NAME" ]; then
+      if [ -n "$project" ] && [ "$owner|$service" != "$project|acessilia" ]; then
+        echo "foreign ${owner:-none}"
+        return 0
+      fi
+      named="$status"
+    elif [ -n "$project" ] && [ "$owner|$service" = "$project|acessilia" ] \
+      && [[ "$name" =~ ^[0-9a-f]{12}_ ]] && [ "${name:13}" = "$CONTAINER_NAME" ]; then
+      temporary+=("$name")
+      temporary_status="$status"
+    fi
+  done <<< "$listed"
+  if [ "${#temporary[@]}" -gt 1 ] || { [ -n "$named" ] && [ "$temporary_status" = running ]; }; then
+    echo "ambiguous ${temporary[*]}"
+  elif [ "$named" = running ]; then
+    echo "running ${temporary[*]}"
+  elif [ -n "$named" ] && [ "${#temporary[@]}" -eq 1 ]; then
+    echo "interrupted ${temporary[0]}"
+  elif [ "$named" = created ]; then
+    echo created
+  elif [ -n "$named" ]; then
+    echo "stopped $named"
+  elif [ "${#temporary[@]}" -eq 1 ]; then
+    echo "temporary ${temporary[0]} $temporary_status"
+  else
+    echo missing
+  fi
+}
+
+if [ "${1:-}" = container-state ]; then
+  # The caller exports COMPOSE_PROJECT_NAME; .env is not read here.
+  _container_state
+  exit 0
+fi
+
 # One update at a time: two `compose up` calls recreating the same container can
 # leave it with a temporary name. `ops.sh auto-update recreate` and `setup` take
-# the same lock (UPDATE_LOCK there).
+# the same lock (UPDATE_LOCK there). Without the lock nothing is deployed.
 LOCK_FILE="$STAGING_DIR/var/data/.update.lock"
-if command -v flock >/dev/null 2>&1; then
-  mkdir -p "$(dirname "$LOCK_FILE")"
-  exec 9>"$LOCK_FILE"
-  if ! flock -n 9; then
-    echo "[staging-update] ⏭️  Another update is already running. Skipping."
-    exit 0
-  fi
+LOCK_BUSY=75
+if ! command -v flock >/dev/null 2>&1; then
+  echo "[staging-update] ❌ flock not found: install util-linux. Nothing was changed." >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$LOCK_FILE")"
+exec 9>"$LOCK_FILE"
+lock_result=0
+flock -n -E "$LOCK_BUSY" 9 || lock_result=$?
+if [ "$lock_result" -eq "$LOCK_BUSY" ]; then
+  echo "[staging-update] ⏭️  Another update is already running. Skipping."
+  exit 0
+elif [ "$lock_result" -ne 0 ]; then
+  echo "[staging-update] ❌ Could not lock $LOCK_FILE (flock exit $lock_result). Nothing was changed." >&2
+  exit 1
 fi
 
 # ──────────────────────────────────────────────
@@ -149,44 +219,89 @@ _start_container() {
       return 1
     fi
   else
-    _repair_interrupted_recreation before-up
-    docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps acessilia
+    _recover_container before-up
+    docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps acessilia \
+      || _staging_failed "Docker Compose did not start $CONTAINER_NAME."
   fi
 }
 
-# Repairs what an interrupted recreation leaves behind. Compose creates the
-# replacement as <old-container-id[:12]>_<name>, removes the old container and
-# only then renames and starts the new one. Interrupted
-# - after the removal, the replacement is the service's only container, possibly
-#   already serving jobs: it gets its name back and is not recreated;
-# - before the removal, the replacement never started and its name makes the next
-#   `up` fail with a conflict: it is removed, but only right before an `up` of
-#   this script, because a manual `docker compose up` in progress looks the
-#   same. Without -f, docker refuses to remove a running one.
-# $1 = "before-up" when an `up` follows.
-_repair_interrupted_recreation() {
-  local project="${COMPOSE_PROJECT_NAME:-}" name
-  local -a temporary=()
-  [ -n "$project" ] || return 0
-  while read -r name; do
-    if [[ "$name" =~ ^[0-9a-f]{12}_ ]] && [ "${name:13}" = "$CONTAINER_NAME" ]; then
-      temporary+=("$name")
-    fi
-  done < <(docker ps -a \
-    --filter "label=com.docker.compose.project=$project" \
-    --filter "label=com.docker.compose.service=acessilia" \
-    --format '{{.Names}}' 2>/dev/null || true)
-  [ "${#temporary[@]}" -eq 1 ] || return 0
-  if docker inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
-    [ "${1:-}" = before-up ] || return 0
-    echo "[staging-update] 🧹 Removing ${temporary[0]}, left by an interrupted recreation."
-    docker rm "${temporary[0]}" >/dev/null || true
-    return 0
-  fi
-  echo "[staging-update] 🏷️  Renaming ${temporary[0]}, left by an interrupted recreation, to $CONTAINER_NAME."
-  docker rename "${temporary[0]}" "$CONTAINER_NAME"
-  # Interrupted before its first start; this is a no-op on a running container.
-  docker start "$CONTAINER_NAME" >/dev/null
+# Ends the run without claiming that a commit is running.
+_staging_failed() {
+  local latest_sha="${LATEST_SHA:-}"
+  [ -n "$latest_sha" ] || latest_sha=$(jq -r '.latest_sha // ""' "$STATUS_FILE" 2>/dev/null || true)
+  echo "[staging-update] ❌ $*" >&2
+  _write_status "$latest_sha" "" "" "" ""
+  exit 1
+}
+
+# Finishes a recreation that was interrupted, at whatever point it stopped. Every
+# step leaves a state that the next run recognizes, so a failure here is retried.
+# It never starts a container that ran and was stopped: that is someone's choice.
+# $1 = "before-up" when an `up` follows, which starts the container itself and
+# which a leftover replacement would make fail with a name conflict. Only then is
+# one removed beside a running container, because a manual `docker compose up` in
+# progress looks the same. Without -f, docker refuses to remove a running one.
+_recover_container() {
+  local state detail status
+  read -r state detail status <<< "$(_container_state)"
+  case "$state" in
+    unknown) _staging_failed "Docker did not list the containers." ;;
+    foreign) _staging_failed "$CONTAINER_NAME belongs to compose project '$detail', not to '${COMPOSE_PROJECT_NAME:-}'." ;;
+    ambiguous)
+      _staging_failed "More than one container could be $CONTAINER_NAME ($detail $status). Nothing was changed: compare them with 'docker ps -a --filter name=$CONTAINER_NAME' and keep the one that serves the jobs." ;;
+    running)
+      if [ "${1:-}" = before-up ] && [ -n "$detail" ]; then
+        _remove_replacement "$detail"
+      fi ;;
+    interrupted)
+      _remove_replacement "$detail"
+      if [ "${1:-}" != before-up ]; then
+        echo "[staging-update] ▶️  Resuming the interrupted recreation of $CONTAINER_NAME."
+        docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps --pull never acessilia \
+          || echo "[staging-update] ⚠️  The recreation failed again." >&2
+      fi ;;
+    temporary)
+      echo "[staging-update] 🏷️  Renaming $detail, left by an interrupted recreation, to $CONTAINER_NAME."
+      if ! docker rename "$detail" "$CONTAINER_NAME"; then
+        _staging_failed "Could not rename $detail."
+      fi
+      if [ "$status" = created ] && [ "${1:-}" != before-up ]; then
+        _start_unstarted
+      fi ;;
+    created)
+      if [ "${1:-}" != before-up ]; then
+        _start_unstarted
+      fi ;;
+  esac
+}
+
+_remove_replacement() {
+  echo "[staging-update] 🧹 Removing $1, left by an interrupted recreation."
+  docker rm "$1" >/dev/null || true
+}
+
+# A failure is not the end of the run: a new image may be what fixes it.
+_start_unstarted() {
+  echo "[staging-update] ▶️  Starting $CONTAINER_NAME, which was created but never started."
+  docker start "$CONTAINER_NAME" >/dev/null \
+    || echo "[staging-update] ⚠️  $CONTAINER_NAME did not start." >&2
+}
+
+# Fails the run, and its timer, unless the container runs.
+_require_running() {
+  local state detail
+  read -r state detail <<< "$(_container_state)"
+  [ "$state" != running ] || return 0
+  _staging_failed "$CONTAINER_NAME is not running ($state${detail:+ $detail}). If nobody stopped it on purpose: ./scripts/ops.sh auto-update recreate"
+}
+
+# Whether the container runs the local image of $1. The cached commit alone is not
+# evidence of it.
+_runs_image() {
+  local running expected
+  running=$(docker inspect "$CONTAINER_NAME" --format '{{.Image}}' 2>/dev/null) || return 1
+  expected=$(docker image inspect "$1" --format '{{.Id}}' 2>/dev/null) || return 1
+  [ -n "$running" ] && [ "$running" = "$expected" ]
 }
 
 _production_activation_failed() {
@@ -272,10 +387,6 @@ if [ -n "$ENV_PRODUCTION_IMAGE" ]; then
   PRODUCTION_IMAGE="$ENV_PRODUCTION_IMAGE"
 fi
 
-if [ "$DEPLOY_ENV" != production ]; then
-  _repair_interrupted_recreation
-fi
-
 # Branch/tag rastreada: DEFAULT_TRACK_BRANCH por padrao, ou TRACK_BRANCH
 # (env ou .env) durante o ciclo de BHS (ex: release/0.0.1)
 DEFAULT_TRACK_BRANCH="${DEFAULT_TRACK_BRANCH:-develop}"
@@ -285,7 +396,9 @@ TRACK_TAG="${GITHUB_BRANCH//\//-}"
 IMAGE_TAG="ghcr.io/a11ydevs/acessilia:${TRACK_TAG}"
 export TRACK_TAG
 
-if [ "$DEPLOY_ENV" = production ]; then
+if [ "$DEPLOY_ENV" != production ]; then
+  _recover_container
+else
   if [ -n "${PRODUCTION_IMAGE:-}" ]; then
     echo "Production image is pinned for manual promotion; keep the updater disabled." >&2
     exit 1
@@ -324,9 +437,11 @@ if [ -z "$LATEST_SHA" ] || [ "$LATEST_SHA" = "null" ]; then
   echo "[staging-update] ⚠️  Falha ao consultar GitHub API. Fazendo pull direto..."
   _pull_image "$IMAGE_TAG" || {
     echo "[staging-update] ❌ Falha ao puxar $IMAGE_TAG"
+    _require_running
     exit 1
   }
   _start_container
+  _require_running
   docker image prune -f
   _write_status "" "" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "" ""
   echo "[staging-update] Container atualizado (fallback)."
@@ -344,6 +459,9 @@ if [ -f "$CACHE_FILE" ]; then
     exit 0
   fi
   if [ "$CACHED_KEY" = "$CACHE_KEY" ] && [ "$DEPLOY_ENV" != production ]; then
+    _require_running
+  fi
+  if [ "$CACHED_KEY" = "$CACHE_KEY" ] && [ "$DEPLOY_ENV" != production ] && _runs_image "$IMAGE_TAG"; then
     # Record the running and published digests even when there is nothing to
     # update: /api/v1/health derives `up_to_date` from them, and leaving them
     # empty made the check structurally unable to report "up to date".
@@ -363,6 +481,9 @@ SHA_TAG="ghcr.io/a11ydevs/acessilia:sha-$SHA7"
 if docker manifest inspect "$SHA_TAG" >/dev/null 2>&1; then
   echo "[staging-update] ✅ Imagem sha-$SHA7 já publicada no GHCR."
 else
+  if [ "$DEPLOY_ENV" != production ]; then
+    _require_running
+  fi
   _write_status "$LATEST_SHA" "" "" "" ""
   echo "[staging-update] ⏳ Imagem sha-$SHA7 ainda não publicada no GHCR (build em andamento?). Aguardando próxima checagem."
   exit 0
@@ -385,6 +506,9 @@ fi
 # needed was already local.
 _pull_image "$IMAGE_TAG" || {
   echo "[staging-update] ❌ Falha ao puxar $IMAGE_TAG"
+  if [ "$DEPLOY_ENV" != production ]; then
+    _require_running
+  fi
   exit 1
 }
 
@@ -415,6 +539,8 @@ if [ "$DEPLOY_ENV" = production ]; then
     exit 1
   fi
 else
+  _require_running
+  _runs_image "$IMAGE_TAG" || _staging_failed "$CONTAINER_NAME does not run the image just pulled for $IMAGE_TAG."
   RUNNING_DIGEST="$LATEST_DIGEST"
 fi
 

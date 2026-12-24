@@ -5,14 +5,20 @@ import fcntl
 import os
 import shutil
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
-# Stands in for scripts/staging-update.sh: records how ops.sh invoked it.
-_ENGINE = """#!/usr/bin/env bash
+# Stands in for scripts/staging-update.sh: records how ops.sh invoked it. Reading
+# the container's state is the real script's.
+_ENGINE = f"""#!/usr/bin/env bash
+[ "${{1:-}}" != container-state ] || exec "{ROOT_DIR}/scripts/staging-update.sh" "$@"
+"""
+_ENGINE += """
 printf 'STAGING_DIR=%s DEPLOY_DIR=%s\\n' "$STAGING_DIR" "${DEPLOY_DIR:-}" >> "$STAGING_DIR/engine-calls.txt"
 """
 
@@ -24,9 +30,6 @@ _STUBS = {
     # Remembers `docker rm -f`, so a later inspect no longer finds the container.
     "docker": _LOGGING_STUB
     + """case "$*" in
-  inspect*State.Running*)
-    [ -n "${DOCKER_PROJECT:-}" ] || exit 1
-    printf '%s\\n' "${DOCKER_RUNNING:-true}" ;;
   inspect*Config.Image*)
     [ -n "${DOCKER_PROJECT:-}" ] || exit 1
     printf '%s\\n' "${DOCKER_IMAGE:-}" ;;
@@ -37,6 +40,11 @@ _STUBS = {
     [ -n "${DOCKER_PROJECT:-}" ] && [ ! -e "$OPS_LOG.rm" ] || exit 1
     printf '%s\\n' "$DOCKER_PROJECT" ;;
   "rm -f"*) touch "$OPS_LOG.rm" ;;
+  "ps -a --filter name="*)
+    [ -z "${DOCKER_PS_FAIL:-}" ] || exit 1
+    [ -z "${DOCKER_PROJECT:-}" ] || echo "acessilia-staging|${DOCKER_STATE:-running}|$DOCKER_PROJECT|acessilia"
+    printf '%b' "${DOCKER_CONTAINERS:-}" ;;
+  "image inspect"*) [ -z "${DOCKER_NO_IMAGE:-}" ] || exit 1 ;;
   info) [ -z "${DOCKER_DOWN:-}" ] || exit 1 ;;
   "ps -a"*) printf '%b' "${DOCKER_PS:-}" ;;
   *"config --services"*) printf '%s\\n' "${COMPOSE_SERVICES:-}" ;;
@@ -182,6 +190,7 @@ def server(tmp_path):
         )
 
     return {
+        "bin": bin_dir,
         "bin": bin_dir,
         "clone": clone,
         "origin": origin,
@@ -531,7 +540,10 @@ def test_check_passes_on_a_healthy_install(server):
         ({"SC_RESULT": "exit-code", "SC_STATUS": "1"}, "last run failed at"),
         ({"SC_ENABLED": "disabled", "SC_ACTIVE": "inactive"}, "timer is disabled/inactive"),
         ({"SC_LEGACY_ACTIVE": "active"}, "the old staging-update.timer is still active"),
-        ({"DOCKER_RUNNING": "false"}, "is not running"),
+        ({"DOCKER_STATE": "exited"}, "the timer does not start a container that was stopped"),
+        ({"DOCKER_STATE": "created"}, "is not running (interrupted recreation): the next timer run recovers it"),
+        ({"DOCKER_PS_FAIL": "1"}, "Docker did not list the containers"),
+        ({"DOCKER_PROJECT": ""}, "does not exist"),
         ({"DOCKER_IMAGE": "ghcr.io/a11ydevs/acessilia:develop"}, "expected ghcr.io/a11ydevs/acessilia:release-0.2.0"),
         ({"DOCKER_PROJECT": "staging"}, "belongs to project 'staging', .env says 'test-staging'"),
         ({"HEALTH_UP": ""}, "health endpoint does not answer"),
@@ -548,35 +560,105 @@ def test_check_reports_each_problem(server, extra, expected):
     assert expected in result.stdout
 
 
-def test_check_recognizes_the_temporary_name_of_an_interrupted_recreation(server):
-    env = _healthy_install(server, DOCKER_PROJECT="", DOCKER_PS="e9511265530f_acessilia-staging\\n")
+OLD, OTHER = "e9511265530f_acessilia-staging", "f1122334455a_acessilia-staging"
+
+
+def _replacement(name: str = OLD, state: str = "running", service: str = "acessilia") -> str:
+    return f"{name}|{state}|test-staging|{service}\\n"
+
+
+@pytest.mark.parametrize(
+    ("containers", "expected"),
+    [
+        (_replacement(), f"is named {OLD} (interrupted recreation): the next timer run recovers it"),
+        (_replacement(state="created"), "the next timer run recovers it"),
+        (_replacement(state="exited"), "gives it its name back, then ./scripts/ops.sh auto-update recreate starts it"),
+        (_replacement() + _replacement(OTHER, "created"), f"({OLD} {OTHER}): the updater changes nothing"),
+        (_replacement(service="worker"), "does not exist"),
+    ],
+    ids=["running", "unstarted", "stopped", "two", "another-service"],
+)
+def test_check_announces_only_the_recovery_the_updater_does(server, containers, expected):
+    env = _healthy_install(server, DOCKER_PROJECT="", DOCKER_CONTAINERS=containers)
 
     result = server["run"]("auto-update", "check", check=False, **env)
 
     assert result.returncode == 1
-    assert "docker rename e9511265530f_acessilia-staging acessilia-staging" in result.stdout
-    assert "auto-update setup" not in result.stdout
+    assert expected in result.stdout
+    # Never a change outside the lock.
+    assert "docker rename" not in result.stdout
+    assert "docker rm" not in result.stdout
 
 
 def test_recreate_applies_env_without_pulling(server):
     server["run"]("auto-update", "recreate", DOCKER_PROJECT="test-staging")
 
     calls = server["log"].read_text()
-    assert "compose -f docker-compose.staging.yml up -d --no-deps --force-recreate acessilia" in calls
-    assert " pull" not in calls
+    assert (
+        "compose -f docker-compose.staging.yml up -d --no-deps --force-recreate --pull never acessilia"
+        in calls
+    )
+    assert " pull\n" not in calls
 
 
-@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is not installed")
-def test_recreate_does_not_run_beside_an_update(server):
+def test_recreate_refuses_when_the_image_is_not_local(server):
+    result = server["run"](
+        "auto-update", "recreate", check=False, DOCKER_PROJECT="test-staging", DOCKER_NO_IMAGE="1"
+    )
+
+    assert result.returncode == 1
+    assert "ghcr.io/a11ydevs/acessilia:develop is not on this machine" in result.stderr
+    assert "docker compose" not in server["log"].read_text()
+
+
+@pytest.mark.parametrize("command", ["recreate", "setup"])
+def test_no_command_deploys_beside_an_update(server, command):
+    """The pull of ``setup`` too: it moves the tag that the updater starts."""
     lock = server["clone"] / "var" / "data" / ".update.lock"
     lock.parent.mkdir(parents=True)
     with lock.open("w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        result = server["run"]("auto-update", "recreate", check=False, OPS_LOCK_TIMEOUT="1")
+        result = server["run"]("auto-update", command, check=False, OPS_LOCK_TIMEOUT="1")
 
     assert result.returncode == 1
     assert "an update is still running" in result.stderr
-    assert "--force-recreate" not in server["log"].read_text()
+    assert "compose -f" not in server["log"].read_text()
+
+
+def test_setup_pulls_and_starts_once_the_update_ends(server):
+    lock = server["clone"] / "var" / "data" / ".update.lock"
+    lock.parent.mkdir(parents=True)
+    with lock.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            setup = pool.submit(server["run"], "auto-update", "setup")
+            deadline = time.monotonic() + 20
+            while not (waiting := server["log"].exists()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.5)
+            assert waiting
+            assert "compose -f" not in server["log"].read_text()
+            fcntl.flock(held, fcntl.LOCK_UN)
+            setup.result(timeout=60)
+
+    calls = [line for line in server["log"].read_text().splitlines() if "compose -f" in line]
+    assert calls == [
+        "docker compose -f docker-compose.staging.yml pull",
+        "docker compose -f docker-compose.staging.yml up -d",
+    ]
+
+
+@pytest.mark.parametrize("command", ["recreate", "setup"])
+def test_no_command_deploys_when_the_lock_fails(server, command):
+    flock = server["bin"] / "flock"
+    flock.write_text("#!/usr/bin/env bash\nexit 71\n")
+    flock.chmod(0o755)
+
+    result = server["run"]("auto-update", command, check=False)
+
+    assert result.returncode == 1
+    assert "flock exit 71" in result.stderr
+    assert "compose -f" not in server["log"].read_text()
 
 
 def test_check_reports_a_stale_last_check(server):
