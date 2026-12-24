@@ -11,6 +11,7 @@ from tests.core_api_support import core_client  # noqa: F401
 # live in ``libs/core/tests``) on the path, so the fixture below can import
 # them the way ``tests/differential/build_cases.py`` reaches ``pddl_support``.
 from tests.differential import (  # noqa: F401
+    fusion_candidate_fake,
     fusion_compare_fake,
     inline_math_fake,
     render_v3_math_v2_fake,
@@ -49,6 +50,30 @@ def fusion_compare(monkeypatch):
     from fusion_compare_support import FusionCompareRecorder
 
     return FusionCompareRecorder().install(monkeypatch)
+
+
+@pytest.fixture
+def fusion_candidate(monkeypatch):
+    """The ``document.fusion.candidate@1`` stand-in, recording what the Core sent.
+
+    A dual-provider extraction is fused by the Toolbox (#804), so a test that
+    reaches the fusion asks for this fixture.
+    """
+    from fusion_candidate_support import FusionCandidateRecorder
+
+    return FusionCandidateRecorder().install(monkeypatch)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_fusion_candidate():
+    """The differential Toolbox also serves ``document.fusion.candidate@1``.
+
+    Since #804 (12D) the Core asks the Toolbox for every dual-provider fusion
+    (``tests/differential/fusion_candidate_fake.py``); it is installed here
+    rather than in ``fake_toolbox.py`` so the recorded references keep their
+    ``harness_sha256``.
+    """
+    fusion_candidate_fake.install()
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -18,20 +18,13 @@ from acessilia_core.execution.messages import (
     EXE_DEPENDENCY_REMOVED,
     EXE_DISCOVERED_OBLIGATIONS_OPEN,
     EXE_DRY_RUN_SIMULATED,
-    EXE_JOB_NOT_PROCESSING,
-    EXE_METHOD_ALREADY_TRIED,
     EXE_METHOD_NAME_REQUIRED,
-    EXE_METHOD_NOT_ADMISSIBLE,
     EXE_NO_HANDLER_REGISTERED,
-    EXE_OBLIGATION_ALREADY_SATISFIED,
     EXE_OBLIGATION_CHANGED,
-    EXE_OBLIGATION_KIND_MISMATCH,
     EXE_OBLIGATION_NOT_FOUND,
-    EXE_OBLIGATION_NOT_SELECTED,
     EXE_OBLIGATION_REMOVED,
     EXE_OBLIGATION_WAITS_FOR_OPEN,
     EXE_PLAN_SUPERSEDED,
-    EXE_PREDECESSORS_UNSATISFIED,
     EXE_RESULT_REJECTED,
     EXE_START_JOB_INVALID_STATE,
     EXE_UNKNOWN_ACTION,
@@ -55,6 +48,7 @@ from acessilia_core.execution.plan_context import (
     planned_applicability,
     takes_step,
 )
+from acessilia_core.execution.preconditions import check_obligation_preconditions
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import (
@@ -70,7 +64,7 @@ from acessilia_core.manifest.models import (
     reset_structural_remaps,
     structural_remaps,
 )
-from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
+from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateError
 from acessilia_core.planning.commitment import CommitmentRefused
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import NominalPlan, PlanStep
@@ -594,7 +588,7 @@ class ExecutorAgent:
         Made to depend on an open obligation this plan does not run before it
         (found during this execution, or planned and not run yet): it waits
         for the replan, which orders the two. A dependency the plan ran and
-        left open is still a failure (``_check_obligation_preconditions``).
+        left open is still a failure (``check_obligation_preconditions``).
 
         A removal rewires the removed obligation's dependents to its
         replacement (``_rewire_removed_dependencies``), and the manifest
@@ -673,7 +667,7 @@ class ExecutorAgent:
             state.replan_required = True
             raise _SkipStep(t(EXE_PLAN_SUPERSEDED))
         obligation = self._planned_obligation(state, step)
-        self._check_obligation_preconditions(obligation, step, state.manifest)
+        check_obligation_preconditions(obligation, step, state.manifest)
         if state.dry_run:
             obligation.status = "satisfied"
             return t(EXE_DRY_RUN_SIMULATED)
@@ -735,7 +729,7 @@ class ExecutorAgent:
             if isinstance(exc, (
                 ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
                 ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
-                ToolboxProviderOutputInvalid, FusionCandidateBindingError, CommitmentRefused,
+                ToolboxProviderOutputInvalid, FusionCandidateError, CommitmentRefused,
             )):
                 # An authority refusal cannot authorize another method under
                 # an independent authority; preserve it without a replan.
@@ -816,65 +810,6 @@ class ExecutorAgent:
             item.selected = True
             if item.status != "satisfied":
                 state.replan_required = True
-
-    @staticmethod
-    def _check_obligation_preconditions(
-        obligation,
-        step: PlanStep,
-        manifest: ProcessingManifest,
-    ) -> None:
-        """Check that an obligation may be executed by the given plan step.
-
-        Args:
-            obligation: Obligation instance targeted by the step (no type spec; duck-typed).
-            step (PlanStep): Nominal plan step whose action, method, and obligation id are checked.
-            manifest (ProcessingManifest): Manifest providing job status and obligation lookups.
-
-        Raises:
-            ValueError: When any precondition fails, carrying the localized message.
-        """
-        if manifest.status != "processing":
-            raise ValueError(t(EXE_JOB_NOT_PROCESSING))
-        if not obligation.selected:
-            raise ValueError(
-                t(EXE_OBLIGATION_NOT_SELECTED).format(
-                    obligation_id=obligation.id
-                )
-            )
-        if obligation.status == "satisfied":
-            raise ValueError(
-                t(EXE_OBLIGATION_ALREADY_SATISFIED).format(
-                    obligation_id=obligation.id
-                )
-            )
-        if obligation.kind != step.obligation_kind:
-            raise ValueError(t(EXE_OBLIGATION_KIND_MISMATCH))
-        if step.method not in obligation.admissible_methods:
-            raise ValueError(
-                t(EXE_METHOD_NOT_ADMISSIBLE).format(method=step.method)
-            )
-        tried = {
-            attempt.method
-            for attempt in obligation.attempts
-            if attempt.status in {"failed", "rejected"}
-        }
-        if step.method in tried:
-            raise ValueError(
-                t(EXE_METHOD_ALREADY_TRIED).format(method=step.method)
-            )
-        by_id = {item.id: item for item in manifest.obligations}
-        unsatisfied = [
-            dependency
-            for dependency in obligation.dependencies
-            if by_id[dependency].status != "satisfied"
-        ]
-        if unsatisfied:
-            raise ValueError(
-                t(EXE_PREDECESSORS_UNSATISFIED).format(
-                    obligation_id=obligation.id,
-                    unsatisfied=unsatisfied,
-                )
-            )
 
 
 def _check_context(state: _ExecutionState, obligation: Obligation) -> None:

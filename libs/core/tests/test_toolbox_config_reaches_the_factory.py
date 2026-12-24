@@ -105,8 +105,11 @@ def _call(run_toolbox, tmp_path):
     """One call per helper, each given ``run_toolbox``."""
     from acessilia_core.export.pandoc_exporter import toolbox_export_docx
     from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
+    from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
+        FusionCandidateInvocation,
+    )
     from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
-        make_toolbox_fusion_candidate_provider,
+        ToolboxFusionCandidateProvider,
     )
     from acessilia_core.pipeline import fusion, judge
     from acessilia_core.pipeline.enrichment.common import _extract_picture_bytes
@@ -153,8 +156,8 @@ def _call(run_toolbox, tmp_path):
         "fusion": lambda: asyncio.run(
             fusion.extract_fused(FIXTURE_PDF, secondary_provider="mineru", toolbox=run_toolbox)
         ),
-        "fusion.candidate": lambda: make_toolbox_fusion_candidate_provider(run_toolbox)(
-            fusion.FusionCandidateInvocation(
+        "fusion.candidate": lambda: ToolboxFusionCandidateProvider(run_toolbox)(
+            FusionCandidateInvocation(
                 primary_res={"document": {"pages": [], "elements": []}},
                 secondary_res={"document": {"pages": [], "elements": []}},
                 primary_provider="docling",

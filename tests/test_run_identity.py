@@ -139,23 +139,38 @@ def test_the_fusion_reuse_identity_leaves_out_what_does_not_change_the_payload()
 
 
 def _stored_fusion(tmp_path, config):
-    from dataclasses import asdict
-
-    from acessilia_core.manifest.toolbox_fusion_candidate_records import (
-        persist_fusion_reuse,
+    """A manifest whose bootstrap retained a Toolbox candidate under ``config``."""
+    from fusion_candidate_support import (
+        case,
+        extraction_envelope,
+        fake_fusion_candidate,
     )
-    from docstruct.policy import FusionPolicy
-    from tests.test_dual_provider_fusion import _dual_payload, _make_manifest
+
+    from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
+        _build_request,
+        _exchange,
+    )
+    from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+        produce_dual_fusion,
+    )
+    from tests.test_dual_provider_fusion import _make_manifest
+
+    def answer(invocation):
+        request = _build_request(invocation)
+        return _exchange(request, {"document": fake_fusion_candidate(request)})
 
     manifest = _make_manifest(tmp_path)
     source = Path(manifest.source.path)
     source.write_bytes(b"%PDF-run-identity")
     manifest.source.sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
-    payload = _dual_payload()
-    manifest.extractor.configuration["fusion_reuse"] = persist_fusion_reuse(
-        source, payload, asdict(FusionPolicy()), data_dir=tmp_path / "data",
-        identity=fusion_reuse_identity(config.fusion, config.toolbox),
+    item = case("dual-two-page-auto-pick")
+    payload, reuse, _ = produce_dual_fusion(
+        extraction_envelope(item, "primary"), extraction_envelope(item, "secondary"),
+        source_path=source, primary_provider="docling", secondary_provider="mineru",
+        fusion_config=config.fusion, toolbox_config=config.toolbox,
+        data_dir=tmp_path / "data", fusion_candidate_provider=answer,
     )
+    manifest.extractor.configuration["fusion_reuse"] = reuse
     return manifest, payload
 
 
@@ -205,7 +220,7 @@ def test_a_record_of_another_strategy_version_is_not_reused(tmp_path, monkeypatc
     assert fusion_handlers._reusable_fusion_payload(manifest, config) is None
 
 
-def test_the_extractor_stores_the_run_fusion_identity(tmp_path, monkeypatch) -> None:
+def test_the_extractor_stores_the_run_fusion_identity(tmp_path, monkeypatch, fusion_candidate) -> None:
     """The structure step writes the run's identity, not the settings'."""
     import json
     from copy import deepcopy

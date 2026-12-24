@@ -210,6 +210,11 @@ def _finalize_slide_manifest(
         metadata={"slide_role": "deck_title"},
     )
     elements = [deck, *ordered, *loose]
+    kept = {element.id for element in elements}
+    for element in elements:
+        # Its parent was folded into a picture or replaced by the slide's.
+        if element.parent_id is not None and element.parent_id not in kept:
+            element.parent_id = None
     for order, element in enumerate(elements, start=1):
         element.reading_order = order
     manifest.elements = elements

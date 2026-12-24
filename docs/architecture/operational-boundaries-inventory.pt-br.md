@@ -88,7 +88,8 @@ adaptadores que chamam o docstruct, então não há duplicação nelas:
   `validate_canonical_document`, `validate_export_profile`,
   `validate_output_text`) e `pipeline/table_ast.py`
   (`linearize_table_for_text`);
-- `pipeline/fusion.py` (`apply_page_routes`, `fuse_extraction_payloads`);
+- `pipeline/fusion.py` (`apply_page_routes`; o `fuse_extraction_payloads` saiu
+  quando toda fusão passou para `document.fusion.candidate@1`, #804);
 - `is_unstructured_page_placeholder` no builder do manifesto;
 - `wrap_latex` em `formula_tools.py`.
 
@@ -114,7 +115,7 @@ candidatos a operações do SDK, com a parte da decisão ficando no core:
 |---|---|---|---|
 | Cadeia de fórmula | `_formula_recognition_crop`, `toolbox_math_tools`, o enriquecimento de fórmulas. **O mecanismo foi uma operação do SDK** desde a fase 3 da #470, `acessilia_sdk.operations.formula`; desde a #1136 ela é um alias descontinuado, o recorte do core chama `pdf.render@3` (a caixa como `raw_clip`) e suas ferramentas de matemática chamam `math.recognize@2`, `math.convert` e `math.verbalize` pelos clientes, e o `FormulaCrop` do próprio core (`pipeline/formula_crop.py`) é o tipo de resultado que o enriquecimento lê | renderizar uma região e depois `math.recognize`, `math.convert` e `math.verbalize` em sequência | quais fórmulas, o portão de concordância com a camada de texto, o fallback da visão, o disjuntor |
 | Juiz de página | `_render_page_png`, `_judge_page`, `_judge_one_page` (no `libs/core/src/acessilia_core/pipeline/judge.py` desde o passo 6 da #402). **O mecanismo é uma operação do SDK** desde a fase 4 da #470, `acessilia_sdk.operations.page_judge` (#605); desde a #1136 ela é um alias descontinuado e o juiz do core chama `pdf.render` e `document.adjudicate.page` pelos clientes atômicos | renderizar uma página e depois `document.adjudicate.page`, lendo o `pB` | quais páginas, o tamanho da renderização (144 dpi, lado maior de no máximo 1600 pixels), o limiar, se troca |
-| Extração com dois provedores | `extract_fused` e a fábrica de clientes (`libs/core/src/acessilia_core/pipeline/fusion.py`). **O mecanismo é uma operação do SDK** desde a #612, `acessilia_sdk.operations.fusion` (`extract_dual_payloads`), e o core a chama | duas chamadas `document.structure.extract` (reuso de artefato com fallback para upload) e a fusão de payloads do docstruct | quais provedores, a política de artefato/upload, a política de fusão, os logs e o ciclo de vida dos clientes |
+| Extração com dois provedores | `extract_fused` e a fábrica de clientes (`libs/core/src/acessilia_core/pipeline/fusion.py`). **O mecanismo é uma operação do SDK** desde a #612, `acessilia_sdk.operations.fusion` (`extract_dual_payloads`), e o core a chama | duas chamadas `document.structure.extract` (reuso de artefato com fallback para upload) e uma chamada `document.fusion.candidate@1` para a fusão (#804) | quais provedores, a política de artefato/upload, os logs e o ciclo de vida dos clientes |
 | Inspeção de mídia | `libs/core/src/acessilia_core/toolbox/media_inspect.py` | `media.inspect` | o que uma apresentação ou um limite de páginas significa para o job |
 | Auditoria PDF/UA | `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py` | `pdf.validate.pdf_ua` | o que uma auditoria reprovada faz com o job |
 | Text spans | `libs/core/src/acessilia_core/toolbox/text_spans.py` | já é `ToolboxPdfClient.text_spans_by_page` (#455) | quais páginas, o cache por documento |

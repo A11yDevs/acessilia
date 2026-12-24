@@ -125,7 +125,9 @@ def test_recovered_pages_and_extra_blocks_reach_output(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_fusion_preserves_processing_manifest_page_numbers(monkeypatch):
+async def test_fusion_preserves_processing_manifest_page_numbers(monkeypatch, fusion_candidate):
+    from fusion_candidate_support import as_extraction
+
     from acessilia_core.pipeline.fusion import extract_fused
 
     class Client:
@@ -136,12 +138,12 @@ async def test_fusion_preserves_processing_manifest_page_numbers(monkeypatch):
             pass
 
         async def extract_structure(self, *args, **kwargs):
-            return {"status": "succeeded", "provider": self.provider, "document": {
+            return as_extraction({"status": "succeeded", "provider": self.provider, "document": {
                 "elements": [
                     {"type": "paragraph", "text": "Page one content", "page_number": 1},
                     {"type": "paragraph", "text": "Page two content", "page_number": 2},
                 ]
-            }}
+            }})
 
     monkeypatch.setattr("acessilia_core.pipeline.fusion._structure_client", Client)
     result = await extract_fused("doc.pdf", primary_provider="docling", secondary_provider="mineru", toolbox=toolbox_config())

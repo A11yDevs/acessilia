@@ -79,7 +79,7 @@ Measured on `develop` at `a1a68a7b`; the counts are updated after
 |---|---|---|---|---|---|
 | `agents/vision_agent` | operational, legacy | Image and region description, page and region inspection, formula reading | `pipeline/enrichment/pictures`, `pipeline/enrichment/formulas`, `pipeline/handlers/inspection` | yes | Its inference becomes non-agentic capabilities (image description, region inspection, formula reading), with prompts, validation, retries and cache. The decisions of what to describe or inspect, and whether to inspect again, stay in the core |
 | `agents/data_agent` | operational, legacy | Validated extraction of tables and formulas from a region | `pipeline/enrichment/tables` | yes | Its inference becomes a non-agentic capability for table and formula extraction. The table stage's reread and retry budgets stay in the core |
-| `agents/informational_structural` | operational, legacy | Extracts the document through the Toolbox, fuses the providers and builds the processing manifest | `pipeline/orchestrator` | no (Agno envelope only) | Extraction is already a Toolbox call. The local fusion and manifest assembly become a composite extraction capability. Deriving the obligations stays in the core (see below) |
+| `agents/informational_structural` | operational, legacy | Extracts the document through the Toolbox, fuses the providers and builds the processing manifest | `pipeline/orchestrator` | no (Agno envelope only) | Extraction and the dual-provider fusion (#804) are already Toolbox calls. The manifest assembly becomes a composite extraction capability. Deriving the obligations stays in the core (see below) |
 
 ## Support modules
 
