@@ -335,8 +335,9 @@ def _new_calls(seen: Preparation) -> set[tuple[str, str]]:
         ("acessilia_core.manifest.builder", "docstruct.text.latex.bare_latex"),
         # A pending function, from another caller.
         ("acessilia_core.manifest.new_step", "docstruct.text.latex.has_latex_markup"),
-        # The packages the Core runs with compute nothing either.
-        ("acessilia_sdk.new_step", "docstruct.text.latex.bare_latex"),
+        # The SDK and the service compute nothing either.
+        ("acessilia_sdk.toolbox.clients", "docstruct.text.latex.bare_latex"),
+        ("backend.services.new_step", "docstruct.text.latex.bare_latex"),
     ],
 )
 def test_the_guard_refuses_a_new_docstruct_call(monkeypatch, caller, function):
