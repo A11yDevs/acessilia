@@ -139,6 +139,14 @@ class ToolboxCanonicalExportClient(ToolboxCapabilityClient):
             upload=(UPLOAD_FILENAME, payload, "application/json"),
             no_cache=use_remote_cache is False,
         )
+        for name, value in {
+            "capability": f"{CAPABILITY}@1",
+            "provider": self.provider,
+        }.items():
+            if result.get(name) != value:
+                raise ToolboxContractViolation(
+                    f"{CAPABILITY} answered as another {name} than the one called"
+                )
         artifact = _checked_artifact(result.get("document"), source, format_name)
         await download_artifact(
             http,

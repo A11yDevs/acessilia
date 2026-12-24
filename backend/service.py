@@ -342,7 +342,7 @@ async def _serve_cached(
     return canonical_document
 
 
-def _cleanup_task_operations(task_id: str) -> None:
+def cleanup_task_operations(task_id: str) -> None:
     """Release in-memory operations and forget durable rows unless unresolved (#639)."""
     if shutdown.shutting_down():
         return
@@ -428,7 +428,7 @@ async def _execute_pipeline(
             if keep_journal or is_automatic_recovery():
                 operation_registry.release_task(task_id)
             else:
-                _cleanup_task_operations(task_id)
+                cleanup_task_operations(task_id)
         pipeline.annotate(
             page_count=resultado.get("page_count")
             if isinstance(resultado, dict)

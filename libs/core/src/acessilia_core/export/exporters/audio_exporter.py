@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable, Coroutine
 
 from acessilia_core.config import ToolboxConfig
+from acessilia_core.export.delivery_operations import delivery_call
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     LOG_AUDIO_EXPORT_ERROR,
@@ -50,9 +51,16 @@ async def export_mp3(
     logger.debug(t(LOG_AUDIO_EXPORT_START).format(voice=voice, path=output_path))
     client = make_toolbox_client(ToolboxAudioClient, toolbox)
     try:
-        result = await client.synthesize(
-            text, output_path, voice=voice, use_remote_cache=toolbox.use_remote_cache
-        )
+        with delivery_call(
+            client,
+            ToolboxAudioClient.capability,
+            text.encode("utf-8"),
+            toolbox=toolbox,
+            options={"voice": voice},
+        ):
+            result = await client.synthesize(
+                text, output_path, voice=voice, use_remote_cache=toolbox.use_remote_cache
+            )
     except (Exception, asyncio.CancelledError) as e:
         logger.error(t(LOG_AUDIO_EXPORT_ERROR).format(error=e))
         raise

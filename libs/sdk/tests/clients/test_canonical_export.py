@@ -166,6 +166,47 @@ async def test_an_answer_that_does_not_match_the_request_writes_nothing(
     assert output.read_bytes() == b"previous"
 
 
+@pytest.mark.parametrize("name", ["capability", "provider"])
+@pytest.mark.parametrize("value", ["unrelated.capability@9", "document.export.canonical", "", None])
+@pytest.mark.asyncio
+async def test_an_answer_of_another_operation_is_refused_before_the_download(
+    client, toolbox, tmp_path, name, value
+):
+    toolbox.answer = {**_envelope(), name: value}
+    with pytest.raises(ToolboxContractViolation, match=f"another {name}"):
+        await _export(client, tmp_path / "doc.txt")
+    toolbox.answer = {key: item for key, item in _envelope().items() if key != name}
+    with pytest.raises(ToolboxContractViolation, match=f"another {name}"):
+        await _export(client, tmp_path / "doc.txt")
+    assert not toolbox.artifact.called
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_the_endpoint_that_takes_over_must_answer_as_the_same_provider(respx_mock, tmp_path):
+    catalog = {
+        "capabilities": [{"id": "document.export.canonical", "version": 1}],
+        "providers": [{"id": "docstruct-export", "capabilities": ["document.export.canonical"]}],
+    }
+    for name, payload in catalog.items():
+        respx_mock.get(f"http://second.test/v1/{name}").mock(return_value=httpx.Response(200, json=payload))
+    path = "/v1/capabilities/document.export.canonical:execute"
+    respx_mock.post(f"http://first.test{path}").mock(side_effect=httpx.ConnectError("refused"))
+    second = respx_mock.post(f"http://second.test{path}").mock(
+        return_value=httpx.Response(200, json={**_envelope(), "provider": "other-provider"})
+    )
+    client = ToolboxCanonicalExportClient(
+        endpoints=["http://first.test", "http://second.test"], timeout_seconds=30, retries=0
+    )
+    try:
+        with pytest.raises(ToolboxContractViolation, match="another provider"):
+            await _export(client, tmp_path / "doc.txt")
+    finally:
+        await client.close()
+    assert second.called
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.asyncio
 async def test_an_answer_without_a_document_is_refused(client, toolbox, tmp_path):
     toolbox.answer = {**_envelope(), "document": None}

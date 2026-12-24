@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from acessilia_core.config import ToolboxConfig
+from acessilia_core.export.delivery_operations import delivery_call
 from acessilia_core.export.messages import (
     MSG_CANONICAL_EXPORT_VERSION,
     MSG_HTML_IMAGE_DESCRIPTION,
@@ -136,20 +137,29 @@ def export_canonical(
         else None
     )
 
+    # The content's own identity, so the Toolbox cache is shared by equal
+    # documents and the request itself carries no job or plan id.
+    revision = document_digest(content)
+
     async def call(destination: Path) -> dict[str, Any]:
         client = make_toolbox_client(ToolboxCanonicalExportClient, toolbox)
         try:
-            return await client.export(
-                content,
-                destination,
-                format_name=cast(CanonicalFormat, format_name),
-                # The content's own identity, so the Toolbox cache is shared by
-                # equal documents and no job or plan id leaves the Core.
-                revision=document_digest(content),
-                lang=content["language"],
-                labels=labels,
-                use_remote_cache=toolbox.use_remote_cache,
-            )
+            with delivery_call(
+                client,
+                client.capability,
+                revision.encode("ascii"),
+                toolbox=toolbox,
+                options={"format": format_name, "lang": content["language"], "labels": labels},
+            ):
+                return await client.export(
+                    content,
+                    destination,
+                    format_name=cast(CanonicalFormat, format_name),
+                    revision=revision,
+                    lang=content["language"],
+                    labels=labels,
+                    use_remote_cache=toolbox.use_remote_cache,
+                )
         finally:
             await client.close()
 

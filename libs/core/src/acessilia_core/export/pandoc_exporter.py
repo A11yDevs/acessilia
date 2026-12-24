@@ -21,6 +21,7 @@ from acessilia_core.config import ExportConfig, ToolboxConfig
 from acessilia_core.config_helpers import _require_config
 from acessilia_core.export.canonical_export import export_canonical
 from acessilia_core.export.catalog import DOCX, HTML, PDF_UA, TXT
+from acessilia_core.export.delivery_operations import delivery_call
 from acessilia_core.export.messages import (
     MSG_AUDIT_FAILED,
     MSG_CANONICAL_SCHEMA_FAILED,
@@ -78,16 +79,24 @@ def _toolbox_export(
     """
     from acessilia_core.toolbox.toolbox_client import make_toolbox_client
     from acessilia_sdk.runtime import run_sync
+    from acessilia_sdk.toolbox.clients.pandoc_export import pandoc_payload
 
     async def export() -> dict[str, Any]:
         client = make_toolbox_client(client_cls, toolbox)
         try:
-            return await client.export(
-                ast,
-                output_path,
-                lang=lang,
-                use_remote_cache=toolbox.use_remote_cache,
-            )
+            with delivery_call(
+                client,
+                client_cls.capability,
+                pandoc_payload(ast),
+                toolbox=toolbox,
+                options={"lang": lang},
+            ):
+                return await client.export(
+                    ast,
+                    output_path,
+                    lang=lang,
+                    use_remote_cache=toolbox.use_remote_cache,
+                )
         finally:
             await client.close()
 

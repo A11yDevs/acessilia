@@ -303,8 +303,21 @@ def test_a_manifest_with_a_custom_fusion_policy_is_refused(tmp_path, monkeypatch
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("healthy", [True, False])
-async def test_core_readiness_follows_toolbox(monkeypatch, healthy):
+@pytest.mark.parametrize(
+    ("unhealthy", "without_storage", "ready"),
+    [
+        (set(), set(), True),
+        ({("first", "docling")}, set(), True),
+        ({("first", "docstruct-export")}, {"second"}, False),
+        (set(), {"first"}, True),
+        (set(), {"first", "second"}, False),
+        ({("first", "docling"), ("second", "docling")}, set(), False),
+    ],
+    ids=["ready", "second-serves", "no-endpoint-has-both", "second-stores", "no-storage", "no-provider"],
+)
+async def test_core_readiness_follows_toolbox(monkeypatch, unhealthy, without_storage, ready):
+    """One endpoint must have the healthy providers, the export's binding and storage."""
+    from acessilia_sdk.toolbox import readiness, vlm
     from backend.api.routes import health
 
     requests = []
@@ -312,31 +325,31 @@ async def test_core_readiness_follows_toolbox(monkeypatch, healthy):
 
     def respond(request):
         requests.append(request)
+        path, host = request.url.path, request.url.host
+        if path.endswith("/health"):
+            provider = path.rsplit("/", 2)[-2]
+            return httpx.Response(200, json={"healthy": (host, provider) not in unhealthy})
+        if path == "/v1/ready":
+            stored = host not in without_storage
+            return httpx.Response(200 if stored else 503, json={"checks": {"storage": stored}})
+        if path == "/v1/capabilities":
+            return httpx.Response(200, json=[{"id": "document.export.canonical", "version": 1}])
+        assert path == "/v1/providers"
         return httpx.Response(
-            200,
-            json={
-                "provider": request.url.path.rsplit("/", 2)[-2],
-                "healthy": healthy,
-                "checked_at": "2026-10-28T00:00:00Z",
-            },
+            200, json=[{"id": "docstruct-export", "capabilities": ["document.export.canonical"]}]
         )
 
     transport = httpx.MockTransport(respond)
-    monkeypatch.setattr(health.settings, "toolbox_base_urls", "")
-    monkeypatch.setattr(health.settings, "toolbox_base_url", "http://toolbox.test")
+    monkeypatch.setattr(health.settings, "toolbox_base_urls", "http://first,http://second")
     monkeypatch.setattr(health.settings, "toolbox_provider", "docling")
     monkeypatch.setattr(health.settings, "fusion_mode", "single")
     monkeypatch.setattr(health.settings, "toolbox_api_key", "test-key")
-    monkeypatch.setattr(
-        health.httpx, "AsyncClient", lambda **kw: original(transport=transport, **kw)
-    )
+    for module in (vlm, readiness):
+        monkeypatch.setattr(
+            module.httpx, "AsyncClient", lambda **kw: original(transport=transport, **kw)
+        )
     response = await health.ready()
-    assert response.status_code == (200 if healthy else 503)
-    # The first unhealthy provider already decides; both are needed when healthy.
-    providers = ["docling", "docstruct-export"] if healthy else ["docling"]
-    assert [request.url.path for request in requests] == [
-        f"/v1/providers/{provider}/health" for provider in providers
-    ]
+    assert response.status_code == (200 if ready else 503)
     assert {request.headers["Authorization"] for request in requests} == {"Bearer test-key"}
 
 

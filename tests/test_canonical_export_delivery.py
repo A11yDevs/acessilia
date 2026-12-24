@@ -6,9 +6,12 @@ execution while its document is processed, and then delivers like any other.
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import hashlib
 import re
 import zipfile
+from collections.abc import Callable, Iterator
 from unittest.mock import AsyncMock
 
 import httpx
@@ -21,6 +24,7 @@ from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
 from acessilia_sdk.toolbox.clients import ToolboxCanonicalExportClient
 from acessilia_sdk.toolbox.clients.audio import AUDIO_MEDIA_TYPE
 from acessilia_sdk.toolbox.clients.docx import DOCX_MEDIA_TYPE
+from acessilia_sdk.toolbox.operation import AUTHORITY_ID_HEADER, OPERATION_ID_HEADER
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     is_automatic_recovery,
@@ -28,7 +32,8 @@ from acessilia_sdk.toolbox.recovery import (
 from backend.agents.state_manager import TaskCancelledError
 from backend.api import worker
 from backend.config.settings import settings
-from backend.services import job_store
+from backend.services import job_store, operation_journal
+from backend.services.operation_registry import operation_registry
 from tests.test_pending_fixes import isolated_runtime as runtime_fixture
 from tests.test_performance_telemetry import Sink, sink as telemetry_sink
 
@@ -75,6 +80,24 @@ class DeliveryToolbox(HttpToolbox):
         super().__init__(router, base_url)
         self.called: list[str] = []
         self.refusals: dict[str, httpx.Response] = {}
+        #: The slot name of every call and the operation id it came under.
+        self.calls: list[tuple[str, str | None]] = []
+        #: What was executed, by operation id; a known one is replayed.
+        self.executed: dict[str, tuple[str, httpx.Response]] = {}
+        self.executions: list[str] = []
+        #: Runs before the answer of a call leaves, by name.
+        self.interrupt: dict[str, Callable[[], None]] = {}
+        self.cancelled: list[str] = []
+        #: The store that answers, read before a call when its verification is on.
+        self.authority = "store-a"
+        router.get(f"{base_url}/v1/operations/authority").mock(
+            side_effect=lambda _request: httpx.Response(
+                200, headers=self._store(), json={"authority_id": self.authority}
+            )
+        )
+        router.post(url__regex=re.escape(base_url) + r"/v1/operations/[^/]+:cancel").mock(
+            side_effect=self._cancel
+        )
         router.post(url__regex=re.escape(base_url) + r"/v1/capabilities/[^/]+:execute").mock(
             side_effect=self._other
         )
@@ -84,16 +107,50 @@ class DeliveryToolbox(HttpToolbox):
     def _id(content: bytes) -> str:
         return "sha256:" + hashlib.sha256(content).hexdigest()
 
+    def ids(self, name: str) -> list[str | None]:
+        return [operation_id for called, operation_id in self.calls if called == name]
+
+    def _store(self) -> dict[str, str]:
+        return {AUTHORITY_ID_HEADER: self.authority}
+
+    def _identified(self, request, name: str, execute: Callable[[], httpx.Response]):
+        """Execute once for each operation id, as the Toolbox does while it retains it."""
+        operation_id = request.headers.get(OPERATION_ID_HEADER)
+        self.calls.append((name, operation_id))
+        if operation_id in self.executed:
+            return self.executed[operation_id][1]
+        self.executions.append(name)
+        answer = execute()
+        answer.headers.update(self._store())
+        if operation_id is not None and answer.status_code == 200:
+            self.executed[operation_id] = (name, answer)
+        interrupt = self.interrupt.pop(name, None)
+        if interrupt is not None:
+            interrupt()
+        return answer
+
+    def _cancel(self, request):
+        operation_id = request.url.path.rsplit("/", 1)[-1].removesuffix(":cancel")
+        self.cancelled.append(operation_id)
+        return httpx.Response(
+            200, json={"operation_id": operation_id, "state": "cancel_requested", "cancel_requested": True}
+        )
+
     def _execute(self, request):
         self.called.append("document.export.canonical")
-        refusal = self.refusals.get(uploaded_request(request)["format"])
+        format_name = uploaded_request(request)["format"]
+        refusal = self.refusals.get(format_name)
         if refusal is not None:
             return refusal
-        return super()._execute(request)
+        execute = super()._execute
+        return self._identified(request, format_name, lambda: execute(request))
 
     def _other(self, request):
         capability = request.url.path.rsplit("/", 1)[-1].removesuffix(":execute")
         self.called.append(capability)
+        return self._identified(request, capability, lambda: self._file(capability))
+
+    def _file(self, capability: str) -> httpx.Response:
         if capability == "pdf.validate.pdf_ua":
             provider = "verapdf"
             document = {"compliant": True, "profile": "ua1", "summary": {}, "failures": []}
@@ -118,7 +175,7 @@ class DeliveryToolbox(HttpToolbox):
 
 
 @pytest.fixture
-def toolbox(monkeypatch, respx_mock, isolated_runtime) -> DeliveryToolbox:
+def toolbox(monkeypatch, respx_mock, isolated_runtime) -> Iterator[DeliveryToolbox]:
     use_real_transport(monkeypatch)
     for name, value in {
         "toolbox_base_url": BASE_URL,
@@ -131,7 +188,15 @@ def toolbox(monkeypatch, respx_mock, isolated_runtime) -> DeliveryToolbox:
         monkeypatch.setattr(settings, name, value)
     for name in ("registrar_conversao", "finalizar_conversao"):
         monkeypatch.setattr(worker, name, AsyncMock())
-    return DeliveryToolbox(respx_mock, BASE_URL)
+    _forget_in_memory()
+    yield DeliveryToolbox(respx_mock, BASE_URL)
+    _forget_in_memory()
+
+
+def _forget_in_memory() -> None:
+    """What a new process starts with; the journal stays."""
+    for mapping in (operation_registry._by_task, operation_registry._possibly_active):
+        mapping.pop("job", None)
 
 
 async def _run(monkeypatch, tmp_path, *, recovery: bool, process=None, email=None):
@@ -143,7 +208,8 @@ async def _run(monkeypatch, tmp_path, *, recovery: bool, process=None, email=Non
     monkeypatch.setattr(service, "process", process or finished)
     source = tmp_path / "doc.pdf"
     source.write_bytes(b"%PDF")
-    job_store.save_request("job", "token", {}, {"status": "queued"})
+    if job_store.load_record("job") is None:
+        job_store.save_request("job", "token", {}, {"status": "queued"})
     executor = worker.JobExecutor()
     try:
         outcome = await executor.run(
@@ -322,3 +388,253 @@ async def test_any_other_refusal_fails_the_job(toolbox, monkeypatch, tmp_path, f
     assert outcome not in ("done", "cancelled")
     assert t(LOG_HTML_TOO_MANY_IMAGES) not in status["erros"]
     assert "doc_acessivel.zip" not in files
+
+
+CANONICAL = "document.export.canonical"
+CALLS = ["txt", "html", *FILES, "pdf.validate.pdf_ua"]
+
+
+class Crash(BaseException):
+    """The process dies: nothing after it writes to the journal."""
+
+
+def _crash(monkeypatch) -> Callable[[], None]:
+    def crash() -> None:
+        monkeypatch.setattr(operation_journal, "set_state", lambda *_args: True)
+        raise Crash
+
+    return crash
+
+
+async def _crashed_run(monkeypatch, tmp_path) -> None:
+    """The attempt before: it dies, and a new process starts with an empty registry."""
+    set_state = operation_journal.set_state
+    with pytest.raises(Crash):
+        await _run(monkeypatch, tmp_path, recovery=False)
+    monkeypatch.setattr(operation_journal, "set_state", set_state)
+    _forget_in_memory()
+
+
+def _lose() -> None:
+    raise httpx.ReadError("connection lost")
+
+
+def _journal() -> dict[str, str]:
+    return {entry.operation_id: entry.state for entry in operation_journal.list_task_entries("job")}
+
+
+@pytest.mark.asyncio
+async def test_every_delivery_call_is_an_operation_the_job_forgets_when_done(
+    toolbox, monkeypatch, tmp_path
+):
+    await _run(monkeypatch, tmp_path, recovery=False)
+
+    assert sorted(name for name, _ in toolbox.calls) == sorted(CALLS)
+    identities = {operation_id for _, operation_id in toolbox.calls}
+    assert None not in identities and len(identities) == len(CALLS)
+    assert _journal() == {}
+    assert operation_registry.active("job") == operation_registry.possibly_active("job") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cache", [True, False], ids=["cache", "no-cache"])
+@pytest.mark.parametrize("name", ["txt", "html"])
+@pytest.mark.parametrize("point", ["before-post", "after-post", "after-download"])
+async def test_a_resumed_delivery_repeats_the_operation_it_had(
+    toolbox, monkeypatch, tmp_path, name, point, cache
+):
+    monkeypatch.setattr(settings, "toolbox_use_remote_cache", cache)
+    crash = _crash(monkeypatch)
+    before = {"txt": 0, "html": 1}[name]
+    if point == "before-post":
+        execute, calls = ToolboxCanonicalExportClient._execute_on, []
+
+        async def die(self, *args, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == before + 1:
+                crash()
+            return await execute(self, *args, **kwargs)
+
+        monkeypatch.setattr(ToolboxCanonicalExportClient, "_execute_on", die)
+    elif point == "after-post":
+        toolbox.interrupt[name] = crash
+    else:
+        finish, ended = operation_journal.set_state, []
+
+        def die_before_the_state(*args):
+            ended.append(args)
+            if len(ended) == before + 1:
+                crash()
+            return finish(*args)
+
+        monkeypatch.setattr(operation_journal, "set_state", die_before_the_state)
+    await _crashed_run(monkeypatch, tmp_path)
+    journal = _journal()
+    assert len(journal) == before + 1
+
+    outcome, _status, files = await _run(monkeypatch, tmp_path, recovery=True)
+
+    assert (outcome, files) == ("done", ALL_FILES)
+    # Same document and options: the same operation, executed only once.
+    assert {toolbox.ids("txt")[-1], toolbox.ids("html")[-1]} >= set(journal)
+    assert len(set(toolbox.ids(name))) == 1
+    assert sorted(toolbox.executions) == sorted(CALLS)
+    assert _journal() == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verify", [False, True], ids=["address", "live-authority"])
+async def test_processing_a_resumed_job_keeps_the_delivery_it_had(
+    toolbox, monkeypatch, tmp_path, verify
+):
+    """The pipeline settles its own operations and must not forget the delivery's."""
+    from acessilia_core.ports import RunOutcome
+    from backend import service
+    from backend.config.core_config import core_config_from_settings
+
+    async def pipeline(path, *_args, **_kwargs):
+        return await service._execute_pipeline(
+            path, None, "normal", None, False, core_config_from_settings(), "job", RunOutcome()
+        )
+
+    monkeypatch.setattr(service.agente, "execute", AsyncMock(return_value=DOCUMENT))
+    monkeypatch.setattr(settings, "toolbox_verify_authority", verify)
+    toolbox.interrupt["html"] = _crash(monkeypatch)
+    await _crashed_run(monkeypatch, tmp_path)
+    journal = set(_journal())
+
+    outcome, _status, files = await _run(monkeypatch, tmp_path, recovery=True, process=pipeline)
+
+    assert (outcome, files) == ("done", ALL_FILES)
+    assert {toolbox.ids("txt")[-1], toolbox.ids("html")[-1]} == journal
+    assert sorted(toolbox.executions) == sorted(CALLS)
+
+
+@pytest.mark.asyncio
+async def test_a_toolbox_that_forgot_the_operation_executes_it_again(toolbox, monkeypatch, tmp_path):
+    toolbox.interrupt["txt"] = _crash(monkeypatch)
+    await _crashed_run(monkeypatch, tmp_path)
+    toolbox.executed.clear()
+
+    outcome, _status, files = await _run(monkeypatch, tmp_path, recovery=True)
+
+    assert (outcome, files) == ("done", ALL_FILES)
+    assert len(set(toolbox.ids("txt"))) == 1
+    assert toolbox.executions.count("txt") == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["txt", "html"])
+async def test_a_lost_answer_is_never_asked_again_under_another_identity(
+    toolbox, monkeypatch, tmp_path, name
+):
+    """A new job fails, as it always did; a resumed one suspends and can go on."""
+    toolbox.interrupt[name] = _lose
+    outcome, _status, files = await _run(monkeypatch, tmp_path, recovery=False)
+
+    assert outcome == "error"
+    assert "doc_acessivel.zip" not in files
+    [operation_id] = toolbox.ids(name)
+    assert _journal()[operation_id] == "unresolved"
+
+    # Here the job is resumed from that journal, and the answer is lost once more.
+    replayed = toolbox.executed.pop(operation_id)
+    toolbox.interrupt[name] = _lose
+    outcome, status, files = await _run(monkeypatch, tmp_path, recovery=True)
+
+    assert (outcome, status["recovery_required"]) == ("interrupted", "delivery_unsettled")
+    assert "doc_acessivel.zip" not in files
+    assert _journal()[operation_id] == "unresolved"
+
+    toolbox.executed[operation_id] = replayed
+    outcome, _status, files = await _run(monkeypatch, tmp_path, recovery=True)
+
+    assert (outcome, files) == ("done", ALL_FILES)
+    assert set(toolbox.ids(name)) == {operation_id}
+    assert _journal() == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["down", "another-address", "another-store"])
+async def test_a_resumed_job_only_repeats_at_the_recorded_authority(
+    toolbox, monkeypatch, tmp_path, respx_mock, change
+):
+    monkeypatch.setattr(settings, "toolbox_verify_authority", change == "another-store")
+    toolbox.interrupt["txt"] = _crash(monkeypatch)
+    await _crashed_run(monkeypatch, tmp_path)
+    journal = set(_journal())
+    other = DeliveryToolbox(respx_mock, "http://other.test")
+    if change == "down":
+        monkeypatch.setattr(settings, "toolbox_base_urls", f"{BASE_URL},http://other.test")
+        respx_mock.post(f"{BASE_URL}/v1/capabilities/{CANONICAL}:execute").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+    elif change == "another-address":
+        monkeypatch.setattr(settings, "toolbox_base_url", "http://other.test")
+    else:
+        toolbox.authority = "store-b"
+    calls = len(toolbox.calls)
+
+    outcome, status, files = await _run(monkeypatch, tmp_path, recovery=True)
+
+    assert (outcome, status["recovery_required"]) == ("interrupted", "delivery_unsettled")
+    assert len(toolbox.calls) == calls and other.calls == []
+    assert "doc_acessivel.zip" not in files
+    assert set(_journal()) == journal
+
+
+@pytest.mark.asyncio
+async def test_an_optional_format_that_cannot_be_settled_is_a_warning(toolbox, monkeypatch, tmp_path):
+    toolbox.interrupt["document.export.docx"] = _lose
+    outcome, status, files = await _run(monkeypatch, tmp_path, recovery=True)
+
+    assert (outcome, files) == ("done", ALL_FILES - {"doc.docx"})
+    assert len(status["erros"]) == 1
+    assert toolbox.executions.count("document.export.docx") == 1
+    # The job ended, and the uncertain operation stays for the cancellation and the sweep.
+    assert _journal()[toolbox.ids("document.export.docx")[0]] == "unresolved"
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_journal_suspends_the_resumed_job(toolbox, monkeypatch, tmp_path):
+    def unreadable(*_args, **_kwargs):
+        raise operation_journal.OperationJournalUnavailableError("locked")
+
+    monkeypatch.setattr(operation_journal, "reserve", unreadable)
+    outcome, status, files = await _run(monkeypatch, tmp_path, recovery=True)
+
+    assert (outcome, status["recovery_required"]) == ("interrupted", "delivery_unsettled")
+    assert toolbox.calls == [] and files == set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["txt", "html"])
+async def test_a_cancel_reaches_the_export_in_progress(toolbox, monkeypatch, tmp_path, name):
+    """The cancel names the running operation; no file is published and no other call made."""
+    from backend.services.remote_cancellation import cancel_task_operations
+
+    answers = []
+
+    def cancel() -> None:
+        assert worker.cancel_job_status("job")
+        with concurrent.futures.ThreadPoolExecutor(1) as other_thread:
+            answers.append(other_thread.submit(asyncio.run, cancel_task_operations("job")).result())
+
+    toolbox.interrupt[name] = cancel
+    outcome, _status, files = await _run(monkeypatch, tmp_path, recovery=False)
+
+    assert answers == ["requested"]
+    assert outcome == "cancelled"
+    assert toolbox.cancelled == toolbox.ids(name)
+    assert f"doc.{name}" not in files and "doc_acessivel.zip" not in files
+    assert [called for called, _ in toolbox.calls] == ["txt", "html"][: ["txt", "html"].index(name) + 1]
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_after_the_result_was_published_changes_nothing(toolbox, monkeypatch, tmp_path):
+    """ADR-0035: a cancel that loses the race leaves the published result."""
+    outcome, _status, files = await _run(monkeypatch, tmp_path, recovery=False)
+
+    assert not worker.cancel_job_status("job")
+    assert (outcome, files) == ("done", ALL_FILES)
+    assert worker.get_job_status("job")["status"] == "done"
