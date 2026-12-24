@@ -8,6 +8,14 @@ the Core's local fusion, comparison and normalizers are **not retired**. This
 slice prepares and guards the consumer so the switch is a bounded change once a
 maintainer-authorized capability is published.
 
+> **Status, 2026-12-23 (#804, 12D).** This is the record of the preparatory
+> slice. Since then the capability was published (#1117) and the Core's local
+> fusion was removed: with `FUSION_MODE=dual`, `document.fusion.candidate@1` is
+> the only producer, `FUSION_CANDIDATE_TOOLBOX_ENABLED` has no effect, and every
+> "local fallback" below is history. A missing capability, a failure, a
+> cancellation or an invalid answer is a typed error. The exchange types moved
+> from `pipeline/fusion.py` to `manifest/toolbox_fusion_candidate_exchange.py`.
+
 ## Baselines
 
 | Item | Revision |
@@ -63,6 +71,21 @@ The rest of this document records the F1b slice; this section is kept current.
 - **Recovery.** A retained candidate is verified and adopted without another
   execution, whichever accepted version produced it. Its fingerprints and
   producer version are kept in the evidence.
+- **Evidence that cannot be written.** The candidate and its reuse record are one
+  unit. If either cannot be stored, the extraction ends with
+  `FusionEvidenceNotStored` before any manifest names the candidate. The planned
+  step does the same when the candidate, the fused payload or the adoption cannot
+  be stored, before it changes the manifest. The error is a
+  `ToolboxRecoveryRequired`: the job suspends with its input, checkpoints and
+  journal kept, and no other method, provider or local fusion takes over. A
+  recovery of the bootstrap, which needs a verified authority, reads the same
+  operations back from the Toolbox and submits nothing. As with every
+  suspension, no job resumes by itself (see
+  [automatic recovery](../f9-automatic-recovery.md)).
+- **Limit of the planned step (G04).** Without a retained candidate, the planned
+  step extracts again with both providers, and only its fusion call is journaled.
+  Those two extractions have no correlation to recover, so an automatic recovery
+  suspends there.
 - **Provenance.** The versions in the answer's `provenance.model_versions` must
   match `binding.versions`. A disagreement is refused before anything is stored.
 - **Deployment.** The Core that accepts 0.6.4 must be running before the Toolbox

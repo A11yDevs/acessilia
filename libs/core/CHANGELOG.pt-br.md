@@ -2,7 +2,7 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
-## 0.3.68 — TXT e HTML são renderizados pela Toolbox (AEP-0002, tarefa 12A-2)
+## 0.3.71 — TXT e HTML são renderizados pela Toolbox (AEP-0002, tarefa 12A-2)
 
 O `export_accessible_document` não renderiza mais TXT e HTML em processo: depois
 do próprio gate de auditoria, schema e perfil, chama
@@ -25,6 +25,80 @@ fallback local (ADR-0003). Os arquivos entregues são os mesmos, byte a byte.
 - As entradas TXT e HTML do catálogo são vínculos remotos. A Toolbox aceita
   requisições de até 32 MiB, então um documento com mais imagens embutidas do
   que isso é recusado.
+
+## 0.3.70 — o documento entregue não descreve mais a máquina que o gerou (#804)
+
+- **Quebra** `source.path`, o caminho absoluto da cópia de trabalho do serviço,
+  sai do documento canônico. `source.name` e `source.type` não mudam, e
+  `source_path` continua aceito para informar o tipo.
+- **Quebra** os metadados de um bloco não levam mais `region_crop` (caminho
+  absoluto), `region_crop_ref` (caminho relativo ao diretório de dados) nem
+  `vision_failure_detail` (o erro do provedor como foi lançado, que pode citar um
+  host). O manifesto mantém os três, e o documento mantém
+  `vision_failure_reason`.
+- **Quebra** `pddl_media_inspection.error`, nos metadados do documento, leva só o
+  tipo da exceção. A mensagem fica no manifesto e no log.
+- **Quebra** as outras mensagens de erro também não chegam aos metadados nem aos
+  avisos técnicos do documento. `pddl_toolbox_availability.catalog_error` leva só
+  o tipo, e a mensagem fica no checkpoint do plano e no log, que agora a
+  registra. `pddl_unsatisfied_obligations` não tem mais `last_message`, que fica
+  no manifesto. `pddl_causal_formulas.reason`, também citado pelo aviso de recuo,
+  é o tipo da exceção ou como o ciclo terminou, e o `message` do estágio sai; os
+  dois ficam no log. Um bloco não leva mais `formula_reading_refused`.
+
+## 0.3.69 — a estrutura inicial é organizada pela Toolbox (#804)
+
+O Core não roteia mais páginas, não conserta identidades, não ordena os
+elementos nem estrutura os slides. Uma chamada `document.structure.arrange@1`,
+entre a extração e as obrigações, devolve o documento final com a ordem de
+leitura e as lacunas de título, e o Core a confere antes de montar o manifesto.
+
+- `manifest/slides.py`, `manifest/toolbox_bootstrap_facts.py`,
+  `pipeline.fusion.apply_page_routes` e a ordenação e o conserto de identidades
+  do builder foram removidos. O `build_processing_manifest` recebe uma extração
+  já organizada.
+- Não há fallback local. Uma chamada que falha ou responde algo inválido encerra
+  o job com um erro que cita `document.structure.arrange`. Uma Toolbox que não
+  atende à capacidade não consegue processar documentos.
+- A chamada é registrada no journal. Uma recuperação automática que não encontra
+  o registro dela suspende antes do manifesto; antes, ela refazia o manifesto
+  localmente.
+- `TOOLBOX_STRUCTURE_ARRANGE_PROVIDER` escolhe o provider (`docstruct-arrange`).
+  O padrão não muda as identidades da execução: checkpoints e resultados em
+  cache existentes continuam válidos.
+- Identidades inteiras são recusadas; antes, viravam texto.
+- Uma apresentação cujo nome de arquivo é só a extensão (`.pdf`) e cujo primeiro
+  slide não tem título recebe esse nome como título, em vez de um título vazio.
+
+## 0.3.68 — toda fusão entre dois provedores é feita pela Toolbox (#804)
+
+Com `FUSION_MODE=dual`, o Core não funde mais as duas extrações em processo:
+`document.fusion.candidate@1` é o único produtor, na preparação e no passo
+`dual-provider-fusion`. O `FUSION_MODE=single`, que é o padrão, não muda.
+
+- Não há reserva local. Uma Toolbox sem a capacidade, uma falha, um
+  cancelamento ou uma resposta fora do contrato é um erro tipado. A degradação
+  que já existia quando falta uma das duas extrações não muda.
+- `FUSION_CANDIDATE_TOOLBOX_ENABLED` está descontinuada e não tem efeito;
+  defini-la como `false` registra um aviso na inicialização.
+- Um job em modo duplo que uma versão anterior fundiu localmente não reaproveita
+  essa fusão: retomado, refaz a extração; reiniciado automaticamente, é
+  suspenso, porque a recuperação não admite chamada nova. Os jobs em modo
+  simples, e os duplos que a Toolbox havia fundido, mantêm todos os checkpoints.
+- Quando um candidato verificado, o seu registro de reutilização ou a sua adoção
+  não pode ser gravado, o core lança `FusionEvidenceNotStored` antes de mudar o
+  manifesto (#1254). O job é suspenso com o journal, os checkpoints e a entrada
+  preservados, em vez de fundir localmente, extrair de novo ou adotar um
+  candidato sem registro.
+- Os limites do contrato passam a valer para todo documento em modo duplo:
+  8 MiB por pedido, 20.000 elementos e 2.000 páginas por provedor.
+- A fusão pode usar todo o tempo que sobra até
+  `TOOLBOX_EXTRACTION_TIMEOUT_SECONDS`, menos uma pequena margem para gravá-la;
+  assim, um secundário que responde no fim do próprio prazo ainda é fundido.
+- `pipeline.fusion.fuse_extraction_payloads`, `fusion_policy_dict` e o
+  `fusion_policy` do extrator foram removidos: o contrato só executa a sua
+  estratégia padrão. Os tipos da troca do candidato passaram para
+  `manifest.toolbox_fusion_candidate_exchange`.
 
 ## 0.3.67 — a exportação MP3 é falada pela Toolbox (#643)
 

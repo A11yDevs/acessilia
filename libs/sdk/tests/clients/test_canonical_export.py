@@ -14,8 +14,12 @@ from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
     ToolboxInvalidInput,
     ToolboxProviderUnavailable,
+    ToolboxUploadTooLarge,
 )
-from acessilia_sdk.toolbox.clients import ToolboxCanonicalExportClient
+from acessilia_sdk.toolbox.clients import (
+    ToolboxCanonicalExportClient,
+    canonical_export as module,
+)
 from acessilia_sdk.toolbox.clients.canonical_export import MEDIA_TYPES, document_digest
 
 BASE_URL = "http://localhost:8002"
@@ -204,3 +208,24 @@ def test_the_digest_ignores_key_order_and_keeps_unicode():
     assert document_digest({"a": "δ", "b": 1}) == (
         "sha256:" + hashlib.sha256('{"a":"δ","b":1}'.encode()).hexdigest()
     )
+
+
+@pytest.mark.asyncio
+async def test_a_request_above_the_limit_is_refused_without_a_call(client, toolbox, monkeypatch, tmp_path):
+    async def export():
+        return await client.export(
+            DOCUMENT, tmp_path / "file", format_name="txt", revision="r1", lang="de"
+        )
+
+    await export()
+    size = len(module._canonical_json(_sent(toolbox.execute)))
+
+    monkeypatch.setattr(module, "MAX_REQUEST_BYTES", size)
+    await export()
+    assert toolbox.execute.call_count == 2
+
+    monkeypatch.setattr(module, "MAX_REQUEST_BYTES", size - 1)
+    with pytest.raises(ToolboxUploadTooLarge, match=str(size)):
+        await export()
+    assert toolbox.execute.call_count == 2
+    await client.close()

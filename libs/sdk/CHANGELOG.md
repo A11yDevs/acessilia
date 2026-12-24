@@ -15,10 +15,14 @@ can see are recorded here, newest first.
   `provenance` for the caller to accept. `toolbox_canonical_export_provider`
   defaults to `docstruct-export`, and `toolbox_canonical_export_timeout_seconds`
   is the client's own timeout. `document_digest` computes `source.digest`.
+  A request above `MAX_REQUEST_BYTES` (96 MiB, the capability's limit) raises
+  `ToolboxUploadTooLarge` without a call.
 - **Added** `download_artifact(size_bytes=...)` refuses a file whose length is
   not the declared one, before it replaces the destination.
 - **Added** `SplitInfo.deprecated` in the dataset results, an optional field the
   Toolbox now publishes.
+- **Added** `ToolboxStructureArrangeClient` for `document.structure.arrange@1` (#804), with the `toolbox_structure_arrange_provider` setting (default `docstruct-arrange`), and `ToolboxError.capability`, which a caller of several capabilities may set to say which one failed.
+- **Added** `ToolboxProviderExecutionFailed`, a subclass of `ToolboxError` for `502 provider_execution_failed`: the provider was reached and failed on this input. As before, it is neither retried nor failed over, and `except ToolboxError` still catches it. Code that compares `type(exc) is ToolboxError` must include it.
 - **Changed** The default provider of `math.recognize@2` (`toolbox_math_recognize_v2_provider`) is `pp-formulanet` instead of `rapid-latex-ocr` (#1068, D5). It needs a Toolbox that binds `pp-formulanet` to version 2 (A11yDevs/acessilia-toolbox#339); an older one refuses the request. A caller that sets the provider is not affected.
 - **Fixed** `read_normalization` accepts the runtimes the Toolbox publishes for
   `document.text.normalize@1`: `docstruct-text` 1.1.1 with Docstruct 0.6.3 or

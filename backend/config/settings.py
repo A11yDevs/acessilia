@@ -288,11 +288,9 @@ class Settings:
             in {"1", "true", "yes", "on", "sim"}
         )
     )
-    # Enable the Toolbox's document.fusion.candidate@1 capability (#804
-    # F1b/C-01) as the dual-provider bootstrap's FusionCandidateProvider.
-    # While false (the default), the bootstrap keeps its current local
-    # docstruct fusion as the only producer, exactly as before this capability
-    # existed; the candidate is still never adopted at bootstrap time (MG-02).
+    # Deprecated, without effect: with FUSION_MODE=dual the Toolbox's
+    # document.fusion.candidate@1 always fuses (#804). Read only so that the
+    # identities of runs stored before keep matching; it will be removed.
     fusion_candidate_toolbox_enabled: bool = field(
         default_factory=lambda: (
             os.getenv("FUSION_CANDIDATE_TOOLBOX_ENABLED", "false").strip().lower()
@@ -417,6 +415,13 @@ class Settings:
         default_factory=lambda: os.getenv(
             "TOOLBOX_STRUCTURE_REPAIR_PROVIDER",
             provider_default("toolbox_structure_repair_provider"),
+        )
+    )
+    # The arrangement of the extracted structure before planning (#804 F1a).
+    toolbox_structure_arrange_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_STRUCTURE_ARRANGE_PROVIDER",
+            provider_default("toolbox_structure_arrange_provider"),
         )
     )
     # The visual-text analysis and the table computations the Core used to run
@@ -706,6 +711,13 @@ class Settings:
     # created. See docs/logical-commitment-pilot.md before turning it on.
     logical_commitment_pilot: bool = field(
         default_factory=lambda: _bool_from_env_alias(("LOGICAL_COMMITMENT_PILOT",), False)
+    )
+
+    # New jobs write their planning manifest as core-planning-manifest:1.0.0
+    # (#908). Every process must already read it: see
+    # docs/core-planning-manifest.md before turning it on.
+    core_planning_manifest_writes: bool = field(
+        default_factory=lambda: _bool_from_env_alias(("CORE_PLANNING_MANIFEST_WRITES",), False)
     )
 
     # Interface Settings
@@ -1029,6 +1041,12 @@ DEPRECATED_ENV_ALIASES: dict[str, str] = {
 }
 
 
+def _is_off(value: str | None) -> bool:
+    """Whether a switch is set, and to anything the settings do not read as on."""
+    switch = (value or "").strip().lower()
+    return bool(switch) and switch not in {"1", "true", "yes", "on", "sim"}
+
+
 def deprecated_configuration(environ: Mapping[str, str], pipeline_engine: str) -> list[str]:
     """One message per deprecated name the configuration still uses.
 
@@ -1043,6 +1061,12 @@ def deprecated_configuration(environ: Mapping[str, str], pipeline_engine: str) -
             messages.append(f"{old} is deprecated and ignored, since {new} is set: remove {old}")
         else:
             messages.append(f"{old} is deprecated: rename it to {new}")
+    if _is_off(environ.get("FUSION_CANDIDATE_TOOLBOX_ENABLED")):
+        messages.append(
+            "FUSION_CANDIDATE_TOOLBOX_ENABLED=false is deprecated and ignored, since the "
+            "Toolbox always fuses with FUSION_MODE=dual: remove "
+            "FUSION_CANDIDATE_TOOLBOX_ENABLED"
+        )
     if pipeline_engine.strip().lower() == "pmv":
         messages.append("PIPELINE_ENGINE=pmv is deprecated: set PIPELINE_ENGINE=pddl")
     return messages

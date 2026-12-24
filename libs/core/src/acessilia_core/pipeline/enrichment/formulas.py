@@ -54,6 +54,7 @@ from acessilia_core.config import (
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     LOG_PDDL_FORMULA_RECOGNIZE_EMPTY,
+    LOG_PDDL_FORMULA_RECOGNIZE_FAILED,
     LOG_PDDL_FORMULAS_FELL_BACK_TO_VISION,
     LOG_PDDL_FORMULAS_RECOGNIZED,
 )
@@ -87,6 +88,7 @@ from acessilia_sdk.toolbox.clients.math import (
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
+    ToolboxProviderExecutionFailed,
     ToolboxProviderOutputInvalid,
 )
 from docstruct.text.equations import preserve_equation_number, split_equation_number
@@ -645,8 +647,22 @@ class _FormulaEnrichment:
         other ``recognized`` answer keeps at least one ranked candidate, and
         the first whose agreement with the text layer the caller accepts is
         the reading.
+
+        A provider that failed on this crop made no reading: the reason is
+        ``recognizer_failed``, the crop goes to the vision model and the other
+        formulas are still asked. It is neither an outage nor an answer
+        without LaTeX.
         """
-        recognition = await self.recognizer.recognize(crop, gate.text_layer or None)
+        try:
+            recognition = await self.recognizer.recognize(crop, gate.text_layer or None)
+        except ToolboxProviderExecutionFailed as exc:
+            element.metadata["formula_recognition_failure"] = "recognizer_failed"
+            logger.warning(
+                t(LOG_PDDL_FORMULA_RECOGNIZE_FAILED).format(
+                    element_id=element.id, page=page_number, error=exc
+                )
+            )
+            return _MathReading(latex="", confidence=None, rank=1)
         if recognition is None:
             if not self.recognizer.available:
                 # No reading from math.recognize because it was down, not
@@ -728,7 +744,8 @@ class _FormulaEnrichment:
 
         A formula whose reading a provider outage changed records why in
         ``metadata["formula_recognition_failure"]``: ``recognizer_unavailable``
-        (``math.recognize`` was down) or, when the vision fallback got no
+        (``math.recognize`` was down), ``recognizer_failed`` (its provider
+        failed on this crop) or, when the vision fallback got no
         answer, ``provider_blocked`` (an open breaker), ``model_failed``, or
         ``admission_rejected`` (the local model-call runner was full). A run
         that records one is not cached (#544 review), as for pictures.

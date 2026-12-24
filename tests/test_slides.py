@@ -1,4 +1,4 @@
-"""A presentation is structured slide by slide (acessilia_core.manifest.slides).
+"""A presentation is structured slide by slide (by the Toolbox, #804).
 
 Every user-visible heading is resolved through acessilia_core.i18n.t, so the
 assertions hold under any supported server locale.
@@ -10,6 +10,7 @@ import copy
 from datetime import UTC, datetime
 
 import pytest
+from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.i18n import t
@@ -17,11 +18,12 @@ from acessilia_core.i18n.log_messages import (
     MSG_SLIDE_HEADING,
     MSG_SLIDE_HEADING_WITH_TITLE,
 )
-from acessilia_core.manifest.builder import build_processing_manifest
+from acessilia_core.manifest.contracts import CorePlanningManifest, start_in_contract
+from acessilia_core.manifest.detectors.layout import is_slide_heading
 from acessilia_core.manifest.models import ProcessingManifest
-from acessilia_core.manifest.slides import is_slide_heading
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
 from acessilia_core.pipeline import preflight as pipeline_preflight
+from acessilia_core.pipeline.checkpointing import checkpoint_manifest, manifest_payload
 from acessilia_core.pipeline.enrichment import pictures as picture_stage
 from acessilia_core.pipeline.handlers import tables as _table_method
 from acessilia_core.ports import RunPorts
@@ -1149,3 +1151,28 @@ def test_a_slide_whose_only_split_in_text_is_its_title_stays_as_text(source):
     assert not any(e.page_number == 4 and e.metadata.get("slide_visual") for e in manifest.elements)
     [title] = [e for e in manifest.elements if e.page_number == 4 and is_slide_heading(e)]
     assert title.metadata["slide_title"] == "A formula quimica"
+
+
+@pytest.mark.parametrize("contract", [ProcessingManifest, CorePlanningManifest], ids=["historical", "core"])
+def test_a_child_of_a_picture_its_slide_replaced_loses_the_parent_and_reloads(source, contract):
+    """A title inside the picture that covers its slide outlives that picture.
+
+    The manifest kept a reference to an element that had left it: a job in the
+    Core's own contract could not start, and no checkpoint of it could be read.
+    """
+    extraction = _deck()
+    elements = extraction.document["document"]["elements"]
+    title = _element("e-title", "heading", 3, 9, (60, 50, 900, 90), "Rainfall", level=1)
+    title["parent_id"] = "e-7"
+    elements.append(title)
+    next(item for item in elements if item["id"] == "e-5")["parent_id"] = "e-4"
+    extraction.document["document"]["pages"][2]["element_ids"].append("e-title")
+
+    manifest = start_in_contract(_build_edited(source, extraction), contract)
+
+    by_id = {element.id: element for element in manifest.elements}
+    assert "e-7" not in by_id and by_id["e-title"].parent_id is None
+    assert by_id["e-5"].parent_id == "e-4"
+    saved = manifest_payload(manifest)
+    reloaded = checkpoint_manifest(saved, None)
+    assert type(reloaded) is contract and manifest_payload(reloaded) == saved

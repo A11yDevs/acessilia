@@ -30,7 +30,8 @@ How a call went, per target:
 - ``declined``: it gave no result for a reason local to the target, recorded
   in the manifest so the action's preconditions no longer hold there: a
   reader's refusal, a formula the vision model read as a drawing, a box the
-  renderer refused, a saved crop that is gone. It is not evidence against the
+  renderer refused, a saved crop that is gone, a provider that failed on the
+  crop. It is not evidence against the
   capability (the executor checks the precondition did go);
 - ``failed``: an answer without a usable result, retried within the
   capability's failure budget (no answer from the model, a missing source).
@@ -312,9 +313,11 @@ def _saved_crop(manifest: ProcessingManifest, element: ManifestElement, data_dir
 
 
 #: What a reader's answer is for the step: only a recognition produces; no
-#: answer is retried; a refusal, a drawing or a lost crop is local to the target.
+#: answer is retried; a refusal, a drawing, a lost crop or a provider that failed
+#: on this crop is local to the target.
 _READ: dict[CropReading, _Made] = {
-    "recognized": "produced", "refused": "declined", "reclassified": "declined", "unanswered": "failed",
+    "recognized": "produced", "refused": "declined", "reclassified": "declined",
+    "provider-failed": "declined", "unanswered": "failed",
 }
 
 

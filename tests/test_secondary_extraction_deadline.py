@@ -118,7 +118,7 @@ def test_without_a_primary_result_a_hung_secondary_still_fails(monkeypatch):
     assert time.monotonic() - started < 3
 
 
-def test_a_secondary_that_answers_in_time_is_fused(monkeypatch):
+def test_a_secondary_that_answers_in_time_is_fused(monkeypatch, fusion_candidate):
     payload = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
     payload["provider"] = "mineru"
     primary, _ = _clients(
@@ -149,6 +149,69 @@ def test_the_secondary_budget_keeps_a_reserve_for_the_fusion(
     assert budget == pytest.approx(expected)
 
 
+@pytest.mark.parametrize(
+    ("deadline", "elapsed", "expected"),
+    [(1500, 1440, 1500 - 1440 - 5), (1500, 1500, -5), (10, 9, 10 - 9 - 0.1)],
+)
+def test_the_fusion_spends_the_reserve_the_secondary_left(
+    monkeypatch, deadline, elapsed, expected
+):
+    monkeypatch.setattr(toolbox_extractor, "perf_counter", lambda: 1000.0 + elapsed)
+
+    budget = toolbox_extractor._time_left(
+        toolbox_config(extraction_timeout_seconds=deadline),
+        1000.0,
+        reserve=toolbox_extractor.FUSION_RESERVE_SECONDS,
+        share=0.01,
+    )
+
+    assert budget == pytest.approx(expected)
+
+
+def _secondary_answering_at(monkeypatch, elapsed: float):
+    """Clients whose secondary answers ``elapsed`` seconds into the extraction."""
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(toolbox_extractor, "perf_counter", lambda: clock["now"])
+
+    async def answer(*_args, **_kwargs):
+        clock["now"] = 1000.0 + elapsed
+        return {**deepcopy(SAMPLE_TOOLBOX_RESPONSE), "provider": "mineru"}
+
+    primary, _ = _clients(
+        monkeypatch,
+        primary={"return_value": deepcopy(SAMPLE_TOOLBOX_RESPONSE)},
+        secondary={"side_effect": answer},
+    )
+    return primary
+
+
+def test_a_secondary_that_answers_at_the_end_of_its_budget_is_fused(
+    monkeypatch, fusion_candidate
+):
+    """#804 (12D): 1440 s of 1500 s is the secondary's whole budget; the 60 s it
+    left are the fusion's."""
+    primary = _secondary_answering_at(monkeypatch, 1440)
+
+    result = _extract(primary, timeout=1500)
+
+    assert result.configuration["fusion"]["status"] == "complete"
+    assert "fusion_evidence" in result.document
+
+
+def test_a_fusion_that_outlives_its_budget_fails_with_the_typed_timeout(monkeypatch):
+    """The fusion's own timeout is terminal: it never degrades to the primary."""
+    from acessilia_sdk.toolbox.clients import ToolboxFusionCandidateClient
+
+    monkeypatch.setattr(ToolboxFusionCandidateClient, "candidate", _hang)
+    primary = _secondary_answering_at(monkeypatch, 1494.8)
+
+    started = time.monotonic()
+    with pytest.raises(ToolboxTimeout, match="document.fusion.candidate@1"):
+        _extract(primary, timeout=1500)
+
+    assert time.monotonic() - started < 3
+
+
 def test_a_provider_that_failed_on_the_document_still_falls_back():
     """#608: the SDK's error for ``provider_execution_failed`` is a provider failure.
 
@@ -167,5 +230,5 @@ def test_a_provider_that_failed_on_the_document_still_falls_back():
     with pytest.raises(Exception) as info:
         raise_for_error(response, "document.structure.extract")
 
-    assert type(info.value).__name__ == "ToolboxError"
+    assert type(info.value).__name__ == "ToolboxProviderExecutionFailed"
     assert toolbox_extractor._provider_failure(info.value)

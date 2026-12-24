@@ -735,6 +735,34 @@
       }
     },
     {
+      "id": "document.structure.arrange",
+      "version": 1,
+      "providers": [
+        "docstruct-arrange"
+      ],
+      "input": {
+        "schema": "artifact/structure-arrange-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/structure-arrange-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30,
+        "pre_cache_validation": true
+      }
+    },
+    {
       "id": "document.structure.extract",
       "version": 1,
       "providers": [
@@ -1564,6 +1592,12 @@
       ]
     },
     {
+      "id": "docstruct-arrange",
+      "capabilities": [
+        "document.structure.arrange"
+      ]
+    },
+    {
       "id": "docstruct-export",
       "capabilities": [
         "document.export.canonical"
@@ -2106,6 +2140,18 @@
       "ref": "artifact/repetition-guard-result@1",
       "status": "published",
       "file": "schemas/repetition-guard-result@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/structure-arrange-request@1",
+      "status": "published",
+      "file": "schemas/structure-arrange-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/structure-arrange-result@1",
+      "status": "published",
+      "file": "schemas/structure-arrange-result@1.json",
       "note": null
     },
     {

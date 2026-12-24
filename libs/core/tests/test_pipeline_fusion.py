@@ -7,10 +7,14 @@ from pathlib import Path
 
 import pytest
 from core_config_support import toolbox_config
+from fusion_candidate_support import as_extraction
 
-from acessilia_core.pipeline.fusion import apply_page_routes, extract_fused
+from acessilia_core.pipeline.fusion import extract_fused
 from acessilia_sdk.toolbox import ToolboxProviderUnavailable
 from docstruct.fusion.payload import group_payload_by_page as _group_by_page
+
+#: The Toolbox fuses the two extractions (#804): its in-process stand-in.
+pytestmark = pytest.mark.usefixtures("fusion_candidate")
 
 
 def _payload(elements: list[dict]) -> dict:
@@ -262,7 +266,7 @@ class _FakeClient:
         self._extract_fn = extract_fn
 
     async def extract_structure(self, file_path=None, *, language="pt-BR", **kw):
-        return await self._extract_fn(self.provider)
+        return as_extraction(await self._extract_fn(self.provider))
 
     async def close(self):
         pass
@@ -304,7 +308,7 @@ class _RecordingClient:
         )
         if artifact_id and missing:
             raise ToolboxArtifactNotFound("artifact expired")
-        return _payload([_el(f"texto {self.provider}", 0)])
+        return as_extraction(_payload([_el(f"texto {self.provider}", 0)]))
 
     async def close(self):
         pass
@@ -441,7 +445,7 @@ async def test_extract_fused_forwards_the_remote_cache_setting(
 
         async def extract_structure(self, *args, **kwargs):
             seen.append(kwargs.get("use_remote_cache"))
-            return _payload([_el("texto", 0)])
+            return as_extraction(_payload([_el("texto", 0)]))
 
         async def close(self):
             pass
@@ -467,7 +471,7 @@ async def test_extract_fused_takes_the_primary_provider_from_the_run_config(monk
             providers.append(provider)
 
         async def extract_structure(self, *args, **kwargs):
-            return _payload([_el("texto", 0)])
+            return as_extraction(_payload([_el("texto", 0)]))
 
         async def close(self):
             pass
@@ -535,32 +539,6 @@ async def test_extract_fused_logs_both_failures_and_artifact_fallbacks_when_both
     assert "provider mineru failed (ToolboxProviderUnavailable)" in joined
 
 
-def test_apply_page_routes_warns_when_secondary_misses_routed_page():
-    from acessilia_core.logger import logger
-
-    primary = {
-        "document": {
-            "pages": [{"page_number": 1, "width": 100.0, "height": 200.0, "element_ids": ["p1"]}],
-            "elements": [{"id": "p1", "type": "paragraph", "text": "p1", "page_number": 1, "reading_order": 1}],
-        }
-    }
-    secondary = {"document": {"pages": [], "elements": []}}
-    evidence = [{"page_number": 1, "stats": {"route": "mineru"}}]
-
-    warnings: list[str] = []
-    sink_id = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
-    try:
-        payload, replaced = apply_page_routes(
-            primary, secondary, evidence, secondary_provider="mineru"
-        )
-    finally:
-        logger.remove(sink_id)
-
-    assert payload is primary
-    assert replaced == {}
-    assert any("has no elements on pages [1]" in msg for msg in warnings)
-
-
 @pytest.mark.asyncio
 async def test_extract_fused_closes_both_clients_even_if_one_close_raises(monkeypatch):
     closed: list[str] = []
@@ -570,7 +548,7 @@ async def test_extract_fused_closes_both_clients_even_if_one_close_raises(monkey
             self.provider = provider
 
         async def extract_structure(self, *args, **kwargs):
-            return _payload([_el(f"texto {self.provider}", 0)])
+            return as_extraction(_payload([_el(f"texto {self.provider}", 0)]))
 
         async def close(self):
             closed.append(self.provider)

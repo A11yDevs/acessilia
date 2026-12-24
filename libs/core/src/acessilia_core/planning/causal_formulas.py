@@ -27,8 +27,9 @@ Evidence per predicate (ADR-0037, "Semantics of facts"):
   step retries;
 - ``awaits-math-reading``: one of the two, and no current refusal by
   ``math.recognize`` (``formula_reading_refused``, bound to the source,
-  content and crop). math.recognize is tried once per crop; its refusal
-  leaves the crop to the vision reader;
+  content and crop) nor failure of its provider on that crop
+  (``formula_reading_failed``). math.recognize is tried once per crop; its
+  refusal or failure leaves the crop to the vision reader;
 - ``has-mathml`` / ``has-speech``: a non-empty text result that is still
   current under the document's variables (``conversion_is_current``);
 - ``degradation-allowed``: policy, stated by the caller
@@ -296,7 +297,7 @@ def _reading_facts(element: ManifestElement, *, renderable: bool, source_sha256:
         facts = ["has-region"]
     else:
         return []
-    if "math.recognize" not in evidence.refusals:
+    if "math.recognize" not in evidence.refusals and "math.recognize" not in evidence.failures:
         facts.append("awaits-math-reading")
     return facts
 

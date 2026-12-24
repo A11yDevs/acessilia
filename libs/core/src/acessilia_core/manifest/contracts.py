@@ -4,9 +4,9 @@
   The Toolbox publishes another schema under the same ``$id`` (the ADR-0031
   exception), so this identity alone does not say who owns a payload.
 - **Current**: ``core-planning-manifest:1.0.0`` (:class:`CorePlanningManifest`),
-  with the same shape and an identity only the Core publishes. This version
-  reads it and, for a job that already uses it, keeps it; no writer starts a
-  job with it yet.
+  with the same shape and an identity only the Core publishes. A job starts
+  with it when ``DocumentConfig.core_planning_manifest`` is on (the default is
+  off), and every job keeps the contract it started with.
 
 The contract is selected from the boundary a payload crosses
 (:class:`ManifestOrigin`) and the identity it declares, before any validation.
@@ -130,6 +130,24 @@ def manifest_from_toolbox(payload: Mapping[str, Any]) -> ProcessingManifest:
     return ProcessingManifest.model_validate(payload)
 
 
+def start_in_contract(
+    manifest: ProcessingManifest, contract: type[ProcessingManifest]
+) -> ProcessingManifest:
+    """A manifest just extracted, under the contract its job starts with.
+
+    Only for a manifest nothing refers to yet: relabelling one a plan or a
+    checkpoint holds would change its hash and break that binding (#908).
+    """
+    started = isinstance(manifest, CorePlanningManifest)
+    if started is (contract is CorePlanningManifest):
+        return manifest
+    if started:
+        raise ManifestContractError(f"cannot start a {_contract_id(manifest)} manifest as {contract.__name__}")
+    payload = manifest.model_dump(mode="json", by_alias=True)
+    payload.update({"$schema": CORE_PLANNING_SCHEMA_ID, "schema_version": CORE_PLANNING_SCHEMA_VERSION})
+    return contract.model_validate(payload)
+
+
 def require_same_contract(expected: ProcessingManifest, actual: ProcessingManifest) -> None:
     """Refuse to continue a job under a contract other than the one it started with."""
     if type(expected) is not type(actual):
@@ -163,4 +181,5 @@ __all__ = [
     "manifest_from_toolbox",
     "read_planning_manifest",
     "require_same_contract",
+    "start_in_contract",
 ]

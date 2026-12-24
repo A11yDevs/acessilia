@@ -17,9 +17,12 @@ from acessilia_core.i18n import t
 from acessilia_core.manifest.derived import (
     FORMULA_CAUSAL_DELIVERY,
     FORMULA_CONVERSION_CONTEXT,
+    FORMULA_READING_FAILED,
     FORMULA_UNVALIDATED,
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
+from acessilia_core.pipeline.enrichment.formula_evidence import CROP_REF
 from docstruct.blocks.lists import marker_numbering
 from docstruct.geometry import OrientedBox
 from docstruct.tables.ast import (
@@ -141,8 +144,17 @@ _BlockFieldBuilder = Callable[[ManifestElement, str, dict[str, Any]], dict[str, 
 #: Manifest metadata that stays inside the run: it describes how a result was
 #: produced, not the element the canonical document exposes. A formula's
 #: conversion provenance is read by the invalidation (#871) and then dropped;
-#: so are the conversions the causal stage set aside (#934 PR 3c-3c-2).
-_INTERNAL_METADATA_KEYS = frozenset({FORMULA_CONVERSION_CONTEXT, FORMULA_UNVALIDATED, FORMULA_CAUSAL_DELIVERY})
+#: so are the conversions the causal stage set aside (#934 PR 3c-3c-2) and the
+#: crops a reader's provider failed on.
+_INTERNAL_METADATA_KEYS = frozenset({
+    FORMULA_CONVERSION_CONTEXT, FORMULA_UNVALIDATED, FORMULA_CAUSAL_DELIVERY, FORMULA_READING_FAILED,
+})
+
+#: Manifest metadata that would tell a reader of the document about the machine
+#: that made it: where a crop was saved, and a provider's error as it was
+#: raised, which may name a host. A refused reading quotes the renderer's error.
+#: ``vision_failure_reason`` stays: it is one of a closed list.
+_PRIVATE_METADATA_KEYS = frozenset({"region_crop", CROP_REF, "vision_failure_detail", FORMULA_READING_REFUSED})
 
 
 def _build_block_metadata(element: ManifestElement) -> dict[str, Any]:
@@ -158,7 +170,7 @@ def _build_block_metadata(element: ManifestElement) -> dict[str, Any]:
             {
                 key: value
                 for key, value in element.metadata.items()
-                if key not in _INTERNAL_METADATA_KEYS
+                if key not in _INTERNAL_METADATA_KEYS and key not in _PRIVATE_METADATA_KEYS
             }
         )
     return _normalize_metadata_links(metadata)

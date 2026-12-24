@@ -11,9 +11,11 @@ from tests.core_api_support import core_client  # noqa: F401
 # live in ``libs/core/tests``) on the path, so the fixture below can import
 # them the way ``tests/differential/build_cases.py`` reaches ``pddl_support``.
 from tests.differential import (  # noqa: F401
+    fusion_candidate_fake,
     fusion_compare_fake,
     inline_math_fake,
     render_v3_math_v2_fake,
+    structure_arrange_fake,
     structure_repair_fake,
     table_normalize_fake,
     visual_context_fake,
@@ -49,6 +51,30 @@ def fusion_compare(monkeypatch):
     from fusion_compare_support import FusionCompareRecorder
 
     return FusionCompareRecorder().install(monkeypatch)
+
+
+@pytest.fixture
+def fusion_candidate(monkeypatch):
+    """The ``document.fusion.candidate@1`` stand-in, recording what the Core sent.
+
+    A dual-provider extraction is fused by the Toolbox (#804), so a test that
+    reaches the fusion asks for this fixture.
+    """
+    from fusion_candidate_support import FusionCandidateRecorder
+
+    return FusionCandidateRecorder().install(monkeypatch)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_fusion_candidate():
+    """The differential Toolbox also serves ``document.fusion.candidate@1``.
+
+    Since #804 (12D) the Core asks the Toolbox for every dual-provider fusion
+    (``tests/differential/fusion_candidate_fake.py``); it is installed here
+    rather than in ``fake_toolbox.py`` so the recorded references keep their
+    ``harness_sha256``.
+    """
+    fusion_candidate_fake.install()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -149,8 +175,21 @@ def canonical_export(monkeypatch):
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _differential_fake_answers_structure_arrange():
+    """The differential Toolbox also serves ``document.structure.arrange@1``.
+
+    Since #804 (G02/G03) every manifest is built from the Toolbox's
+    arrangement of the extraction
+    (``tests/differential/structure_arrange_fake.py``); installed here so the
+    recorded references keep their ``harness_sha256``.
+    """
+    structure_arrange_fake.install()
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _docstruct_capabilities_are_answered():
-    """The two C-10 capabilities answer with their docstruct stand-ins (#1135).
+    """The structure arrangement (#804) and the two C-10 capabilities (#1135)
+    answer with their docstruct stand-ins.
 
     The picture and table methods ask the Toolbox for the visual-text and table
     decisions the Core used to compute in process. A test that runs one with a
@@ -163,12 +202,14 @@ def _docstruct_capabilities_are_answered():
     from a module-scoped fixture, which pytest sets up before any function-scoped
     one.
     """
+    from structure_arrange_support import StructureArrangeRecorder
     from table_normalize_support import TableNormalizeRecorder
     from visual_context_support import VisualContextRecorder
 
     with pytest.MonkeyPatch.context() as patch:
         VisualContextRecorder().install(patch)
         TableNormalizeRecorder().install(patch)
+        StructureArrangeRecorder().install(patch)
         yield
 
 

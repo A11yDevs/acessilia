@@ -390,7 +390,8 @@ class TestStructureClientE2E:
         from xml.etree import ElementTree
         from zipfile import ZipFile
 
-        from acessilia_core.manifest.builder import build_processing_manifest
+        from structure_arrange_support import build_processing_manifest
+
         from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
         from acessilia_core.pipeline.canonical_builder import build_canonical_document
         from acessilia_core.pipeline.payload import _manifest_pages_to_payload

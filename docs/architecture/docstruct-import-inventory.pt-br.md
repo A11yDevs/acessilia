@@ -23,10 +23,15 @@ números abaixo foram remedidos depois que a #636 removeu o último import
 direto de `docstruct.imaging` no Core (`toolbox/vision_payload` agora pede o
 plano de redução ao SDK).
 
-- **41 arquivos** importam **48 módulos** do Docstruct, depois que o TXT e o
-  HTML passaram para `document.export.canonical@1` e os dois renderizadores
-  do Core foram removidos (AEP-0002, tarefa 12A-2).
-- **35 arquivos** importam computação (algoritmo ou operação), medidos depois
+- Depois que a [#804](https://github.com/A11yDevs/acessilia/issues/804) levou o
+  roteamento de páginas, as identidades, a ordem de leitura e os slides para
+  `document.structure.arrange@1`, toda fusão entre dois provedores, para
+  `document.fusion.candidate@1`, e a tarefa 12A-2 da AEP-0002 levou o TXT e o
+  HTML para `document.export.canonical@1`, **31 arquivos** importam
+  **32 módulos** do Docstruct, e **25 arquivos** importam computação. As
+  contagens abaixo são as anteriores.
+- 43 arquivos importam 50 módulos do Docstruct.
+- **37 arquivos** importam computação (algoritmo ou operação), medidos depois
   que a [#1138](https://github.com/A11yDevs/acessilia/issues/1138) aposentou
   os quatro agentes sem chamador no pipeline, e depois que a
   [#1119](https://github.com/A11yDevs/acessilia/issues/1119) levou as
@@ -48,9 +53,9 @@ plano de redução ao SDK).
 |---|---|---|---|
 | contrato | 2 | Modelos, mensagens e schemas de interoperabilidade | Importável em qualquer lugar, até a ADR de contratos decidir onde ficam |
 | validação | 1 | Verificação de um documento contra um schema ou regras | Transitória, fixada: a validação de schema fica perto da camada de interoperabilidade; a auditoria do documento vira capacidade |
-| política | 2 | Regras de decisão que o Core usa para coordenar | Transitória, fixada: a parte estratégica vai para o Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
-| operação | 7 | Composições: montagem canônica, renderização de exportação, fusão de payloads | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
-| algoritmo | 36 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
+| política | 1 | Regras de decisão que o Core usa para coordenar | Transitória, fixada: a parte estratégica vai para o Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
+| operação | 6 | Composições: montagem canônica, renderização de exportação | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
+| algoritmo | 22 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
 
 Toda classe, exceto contrato, é fixada: cada importador e cada nome que ele
 importa ficam listados, e a lista só diminui.
@@ -89,7 +94,8 @@ contrato no próprio teste, então ampliá-lo é uma mudança revisada no teste.
   O módulo inteiro não recebe uma allowlist permanente.
 - **Política.** Regras de decisão, **transitórias** e fixadas:
   - `profiles.verbosity_for_mode`, o exemplo da ADR-0028;
-  - `policy.FusionPolicy`, que mistura política de workflow com os
+  - `policy.FusionPolicy`, que deixou de ser importada quando toda fusão passou
+    para a Toolbox (#804) e mistura política de workflow com os
     parâmetros dos algoritmos (veja [Política estratégica e configuração operacional](#política-estratégica-e-configuração-operacional)).
 - **Operação.** Uma composição de algoritmos com um resultado no nível do
   documento:
@@ -142,7 +148,8 @@ a ADR de contratos decide se eles vão para um pacote de contratos:
 - `docstruct.placeholders`: `UNSTRUCTURED_PAGE_FLAG` e
   `UNSTRUCTURED_PAGE_LABEL` são vocabulário; `has_meaningful_text`,
   `is_mostly_visual` e `is_placeholder_visual` são algoritmos.
-- `docstruct.geometry`: `OrientedBox` e `ReadingItem` são tipos;
+- `docstruct.geometry`: `OrientedBox` e `ReadingItem` são tipos (o Core importa
+  só `OrientedBox` desde a #804);
   `order_reading_items`, `reading_role`, `union` e `is_bottom_left` são
   algoritmos.
 - `docstruct.geometry.boxes`: `PageBox` é um tipo; o resto são algoritmos.
@@ -166,8 +173,8 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | Enriquecimento (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Recorte de imagem, fórmulas e matemática inline, contexto de figuras, recuperação de tabelas. São também os estágios semânticos que a ADR-0029 planeja |
 | Montagem do payload e do documento canônico | `pipeline/payload`, `pipeline/canonical_builder`, `pipeline/elements`, `pipeline/obligations` | Montagem canônica e texto das páginas: a composição por trás da exportação acessível |
 | Exportação acessível (`export/*`) | exporters, exportador Pandoc, markers, catalog | A AST do Pandoc, o Markdown de benchmark e os marcadores, por trás da capacidade de exportação (`document.export.*`). TXT e HTML são chamadas a `document.export.canonical@1` |
-| Construção do manifesto (`manifest/*`) | builder, detectores de layout e texto, slides | Normalização, identidades e lacunas de título durante a construção do manifesto; as detecções de layout (ordem XY-cut, junção da cauda, versos, números de linha marginais) e o reparo de títulos são chamadas a `document.structure.repair@1` desde a #1119 |
-| Coordenação e fronteira | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Fusão de payloads, recorte de regiões e o limiar do juiz; a política de fusão é política |
+| Construção do manifesto (`manifest/*`) | builder, detectores de layout e texto | Campos de fórmula e marcas de página sem estrutura durante a construção do manifesto; o roteamento de páginas, as identidades, a ordem de leitura, os slides e as lacunas de título são uma chamada `document.structure.arrange@1` desde a #804; as detecções de layout (ordem XY-cut, junção da cauda, versos, números de linha marginais) e o reparo de títulos são chamadas a `document.structure.repair@1` desde a #1119 |
+| Coordenação e fronteira | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Recorte de regiões e o limiar do juiz; a fusão é `document.fusion.candidate@1` e o roteamento de páginas faz parte de `document.structure.arrange@1` |
 | Shims de compatibilidade | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Reexportações mantidas para imports antigos (`import docstruct.x`); saem quando seus chamadores saírem |
 | Serviço (`backend/service.py`) | `backend/service` | `merge_broken_paragraphs` (algoritmo) e `verbosity_for_mode` (política) |
 
@@ -177,7 +184,6 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.export.formats` | contrato | `FormatSpec` | `export/catalog` |
 | `docstruct.manifest` | contrato | `MSG_CHAR_RANGE_REVERSED`, `MSG_DUPLICATE_ELEMENT_IDS`, `MSG_DUPLICATE_PAGE_NUMBERS`, `MSG_ELEMENT_UNKNOWN_PAGE`, `MSG_PAGE_DUPLICATE_ELEMENT_IDS`, `MSG_PAGE_UNKNOWN_ELEMENTS`, `MSG_PARENT_CYCLE`, `MSG_PARENT_REF_MISMATCH`, `MSG_PROVENANCE_UNKNOWN_PAGE`, `MSG_SELF_PARENT`, `MSG_UNKNOWN_PARENT`, `StructuredDocument`, `document_invariant_findings`, `structured_document_from_payload`, `structured_document_to_payload` | `manifest/document_adapter`, `manifest/models` |
 | `docstruct.validation` | validação | módulo, `audit_canonical_document`, `validate_against_schema` | `export/pandoc_exporter`, `pipeline/validators` |
-| `docstruct.policy` | política | `FusionPolicy` | `manifest/toolbox_extractor`, `pipeline/fusion`, `pipeline/handlers/fusion` |
 | `docstruct.profiles` | política | `verbosity_for_mode` | `backend/service` |
 | `docstruct.canonical` | operação | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `payload_math_variables`, `sanitize_canonical_document` | `pipeline/canonical_builder` (`_ToolboxMathEnricher` ativa `MathEnricher.handles_wire_preparation = True` para que o envio `@2` não aplique `bare_latex` nem `named_operators` localmente, #1128), `pipeline/formula_conversions` |
 | `docstruct.export.filters` | operação | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
@@ -185,17 +191,15 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.export.markers` | operação | `wrap_object_markers` | `export/markers` |
 | `docstruct.export.page_text` | operação | `blocks_text`, `pages_text` | `pipeline/payload` |
 | `docstruct.export.pandoc_ast` | operação | `build_pandoc_ast`, `count_math_nodes`, `degrade_math_to_text`, `unconverted_math_indices` | `export/pandoc_exporter` |
-| `docstruct.fusion.payload` | operação | `fuse_extraction_payloads`, `normalize_element_ids`, `route_pages` | `manifest/builder`, `pipeline/fusion` |
 | `docstruct.blocks.callouts` | algoritmo | `callout_titles`, `dedupe_callout_titles` | `pipeline/payload` |
 | `docstruct.blocks.lists` | algoritmo | `marker_numbering`, `merge_list_blocks`, `recover_empty_lettered_list_items` | `pipeline/elements`, `pipeline/payload` |
 | `docstruct.data_uri` | algoritmo | `decode_data_uri` | `pipeline/enrichment/common` |
 | `docstruct.fusion.judge` | algoritmo | `DEFAULT_NEW_THR`, `decide_pair`, `should_judge` | `pipeline/judge` (`pipeline/handlers/judge` deixou de importar `should_judge` quando o pré-filtro migrou para `document.fusion.compare@1`, #1130) |
 | `docstruct.fusion.noise` | algoritmo | `PAGE_NUMBER_MARGIN`, `element_role`, `is_bare_page_number`, `is_decorated_page_number`, `is_legitimate_text`, `is_page_number_in_margin`, `select_page_numbers` | `pipeline/payload` (`pipeline/handlers/text` deixou de importar `element_role` quando a junção da cauda passou para `document.structure.repair@1` e a capacidade começou a derivar a posição do número de página, #1119; `pipeline/handlers/rescue` deixou de importar `is_legitimate_text` quando o `rescue_omitted` passou para `document.fusion.compare@1`, #1130) |
 | `docstruct.fusion.repetition` | algoritmo | `collapse` | `agents/vision_agent` |
-| `docstruct.fusion.similarity` | algoritmo | `area`, `is_duplicate`, `ordered_box`, `pair_block` | `manifest/slides` (`pipeline/handlers/rescue`, `pipeline/handlers/order` e `pipeline/secondary` deixaram de parear blocos quando as comparações passaram para `document.fusion.compare@1`, #1130) |
 | `docstruct.fusion.verse` | algoritmo | `split_box_rows` | `pipeline/handlers/structure` (`manifest/detectors/layout` deixou de importar `verse_blocks` quando a detecção de versos passou para `document.structure.repair@1`, #1119; `split_box_rows` permanece com a divisão do próprio manifesto no Core; `agents/fusion_agent` era o último chamador de `verse_blocks` e foi aposentado, #1137) |
-| `docstruct.geometry` | algoritmo | `OrientedBox`, `ReadingItem`, `is_bottom_left`, `order_reading_items`, `reading_role`, `union` | `manifest/builder`, `manifest/detectors/types`, `manifest/slides`, `pipeline/elements`, `pipeline/payload` (`pipeline/secondary` deixou de importar `OrientedBox` com o pareamento de caixas, #1130) |
-| `docstruct.geometry.boxes` | algoritmo | `PageBox`, `best_effort_clip`, `box_contains_center`, `box_distance`, `boxes_overlap`, `boxes_side_by_side`, `expand_box`, `spans_horizontally`, `union_area` | `manifest/slides`, `pipeline/enrichment/common`, `pipeline/toolbox` (`pipeline/enrichment/inline_math` deixou de importar `holds_point` quando a marcação de matemática inline passou para `document.math.mark_inline@1`, #1132; `pipeline/handlers/unicode_repair` deixou de importar `downward_edges` quando a busca de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118) |
+| `docstruct.geometry` | algoritmo | `OrientedBox` | `manifest/detectors/types`, `pipeline/elements`, `pipeline/payload` (`pipeline/secondary` deixou de importar `OrientedBox` com o pareamento de caixas, #1130) |
+| `docstruct.geometry.boxes` | algoritmo | `PageBox`, `best_effort_clip` | `pipeline/enrichment/common`, `pipeline/toolbox` (`pipeline/enrichment/inline_math` deixou de importar `holds_point` quando a marcação de matemática inline passou para `document.math.mark_inline@1`, #1132; `pipeline/handlers/unicode_repair` deixou de importar `downward_edges` quando a busca de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118) |
 | `docstruct.placeholders` | algoritmo | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content`, `pipeline/payload` |
 | `docstruct.regions.classify` | algoritmo | `region_prompt_key` | `agents/vision_agent` |
 | `docstruct.regions.letterhead` | algoritmo | `PlacedItem`, `letterhead_groups` | `pipeline/payload` |
@@ -221,8 +225,9 @@ indicadores da #735, agora em um:
 O `operations/fusion` importava `docstruct.fusion.payload` e
 `docstruct.policy`; desde a #1136 o `extract_dual_fused` é um alias
 descontinuado sobre `document.fusion.candidate@1` e o módulo não importa
-docstruct. O `extract_fused` do core mantém a fusão local por meio de
-`extract_dual_payloads`, como produtor transitório.
+docstruct. O `extract_fused` do core usa o `extract_dual_payloads` dele para as
+duas extrações e pede a fusão à mesma capacidade (#804): o Core não tem fusão
+local.
 
 O `operations/formula` importava `docstruct.geometry.boxes` e
 `docstruct.text.latex`; desde a #1136 ele é um alias descontinuado que não

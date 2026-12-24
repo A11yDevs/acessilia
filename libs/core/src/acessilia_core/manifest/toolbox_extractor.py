@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -30,9 +28,9 @@ from acessilia_core.manifest.toolbox_extractor_outcomes import (
 )
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
     acquire_fusion_candidate,
+    effective_fusion_candidate_provider,
 )
 from acessilia_core.manifest.toolbox_fusion_candidate_records import (
-    CANDIDATE_NOT_ACQUIRED as _CANDIDATE_NOT_ACQUIRED,
     produce_dual_fusion as _produce_dual_fusion_record,
 )
 from acessilia_core.ports import (
@@ -48,6 +46,7 @@ from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
     ToolboxError,
     ToolboxOperationCancelled,
+    ToolboxProviderExecutionFailed,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
@@ -58,8 +57,25 @@ from acessilia_sdk.toolbox import (
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
 
 if TYPE_CHECKING:
-    from acessilia_core.pipeline.fusion import FusionCandidateProvider
-    from docstruct.policy import FusionPolicy
+    from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
+        FusionCandidateProvider,
+    )
+
+
+@dataclass(frozen=True)
+class SecondaryExtraction:
+    """The secondary provider's answer, held until its pages are arranged.
+
+    Its evidence file records the primary elements the routing replaced, which
+    only the arrangement knows.
+    """
+
+    provider: str
+    payload: dict[str, Any]
+    #: The run's data directory, where the evidence file goes.
+    data_dir: Path
+    #: ``fusion.apply_page_routes``.
+    route_pages: bool
 
 
 @dataclass(frozen=True)
@@ -77,6 +93,9 @@ class ToolboxExtraction:
     configuration: dict[str, Any]
     artifact_id: str | None = None
     cache_key: str | None = None
+    #: The secondary provider's answer of a complete dual extraction. The
+    #: arrangement that follows routes its pages and writes its evidence file.
+    secondary: SecondaryExtraction | None = None
 
 
 def _validated_structure_result(result: Any, *, provider: str) -> dict[str, Any]:
@@ -175,7 +194,6 @@ class ToolboxManifestExtractor:
         client: ToolboxStructureClient | None = None,
         artifact_client: ToolboxArtifactClient | None = None,
         enable_ocr: bool = True,
-        fusion_policy: FusionPolicy | None = None,
         fusion_candidate_provider: FusionCandidateProvider | None = None,
     ) -> None:
         # Clients passed in are reused and left open. Otherwise each extraction
@@ -184,12 +202,8 @@ class ToolboxManifestExtractor:
         self._client = client
         self._artifact_client = artifact_client
         self.enable_ocr = enable_ocr
-        # Policy for FUSION_MODE=dual; None keeps the fusion stack's default.
-        self.fusion_policy = fusion_policy
         # The ``fusion-candidate@1`` seam (#804 F1b/C-01, #1117). An explicit
-        # value always wins (tests, advanced callers); otherwise the per-call
-        # ``fusion_config.candidate_enabled`` decides, via
-        # ``effective_fusion_candidate_provider`` (same-named module).
+        # value wins (tests, advanced callers); otherwise the Toolbox fuses.
         self.fusion_candidate_provider = fusion_candidate_provider
 
     def extract(
@@ -329,8 +343,9 @@ class ToolboxManifestExtractor:
             primary_provider=primary_provider,
             artifact_fallbacks=artifact_fallbacks,
         )
+        secondary: SecondaryExtraction | None = None
         if fusion_config.mode == "dual" and dual_fusion:
-            result, final_provider, final_base_url = await self._apply_dual_extraction(
+            result, final_provider, final_base_url, secondary = await self._apply_dual_extraction(
                 result,
                 primary_error=primary_error,
                 structure=structure,
@@ -380,6 +395,7 @@ class ToolboxManifestExtractor:
             ),
             artifact_id=artifact_id,
             cache_key=cache_key,
+            secondary=secondary,
         )
 
     async def _upload_source_artifact(
@@ -485,11 +501,11 @@ class ToolboxManifestExtractor:
         operations: RemoteOperations | None,
         extraction_failures: dict[str, str],
         artifact_fallbacks: list[str] | None = None,
-    ) -> tuple[dict[str, Any], str, str]:
+    ) -> tuple[dict[str, Any], str, str, SecondaryExtraction | None]:
         secondary_provider = fusion_config.secondary_provider
         if secondary_provider == primary_provider:
             skipped = _identical_providers_result(primary_result, primary_provider)
-            return skipped, primary_provider, structure.base_url
+            return skipped, primary_provider, structure.base_url, None
 
         secondary_client = make_toolbox_client(
             ToolboxStructureClient, toolbox_config, provider=secondary_provider
@@ -519,7 +535,7 @@ class ToolboxManifestExtractor:
                 secondary_provider=secondary_provider,
                 extraction_failures=extraction_failures,
             )
-            return degraded, primary_provider, structure.base_url
+            return degraded, primary_provider, structure.base_url, None
         finally:
             await secondary_client.close()
 
@@ -530,7 +546,7 @@ class ToolboxManifestExtractor:
                 primary_error=primary_error,
                 secondary_provider=secondary_provider,
             )
-            return degraded, secondary_provider, secondary_client.base_url
+            return degraded, secondary_provider, secondary_client.base_url, None
 
         fused = self._fuse_dual_extractions(
             primary_result,
@@ -548,13 +564,22 @@ class ToolboxManifestExtractor:
                 secondary_result,
                 primary_provider,
                 secondary_provider,
-                fusion_config,
                 toolbox_config,
-                budget=_secondary_budget(toolbox_config, started_clock),
+                # The fusion spends the reserve the secondary left: a secondary
+                # that answers at the end of its budget is still fused (#804).
+                budget=_time_left(
+                    toolbox_config, started_clock, reserve=FUSION_RESERVE_SECONDS, share=0.01
+                ),
                 operations=operations,
             ),
         )
-        return fused, primary_provider, structure.base_url
+        secondary = SecondaryExtraction(
+            provider=secondary_provider,
+            payload=secondary_result,
+            data_dir=data_dir,
+            route_pages=fusion_config.apply_page_routes,
+        )
+        return fused, primary_provider, structure.base_url, secondary
 
     async def _extract_secondary(
         self,
@@ -693,14 +718,10 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         data_dir: Path,
         operations: RemoteOperations | None = None,
-        candidate_exchange: Any = _CANDIDATE_NOT_ACQUIRED,
+        candidate_exchange: Any = None,
     ) -> dict[str, Any]:
-        from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
-            effective_fusion_candidate_provider,
-        )
-        from acessilia_core.pipeline.fusion import apply_page_routes, fusion_policy_dict
 
-        fusion, reuse, candidate, candidate_ref = _produce_dual_fusion_record(
+        fusion, reuse, candidate = _produce_dual_fusion_record(
             primary_result,
             secondary_result,
             source_path=source_path,
@@ -709,28 +730,17 @@ class ToolboxManifestExtractor:
             fusion_config=fusion_config,
             toolbox_config=toolbox_config,
             data_dir=data_dir,
-            fusion_policy=self.fusion_policy,
-            fusion_policy_record=fusion_policy_dict(self.fusion_policy),
             fusion_candidate_provider=effective_fusion_candidate_provider(
                 self.fusion_candidate_provider,
-                fusion_config,
                 toolbox_config,
                 operations,
             ),
             candidate_exchange=candidate_exchange,
         )
-        replaced: dict[int, list[dict[str, Any]]] = {}
-        result = primary_result
-        if fusion_config.apply_page_routes:
-            result, replaced = apply_page_routes(
-                primary_result,
-                secondary_result,
-                fusion["fusion_evidence"]["pages"],
-                secondary_provider=secondary_provider,
-            )
         envelope = {
-            **result,
+            **primary_result,
             "fusion_reuse": reuse,
+            "fusion_candidate": candidate,
             "fusion": {
                 "status": "complete",
                 "providers": [primary_provider, secondary_provider],
@@ -738,22 +748,7 @@ class ToolboxManifestExtractor:
             },
             "fusion_stats": fusion["fusion_stats"],
             "fusion_evidence": fusion["fusion_evidence"],
-            "secondary_extraction": _persist_secondary_extraction(
-                secondary_result,
-                secondary_provider,
-                replaced,
-                data_dir=data_dir,
-            ),
         }
-        if candidate is not None:
-            from acessilia_core.manifest.toolbox_fusion_candidate import (
-                fusion_candidate_evidence,
-            )
-
-            envelope["fusion_candidate"] = {
-                **fusion_candidate_evidence(candidate),
-                "record": candidate_ref,
-            }
         return envelope
 
     def _build_extraction_configuration(
@@ -773,7 +768,9 @@ class ToolboxManifestExtractor:
         config: dict[str, Any] = {
             "fusion": result.get("fusion"),
             "fusion_reuse": result.get("fusion_reuse"),
-            "fusion_policy": asdict(self.fusion_policy) if self.fusion_policy else None,
+            # The contract runs only its default strategy; the key stays for
+            # the readers of older manifests.
+            "fusion_policy": None,
             "ocr": self.enable_ocr,
             "table_structure": True,
             "remote_services": True,
@@ -798,12 +795,16 @@ class ToolboxManifestExtractor:
         return config
 
 
-#: Time kept back from the extraction-wide deadline, when a later step has a
-#: complete result to fall back on, for the work after that step answers:
-#: fusing the payloads, routing pages and writing the evidence. That work is
-#: synchronous, so the deadline cannot interrupt it; at most this many seconds,
-#: and at most a tenth of the deadline.
+#: Time the secondary extraction leaves before the extraction-wide deadline for
+#: the fusion that follows it: at most this many seconds, and at most a tenth of
+#: the deadline.
 SECONDARY_RESERVE_SECONDS = 60.0
+
+#: Time the fusion leaves before the same deadline for verifying the candidate
+#: and writing the evidence. That work is synchronous, so the
+#: deadline cannot interrupt it; at most this many seconds, and at most a
+#: hundredth of the deadline.
+FUSION_RESERVE_SECONDS = 5.0
 
 
 def _dual_enabled(fusion_config: FusionConfig, primary_provider: str, dual_fusion: bool) -> bool:
@@ -814,36 +815,39 @@ def _dual_enabled(fusion_config: FusionConfig, primary_provider: str, dual_fusio
     )
 
 
-def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
-    """Seconds left, now, for a step after the primary extraction (#603, #1123).
+def _time_left(
+    toolbox: ToolboxConfig, started_clock: float, *, reserve: float, share: float
+) -> float:
+    """Seconds left, now, before the deadline less what a later step needs.
 
-    The time left before the extraction-wide deadline, which counts from
-    ``started_clock``, minus the reserve for the fusion that follows. The name
-    predates #1123: the secondary extraction and the fusion candidate both read
-    it, each when it starts, so each must answer or time out before the
-    extraction-wide deadline, never after it. Zero or less means the time is
-    already spent.
+    The deadline counts from ``started_clock``. The part kept back is ``reserve``
+    seconds, and at most ``share`` of the deadline. Zero or less means the time
+    is already spent.
     """
     deadline = max(1, toolbox.extraction_timeout_seconds)
-    reserve = min(SECONDARY_RESERVE_SECONDS, deadline / 10)
-    return deadline - (perf_counter() - started_clock) - reserve
+    return deadline - (perf_counter() - started_clock) - min(reserve, deadline * share)
+
+
+def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
+    """Seconds the secondary extraction may take from now, with a primary (#603)."""
+    return _time_left(toolbox, started_clock, reserve=SECONDARY_RESERVE_SECONDS, share=0.1)
 
 
 def _provider_failure(exc: ToolboxError) -> bool:
     """Whether ``exc`` is a provider failure another provider may not share.
 
-    Timeouts and unavailability, the bare ``ToolboxError`` the SDK raises for
-    unmapped statuses such as 500, and a contract violation. A contract
-    violation is provider-specific whether the transport raised it (HTTP 422,
-    invalid JSON, a non-``succeeded`` status) or ``_validated_structure_result``
-    did: the provider answered outside the contract for this document, and the
-    other provider may answer it correctly. The SDK's dual fusion classifies it
-    the same way (#699). A rejection of the document itself that no provider
-    would solve (for example media type, invalid input or authentication) is
-    permanent. ``ToolboxOperationCancelled`` matches none of these isinstance
-    checks and is not the bare ``ToolboxError`` type either, so it is never a
-    provider failure: cancellation is a terminal outcome, not a gap another
-    provider could fill (#1003).
+    Timeouts and unavailability, the bare ``ToolboxError`` the SDK raises for unmapped
+    statuses such as 500, a provider that failed on this document
+    (``ToolboxProviderExecutionFailed``, #608), and a contract violation. A contract
+    violation is provider-specific whether the transport raised it (HTTP 422, invalid
+    JSON, a non-``succeeded`` status) or ``_validated_structure_result`` did: the
+    provider answered outside the contract for this document, and the other provider may
+    answer it correctly. The SDK's dual fusion classifies it the same way (#699). A
+    rejection of the document itself that no provider would solve (for example media
+    type, invalid input or authentication) is permanent. ``ToolboxOperationCancelled``
+    matches none of these isinstance checks and is not the bare ``ToolboxError`` type
+    either, so it is never a provider failure: cancellation is a terminal outcome, not a
+    gap another provider could fill (#1003).
 
     ``ToolboxProviderOutputInvalid`` is explicitly excluded even though it
     subclasses ``ToolboxContractViolation``: ADR-0040 classifies the
@@ -854,46 +858,4 @@ def _provider_failure(exc: ToolboxError) -> bool:
     return (
         isinstance(exc, (ToolboxTimeout, ToolboxProviderUnavailable, ToolboxContractViolation))
         and not isinstance(exc, ToolboxProviderOutputInvalid)
-    ) or type(exc) is ToolboxError
-
-
-def _persist_secondary_extraction(
-    payload: dict[str, Any],
-    provider: str,
-    replaced_primary: dict[int, list[dict[str, Any]]] | None = None,
-    *,
-    data_dir: Path,
-) -> dict[str, str]:
-    """Keep the secondary provider's extraction for the planning methods.
-
-    The fusion evidence only carries per-page statistics, but the methods that
-    resolve the obligations it raises (table source, skeleton order, page
-    routing) decide between the two providers' blocks. The file is named by its
-    content hash and the hash is recorded, so a reader can tell it was not
-    replaced afterwards.
-
-    A write failure does not fail the extraction: the manifest goes without the
-    artifact and those methods report it as unavailable.
-    """
-    record: dict[str, Any] = {"provider": provider, "document": payload}
-    if replaced_primary:
-        # The primary provider's elements of the pages taken from this provider,
-        # so the VLM judge can still compare both transcriptions of those pages.
-        record["replaced_primary_pages"] = {
-            str(page): elements for page, elements in replaced_primary.items()
-        }
-    content = json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    digest = hashlib.sha256(content).hexdigest()
-    path = data_dir / "artifacts" / "fusion" / f"secondary-{digest[:16]}.json"
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    except OSError as exc:
-        logger.warning(
-            "Secondary extraction of {} was not written ({}): {}",
-            provider,
-            type(exc).__name__,
-            exc,
-        )
-        return {}
-    return {"provider": provider, "path": str(path), "sha256": digest}
+    ) or type(exc) in (ToolboxError, ToolboxProviderExecutionFailed)

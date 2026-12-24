@@ -1657,6 +1657,14 @@ msgstr ""
 
 #, python-brace-format
 msgid ""
+"Formula {element_id} (page {page}): the math.recognize provider failed on"
+" this crop ({error}); it made no reading"
+msgstr ""
+"Formula {element_id} (page {page}): the math.recognize provider failed on"
+" this crop ({error}); it made no reading"
+
+#, python-brace-format
+msgid ""
 "Formula {element_id} (page {page}): math.recognize ({provider}) returned "
 "no LaTeX; falling back to the vision model"
 msgstr ""

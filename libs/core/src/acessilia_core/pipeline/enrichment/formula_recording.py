@@ -267,7 +267,9 @@ class _MathRecognizer:
     so a batch that starts with the capability down pays the outage once
     instead of once per crop; after it succeeds, the remaining calls only read
     the flag and run concurrently. The first ``MathCapabilityUnavailable``
-    turns ``available`` off for the rest of the batch.
+    turns ``available`` off for the rest of the batch. A provider that failed on
+    one crop (``ToolboxProviderExecutionFailed``) is no outage: the error
+    reaches that crop's caller and the other crops are still asked.
 
     A batch is one call of the step: one ``recognize-formulas`` obligation
     (#640, M3). A second obligation, for formulas found while the plan ran,

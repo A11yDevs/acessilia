@@ -356,7 +356,9 @@ def _unsatisfied_obligations(manifest: ProcessingManifest) -> list[dict[str, Any
 
     `pddl_execution_status` alone does not say which obligations were exhausted
     or escalated, so each one is reported with its last attempt. An obligation
-    whose last attempt is `human-review` is a pending escalation.
+    whose last attempt is `human-review` is a pending escalation. The attempt's
+    message stays in the manifest: it may quote an exception, and this list is
+    delivered with the document.
     """
     unsatisfied: list[dict[str, Any]] = []
     for obligation in manifest.obligations:
@@ -371,7 +373,6 @@ def _unsatisfied_obligations(manifest: ProcessingManifest) -> list[dict[str, Any
                 **({"deferred_reason": obligation.deferred_reason} if obligation.deferred_reason else {}),
                 "target_ids": list(obligation.target_ids),
                 "last_method": last.method if last else None,
-                "last_message": last.message if last else None,
                 "escalated": bool(last and last.method == "human-review"),
                 "recovery": (
                     "human-review" if last and last.method == "human-review"

@@ -1,8 +1,8 @@
 {
   "repository": "A11yDevs/acessilia-toolbox",
-  "commit": "6bd7aea1c71e37c2fa9244db590fd5ed8b8817fb",
+  "commit": "da03024609faa9bc6ae18117e27fdacaafe47c91",
   "sha256": {
-    "toolbox-contract.json": "9a064e8cd0afec2490c0febe3db95981bdc186a4d0f221817c536a2cc9b92137",
+    "toolbox-contract.json": "999b411e8de02c3de9f543ad47ab8a8b95e95019d1b3fcd5de7765f72a3a3a13",
     "toolbox-schemas/audio-export@1.json": "b505c7fb498696a1c993ee9dcc7786dcaeac1181bde31103d952d20588c1160b",
     "toolbox-schemas/dataset-artifact@1.json": "3fa307b48f9624d178f1545ed4852534afcb7f4d918ed07daebff673dd580fc7",
     "toolbox-schemas/dataset-info@1.json": "975142318878caf680f3aee366d7d646afe071a9837af2a384af9ed608e17691",

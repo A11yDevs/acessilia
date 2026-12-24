@@ -97,7 +97,9 @@ Suspension is persisted as the existing local `error` status with an explicit
 not a remote failure, cancellation or proof of physical drain. It stops the
 existing polling UI and prevents another startup from automatically enqueuing
 that job. Uploads, checkpoints and journal evidence are preserved at suspension
-and remain subject to their existing bounded cleanup policies.
+and remain subject to their existing bounded cleanup policies. This holds for the
+first run as well as for a recovery, even when every journaled operation had
+already finished; a cancellation that arrives first keeps its own cleanup.
 
 To request a new execution, the caller explicitly submits a **new job** using
 the existing submission flow. The old task/operation is not silently reset,

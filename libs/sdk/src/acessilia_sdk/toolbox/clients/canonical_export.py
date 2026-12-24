@@ -25,7 +25,11 @@ from acessilia_sdk.toolbox.artifacts import (
     download_artifact,
 )
 from acessilia_sdk.toolbox.client import ToolboxCapabilityClient
-from acessilia_sdk.toolbox.errors import ToolboxContractViolation, ToolboxInvalidInput
+from acessilia_sdk.toolbox.errors import (
+    ToolboxContractViolation,
+    ToolboxInvalidInput,
+    ToolboxUploadTooLarge,
+)
 
 CAPABILITY = "document.export.canonical"
 CONTRACT = "canonical-export@1"
@@ -34,6 +38,10 @@ RECEIPT_MEDIA_TYPE = "application/json"
 #: The upload filename is part of the Toolbox cache key: a fixed name keeps the
 #: same document, exported by different jobs, hitting the cache.
 UPLOAD_FILENAME = "canonical-export-request.json"
+#: The largest request version 1 accepts. A larger one is refused here: past the
+#: Toolbox's general upload cap the answer is a 413 without a published code,
+#: the same a misconfigured proxy gives.
+MAX_REQUEST_BYTES = 96 * 1024 * 1024
 CanonicalFormat = Literal["html", "txt"]
 #: Media type of each format version 1 serves; the profile equals the format.
 MEDIA_TYPES: Mapping[str, str] = MappingProxyType(
@@ -93,6 +101,8 @@ class ToolboxCanonicalExportClient(ToolboxCapabilityClient):
         ``artifact/canonical-export-result@1`` and its ``provenance`` reports
         the versions that produced the file. An answer that does not match the
         request raises :class:`ToolboxContractViolation` and writes nothing.
+        A request above :data:`MAX_REQUEST_BYTES` raises
+        :class:`ToolboxUploadTooLarge` without a call.
         """
         if format_name not in MEDIA_TYPES:
             raise ToolboxInvalidInput(
@@ -118,9 +128,15 @@ class ToolboxCanonicalExportClient(ToolboxCapabilityClient):
                 "recovery": "none",
             },
         }
+        payload = _canonical_json(request)
+        if len(payload) > MAX_REQUEST_BYTES:
+            raise ToolboxUploadTooLarge(
+                f"The {CAPABILITY} request has {len(payload)} bytes, "
+                f"above the limit of {MAX_REQUEST_BYTES}"
+            )
         http, result = await self._execute_on(
             CAPABILITY,
-            upload=(UPLOAD_FILENAME, _canonical_json(request), "application/json"),
+            upload=(UPLOAD_FILENAME, payload, "application/json"),
             no_cache=use_remote_cache is False,
         )
         artifact = _checked_artifact(result.get("document"), source, format_name)
@@ -185,6 +201,7 @@ def _checked_reference(
 __all__ = [
     "CAPABILITY",
     "CONTRACT",
+    "MAX_REQUEST_BYTES",
     "MEDIA_TYPES",
     "UPLOAD_FILENAME",
     "CanonicalFormat",

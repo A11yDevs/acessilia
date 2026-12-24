@@ -40,6 +40,7 @@ from tests.differential import (
     build_cases,
     inline_math_fake,
     jsonio,
+    structure_arrange_fake,
     table_normalize_fake,
     visual_context_fake,
 )
@@ -248,11 +249,14 @@ def job_checkpoints(tmp_path, monkeypatch):
     ids=["picture-descriptions", "formula-latex"],
 )
 def test_a_resumed_run_delivers_what_an_uninterrupted_one_does(
-    tmp_path, job_checkpoints, spec, interrupt, obligation, saved
+    tmp_path, job_checkpoints, monkeypatch, spec, interrupt, obligation, saved
 ) -> None:
     """The run dies at the second request of the step, after its first
     answer was saved; the resume finishes it without asking again for any
     answer the interrupted run had, and delivers the same document."""
+    from structure_arrange_support import StructureArrangeRecorder
+
+    arranged = StructureArrangeRecorder().install(monkeypatch)
     case = _case(tmp_path, "resume", spec)
     whole = run_case(case)
     toolbox: dict[str, Any] = {}
@@ -276,6 +280,10 @@ def test_a_resumed_run_delivers_what_an_uninterrupted_one_does(
 
     resumed = run_case(case, checkpoints=job_checkpoints(), toolbox_store=toolbox)
 
+    # One arrangement for each run that built its manifest; the resume reads the
+    # saved one and asks for neither it nor the extraction again (#804).
+    assert len(arranged.requests) == 2
+    assert "document.structure.extract" not in resumed["calls"]
     assert whole["unhandled"] == resumed["unhandled"] == []
     assert resumed["canonical"] == whole["canonical"]
     assert resumed["canonical"]["metadata"]["pddl_unsatisfied_obligations"] == []
@@ -285,6 +293,31 @@ def test_a_resumed_run_delivers_what_an_uninterrupted_one_does(
     assert Counter(map(tuple, interrupted.served)) + Counter(map(tuple, resumed["served"])) == Counter(
         map(tuple, whole["served"])
     )
+
+
+def test_checkpoints_saved_before_the_arrangement_moved_are_resumed(
+    tmp_path, job_checkpoints, monkeypatch
+) -> None:
+    """The identity had no arrangement provider then (#804): the saved manifest
+    is resumed as it is, with neither an extraction nor an arrangement."""
+    from structure_arrange_support import StructureArrangeRecorder
+
+    from acessilia_core import run_identity
+
+    arranged = StructureArrangeRecorder().install(monkeypatch)
+    case = _case(tmp_path, "before-arrangement", PICTURES)
+    whole = run_case(case)
+    toolbox: dict[str, Any] = {}
+    earlier = run_identity.PROCESSING_PROVIDERS - {"toolbox_structure_arrange_provider"}
+    with patch.object(run_identity, "PROCESSING_PROVIDERS", earlier):
+        _dies(case, checkpoints=job_checkpoints(), interrupt=("vlm", 2), toolbox_store=toolbox)
+    before = len(arranged.requests)
+
+    resumed = run_case(case, checkpoints=job_checkpoints(), toolbox_store=toolbox)
+
+    assert len(arranged.requests) == before
+    assert "document.structure.extract" not in resumed["calls"]
+    assert resumed["canonical"] == whole["canonical"]
 
 
 def test_a_run_without_checkpoints_starts_over(tmp_path) -> None:
@@ -450,6 +483,7 @@ def _install_differential_capabilities() -> None:
     visual_context_fake.install()
     table_normalize_fake.install()
     inline_math_fake.install()
+    structure_arrange_fake.install()
 
 
 def _subprocess_killed_worker(config_path: str) -> None:

@@ -102,6 +102,7 @@ All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.t
 - `ToolboxOperationCancelled` — a cancellation won the Toolbox's terminal transition (HTTP 409, `operation_cancelled`); an intentional terminal outcome, never a provider failure, so it is not retried, failed over, or used to call a dual-mode secondary provider ([ADR-0035](adr/0035-cancellation-publication-boundary.md), #1003)
 - `ToolboxAuthenticationError` — invalid credentials
 - `ToolboxProviderUnavailable` — HTTP 502/503 or a transport failure; eligible for retry
+- `ToolboxProviderExecutionFailed` — the provider was reached and failed on this input (HTTP 502, `provider_execution_failed`); neither retried nor failed over, and other inputs may still be sent. In formula recognition, only that crop goes to the next reader
 - `ToolboxTimeout` — timeout; eligible for retry
 - `ToolboxUnavailable` — every endpoint failed; `causes` keeps each typed cause
 
@@ -109,8 +110,7 @@ Only `ToolboxTimeout` and `ToolboxProviderUnavailable` are in `FAILOVER_ERRORS`
 and are retried. A typed capability/provider 404 does not fail over on
 capability execution; artifact download treats it like other 404s (ADR-0014).
 Each published `(status, code)` pair has a deliberate mapping, including the
-generic `ToolboxError` decisions for `provider_execution_failed` and
-configuration errors. `dataset_provider_error` stays
+generic `ToolboxError` decision for configuration errors. `dataset_provider_error` stays
 a 502 `ToolboxProviderUnavailable` so retry/failover is preserved until the
 Toolbox separates transient from permanent dataset-provider failures. The
 fixture also records the status-only classifications (401, 415, 503, 504 and
@@ -477,7 +477,8 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   - `document_genre` (`pure-media-inspect` 1.1.0+): a PDF reported as a
     `presentation` is extracted by the configured provider alone (no
     dual-provider fusion) and structured slide by slide
-    (`libs/core/src/acessilia_core/manifest/slides.py`): one H1 for the deck, an H2
+    by `document.structure.arrange@1`
+    (`libs/core/src/acessilia_core/manifest/toolbox_structure_arrange.py`): one H1 for the deck, an H2
     "Slide N of T: <title>" (or "Slide N of T") per slide, reading order kept
     within each slide. A slide whose pictures cover at least
     `SLIDE_VISUAL_COVERAGE` (0.5) of it (their union, a full-page background
@@ -532,8 +533,8 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   and the derived `media_facts`: `document_artifact`, `scene_artifact` and the
   `artifact_nature` of a document page). The raw inspection stays in the media
   checkpoint; the manifest records only the derived facts the planned picture
-  method reads (#847), not the raw inspection. The status and the cause also
-  reach the document as
+  method reads (#847), not the raw inspection. The status and the type of
+  the error, without its message, also reach the document as
   `canonical_metadata.pddl_media_inspection` (`{"status": ..., "error": ...,
   "document_genre": ..., "genre_signals": [...]}`).
 
@@ -565,8 +566,9 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   that keeps failing is not called for every object: after
   `VISION_BREAKER_THRESHOLD` (3) calls in a row without a usable answer, the
   rest of the job's picture, formula and table calls are skipped and recorded
-  as `model_failed`, with `metadata.vision_failure_detail` saying they were
-  skipped. The first call of the second pass gets through anyway, to test
+  as `model_failed`, with the element's `metadata.vision_failure_detail` in the
+  manifest saying they were skipped (the delivered document carries only
+  `vision_failure_reason`). The first call of the second pass gets through anyway, to test
   whether the provider came back.
 
 The PDDL predicates `media_inspected`/`media_profile_classified` belong to the Toolbox
@@ -590,10 +592,11 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 | `TOOLBOX_CATALOG_STALE_SECONDS` | `900` | How long the last good snapshot is served when the catalogue cannot be read |
 | `TOOLBOX_TIMEOUT_SECONDS` | `3600` | Request timeout for the capability clients that do not declare their own |
 | `TOOLBOX_STRUCTURE_TIMEOUT_SECONDS` | `600` | Per-attempt HTTP timeout of `document.structure.extract`; matches the Toolbox providers' 600 s timeout |
-| `TOOLBOX_EXTRACTION_TIMEOUT_SECONDS` | `1500` | Total wall-clock budget for the extraction step: upload, retries, failover and both providers. Retries/failover cannot extend it, and a cancelled job waits at most this long for the extraction thread. In dual mode, once the primary has answered, the secondary gets only the time left, minus a reserve for the fusion (at most 60 s, at most a tenth of the budget): a secondary that does not answer in that time degrades the extraction to the primary instead of failing it (#603) |
+| `TOOLBOX_EXTRACTION_TIMEOUT_SECONDS` | `1500` | Total wall-clock budget for the extraction step: upload, retries, failover and both providers. Retries/failover cannot extend it, and a cancelled job waits at most this long for the extraction thread. In dual mode, once the primary has answered, the secondary gets only the time left, minus a reserve for the fusion (at most 60 s, at most a tenth of the budget): a secondary that does not answer in that time degrades the extraction to the primary instead of failing it (#603). The fusion then has the time left to the end of the budget, less a margin to record its result (at most 5 s and at most a hundredth of the budget); a fusion that exceeds it fails the job with a typed timeout (#804) |
 | `TOOLBOX_CANCEL_TIMEOUT_SECONDS` | `5` | Wall-clock budget for the batch of best-effort remote cancellations when a job is cancelled, including closing the HTTP client. A failed or late cancel is recorded as `failed`, not retried indefinitely |
 | `JOB_RESUME_ON_RESTART` | `true` | Resume a job interrupted by a restart from its last durable pipeline checkpoint. `false` marks it interrupted for resubmission, as before #407 |
 | `LOGICAL_COMMITMENT_PILOT` | `false` | Experimental: a new job records each formula recognition as a logical commitment, without the vision fallback. See [the pilot](logical-commitment-pilot.md) |
+| `CORE_PLANNING_MANIFEST_WRITES` | `false` | A new job writes its planning manifest under the Core's own contract. Turn it on only after every process reads it. See [the Core's planning manifest](core-planning-manifest.md) |
 | `TOOLBOX_RETRIES` | `1` | Retries on the same endpoint after a timeout or an unavailable instance (502/503/504), for the capabilities the Toolbox contract marks idempotent (all but `dataset.sample`); a non-idempotent call gets one attempt and no failover (#406). `0` disables them (ADR-0006). A timeout is retried too, so the worst case for a hung call is `TOOLBOX_TIMEOUT_SECONDS × (TOOLBOX_RETRIES + 1)` per endpoint in `TOOLBOX_BASE_URLS` (2 h per endpoint with the defaults) |
 | `TOOLBOX_RETRY_BACKOFF_SECONDS` | `0.5` | Base of the exponential backoff between retries, with jitter |
 | `TOOLBOX_USE_ARTIFACT_STORE` | `true` | Upload the file to `/v1/artifacts` before extracting, when the clients share one deployment. With independent endpoints in `TOOLBOX_BASE_URLS` the file is sent directly on each call instead (ADR-0013); a transient upload failure (timeout, unavailable) also falls back to direct input |
@@ -627,7 +630,7 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 | `FUSION_HYBRID_PROVIDER` | `mineru-hyb` | MinerU hybrid-VLM provider id (the B source of the best submission within the paper's method) |
 | `FUSION_JUDGE_MAX_PAGES` | `5` | Pages per document the VLM judge may check in `FUSION_MODE=dual`: only the ones the deterministic router cannot settle (both providers found a table or a formula) and that diverge, least similar first. The verdict is recorded, not applied; a disagreement is a technical warning. `0` turns the judge off |
 | `FUSION_APPLY_PAGE_ROUTES` | `true` | In `FUSION_MODE=dual`, take the secondary provider's page where the deterministic router prefers it (tables, formulas, a nearly empty primary page); running text stays with `TOOLBOX_PROVIDER`. `false` keeps every page from the primary provider |
-| `FUSION_CANDIDATE_TOOLBOX_ENABLED` | `false` | In `FUSION_MODE=dual`, call the Toolbox's `document.fusion.candidate@1` capability as the bootstrap's `FusionCandidateProvider` (#804 F1b/C-01). The candidate is only verified and recorded as evidence there, never adopted (MG-02); `true` lets the `dual-provider-fusion` handler adopt it later instead of recomputing local fusion. While `false` (the default) with no injected provider and no retained candidate, local `docstruct` fusion runs; a retained candidate stays subject to verification even when `false` (propagating errors if corrupt or unverifiable), and while `true` any provider failure (including construction/configuration, transport, or typed `FusionCandidateError`) is terminal and propagates without silent fallback (MG-07) |
+| `FUSION_CANDIDATE_TOOLBOX_ENABLED` | `false` | **Deprecated, without effect** (#804); it will be removed in a later version. With `FUSION_MODE=dual` the Toolbox's `document.fusion.candidate@1` always makes the fusion, and the Core has no local one: a Toolbox without the capability, a failure or an answer outside the contract ends the job with a typed error. The contract accepts requests up to 8 MiB, with 20,000 elements and 2,000 pages per provider. Setting it to `false` logs a warning at startup. A dual-provider job that an earlier version fused locally runs its extraction again when resumed; an automatic restart suspends it instead, since it admits no new call |
 | `TOOLBOX_FUSION_CANDIDATE_PROVIDER` | `docstruct-fusion` | Provider for the `document.fusion.candidate` capability |
 
 > `TOOLBOX_USE_ARTIFACT_STORE` and `TOOLBOX_USE_REMOTE_CACHE` directly affect the

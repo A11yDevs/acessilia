@@ -167,6 +167,12 @@ Implementation and acceptance criteria:
   schema, the Toolbox's `artifact/structured-document@1` contract, and the
   docstruct package version. A library bump never changes a wire payload by
   itself; a payload change needs its own migration and version.
+- The core's manifest has its own identity since
+  [#908](https://github.com/A11yDevs/acessilia/issues/908):
+  `core-planning-manifest:1.0.0`, which the Toolbox does not publish or accept.
+  New jobs write it only when `CORE_PLANNING_MANIFEST_WRITES` is on (off by
+  default). `processing-manifest:1.1.0` stays readable for existing jobs. See
+  [The Core's planning manifest](../core-planning-manifest.md).
 
 **Done when** there is a single semantic definition of the shared models, the
 Toolbox payload remains compatible, the core obtains MathML and spoken text only

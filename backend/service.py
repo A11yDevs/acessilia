@@ -24,6 +24,7 @@ from acessilia_core.i18n.stage_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.checkpointing import CheckpointContractError
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 from acessilia_core.pipeline.payload import (
     records_extraction_degradation,
@@ -138,7 +139,7 @@ def _cache_version(
     engine = _normalized_engine()
     service_settings = settings_snapshot if settings_snapshot is not None else settings
     return options_cache_key(
-        f"{config.models.ai_client}-{engine}-v15",
+        f"{config.models.ai_client}-{engine}-v16",
         mode=mode,
         custom_prompt=custom_prompt or "",
         thinking_mode=thinking_mode,
@@ -160,28 +161,6 @@ def _salvar_json_canonico(canonical_document: dict, source_name: str) -> None:
         )
     except Exception as e:
         logger.warning(t(LOG_CANONICAL_JSON_SAVE_FAILED).format(error=e))
-
-
-def _payload_for_source(payload: Any, file_path: Path) -> Any:
-    if not isinstance(payload, dict):
-        return payload
-
-    current = {**payload, "source_path": str(file_path)}
-    pages = payload.get("pages")
-    if isinstance(pages, list):
-        current_pages = []
-        for index, page in enumerate(pages):
-            if not isinstance(page, dict):
-                current_pages.append(page)
-                continue
-            page_path = (
-                file_path.parent / f"pagina_{index + 1:03d}.pdf"
-                if file_path.suffix.lower() == ".pdf"
-                else file_path
-            )
-            current_pages.append({**page, "file_path": str(page_path)})
-        current["pages"] = current_pages
-    return current
 
 
 def _canonical_details(payload: Any) -> tuple[dict[str, Any] | None, list[str] | None]:
@@ -334,7 +313,6 @@ async def _serve_cached(
 ) -> dict[str, Any]:
     """Rebuild and return a cached canonical document for this submission."""
     logger.info("Cache hit para {}", file_path.name)
-    cached = _payload_for_source(cached, file_path)
     cached_metadata, cached_warnings = _canonical_details(cached)
     canonical_document = _canonical_document(
         cached,
@@ -406,6 +384,7 @@ async def _execute_pipeline(
         )
         # The journal is what lets a pilot job that stopped recover its operations,
         # so only a finished pipeline forgets it; the sweep retires the others.
+        # Any other job keeps it when it suspends (see below).
         keep_journal = pilot is not None
         try:
             resultado = await agente.execute(
@@ -423,6 +402,15 @@ async def _execute_pipeline(
                 ),
             )
             keep_journal = False
+        except CheckpointContractError as error:
+            # Failing would clear the checkpoints; suspending keeps them, and
+            # the remote operations they refer to (#908). A cancel still wins.
+            if state_manager.foi_cancelada(task_id):
+                pipeline.finish(outcome="cancelled")
+            state_manager.verificar_cancelamento(task_id)
+            keep_journal = True
+            logger.error("Job {}: {}; suspending", task_id, error)
+            raise ToolboxRecoveryRequired("planning_manifest_contract") from error
         except Exception as error:
             # A cancellation that arrives while the extraction thread is
             # running must win over the timeout/error it produces when it ends.
@@ -432,6 +420,9 @@ async def _execute_pipeline(
             if isinstance(error, TaskCancelledError) or state_manager.foi_cancelada(task_id):
                 pipeline.finish(outcome="cancelled")
             state_manager.verificar_cancelamento(task_id)
+            # A suspended job is recovered through its journal, even when every
+            # operation already finished and only the local evidence is missing.
+            keep_journal = keep_journal or isinstance(error, ToolboxRecoveryRequired)
             raise
         finally:
             if keep_journal or is_automatic_recovery():

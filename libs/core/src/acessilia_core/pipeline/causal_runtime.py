@@ -189,19 +189,20 @@ async def run_causal_formulas(
         )
     except FALLBACKS as exc:
         outcome = "unavailable" if isinstance(exc, CausalCatalogueUnavailable) else "error"
-        return _fallback(outcome, f"{type(exc).__name__}: {exc}")
+        return _fallback(outcome, type(exc).__name__, str(exc))
     record = result.to_metadata()
     record["catalogue"]["plan_revision"] = plan_catalog_revision
     if result.report.outcome != "completed":
         # Not adopted: the 2.4 delivery stands rather than a partial one.
-        return _fallback("incomplete", f"the loop ended {result.report.outcome}: {result.report.message}", record)
+        return _fallback("incomplete", f"the loop ended {result.report.outcome}", result.report.message, record)
     for name in type(manifest).model_fields:
         setattr(manifest, name, getattr(work, name))
     return record
 
 
-def _fallback(outcome: str, reason: str, stage: dict[str, Any] | None = None) -> dict[str, Any]:
-    logger.warning("Causal formula stage fell back to the 2.4 delivery ({}): {}", outcome, reason)
+def _fallback(outcome: str, reason: str, detail: str, stage: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The record of a fallback. ``detail`` may name a path or a host: it is logged and never delivered."""
+    logger.warning("Causal formula stage fell back to the 2.4 delivery ({}): {}: {}", outcome, reason, detail)
     record: dict[str, Any] = {"profile": CAUSAL_PROFILE.key, "outcome": outcome,
                               "fallback": OBLIGATIONS_PROFILE.key, "reason": reason}
     if stage is not None:

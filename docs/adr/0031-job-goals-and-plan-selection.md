@@ -72,6 +72,17 @@ or migration, explicit adapters, and cross-contract tests in
 [#908](https://github.com/A11yDevs/acessilia/issues/908). This exception does
 not authorize further silent schema divergence.
 
+**Exit, by #908.** The core planning envelope now has its own contract,
+`urn:a11y-devs:schema:core-planning-manifest:1.0.0`. The reader picks the
+contract from the boundary and the declared identity, before validating, and
+never tries one after the other. New jobs write it only with
+`CORE_PLANNING_MANIFEST_WRITES` on, which is off by default. While it is off,
+new checkpoints still rely on this exception; turning it on ends the exception
+for new jobs. The historical reader stays, for the jobs and plan bindings that
+already exist: their hashes are never recomputed under the new identity.
+Activation order and rollback are in
+[The Core's planning manifest](../core-planning-manifest.md).
+
 `test_job_goals.py` verifies partial plans, later execution, removed goals
 and a real 0.3.26 plan/execution fixture with provenance and its original
 hash. `test_discovery_after_failure_budget.py` verifies
