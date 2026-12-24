@@ -7,10 +7,12 @@ technical warnings, canonical metadata, and cacheability identical.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from core_config_support import default_core_config
 from pddl_support import NOW, build_element, build_manifest, build_obligation
 
 from acessilia_core.execution.models import ExecutionReport
@@ -25,6 +27,7 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
     Provenance,
 )
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.elements import (
     MSG_UNDESCRIBED_PICTURE_ALT,
     _element_to_block,
@@ -36,6 +39,7 @@ from acessilia_core.pipeline.payload import (
     build_pddl_structured_payload,
 )
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
+from acessilia_core.planning.toolbox_gate import AvailabilityDecision
 
 
 def _element(
@@ -136,12 +140,17 @@ class TestElementToBlockCharacterization:
                 "region_crop_ref": {"path": "artifacts/regions/f-1/a.png"},
                 "vision_failure_reason": "model_failed",
                 "vision_failure_detail": "ConnectError: http://vlm.internal:8000/v1",
+                "formula_reading_refused": {
+                    "pdf.render": {"rejected": {"reason": "ToolboxError: http://toolbox.internal:8000"}}
+                },
             },
         )
 
         metadata = _element_to_block(el)["metadata"]
 
-        assert {"region_crop", "region_crop_ref", "vision_failure_detail"}.isdisjoint(metadata)
+        assert {
+            "region_crop", "region_crop_ref", "vision_failure_detail", "formula_reading_refused",
+        }.isdisjoint(metadata)
         assert metadata["vision_failure_reason"] == "model_failed"
         # The manifest keeps them: the run reads them.
         assert el.metadata["region_crop"].endswith("a.png")
@@ -349,6 +358,44 @@ class TestBuildPddlStructuredPayloadCharacterization:
             "pictures": {"model_failed": 1},
             "tables": {"crop_unavailable": 1},
         }
+
+    def test_no_error_message_reaches_the_delivered_document(self) -> None:
+        """The catalogue's error and an attempt's message may name a path or a host (#1258 review)."""
+        leak = "cannot read /srv/acessilia/data/a.png at http://toolbox.internal:8000/v1"
+        attempt = ObligationAttempt(
+            method="picture-description", status="failed", started_at=NOW, completed_at=NOW,
+            message=f"ToolboxError: {leak}",
+        )
+        failed = build_obligation("describe-image", ["p1"], ["picture-description"]).model_copy(
+            update={"selected": True, "status": "failed", "attempts": [attempt]}
+        )
+        manifest = _manifest(
+            [_element("e1", "paragraph", "Body"), _element("p1", "picture", "", reading_order=2)],
+            obligations=[failed],
+            configuration={"media_inspection": "failed", "media_inspection_error": f"ToolboxError: {leak}"},
+        )
+        decision = AvailabilityDecision(
+            mode="enforce", catalog_revision=None, catalog_error=f"ToolboxProviderUnavailable: {leak}"
+        ).to_metadata()
+
+        payload = build_pddl_structured_payload(
+            file_path=Path("/tmp/doc.pdf"), manifest=manifest, plan=_plan(), planner_backend="heuristic",
+            execution_report=_report("failed"), comparison=None, toolbox_availability=decision,
+        )
+        document = build_canonical_document(
+            payload, title="Doc", source_name="doc.pdf", source_path="/srv/acessilia/data/doc.pdf",
+            metadata=payload["canonical_metadata"], technical_warnings=payload["technical_warnings"],
+            toolbox=default_core_config().toolbox,
+        )
+
+        delivered = json.dumps(document, ensure_ascii=False)
+        assert "/srv/" not in delivered and "toolbox.internal" not in delivered
+        metadata = document["metadata"]
+        assert metadata["pddl_toolbox_availability"]["catalog_error"] == "ToolboxProviderUnavailable"
+        [open_item] = metadata["pddl_unsatisfied_obligations"]
+        assert (open_item["last_method"], open_item["status"]) == ("picture-description", "failed")
+        # The checkpoint and the manifest keep the whole messages.
+        assert leak in decision["catalog_error"] and leak in failed.attempts[-1].message
 
     def test_human_review_only_unsatisfied_obligation_remains_cacheable(self) -> None:
         el = _element("e1", "heading", "Title", hierarchy_level=3)

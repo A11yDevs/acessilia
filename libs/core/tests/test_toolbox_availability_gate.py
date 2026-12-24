@@ -1202,3 +1202,15 @@ def test_a_checkpoint_with_unversioned_requirements_still_restores() -> None:
     facts = restored.catalogue_facts()
     assert facts.requirements == {"mathml": frozenset({("math.convert", "math-speech")})}
     assert facts.offers(("math.convert", "math-speech"))
+
+
+def test_the_log_keeps_the_whole_catalogue_error(monkeypatch):
+    """The document delivers only its type, so an operator reads the rest here (#1258 review)."""
+    lines: list[str] = []
+    monkeypatch.setattr(toolbox_gate.logger, "warning", lambda message, *args: lines.append(message.format(*args)))
+    toolbox_gate.log_decision(
+        toolbox_gate.AvailabilityDecision(
+            mode="enforce", catalog_revision=None, catalog_error="ToolboxTimeout: http://toolbox.internal:8000"
+        )
+    )
+    assert lines == ["Toolbox gate (catalogue unavailable): ToolboxTimeout: http://toolbox.internal:8000"]

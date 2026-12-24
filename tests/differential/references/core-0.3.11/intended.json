@@ -249,6 +249,12 @@
       "id": "pic2",
       "was": "AgentRunError: model run failed: the VLM fails on pic2 on purpose",
       "reason": "core 0.3.69 (#804): the delivered document no longer carries the provider's error as it was raised, which may name a host; vision_failure_reason still says why the picture has no description"
+    },
+    {
+      "kind": "removed",
+      "path": "/metadata/pddl_unsatisfied_obligations/0/last_message",
+      "was": "Escalated to human review: no automated method satisfied describe-image (obligation-describe-image-pic2)",
+      "reason": "core 0.3.69 (#804): an attempt's message may quote an exception, so it stays in the manifest; the open obligation still tells its kind, status, last method and recovery"
     }
   ]
 }

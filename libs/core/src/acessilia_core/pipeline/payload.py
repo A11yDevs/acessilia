@@ -201,6 +201,13 @@ def _error_type(cause: str | None) -> str | None:
     return cause.partition(":")[0] if cause else None
 
 
+def _delivered_availability(availability: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The gate's decision as the document carries it: the catalogue's error by type only."""
+    if availability is None or not availability.get("catalog_error"):
+        return availability
+    return {**availability, "catalog_error": _error_type(availability["catalog_error"])}
+
+
 def _build_canonical_metadata(
     *,
     manifest: ProcessingManifest,
@@ -228,7 +235,7 @@ def _build_canonical_metadata(
         "pddl_unsatisfied_summary": (
             _unsatisfied_summary(manifest) if facts.unsatisfied_obligations else None
         ),
-        "pddl_toolbox_availability": toolbox_availability,
+        "pddl_toolbox_availability": _delivered_availability(toolbox_availability),
         "pddl_fusion": facts.fusion_status or None,
     }
     if facts.extraction_degraded:

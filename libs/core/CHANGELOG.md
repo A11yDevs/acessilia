@@ -14,6 +14,15 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   `vision_failure_reason`.
 - **Breaking** `pddl_media_inspection.error` in the document's metadata holds only
   the type of the exception. Its message stays in the manifest and the log.
+- **Breaking** neither does any other error message reach the document's
+  metadata or its technical warnings. `pddl_toolbox_availability.catalog_error`
+  holds the type only, and the message stays in the plan checkpoint and in the
+  log, which now records it.
+  `pddl_unsatisfied_obligations` no longer has `last_message`, which stays in the
+  manifest. `pddl_causal_formulas.reason`, also quoted by the fallback warning,
+  is the type of the exception or how the loop ended, and the stage's `message`
+  is gone; the log has both. A block no longer carries
+  `formula_reading_refused`.
 
 ## 0.3.68 — every dual-provider fusion is made by the Toolbox (#804)
 

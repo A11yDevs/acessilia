@@ -14,6 +14,13 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   `vision_failure_reason`.
 - **Quebra** `pddl_media_inspection.error`, nos metadados do documento, leva só o
   tipo da exceção. A mensagem fica no manifesto e no log.
+- **Quebra** as outras mensagens de erro também não chegam aos metadados nem aos
+  avisos técnicos do documento. `pddl_toolbox_availability.catalog_error` leva só
+  o tipo, e a mensagem fica no checkpoint do plano e no log, que agora a
+  registra. `pddl_unsatisfied_obligations` não tem mais `last_message`, que fica
+  no manifesto. `pddl_causal_formulas.reason`, também citado pelo aviso de recuo,
+  é o tipo da exceção ou como o ciclo terminou, e o `message` do estágio sai; os
+  dois ficam no log. Um bloco não leva mais `formula_reading_refused`.
 
 ## 0.3.68 — toda fusão entre dois provedores é feita pela Toolbox (#804)
 

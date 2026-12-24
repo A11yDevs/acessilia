@@ -1084,9 +1084,8 @@ MESSAGES: tuple[str, ...] = (
 
 #: Step messages of the deterministic handlers and the VLM judge (#410). The
 #: English msgids live in ``acessilia_core.pipeline.handlers.messages``; these are
-#: their pt-BR translations. Every one is user-facing: the executor persists the
-#: message in the obligation attempts and the orchestrator publishes it as
-#: ``last_message``.
+#: their pt-BR translations. The executor persists the message in the obligation
+#: attempts of the manifest.
 HANDLER_SINGLE_TRANSLATIONS: dict[str, str] = {
     handler_messages.MSG_FORMULA_DELIVERY_PENDING: "O consumo lógico das observações de fórmulas está pendente",
     handler_messages.MSG_HANDLER_OBLIGATION_NOT_FOUND: "Obrigação não encontrada: {obligation_id}",
