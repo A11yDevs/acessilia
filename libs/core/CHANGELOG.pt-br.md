@@ -33,6 +33,8 @@ leitura e as lacunas de título, e o Core a confere antes de montar o manifesto.
   `pipeline.fusion.apply_page_routes` e a ordenação e o conserto de identidades
   do builder foram removidos. O `build_processing_manifest` recebe uma extração
   já organizada.
+- `planning.preparation` guarda a lista fechada do que uma execução pode chamar
+  antes do primeiro plano; um teste a confere em execuções completas.
 - Não há fallback local. Uma chamada que falha ou responde algo inválido encerra
   o job com um erro que cita `document.structure.arrange`. Uma Toolbox que não
   atende à capacidade não consegue processar documentos.

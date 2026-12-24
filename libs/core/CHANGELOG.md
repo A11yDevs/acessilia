@@ -34,6 +34,8 @@ gaps, and the Core verifies it before building the manifest.
 - `manifest/slides.py`, `manifest/toolbox_bootstrap_facts.py`,
   `pipeline.fusion.apply_page_routes` and the builder's local ordering and id
   repair were removed. `build_processing_manifest` takes an arranged extraction.
+- `planning.preparation` holds the closed list of what a run may execute before
+  its first plan; a test checks it over whole runs.
 - There is no local fallback. A failed or invalid call ends the job with an
   error that names `document.structure.arrange`. A Toolbox that does not serve
   the capability cannot process a document.
