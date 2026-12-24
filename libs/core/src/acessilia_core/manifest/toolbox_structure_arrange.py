@@ -37,9 +37,12 @@ from acessilia_core.i18n.log_messages import (
     MSG_SLIDE_HEADING_WITH_TITLE,
 )
 from acessilia_core.logger import logger
-from acessilia_core.manifest.heading_gaps import correlates
+from acessilia_core.manifest.heading_gaps import correlates, headings_in_reading_order
 from acessilia_core.manifest.models import ManifestElement, PageDescriptor
-from acessilia_core.manifest.structure_repair_wire import HeadingGap
+from acessilia_core.manifest.structure_repair_wire import (
+    HeadingGap,
+    parse_detect_heading_gaps,
+)
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     digest,
     invalid_answer,
@@ -57,7 +60,7 @@ from acessilia_core.remote_call_correlation import call_target_slot
 from acessilia_core.toolbox.toolbox_client import resume_config
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxStructureArrangeClient
-from acessilia_sdk.toolbox.errors import ToolboxError
+from acessilia_sdk.toolbox.errors import ToolboxError, ToolboxProviderOutputInvalid
 from docstruct.manifest import document_invariant_findings
 
 if TYPE_CHECKING:
@@ -69,6 +72,10 @@ CONTRACT = "structure-arrange@1"
 #: The composition this Core was checked against; another one may order or
 #: structure a document differently, so its answer is refused.
 COMPOSITION = "structure-arrange/1.0.0"
+
+#: The ``stats.route`` that sends a page to the secondary provider, whatever its
+#: name: it is the name docstruct gives the decision.
+SECONDARY_ROUTE = "mineru"
 
 _LABEL = "structure arrangement"
 
@@ -234,31 +241,17 @@ def _verified_gaps(
     if facts.get("reading_order") != in_order:
         raise _invalid("a reading order that is not its document's")
     try:
-        gaps = tuple(
-            HeadingGap(gap["element_id"], gap["previous_level"], gap["current_level"])
-            for gap in facts["heading_gaps"]
-        )
-    except (KeyError, TypeError) as exc:
+        gaps = parse_detect_heading_gaps(dict(facts), headings_in_reading_order(elements))
+    except ToolboxProviderOutputInvalid as exc:
         raise _invalid("malformed heading gaps") from exc
     if not correlates(elements, gaps):
         raise _invalid("heading gaps that are not its document's")
     return gaps
 
 
-def _without_applied(pages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The evidence without the mark the routing adds, to compare it with what was sent."""
-    return [
-        {
-            **page,
-            "stats": {key: value for key, value in page["stats"].items() if key != "applied"},
-        }
-        for page in pages
-    ]
-
-
 @dataclass(frozen=True)
 class _Routing:
-    """What the page routing did, as the answer reports it."""
+    """What the page routing did: the only outcome the request admits."""
 
     page_evidence: list[dict[str, Any]]
     replaced: dict[int, list[dict[str, Any]]]
@@ -266,41 +259,71 @@ class _Routing:
     missing_pages: list[int]
 
 
+def _requested_routing(request: Mapping[str, Any]) -> _Routing:
+    """What the routing decisions the Core sent amount to, page by page.
+
+    The decision is the evidence's ``stats.route``, taken before this call; it
+    applies where the secondary provider has an element on the page.
+    """
+    requested = request["page_routing"]
+    provider = requested["secondary_provider"]
+    decided = {
+        page["page_number"]
+        for page in requested["page_evidence"]
+        if page["stats"].get("route") == SECONDARY_ROUTE
+    }
+    routed = decided & {
+        item.get("page_number") for item in requested["secondary"]["elements"]
+    }
+    replaced: dict[int, list[dict[str, Any]]] = {number: [] for number in sorted(routed)}
+    for item in sorted(request["structure"]["elements"], key=lambda item: item["reading_order"]):
+        if (number := item.get("page_number")) in routed:
+            replaced[number].append(item)
+    return _Routing(
+        page_evidence=[
+            {**page, "stats": {**page["stats"], "applied": provider}}
+            if page["page_number"] in routed
+            else page
+            for page in requested["page_evidence"]
+        ],
+        replaced=replaced,
+        routed_pages=sorted(routed),
+        missing_pages=sorted(decided - routed),
+    )
+
+
 def _verified_routing(
-    answer: Mapping[str, Any], requested: Mapping[str, Any] | None
+    answer: Mapping[str, Any],
+    request: Mapping[str, Any],
+    elements: Sequence[ManifestElement],
 ) -> _Routing | None:
-    if requested is None:
+    if request["page_routing"] is None:
         if answer.get("page_routing") is not None:
             raise _invalid("a page routing nobody asked for")
         return None
-    routing = _object(answer.get("page_routing"), "page_routing")
-    if routing.get("secondary_provider") != requested["secondary_provider"]:
-        raise _invalid("a page routing for another provider")
-    try:
-        result = _Routing(
-            page_evidence=[dict(page) for page in routing["page_evidence"]],
-            replaced={
-                page["page_number"]: list(page["elements"])
-                for page in routing["replaced_primary_pages"]
-            },
-            routed_pages=list(routing["routed_pages"]),
-            missing_pages=list(routing["missing_pages"]),
-        )
-        same_evidence = _without_applied(result.page_evidence) == _without_applied(
-            requested["page_evidence"]
-        )
-    except (KeyError, TypeError, AttributeError, ValueError) as exc:
-        raise _invalid("a malformed page routing") from exc
-    known = {page["page_number"] for page in requested["page_evidence"]}
-    routed, missing = set(result.routed_pages), set(result.missing_pages)
-    if (
-        not same_evidence
-        or routed & missing
-        or not (routed | missing) <= known
-        or not set(result.replaced) <= routed
-    ):
+    provider = request["page_routing"]["secondary_provider"]
+    expected = _requested_routing(request)
+    if answer.get("page_routing") != {
+        "secondary_provider": provider,
+        "routed_pages": expected.routed_pages,
+        "missing_pages": expected.missing_pages,
+        "replaced_primary_pages": [
+            {"page_number": number, "elements": replaced}
+            for number, replaced in expected.replaced.items()
+        ],
+        "page_evidence": expected.page_evidence,
+    }:
         raise _invalid("a page routing that is not the requested one")
-    return result
+    # The document itself must hold that provider's elements on those pages.
+    # Slides add elements of their own, and are never routed by this Core.
+    if request["presentation"] is None:
+        origins = {number: set[Any]() for number in expected.routed_pages}
+        for element in elements:
+            if element.page_number in origins:
+                origins[element.page_number].add(element.metadata.get("provider"))
+        if any(found != {provider} for found in origins.values()):
+            raise _invalid("a routed page without the secondary provider's elements")
+    return expected
 
 
 def _log_routing(routing: _Routing, provider: str) -> None:
@@ -377,7 +400,7 @@ def adopt_arrangement(
     )
     arranged, elements = _verified_document(answer)
     gaps = _verified_gaps(answer, elements)
-    routing = _verified_routing(answer, request["page_routing"])
+    routing = _verified_routing(answer, request, elements)
     logger.info("Structure arranged by the Toolbox: {}", binding.versions)
 
     source = extraction.document

@@ -284,6 +284,34 @@ def _drop_last_element(answer: dict[str, Any]) -> None:
     _redigest(answer)
 
 
+def _repeat(*path: str):
+    def mutate(answer: dict[str, Any]) -> None:
+        items = answer[path[0]][path[1]]
+        items.append(deepcopy(items[0]))
+
+    return mutate
+
+
+def _routing_not_done(answer: dict[str, Any]) -> None:
+    """The primary document, reported as if no page had been sent elsewhere."""
+    _document_not_routed(answer)
+    routing = answer["page_routing"]
+    routing.update(routed_pages=[], missing_pages=[], replaced_primary_pages=[])
+    del routing["page_evidence"][1]["stats"]["applied"]
+
+
+def _routed_page_reported_missing(answer: dict[str, Any]) -> None:
+    _routing_not_done(answer)
+    answer["page_routing"]["missing_pages"] = [2]
+
+
+def _document_not_routed(answer: dict[str, Any]) -> None:
+    """The primary reading left on the routed page, under a correct report."""
+    [element] = [e for e in answer["document"]["elements"] if e["page_number"] == 2]
+    element.update(text="The primary reading.", metadata={})
+    _redigest(answer)
+
+
 INVALID = {
     "contract": _set("contract", value="structure-arrange@2"),
     "another-request": _set("binding", "input_digest", value="0" * 64),
@@ -300,6 +328,10 @@ INVALID = {
     "no-facts": _set("facts", value=None),
     "gap-of-an-absent-element": _set("facts", "heading_gaps", 0, "element_id", value="ghost"),
     "gap-at-another-level": _set("facts", "heading_gaps", 0, "current_level", value=5),
+    "gap-after-another-level": _set("facts", "heading_gaps", 0, "previous_level", value=9),
+    "gap-with-a-text-level": _set("facts", "heading_gaps", 0, "previous_level", value="1"),
+    "gap-with-a-boolean-level": _set("facts", "heading_gaps", 0, "previous_level", value=True),
+    "repeated-gap": _repeat("facts", "heading_gaps"),
     "malformed-gap": _set("facts", "heading_gaps", value=[{}]),
     "no-routing": _set("page_routing", value=None),
     "routing-for-another-provider": _set("page_routing", "secondary_provider", value="docling"),
@@ -309,6 +341,27 @@ INVALID = {
     "another-evidence": _set(
         "page_routing", "page_evidence", 0, "stats", value={"route": "mineru"}
     ),
+    "routing-not-done": _routing_not_done,
+    "routed-page-reported-missing": _routed_page_reported_missing,
+    "document-not-routed": _document_not_routed,
+    "applied-by-another-provider": _set(
+        "page_routing", "page_evidence", 1, "stats", "applied", value="docling"
+    ),
+    "applied-omitted": _set(
+        "page_routing", "page_evidence", 1, "stats", value={"route": "mineru"}
+    ),
+    "applied-on-a-page-not-routed": _set(
+        "page_routing", "page_evidence", 0, "stats", "applied", value="mineru"
+    ),
+    "replaced-elements-changed": _set(
+        "page_routing", "replaced_primary_pages", 0, "elements", 0, "text", value="Invented."
+    ),
+    "replaced-elements-omitted": _set(
+        "page_routing", "replaced_primary_pages", 0, "elements", value=[]
+    ),
+    "replaced-page-omitted": _set("page_routing", "replaced_primary_pages", value=[]),
+    "replaced-page-repeated": _repeat("page_routing", "replaced_primary_pages"),
+    "routed-page-repeated": _repeat("page_routing", "routed_pages"),
     "malformed-routing": _set("page_routing", "replaced_primary_pages", value=[{}]),
 }
 
@@ -327,6 +380,38 @@ def test_an_invalid_answer_is_refused_before_anything_is_written(
     assert raised.value.capability == CAPABILITY
     assert extraction.document == before
     assert not (tmp_path / "artifacts").exists()
+
+
+ROUTING_CASES = [
+    name for name in INVALID
+    if name.startswith(("rout", "replaced", "applied", "page-routed", "another-evidence"))
+]
+
+
+@pytest.mark.parametrize("name", ROUTING_CASES)
+def test_a_contradictory_routing_is_what_refuses_the_answer(tmp_path, structure_arrange, name):
+    structure_arrange.mutate = INVALID[name]
+
+    with pytest.raises(ToolboxProviderOutputInvalid, match="page routing|routed page"):
+        _arrange(tmp_path, _extraction(tmp_path, routes=("docling", "mineru")))
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        _set("page_routing", "missing_pages", value=[]),
+        _set("page_routing", "routed_pages", value=[1]),
+        _set("page_routing", "page_evidence", 0, "stats", "applied", value="mineru"),
+    ],
+    ids=["not-reported", "reported-as-routed", "marked-as-applied"],
+)
+def test_a_page_the_secondary_misses_must_be_reported_as_missing(
+    tmp_path, structure_arrange, mutate
+):
+    structure_arrange.mutate = mutate
+
+    with pytest.raises(ToolboxProviderOutputInvalid, match="page routing"):
+        _arrange(tmp_path, _extraction(tmp_path, routes=("mineru", "docling")))
 
 
 def test_a_routing_nobody_asked_for_is_refused(tmp_path, structure_arrange):
