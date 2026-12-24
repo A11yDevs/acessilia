@@ -148,6 +148,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_FAILURE_EMAIL_FAILED,
     LOG_FAILURE_EMAIL_NOT_SENT,
     LOG_FATAL_ERROR_IN_BOT,
+    LOG_HTML_TOO_MANY_IMAGES,
     LOG_JOB_CANCELLED,
     LOG_JOB_COMPLETED,
     LOG_JOB_EXECUTOR_ERROR,
@@ -1038,6 +1039,7 @@ MESSAGES: tuple[str, ...] = (
     LOG_DOWNLOAD_TOKEN_NOT_FOUND,
     LOG_DOWNLOAD_TOKEN_DIR_MISSING,
     LOG_PDF_UA_GENERATION_FAILED,
+    LOG_HTML_TOO_MANY_IMAGES,
     LOG_MP3_GENERATION_FAILED,
     LOG_JOB_COMPLETED,
     LOG_JOB_CANCELLED,
@@ -2332,6 +2334,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         LOG_PDF_UA_GENERATION_FAILED: (
             "Falha ao gerar o PDF/UA: {error}"
+        ),
+        LOG_HTML_TOO_MANY_IMAGES: (
+            "O HTML não foi gerado porque o documento tem imagens demais"
         ),
         LOG_MP3_GENERATION_FAILED: "Falha ao gerar o MP3: {error}",
         LOG_JOB_COMPLETED: "Job {task_id} concluído (source={source})",

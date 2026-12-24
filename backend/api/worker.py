@@ -58,6 +58,7 @@ from acessilia_core.logger import logger
 from acessilia_core.ports import RunOutcome
 from acessilia_core.telemetry import Span, file_bytes
 from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
+from acessilia_sdk.toolbox.errors import ToolboxUploadTooLarge
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
 from backend.agents.state_manager import TaskCancelledError, state_manager, trim_stage
 from backend.api.export_plan import (
@@ -396,9 +397,13 @@ class JobExecutor:
                             export_span.finish(outcome="cancelled")
                             raise
                 except Exception as exc:
-                    if not step.optional:
+                    too_large = step.too_large_msgid if isinstance(exc, ToolboxUploadTooLarge) else None
+                    if not step.optional and too_large is None:
                         raise
                     logger.warning("{} export failed: {}", step.format_id, exc)
+                    if too_large is not None:
+                        optional_errors.append(t(too_large))
+                        state_manager.atualizar(task_id, erro=t(too_large))
                     _remove_partial_output(path)
                     paths[step.format_id] = None
                 else:

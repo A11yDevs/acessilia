@@ -11,7 +11,10 @@ from acessilia_core.i18n import (
     set_request_locale,
     t,
 )
-from acessilia_core.i18n.log_messages import LOG_PDF_UA_GENERATION_FAILED
+from acessilia_core.i18n.log_messages import (
+    LOG_HTML_TOO_MANY_IMAGES,
+    LOG_PDF_UA_GENERATION_FAILED,
+)
 from backend.config.settings import settings
 from backend.services.validators import MSG_FILE_TOO_LARGE, MSG_UNSUPPORTED_FORMAT
 from frontend.clients.api_client import ApiClient, ApiError
@@ -245,6 +248,25 @@ def test_document_flow_sends_download_link(doc_module_isolated, pdf_ua_failed):
     assert user_context.user_task_ids[(123, None, 456)] == "tg12345"
     # #396: a finished task stops being resumed on the next startup.
     assert state_store.get_state_store().load_tasks() == []
+
+
+@pytest.mark.parametrize("server_locale", ["pt_BR", "en"])
+def test_the_download_message_says_the_html_is_missing_in_the_user_locale(doc_module_isolated, server_locale):
+    status = _done_status()
+    token = set_request_locale(server_locale)
+    try:
+        status["erros"] = [t(LOG_HTML_TOO_MANY_IMAGES)]
+    finally:
+        reset_request_locale(token)
+    token = set_request_locale("en")
+    try:
+        text = doc_module_isolated._download_message(status, None)
+        plain = doc_module_isolated._download_message(_done_status(), None)
+    finally:
+        reset_request_locale(token)
+
+    assert LOG_HTML_TOO_MANY_IMAGES in text
+    assert LOG_HTML_TOO_MANY_IMAGES not in plain
 
 
 def test_document_flow_sends_the_download_link_in_the_user_locale(

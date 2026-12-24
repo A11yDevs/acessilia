@@ -2229,6 +2229,9 @@ msgstr "Diretório de saída do token de download ausente: {output_dir}"
 msgid "Failed to generate PDF/UA: {error}"
 msgstr "Falha ao gerar o PDF/UA: {error}"
 
+msgid "The HTML was not generated because the document has too many images"
+msgstr "O HTML não foi gerado porque o documento tem imagens demais"
+
 #, python-brace-format
 msgid "Failed to generate MP3: {error}"
 msgstr "Falha ao gerar o MP3: {error}"

@@ -2,6 +2,16 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.72 — documentos com muitas imagens (AEP-0002, tarefa 12A-2)
+
+- A requisição do TXT vai sem as imagens embutidas (`metadata.src`), que o TXT
+  não mostra. Os arquivos são os mesmos; o documento enviado, e o digest dele,
+  agora dependem do formato.
+- Um documento cuja requisição de HTML passa do limite da Toolbox (96 MiB) é
+  entregue sem o HTML, com um aviso traduzido na página do job, no e-mail de
+  resultado e no Telegram (`LOG_HTML_TOO_MANY_IMAGES`). Antes, o job falhava.
+  Qualquer outra falha do HTML, e toda falha do TXT, continua a falhar o job.
+
 ## 0.3.71 — TXT e HTML são renderizados pela Toolbox (AEP-0002, tarefa 12A-2)
 
 O `export_accessible_document` não renderiza mais TXT e HTML em processo: depois

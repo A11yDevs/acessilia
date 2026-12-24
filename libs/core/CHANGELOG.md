@@ -2,6 +2,16 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.72 — documents with many images (AEP-0002, task 12A-2)
+
+- The TXT request goes without the embedded pictures (`metadata.src`), which
+  the TXT does not show. The files are the same; the document sent, and its
+  digest, now depend on the format.
+- A document whose HTML request is above the Toolbox's limit (96 MiB) is
+  delivered without the HTML, with a translated warning on the job page, in the
+  result e-mail and in Telegram (`LOG_HTML_TOO_MANY_IMAGES`). It used to fail
+  the job. Any other HTML failure, and every TXT failure, still does.
+
 ## 0.3.71 — TXT and HTML are rendered by the Toolbox (AEP-0002, task 12A-2)
 
 `export_accessible_document` no longer renders TXT and HTML in process: after

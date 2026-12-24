@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import re
+import zipfile
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from canonical_export_support import HttpToolbox, use_real_transport
+from canonical_export_support import HttpToolbox, uploaded_request, use_real_transport
 
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import LOG_HTML_TOO_MANY_IMAGES
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
 from acessilia_sdk.toolbox.clients import ToolboxCanonicalExportClient
 from acessilia_sdk.toolbox.clients.audio import AUDIO_MEDIA_TYPE
@@ -71,6 +74,7 @@ class DeliveryToolbox(HttpToolbox):
     def __init__(self, router, base_url: str) -> None:
         super().__init__(router, base_url)
         self.called: list[str] = []
+        self.refusals: dict[str, httpx.Response] = {}
         router.post(url__regex=re.escape(base_url) + r"/v1/capabilities/[^/]+:execute").mock(
             side_effect=self._other
         )
@@ -82,6 +86,9 @@ class DeliveryToolbox(HttpToolbox):
 
     def _execute(self, request):
         self.called.append("document.export.canonical")
+        refusal = self.refusals.get(uploaded_request(request)["format"])
+        if refusal is not None:
+            return refusal
         return super()._execute(request)
 
     def _other(self, request):
@@ -127,7 +134,7 @@ def toolbox(monkeypatch, respx_mock, isolated_runtime) -> DeliveryToolbox:
     return DeliveryToolbox(respx_mock, BASE_URL)
 
 
-async def _run(monkeypatch, tmp_path, *, recovery: bool, process=None):
+async def _run(monkeypatch, tmp_path, *, recovery: bool, process=None, email=None):
     from backend import service
 
     async def finished(*_args, **_kwargs):
@@ -140,7 +147,7 @@ async def _run(monkeypatch, tmp_path, *, recovery: bool, process=None):
     executor = worker.JobExecutor()
     try:
         outcome = await executor.run(
-            worker.ApiJob("job", source, "doc.pdf", output_dir=tmp_path / "output", recovery=recovery)
+            worker.ApiJob("job", source, "doc.pdf", output_dir=tmp_path / "output", recovery=recovery, email=email)
         )
     finally:
         executor._executor.shutdown(wait=True)
@@ -252,3 +259,66 @@ async def test_a_cancel_before_the_delivery_makes_no_call(toolbox, monkeypatch, 
 
     assert outcome == "cancelled"
     assert toolbox.called == [] and files == set()
+
+
+def _too_large(code: str) -> httpx.Response:
+    return httpx.Response(413, json={"code": code, "message": "too large", "details": {}})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recovery", [False, True], ids=["new", "resumed"])
+@pytest.mark.parametrize("code", ["payload_too_large", "upload_too_large"])
+async def test_a_document_too_large_for_the_html_is_delivered_without_it(
+    sink: Sink, toolbox, monkeypatch, tmp_path, code, recovery
+):
+    token = AsyncMock(return_value="download")
+    email = AsyncMock(return_value=True)
+    monkeypatch.setattr(worker, "criar_token", token)
+    monkeypatch.setattr(worker, "send_result_email", email)
+    toolbox.refusals["html"] = _too_large(code)
+    # What an earlier attempt left is not delivered either.
+    (tmp_path / "output").mkdir()
+    (tmp_path / "output" / "doc.html").write_text("earlier attempt")
+
+    outcome, status, files = await _run(
+        monkeypatch, tmp_path, recovery=recovery, email="reader@example.com"
+    )
+
+    warning = t(LOG_HTML_TOO_MANY_IMAGES)
+    assert (outcome, status["status"]) == ("done", "done")
+    assert status["erros"] == [warning]
+    assert files == ALL_FILES - {"doc.html"}
+    with zipfile.ZipFile(tmp_path / "output" / "doc_acessivel.zip") as package:
+        assert {name.rsplit("/", 1)[-1] for name in package.namelist()} == {
+            "doc.txt", "doc.docx", "doc.mp3", "doc.pdf_ua.pdf", "doc.pdf_ua.verapdf.json",
+        }
+    assert set(token.await_args.kwargs["formats"]) == {"txt", "docx", "pdf_ua", "mp3", "zip"}
+    assert email.await_args.kwargs["completed_formats"] == token.await_args.kwargs["formats"]
+    assert email.await_args.kwargs["warnings"] == [warning]
+    [record] = [r for r in sink.records() if r.get("stage") == "export" and r["format"] == "html"]
+    assert record["outcome"] == "error"
+    # Refused once: no retry and no smaller request.
+    assert toolbox.called.count("document.export.canonical") == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("format_name", "answer"),
+    [
+        ("txt", _too_large("payload_too_large")),
+        ("txt", _too_large("upload_too_large")),
+        ("html", httpx.Response(413, text="<h1>413 Request Entity Too Large</h1>")),
+        ("html", httpx.Response(413, json={"detail": "request body too large"})),
+        ("html", httpx.Response(500, json={"code": "internal_error", "message": "x"})),
+        ("html", httpx.Response(503, json={"code": "provider_unavailable", "message": "x"})),
+    ],
+    ids=["txt-payload", "txt-upload", "html-proxy", "html-no-code", "html-500", "html-503"],
+)
+async def test_any_other_refusal_fails_the_job(toolbox, monkeypatch, tmp_path, format_name, answer):
+    toolbox.refusals[format_name] = answer
+
+    outcome, status, files = await _run(monkeypatch, tmp_path, recovery=False)
+
+    assert outcome not in ("done", "cancelled")
+    assert t(LOG_HTML_TOO_MANY_IMAGES) not in status["erros"]
+    assert "doc_acessivel.zip" not in files
