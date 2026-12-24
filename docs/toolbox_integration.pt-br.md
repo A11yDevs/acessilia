@@ -179,8 +179,10 @@ próprio.
 ## 3. Cenário A — Novo provider de uma capacidade existente
 
 Quando a Toolbox expõe um **novo provider** para uma capacidade que o core já consome
-(ex.: um novo serviço de `document.structure.extract`), **não é necessário tocar código
-no core**. Basta:
+(ex.: um novo serviço de `math.recognize`), **não é necessário tocar código no core**,
+exceto em `document.structure.extract`: a extração roda antes do primeiro plano, então o
+core só aceita `docling` e `mineru` ali, e outro provider é uma decisão de arquitetura
+(`EXTRACTION_PROVIDERS` em `acessilia_core/config.py`). Basta:
 
 1. **Registrar o provider na Toolbox** (repo externo): adicionar o serviço ao
    `providers-config.yaml` da Toolbox, mapeando o nome do provider ao endpoint do
@@ -592,7 +594,7 @@ Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 |---|---|---|
 | `TOOLBOX_BASE_URL` | `http://localhost:8002` | URL base do serviço; em produção, o balanceador na frente das réplicas (ADR-0006) |
 | `TOOLBOX_BASE_URLS` | *(vazio)* | URLs, separadas por vírgula, de deploys independentes da Toolbox, tentadas em ordem pelos clientes de capacidade; o gate de disponibilidade lê o catálogo da primeira; vazio significa só `TOOLBOX_BASE_URL` |
-| `TOOLBOX_PROVIDER` | `docling` | Provider principal de extração |
+| `TOOLBOX_PROVIDER` | `docling` | Provider principal de extração: `docling` ou `mineru`. O serviço não inicia com outro |
 | `TOOLBOX_API_KEY` | *(vazio)* | Chave para `Authorization: Bearer` |
 | `TOOLBOX_AVAILABILITY_GATE` | `enforce` | Gate de disponibilidade: `enforce` ou `off`; o removido `observe` cai em `enforce` (seção 4.3) |
 | `TOOLBOX_CATALOG_REFRESH_SECONDS` | `60` | Por quanto tempo um snapshot do catálogo é reutilizado |
@@ -631,12 +633,11 @@ Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 | `TOOLBOX_CANONICAL_EXPORT_PROVIDER` | `docstruct-export` | Provider de `document.export.canonical@1`, que renderiza TXT e HTML. Os dois são sempre exportados e não há fallback local: uma falha falha o job, exceto um HTML grande demais para a requisição, que fica de fora com um aviso, e o `/ready` exige este provider e o armazenamento de artefatos do endpoint |
 | `TOOLBOX_CANONICAL_EXPORT_TIMEOUT_SECONDS` | `120` | Tempo máximo de espera pela exportação TXT ou HTML antes de o job falhar. Uma requisição pode ocupar até 96 MiB: a do HTML leva as imagens embutidas e a do TXT não. Um documento acima disso é entregue sem o HTML |
 | `FUSION_MODE` | `single` | `single` (um provider) ou `dual` (dois providers + fusão) |
-| `FUSION_SECONDARY_PROVIDER` | `mineru` | Provider secundário para `FUSION_MODE=dual` |
+| `FUSION_SECONDARY_PROVIDER` | `mineru` | Provider secundário para `FUSION_MODE=dual`: `docling` ou `mineru`, conferido na inicialização nos dois modos |
 | `TOOLBOX_PAGE_OCR_PROVIDER` | `qwen3-vl-8b` | Transcrição VLM de página inteira (`document.ocr.page`) |
 | `TOOLBOX_ADJUDICATE_PROVIDER` | `qwen3-vl-8b` | Juiz pareado / transcrição de região (`document.adjudicate.*`) |
 | `TOOLBOX_TABLE_PROVIDER` | `qwen3-vl-8b` | Regeração de tabelas para o especialista de tabelas (`table.recognize`) |
 | `TOOLBOX_ORIENTATION_PROVIDER` | `rapidocr-orient` | Detecção de rotação (`image.page.orient`) |
-| `FUSION_HYBRID_PROVIDER` | `mineru-hyb` | Id do provider MinerU hybrid-VLM (a fonte B da melhor submissão dentro do método do artigo) |
 | `FUSION_JUDGE_MAX_PAGES` | `5` | Páginas por documento que o juiz VLM pode verificar em `FUSION_MODE=dual`: só as que o roteador determinístico não decide (os dois providers acharam tabela ou fórmula) e que divergem, das menos similares para as mais. O veredito é registrado, não aplicado; uma discordância é um aviso técnico. `0` desliga o juiz |
 | `FUSION_APPLY_PAGE_ROUTES` | `true` | Em `FUSION_MODE=dual`, usa a página do provider secundário onde o roteador determinístico a prefere (tabelas, fórmulas, página primária quase vazia); o texto corrido fica com `TOOLBOX_PROVIDER`. `false` mantém todas as páginas do provider primário |
 | `FUSION_CANDIDATE_TOOLBOX_ENABLED` | `false` | **Descontinuada, sem efeito** (#804); será removida numa versão futura. Com `FUSION_MODE=dual`, a fusão vem sempre de `document.fusion.candidate@1`, da Toolbox, e o Core não tem fusão local: uma Toolbox sem a capacidade, uma falha ou uma resposta fora do contrato encerra o job com erro tipado. O contrato aceita pedidos de até 8 MiB, com 20.000 elementos e 2.000 páginas por provedor. Defini-la como `false` registra um aviso na inicialização. Um job em modo duplo que uma versão anterior fundiu localmente refaz a extração quando é retomado; um reinício automático o suspende, porque não admite chamada nova |
@@ -743,8 +744,16 @@ O `mineru-hyb` (MinerU 3.x, `backend=hybrid-engine`) está registrado como
 provider de `document.structure.extract` / `document.layout.analyze` /
 `document.ocr`. É a fonte B da melhor submissão dentro do método do artigo
 (`differ-v15-hyb`, EvalAI 70.37): o ganho real no test veio da ordem de leitura
-(+16.4) com essa fonte, não do TEDS. Adote-o explicitamente com
-`FUSION_SECONDARY_PROVIDER=mineru-hyb`; o default da fusão dual continua `mineru`.
+(+16.4) com essa fonte, não do TEDS.
+
+O serviço não o aceita mais, nem como primário nem como secundário
+([#1262](https://github.com/A11yDevs/acessilia/issues/1262)): ele transcreve a
+página com um modelo de visão, e reconhecer conteúdo exige um plano. Uma execução
+nova do benchmark pelo serviço com `mineru-hyb` exige uma versão anterior. A tag
+[`drbench-2026-snapshot`](https://github.com/A11yDevs/acessilia/tree/drbench-2026-snapshot)
+tem o código e a configuração de providers do resultado publicado; o que não foi
+fixado na época, como os pesos dos modelos, está listado em
+[scripts/drbench/VERSIONS.md](../scripts/drbench/VERSIONS.md).
 
 ## Cancelamento durante a extração remota
 

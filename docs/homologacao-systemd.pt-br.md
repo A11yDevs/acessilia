@@ -133,7 +133,7 @@ cd /caminho/para/acessilia
 
 Um monitor que só deve acompanhar a prontidão pode usar `curl -fsS http://localhost:8000/api/v1/ready`; o endpoint responde 503 quando um provider da cadeia está fora. O check permite 30 s para o `/ready` porque a rota consulta os providers em sequência (3 s cada) e pode fazer failover entre endpoints da Toolbox; um limite de 5 s alertaria com a aplicação ainda pronta. Aumente `OPS_READY_TIMEOUT` quando a instalação tiver mais endpoints do que esse orçamento cobre.
 
-Para testar o alerta com o `FUSION_MODE=dual` da homologação, em uma instância de teste defina `FUSION_SECONDARY_PROVIDER` com um id inválido, recrie o container (veja [Alterar um limite](#alterar-um-limite)) e rode o comando: ele deve reportar `readiness endpoint does not answer or reports unavailable` e sair com 1. Restaure o valor depois. Invalidar o `TOOLBOX_PROVIDER` exercita do mesmo jeito o provider primário, que é consultado nos dois modos.
+Para testar o alerta com o `FUSION_MODE=dual` da homologação, pare o serviço do MinerU na Toolbox de uma instância de teste e rode o comando: ele deve reportar `readiness endpoint does not answer or reports unavailable` e sair com 1. Inicie o serviço de novo depois. Parar o Docling exercita do mesmo jeito o provider primário, que é consultado nos dois modos. Um id de provider inválido não serve para este teste: a aplicação se recusa a iniciar com ele.
 
 ## Limites de processamento e modo de fusão
 

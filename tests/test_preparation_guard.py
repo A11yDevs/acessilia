@@ -149,6 +149,7 @@ def test_the_list_is_closed():
 
 
 EXTRACT, REPAIR = "document.structure.extract", "document.structure.repair"
+ARRANGE = "document.structure.arrange"
 VISUAL, UNICODE = "document.visual.context", "document.text.repair_unicode"
 
 
@@ -169,11 +170,16 @@ VISUAL, UNICODE = "document.visual.context", "document.text.repair_unicode"
         (VISUAL, {"operation": "analyze_ownership"}, True),
         (VISUAL, {"operation": "deduplicate_description"}, False),
         (EXTRACT, {"artifact_id": "a", "provider": "docling"}, True),
-        (EXTRACT, {"do_formula_enrichment": "true"}, False),
-        (EXTRACT, {"pipeline": "vlm"}, False),
-        (EXTRACT, {"vlm_engine": "granitedocling"}, False),
-        (EXTRACT, {"parameters": '{"pipeline": "vlm"}'}, False),
-        (EXTRACT, {"parameters": {"vlm_engine": "x"}}, False),
+        (EXTRACT, {"artifact_id": "a", "provider": "mineru"}, True),
+        (EXTRACT, {"artifact_id": "a"}, False),
+        (EXTRACT, {"provider": "nougat"}, False),
+        (EXTRACT, {"provider": "teleocr"}, False),
+        (EXTRACT, {"provider": "mineru-hyb"}, False),
+        (EXTRACT, {"provider": "docling", "do_formula_enrichment": "true"}, False),
+        (EXTRACT, {"provider": "docling", "pipeline": "vlm"}, False),
+        (EXTRACT, {"provider": "docling", "vlm_engine": "granitedocling"}, False),
+        (EXTRACT, {"provider": "docling", "parameters": '{"pipeline": "vlm"}'}, False),
+        (EXTRACT, {"provider": "docling", "parameters": {"vlm_engine": "x"}}, False),
         ("math.recognize", {}, False),
     ],
 )
@@ -186,6 +192,7 @@ def test_an_allowed_capability_is_allowed_only_to_obtain_or_detect(capability, r
 #: One accepted request of each capability, without its version.
 ACCEPTED: dict[str, dict[str, Any]] = {
     **{capability: {} for capability in PREPARATION_CAPABILITIES},
+    EXTRACT: {"provider": "docling"},
     REPAIR: {"operation": "join_tail", "dry_run": True},
     UNICODE: {"mode": "detect"},
     VISUAL: {"operation": "analyze_ownership"},
@@ -266,6 +273,7 @@ def _execute(capability: str, body: dict[str, Any]) -> Callable[[], Any]:
         ("math.recognize", {}),
         ("document.structure.repair", {"operation": "join_tail", "dry_run": False}),
         ("document.visual.context", {"operation": "deduplicate_description"}),
+        ("document.structure.extract", {"provider": "nougat"}),
     ],
 )
 def test_the_guard_refuses_a_call_outside_the_list(monkeypatch, capability, body):
@@ -431,8 +439,11 @@ def test_a_job_journals_its_preparation_and_stays_inside_the_list(runs, job):
     assert _states(job) == dict.fromkeys((EXTRACT, "document.structure.arrange", VISUAL), "finished")
 
 
-@pytest.mark.parametrize("capability", [EXTRACT, "document.structure.arrange", VISUAL])
-def test_a_recovery_of_the_preparation_executes_nothing(job, capability):
+@pytest.mark.parametrize(
+    ("capability", "reaches_plan"),
+    [(EXTRACT, False), (ARRANGE, False), (VISUAL, True)],
+)
+def test_a_recovery_of_the_preparation_executes_nothing(job, capability, reaches_plan):
     """The run dies without an answer; the recovery only reads what was retained."""
     job.dies_at = capability
     interrupted = _run("text-and-picture", job=job)
@@ -442,9 +453,10 @@ def test_a_recovery_of_the_preparation_executes_nothing(job, capability):
 
     recovered = _run("text-and-picture", job=job)
 
-    # What it cannot read it does not ask for: it suspends.
-    assert isinstance(recovered.stopped, ToolboxRecoveryRequired)
-    assert not recovered.reached_plan
+    # What it cannot read it does not ask for: it suspends. The visual context is
+    # the last call, so a recovery that reads its answer has all it needs.
+    assert recovered.reached_plan is reaches_plan
+    assert isinstance(recovered.stopped, ToolboxRecoveryRequired) is not reaches_plan
     assert recovered.executed == []
     _assert_inside_the_list(recovered)
 

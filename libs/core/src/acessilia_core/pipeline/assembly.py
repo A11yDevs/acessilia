@@ -75,11 +75,14 @@ class FormulaConverter(Protocol):
     must answer the same for the same LaTeX.
     """
 
-    def to_mathml(self, latex: str) -> str: ...
+    def to_mathml(self, latex: str) -> str:
+        """The MathML of ``latex``."""
 
-    def verbalize(self, latex: str) -> str: ...
+    def verbalize(self, latex: str) -> str:
+        """The speech of a formula in its own block."""
 
-    def verbalize_inline(self, latex: str) -> str: ...
+    def verbalize_inline(self, latex: str) -> str:
+        """The speech of a formula inside a sentence."""
 
 
 @dataclass(frozen=True)

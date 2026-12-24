@@ -547,6 +547,7 @@ def _answer(
             slot,
             capability=CAPABILITY,
             request_fingerprint=fingerprint,
+            verify_authority=toolbox.verify_authority,
             # Outside a job there is no journal, but the call still carries its
             # operation context and headers (#1130 RV-09): the ephemeral id
             # labels it, and only a journaled call's id reaches the record.

@@ -287,6 +287,7 @@ class CapabilitySeam:
             slot,
             capability=self.capability_id,
             request_fingerprint=fingerprint,
+            verify_authority=toolbox.verify_authority,
             # Outside a job there is no journal, but the call still carries its
             # operation context; only a journaled call's id reaches the record.
             fallback_task_id=str(manifest.source.document_id),

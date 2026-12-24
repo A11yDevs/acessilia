@@ -479,11 +479,11 @@ async def test_extract_fused_takes_the_primary_provider_from_the_run_config(monk
     monkeypatch.setattr("acessilia_core.pipeline.fusion._structure_client", Client)
 
     await extract_fused(
-        "arquivo.pdf", secondary_provider="mineru",
-        toolbox=toolbox_config(providers={"toolbox_provider": "run-primary"}),
+        "arquivo.pdf", secondary_provider="docling",
+        toolbox=toolbox_config(providers={"toolbox_provider": "mineru"}),
     )
 
-    assert sorted(providers) == ["mineru", "run-primary"]
+    assert providers == ["mineru", "docling"]
 
 
 @pytest.mark.asyncio

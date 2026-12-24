@@ -7,6 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from acessilia_core.config import check_extraction_provider
 from acessilia_sdk.i18n import parse_locales
 from acessilia_sdk.toolbox.capabilities import provider_default
 
@@ -266,13 +267,6 @@ class Settings:
     fusion_mode: str = field(default_factory=lambda: os.getenv("FUSION_MODE", "single"))
     fusion_secondary_provider: str = field(
         default_factory=lambda: os.getenv("FUSION_SECONDARY_PROVIDER", "mineru")
-    )
-    # Provider MinerU hybrid-VLM (MinerU 3.x, backend=hybrid-engine). É a fonte B
-    # do melhor resultado confirmado no leaderboard do Dr.DocBench
-    # (differ-v15-hyb, EvalAI 70.37). Use FUSION_SECONDARY_PROVIDER=mineru-hyb
-    # para adotá-lo na fusão dual.
-    fusion_hybrid_provider: str = field(
-        default_factory=lambda: os.getenv("FUSION_HYBRID_PROVIDER", "mineru-hyb")
     )
     # Pages per document the VLM judge may adjudicate in dual fusion: the
     # deterministic router settles the rest, and 0 turns the judge off.
@@ -832,6 +826,7 @@ class Settings:
         if self.max_pages < 1:
             raise ValueError(f"MAX_PAGES must be positive, got {self.max_pages}")
         self._validate_pilot()
+        self._validate_extraction_providers()
         if self.toolbox_retries < 0:
             raise ValueError(f"TOOLBOX_RETRIES must be zero or positive, got {self.toolbox_retries}")
         if self.toolbox_retry_backoff_seconds < 0:
@@ -910,6 +905,18 @@ class Settings:
                 "LOGICAL_COMMITMENT_PILOT requires PDDL_EXECUTE_DRY_RUN=false: "
                 "a dry run only simulates the plan, so no formula would be recognized"
             )
+
+    def _validate_extraction_providers(self) -> None:
+        """Refuse a provider that recognizes content before the first plan (#1262).
+
+        The secondary is checked in every ``FUSION_MODE``, so turning the fusion
+        on never reveals a refused one. The Core refuses it again when it runs.
+        """
+        for variable, provider in (
+            ("TOOLBOX_PROVIDER", self.toolbox_provider),
+            ("FUSION_SECONDARY_PROVIDER", self.fusion_secondary_provider),
+        ):
+            check_extraction_provider(variable, provider)
 
     def validate_queue_concurrency(self) -> None:
         """Refuse multi-job queue execution without the explicit opt-in.
