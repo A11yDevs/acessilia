@@ -2,7 +2,7 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
-## 0.3.68 — a estrutura inicial é organizada pela Toolbox (#804)
+## 0.3.69 — a estrutura inicial é organizada pela Toolbox (#804)
 
 O Core não roteia mais páginas, não conserta identidades, não ordena os
 elementos nem estrutura os slides. Uma chamada `document.structure.arrange@1`,
@@ -26,6 +26,36 @@ leitura e as lacunas de título, e o Core a confere antes de montar o manifesto.
   de citar um elemento ausente. Identidades inteiras são recusadas.
 - Uma apresentação cujo nome de arquivo é só a extensão (`.pdf`) e cujo primeiro
   slide não tem título recebe esse nome como título, em vez de um título vazio.
+
+## 0.3.68 — toda fusão entre dois provedores é feita pela Toolbox (#804)
+
+Com `FUSION_MODE=dual`, o Core não funde mais as duas extrações em processo:
+`document.fusion.candidate@1` é o único produtor, na preparação e no passo
+`dual-provider-fusion`. O `FUSION_MODE=single`, que é o padrão, não muda.
+
+- Não há reserva local. Uma Toolbox sem a capacidade, uma falha, um
+  cancelamento ou uma resposta fora do contrato é um erro tipado. A degradação
+  que já existia quando falta uma das duas extrações não muda.
+- `FUSION_CANDIDATE_TOOLBOX_ENABLED` está descontinuada e não tem efeito;
+  defini-la como `false` registra um aviso na inicialização.
+- Um job em modo duplo que uma versão anterior fundiu localmente não reaproveita
+  essa fusão: retomado, refaz a extração; reiniciado automaticamente, é
+  suspenso, porque a recuperação não admite chamada nova. Os jobs em modo
+  simples, e os duplos que a Toolbox havia fundido, mantêm todos os checkpoints.
+- Quando um candidato verificado, o seu registro de reutilização ou a sua adoção
+  não pode ser gravado, o core lança `FusionEvidenceNotStored` antes de mudar o
+  manifesto (#1254). O job é suspenso com o journal, os checkpoints e a entrada
+  preservados, em vez de fundir localmente, extrair de novo ou adotar um
+  candidato sem registro.
+- Os limites do contrato passam a valer para todo documento em modo duplo:
+  8 MiB por pedido, 20.000 elementos e 2.000 páginas por provedor.
+- A fusão pode usar todo o tempo que sobra até
+  `TOOLBOX_EXTRACTION_TIMEOUT_SECONDS`, menos uma pequena margem para gravá-la;
+  assim, um secundário que responde no fim do próprio prazo ainda é fundido.
+- `pipeline.fusion.fuse_extraction_payloads`, `fusion_policy_dict` e o
+  `fusion_policy` do extrator foram removidos: o contrato só executa a sua
+  estratégia padrão. Os tipos da troca do candidato passaram para
+  `manifest.toolbox_fusion_candidate_exchange`.
 
 ## 0.3.67 — a exportação MP3 é falada pela Toolbox (#643)
 

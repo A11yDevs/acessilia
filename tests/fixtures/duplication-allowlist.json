@@ -181,10 +181,6 @@
       "libs/sdk/src/acessilia_sdk/toolbox/clients/media_inspect.py:ToolboxMediaInspectClient.inspect_result"
     ],
     [
-      "libs/core/src/acessilia_core/manifest/toolbox_extractor.py:ToolboxManifestExtractor.__init__",
-      "libs/sdk/src/acessilia_sdk/cli.py:_Context.__init__"
-    ],
-    [
       "libs/sdk/src/acessilia_sdk/toolbox/clients/fusion_candidate.py:ToolboxFusionCandidateClient.candidate",
       "libs/sdk/src/acessilia_sdk/toolbox/clients/unicode_repair.py:ToolboxUnicodeRepairClient.repair"
     ],
@@ -202,16 +198,12 @@
       "libs/sdk/src/acessilia_sdk/operations/formula.py:verbalize_formula"
     ],
     [
-      "libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate_provider.py:make_toolbox_fusion_candidate_provider",
-      "libs/docstruct/src/docstruct/export/filters.py:apply_output_profile_filter"
-    ],
-    [
       "libs/core/src/acessilia_core/manifest/structure_repair_wire.py:heading_gap_requests",
       "libs/core/src/acessilia_core/manifest/structure_repair_wire.py:heading_requests"
     ]
   ],
   "totals": {
-    "groups": 47,
-    "functions_in_groups": 114
+    "groups": 45,
+    "functions_in_groups": 110
   }
 }

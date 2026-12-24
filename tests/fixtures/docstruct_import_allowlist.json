@@ -133,14 +133,6 @@
       ]
     }
   },
-  "docstruct.fusion.payload": {
-    "class": "operation",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/fusion.py": [
-        "fuse_extraction_payloads"
-      ]
-    }
-  },
   "docstruct.fusion.repetition": {
     "class": "algorithm",
     "files": {
@@ -203,20 +195,6 @@
       ],
       "libs/core/src/acessilia_core/pipeline/payload.py": [
         "has_meaningful_text"
-      ]
-    }
-  },
-  "docstruct.policy": {
-    "class": "policy",
-    "files": {
-      "libs/core/src/acessilia_core/manifest/toolbox_extractor.py": [
-        "FusionPolicy"
-      ],
-      "libs/core/src/acessilia_core/pipeline/fusion.py": [
-        "FusionPolicy"
-      ],
-      "libs/core/src/acessilia_core/pipeline/handlers/fusion.py": [
-        "FusionPolicy"
       ]
     }
   },

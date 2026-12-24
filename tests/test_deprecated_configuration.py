@@ -111,6 +111,21 @@ def test_the_pmv_engine_is_deprecated(engine) -> None:
     ]
 
 
+@pytest.mark.parametrize("value", ["false", " False ", "0", "no"])
+def test_turning_the_toolbox_fusion_off_is_deprecated_and_ignored(value) -> None:
+    """#804 (12D): the option no longer chooses who fuses, so the operator who
+    turned it off is told."""
+    [message] = deprecated_configuration({"FUSION_CANDIDATE_TOOLBOX_ENABLED": value}, "pddl")
+
+    assert "FUSION_CANDIDATE_TOOLBOX_ENABLED=false is deprecated and ignored" in message
+    assert "FUSION_MODE=dual" in message
+
+
+@pytest.mark.parametrize("value", ["true", "1", ""])
+def test_an_option_that_asks_for_the_toolbox_fusion_is_not_reported(value) -> None:
+    assert deprecated_configuration({"FUSION_CANDIDATE_TOOLBOX_ENABLED": value}, "pddl") == []
+
+
 def test_setup_process_logs_each_deprecated_name(startup, tmp_path) -> None:
     from backend.config import process_setup
 

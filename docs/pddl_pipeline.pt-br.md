@@ -314,9 +314,11 @@ de planejamento as mantém. Uma meta perdida em ambos não pode ser inferida.
 ### 5.1 Método `dual-provider-fusion`
 
 O método `dual-provider-fusion` (Fase 5) representa a extração fundida de dois
-providers de toolbox (por padrão `docling` + `mineru`) via `docstruct.fusion`.
+providers de toolbox (por padrão `docling` + `mineru`) pelo
+`document.fusion.candidate@1` da Toolbox (#804).
 O handler registrado em `METHOD_HANDLERS` (`libs/core/src/acessilia_core/pipeline/handlers/registry.py`)
-reutiliza `acessilia_core.pipeline.fusion.extract_fused`, persiste o payload fundido
+adota o candidato que o bootstrap registrou, ou pede um novo por
+`acessilia_core.pipeline.fusion.extract_fused`, persiste o payload fundido
 em `data_dir/artifacts/fusion/<obligation_id>.json` e o retorna em
 `MethodResult.artifacts`. O `ExecutorAgent` incorpora o artefato ao manifesto
 e associa seu `artifact_id` à tentativa executada (proveniência).
