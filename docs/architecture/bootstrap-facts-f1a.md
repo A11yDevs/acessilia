@@ -82,9 +82,7 @@ uploading the source and cancelling an operation execute nothing and are
 allowed; any other request fails. A model call fails. A
 Docstruct call in the Core fails too, unless its module only holds a contract or
 the call is in `tests/fixtures/preparation_docstruct_pending.json`, which names
-the caller and the task that removes it and only shrinks. The largest one is the
-local fusion of a dual run, used while
-`FUSION_CANDIDATE_TOOLBOX_ENABLED` is off.
+the caller and the task that removes it and only shrinks.
 
 The rule for a new entry: before the plan only what obtains or represents the
 original content is allowed. Recognizing, describing, correcting or judging
