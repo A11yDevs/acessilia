@@ -22,6 +22,10 @@ Não ligue em produção.
   job é recusado do mesmo modo.
 - `PDDL_PLANNING_PROFILE=obligations@2.4`. O serviço não inicia com a opção e
   outro perfil.
+- `PDDL_EXECUTE_DRY_RUN=false`. O padrão é `true`, que apenas simula o plano: o job
+  terminaria como concluído sem reconhecer nenhuma fórmula. O serviço não inicia com
+  a opção e a simulação ligadas, nem com um valor vazio ou desconhecido aqui, com o
+  piloto ou sem ele.
 
 ## Quando a opção vale
 
@@ -33,6 +37,17 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
   mesmo com a opção desligada. Se for retomado com outro perfil, ele é suspenso antes
   de o pipeline começar (`commitment_planning_profile`), porque esse perfil grava
   LaTeX sem compromisso.
+- Ele também precisa de `PDDL_EXECUTE_DRY_RUN=false` até terminar. Se for retomado em
+  simulação, ele é suspenso antes de o pipeline começar (`commitment_dry_run`): nenhuma
+  operação nova na Toolbox e nenhum efeito novo.
+- Corrigir a configuração não traz de volta um job suspenso. Ele mantém o arquivo
+  enviado, os checkpoints e o diário pelo prazo normal, e termina com o status
+  `error`. Uma nova execução é uma
+  [nova submissão](f9-automatic-recovery.md#recovery-and-a-new-execution). Antes de
+  reiniciar, confira as duas opções se houver um job do piloto em andamento.
+- O motivo de uma suspensão fica no log do serviço e no registro do job, no campo
+  `recovery_required`. A API de jobs não o mostra. A suspensão também grava o status
+  do job e a tentativa interrompida.
 - Um job do piloto que não pode seguir falha ou é suspenso, com o motivo. Ele
   nunca passa para o caminho comum.
 
