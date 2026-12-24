@@ -96,7 +96,10 @@ about what comes back. The Toolbox returns a block-level formula as a region
 without its LaTeX, and recognizing it takes a plan. A formula inside a sentence
 keeps its LaTeX: without it the sentence would lose part of the original, and it
 has no region of its own to be recognized later. Docling has no such exception:
-the Toolbox asks it not to recognize.
+the Toolbox asks it not to recognize. The exception ends when MinerU can run
+without recognizing formulas, or when a formula inside a sentence has a region of
+its own to be recognized after the plan. It is reviewed at every change of the
+MinerU version.
 
 Every request must name version 1 of its contract. Another version, a new
 operation, or a value of another type (`dry_run: 1`) is refused until the list is
