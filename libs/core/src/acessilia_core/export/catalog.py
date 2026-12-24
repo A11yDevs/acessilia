@@ -1,4 +1,4 @@
-"""Existing format delivery policy, including legacy and internal roles.
+"""Existing format delivery policy, including legacy roles.
 
 The worker owns its plan, flags and failure policy. This catalogue owns format
 metadata. API labels are historical wire tokens; display labels are English
@@ -115,14 +115,9 @@ ZIP = FormatDelivery(
     output_suffix="_acessivel.zip", label_msgid=MSG_FORMAT_ZIP, api_label="completo",
     detail_levels=frozenset(),
 )
-DRBENCH_MD = FormatDelivery(
-    spec=FormatSpec("drbench_md", "1", "text/markdown; charset=utf-8", "md", "local_pure"),
-    status="internal", produced=True, downloadable=False, packaged_in_zip=False,
-    output_suffix="drbench.md", label_msgid="Benchmark Markdown", api_label=None,
-)
 
 # Preserve the historical download listing order. Production order is the worker's.
-CATALOG = MappingProxyType({item.spec.id: item for item in (TXT, DOCX, PDF, PDF_UA, HTML, MP3, ZIP, DRBENCH_MD)})
+CATALOG = MappingProxyType({item.spec.id: item for item in (TXT, DOCX, PDF, PDF_UA, HTML, MP3, ZIP)})
 
 
 def downloadable_formats(*, experimental: bool = False) -> tuple[FormatDelivery, ...]:
@@ -136,6 +131,6 @@ DOWNLOAD_SUFFIXES = {item.spec.id: item.output_suffix for item in downloadable_f
 
 __all__ = [
     "CATALOG", "DETAIL_LEVELS", "DOCX", "DOWNLOAD_LABELS", "DOWNLOAD_MEDIA_TYPES",
-    "DOWNLOAD_SUFFIXES", "DRBENCH_MD", "FormatDelivery", "HTML", "MP3", "PDF",
+    "DOWNLOAD_SUFFIXES", "FormatDelivery", "HTML", "MP3", "PDF",
     "PDF_UA", "TXT", "ZIP", "downloadable_formats",
 ]

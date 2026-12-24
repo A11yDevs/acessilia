@@ -1120,7 +1120,7 @@ async def test_job_executor_marks_history_error_when_export_fails(
     from backend.config.settings import settings
     monkeypatch.setattr(settings, "toolbox_docx_enabled", False)
     monkeypatch.setattr(settings, "toolbox_pdf_ua_enabled", False)
-    for name in ("export_txt", "export_drbench_md", "export_accessible_document"):
+    for name in ("export_txt", "export_accessible_document"):
         monkeypatch.setattr(f"backend.api.worker.{name}", write_export)
     monkeypatch.setattr("backend.api.worker.export_mp3", write_audio)
     failing_function = {"txt": "export_txt", "html": "export_accessible_document", "zip": "_build_zip_package"}[failed_format]
@@ -1427,7 +1427,7 @@ async def test_a_terminal_status_failure_keeps_a_published_result(
 # default order, not only under a different test selection.
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "failed_format", [None, "DOCX disabled", "MP3", "PDF/UA", "PDF/UA disabled", "DOCX", "benchmark"]
+    "failed_format", [None, "DOCX disabled", "MP3", "PDF/UA", "PDF/UA disabled", "DOCX"]
 )
 async def test_job_executor_reports_optional_export_failure(
     tmp_path, monkeypatch, failed_format, fake_pdf_ua_audit
@@ -1459,10 +1459,6 @@ async def test_job_executor_reports_optional_export_failure(
 
     def write_file(_canonical, destination, _filename=None, **_kwargs):
         destination.write_text("conteudo", encoding="utf-8")
-
-    def fail_benchmark(_canonical, destination, *args, **kwargs):
-        destination.write_text("Partial benchmark", encoding="utf-8")
-        raise RuntimeError("benchmark unavailable")
 
     async def fail_mp3(*args, **kwargs):
         raise RuntimeError("tts offline")
@@ -1502,9 +1498,6 @@ async def test_job_executor_reports_optional_export_failure(
 
     monkeypatch.setattr("backend.service.process", fake_process)
     monkeypatch.setattr("backend.api.worker.export_txt", write_file)
-    monkeypatch.setattr("backend.api.worker.export_drbench_md", write_file)
-    if failed_format == "benchmark":
-        monkeypatch.setattr("backend.api.worker.export_drbench_md", fail_benchmark)
     toolbox_exports: dict[str, object] = {}
 
     def toolbox_export(name):
@@ -1552,7 +1545,7 @@ async def test_job_executor_reports_optional_export_failure(
     assert task is not None
     assert task["status"] == "done"
     assert task["download_url"]
-    if failed_format in (None, "benchmark"):
+    if failed_format is None:
         expected_errors: list[str] = []
     else:
         assert len(task["erros"]) == 1
@@ -1596,7 +1589,7 @@ async def test_job_executor_reports_optional_export_failure(
         name for name in ("txt", "html", "docx", "pdf_ua", "mp3", "zip") if name in expected_formats
     ]
 
-    assert (output_dir / "audio.drbench.md").is_file() is (failed_format != "benchmark")
+    assert not list(output_dir.glob("*.drbench.md"))
     with zipfile.ZipFile(output_dir / "audio_acessivel.zip") as archive:
         expected_files = {"audio.txt", "audio.html"}
         if docx_produced:

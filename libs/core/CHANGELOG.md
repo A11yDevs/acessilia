@@ -2,6 +2,21 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.73 — a job no longer writes the benchmark Markdown (AEP-0002, task 12A-4)
+
+Each conversion wrote an internal `*.drbench.md` file that no user received and
+no other component read. The step is gone from the worker's plan; the delivered
+files, their order and the ZIP do not change, and the progress goes from 0.85
+(TXT) to 0.90 (HTML).
+
+- **Breaking** `acessilia_core.export.catalog` loses `DRBENCH_MD`, and `CATALOG`
+  its `drbench_md` entry. `acessilia_core.export.exporters.drbench_md_exporter`
+  and `STAGE_EXPORTING_DRBENCH_MD` are removed.
+- The files of earlier jobs leave with the regular cleanup, and a job started
+  on the version before finishes when it is resumed.
+- `docstruct.export.markdown.document_to_markdown` stays in Docstruct, where
+  `scripts/bench` and `scripts/drbench` use it.
+
 ## 0.3.72 — the dual-provider extraction belongs to the core (#639, #804)
 
 `extract_dual_payloads`, `DualExtraction` and `DualFusionUnavailable` move from

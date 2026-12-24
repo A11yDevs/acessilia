@@ -2,11 +2,10 @@
 
 from dataclasses import dataclass
 
-from acessilia_core.export.catalog import DOCX, DRBENCH_MD, HTML, MP3, PDF_UA, TXT, ZIP
+from acessilia_core.export.catalog import DOCX, HTML, MP3, PDF_UA, TXT, ZIP
 from acessilia_core.i18n.log_messages import LOG_HTML_TOO_MANY_IMAGES
 from acessilia_core.i18n.stage_messages import (
     STAGE_EXPORTING_DOCX,
-    STAGE_EXPORTING_DRBENCH_MD,
     STAGE_EXPORTING_HTML,
     STAGE_EXPORTING_PDF_UA,
     STAGE_EXPORTING_TXT,
@@ -28,7 +27,6 @@ class ExportStep:
 
 SERIAL_EXPORT_STEPS = (
     ExportStep(TXT.spec.id, False, None, STAGE_EXPORTING_TXT, 0.85),
-    ExportStep(DRBENCH_MD.spec.id, True, None, STAGE_EXPORTING_DRBENCH_MD, 0.86),
     ExportStep(HTML.spec.id, False, None, STAGE_EXPORTING_HTML, 0.90, LOG_HTML_TOO_MANY_IMAGES),
     ExportStep(DOCX.spec.id, True, "toolbox_docx_enabled", STAGE_EXPORTING_DOCX, 0.92),
     ExportStep(PDF_UA.spec.id, True, "toolbox_pdf_ua_enabled", STAGE_EXPORTING_PDF_UA, 0.93),

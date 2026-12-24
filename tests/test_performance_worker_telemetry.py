@@ -29,8 +29,8 @@ from tests.test_performance_telemetry import Sink, sink as telemetry_sink
 isolated_runtime = runtime_fixture
 sink = telemetry_sink
 
-#: The five serial exports, in the order the worker runs them.
-SERIAL_FORMATS = ["txt", "drbench_md", "html", "docx", "pdf_ua"]
+#: The serial exports, in the order the worker runs them.
+SERIAL_FORMATS = ["txt", "html", "docx", "pdf_ua"]
 
 
 def _stages(sink: Sink, stage: str) -> list[dict[str, Any]]:
@@ -57,7 +57,6 @@ def exporters(monkeypatch: pytest.MonkeyPatch) -> dict[str, Exception]:
 
     for name in (
         "export_txt",
-        "export_drbench_md",
         "export_accessible_document",
         "export_docx",
         "export_pdf_ua",
@@ -72,7 +71,7 @@ async def _serial_exports(
     docx: bool = True,
     pdf_ua: bool = True,
 ) -> tuple[dict[str, Path | None], list[str], list[str]]:
-    """The worker's five serial exports, run against the stand-in exporters."""
+    """The worker's serial exports, run against the stand-in exporters."""
     out_dir = tmp_path / "output"
     out_dir.mkdir(parents=True, exist_ok=True)
     executor = worker.JobExecutor()
@@ -100,12 +99,11 @@ async def test_every_serial_export_is_recorded_with_its_own_format(
 
     exports = _stages(sink, "export")
     assert [record["format"] for record in exports] == SERIAL_FORMATS
-    assert [record["outcome"] for record in exports] == ["ok"] * 5
+    assert [record["outcome"] for record in exports] == ["ok"] * len(SERIAL_FORMATS)
     assert {record["task_id"] for record in exports} == {"exports"}
     assert all(isinstance(record["duration_ms"], float) for record in exports)
     assert paths["docx"] is not None and paths["pdf_ua"] is not None
-    # drbench_md is internal output: written, but not a delivered format.
-    assert completed == ["txt", "html", "docx", "pdf_ua"]
+    assert completed == SERIAL_FORMATS
     assert optional == []
 
 

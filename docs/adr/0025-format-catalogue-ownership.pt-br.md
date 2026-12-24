@@ -6,6 +6,9 @@ Inglês, versão normativa: [English version](0025-format-catalogue-ownership.md
 - **Data:** 2026-11-17
 - **Componentes:** docstruct, Core, serviço, frontend web
 - **Issue:** [#371, E1.9](https://github.com/A11yDevs/acessilia/issues/371)
+- **Atualização (Core 0.3.73, tarefa 12A-4 da AEP-0002):** o job não grava mais
+  o Markdown de benchmark, então hoje o catálogo não tem entrada `internal`. O
+  status `internal` e a regra dele, abaixo, continuam.
 
 ## Contexto
 
