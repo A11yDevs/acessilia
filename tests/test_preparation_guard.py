@@ -7,13 +7,21 @@ detecting, a model call or a Docstruct computation in the Core fails.
 
 Some Docstruct calls remain.
 ``tests/fixtures/preparation_docstruct_pending.json`` pins each one to its
-function, its caller and the task that removes it, and the list only shrinks.
+function, its caller and the task that removes it. The list only shrinks: here
+against the runs, and against the base branch in
+``scripts/check_docstruct_allowlist.py``.
+
+The guard is a test, not a barrier at run time. It proves what the Core asks for
+in the runs below, not which options the Toolbox's own configuration gives a
+provider (``docs/architecture/bootstrap-facts-f1a.md``).
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +33,13 @@ from acessilia_core.planning.preparation import (
     PREPARATION_CAPABILITIES,
     allowed_before_the_first_plan,
 )
+from acessilia_sdk.toolbox import capabilities as sdk_capabilities
+from acessilia_sdk.toolbox.clients import ToolboxDurableClient
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
+from backend.services import operation_journal as journal
+from tests.differential.fake_toolbox import Interrupted
 from tests.differential.runner import CASES
-from tests.preparation_observer import Preparation, preparation_of
+from tests.preparation_observer import OFFLOADED, Job, Preparation, preparation_of
 
 FIXTURES = Path(__file__).parent / "fixtures"
 #: Modules that only hold a contract may be called: the Core checks answers with them.
@@ -51,9 +64,9 @@ RUNS: dict[str, tuple[str, dict[str, bool]]] = {
 }
 
 
-def _run(name: str) -> Preparation:
+def _run(name: str, *, job: Job | None = None) -> Preparation:
     case, options = RUNS[name]
-    return preparation_of(CASES / case / "case.json", **options)
+    return preparation_of(CASES / case / "case.json", **options, job=job)
 
 
 @pytest.fixture(scope="module")
@@ -105,6 +118,11 @@ def test_the_legacy_unicode_repair_only_detects(runs):
     assert modes and set(modes) == {"detect"}
 
 
+def test_the_docstruct_of_the_fake_toolbox_is_not_the_cores(runs):
+    """The dual run's fusion is computed by the fake Toolbox, not by the Core."""
+    assert any(name.startswith("docstruct.fusion.") for name in runs["dual-provider"].fake_docstruct)
+
+
 def test_the_pending_docstruct_calls_only_shrink(runs):
     """A call that no run makes any more leaves the list."""
     called = set().union(*(_computations(seen) for seen in runs.values()))
@@ -130,43 +148,97 @@ def test_the_list_is_closed():
     }
 
 
+EXTRACT, REPAIR = "document.structure.extract", "document.structure.repair"
+VISUAL, UNICODE = "document.visual.context", "document.text.repair_unicode"
+
+
 @pytest.mark.parametrize(
     ("capability", "request_body", "allowed"),
     [
-        ("document.structure.repair", {"operation": "join_tail", "dry_run": True}, True),
-        ("document.structure.repair", {"operation": "join_tail", "dry_run": False}, False),
-        ("document.structure.repair", {"operation": "join_tail"}, False),
-        ("document.text.repair_unicode", {"mode": "detect"}, True),
-        ("document.text.repair_unicode", {"mode": "repair"}, False),
-        ("document.visual.context", {"operation": "analyze_ownership"}, True),
-        ("document.visual.context", {"operation": "deduplicate_description"}, False),
-        ("document.structure.extract", {"artifact_id": "a", "provider": "docling"}, True),
-        ("document.structure.extract", {"do_formula_enrichment": "true"}, False),
-        ("document.structure.extract", {"pipeline": "vlm"}, False),
-        ("document.structure.extract", {"vlm_engine": "granitedocling"}, False),
-        ("document.structure.extract", {"parameters": '{"pipeline": "vlm"}'}, False),
-        ("document.structure.extract", {"parameters": {"vlm_engine": "x"}}, False),
+        (REPAIR, {"operation": "join_tail", "dry_run": True}, True),
+        (REPAIR, {"operation": "join_tail", "dry_run": False}, False),
+        (REPAIR, {"operation": "join_tail", "dry_run": 1}, False),
+        (REPAIR, {"operation": "join_tail", "dry_run": "true"}, False),
+        (REPAIR, {"operation": "join_tail"}, False),
+        (REPAIR, {"operation": "repair_headings", "dry_run": True}, False),
+        (REPAIR, {"operation": "new_unknown", "dry_run": True}, False),
+        (REPAIR, {"operation": ["join_tail"], "dry_run": True}, False),
+        (REPAIR, {"dry_run": True}, False),
+        (UNICODE, {"mode": "detect"}, True),
+        (UNICODE, {"mode": "repair"}, False),
+        (VISUAL, {"operation": "analyze_ownership"}, True),
+        (VISUAL, {"operation": "deduplicate_description"}, False),
+        (EXTRACT, {"artifact_id": "a", "provider": "docling"}, True),
+        (EXTRACT, {"do_formula_enrichment": "true"}, False),
+        (EXTRACT, {"pipeline": "vlm"}, False),
+        (EXTRACT, {"vlm_engine": "granitedocling"}, False),
+        (EXTRACT, {"parameters": '{"pipeline": "vlm"}'}, False),
+        (EXTRACT, {"parameters": {"vlm_engine": "x"}}, False),
         ("math.recognize", {}, False),
     ],
 )
 def test_an_allowed_capability_is_allowed_only_to_obtain_or_detect(capability, request_body, allowed):
-    assert allowed_before_the_first_plan(capability, request_body) is allowed
+    request = {"version": "1", **request_body}
+
+    assert allowed_before_the_first_plan(capability, request) is allowed
+
+
+#: One accepted request of each capability, without its version.
+ACCEPTED: dict[str, dict[str, Any]] = {
+    **{capability: {} for capability in PREPARATION_CAPABILITIES},
+    REPAIR: {"operation": "join_tail", "dry_run": True},
+    UNICODE: {"mode": "detect"},
+    VISUAL: {"operation": "analyze_ownership"},
+}
+
+
+@pytest.mark.parametrize("capability", PREPARATION_CAPABILITIES)
+def test_the_exception_is_for_a_reviewed_version(capability):
+    def allowed(**version: Any) -> bool:
+        return allowed_before_the_first_plan(capability, {**ACCEPTED[capability], **version})
+
+    # A form carries the version as text, a durable submission as a number.
+    assert allowed(version="1") and allowed(version=1)
+    assert not allowed()  # the Toolbox would choose
+    for other in (2, "2", 999, "01", True, 1.0, None, [1]):
+        assert not allowed(version=other), other
+
+
+def test_a_new_default_version_is_refused(monkeypatch):
+    """The SDK selecting another contract version is a change to review here."""
+    capability = "media.inspect"
+    current = sdk_capabilities.TOOLBOX_CAPABILITIES[capability]
+    monkeypatch.setitem(
+        sdk_capabilities.TOOLBOX_CAPABILITIES, capability, replace(current, contract_version=2)
+    )
+
+    assert _run("text-and-picture").violations() == [
+        f"capability outside the closed list: {capability}"
+    ]
 
 
 # --- the guard itself ----------------------------------------------------------
 
 
-def _preparation_with(monkeypatch, step: Callable[[], Any]) -> Preparation:
-    """A run whose preparation also does ``step``, as a new stage would."""
-    original = pipeline._prepare_pictures
+def _preparation_with(
+    monkeypatch, step: Callable[[], Any], *, job: Job | None = None
+) -> Preparation:
+    """A run whose preparation also does ``step``, as a new stage would.
 
-    async def prepare(*args: Any, **kwargs: Any) -> Any:
+    The step follows the enrichment stage, which every run passes, a resumed one
+    too.
+    """
+    orchestrator = pipeline.PddlAccessibilityOrchestrator
+    original = orchestrator._load_or_enrich_manifest
+
+    async def enrich(*args: Any, **kwargs: Any) -> Any:
         result = await original(*args, **kwargs)
         await step()
         return result
 
-    monkeypatch.setattr(pipeline, "_prepare_pictures", prepare)
-    return _run("text-and-picture")
+    with monkeypatch.context() as patch:
+        patch.setattr(orchestrator, "_load_or_enrich_manifest", enrich)
+        return _run("text-and-picture", job=job)
 
 
 def _post(path: str, body: dict[str, Any]) -> Callable[[], Any]:
@@ -244,6 +316,18 @@ def test_the_guard_refuses_a_model_call(monkeypatch):
     assert _preparation_with(monkeypatch, step).violations() == ["model call: describe"]
 
 
+def _core_step(caller: str, function: str, body: str, **names: Any) -> Callable[[], Any]:
+    """A step of the Core module ``caller``; ``body`` calls ``function`` as ``f``."""
+    module, _, name = function.rpartition(".")
+    core: dict[str, Any] = {"__name__": caller, **names}
+    exec(f"from {module} import {name} as f\nasync def step():\n    {body}\n", core)  # noqa: S102
+    return core["step"]
+
+
+def _new_calls(seen: Preparation) -> set[tuple[str, str]]:
+    return _computations(seen) - _pending()
+
+
 @pytest.mark.parametrize(
     ("caller", "function"),
     [
@@ -251,13 +335,186 @@ def test_the_guard_refuses_a_model_call(monkeypatch):
         ("acessilia_core.manifest.builder", "docstruct.text.latex.bare_latex"),
         # A pending function, from another caller.
         ("acessilia_core.manifest.new_step", "docstruct.text.latex.has_latex_markup"),
+        # The packages the Core runs with compute nothing either.
+        ("acessilia_sdk.new_step", "docstruct.text.latex.bare_latex"),
     ],
 )
 def test_the_guard_refuses_a_new_docstruct_call(monkeypatch, caller, function):
-    module, _, name = function.rpartition(".")
-    core: dict[str, Any] = {"__name__": caller}
-    exec(f"from {module} import {name}\nasync def step():\n    {name}('x')\n", core)  # noqa: S102
+    step = _core_step(caller, function, "f('x')")
 
-    seen = _preparation_with(monkeypatch, core["step"])
+    assert _new_calls(_preparation_with(monkeypatch, step)) == {(caller, function)}
 
-    assert _computations(seen) - _pending() == {(caller, function)}
+
+@pytest.fixture
+def running_pool() -> Iterator[ThreadPoolExecutor]:
+    """A pool whose only thread runs before the guard starts to watch."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(int).result()
+        yield pool
+
+
+CALLER, FUNCTION = "acessilia_core.manifest.new_step", "docstruct.text.latex.bare_latex"
+
+
+@pytest.mark.parametrize(
+    ("body", "caller"),
+    [
+        ("alias = f; alias('x')", CALLER),
+        ("import functools; functools.partial(f, 'x')()", CALLER),
+        # A library calls it back: the caller is not the nearest frame.
+        ("import textwrap; textwrap.indent('x', '', predicate=f)", CALLER),
+        ("from acessilia_core.blocking import run_blocking; await run_blocking(f, 'x')", OFFLOADED),
+        ("import asyncio; await asyncio.to_thread(f, 'x')", OFFLOADED),
+        ("import asyncio; await asyncio.to_thread(lambda: f('x'))", CALLER),
+        ("import asyncio; await asyncio.get_running_loop().run_in_executor(pool, f, 'x')", OFFLOADED),
+        ("import asyncio; asyncio.get_running_loop().call_soon(f, 'x'); await asyncio.sleep(0)", OFFLOADED),
+        ("import threading; t = threading.Thread(target=f, args=('x',)); t.start(); t.join()", OFFLOADED),
+    ],
+    ids=[
+        "alias", "partial", "callback", "run_blocking", "to_thread",
+        "to_thread-wrapper", "running-thread", "event-loop", "new-thread",
+    ],
+)
+def test_no_way_of_calling_docstruct_escapes_the_guard(monkeypatch, running_pool, body, caller):
+    step = _core_step(CALLER, FUNCTION, body, pool=running_pool)
+
+    assert _new_calls(_preparation_with(monkeypatch, step)) == {(caller, FUNCTION)}
+
+
+def test_an_offloaded_pending_call_is_a_new_one(monkeypatch):
+    """A pending call is one caller's: without the caller it is not pending."""
+    function = "docstruct.text.latex.has_latex_markup"
+    step = _core_step(
+        "acessilia_core.manifest.builder", function,
+        "from acessilia_core.blocking import run_blocking; await run_blocking(f, 'x')",
+    )
+
+    assert _new_calls(_preparation_with(monkeypatch, step)) == {(OFFLOADED, function)}
+
+
+# --- a job: its journal, a recovery and a resume --------------------------------
+
+
+@pytest.fixture
+def job(tmp_path, monkeypatch) -> Job:
+    """A job on the service's own ports, with its files in a temporary directory."""
+    from backend.config.settings import settings
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    return Job("job-preparation")
+
+
+def _states(job: Job) -> dict[str, str]:
+    """The state of each journalled operation, by its capability."""
+    return {
+        str(entry.capability).partition("@")[0]: entry.state
+        for entry in journal.list_task_entries(job.job_id)
+    }
+
+
+def _executed(seen: Preparation) -> list[str]:
+    return [capability for capability, _ in seen.executed]
+
+
+def _assert_inside_the_list(seen: Preparation) -> None:
+    assert seen.violations() == []
+    assert _new_calls(seen) == set()
+
+
+def test_a_job_journals_its_preparation_and_stays_inside_the_list(runs, job):
+    seen = _run("text-and-picture", job=job)
+
+    assert seen.reached_plan
+    _assert_inside_the_list(seen)
+    assert _executed(seen) == _executed(runs["text-and-picture"])
+    assert _states(job) == dict.fromkeys((EXTRACT, "document.structure.arrange", VISUAL), "finished")
+
+
+@pytest.mark.parametrize("capability", [EXTRACT, "document.structure.arrange", VISUAL])
+def test_a_recovery_of_the_preparation_executes_nothing(job, capability):
+    """The run dies without an answer; the recovery only reads what was retained."""
+    job.dies_at = capability
+    interrupted = _run("text-and-picture", job=job)
+    assert isinstance(interrupted.stopped, Interrupted)
+    assert _states(job)[capability] == "unresolved"
+    job.dies_at, job.recovering = None, True
+
+    recovered = _run("text-and-picture", job=job)
+
+    # What it cannot read it does not ask for: it suspends.
+    assert isinstance(recovered.stopped, ToolboxRecoveryRequired)
+    assert not recovered.reached_plan
+    assert recovered.executed == []
+    _assert_inside_the_list(recovered)
+
+
+@pytest.mark.parametrize(
+    ("dies_at", "asked"),
+    [
+        (VISUAL, [VISUAL]),  # from the manifest's checkpoint
+        (None, []),  # from the enrichment's
+    ],
+    ids=["manifest", "enrichment"],
+)
+def test_a_resumed_preparation_stays_inside_the_list(job, dies_at, asked):
+    job.dies_at = dies_at
+    _run("text-and-picture", job=job)
+    job.dies_at = None
+
+    resumed = _run("text-and-picture", job=job)
+
+    assert resumed.reached_plan
+    assert _executed(resumed) == asked
+    _assert_inside_the_list(resumed)
+
+
+@pytest.mark.parametrize(
+    ("dies_at", "recovering"), [(VISUAL, False), (None, False), (None, True)],
+    ids=["manifest", "enrichment", "recovery"],
+)
+def test_the_guard_refuses_a_forbidden_call_in_a_continued_job(
+    monkeypatch, job, dies_at, recovering
+):
+    job.dies_at = dies_at
+    _run("text-and-picture", job=job)
+    job.dies_at, job.recovering = None, recovering
+    recognize = _execute("math.recognize", {})
+    compute = _core_step(
+        CALLER, FUNCTION,
+        "from acessilia_core.blocking import run_blocking; await run_blocking(f, 'x')",
+    )
+
+    async def step() -> None:
+        await recognize()
+        await compute()
+
+    seen = _preparation_with(monkeypatch, step, job=job)
+
+    assert seen.violations() == ["capability outside the closed list: math.recognize"]
+    assert _new_calls(seen) == {(OFFLOADED, FUNCTION)}
+
+
+@pytest.mark.parametrize(
+    ("capability", "version", "refused"),
+    [("math.recognize", 2, True), (EXTRACT, 2, True), (EXTRACT, None, True), (EXTRACT, 1, False)],
+)
+def test_the_guard_sees_the_sdks_durable_submission(monkeypatch, job, capability, version, refused):
+    """No capability of the preparation is submitted today; the SDK's client is
+    the binding a new one would use."""
+
+    async def step() -> None:
+        client = ToolboxDurableClient(
+            base_url="http://toolbox.differential.test", provider="docling", retries=0
+        )
+        try:
+            await client.submit(
+                capability, task_id=job.job_id, operation_id="op-1", artifact_id="sha256:x",
+                expected_authority_id=job.AUTHORITY, before_submit=lambda *_: None, version=version,
+            )
+        finally:
+            await client.close()
+
+    seen = _preparation_with(monkeypatch, step, job=job)
+
+    assert _executed(seen)[-1] == capability
+    assert seen.violations() == [f"capability outside the closed list: {capability}"] * refused

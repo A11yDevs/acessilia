@@ -13,7 +13,7 @@ import re
 import sys
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import FrameType
@@ -27,12 +27,24 @@ import tests.differential.fake_toolbox as fake_module
 import tests.differential.runner as runner
 from acessilia_core.pipeline import orchestrator as pipeline
 from acessilia_core.planning.preparation import allowed_before_the_first_plan
+from acessilia_sdk.toolbox.operation import AUTHORITY_ID_HEADER, OPERATION_ID_HEADER
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
 
 #: The two ways of asking for a capability: a call and a durable submission.
 _CAPABILITY_CALL = re.compile(r"/v1/capabilities/(?P<capability>[^/]+):(?:execute|submit)")
 #: The requests, besides a ``GET``, that execute nothing: staging the source and
 #: cancelling an operation.
 _INERT_POST = re.compile(r"/v1/artifacts|/v1/operations/[^/]+:cancel")
+
+
+#: The caller of a Docstruct function that a thread or the event loop runs by
+#: itself, so that no frame says who asked for it. It is never a pending call.
+OFFLOADED = "<offloaded>"
+_TESTS = "<tests>"
+_PRODUCT = frozenset({"acessilia_core", "acessilia_sdk", "backend"})
+_ROOT = Path(__file__).resolve().parents[1]
+#: The fake Toolbox runs Docstruct, as the real one does.
+_TEST_FOLDERS = tuple(f"{folder}/" for folder in (_ROOT / "tests", *_ROOT.glob("libs/*/tests")))
 
 
 class FirstPlan(BaseException):
@@ -49,9 +61,13 @@ class Preparation:
     #: Every other request that is neither a read nor inert.
     other_requests: list[str] = field(default_factory=list)
     model_calls: list[str] = field(default_factory=list)
-    #: ``caller file -> docstruct module.function``.
+    #: ``(caller module or OFFLOADED, docstruct module.function)``.
     docstruct: set[tuple[str, str]] = field(default_factory=set)
+    #: The Docstruct functions the fake Toolbox ran, which are its own.
+    fake_docstruct: set[str] = field(default_factory=set)
     reached_plan: bool = False
+    #: What ended a job's run before its first plan, if anything did.
+    stopped: BaseException | None = None
 
     def capabilities(self) -> set[str]:
         return {capability for capability, _ in self.executed}
@@ -104,34 +120,58 @@ class _RecordingRunner:
         raise TimeoutError("no model answers before the first plan")
 
 
+def _origin(frame: FrameType) -> str | None:
+    """Who a call to Docstruct belongs to; ``None``, Docstruct itself.
+
+    The nearest frame of the product, the tests or Docstruct decides, past any
+    library frame between them. A function handed to a thread or to the event
+    loop has none: it is :data:`OFFLOADED`, never ignored.
+    """
+    caller = frame.f_back
+    while caller is not None:
+        module = caller.f_globals.get("__name__", "")
+        if module.partition(".")[0] == "docstruct":
+            return None
+        if module.partition(".")[0] in _PRODUCT:
+            return module
+        if caller.f_code.co_filename.startswith(_TEST_FOLDERS):
+            return _TESTS
+        if module == "asyncio.events":
+            break  # the frames below started the loop, not this call
+        caller = caller.f_back
+    return OFFLOADED
+
+
 @contextmanager
 def _watching_docstruct(seen: Preparation) -> Iterator[None]:
-    """Record each Docstruct function a Core frame calls, in every thread."""
+    """Record each Docstruct function called from outside it, in every thread."""
 
     def profile(frame: FrameType, event: str, _arg: Any) -> None:
-        caller = frame.f_back
-        if event != "call" or caller is None:
+        if event != "call":
             return
         module = frame.f_globals.get("__name__", "")
-        origin = caller.f_globals.get("__name__", "")
         name = frame.f_code.co_name
         if (
-            module.startswith("docstruct.")
-            and origin.startswith("acessilia_core.")
+            not module.startswith("docstruct.")
             # A class body, a constructor or a comparison of a shared type.
-            and not name.startswith("<")
-            and not (name.startswith("__") and name.endswith("__"))
+            or name.startswith("<")
+            or (name.startswith("__") and name.endswith("__"))
         ):
+            return
+        origin = _origin(frame)
+        if origin == _TESTS:
+            seen.fake_docstruct.add(f"{module}.{name}")
+        elif origin is not None:
             seen.docstruct.add((origin, f"{module}.{name}"))
 
     previous = sys.getprofile(), threading.getprofile()
-    threading.setprofile(profile)
-    sys.setprofile(profile)
+    # The threads that already run too: a pool's worker outlives a run.
+    threading.setprofile_all_threads(profile)
     try:
         yield
     finally:
+        threading.setprofile_all_threads(previous[1])
         sys.setprofile(previous[0])
-        threading.setprofile(previous[1])
 
 
 def _use_wire_clients(patch: pytest.MonkeyPatch) -> None:
@@ -149,16 +189,60 @@ def _use_wire_clients(patch: pytest.MonkeyPatch) -> None:
         patch.setattr(client, "execute_document", JsonDocumentCapabilityClient.execute_document)
 
 
+@dataclass
+class Job:
+    """A job of the service: its real journal and checkpoints, over several runs.
+
+    The Toolbox discloses its authority and retains each result, which a
+    recovery reads by the operation's id.
+    """
+
+    job_id: str
+    #: The capability whose answer the run dies without receiving.
+    dies_at: str | None = None
+    #: Whether the run is an automatic recovery, which admits no new work.
+    recovering: bool = False
+    #: What the Toolbox keeps between the runs.
+    toolbox: dict[str, Any] = field(default_factory=dict)
+
+    AUTHORITY = "guard-store"
+
+    def answer(self, request: httpx.Request, serve: Any) -> httpx.Response:
+        """``serve(request)``, as a Toolbox with an operations store answers it."""
+        results = self.toolbox.setdefault("results", {})
+        path = unquote(request.url.path)
+        if path == "/v1/operations/authority":
+            response = httpx.Response(200, json={"authority_id": self.AUTHORITY})
+        elif read := re.fullmatch(r"/v1/operations/([^/]+)/result", path):
+            retained = results.get(read[1])
+            response = httpx.Response(200 if retained else 404, json=retained or {})
+        else:
+            response = serve(request)
+            call = _CAPABILITY_CALL.fullmatch(path)
+            if call and response.is_success:
+                operation_id = request.headers.get(OPERATION_ID_HEADER, "")
+                results[operation_id] = {
+                    **response.json(), "contract_version": "operations.v1-candidate",
+                    "operation_id": operation_id, "authority_id": self.AUTHORITY,
+                    "capability": f"{call['capability']}@1", "capability_version": 1,
+                }
+                if call["capability"] == self.dies_at:
+                    raise fake_module.Interrupted(f"the run dies at {self.dies_at}", [])
+        response.headers[AUTHORITY_ID_HEADER] = self.AUTHORITY
+        return response
+
+
 def preparation_of(
-    case: Path, *, presentation: bool = False, legacy_unicode: bool = False
+    case: Path, *, presentation: bool = False, legacy_unicode: bool = False, job: Job | None = None
 ) -> Preparation:
-    """What the Core does with ``case`` until its first plan."""
+    """What the Core does with ``case`` until its first plan, as ``job`` if given."""
     seen = Preparation()
 
     class Watched(fake_module.FakeToolbox):
         def handle(self, request: httpx.Request) -> httpx.Response:
             _record(seen, self, request)
-            return super().handle(request)
+            serve = super().handle
+            return job.answer(request, serve) if job else serve(request)
 
         def _document_text_repair_unicode(
             self, form: dict[str, str], files: dict[str, bytes]
@@ -181,10 +265,19 @@ def preparation_of(
         patch.setattr(pipeline.PddlAccessibilityOrchestrator, "_build_plan", first_plan)
         if legacy_unicode:
             patch.setitem(runner.ENVIRONMENT, "LEGACY_UNICODE_REPAIR", "repair")
-        with _watching_docstruct(seen):
-            with suppress(FirstPlan):
-                runner.run_case(case)
+        if job:
+            from backend.services.run_ports import service_run_ports
+
+            patch.setitem(runner.ENVIRONMENT, "TOOLBOX_VERIFY_AUTHORITY", "true")
+            patch.setattr(runner, "_ports", lambda *_: service_run_ports(job.job_id))
+        with _watching_docstruct(seen), automatic_recovery(bool(job and job.recovering)):
+            try:
+                runner.run_case(case, toolbox_store=job.toolbox if job else None)
+            except FirstPlan:
+                pass
+            except (fake_module.Interrupted, ToolboxRecoveryRequired) as error:
+                seen.stopped = error
     return seen
 
 
-__all__ = ["FirstPlan", "Preparation", "preparation_of"]
+__all__ = ["OFFLOADED", "FirstPlan", "Job", "Preparation", "preparation_of"]

@@ -75,22 +75,51 @@ whole pipeline up to that point to check it:
 
 | Capability | Allowed requests |
 | --- | --- |
-| `media.inspect`, `document.fusion.candidate`, `document.structure.arrange` | any |
+| `media.inspect`, `document.fusion.candidate`, `document.structure.arrange` | any of version 1 |
 | `document.structure.extract` | only the source, language, provider, version and cache option; no provider parameters, which could ask for recognition |
-| `document.structure.repair` | `dry_run: true` |
+| `document.structure.repair` | `dry_run: true`, for `chunk_verse`, `extract_line_numbers`, `join_tail` and `xycut_order` |
 | `document.text.repair_unicode` | `mode: detect` |
 | `document.visual.context` | `operation: analyze_ownership` |
 
+Every request must name version 1 of its contract. Another version, a new
+operation, or a value of another type (`dry_run: 1`) is refused until the list is
+reviewed.
+
 A durable submission (`:submit`) follows the same rules as a call. Reads,
 uploading the source and cancelling an operation execute nothing and are
-allowed; any other request fails. A model call fails. A
-Docstruct call in the Core fails too, unless its module only holds a contract or
-the call is in `tests/fixtures/preparation_docstruct_pending.json`, which names
-the caller and the task that removes it and only shrinks.
+allowed; any other request fails. A model call fails.
+
+A Docstruct call in the Core, the SDK or the service fails too, unless its module
+only holds a contract or the call is in
+`tests/fixtures/preparation_docstruct_pending.json`. The caller is the nearest
+frame of the product, past any library frame. A function handed to a thread or to
+the event loop has no such frame: it is reported as `<offloaded>`, which is never
+a pending call. The pending list names each caller and the task that removes it,
+and only shrinks: `scripts/check_docstruct_allowlist.py` compares its
+`(caller, function)` pairs with the base branch's.
+
+Detecting is not adopting. A `dry_run` uses the engine that repairs, and its
+answer is evidence of a need. Applying a correction takes a plan.
 
 The rule for a new entry: before the plan only what obtains or represents the
 original content is allowed. Recognizing, describing, correcting or judging
 content takes a plan.
+
+### What the guard does not prove
+
+- It is a test, not a barrier at run time.
+- It checks what the Core sends, not the options a provider runs with. The
+  Toolbox merges each provider's own configuration into a request without
+  parameters, so Docling's `do_formula_enrichment`, `pipeline` and `vlm_engine`,
+  or MinerU's `formula_enable`, could turn recognition on there. The Toolbox's
+  published configuration (`providers-config.yaml`) sets none of them for the
+  extraction. Whether a deployment keeps it so is an operational check. The Core
+  must not learn those options: qualifying a provider's profile for this phase
+  belongs to the Toolbox.
+- It covers a new job, a job with the service's journal and checkpoints, its
+  recovery and its resume, on a fake Toolbox. No capability of this phase is
+  submitted durably today; the guard is checked with the SDK's durable client.
+- It does not see a Docstruct function run in another process.
 
 ## Failure and resume
 
