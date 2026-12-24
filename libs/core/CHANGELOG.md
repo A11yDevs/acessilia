@@ -12,6 +12,8 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   `vision_failure_detail` (the provider's error as it was raised, which may name
   a host). The manifest keeps the three, and the document keeps
   `vision_failure_reason`.
+- **Breaking** `pddl_media_inspection.error` in the document's metadata holds only
+  the type of the exception. Its message stays in the manifest and the log.
 
 ## 0.3.68 — every dual-provider fusion is made by the Toolbox (#804)
 

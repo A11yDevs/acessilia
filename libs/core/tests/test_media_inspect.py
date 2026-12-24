@@ -233,7 +233,7 @@ def test_payload_records_the_status_and_skips_the_cache_on_failure(
         if status is None
         else {
             "status": status,
-            "error": "ToolboxError: down" if status == "failed" else None,
+            "error": "ToolboxError" if status == "failed" else None,
             "document_genre": None,
             "genre_signals": [],
         }

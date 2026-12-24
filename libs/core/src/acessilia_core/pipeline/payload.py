@@ -193,6 +193,14 @@ def _collect_technical_warnings(
     return technical_warnings
 
 
+def _error_type(cause: str | None) -> str | None:
+    """The exception's type of a recorded ``Type: message``.
+
+    The message may name a host or a URL, so it stays in the manifest and the log.
+    """
+    return cause.partition(":")[0] if cause else None
+
+
 def _build_canonical_metadata(
     *,
     manifest: ProcessingManifest,
@@ -234,7 +242,7 @@ def _build_canonical_metadata(
     metadata["pddl_media_inspection"] = (
         {
             "status": facts.media_inspection_status,
-            "error": facts.configuration.get("media_inspection_error"),
+            "error": _error_type(facts.configuration.get("media_inspection_error")),
             # Why a deck was structured slide by slide (or not).
             "document_genre": facts.configuration.get("document_genre"),
             "genre_signals": facts.configuration.get("genre_signals", []),

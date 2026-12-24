@@ -12,6 +12,8 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   `vision_failure_detail` (o erro do provedor como foi lançado, que pode citar um
   host). O manifesto mantém os três, e o documento mantém
   `vision_failure_reason`.
+- **Quebra** `pddl_media_inspection.error`, nos metadados do documento, leva só o
+  tipo da exceção. A mensagem fica no manifesto e no log.
 
 ## 0.3.68 — toda fusão entre dois provedores é feita pela Toolbox (#804)
 

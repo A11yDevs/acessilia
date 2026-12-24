@@ -312,7 +312,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
                 "extraction_failures": {"mineru": "timeout"},
                 "toolbox_provider": "docling",
                 "media_inspection": "failed",
-                "media_inspection_error": "boom",
+                "media_inspection_error": "ConnectError: http://toolbox.internal:8000",
                 "document_genre": "slides",
                 "genre_signals": ["landscape"],
             },
@@ -343,6 +343,8 @@ class TestBuildPddlStructuredPayloadCharacterization:
         assert meta["pddl_extraction_degraded"] is True
         assert meta["pddl_extraction_failures"] == {"mineru": "timeout"}
         assert meta["pddl_media_inspection"]["status"] == "failed"
+        # The type only: the message may name a host.
+        assert meta["pddl_media_inspection"]["error"] == "ConnectError"
         assert meta["pddl_visual_failures"] == {
             "pictures": {"model_failed": 1},
             "tables": {"crop_unavailable": 1},

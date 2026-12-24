@@ -537,8 +537,8 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   `media_facts` derivados: `document_artifact`, `scene_artifact` e a
   `artifact_nature` de uma página de documento). A inspeção bruta fica no
   checkpoint de mídia; o manifesto registra só os fatos derivados que o método
-  planejado de imagens lê (#847), não a inspeção bruta. O status e a causa
-  também chegam ao documento em
+  planejado de imagens lê (#847), não a inspeção bruta. O status e o tipo
+  do erro, sem a mensagem, também chegam ao documento em
   `canonical_metadata.pddl_media_inspection` (`{"status": ..., "error": ...,
   "document_genre": ..., "genre_signals": [...]}`).
 
