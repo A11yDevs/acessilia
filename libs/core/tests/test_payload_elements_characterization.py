@@ -126,6 +126,26 @@ def _report(status: str = "completed") -> ExecutionReport:
 
 
 class TestElementToBlockCharacterization:
+    def test_what_tells_about_the_machine_stays_out_of_the_block(self) -> None:
+        el = _element(
+            "f-1",
+            "formula",
+            "x",
+            metadata={
+                "region_crop": "/srv/acessilia/data/artifacts/regions/f-1/a.png",
+                "region_crop_ref": {"path": "artifacts/regions/f-1/a.png"},
+                "vision_failure_reason": "model_failed",
+                "vision_failure_detail": "ConnectError: http://vlm.internal:8000/v1",
+            },
+        )
+
+        metadata = _element_to_block(el)["metadata"]
+
+        assert {"region_crop", "region_crop_ref", "vision_failure_detail"}.isdisjoint(metadata)
+        assert metadata["vision_failure_reason"] == "model_failed"
+        # The manifest keeps them: the run reads them.
+        assert el.metadata["region_crop"].endswith("a.png")
+
     def test_normalizes_metadata_links_and_source_location_with_bbox(self) -> None:
         prov = Provenance(
             page_number=2,

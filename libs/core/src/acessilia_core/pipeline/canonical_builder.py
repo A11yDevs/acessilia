@@ -133,6 +133,8 @@ def build_canonical_document(
 
     The formulas are enriched on the Toolbox of the run's ``toolbox``, which
     is required unless the caller gives its own ``math_enricher``.
+    ``source_path`` only tells the source's type: the document is delivered, so
+    it carries the source's name and type and never where the file was.
 
     Raises:
         TypeError: When neither ``toolbox`` nor ``math_enricher`` is given.
@@ -144,6 +146,7 @@ def build_canonical_document(
     enricher = kwargs["math_enricher"]
     kwargs.setdefault("id_factory", _backend_id_factory)
     document = _lib_build(*args, **kwargs)
+    document["source"].pop("path", None)
     # A caller-supplied enricher owns its warnings; only ours reports them here.
     if isinstance(enricher, _ToolboxMathEnricher):
         if warnings := enricher.warnings():

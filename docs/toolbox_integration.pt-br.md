@@ -572,7 +572,8 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   cada objeto: depois de `VISION_BREAKER_THRESHOLD` (3) chamadas seguidas sem
   resposta utilizável, as demais chamadas de imagem, fórmula e tabela do job
   são puladas e registradas como `model_failed`, com
-  `metadata.vision_failure_detail` informando que foram puladas. A primeira
+  `metadata.vision_failure_detail` do elemento, no manifesto, informando que
+  foram puladas (o documento entregue leva só `vision_failure_reason`). A primeira
   chamada da segunda passada passa mesmo assim, para testar se o provedor
   voltou.
 

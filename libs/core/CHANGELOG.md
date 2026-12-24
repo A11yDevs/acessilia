@@ -2,6 +2,17 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.69 — the delivered document no longer tells about the machine that made it (#804)
+
+- **Breaking** `source.path`, the absolute path of the service's working copy,
+  is no longer in the canonical document. `source.name` and `source.type` do not
+  change, and `source_path` is still accepted to tell the type.
+- **Breaking** a block's metadata no longer carries `region_crop` (absolute
+  path), `region_crop_ref` (path relative to the data directory) or
+  `vision_failure_detail` (the provider's error as it was raised, which may name
+  a host). The manifest keeps the three, and the document keeps
+  `vision_failure_reason`.
+
 ## 0.3.68 — every dual-provider fusion is made by the Toolbox (#804)
 
 With `FUSION_MODE=dual` the Core no longer fuses the two extractions in

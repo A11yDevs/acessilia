@@ -2,6 +2,17 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.69 — o documento entregue não descreve mais a máquina que o gerou (#804)
+
+- **Quebra** `source.path`, o caminho absoluto da cópia de trabalho do serviço,
+  sai do documento canônico. `source.name` e `source.type` não mudam, e
+  `source_path` continua aceito para informar o tipo.
+- **Quebra** os metadados de um bloco não levam mais `region_crop` (caminho
+  absoluto), `region_crop_ref` (caminho relativo ao diretório de dados) nem
+  `vision_failure_detail` (o erro do provedor como foi lançado, que pode citar um
+  host). O manifesto mantém os três, e o documento mantém
+  `vision_failure_reason`.
+
 ## 0.3.68 — toda fusão entre dois provedores é feita pela Toolbox (#804)
 
 Com `FUSION_MODE=dual`, o Core não funde mais as duas extrações em processo:
