@@ -84,6 +84,7 @@ from acessilia_core.manifest.models import (
     ObligationAttempt,
     ProcessingManifest,
 )
+from acessilia_core.pipeline.enrichment.formulas import _recognize_provider
 from acessilia_core.pipeline.formula_conversions import (
     conversion_is_current,
     document_variables,
@@ -188,6 +189,7 @@ def run_causal_formula_stage(
     report = run_causal_loop(
         manifest, planner, registry, offered=catalogue.offered, allow_degraded_delivery=allow_degraded_delivery,
         checkpoint=store, incompatible=incompatible, corrupted=corrupted, strict_evidence=True, review_allowed=True,
+        recognize_provider=_recognize_provider(config.toolbox),
     )
     if report.outcome == "error":
         raise CausalStageFailed(report)

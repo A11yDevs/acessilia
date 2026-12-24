@@ -28,6 +28,7 @@ from acessilia_sdk.toolbox import (
     ToolboxError,
     ToolboxInvalidInput,
     ToolboxOperationCancelled,
+    ToolboxProviderExecutionFailed,
     ToolboxProviderOutputInvalid,
 )
 from acessilia_sdk.toolbox.clients import ToolboxMathClient
@@ -89,6 +90,9 @@ def toolbox_recognize_formula(
     Raises:
         MathCapabilityUnavailable: the capability could not serve the request
             and ``raise_on_unavailable`` is true.
+        ToolboxProviderExecutionFailed: the provider failed on this image and
+            ``raise_on_unavailable`` is true. The other images may still be
+            read, so it is not a ``MathCapabilityUnavailable``.
         ToolboxOperationCancelled: cancellation is terminal (ADR-0035) and
             never a fallback.
         ToolboxProviderOutputInvalid: the provider answered outside its own
@@ -118,6 +122,8 @@ def toolbox_recognize_formula(
         raise
     except ToolboxError as exc:
         if raise_on_unavailable:
+            if isinstance(exc, ToolboxProviderExecutionFailed):
+                raise
             raise MathCapabilityUnavailable(RECOGNIZE_CAPABILITY, exc) from exc
         logger.warning("Toolbox Math recognize failed ({}), returning empty", exc)
         return None

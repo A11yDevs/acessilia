@@ -95,6 +95,7 @@ from acessilia_core.manifest.contracts import (
 )
 from acessilia_core.manifest.derived import content_revision
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.pipeline.enrichment.formula_evidence import forget_failures
 from acessilia_core.planning.causal_engine import CausalPlanningResult
 from acessilia_core.planning.causal_formulas import (
     observe_formulas,
@@ -384,6 +385,7 @@ def run_causal_loop(
     corrupted: IncompatiblePolicy | None = None,
     strict_evidence: bool = False,
     review_allowed: bool = False,
+    recognize_provider: str | None = None,
 ) -> CausalRunReport:
     """Run the pilot on ``manifest`` (changed in place) until it is delivered or a bound is reached.
 
@@ -405,7 +407,9 @@ def run_causal_loop(
     deliveries. ``review_allowed`` lets a plan route a formula with no
     route left to human review (``route-formula-to-review``), at a cost above
     every other route; such a formula ends ``needs-review``, and the others
-    are still delivered (#1012).
+    are still delivered (#1012). ``recognize_provider`` is the provider the
+    run calls for ``math.recognize``: a failure recorded on another one is
+    forgotten, so its crop is read again.
     """
     if offered is None:
         raise ValueError("The catalogue snapshot is required (#1012)")
@@ -423,6 +427,8 @@ def run_causal_loop(
         _adopt(manifest, kept.manifest)
         loop.restore(kept)
     set_evidence_mode(manifest, strict=strict_evidence)
+    if recognize_provider is not None:
+        forget_failures(manifest, "math.recognize", recognize_provider)
     job = _Job(manifest, planner, registry, allow_degraded_delivery, review_allowed, JobScope.of(manifest), identity,
                checkpoint, on_step, loop)
     rounds: list[CausalRound] = []

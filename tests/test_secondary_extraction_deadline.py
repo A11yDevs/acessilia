@@ -230,5 +230,5 @@ def test_a_provider_that_failed_on_the_document_still_falls_back():
     with pytest.raises(Exception) as info:
         raise_for_error(response, "document.structure.extract")
 
-    assert type(info.value).__name__ == "ToolboxError"
+    assert type(info.value).__name__ == "ToolboxProviderExecutionFailed"
     assert toolbox_extractor._provider_failure(info.value)

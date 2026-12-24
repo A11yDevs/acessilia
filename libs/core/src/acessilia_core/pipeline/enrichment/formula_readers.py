@@ -28,7 +28,11 @@ from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.config import ToolboxConfig
+from acessilia_core.i18n import t
+from acessilia_core.i18n.log_messages import LOG_PDDL_FORMULA_RECOGNIZE_FAILED
+from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import (
+    FORMULA_READING_FAILED,
     content_revision,
     invalidate_derived_results,
     record_derived,
@@ -37,6 +41,7 @@ from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
 from acessilia_core.pipeline.enrichment.formula_evidence import (
     FormulaEvidence,
+    record_failure,
     refusal_record,
 )
 from acessilia_core.pipeline.enrichment.formula_recording import (
@@ -46,20 +51,24 @@ from acessilia_core.pipeline.enrichment.formulas import (
     _formula_by_vision,
     _local_agreement,
     _reclassify_formula_picture,
+    _recognize_provider,
     _record_reading,
     _TextLayerGate,
     normalize_latex,
 )
 from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
+from acessilia_sdk.toolbox import ToolboxProviderExecutionFailed
 from acessilia_sdk.toolbox.clients.math import (
     RECOGNIZE_LEGITIMATE_ABSENCE,
     MathRecognition,
 )
 
-#: How a reader's answer was folded into its formula. ``unanswered``: the
+#: How a reader's answer was folded into its formula. ``provider-failed``: the
+#: provider failed on this crop, recorded so that it is not asked about it
+#: again; no reading was made. ``unanswered``: the
 #: reader gave no usable answer (a model failure, an uncertain answer), and
 #: nothing was recorded, so it may be asked again.
-CropReading = Literal["recognized", "refused", "reclassified", "unanswered"]
+CropReading = Literal["recognized", "refused", "reclassified", "provider-failed", "unanswered"]
 
 
 class ReaderUnavailable(RuntimeError):
@@ -84,11 +93,15 @@ def record_refusal(element: ManifestElement, reader: str, rejected: dict[str, An
     Refusals no longer about the formula (another source, older content,
     another crop) are dropped. A refusal with nothing to be about (a reader
     with no current crop) is not recorded: the step is then not a decline.
+    A reader whose provider failed on this crop stays the reason the formula
+    has no reading: another run may read it.
     """
     record = refusal_record(element, reader, rejected, source_sha256)
-    current = FormulaEvidence.of(element, source_sha256).refusals
+    evidence = FormulaEvidence.of(element, source_sha256)
+    current = evidence.refusals
     element.metadata[FORMULA_READING_REFUSED] = current if record is None else {**current, reader: record}
-    element.metadata.pop("formula_recognition_failure", None)
+    if not evidence.failures:
+        element.metadata.pop("formula_recognition_failure", None)
 
 
 def _accept(
@@ -126,6 +139,8 @@ def _accept(
         record_derived(element, "equation_number")
     element.metadata["formula_recognition"]["revision"] = content_revision(element)
     element.metadata.pop("formula_recognition_failure", None)
+    # A reading may leave the same text, and so the same revision.
+    element.metadata.pop(FORMULA_READING_FAILED, None)
 
 
 def recognize_formula_crop(
@@ -147,15 +162,26 @@ def recognize_formula_crop(
     provider's explicit ``legitimate_absence`` is a refusal too -- there is no
     reading, and none is inferred -- while a cancellation or an answer outside
     the provider's contract propagates from the seam (ADR-0035, ADR-0040).
-    Raises ``MathCapabilityUnavailable`` when the capability could not serve.
+    ``provider-failed``: the provider was reached and failed on this crop,
+    recorded under ``formula_reading_failed`` (``formula_evidence``), which is
+    neither a refusal nor an absence. Raises ``MathCapabilityUnavailable`` when
+    the capability could not serve.
     """
     gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
-    recognition = toolbox_recognize_formula(
-        image_bytes,
-        text_layer_hint=gate.text_layer or None,
-        toolbox=toolbox,
-        raise_on_unavailable=True,
-    )
+    try:
+        recognition = toolbox_recognize_formula(
+            image_bytes,
+            text_layer_hint=gate.text_layer or None,
+            toolbox=toolbox,
+            raise_on_unavailable=True,
+        )
+    except ToolboxProviderExecutionFailed as exc:
+        logger.warning(
+            t(LOG_PDDL_FORMULA_RECOGNIZE_FAILED).format(element_id=element.id, page=page_number, error=exc)
+        )
+        record_failure(element, "math.recognize", _recognize_provider(toolbox), source_sha256)
+        element.metadata["formula_recognition_failure"] = "recognizer_failed"
+        return "provider-failed"
     if recognition is None or recognition.outcome == RECOGNIZE_LEGITIMATE_ABSENCE:
         candidates: tuple[Any, ...] = ()
     else:
@@ -196,6 +222,7 @@ def fold_vision_formula_reading(
     """
     if output.kind == "description" and output.description.strip() and not output.classification_uncertain:
         _reclassify_formula_picture(manifest, element, output, image_bytes, source="recognition_fallback")
+        element.metadata.pop(FORMULA_READING_FAILED, None)
         return "reclassified"
     if output.kind != "formula":
         return "unanswered"

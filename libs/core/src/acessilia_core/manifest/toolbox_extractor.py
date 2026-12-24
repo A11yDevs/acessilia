@@ -46,6 +46,7 @@ from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
     ToolboxError,
     ToolboxOperationCancelled,
+    ToolboxProviderExecutionFailed,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
     ToolboxTimeout,
@@ -835,18 +836,18 @@ def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
 def _provider_failure(exc: ToolboxError) -> bool:
     """Whether ``exc`` is a provider failure another provider may not share.
 
-    Timeouts and unavailability, the bare ``ToolboxError`` the SDK raises for
-    unmapped statuses such as 500, and a contract violation. A contract
-    violation is provider-specific whether the transport raised it (HTTP 422,
-    invalid JSON, a non-``succeeded`` status) or ``_validated_structure_result``
-    did: the provider answered outside the contract for this document, and the
-    other provider may answer it correctly. The SDK's dual fusion classifies it
-    the same way (#699). A rejection of the document itself that no provider
-    would solve (for example media type, invalid input or authentication) is
-    permanent. ``ToolboxOperationCancelled`` matches none of these isinstance
-    checks and is not the bare ``ToolboxError`` type either, so it is never a
-    provider failure: cancellation is a terminal outcome, not a gap another
-    provider could fill (#1003).
+    Timeouts and unavailability, the bare ``ToolboxError`` the SDK raises for unmapped
+    statuses such as 500, a provider that failed on this document
+    (``ToolboxProviderExecutionFailed``, #608), and a contract violation. A contract
+    violation is provider-specific whether the transport raised it (HTTP 422, invalid
+    JSON, a non-``succeeded`` status) or ``_validated_structure_result`` did: the
+    provider answered outside the contract for this document, and the other provider may
+    answer it correctly. The SDK's dual fusion classifies it the same way (#699). A
+    rejection of the document itself that no provider would solve (for example media
+    type, invalid input or authentication) is permanent. ``ToolboxOperationCancelled``
+    matches none of these isinstance checks and is not the bare ``ToolboxError`` type
+    either, so it is never a provider failure: cancellation is a terminal outcome, not a
+    gap another provider could fill (#1003).
 
     ``ToolboxProviderOutputInvalid`` is explicitly excluded even though it
     subclasses ``ToolboxContractViolation``: ADR-0040 classifies the
@@ -857,4 +858,4 @@ def _provider_failure(exc: ToolboxError) -> bool:
     return (
         isinstance(exc, (ToolboxTimeout, ToolboxProviderUnavailable, ToolboxContractViolation))
         and not isinstance(exc, ToolboxProviderOutputInvalid)
-    ) or type(exc) is ToolboxError
+    ) or type(exc) in (ToolboxError, ToolboxProviderExecutionFailed)

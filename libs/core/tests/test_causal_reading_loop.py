@@ -32,6 +32,7 @@ from acessilia_core.pipeline.formula_conversions import (
     document_variables,
     record_conversion,
 )
+from acessilia_sdk.toolbox import ToolboxProviderExecutionFailed
 
 
 def _writer(key, value):
@@ -123,6 +124,83 @@ def test_local_refusals_do_not_withdraw_a_healthy_reader_from_the_other_formulas
     assert report.withdrawn == {}
     assert manifest.elements[2].metadata["formula_recognition"]["method"] == "math.recognize"
     assert report.calls["math.recognize@2"] == 3 and report.calls["vision.formula@1"] == 2
+
+
+class Store:
+    """A job's checkpoint in memory."""
+
+    def __init__(self):
+        self.payload = None
+
+    def load(self):
+        return self.payload
+
+    def save(self, payload):
+        self.payload = payload
+
+
+def _three():
+    return build_manifest([formula("f1"), formula("f2", reading_order=2), formula("f3", reading_order=3)], [])
+
+
+FAILED = ToolboxProviderExecutionFailed("no_formula_recognized")
+
+
+@pytest.mark.parametrize("failing", [0, 1, 2])
+def test_a_provider_that_fails_on_one_formula_still_reads_the_others(tmp_path, toolbox, failing):
+    toolbox.candidates = [[candidate(AGREEING)] for _ in range(3)]
+    toolbox.candidates[failing] = FAILED
+    manifest = _three()
+    report = _loop(manifest, registry(tmp_path, reader=lambda image, page: vision()), failure_budget=1, max_replans=0)
+    assert report.outcome == "completed" and set(report.formulas.values()) == {"delivered"}
+    methods = [element.metadata["formula_recognition"]["method"] for element in manifest.elements]
+    assert sorted(methods) == ["math.recognize", "math.recognize", "vision"]
+    # Asked once per formula, and nothing was charged to the capability.
+    assert report.calls["math.recognize@2"] == 3 and report.calls["vision.formula@1"] == 1
+    assert report.withdrawn == {}
+
+
+def _unanswered(image, page):
+    return None
+
+
+def _down(image, page):
+    raise ReaderUnavailable("breaker open")
+
+
+@pytest.mark.parametrize("reader, withdrawn", [
+    (lambda image, page: vision(latex=r"\beta"), {}),
+    (_unanswered, {"vision.formula@1": "failures-exhausted"}),
+    (_down, {"vision.formula@1": "unavailable"}),
+    (None, {"vision.formula@1": "no-handler"}),
+], ids=["refuses", "gives-no-answer", "is-down", "is-missing"])
+def test_a_failed_formula_the_vision_reader_does_not_read_ends_in_review(tmp_path, toolbox, reader, withdrawn):
+    toolbox.candidates = [FAILED, [candidate(AGREEING)], [candidate(AGREEING)]]
+    manifest = _three()
+    report = _loop(manifest, registry(tmp_path, reader=reader), review_allowed=True, max_replans=4)
+    assert report.outcome == "completed" and report.withdrawn == withdrawn
+    assert sorted(report.formulas.values()) == ["delivered", "delivered", "needs-review"]
+    assert report.calls["math.recognize@2"] == 3
+    (left,) = [element for element in manifest.elements if report.formulas[element.id] == "needs-review"]
+    assert left.text == TEXT_LAYER and left.metadata["formula_recognition_failure"] == "recognizer_failed"
+    assert "math.recognize" not in left.metadata.get("formula_reading_refused", {})
+
+
+@pytest.mark.parametrize("provider, calls", [("pp-formulanet", 1), ("rapid-latex-ocr", 2)])
+def test_a_resumed_job_repeats_a_failed_reading_only_on_another_provider(tmp_path, toolbox, provider, calls):
+    def closed(image, page):
+        raise ModelCallClosed("shutting down")
+
+    store = Store()
+    toolbox.candidates = [FAILED]
+    with pytest.raises(CausalCallInterrupted):
+        _loop(build_manifest([formula()], []), registry(tmp_path, reader=closed), checkpoint=store,
+              recognize_provider="pp-formulanet")
+    assert toolbox.calls.count("recognize") == 1
+    report = _loop(build_manifest([formula()], []), registry(tmp_path, reader=lambda image, page: vision()),
+                   checkpoint=store, recognize_provider=provider)
+    assert report.resume.kind == "resumed" and report.formulas == {"f1": "delivered"}
+    assert toolbox.calls.count("recognize") == calls
 
 
 def test_a_drawing_leaves_the_goals_without_spending_the_vision_budget(tmp_path, toolbox):
