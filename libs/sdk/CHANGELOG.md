@@ -7,6 +7,14 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Removed** `acessilia_sdk.operations` (`formula`, `page_judge` and `fusion`,
+  with `Step`, `FormulaCrop` and the other result types) and the execution behind
+  the `formula` and `judge` commands (#639, #804). The SDK composes no document
+  operation any more. The two commands call no Toolbox, name on standard error
+  the capabilities to call instead and exit with status 3; their names leave in
+  the next major version. `formula_document` and `judge_document` leave
+  `acessilia_sdk.cli`. The atomic clients do not change, and the README's
+  "Deprecated commands" maps each removed name to its calls.
 - **Added** `ToolboxCanonicalExportClient` for `document.export.canonical@1`
   (AEP-0002, task 12A-2): it sends a canonical document with the profile its
   caller authorizes, refuses

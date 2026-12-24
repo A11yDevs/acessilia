@@ -298,7 +298,7 @@ async def test_a_job_with_two_contracts_is_suspended_and_loses_nothing(
     async def no_cache(*_args):
         return None
 
-    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute, planning_profile="obligations@2.4"))
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute, planning_profile="obligations@2.4", execute_dry_run=False))
     monkeypatch.setattr(service, "get_cached", no_cache)
     monkeypatch.setattr(service, "get_model_calls", lambda: None)
 

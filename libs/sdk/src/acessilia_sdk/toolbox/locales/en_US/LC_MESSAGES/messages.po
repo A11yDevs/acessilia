@@ -143,10 +143,6 @@ msgstr ""
 "'{command}' command"
 
 #, python-brace-format
-msgid "--box takes four numbers, LEFT,TOP,RIGHT,BOTTOM: {text!r}"
-msgstr "--box takes four numbers, LEFT,TOP,RIGHT,BOTTOM: {text!r}"
-
-#, python-brace-format
 msgid "--parameters is not valid JSON: {exc}"
 msgstr "--parameters is not valid JSON: {exc}"
 
@@ -167,21 +163,6 @@ msgstr "--timeout must be positive"
 msgid "--offset does not apply with --all"
 msgstr "--offset does not apply with --all"
 
-msgid "--page is 1-based"
-msgstr "--page is 1-based"
-
-msgid "--candidate is 1-based"
-msgstr "--candidate is 1-based"
-
-msgid "--dpi must be positive"
-msgstr "--dpi must be positive"
-
-msgid "--max-side must be positive"
-msgstr "--max-side must be positive"
-
-msgid "--prompt must not be empty"
-msgstr "--prompt must not be empty"
-
 #, python-brace-format
 msgid "error: {error_type}: {error}"
 msgstr "error: {error_type}: {error}"
@@ -191,11 +172,11 @@ msgid "error: {error}"
 msgstr "error: {error}"
 
 #, python-brace-format
-msgid "warning: the '{command}' command is deprecated and will be removed in the next major version of the SDK; call these capabilities with the SDK's Python clients instead (see 'Deprecated commands' in its README): {capabilities}"
-msgstr "warning: the '{command}' command is deprecated and will be removed in the next major version of the SDK; call these capabilities with the SDK's Python clients instead (see 'Deprecated commands' in its README): {capabilities}"
+msgid "the '{command}' command no longer runs and will be removed in the next major version of the SDK; call these capabilities with the SDK's Python clients instead (see 'Deprecated commands' in its README): {capabilities}"
+msgstr "the '{command}' command no longer runs and will be removed in the next major version of the SDK; call these capabilities with the SDK's Python clients instead (see 'Deprecated commands' in its README): {capabilities}"
 
-msgid "(deprecated) crop a formula's box, recognize it, convert and verbalize it; prints each step"
-msgstr "(deprecated) crop a formula's box, recognize it, convert and verbalize it; prints each step"
+msgid "(retired) names the capabilities that crop, recognize and speak a formula"
+msgstr "(retired) names the capabilities that crop, recognize and speak a formula"
 
-msgid "(deprecated) render a page and ask which of two transcriptions it holds; prints each step"
-msgstr "(deprecated) render a page and ask which of two transcriptions it holds; prints each step"
+msgid "(retired) names the capabilities that render a page and judge two transcriptions"
+msgstr "(retired) names the capabilities that render a page and judge two transcriptions"

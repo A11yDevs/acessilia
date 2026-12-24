@@ -363,7 +363,7 @@ async def test_extract_fused_verified_never_resends_the_source(monkeypatch):
     A missing artifact is a provider failure; it is never a second send with
     the source file, whichever provider answered it.
     """
-    from acessilia_sdk.operations.fusion import DualFusionUnavailable
+    from acessilia_core.pipeline.dual_extraction import DualFusionUnavailable
     from acessilia_sdk.toolbox import ToolboxArtifactNotFound
 
     toolbox = _RecordingToolbox(missing_artifact=True)

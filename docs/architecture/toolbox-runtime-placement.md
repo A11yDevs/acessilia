@@ -71,7 +71,7 @@ Its actual installed extras must be established from that image's build.
 | `acessilia-docstruct` | Independent library; both snapshots use 0.5.8. Toolbox pins the release wheel by SHA-256 in [pyproject.toml](https://github.com/A11yDevs/acessilia-toolbox/blob/dac17c24ad709398a49418f1eb71493b22816660/pyproject.toml). | Keep it independent and install it in images that execute its algorithms; never copy its source into adapters. |
 | `acessilia_toolbox.operations` | Not present in the inspected tree. | Create the internal package when the first migrated composition needs it; release/version it with the Toolbox. |
 | `acessilia_toolbox.core.operations` | Existing operation-id joining and cooperative cancellation; process-local state. | Keep that distinct responsibility; it is not the document-operation runtime or a durable queue. |
-| `acessilia_sdk.operations` | Three local compositions: formula, fusion and page judge. | Decompose and migrate through reviewed contracts. Keep compatibility until consumers move; do not make the server import its client package. |
+| `acessilia_sdk.operations` | Three local compositions: formula, fusion and page judge. | Decompose and migrate through reviewed contracts. Keep compatibility until consumers move; do not make the server import its client package. **Removed since** (#639): the dual extraction moved to the core, the rest calls published capabilities. |
 | Core SDK and shared contracts | Core SDK split/MCP and the shared-contract ownership decision are pending. | Use the SDK's public `execute_capability` transport during transition; keep existing schema owners until an explicit contract decision. No new contracts package is imposed. |
 
 The new runtime uses functions with explicit arguments/results and injected

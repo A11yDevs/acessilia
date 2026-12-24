@@ -141,7 +141,7 @@
       "complexity": 17
     },
     "libs/sdk/src/acessilia_sdk/cli.py::main": {
-      "complexity": 31
+      "complexity": 19
     },
     "libs/sdk/src/acessilia_sdk/toolbox/results/_model.py::decode": {
       "lines": 109,

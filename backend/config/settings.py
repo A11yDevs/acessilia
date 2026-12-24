@@ -652,7 +652,7 @@ class Settings:
         default_factory=lambda: os.getenv("TTS_VOICE", "pt-BR-FranciscaNeural")
     )
     pddl_execute_dry_run: bool = field(
-        default_factory=lambda: _bool_from_env_alias(
+        default_factory=lambda: _strict_bool_from_env_alias(
             ("PDDL_EXECUTE_DRY_RUN", "PMV_EXECUTE_DRY_RUN"),
             True,
         )
@@ -887,6 +887,11 @@ class Settings:
     def _validate_pilot(self) -> None:
         if self.logical_commitment_pilot and self.pddl_planning_profile != "obligations@2.4":
             raise ValueError("LOGICAL_COMMITMENT_PILOT requires PDDL_PLANNING_PROFILE=obligations@2.4")
+        if self.logical_commitment_pilot and self.pddl_execute_dry_run:
+            raise ValueError(
+                "LOGICAL_COMMITMENT_PILOT requires PDDL_EXECUTE_DRY_RUN=false: "
+                "a dry run only simulates the plan, so no formula would be recognized"
+            )
 
     def _validate_extraction_providers(self) -> None:
         """Refuse a provider that recognizes content before the first plan (#1262).
@@ -1054,10 +1059,14 @@ DEPRECATED_ENV_ALIASES: dict[str, str] = {
 }
 
 
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on", "sim"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off", "nao", "n\u00e3o"})
+
+
 def _is_off(value: str | None) -> bool:
     """Whether a switch is set, and to anything the settings do not read as on."""
     switch = (value or "").strip().lower()
-    return bool(switch) and switch not in {"1", "true", "yes", "on", "sim"}
+    return bool(switch) and switch not in _TRUE_VALUES
 
 
 def deprecated_configuration(environ: Mapping[str, str], pipeline_engine: str) -> list[str]:
@@ -1122,13 +1131,26 @@ def _bool_from_env_alias(env_vars: tuple[str, ...], default: bool) -> bool:
     for env_var in env_vars:
         raw_value = os.getenv(env_var)
         if raw_value is not None:
-            return raw_value.strip().lower() in {
-                "1",
-                "true",
-                "yes",
-                "on",
-                "sim",
-            }
+            return raw_value.strip().lower() in _TRUE_VALUES
+    return default
+
+
+def _strict_bool_from_env_alias(env_vars: tuple[str, ...], default: bool) -> bool:
+    """Read a switch whose misspelling must not count as ``false``.
+
+    The first variable that is set decides, as in ``_bool_from_env_alias``; an
+    empty or unknown value there is refused instead of read as off.
+    """
+    for env_var in env_vars:
+        raw_value = os.getenv(env_var)
+        if raw_value is None:
+            continue
+        value = raw_value.strip().lower()
+        if value in _TRUE_VALUES:
+            return True
+        if value in _FALSE_VALUES:
+            return False
+        raise ValueError(f"{env_var} must be true or false, not {raw_value!r}")
     return default
 
 

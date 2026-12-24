@@ -667,7 +667,7 @@ Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 > inválido, `status` diferente de `succeeded`) e a levantada pela validação do
 > envelope no core (resposta que não é objeto, com `status` diferente de
 > `succeeded`, sem objeto `document` ou com `provenance` que não seja objeto).
-> É a mesma classificação que o `extract_dual_payloads` do SDK aplica. O documento
+> É a mesma classificação que o `extract_dual_payloads` do core aplica. O documento
 > degradado leva um aviso técnico (`extraction_degraded`,
 > `extraction_failures`) e não é cacheado. Uma recusa do próprio documento que
 > nenhum provider resolveria (por exemplo, mídia não suportada, entrada

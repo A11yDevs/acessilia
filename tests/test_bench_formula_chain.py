@@ -1,17 +1,18 @@
-"""The harness's formula sequence matches the SDK alias it replaced (#639, #804).
+"""The harness's formula sequence over the SDK's atomic clients (#639, #804).
 
-``acessilia_sdk.operations.formula`` is deprecated (#1136) and waits for its
-last first-party callers. The harness calls the atomic clients itself, so these
-tests run both paths through the real clients over a mocked transport and
-compare every request and the result, and keep ``scripts/`` off the operations.
+The sequence runs through the real clients over a mocked transport. The
+expected requests and results are those of the SDK's former formula
+composition, recorded before it was removed. The last tests keep ``scripts/``
+off the SDK's operations.
 """
 
 from __future__ import annotations
 
 import ast
 import hashlib
-import warnings
-from dataclasses import asdict, dataclass
+import json
+import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -20,7 +21,6 @@ import httpx
 import pytest
 import respx
 
-from acessilia_sdk.operations import formula as alias
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import (
     ToolboxContractViolation,
@@ -28,7 +28,6 @@ from acessilia_sdk.toolbox import (
     ToolboxInvalidInput,
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
-    make_client,
     provider_default,
 )
 from acessilia_sdk.toolbox.clients import ToolboxMathClient, ToolboxPdfClient
@@ -37,6 +36,8 @@ from scripts.bench import formula_chain, toolbox
 BASE = "http://toolbox-parity.test"
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 OPERATIONS = "acessilia_sdk.operations"
+#: What ``math.convert`` answers for each direction (the default is LaTeX to MathML).
+ANSWERS = {None: "<math/>", "mathml-to-latex": "x"}
 PNG = b"\x89PNG\r\n\x1a\ncrop"
 CROP_ID = "sha256:" + hashlib.sha256(PNG).hexdigest()
 SOURCE_ID = "sha256:" + "a" * 64
@@ -121,7 +122,7 @@ def _recognition(*latex: str, outcome: str = "recognized") -> httpx.Response:
                 "provenance": {
                     "capability": "math.recognize",
                     "capability_version": 2,
-                    "provider": "rapid-latex-ocr",
+                    "provider": "pp-formulanet",
                     "provider_version": "0.1",
                     "docstruct_version": "0.6.2",
                     "cache_hit": False,
@@ -183,75 +184,130 @@ def _observe(call, answers: dict[str, httpx.Response]) -> tuple[list[Any], Any]:
     return seen, result
 
 
-def _alias_chain(source, *, recognize_provider=None, transform_provider=None, **options):
-    """The harness's former call: the alias, over clients made the same way."""
-
-    async def call():
-        config = toolbox.client_config()
-        pdf = make_client(ToolboxPdfClient, config)
-        math = make_client(
-            ToolboxMathClient,
-            config,
-            recognize_v2_provider=recognize_provider,
-            transform_provider=transform_provider,
-        )
-        try:
-            return await alias.formula_chain(pdf, math, source, **options)
-        finally:
-            await pdf.close()
-            await math.close()
-
-    return run_sync(call())
+def _fields(signature: tuple[Any, ...]) -> tuple[str, str, dict[str, str]]:
+    """A request as its method, path and form; a file field holds its name."""
+    method, url, _headers, body = signature
+    text = body.decode("latin-1")
+    if "--BOUNDARY" not in text:
+        form = {name: values[0] for name, values in parse_qs(text).items()}
+        return method, url.removeprefix(BASE), form
+    form = {}
+    for part in text.split("--BOUNDARY")[1:-1]:
+        head, value = part.split("\r\n\r\n", 1)
+        found = re.search(r'name="([^"]+)"(?:; filename="([^"]+)")?', head)
+        assert found is not None
+        form[found[1]] = found[2] or value.removesuffix("\r\n")
+    return method, url.removeprefix(BASE), form
 
 
-def _both(tmp_path, answers, **options) -> tuple[list[Any], Any]:
-    """Run both paths, require them to be equal, and return what the harness did."""
+def _chain(tmp_path, answers, **options) -> tuple[list[Any], Any]:
+    """What the harness requests for one formula, and its result or error."""
     source = tmp_path / "doc.pdf"
     source.write_bytes(b"%PDF-1.7\n")
     options = {"page_number": 1, "box": Box(), **options}
-    with warnings.catch_warnings():
-        warnings.filterwarnings("error", r"acessilia_sdk\.", DeprecationWarning)
-        requests, result = _observe(
-            lambda: toolbox.run_formula_chain(source, **options), answers
-        )
-    with pytest.warns(DeprecationWarning, match=OPERATIONS):
-        expected_requests, expected = _observe(
-            lambda: _alias_chain(source, **options), answers
-        )
-    assert requests == expected_requests
-    if isinstance(expected, Exception):
-        assert (type(result), str(result)) == (type(expected), str(expected))
-    else:
-        assert asdict(result) == asdict(expected)
-        assert [asdict(step) for step in result.steps] == [
-            asdict(step) for step in expected.steps
-        ]
-    return requests, result
+    return _observe(lambda: toolbox.run_formula_chain(source, **options), answers)
+
+
+def _expected_requests(
+    *,
+    clip: dict[str, Any] | None = None,
+    artifact_id: str | None = None,
+    dpi: int = 200,
+    language: str = "pt-BR",
+    recognize_provider: str = "pp-formulanet",
+    no_cache: bool = False,
+) -> list[tuple[str, str, dict[str, str]]]:
+    clip = clip or {
+        "left": 10.0, "top": 20.0, "right": 110.0, "bottom": 60.0, "coord_origin": "TOPLEFT",
+    }
+    cache = {"no_cache": "true"} if no_cache else {}
+    transform = {"provider": "math-speech", "version": "2", "file": "formula.tex", **cache}
+
+    def execute(capability: str, form: dict[str, str]) -> tuple[str, str, dict[str, str]]:
+        return "POST", f"/v1/capabilities/{capability}:execute", form
+
+    return [
+        execute(
+            "pdf.render",
+            {
+                "provider": "pymupdf-pdf",
+                "version": "3",
+                "parameters": json.dumps({
+                    "page_number": 1,
+                    "dpi": dpi,
+                    "raw_clip": clip,
+                    "clip_min_side": 4.0,
+                    "clip_policy": "best_effort",
+                }),
+                **({"artifact_id": artifact_id} if artifact_id else {"file": "doc.pdf"}),
+                **cache,
+            },
+        ),
+        ("GET", f"/v1/artifacts/{CROP_ID}", {}),
+        execute(
+            "math.recognize",
+            {
+                "artifact_id": CROP_ID,
+                "provider": recognize_provider,
+                "version": "2",
+                "parameters": '{"separate_equation_number": true}',
+                **cache,
+            },
+        ),
+        execute("math.convert", {"parameters": '{"direction": "latex-to-mathml"}', **transform}),
+        execute("math.verbalize", {"language": language, **transform}),
+    ]
 
 
 @pytest.mark.parametrize(
-    "options",
+    ("options", "expected"),
     [
-        {},
-        {"candidate": 2},
-        {"box": Box(10, 60, 110, 20, None)},
-        {"artifact_id": SOURCE_ID},
-        {
-            "dpi": 300,
-            "language": "en",
-            "recognize_provider": "pp-formulanet",
-            "transform_provider": "math-speech",
-            "use_remote_cache": False,
-        },
+        ({}, {}),
+        ({"candidate": 2}, {}),
+        (
+            {"box": Box(10, 60, 110, 20, None)},
+            {
+                "clip": {
+                    "left": 10.0, "top": 60.0, "right": 110.0, "bottom": 20.0,
+                    "coord_origin": "BOTTOMLEFT",
+                }
+            },
+        ),
+        ({"artifact_id": SOURCE_ID}, {"artifact_id": SOURCE_ID}),
+        (
+            {
+                "dpi": 300,
+                "language": "en",
+                "recognize_provider": "rapid-latex-ocr",
+                "transform_provider": "math-speech",
+                "use_remote_cache": False,
+            },
+            {
+                "dpi": 300,
+                "language": "en",
+                "recognize_provider": "rapid-latex-ocr",
+                "no_cache": True,
+            },
+        ),
     ],
     ids=["defaults", "second-candidate", "inferred-origin", "source-artifact", "options"],
 )
-def test_a_formula_makes_the_alias_s_requests_and_result(tmp_path, options) -> None:
-    requests, chain = _both(tmp_path, _answers(), **options)
+def test_a_formula_s_requests_and_result(tmp_path, options, expected) -> None:
+    requests, chain = _chain(tmp_path, _answers(), **options)
 
-    assert len(requests) == 5  # render, artifact download, recognize, convert, verbalize
+    assert [_fields(request) for request in requests] == _expected_requests(**expected)
+    assert all(("authorization", "Bearer bench-key") in request[2] for request in requests)
+    assert (chain.crop.image, chain.crop.artifact_id) == (PNG, CROP_ID)
+    assert (chain.crop.clip, chain.crop.reason) == ((10.0, 20.0, 110.0, 60.0), None)
+    assert [found.latex for found in chain.recognition.recognition.candidates] == ["x^2", "x^3"]
     assert chain.latex == ("x^3" if options.get("candidate") == 2 else "x^2")
     assert (chain.speech.mathml, chain.speech.verbalization) == ("<math/>", "x squared")
+    assert [(step.capability, step.provider) for step in chain.steps] == [
+        ("pdf.render", "pymupdf-pdf"),
+        ("math.recognize", expected.get("recognize_provider", "pp-formulanet")),
+        ("math.convert", "math-speech"),
+        ("math.verbalize", "math-speech"),
+    ]
 
 
 def _recognition_forms(requests: list[Any]) -> list[dict[str, list[str]]]:
@@ -295,13 +351,13 @@ def test_the_requested_provider_reaches_recognition(
 def test_a_provider_without_version_2_fails_without_a_substitute(tmp_path) -> None:
     refusal = _failure(502, "provider_execution_failed")
 
-    requests, raised = _both(
-        tmp_path, _answers(math_recognize=refusal), recognize_provider="pp-formulanet"
+    requests, raised = _chain(
+        tmp_path, _answers(math_recognize=refusal), recognize_provider="rapid-latex-ocr"
     )
 
     assert isinstance(raised, ToolboxError)
     (form,) = _recognition_forms(requests)
-    assert (form["provider"], form["version"]) == (["pp-formulanet"], ["2"])
+    assert (form["provider"], form["version"]) == (["rapid-latex-ocr"], ["2"])
 
 
 @pytest.mark.parametrize(
@@ -322,7 +378,7 @@ def test_a_provider_without_version_2_fails_without_a_substitute(tmp_path) -> No
 def test_without_a_crop_the_chain_stops_and_keeps_the_reason(
     tmp_path, options, answers, reason, count
 ) -> None:
-    requests, chain = _both(tmp_path, _answers(**answers), **options)
+    requests, chain = _chain(tmp_path, _answers(**answers), **options)
 
     assert len(requests) == count
     assert chain.crop.reason == reason
@@ -337,7 +393,7 @@ def test_without_a_crop_the_chain_stops_and_keeps_the_reason(
 def test_without_that_candidate_the_chain_stops_after_recognition(
     tmp_path, answer, candidate
 ) -> None:
-    requests, chain = _both(tmp_path, _answers(math_recognize=answer), candidate=candidate)
+    requests, chain = _chain(tmp_path, _answers(math_recognize=answer), candidate=candidate)
 
     assert len(requests) == 3
     assert chain.recognition is not None
@@ -355,57 +411,55 @@ def test_without_that_candidate_the_chain_stops_after_recognition(
     ],
     ids=["render", "recognize-outage", "recognize-output", "convert", "verbalize-output"],
 )
-def test_a_typed_error_is_raised_as_the_alias_raises_it(tmp_path, answers, error) -> None:
-    _requests, raised = _both(tmp_path, _answers(**answers))
+def test_a_typed_error_is_raised_unchanged(tmp_path, answers, error) -> None:
+    _requests, raised = _chain(tmp_path, _answers(**answers))
 
     assert isinstance(raised, error)
 
 
 def test_a_candidate_below_one_is_refused_before_any_request(tmp_path) -> None:
-    requests, raised = _both(tmp_path, _answers(), candidate=0)
+    requests, raised = _chain(tmp_path, _answers(), candidate=0)
 
     assert requests == []
     assert isinstance(raised, ValueError)
 
 
 @pytest.mark.parametrize(
-    ("harness", "deprecated", "options"),
+    ("harness", "options", "parameters"),
     [
-        (toolbox.convert_latex, alias.convert_formula, {}),
-        (toolbox.convert_latex, alias.convert_formula, {"direction": "mathml-to-latex"}),
-        (toolbox.convert_latex, alias.convert_formula, {"direction": "sideways"}),
-        (toolbox.verbalize_latex, alias.verbalize_formula, {}),
+        (toolbox.convert_latex, {}, {"parameters": '{"direction": "latex-to-mathml"}'}),
+        (
+            toolbox.convert_latex,
+            {"direction": "mathml-to-latex"},
+            {"parameters": '{"direction": "mathml-to-latex"}'},
+        ),
+        (toolbox.convert_latex, {"direction": "sideways"}, None),
+        (toolbox.verbalize_latex, {}, {"language": "pt-BR"}),
         (
             toolbox.verbalize_latex,
-            alias.verbalize_formula,
             {"language": "en", "use_remote_cache": False},
+            {"language": "en", "no_cache": "true"},
         ),
     ],
 )
 @pytest.mark.parametrize("refused", [False, True])
-def test_convert_and_verbalize_match_the_alias(harness, deprecated, options, refused) -> None:
-    async def former() -> str:
-        client = make_client(ToolboxMathClient, toolbox.client_config())
-        try:
-            return (await deprecated(client, "x", **options)).text
-        finally:
-            await client.close()
-
+def test_convert_and_verbalize_make_one_request(harness, options, parameters, refused) -> None:
     refusal = _failure(400, "invalid_input")
     answers = _answers(math_convert=refusal, math_verbalize=refusal) if refused else _answers()
-    requests, result = _observe(lambda: harness("x", **options), answers)
-    with pytest.warns(DeprecationWarning, match=OPERATIONS):
-        expected_requests, expected = _observe(lambda: run_sync(former()), answers)
 
-    assert requests == expected_requests
-    if options.get("direction") == "sideways":
+    requests, result = _observe(lambda: harness("x", **options), answers)
+
+    if parameters is None:
         assert requests == [] and isinstance(result, ValueError)
-    elif refused:
+        return
+    capability = "math.convert" if harness is toolbox.convert_latex else "math.verbalize"
+    ((method, path, form),) = [_fields(request) for request in requests]
+    assert (method, path) == ("POST", f"/v1/capabilities/{capability}:execute")
+    assert form.items() >= {"provider": "math-speech", "version": "2", **parameters}.items()
+    if refused:
         assert isinstance(result, ToolboxInvalidInput)
-    if isinstance(expected, Exception):
-        assert (type(result), str(result)) == (type(expected), str(expected))
     else:
-        assert result == expected != ""
+        assert result == ("x squared" if capability == "math.verbalize" else ANSWERS[options.get("direction")])
 
 
 @pytest.mark.parametrize("failing", [False, True])
@@ -432,11 +486,11 @@ def test_the_chain_closes_both_clients(tmp_path, monkeypatch, failing) -> None:
 
 
 def test_a_crop_without_an_artifact_is_uploaded(tmp_path) -> None:
-    """The fallback of the former alias, for a render that names no artifact."""
+    """The fallback for a render that names no artifact."""
     uploaded: list[bytes] = []
 
     class Math:
-        recognize_v2_provider = "rapid-latex-ocr"
+        recognize_v2_provider = "pp-formulanet"
 
         async def recognize_v2_result(self, *, file_path, use_remote_cache):
             uploaded.append(file_path.read_bytes())
@@ -479,7 +533,7 @@ def test_the_guard_sees_every_form_of_the_import(source) -> None:
 
 
 def test_no_script_imports_the_sdk_operations() -> None:
-    """#639 and #804: the deprecated operations keep no caller under ``scripts/``."""
+    """#639 and #804: the SDK's operations keep no caller under ``scripts/``."""
     files = sorted(SCRIPTS.rglob("*.py"))
     assert SCRIPTS / "bench" / "toolbox.py" in files
 

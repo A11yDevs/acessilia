@@ -542,7 +542,7 @@ def test_one_refused_formula_fails_the_job_and_keeps_its_journal(toolbox, monkey
 
     delivered: list[str] = []
     monkeypatch.setattr(formula_commitment, "_derive", second_is_stale)
-    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute, planning_profile="obligations@2.4"))
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute, planning_profile="obligations@2.4", execute_dry_run=False))
     monkeypatch.setattr(service, "get_model_calls", lambda: None)
     monkeypatch.setattr(service, "_salvar_json_canonico", lambda *_args: delivered.append("document"))
     monkeypatch.setattr(

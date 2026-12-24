@@ -660,7 +660,7 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 > invalid JSON, a non-`succeeded` status) and one raised by the core's envelope
 > validation (an answer that is not an object, one whose `status` is not
 > `succeeded`, one without a `document` object, or one with a non-object
-> `provenance`). This is the same classification the SDK's
+> `provenance`). This is the same classification the core's
 > `extract_dual_payloads` applies. The degraded document carries a technical
 > warning (`extraction_degraded`, `extraction_failures`) and is not cached. A
 > rejection of the document itself that no provider would solve (for example

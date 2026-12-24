@@ -8,7 +8,6 @@ import io
 import json
 import subprocess
 import sys
-import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -37,18 +36,18 @@ DIGEST = hashlib.sha256(CONTENT).hexdigest()
 ARTIFACT_ID = f"sha256:{DIGEST}"
 
 
-FORMULA_NOTICE = (
-    "warning: the 'formula' command is deprecated and will be removed in the next major "
-    "version of the SDK; call these capabilities with the SDK's Python clients instead "
-    "(see 'Deprecated commands' in its README): "
-    "pdf.render@3, math.recognize@2, math.convert, math.verbalize\n"
-)
-JUDGE_NOTICE = (
-    "warning: the 'judge' command is deprecated and will be removed in the next major "
-    "version of the SDK; call these capabilities with the SDK's Python clients instead "
-    "(see 'Deprecated commands' in its README): "
-    "pdf.render@2, document.adjudicate.page\n"
-)
+MIGRATION = {
+    "formula": "pdf.render@3, math.recognize@2, math.convert, math.verbalize",
+    "judge": "pdf.render@2, document.adjudicate.page",
+}
+
+
+def _notice(command: str) -> str:
+    return (
+        f"the '{command}' command no longer runs and will be removed in the next major "
+        "version of the SDK; call these capabilities with the SDK's Python clients instead "
+        f"(see 'Deprecated commands' in its README): {MIGRATION[command]}"
+    )
 
 
 def _run(*argv: str, stdin: str = "") -> tuple[int, str, str]:
@@ -809,508 +808,61 @@ def test_an_invalid_port_is_a_usage_error_from_the_command_line_too() -> None:
     assert "Traceback" not in result.stderr
 
 
-# formula
+# retired commands
 
 
-CROP = b"\x89PNG\r\n\x1a\nformula-crop"
-CROP_ID = "sha256:" + hashlib.sha256(CROP).hexdigest()
-RENDERED = {
-    "status": "succeeded",
-    "capability": "pdf.render@3",
-    "provider": "pymupdf-pdf",
-    "document": {
-        "artifact_id": CROP_ID,
-        "media_type": "image/png",
-        "size_bytes": len(CROP),
-        "page_number": 2,
-        "page_count": 2,
-        "page_width": 595,
-        "page_height": 842,
-        "clip": {"left": 100, "top": 200, "right": 300, "bottom": 240},
-        "scale": 2.78,
-        "dpi": 200.0,
-        "width_px": 556,
-        "height_px": 111,
-        "source_media_type": "application/pdf",
-        "source_filename": "source.pdf",
-        "applied": True,
-        "binding": {
-            "request_fingerprint": "sha256:" + "0" * 64,
-            "input_digest": "sha256:" + "1" * 64,
-            "versions": {"composition": "1", "provider": "1.25.0"},
-        },
-    },
-}
-
-
-def _serve_formula_chain(router: respx.MockRouter) -> dict[str, respx.Route]:
-    def answer(capability: str, document: dict) -> httpx.Response:
-        return httpx.Response(
-            200, json={"status": "succeeded", "capability": capability, "document": document}
-        )
-
-    router.get(f"{A}/v1/artifacts/{CROP_ID}").mock(return_value=httpx.Response(200, content=CROP))
-    return {
-        "render": router.post(f"{A}/v1/capabilities/pdf.render:execute").mock(
-            return_value=httpx.Response(200, json=RENDERED)
-        ),
-        "recognize": router.post(f"{A}/v1/capabilities/math.recognize:execute").mock(
-            return_value=answer(
-                "math.recognize",
-                {
-                    "contract": "math-recognition@2",
-                    "outcome": "recognized",
-                    "candidates": [
-                        {"latex": "x^2", "confidence": 0.9, "text_layer_agreement": None}
-                    ],
-                    "equation_number": {"label": "", "stripped_latex": ""},
-                    "provenance": {
-                        "capability": "math.recognize",
-                        "capability_version": 2,
-                        "provider": "rapid-latex-ocr",
-                        "provider_version": "1.0.4",
-                        "docstruct_version": "0.6.2",
-                        "cache_hit": False,
-                        "recognition_mode": "remote_ocr",
-                    },
-                },
-            )
-        ),
-        "convert": router.post(f"{A}/v1/capabilities/math.convert:execute").mock(
-            return_value=answer("math.convert", {"mathml": "<math><msup/></math>"})
-        ),
-        "verbalize": router.post(f"{A}/v1/capabilities/math.verbalize:execute").mock(
-            return_value=answer("math.verbalize", {"verbalized": "x ao quadrado"})
-        ),
-    }
-
-
-def test_formula_runs_the_chain_and_prints_every_step(pdf, tmp_path) -> None:
-    crop = tmp_path / "crop.png"
-    with respx.mock() as router:
-        routes = _serve_formula_chain(router)
-        status, out, err = _run(
-            "--endpoint", A, "formula", "--file", str(pdf), "--page", "2",
-            "--box", "100,200,300,240", "--origin", "TOPLEFT",
-            "--recognize-provider", "rapid-latex-ocr", "--crop-output", str(crop),
-        )
-
-    assert (status, err) == (0, FORMULA_NOTICE)
-    document = json.loads(out)
-    assert document["crop"] == {
-        "page_number": 2, "clip": [100, 200, 300, 240], "size_bytes": len(CROP), "reason": None
-    }
-    assert document["latex"] == "x^2"
-    assert document["mathml"] == "<math><msup/></math>"
-    assert document["verbalization"] == "x ao quadrado"
-    assert [step["capability"] for step in document["steps"]] == [
-        "pdf.render", "math.recognize", "math.convert", "math.verbalize"
-    ]
-    assert document["steps"][1]["provider"] == "rapid-latex-ocr"
-    assert crop.read_bytes() == CROP
-    assert 'filename="source.pdf"' in _form(routes["render"].calls.last.request)
-
-
-def test_formula_warns_about_itself_and_not_about_the_deprecated_alias(pdf) -> None:
-    """``formula_chain`` is deprecated as a function (#1136); the command that
-    runs the same composition prints its own notice, and nothing else."""
-    with warnings.catch_warnings(), respx.mock() as router:
-        warnings.filterwarnings("error", r"acessilia_sdk\.", DeprecationWarning)
-        _serve_formula_chain(router)
-        status, out, err = _run(
-            "--endpoint", A, "formula", "--file", str(pdf), "--page", "2",
-            "--box", "100,200,300,240", "--origin", "TOPLEFT",
-            "--recognize-provider", "rapid-latex-ocr",
-        )
-
-    assert (status, err) == (0, FORMULA_NOTICE)
-    assert json.loads(out)["latex"] == "x^2"
-
-
-def test_formula_without_a_usable_box_prints_no_crop_and_sends_nothing(pdf) -> None:
-    with respx.mock(assert_all_called=False) as router:
-        routes = _serve_formula_chain(router)
-        status, out, _ = _run(
-            "--endpoint", A, "formula", "--file", str(pdf), "--page", "2", "--box", "nan,1,2,3",
-        )
-
-    assert status == 0
-    document = json.loads(out)
-    assert document["crop"]["reason"] == "no usable box"
-    assert (document["latex"], document["steps"]) == ("", [])
-    assert not any(route.called for route in routes.values())
-
-
+@pytest.mark.parametrize("command", sorted(MIGRATION))
 @pytest.mark.parametrize(
-    ("arguments", "message"),
+    "arguments",
     [
-        (("--box", "1,2,3"), "--box takes four numbers"),
-        (("--box", "1,2,3,4", "--page", "0"), "--page is 1-based"),
-        (("--box", "1,2,3,4", "--candidate", "0"), "--candidate is 1-based"),
+        (),
+        ("--file", "doc.pdf", "--page", "1", "--box", "1,2,3,4"),
+        ("--artifact", ARTIFACT_ID, "--page", "one", "--unknown"),
+        ("--file", "doc.pdf", "--page", "1", "--candidate-a", "A", "--candidate-b", "B"),
     ],
+    ids=["none", "formula", "invalid", "judge"],
 )
-def test_formula_checks_its_arguments_before_any_request(pdf, arguments, message) -> None:
-    arguments = (*arguments, "--page", "1") if "--page" not in arguments else arguments
+def test_a_retired_command_calls_nothing_and_says_what_to_call(command, arguments) -> None:
+    """#639, #804: a non-zero status of its own, so no script takes the notice
+    for a result, whatever arguments it still passes."""
     with respx.mock() as router:
-        status, _, err = _run("--endpoint", A, "formula", "--file", str(pdf), *arguments)
+        status, out, err = _run("--endpoint", A, command, *arguments)
         assert not router.calls
 
-    assert status == 2
-    assert err.startswith(f"{FORMULA_NOTICE}error: {message}")
+    assert (status, out, err) == (3, "", f"error: {_notice(command)}\n")
 
 
-def test_a_failed_recognition_is_reported_typed_with_status_1(pdf) -> None:
-    with respx.mock(assert_all_called=False) as router:
-        routes = _serve_formula_chain(router)
-        routes["recognize"].mock(return_value=httpx.Response(503, json={"detail": "down"}))
-        status, out, err = _run(
-            "--endpoint", A, "formula", "--file", str(pdf), "--page", "2", "--box", "1,2,30,40",
-        )
-
-    assert (status, out) == (1, "")
-    assert err.startswith(f"{FORMULA_NOTICE}error: ToolboxProviderUnavailable: ")
-    assert not routes["convert"].called
+def test_a_retired_command_needs_no_endpoint() -> None:
+    assert _run("formula")[0] == 3
 
 
-# deprecated commands
-
-
-@pytest.mark.parametrize(
-    ("command", "notice"), [("formula", FORMULA_NOTICE), ("judge", JUDGE_NOTICE)]
-)
-def test_the_help_of_a_deprecated_command_shows_its_notice(capsys, command, notice) -> None:
+@pytest.mark.parametrize("command", sorted(MIGRATION))
+def test_the_help_of_a_retired_command_shows_its_notice(capsys, command) -> None:
     with pytest.raises(SystemExit) as info:
         _run("--endpoint", A, command, "--help")
 
     assert info.value.code == 0
-    assert notice.strip() in " ".join(capsys.readouterr().out.split())
+    assert _notice(command) in " ".join(capsys.readouterr().out.split())
 
 
-@pytest.mark.parametrize(
-    ("command", "notice"), [("formula", FORMULA_NOTICE), ("judge", JUDGE_NOTICE)]
-)
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        ("--page", "1"),
-        ("--file", "doc.pdf", "--page", "one"),
-        ("--file", "doc.pdf", "--artifact", "x", "--page", "1"),
-    ],
-    ids=["missing", "not an integer", "exclusive"],
-)
-def test_a_deprecated_command_with_invalid_arguments_still_warns(
-    capsys, command, notice, arguments
-) -> None:
-    err = io.StringIO()
-    with pytest.raises(SystemExit) as info:
-        cli.main(["--endpoint", A, command, *arguments], stderr=err)
+@pytest.mark.parametrize("command", sorted(MIGRATION))
+def test_a_retired_command_exits_with_its_status_in_a_fresh_interpreter(command) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "acessilia_sdk", "--endpoint", A, command, "--page", "1"],
+        capture_output=True, text=True, check=False, env={"PYTHONPATH": str(SRC)},
+    )
 
-    assert info.value.code == 2
-    assert err.getvalue() == notice
-    assert capsys.readouterr().out == ""
+    assert (result.returncode, result.stdout) == (3, "")
+    assert result.stderr == f"error: {_notice(command)}\n"
 
 
-def test_the_command_list_translates_the_deprecated_summaries(capsys) -> None:
+def test_the_command_list_translates_the_retired_summaries(capsys) -> None:
     with _locale("pt_BR"), pytest.raises(SystemExit):
         _run("--help")
 
     printed = " ".join(capsys.readouterr().out.split())
-    assert "(descontinuado) recorta a caixa de uma fórmula" in printed
-    assert "(descontinuado) renderiza uma página" in printed
-
-
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        ("catalog",),
-        ("run", "document.ocr", "--file", "doc.pdf"),
-        ("upload", "doc.pdf"),
-        ("download", ARTIFACT_ID, "doc.pdf"),
-        ("dataset", "items", "d", "dev"),
-    ],
-    ids=lambda arguments: arguments[0],
-)
-def test_the_other_commands_show_no_deprecation_notice(arguments) -> None:
-    """Each stops at the invalid timeout, which is checked after the notice."""
-    status, out, err = _run("--endpoint", A, "--timeout", "0", *arguments)
-
-    assert (status, out, err) == (2, "", "error: --timeout must be positive\n")
-
-
-# judge
-
-
-JUDGE_PAGE = b"\x89PNG\r\n\x1a\njudge-page"
-JUDGE_PAGE_ID = "sha256:" + hashlib.sha256(JUDGE_PAGE).hexdigest()
-JUDGE_RENDERED = {
-    "status": "succeeded",
-    "capability": "pdf.render@2",
-    "provider": "pymupdf-pdf",
-    "document": {
-        "artifact_id": JUDGE_PAGE_ID,
-        "media_type": "image/png",
-        "size_bytes": len(JUDGE_PAGE),
-        "page_number": 2,
-        "page_count": 4,
-        "page_width": 595,
-        "page_height": 842,
-        "clip": {"left": 0, "top": 0, "right": 595, "bottom": 842},
-        "scale": 1.9,
-        "dpi": 137.0,
-        "width_px": 1131,
-        "height_px": 1600,
-        "source_media_type": "application/pdf",
-        "source_filename": "source.pdf",
-    },
-}
-
-
-def _serve_page_judge(
-    router: respx.MockRouter,
-    document: object = None,
-) -> dict[str, respx.Route]:
-    if document is None:
-        document = {"pB": 0.83, "pB_ab": 0.9, "pA_ba": 0.24, "model": "qwen3-vl-8b"}
-    router.get(f"{A}/v1/artifacts/{JUDGE_PAGE_ID}").mock(
-        return_value=httpx.Response(200, content=JUDGE_PAGE)
-    )
-    return {
-        "render": router.post(f"{A}/v1/capabilities/pdf.render:execute").mock(
-            return_value=httpx.Response(200, json=JUDGE_RENDERED)
-        ),
-        "judge": router.post(f"{A}/v1/capabilities/document.adjudicate.page:execute").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "status": "succeeded",
-                    "capability": "document.adjudicate.page@1",
-                    "provider": "qwen3-vl-8b",
-                    "document": document,
-                },
-            )
-        ),
-    }
-
-
-def _multipart_parameters(request: httpx.Request) -> dict:
-    body = _form(request)
-    if 'name="parameters"\r\n\r\n' in body:
-        return json.loads(body.split('name="parameters"\r\n\r\n', 1)[1].split("\r\n", 1)[0])
-    from urllib.parse import parse_qs
-
-    return json.loads(parse_qs(body)["parameters"][0])
-
-
-def test_judge_runs_the_chain_with_inline_candidates_and_saves_page(pdf, tmp_path) -> None:
-    page_out = tmp_path / "page2.png"
-    with respx.mock() as router:
-        routes = _serve_page_judge(router)
-        status, out, err = _run(
-            "--endpoint", A, "judge", "--file", str(pdf), "--page", "2",
-            "--candidate-a", "first reading", "--candidate-b", "second reading",
-            "--prompt", "para", "--dpi", "96", "--max-side", "1000",
-            "--provider", "custom-vlm", "--render-provider", "custom-pdf",
-            "--page-output", str(page_out), "--no-cache",
-        )
-
-    assert (status, err) == (0, JUDGE_NOTICE)
-    document = json.loads(out)
-    assert document["page"] == {"page_number": 2, "size_bytes": len(JUDGE_PAGE)}
-    assert document["p_b"] == pytest.approx(0.83)
-    assert document["p_b_ab"] == pytest.approx(0.9)
-    assert document["p_a_ba"] == pytest.approx(0.24)
-    assert document["model"] == "qwen3-vl-8b"
-    assert document["document"] == {
-        "pB": 0.83, "pB_ab": 0.9, "pA_ba": 0.24, "model": "qwen3-vl-8b",
-    }
-    assert document["steps"] == [
-        {
-            "capability": "pdf.render",
-            "provider": "custom-pdf",
-            "parameters": {"page_number": 2, "dpi": 96, "max_side": 1000},
-        },
-        {
-            "capability": "document.adjudicate.page",
-            "provider": "custom-vlm",
-            "parameters": {"prompt": "para"},
-        },
-    ]
-    assert page_out.read_bytes() == JUDGE_PAGE
-    render_req = routes["render"].calls.last.request
-    judge_req = routes["judge"].calls.last.request
-    assert 'filename="source.pdf"' in _form(render_req)
-    assert _field("provider", "custom-pdf") in _form(render_req)
-    assert 'name="no_cache"' in _form(render_req)
-    assert _field("provider", "custom-vlm") in _form(judge_req)
-    assert 'name="no_cache"' in _form(judge_req)
-    assert _multipart_parameters(judge_req) == {
-        "candidate_a": "first reading",
-        "candidate_b": "second reading",
-        "prompt": "para",
-    }
-    assert JUDGE_PAGE in judge_req.content
-
-
-def test_judge_warns_about_itself_and_not_about_the_deprecated_alias(pdf) -> None:
-    """``page_judgement`` is deprecated as a function (#1136); the command that
-    runs the same composition prints its own notice, and nothing else."""
-    with warnings.catch_warnings(), respx.mock() as router:
-        warnings.filterwarnings("error", r"acessilia_sdk\.", DeprecationWarning)
-        _serve_page_judge(router)
-        status, out, err = _run(
-            "--endpoint", A, "judge", "--file", str(pdf), "--page", "2",
-            "--candidate-a", "A", "--candidate-b", "B",
-        )
-
-    assert (status, err) == (0, JUDGE_NOTICE)
-    assert json.loads(out)["p_b"] == pytest.approx(0.83)
-
-
-def test_judge_reads_candidate_files_and_accepts_a_stored_artifact(tmp_path) -> None:
-    cand_a = tmp_path / "a.md"
-    cand_b = tmp_path / "b.md"
-    cand_a.write_text("# Heading\n\nVersion A\n", encoding="utf-8")
-    cand_b.write_text("# Heading\n\nVersion B\n", encoding="utf-8")
-    with respx.mock() as router:
-        routes = _serve_page_judge(router)
-        status, out, err = _run(
-            "--endpoint", A, "judge", "--artifact", ARTIFACT_ID, "--page", "2",
-            "--candidate-a-file", str(cand_a), "--candidate-b-file", str(cand_b),
-        )
-
-    assert (status, err) == (0, JUDGE_NOTICE)
-    document = json.loads(out)
-    assert document["p_b"] == pytest.approx(0.83)
-    render_body = _form(routes["render"].calls.last.request)
-    assert f"artifact_id={ARTIFACT_ID.replace(':', '%3A')}" in render_body
-    assert "filename=" not in render_body
-    assert _multipart_parameters(routes["judge"].calls.last.request) == {
-        "candidate_a": "# Heading\n\nVersion A\n",
-        "candidate_b": "# Heading\n\nVersion B\n",
-        "prompt": "base",
-    }
-
-
-def test_judge_reports_invalid_pb_as_null_without_deciding(pdf) -> None:
-    with respx.mock() as router:
-        _serve_page_judge(router, document={"pB": "n/a", "model": "qwen3-vl-8b"})
-        status, out, err = _run(
-            "--endpoint", A, "judge", "--file", str(pdf), "--page", "2",
-            "--candidate-a", "A", "--candidate-b", "B",
-        )
-
-    assert (status, err) == (0, JUDGE_NOTICE)
-    document = json.loads(out)
-    assert document["p_b"] is None
-    assert document["document"] == {"pB": "n/a", "model": "qwen3-vl-8b"}
-
-
-@pytest.mark.parametrize(
-    ("arguments", "message"),
-    [
-        (("--page", "0"), "--page is 1-based"),
-        (("--page", "1", "--dpi", "0"), "--dpi must be positive"),
-        (("--page", "1", "--max-side", "0"), "--max-side must be positive"),
-        (("--page", "1", "--prompt", "   "), "--prompt must not be empty"),
-    ],
-)
-def test_judge_checks_its_arguments_before_any_request(pdf, arguments, message) -> None:
-    with respx.mock() as router:
-        status, out, err = _run(
-            "--endpoint", A, "judge", "--file", str(pdf),
-            "--candidate-a", "A", "--candidate-b", "B", *arguments,
-        )
-        assert not router.calls
-
-    assert (status, out) == (2, "")
-    assert err.startswith(f"{JUDGE_NOTICE}error: {message}")
-
-
-def test_judge_rejects_missing_candidate_file_before_any_request(pdf) -> None:
-    with respx.mock() as router:
-        status, out, err = _run(
-            "--endpoint", A, "judge", "--file", str(pdf), "--page", "1",
-            "--candidate-a-file", "/no/such/candidate.md", "--candidate-b", "B",
-        )
-        assert not router.calls
-
-    assert (status, out) == (2, "")
-    assert err.startswith(f"{JUDGE_NOTICE}error: not a file: ")
-
-
-def test_judge_requires_exactly_one_source_and_each_candidate(pdf) -> None:
-    bad_invocations = [
-        ["--file", str(pdf), "--page", "1", "--candidate-a", "A"],
-        ["--file", str(pdf), "--page", "1", "--candidate-b", "B"],
-        [
-            "--file", str(pdf), "--page", "1",
-            "--candidate-a", "A", "--candidate-a-file", str(pdf), "--candidate-b", "B",
-        ],
-    ]
-    for argv in bad_invocations:
-        with pytest.raises(SystemExit) as raised:
-            cli.main(["--endpoint", A, "judge", *argv], stderr=io.StringIO())
-        assert raised.value.code == 2
-
-
-def test_judge_reports_render_and_adjudication_failures_typed(pdf) -> None:
-    with respx.mock(assert_all_called=False) as router:
-        routes = _serve_page_judge(router)
-        routes["render"].mock(
-            return_value=httpx.Response(400, json={"code": "invalid_input", "message": "bad page"})
-        )
-        status, out, err = _run(
-            "--endpoint", A, "judge", "--file", str(pdf), "--page", "99",
-            "--candidate-a", "A", "--candidate-b", "B",
-        )
-
-    assert (status, out) == (1, "")
-    assert err.startswith(f"{JUDGE_NOTICE}error: ToolboxInvalidInput: ")
-    assert not routes["judge"].called
-
-    with respx.mock() as router:
-        routes = _serve_page_judge(router)
-        routes["judge"].mock(return_value=httpx.Response(503, json={"detail": "busy"}))
-        status, out, err = _run(
-            "--endpoint", A, "judge", "--file", str(pdf), "--page", "2",
-            "--candidate-a", "A", "--candidate-b", "B",
-        )
-
-    assert (status, out) == (1, "")
-    assert err.startswith(f"{JUDGE_NOTICE}error: ToolboxProviderUnavailable: ")
-
-
-def test_judge_closes_its_clients_on_success_and_on_failure(pdf, monkeypatch) -> None:
-    from acessilia_sdk.toolbox.clients.adjudicate import ToolboxAdjudicateClient
-    from acessilia_sdk.toolbox.clients.pdf import ToolboxPdfClient
-
-    closed: list[str] = []
-    orig_pdf_close = ToolboxPdfClient.close
-    orig_adj_close = ToolboxAdjudicateClient.close
-
-    async def rec_pdf(self) -> None:
-        await orig_pdf_close(self)
-        closed.append("pdf")
-
-    async def rec_adj(self) -> None:
-        await orig_adj_close(self)
-        closed.append("adjudicate")
-
-    monkeypatch.setattr(ToolboxPdfClient, "close", rec_pdf)
-    monkeypatch.setattr(ToolboxAdjudicateClient, "close", rec_adj)
-    with respx.mock() as router:
-        routes = _serve_page_judge(router)
-        assert _run(
-            "--endpoint", A, "judge", "--file", str(pdf), "--page", "2",
-            "--candidate-a", "A", "--candidate-b", "B",
-        )[0] == 0
-        routes["judge"].mock(side_effect=httpx.ReadTimeout("slow"))
-        assert _run(
-            "--endpoint", A, "judge", "--file", str(pdf), "--page", "2",
-            "--candidate-a", "A", "--candidate-b", "B",
-        )[0] == 1
-
-    assert closed == ["pdf", "adjudicate", "pdf", "adjudicate"]
+    assert "(retirado) informa as capacidades que recortam" in printed
+    assert "(retirado) informa as capacidades que renderizam" in printed
 
 
 # i18n (#1120): cli.py routes its caller-facing text through acessilia_sdk.i18n
@@ -1328,45 +880,17 @@ def _locale(name: str) -> Iterator[None]:
         reset_request_locale(token)
 
 
-PT_BR_NOTICES = {
-    "formula": "aviso: o comando 'formula' está descontinuado e será removido na próxima "
-    "versão principal do SDK; chame estas capacidades pelos clientes Python do SDK no "
-    "lugar (veja 'Comandos descontinuados' no README dele): "
-    "pdf.render@3, math.recognize@2, math.convert, math.verbalize",
-    "judge": "aviso: o comando 'judge' está descontinuado e será removido na próxima "
-    "versão principal do SDK; chame estas capacidades pelos clientes Python do SDK no "
-    "lugar (veja 'Comandos descontinuados' no README dele): "
-    "pdf.render@2, document.adjudicate.page",
-}
+@pytest.mark.parametrize("command", sorted(MIGRATION))
+def test_a_retired_command_pins_its_pt_br_wording(command) -> None:
+    with _locale("pt_BR"):
+        status, out, err = _run("--endpoint", A, command, "--page", "1")
 
-
-@pytest.mark.parametrize(
-    ("arguments", "message"),
-    [
-        (("formula", "--box", "1,2,3"), "--box recebe quatro números"),
-        (("formula", "--box", "1,2,3,4", "--page", "0"), "--page é baseado em 1"),
-        (("formula", "--box", "1,2,3,4", "--candidate", "0"), "--candidate é baseado em 1"),
-        (("judge", "--page", "0"), "--page é baseado em 1"),
-        (("judge", "--page", "1", "--dpi", "0"), "--dpi deve ser positivo"),
-        (("judge", "--page", "1", "--max-side", "0"), "--max-side deve ser positivo"),
-        (("judge", "--page", "1", "--prompt", "   "), "--prompt não deve estar vazio"),
-    ],
-)
-def test_formula_and_judge_argument_checks_pin_their_pt_br_wording(pdf, arguments, message) -> None:
-    command, *rest = arguments
-    if command == "formula" and "--page" not in rest:
-        rest = (*rest, "--page", "1")
-    extra = ("--candidate-a", "A", "--candidate-b", "B") if command == "judge" else ()
-    with _locale("pt_BR"), respx.mock() as router:
-        status, _, err = _run(
-            "--endpoint", A, command, "--file", str(pdf), *rest, *extra,
-        )
-        assert not router.calls
-
-    notice, error = err.splitlines()
-    assert status == 2
-    assert notice == PT_BR_NOTICES[command]
-    assert error.startswith(f"erro: {message}")
+    assert (status, out) == (3, "")
+    assert err == (
+        f"erro: o comando '{command}' não é mais executado e será removido na próxima versão "
+        "principal do SDK; chame estas capacidades pelos clientes Python do SDK no lugar "
+        f"(veja 'Comandos descontinuados' no README dele): {MIGRATION[command]}\n"
+    )
 
 
 @pytest.mark.parametrize(

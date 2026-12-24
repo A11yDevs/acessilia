@@ -185,25 +185,12 @@
       "libs/sdk/src/acessilia_sdk/toolbox/clients/unicode_repair.py:ToolboxUnicodeRepairClient.repair"
     ],
     [
-      "libs/docstruct/src/docstruct/geometry/boxes.py:is_bottom_left",
-      "libs/sdk/src/acessilia_sdk/operations/formula.py:_is_bottom_left"
-    ],
-    [
-      "libs/sdk/src/acessilia_sdk/operations/formula.py:_warn_deprecated",
-      "libs/sdk/src/acessilia_sdk/operations/page_judge.py:_warn_deprecated"
-    ],
-    [
-      "libs/sdk/src/acessilia_sdk/operations/formula.py:convert_formula",
-      "libs/sdk/src/acessilia_sdk/operations/formula.py:speak_formula",
-      "libs/sdk/src/acessilia_sdk/operations/formula.py:verbalize_formula"
-    ],
-    [
       "libs/core/src/acessilia_core/manifest/structure_repair_wire.py:heading_gap_requests",
       "libs/core/src/acessilia_core/manifest/structure_repair_wire.py:heading_requests"
     ]
   ],
   "totals": {
-    "groups": 45,
-    "functions_in_groups": 110
+    "groups": 42,
+    "functions_in_groups": 103
   }
 }

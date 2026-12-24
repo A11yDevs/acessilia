@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.execution.models import MethodFailureKind
-from acessilia_sdk.operations.fusion import DualFusionUnavailable
+from acessilia_core.pipeline.dual_extraction import DualFusionUnavailable
 from acessilia_sdk.toolbox import ToolboxUnavailable
 from acessilia_sdk.toolbox.errors import sent_before_failure
 

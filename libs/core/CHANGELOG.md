@@ -2,7 +2,7 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.72 — the first extraction accepts only docling and mineru (#1262)
+## 0.3.73 — the first extraction accepts only docling and mineru (#1262)
 
 - **Breaking** `config.EXTRACTION_PROVIDERS` lists the providers a run may
   extract with before its first plan: `docling` and `mineru`. The closed list of
@@ -16,6 +16,15 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   a variable left in `.env` is ignored. It was part of the processing cache's
   key, so the results cached before the update, valid for one hour, are not
   reused. The checkpoints of running jobs stay valid.
+
+## 0.3.72 — the dual-provider extraction belongs to the core (#639, #804)
+
+`extract_dual_payloads`, `DualExtraction` and `DualFusionUnavailable` move from
+`acessilia_sdk.operations.fusion` to `acessilia_core.pipeline.dual_extraction`:
+asking two providers and deciding what to do when one fails is coordination. The
+parallel calls, the upload of a missing artifact, cancellation and failure
+classification do not change. `DualExtraction.steps`, which the core never read,
+is gone. The core imports nothing from the SDK's operations, which are removed.
 
 ## 0.3.71 — TXT and HTML are rendered by the Toolbox (AEP-0002, task 12A-2)
 
