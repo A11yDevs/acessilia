@@ -61,6 +61,23 @@ async def test_toolbox_failure_becomes_an_explicit_job_error(monkeypatch, tmp_pa
 
 
 @pytest.mark.asyncio
+async def test_the_job_error_names_the_capability_that_failed(tmp_path):
+    """The arrangement fails the same phase as the extraction (#804)."""
+    error = ToolboxProviderUnavailable("http://internal.test is down")
+    error.capability = "document.structure.arrange"
+    orchestrator = build_orchestrator()
+    orchestrator.information_structural = SimpleNamespace(process=_failing_process(error))
+
+    with pytest.raises(StructuralExtractionError) as info:
+        await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
+
+    message = str(info.value)
+    assert "document.structure.arrange" in message
+    assert "document.structure.extract" not in message
+    assert "internal.test" not in message
+
+
+@pytest.mark.asyncio
 async def test_translated_message_keeps_both_placeholders(tmp_path):
     # gen_locale_catalogs only checks that the entry exists, not that the
     # translation keeps {capability} and {error}.

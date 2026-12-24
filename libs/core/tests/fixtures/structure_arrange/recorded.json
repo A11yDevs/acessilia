@@ -1,0 +1,4643 @@
+{
+ "toolbox_revision": "18cbe1ca80f199a624a1042a60e382eece1764f3",
+ "cases": [
+  {
+   "name": "columns-heading-gap-equation",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "e",
+        "g"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 70,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310,
+          "top": 300,
+          "right": 540,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 300,
+          "right": 290,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 120,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e",
+       "type": "formula",
+       "raw_label": "formula",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "E = mc^2 (4.2)",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 130,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "1",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 800,
+          "right": 500,
+          "bottom": 820,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "g",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 7,
+       "hierarchy_level": 2,
+       "text": "Next",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 60,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "page_routing": null,
+    "refine_reading_order": true,
+    "presentation": null
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:42f8278306f968b29d3c82f147db9e585791400ad346e676788bab44a00ce56f",
+     "input_digest": "sha256:e8ef808d4106d8f1cdb2614f42ec4a2d31115965c6f225956b7ba608d3c6f7fc",
+     "document_digest": "sha256:d18c9355450720dc5cd97dc577a6cd5cb4d4c051524ee9c853b39b768c753ca1",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "a",
+        "d",
+        "c",
+        "b",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "g",
+        "e"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 500.0,
+          "bottom": 70.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 2,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 120.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 300.0,
+          "right": 290.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 4,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310.0,
+          "top": 300.0,
+          "right": 540.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "1",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 800.0,
+          "right": 500.0,
+          "bottom": 820.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "g",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 6,
+       "hierarchy_level": 2,
+       "text": "Next",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 500.0,
+          "bottom": 60.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e",
+       "type": "formula",
+       "raw_label": "formula",
+       "reading_order": 7,
+       "hierarchy_level": 0,
+       "text": "E = mc^2",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 130.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "equation_number": "4.2"
+       }
+      }
+     ]
+    },
+    "counts": {
+     "page_count": 2,
+     "element_count": 7,
+     "element_types": {
+      "title": 1,
+      "heading": 2,
+      "paragraph": 2,
+      "page_footer": 1,
+      "formula": 1
+     }
+    },
+    "facts": {
+     "reading_order": [
+      "a",
+      "d",
+      "c",
+      "b",
+      "f",
+      "g",
+      "e"
+     ],
+     "heading_gaps": [
+      {
+       "element_id": "d",
+       "previous_level": 1,
+       "current_level": 3
+      }
+     ]
+    },
+    "page_routing": null
+   }
+  },
+  {
+   "name": "order-kept",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "e",
+        "g"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 70,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310,
+          "top": 300,
+          "right": 540,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 300,
+          "right": 290,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 120,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e",
+       "type": "formula",
+       "raw_label": "formula",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "E = mc^2 (4.2)",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 130,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "1",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 800,
+          "right": 500,
+          "bottom": 820,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "g",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 7,
+       "hierarchy_level": 2,
+       "text": "Next",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 60,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "page_routing": null,
+    "refine_reading_order": false,
+    "presentation": null
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:79d56b5b7b03aa42e8d4498e68fc5a8a32f00f6b37ddcd5dc47b7c49d54b606e",
+     "input_digest": "sha256:7e94e876b9962486e00f5517858094ce1678052ab2d30696728d95f583f6cb87",
+     "document_digest": "sha256:f113902c0ea8171053ffa7b38b29c68b4876f54101e53511956415b9086eedbb",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "e",
+        "g"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 500.0,
+          "bottom": 70.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310.0,
+          "top": 300.0,
+          "right": 540.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 300.0,
+          "right": 290.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 120.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e",
+       "type": "formula",
+       "raw_label": "formula",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "E = mc^2",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 130.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "equation_number": "4.2"
+       }
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "1",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 800.0,
+          "right": 500.0,
+          "bottom": 820.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "g",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 7,
+       "hierarchy_level": 2,
+       "text": "Next",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 500.0,
+          "bottom": 60.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      }
+     ]
+    },
+    "counts": {
+     "page_count": 2,
+     "element_count": 7,
+     "element_types": {
+      "title": 1,
+      "paragraph": 2,
+      "heading": 2,
+      "formula": 1,
+      "page_footer": 1
+     }
+    },
+    "facts": {
+     "reading_order": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "g"
+     ],
+     "heading_gaps": [
+      {
+       "element_id": "d",
+       "previous_level": 1,
+       "current_level": 3
+      }
+     ]
+    },
+    "page_routing": null
+   }
+  },
+  {
+   "name": "bottom-left-missing-id",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "a",
+        "b"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 1,
+       "hierarchy_level": 0,
+       "text": "Second.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 300,
+          "right": 500,
+          "bottom": 200,
+          "coord_origin": "BOTTOMLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "First.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 700,
+          "right": 500,
+          "bottom": 600,
+          "coord_origin": "BOTTOMLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": null,
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "No id.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 120,
+          "right": 500,
+          "bottom": 100,
+          "coord_origin": "BOTTOMLEFT"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "page_routing": null,
+    "refine_reading_order": true,
+    "presentation": null
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:1130d54cb53ff9b3ef4fdb17b8e6a5f3009d3485f0fdaa7a398158cf325fc2da",
+     "input_digest": "sha256:5d55c00934e2ba18ba0813e38bed25526b8f15d45225921e96a48584ff4b3ff0",
+     "document_digest": "sha256:43f7a3e5bb74ae108dc812f3327763fde0779a58cfcf3035124c592897dd4ee3",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "b",
+        "a",
+        "element-p1-3"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 1,
+       "hierarchy_level": 0,
+       "text": "First.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 700.0,
+          "right": 500.0,
+          "bottom": 600.0,
+          "coord_origin": "BOTTOMLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "a",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "Second.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 300.0,
+          "right": 500.0,
+          "bottom": 200.0,
+          "coord_origin": "BOTTOMLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "element-p1-3",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "No id.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 120.0,
+          "right": 500.0,
+          "bottom": 100.0,
+          "coord_origin": "BOTTOMLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      }
+     ]
+    },
+    "counts": {
+     "page_count": 1,
+     "element_count": 3,
+     "element_types": {
+      "paragraph": 3
+     }
+    },
+    "facts": {
+     "reading_order": [
+      "b",
+      "a",
+      "element-p1-3"
+     ],
+     "heading_gaps": []
+    },
+    "page_routing": null
+   }
+  },
+  {
+   "name": "empty",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [],
+     "elements": []
+    },
+    "page_routing": null,
+    "refine_reading_order": true,
+    "presentation": null
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:9f74e0e4f15066411c66f8826e58f09c87ac5dd412954b637452031e733eb866",
+     "input_digest": "sha256:ac0dafa0d881c45a3a177ab3d55d2fef19117fe28f4cc504cf09bd8cc488caef",
+     "document_digest": "sha256:2a680e67666a95c58d4d449e2d76818f5abad4741839ab21eb3f54843d043f9c",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [],
+     "elements": []
+    },
+    "counts": {
+     "page_count": 0,
+     "element_count": 0,
+     "element_types": {}
+    },
+    "facts": {
+     "reading_order": [],
+     "heading_gaps": []
+    },
+    "page_routing": null
+   }
+  },
+  {
+   "name": "routed-page",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "e",
+        "g"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 70,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310,
+          "top": 300,
+          "right": 540,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 300,
+          "right": 290,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 120,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e",
+       "type": "formula",
+       "raw_label": "formula",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "E = mc^2 (4.2)",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 130,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "1",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 800,
+          "right": 500,
+          "bottom": 820,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "g",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 7,
+       "hierarchy_level": 2,
+       "text": "Next",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 60,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "page_routing": {
+     "secondary_provider": "mineru",
+     "secondary": {
+      "pages": [
+       {
+        "page_number": 1,
+        "width": 595,
+        "height": 842,
+        "element_ids": [
+         "m"
+        ]
+       },
+       {
+        "page_number": 2,
+        "width": 595,
+        "height": 842,
+        "element_ids": [
+         "a"
+        ]
+       }
+      ],
+      "elements": [
+       {
+        "id": "a",
+        "type": "paragraph",
+        "raw_label": "paragraph",
+        "reading_order": 1,
+        "hierarchy_level": 0,
+        "text": "The other reading.",
+        "page_number": 2,
+        "provenance": [
+         {
+          "page_number": 2,
+          "bbox": {
+           "left": 60,
+           "top": 100,
+           "right": 500,
+           "bottom": 130,
+           "coord_origin": "TOPLEFT"
+          }
+         }
+        ]
+       },
+       {
+        "id": "m",
+        "type": "paragraph",
+        "raw_label": "paragraph",
+        "reading_order": 2,
+        "hierarchy_level": 0,
+        "text": "Unused.",
+        "page_number": 1,
+        "provenance": [
+         {
+          "page_number": 1,
+          "bbox": {
+           "left": 60,
+           "top": 40,
+           "right": 500,
+           "bottom": 70,
+           "coord_origin": "TOPLEFT"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     "page_evidence": [
+      {
+       "page_number": 1,
+       "stats": {
+        "route": "docling",
+        "primary_chars": 10
+       }
+      },
+      {
+       "page_number": 2,
+       "stats": {
+        "route": "mineru",
+        "primary_chars": 10
+       }
+      }
+     ]
+    },
+    "refine_reading_order": true,
+    "presentation": null
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:6c2287a362a2ea443e3f8dec8efc4da2a89111aa3488cb00f3ed4d5132046042",
+     "input_digest": "sha256:3a85b9b4b5bdcb8e993fd4ecd10dee36773a9b957ed3519db6ab6dec67bfb218",
+     "document_digest": "sha256:8292205b8702b30c3b1f89e032df92c9c6cc96cd2b5c574e2e8dc09ac204c1a5",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "a",
+        "d",
+        "c",
+        "b",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "mineru-a"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 500.0,
+          "bottom": 70.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 2,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 120.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 300.0,
+          "right": 290.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 4,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310.0,
+          "top": 300.0,
+          "right": 540.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "1",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 800.0,
+          "right": 500.0,
+          "bottom": 820.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "mineru-a",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "The other reading.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 130.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "provider": "mineru"
+       }
+      }
+     ]
+    },
+    "counts": {
+     "page_count": 2,
+     "element_count": 6,
+     "element_types": {
+      "title": 1,
+      "heading": 1,
+      "paragraph": 3,
+      "page_footer": 1
+     }
+    },
+    "facts": {
+     "reading_order": [
+      "a",
+      "d",
+      "c",
+      "b",
+      "f",
+      "mineru-a"
+     ],
+     "heading_gaps": [
+      {
+       "element_id": "d",
+       "previous_level": 1,
+       "current_level": 3
+      }
+     ]
+    },
+    "page_routing": {
+     "secondary_provider": "mineru",
+     "routed_pages": [
+      2
+     ],
+     "missing_pages": [],
+     "replaced_primary_pages": [
+      {
+       "page_number": 2,
+       "elements": [
+        {
+         "id": "e",
+         "type": "formula",
+         "raw_label": "formula",
+         "reading_order": 5,
+         "hierarchy_level": 0,
+         "text": "E = mc^2 (4.2)",
+         "page_number": 2,
+         "provenance": [
+          {
+           "page_number": 2,
+           "bbox": {
+            "left": 60,
+            "top": 100,
+            "right": 500,
+            "bottom": 130,
+            "coord_origin": "TOPLEFT"
+           }
+          }
+         ]
+        },
+        {
+         "id": "g",
+         "type": "heading",
+         "raw_label": "heading",
+         "reading_order": 7,
+         "hierarchy_level": 2,
+         "text": "Next",
+         "page_number": 2,
+         "provenance": [
+          {
+           "page_number": 2,
+           "bbox": {
+            "left": 60,
+            "top": 40,
+            "right": 500,
+            "bottom": 60,
+            "coord_origin": "TOPLEFT"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "page_evidence": [
+      {
+       "page_number": 1,
+       "stats": {
+        "route": "docling",
+        "primary_chars": 10
+       }
+      },
+      {
+       "page_number": 2,
+       "stats": {
+        "route": "mineru",
+        "primary_chars": 10,
+        "applied": "mineru"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "routed-page-missing",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "e",
+        "g"
+       ]
+      },
+      {
+       "page_number": 3,
+       "width": 595,
+       "height": 842,
+       "element_ids": []
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 70,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310,
+          "top": 300,
+          "right": 540,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 300,
+          "right": 290,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 120,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e",
+       "type": "formula",
+       "raw_label": "formula",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "E = mc^2 (4.2)",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 130,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "1",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 800,
+          "right": 500,
+          "bottom": 820,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "g",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 7,
+       "hierarchy_level": 2,
+       "text": "Next",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 60,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "page_routing": {
+     "secondary_provider": "mineru",
+     "secondary": {
+      "pages": [
+       {
+        "page_number": 1,
+        "width": 595,
+        "height": 842,
+        "element_ids": [
+         "m"
+        ]
+       },
+       {
+        "page_number": 2,
+        "width": 595,
+        "height": 842,
+        "element_ids": [
+         "a"
+        ]
+       }
+      ],
+      "elements": [
+       {
+        "id": "a",
+        "type": "paragraph",
+        "raw_label": "paragraph",
+        "reading_order": 1,
+        "hierarchy_level": 0,
+        "text": "The other reading.",
+        "page_number": 2,
+        "provenance": [
+         {
+          "page_number": 2,
+          "bbox": {
+           "left": 60,
+           "top": 100,
+           "right": 500,
+           "bottom": 130,
+           "coord_origin": "TOPLEFT"
+          }
+         }
+        ]
+       },
+       {
+        "id": "m",
+        "type": "paragraph",
+        "raw_label": "paragraph",
+        "reading_order": 2,
+        "hierarchy_level": 0,
+        "text": "Unused.",
+        "page_number": 1,
+        "provenance": [
+         {
+          "page_number": 1,
+          "bbox": {
+           "left": 60,
+           "top": 40,
+           "right": 500,
+           "bottom": 70,
+           "coord_origin": "TOPLEFT"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     "page_evidence": [
+      {
+       "page_number": 1,
+       "stats": {
+        "route": "docling",
+        "primary_chars": 10
+       }
+      },
+      {
+       "page_number": 2,
+       "stats": {
+        "route": "mineru",
+        "primary_chars": 10
+       }
+      },
+      {
+       "page_number": 3,
+       "stats": {
+        "route": "mineru",
+        "primary_chars": 10
+       }
+      }
+     ]
+    },
+    "refine_reading_order": true,
+    "presentation": null
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:b454ab9615104d8cd0a95ba0bac4158912be60b7d8dff0460b510b44549013ad",
+     "input_digest": "sha256:848cc7e65f879300c40fadbbf7a49c18bc3eadb74c7900c162aa54237c3c6145",
+     "document_digest": "sha256:156a79a5bb3e0fbcf66c381413d9a0347ffa9c2541782ac46cdcf5ed04c9038b",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "a",
+        "d",
+        "c",
+        "b",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "mineru-a"
+       ]
+      },
+      {
+       "page_number": 3,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": []
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 500.0,
+          "bottom": 70.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 2,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 120.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 300.0,
+          "right": 290.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 4,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310.0,
+          "top": 300.0,
+          "right": 540.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "1",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 800.0,
+          "right": 500.0,
+          "bottom": 820.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "mineru-a",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "The other reading.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 130.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "provider": "mineru"
+       }
+      }
+     ]
+    },
+    "counts": {
+     "page_count": 3,
+     "element_count": 6,
+     "element_types": {
+      "title": 1,
+      "heading": 1,
+      "paragraph": 3,
+      "page_footer": 1
+     }
+    },
+    "facts": {
+     "reading_order": [
+      "a",
+      "d",
+      "c",
+      "b",
+      "f",
+      "mineru-a"
+     ],
+     "heading_gaps": [
+      {
+       "element_id": "d",
+       "previous_level": 1,
+       "current_level": 3
+      }
+     ]
+    },
+    "page_routing": {
+     "secondary_provider": "mineru",
+     "routed_pages": [
+      2
+     ],
+     "missing_pages": [
+      3
+     ],
+     "replaced_primary_pages": [
+      {
+       "page_number": 2,
+       "elements": [
+        {
+         "id": "e",
+         "type": "formula",
+         "raw_label": "formula",
+         "reading_order": 5,
+         "hierarchy_level": 0,
+         "text": "E = mc^2 (4.2)",
+         "page_number": 2,
+         "provenance": [
+          {
+           "page_number": 2,
+           "bbox": {
+            "left": 60,
+            "top": 100,
+            "right": 500,
+            "bottom": 130,
+            "coord_origin": "TOPLEFT"
+           }
+          }
+         ]
+        },
+        {
+         "id": "g",
+         "type": "heading",
+         "raw_label": "heading",
+         "reading_order": 7,
+         "hierarchy_level": 2,
+         "text": "Next",
+         "page_number": 2,
+         "provenance": [
+          {
+           "page_number": 2,
+           "bbox": {
+            "left": 60,
+            "top": 40,
+            "right": 500,
+            "bottom": 60,
+            "coord_origin": "TOPLEFT"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "page_evidence": [
+      {
+       "page_number": 1,
+       "stats": {
+        "route": "docling",
+        "primary_chars": 10
+       }
+      },
+      {
+       "page_number": 2,
+       "stats": {
+        "route": "mineru",
+        "primary_chars": 10,
+        "applied": "mineru"
+       }
+      },
+      {
+       "page_number": 3,
+       "stats": {
+        "route": "mineru",
+        "primary_chars": 10
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "nothing-routed",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595,
+       "height": 842,
+       "element_ids": [
+        "e",
+        "g"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 70,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310,
+          "top": 300,
+          "right": 540,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 300,
+          "right": 290,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 120,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e",
+       "type": "formula",
+       "raw_label": "formula",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "E = mc^2 (4.2)",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 500,
+          "bottom": 130,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "1",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 800,
+          "right": 500,
+          "bottom": 820,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "g",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 7,
+       "hierarchy_level": 2,
+       "text": "Next",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 500,
+          "bottom": 60,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "page_routing": {
+     "secondary_provider": "mineru",
+     "secondary": {
+      "pages": [
+       {
+        "page_number": 1,
+        "width": 595,
+        "height": 842,
+        "element_ids": [
+         "m"
+        ]
+       },
+       {
+        "page_number": 2,
+        "width": 595,
+        "height": 842,
+        "element_ids": [
+         "a"
+        ]
+       }
+      ],
+      "elements": [
+       {
+        "id": "a",
+        "type": "paragraph",
+        "raw_label": "paragraph",
+        "reading_order": 1,
+        "hierarchy_level": 0,
+        "text": "The other reading.",
+        "page_number": 2,
+        "provenance": [
+         {
+          "page_number": 2,
+          "bbox": {
+           "left": 60,
+           "top": 100,
+           "right": 500,
+           "bottom": 130,
+           "coord_origin": "TOPLEFT"
+          }
+         }
+        ]
+       },
+       {
+        "id": "m",
+        "type": "paragraph",
+        "raw_label": "paragraph",
+        "reading_order": 2,
+        "hierarchy_level": 0,
+        "text": "Unused.",
+        "page_number": 1,
+        "provenance": [
+         {
+          "page_number": 1,
+          "bbox": {
+           "left": 60,
+           "top": 40,
+           "right": 500,
+           "bottom": 70,
+           "coord_origin": "TOPLEFT"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     "page_evidence": [
+      {
+       "page_number": 1,
+       "stats": {
+        "route": "docling",
+        "primary_chars": 10
+       }
+      },
+      {
+       "page_number": 2,
+       "stats": {
+        "route": "docling",
+        "primary_chars": 10
+       }
+      }
+     ]
+    },
+    "refine_reading_order": true,
+    "presentation": null
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:ff81e064fc963130cc053482c2899cd15187fd591b397edadec852bd250a7648",
+     "input_digest": "sha256:cca81658a99fc1f502c48324f5f00f51cf1e6d4fa1eb8c0f596d2679e6ca8c05",
+     "document_digest": "sha256:d18c9355450720dc5cd97dc577a6cd5cb4d4c051524ee9c853b39b768c753ca1",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "a",
+        "d",
+        "c",
+        "b",
+        "f"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 595.0,
+       "height": 842.0,
+       "element_ids": [
+        "g",
+        "e"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "a",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "A study",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 500.0,
+          "bottom": 70.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "d",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 2,
+       "hierarchy_level": 3,
+       "text": "Deep",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 120.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "c",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Left column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 300.0,
+          "right": 290.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "b",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 4,
+       "hierarchy_level": 0,
+       "text": "Right column.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 310.0,
+          "top": 300.0,
+          "right": 540.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "f",
+       "type": "page_footer",
+       "raw_label": "page_footer",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "1",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 800.0,
+          "right": 500.0,
+          "bottom": 820.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "g",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 6,
+       "hierarchy_level": 2,
+       "text": "Next",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 500.0,
+          "bottom": 60.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e",
+       "type": "formula",
+       "raw_label": "formula",
+       "reading_order": 7,
+       "hierarchy_level": 0,
+       "text": "E = mc^2",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 500.0,
+          "bottom": 130.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "equation_number": "4.2"
+       }
+      }
+     ]
+    },
+    "counts": {
+     "page_count": 2,
+     "element_count": 7,
+     "element_types": {
+      "title": 1,
+      "heading": 2,
+      "paragraph": 2,
+      "page_footer": 1,
+      "formula": 1
+     }
+    },
+    "facts": {
+     "reading_order": [
+      "a",
+      "d",
+      "c",
+      "b",
+      "f",
+      "g",
+      "e"
+     ],
+     "heading_gaps": [
+      {
+       "element_id": "d",
+       "previous_level": 1,
+       "current_level": 3
+      }
+     ]
+    },
+    "page_routing": {
+     "secondary_provider": "mineru",
+     "routed_pages": [],
+     "missing_pages": [],
+     "replaced_primary_pages": [],
+     "page_evidence": [
+      {
+       "page_number": 1,
+       "stats": {
+        "route": "docling",
+        "primary_chars": 10
+       }
+      },
+      {
+       "page_number": 2,
+       "stats": {
+        "route": "docling",
+        "primary_chars": 10
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "slides",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 960,
+       "height": 540,
+       "element_ids": [
+        "e-1",
+        "e-2"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 960,
+       "height": 540,
+       "element_ids": [
+        "e-3",
+        "e-4",
+        "e-5",
+        "e-6",
+        "e-9"
+       ]
+      },
+      {
+       "page_number": 3,
+       "width": 960,
+       "height": 540,
+       "element_ids": [
+        "e-7",
+        "e-10",
+        "e-8"
+       ]
+      },
+      {
+       "page_number": 4,
+       "width": 960,
+       "height": 540,
+       "element_ids": []
+      }
+     ],
+     "elements": [
+      {
+       "id": "e-1",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "Introduction",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 900,
+          "bottom": 100,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-2",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "Course goals.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 140,
+          "right": 900,
+          "bottom": 200,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-3",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 3,
+       "hierarchy_level": 1,
+       "text": "Results",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 900,
+          "bottom": 100,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-4",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 2,
+       "text": "Details",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 120,
+          "right": 900,
+          "bottom": 160,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-5",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "Growth of 10%.",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 180,
+          "right": 600,
+          "bottom": 240,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-6",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": null,
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 640,
+          "top": 300,
+          "right": 940,
+          "bottom": 520,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-9",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 7,
+       "hierarchy_level": 0,
+       "text": "2024",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 660,
+          "top": 320,
+          "right": 720,
+          "bottom": 340,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-7",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 8,
+       "hierarchy_level": 0,
+       "text": null,
+       "page_number": 3,
+       "provenance": [
+        {
+         "page_number": 3,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 900,
+          "bottom": 480,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-10",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 9,
+       "hierarchy_level": 0,
+       "text": "Axis",
+       "page_number": 3,
+       "provenance": [
+        {
+         "page_number": 3,
+         "bbox": {
+          "left": 100,
+          "top": 100,
+          "right": 200,
+          "bottom": 130,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-8",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 10,
+       "hierarchy_level": 0,
+       "text": "Source: IBGE",
+       "page_number": 3,
+       "provenance": [
+        {
+         "page_number": 3,
+         "bbox": {
+          "left": 60,
+          "top": 490,
+          "right": 300,
+          "bottom": 520,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "page_routing": null,
+    "refine_reading_order": true,
+    "presentation": {
+     "visual_coverage": 0.5,
+     "fold_figure_labels": true,
+     "file_stem": "aula",
+     "texts": {
+      "heading": "Slide {number} of {total}",
+      "heading_with_title": "Slide {number} of {total}: {title}"
+     }
+    }
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:95cf5830e6e5d43bda1dcbe882368ad577989bb37789ba5e04cdce16a17d8b90",
+     "input_digest": "sha256:120a1c98647d6fa5df8b74282fb8575e650815aa5479fe7200d9ddaaccef61bf",
+     "document_digest": "sha256:2618f94ca29aec57c5963a8648bbc1f17c2c255be276d5b4e0ebc784bea5e244",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "element-slide-deck-title",
+        "e-1",
+        "e-2"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "e-3",
+        "e-4",
+        "e-5",
+        "e-6"
+       ]
+      },
+      {
+       "page_number": 3,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "element-slide-0003",
+        "element-slide-0003-visual"
+       ]
+      },
+      {
+       "page_number": 4,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "element-slide-0004",
+        "element-slide-0004-visual"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "element-slide-deck-title",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "Introduction",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_role": "deck_title"
+       }
+      },
+      {
+       "id": "e-1",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 2,
+       "hierarchy_level": 2,
+       "text": "Slide 1 of 4: Introduction",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 900.0,
+          "bottom": 100.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "slide_title": "Introduction",
+        "original_type": "title",
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "e-2",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Course goals.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 140.0,
+          "right": 900.0,
+          "bottom": 200.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e-3",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 2,
+       "text": "Slide 2 of 4: Results",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 900.0,
+          "bottom": 100.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "slide_title": "Results",
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "e-4",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 5,
+       "hierarchy_level": 3,
+       "text": "Details",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 120.0,
+          "right": 900.0,
+          "bottom": 160.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e-5",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "Growth of 10%.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 180.0,
+          "right": 600.0,
+          "bottom": 240.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e-6",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 7,
+       "hierarchy_level": 0,
+       "text": null,
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 640.0,
+          "top": 300.0,
+          "right": 940.0,
+          "bottom": 520.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "figure_labels": [
+         "2024"
+        ],
+        "figure_label_ids": [
+         "e-9"
+        ]
+       }
+      },
+      {
+       "id": "element-slide-0003",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 8,
+       "hierarchy_level": 2,
+       "text": "Slide 3 of 4",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 3,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "element-slide-0003-visual",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 9,
+       "hierarchy_level": 0,
+       "text": null,
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 3,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_visual": true,
+        "replaced_element_ids": [
+         "e-7",
+         "e-10",
+         "e-8"
+        ],
+        "replaced_text": "Axis\nSource: IBGE"
+       }
+      },
+      {
+       "id": "element-slide-0004",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 10,
+       "hierarchy_level": 2,
+       "text": "Slide 4 of 4",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 4,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "element-slide-0004-visual",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 11,
+       "hierarchy_level": 0,
+       "text": null,
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 4,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_visual": true,
+        "replaced_element_ids": [],
+        "replaced_text": ""
+       }
+      }
+     ]
+    },
+    "counts": {
+     "page_count": 4,
+     "element_count": 11,
+     "element_types": {
+      "title": 1,
+      "heading": 5,
+      "paragraph": 2,
+      "picture": 3
+     }
+    },
+    "facts": {
+     "reading_order": [
+      "element-slide-deck-title",
+      "e-1",
+      "e-2",
+      "e-3",
+      "e-4",
+      "e-5",
+      "e-6",
+      "element-slide-0003",
+      "element-slide-0003-visual",
+      "element-slide-0004",
+      "element-slide-0004-visual"
+     ],
+     "heading_gaps": []
+    },
+    "page_routing": null
+   }
+  },
+  {
+   "name": "slides-labels-kept",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 960,
+       "height": 540,
+       "element_ids": [
+        "e-1",
+        "e-2"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 960,
+       "height": 540,
+       "element_ids": [
+        "e-3",
+        "e-4",
+        "e-5",
+        "e-6",
+        "e-9"
+       ]
+      },
+      {
+       "page_number": 3,
+       "width": 960,
+       "height": 540,
+       "element_ids": [
+        "e-7",
+        "e-10",
+        "e-8"
+       ]
+      },
+      {
+       "page_number": 4,
+       "width": 960,
+       "height": 540,
+       "element_ids": []
+      }
+     ],
+     "elements": [
+      {
+       "id": "e-1",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "Introduction",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 900,
+          "bottom": 100,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-2",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "Course goals.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 140,
+          "right": 900,
+          "bottom": 200,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-3",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 3,
+       "hierarchy_level": 1,
+       "text": "Results",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 900,
+          "bottom": 100,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-4",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 2,
+       "text": "Details",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 120,
+          "right": 900,
+          "bottom": 160,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-5",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "Growth of 10%.",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 180,
+          "right": 600,
+          "bottom": 240,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-6",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": null,
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 640,
+          "top": 300,
+          "right": 940,
+          "bottom": 520,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-9",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 7,
+       "hierarchy_level": 0,
+       "text": "2024",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 660,
+          "top": 320,
+          "right": 720,
+          "bottom": 340,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-7",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 8,
+       "hierarchy_level": 0,
+       "text": null,
+       "page_number": 3,
+       "provenance": [
+        {
+         "page_number": 3,
+         "bbox": {
+          "left": 60,
+          "top": 40,
+          "right": 900,
+          "bottom": 480,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-10",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 9,
+       "hierarchy_level": 0,
+       "text": "Axis",
+       "page_number": 3,
+       "provenance": [
+        {
+         "page_number": 3,
+         "bbox": {
+          "left": 100,
+          "top": 100,
+          "right": 200,
+          "bottom": 130,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "e-8",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 10,
+       "hierarchy_level": 0,
+       "text": "Source: IBGE",
+       "page_number": 3,
+       "provenance": [
+        {
+         "page_number": 3,
+         "bbox": {
+          "left": 60,
+          "top": 490,
+          "right": 300,
+          "bottom": 520,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "page_routing": null,
+    "refine_reading_order": true,
+    "presentation": {
+     "visual_coverage": 0.95,
+     "fold_figure_labels": false,
+     "file_stem": "aula",
+     "texts": {
+      "heading": "Slide {number} of {total}",
+      "heading_with_title": "Slide {number} of {total}: {title}"
+     }
+    }
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:1afb1b42e054995694b076d18a89f576e1b33ee761b07454bb8e7b9c53f2116f",
+     "input_digest": "sha256:c506d2169e36bb0639c320e6f9c960d0cca1e39996befc2777b0b25b3913a957",
+     "document_digest": "sha256:079ad039d3b91729cab1144430b4f37f5c615e52f030aae769af67b62a8984bb",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "element-slide-deck-title",
+        "e-1",
+        "e-2"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "e-3",
+        "e-4",
+        "e-5",
+        "e-6",
+        "e-9"
+       ]
+      },
+      {
+       "page_number": 3,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "element-slide-0003",
+        "e-7",
+        "e-10",
+        "e-8"
+       ]
+      },
+      {
+       "page_number": 4,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "element-slide-0004",
+        "element-slide-0004-visual"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "element-slide-deck-title",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "Introduction",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_role": "deck_title"
+       }
+      },
+      {
+       "id": "e-1",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 2,
+       "hierarchy_level": 2,
+       "text": "Slide 1 of 4: Introduction",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 900.0,
+          "bottom": 100.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "slide_title": "Introduction",
+        "original_type": "title",
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "e-2",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Course goals.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 140.0,
+          "right": 900.0,
+          "bottom": 200.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e-3",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 4,
+       "hierarchy_level": 2,
+       "text": "Slide 2 of 4: Results",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 900.0,
+          "bottom": 100.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {
+        "slide_title": "Results",
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "e-4",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 5,
+       "hierarchy_level": 3,
+       "text": "Details",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 120.0,
+          "right": 900.0,
+          "bottom": 160.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e-5",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 6,
+       "hierarchy_level": 0,
+       "text": "Growth of 10%.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 180.0,
+          "right": 600.0,
+          "bottom": 240.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e-6",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 7,
+       "hierarchy_level": 0,
+       "text": null,
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 640.0,
+          "top": 300.0,
+          "right": 940.0,
+          "bottom": 520.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e-9",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 8,
+       "hierarchy_level": 0,
+       "text": "2024",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 660.0,
+          "top": 320.0,
+          "right": 720.0,
+          "bottom": 340.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "element-slide-0003",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 9,
+       "hierarchy_level": 2,
+       "text": "Slide 3 of 4",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 3,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "e-7",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 10,
+       "hierarchy_level": 0,
+       "text": null,
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 3,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 3,
+         "bbox": {
+          "left": 60.0,
+          "top": 40.0,
+          "right": 900.0,
+          "bottom": 480.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e-10",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 11,
+       "hierarchy_level": 0,
+       "text": "Axis",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 3,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 3,
+         "bbox": {
+          "left": 100.0,
+          "top": 100.0,
+          "right": 200.0,
+          "bottom": 130.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "e-8",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 12,
+       "hierarchy_level": 0,
+       "text": "Source: IBGE",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 3,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 3,
+         "bbox": {
+          "left": 60.0,
+          "top": 490.0,
+          "right": 300.0,
+          "bottom": 520.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "element-slide-0004",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 13,
+       "hierarchy_level": 2,
+       "text": "Slide 4 of 4",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 4,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "element-slide-0004-visual",
+       "type": "picture",
+       "raw_label": "picture",
+       "reading_order": 14,
+       "hierarchy_level": 0,
+       "text": null,
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 4,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_visual": true,
+        "replaced_element_ids": [],
+        "replaced_text": ""
+       }
+      }
+     ]
+    },
+    "counts": {
+     "page_count": 4,
+     "element_count": 14,
+     "element_types": {
+      "title": 1,
+      "heading": 5,
+      "paragraph": 5,
+      "picture": 3
+     }
+    },
+    "facts": {
+     "reading_order": [
+      "element-slide-deck-title",
+      "e-1",
+      "e-2",
+      "e-3",
+      "e-4",
+      "e-5",
+      "e-6",
+      "e-9",
+      "element-slide-0003",
+      "e-7",
+      "e-10",
+      "e-8",
+      "element-slide-0004",
+      "element-slide-0004-visual"
+     ],
+     "heading_gaps": []
+    },
+    "page_routing": null
+   }
+  },
+  {
+   "name": "slides-spread",
+   "request": {
+    "contract": "structure-arrange@1",
+    "structure": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 960,
+       "height": 540,
+       "element_ids": [
+        "l-1",
+        "i-1",
+        "t-1"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 960,
+       "height": 540,
+       "element_ids": [
+        "i-2"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "l-1",
+       "type": "group",
+       "raw_label": "group",
+       "reading_order": 1,
+       "hierarchy_level": 0,
+       "text": null,
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 900,
+          "bottom": 400,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      },
+      {
+       "id": "i-1",
+       "type": "list_item",
+       "raw_label": "list_item",
+       "reading_order": 2,
+       "hierarchy_level": 0,
+       "text": "One",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 900,
+          "bottom": 140,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ],
+       "parent_id": "l-1"
+      },
+      {
+       "id": "i-2",
+       "type": "list_item",
+       "raw_label": "list_item",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": "Two",
+       "page_number": 2,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60,
+          "top": 100,
+          "right": 900,
+          "bottom": 140,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ],
+       "parent_id": "l-1"
+      },
+      {
+       "id": "t-1",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 4,
+       "hierarchy_level": 0,
+       "text": "Both slides.",
+       "page_number": 1,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60,
+          "top": 420,
+          "right": 900,
+          "bottom": 460,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": 0,
+         "char_end": 4
+        },
+        {
+         "page_number": 2,
+         "char_start": 5,
+         "char_end": 12,
+         "bbox": {
+          "left": 60,
+          "top": 200,
+          "right": 900,
+          "bottom": 240,
+          "coord_origin": "TOPLEFT"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "page_routing": null,
+    "refine_reading_order": true,
+    "presentation": {
+     "visual_coverage": 0.5,
+     "fold_figure_labels": true,
+     "file_stem": "aula",
+     "texts": {
+      "heading": "Slide {number} of {total}",
+      "heading_with_title": "Slide {number} of {total}: {title}"
+     }
+    }
+   },
+   "answer": {
+    "contract": "structure-arrange@1",
+    "binding": {
+     "request_fingerprint": "sha256:c8a323b54a1eb08a4be268c9658dc4d37d3b44e26202c85c5a60b4c7a6779f71",
+     "input_digest": "sha256:fb0c45cfb27e48e61af369631dfba35488d194477880edafd4ef667aa8dc9ecd",
+     "document_digest": "sha256:058b6e17b814eb1675cc773aeb5dde5035728fb055fec18732ac6bd89550a718",
+     "versions": {
+      "composition": "structure-arrange/1.0.0",
+      "provider": "1.0.0",
+      "docstruct": "0.6.3"
+     }
+    },
+    "document": {
+     "pages": [
+      {
+       "page_number": 1,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "element-slide-deck-title",
+        "element-slide-0001",
+        "l-1",
+        "i-1",
+        "t-1-part-1"
+       ]
+      },
+      {
+       "page_number": 2,
+       "width": 960.0,
+       "height": 540.0,
+       "element_ids": [
+        "element-slide-0002",
+        "i-2",
+        "t-1-part-2"
+       ]
+      }
+     ],
+     "elements": [
+      {
+       "id": "element-slide-deck-title",
+       "type": "title",
+       "raw_label": "title",
+       "reading_order": 1,
+       "hierarchy_level": 1,
+       "text": "aula",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_role": "deck_title"
+       }
+      },
+      {
+       "id": "element-slide-0001",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 2,
+       "hierarchy_level": 2,
+       "text": "Slide 1 of 2",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "l-1",
+       "type": "group",
+       "raw_label": "group",
+       "reading_order": 3,
+       "hierarchy_level": 0,
+       "text": null,
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 900.0,
+          "bottom": 400.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "i-1",
+       "type": "list_item",
+       "raw_label": "list_item",
+       "reading_order": 4,
+       "hierarchy_level": 0,
+       "text": "One",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": "l-1",
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 900.0,
+          "bottom": 140.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "t-1-part-1",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 5,
+       "hierarchy_level": 0,
+       "text": "Both",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 1,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 1,
+         "bbox": {
+          "left": 60.0,
+          "top": 420.0,
+          "right": 900.0,
+          "bottom": 460.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": 0,
+         "char_end": 4
+        }
+       ],
+       "metadata": {
+        "split_from": "t-1"
+       }
+      },
+      {
+       "id": "element-slide-0002",
+       "type": "heading",
+       "raw_label": "heading",
+       "reading_order": 6,
+       "hierarchy_level": 2,
+       "text": "Slide 2 of 2",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [],
+       "metadata": {
+        "slide_role": "slide_heading"
+       }
+      },
+      {
+       "id": "i-2",
+       "type": "list_item",
+       "raw_label": "list_item",
+       "reading_order": 7,
+       "hierarchy_level": 0,
+       "text": "Two",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": "l-1",
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 100.0,
+          "right": 900.0,
+          "bottom": 140.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": null,
+         "char_end": null
+        }
+       ],
+       "metadata": {}
+      },
+      {
+       "id": "t-1-part-2",
+       "type": "paragraph",
+       "raw_label": "paragraph",
+       "reading_order": 8,
+       "hierarchy_level": 0,
+       "text": "slides.",
+       "source_ref": null,
+       "parent_ref": null,
+       "parent_id": null,
+       "page_number": 2,
+       "confidence": null,
+       "provenance": [
+        {
+         "page_number": 2,
+         "bbox": {
+          "left": 60.0,
+          "top": 200.0,
+          "right": 900.0,
+          "bottom": 240.0,
+          "coord_origin": "TOPLEFT"
+         },
+         "char_start": 5,
+         "char_end": 12
+        }
+       ],
+       "metadata": {
+        "split_from": "t-1"
+       }
+      }
+     ]
+    },
+    "counts": {
+     "page_count": 2,
+     "element_count": 8,
+     "element_types": {
+      "title": 1,
+      "heading": 2,
+      "group": 1,
+      "list_item": 2,
+      "paragraph": 2
+     }
+    },
+    "facts": {
+     "reading_order": [
+      "element-slide-deck-title",
+      "element-slide-0001",
+      "l-1",
+      "i-1",
+      "t-1-part-1",
+      "element-slide-0002",
+      "i-2",
+      "t-1-part-2"
+     ],
+     "heading_gaps": []
+    },
+    "page_routing": null
+   }
+  }
+ ]
+}

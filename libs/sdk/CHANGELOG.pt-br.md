@@ -7,6 +7,7 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Adicionado** `ToolboxStructureArrangeClient` para `document.structure.arrange@1` (#804), com a configuração `toolbox_structure_arrange_provider` (padrão `docstruct-arrange`), e `ToolboxError.capability`, que quem chama várias capacidades pode preencher para dizer qual falhou.
 - **Adicionado** `ToolboxProviderExecutionFailed`, subclasse de `ToolboxError` para `502 provider_execution_failed`: o provider foi alcançado e falhou nesta entrada. Como antes, não há nova tentativa nem failover, e `except ToolboxError` continua capturando. Código que compara `type(exc) is ToolboxError` precisa incluí-la.
 - **Alterado** O provider padrão de `math.recognize@2` (`toolbox_math_recognize_v2_provider`) é `pp-formulanet` em vez de `rapid-latex-ocr` (#1068, D5). Ele exige uma Toolbox que vincule `pp-formulanet` à versão 2 (A11yDevs/acessilia-toolbox#339); uma anterior recusa a requisição. Quem define o provider não é afetado.
 - **Corrigido** O `read_normalization` aceita as versões que a Toolbox publica para

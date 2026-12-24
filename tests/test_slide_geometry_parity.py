@@ -1,7 +1,7 @@
 """The slide layout's box geometry moved to docstruct without a change (#470).
 
-``manifest/slides.py`` kept ``_overlaps``, ``_area`` and ``_union_area``; it
-now uses ``docstruct.geometry.boxes.boxes_overlap``, ``union_area`` and
+The Core's ``manifest/slides.py`` (in the Toolbox since #804) kept ``_overlaps``,
+``_area`` and ``_union_area``; it moved to ``docstruct.geometry.boxes.boxes_overlap``, ``union_area`` and
 ``docstruct.fusion.similarity.area``. The reference copies below are those
 functions as they were on develop at 6844590e, frozen here so the equivalence
 stays checked (review of #596). They live in ``tests/``, which the bridges

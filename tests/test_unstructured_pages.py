@@ -18,6 +18,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
+from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.agents.output_schemas import PageInspectionOutput
@@ -25,7 +26,6 @@ from acessilia_core.manifest.builder import (
     UNSTRUCTURED_PAGE_OBLIGATION_KIND,
     UNSTRUCTURED_PAGE_OBSERVATION_KIND,
     append_unstructured_page_needs,
-    build_processing_manifest,
     is_unstructured_page_placeholder,
 )
 from acessilia_core.manifest.models import PageDescriptor

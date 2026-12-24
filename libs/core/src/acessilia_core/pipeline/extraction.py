@@ -1,4 +1,4 @@
-"""The structural extraction of one document, with its job-level failure."""
+"""The structural extraction and arrangement of one document, with its job-level failure."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ async def extract_structure(
     config: CoreConfig,
     operations: RemoteOperations | None,
 ) -> ProcessingManifest:
-    """The document's manifest from ``document.structure.extract``.
+    """The document's manifest from the extraction and its arrangement.
 
     A Toolbox failure becomes a ``StructuralExtractionError`` whose message
     names only the capability and the kind of failure.
@@ -47,7 +47,7 @@ async def extract_structure(
         logger.error("Structural extraction failed on the Toolbox: {}", exc)
         raise StructuralExtractionError(
             t(STAGE_STRUCTURAL_EXTRACTION_FAILED).format(
-                capability="document.structure.extract", error=type(exc).__name__
+                capability=exc.capability or "document.structure.extract", error=type(exc).__name__
             )
         ) from exc
 
